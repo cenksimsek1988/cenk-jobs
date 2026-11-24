@@ -4882,6 +4882,68 @@ check "0.49.2 rules: the task's prompt is one line, read each run; the takeover 
     grep -q "one .Draft:. line per email draft" "$1/skills/coordinate/SKILL.md" &&
     grep -q "in:sent to:<recipient> after:<the draft.s date>" "$1/skills/coordinate/SKILL.md" &&
     grep -q "^4. The scheduled task (/cenk-jobs:schedule)" "$1/RULES/run.md"' _ "$S/.."
+# --- 0.50.0: the quick-check flag; employer.py outgoing for the shared list ----------------------------------------
+cp -R "$T/old" "$T/q50"
+use "$T/q50"
+cat >"$H/apply/employer-checks.json" <<'EOF'
+{"employers": {
+ "Rho Ltd": {"checks": {"israel": {"status": "flagged", "level": "indirect", "fact": "Jane Doe found a Rho office in Tel Aviv", "source_url": "https://example.com/r1", "checked": "2026-11-20"},
+                        "climate": {"status": "flagged", "level": "undecided", "fact": "Rho may pollute", "source_url": "https://example.com/r2", "checked": "2026-11-20"},
+                        "defence": {"status": "clear", "fact": "no arms", "source_url": "https://example.com/r3", "checked": "2026-11-20"}},
+             "verdict": "exclude", "decisions": [{"date": "2026-11-20", "verdict": "exclude", "category": "israel"}]},
+ "Tau Inc": {"checks": {"defence": {"status": "flagged", "level": "direct", "fact": "Tau makes arms", "source_url": "https://example.com/t1", "checked": "2026-10-01"}},
+             "verdict": "exclude"}}}
+EOF
+employer record "Phi AG" defence flagged level=direct fact="Phi sells drones" source=https://example.com/p1 --quick >"$T/q50-rec.out" 2>&1
+check "record --quick 0.50.0: the check is saved with quick true and says so" sh -c '
+    "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Phi AG.checks.defence.quick" eq True &&
+    grep -q "from a quick check" "$4"' _ "$PY" "$T" "$H" "$T/q50-rec.out"
+cat >"$T/q50-journal.jsonl" <<'EOF'
+{"type": "started", "agentId": "q1", "label": "excl-quick:Acme Corp"}
+{"type": "result", "agentId": "q1", "result": {"verdict": "exclude", "hits": [], "ties": [], "notes": "", "checks": [{"category": "defence", "status": "flagged", "level": "direct", "fact": "Acme makes drones", "source_url": "https://example.com/a1"}]}}
+{"type": "started", "agentId": "q2", "label": "excl-quick:Gamma Inc"}
+{"type": "result", "agentId": "q2", "result": {"verdict": "allow", "hits": [], "ties": [], "notes": "", "checks": [{"category": "defence", "status": "clear", "fact": "no arms", "source_url": "https://example.com/g2"}]}}
+{"type": "started", "agentId": "q3", "label": "excl-screen:Gamma Inc"}
+{"type": "result", "agentId": "q3", "result": {"verdict": "allow", "hits": [], "ties": [], "notes": "", "checks": [{"category": "defence", "status": "clear", "fact": "no arms after a full screen", "source_url": "https://example.com/g3"}]}}
+EOF
+track sync "$T/q50-journal.jsonl" >"$T/q50-sync.out" 2>&1
+check "sync 0.50.0: a finding of the quick check alone is saved with quick true; one with a full screen is not" sh -c '
+    "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Acme Corp.checks.defence.quick" eq True &&
+    "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Gamma Inc.checks.defence.quick" absent' _ "$PY" "$T" "$H"
+employer outgoing --out "$T/q50-out.json" >"$T/q50-out.txt" 2>&1
+check "outgoing 0.50.0: flagged, sourced findings with a settled level; clear and undecided left out; quick kept" sh -c '
+    "$1" -I "$2/q.py" "$3" "employers.name=Rho Ltd.checks.israel.level" eq indirect &&
+    "$1" -I "$2/q.py" "$3" "employers.name=Rho Ltd.checks.climate" absent &&
+    "$1" -I "$2/q.py" "$3" "employers.name=Rho Ltd.checks.defence" absent &&
+    "$1" -I "$2/q.py" "$3" "employers.name=Phi AG.checks.defence.quick" eq True &&
+    grep -q "from a quick check" "$4"' _ "$PY" "$T" "$T/q50-out.json" "$T/q50-out.txt"
+check "outgoing 0.50.0: the person's name masked; no decision, verdict or second check leaves" sh -c '
+    ! grep -q "Jane\|Doe" "$1" && grep -q "the person found a Rho office" "$1" &&
+    ! grep -q "decisions\|verdict\|own_level" "$1"' _ "$T/q50-out.json"
+employer outgoing --since 2026-11-01 --out "$T/q50-since.json" >/dev/null 2>&1
+check "outgoing --since 0.50.0: a finding dated before the day is left out" sh -c '
+    "$1" -I "$2/q.py" "$3" "employers.name=Tau Inc" absent && "$1" -I "$2/q.py" "$3" "employers.name=Rho Ltd" present' _ "$PY" "$T" "$T/q50-since.json"
+cat >"$T/q50-bl.json" <<'EOF'
+{"employers": [{"name": "Phi AG", "aliases": [], "checks": {"defence": {"status": "flagged", "level": "direct", "fact": "old quick finding", "source_url": "https://example.com/p0", "checked": "2026-11-01", "quick": true}}}]}
+EOF
+"$PY" -I "$S/employer.py" merge "$T/q50-out.json" --into "$T/q50-bl.json" >/dev/null 2>&1
+check "merge 0.50.0: a quick finding enters the shared list with its flag; a quick one stays until a full one comes" sh -c '
+    "$1" -I "$2/q.py" "$3" "employers.name=Rho Ltd.checks.israel.status" eq flagged &&
+    "$1" -I "$2/q.py" "$3" "employers.name=Phi AG.checks.defence.quick" eq True' _ "$PY" "$T" "$T/q50-bl.json"
+echo '{"employers": [{"name": "Phi AG", "checks": {"defence": {"status": "flagged", "level": "direct", "fact": "Phi sells drones to an army", "source_url": "https://example.com/p2", "checked": "2026-11-22"}}}]}' >"$T/q50-full.json"
+"$PY" -I "$S/employer.py" merge "$T/q50-full.json" --into "$T/q50-bl.json" >/dev/null 2>&1
+check "merge 0.50.0: a full screen's finding replaces a quick one of the same level" sh -c '
+    "$1" -I "$2/q.py" "$3" "employers.name=Phi AG.checks.defence.quick" absent &&
+    "$1" -I "$2/q.py" "$3" "employers.name=Phi AG.checks.defence.source_url" eq https://example.com/p2' _ "$PY" "$T" "$T/q50-bl.json"
+echo '{"employers": [{"name": "Phi AG", "checks": {"defence": {"status": "flagged", "level": "direct", "fact": "newer quick text", "source_url": "https://example.com/p3", "checked": "2026-12-01", "quick": true}}}]}' >"$T/q50-late.json"
+"$PY" -I "$S/employer.py" merge "$T/q50-late.json" --into "$T/q50-bl.json" >/dev/null 2>&1
+check "merge 0.50.0: a quick finding never replaces a full one, however new" q "$T/q50-bl.json" "employers.name=Phi AG.checks.defence.source_url" eq https://example.com/p2
+employer record "Phi AG" defence flagged level=direct fact="Phi sells drones" source=https://example.com/p1 >/dev/null 2>&1
+check "record 0.50.0: a full check finding what the quick one found drops the flag and writes no history item" sh -c '
+    "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Phi AG.checks.defence.quick" absent &&
+    "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Phi AG.checks.defence.history" absent' _ "$PY" "$T" "$H"
+(cd "$T" && "$PY" -I "$S/employer.py" outgoing --out q50-bare.json --env "$ENVF" >/dev/null 2>&1)
+check "outgoing --out 0.50.0: a bare file name is written in the current folder" test -s "$T/q50-bare.json"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

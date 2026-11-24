@@ -74,7 +74,14 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
 - Record every finding as found, direct, indirect or undecided, whatever the person decides: a decision never turns a finding
   into "clear", and never changes its category or level. The shared list holds findings only (category, level,
   fact, source); decisions, settings and `own_level` stay in the person's own files. The shared blacklist keeps every sourced finding, so each person's own rules decide. Findings reach it
-  through the weekly usage report, with the person's yes.
+  through the weekly usage report, with the person's yes. `employer.py outgoing [--since <date>]` writes them alone as a
+  file the developer merges (`employer.py merge <file>`): every flagged, sourced finding with a settled level, quick ones
+  included, the person's name masked. Example: `outgoing --since 2026-11-01` -> `12 employers, 15 findings (defence 6,
+  israel 9), 6 from a quick check`.
+- A finding of the quick check alone (`excl-quick:`, at most 2 searches) is saved with `"quick": true` (`track.py sync`;
+  by hand `employer.py record ... --quick`) and shown as "from a quick check" on the shared list. In the records a full
+  screen's check of that category replaces it (the same finding keeps its second check); on the shared list a full
+  finding of the same level, or a direct one, replaces it, and a quick one never replaces a full one.
 - Working environment: what employee reviews say, apart from the categories. `employer.py check` says in
   `has_environment` whether one is saved (`--full` shows it). When it is false and the employer is not excluded: one WebSearch (`"<name>" reviews glassdoor`;
   Glassdoor blocks WebFetch, so read the rating from the search result; Kununu or Indeed when Glassdoor has nothing),

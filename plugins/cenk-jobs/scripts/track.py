@@ -455,7 +455,11 @@ def sync(journals):
                 earlier = newest(done, names, name, [kind]) or {}
                 found.update({k["category"]: k for k in earlier.get("checks", []) if k.get("category")})
             found.update({k["category"]: k for k in x["checks"] if k.get("category")})
+            # Only the cheap check ran (no screen, second check or judge): each check is marked quick, so the shared
+            # list and the person see it came from at most 2 searches. A later full screen replaces it.
+            quick = not newest(done, names, name, ["excl-judge:", "excl-verify:", "excl-screen:"])
             checks = {c: {f: k.get(f, "") for f in ("status", "level", "fact", "source_url")}
+                      | ({"quick": True} if quick else {})
                       for c, k in found.items() if c in el.CATEGORIES}
             rule_set = el.rules(env)
             for cat, k in own.items():

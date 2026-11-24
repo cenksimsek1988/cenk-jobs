@@ -40,12 +40,22 @@ python -I employer.py split [--apply]                   move each employer's che
                                                         (counts and bytes) without --apply; with it, a backup first,
                                                         every entry proved equal, and only then the summary replaced
 python -I employer.py record "<name>" <category> <flagged|clear|unknown> [level=direct|indirect|undecided]
-                             [fact="..."] [source=<url>] [--person]
+                             [fact="..."] [source=<url>] [--person] [--quick]
                                                         write one category result (a flagged one needs source= and
                                                         level=; undecided: a detailed search could not settle the
                                                         level, so the person is asked and nothing waits);
                                                         --person: the person stated it themselves, so the employer
-                                                        has their opinion and a shared-list update asks first
+                                                        has their opinion and a shared-list update asks first;
+                                                        --quick: found by a quick check (at most 2 searches), not a
+                                                        full screen: saved as "quick": true, shared as such
+python -I employer.py outgoing [--since <YYYY-MM-DD>] [--out <file>]
+                                                        the person's findings for the shared list: every flagged,
+                                                        sourced check with a settled level (quick ones marked), the
+                                                        person's name masked, never a decision, verdict or second
+                                                        check; --since: checks dated that day or later. Writes a
+                                                        report file that employer.py merge reads (default:
+                                                        EMPLOYERS_DIR/outgoing-<today>.json) and prints counts per
+                                                        category and how many are quick
 python -I employer.py environment "<name>" reviews=<n> [rating=<x>] [scale=5] [complaints="a; b"] [source=<url>]
                                                         save what employee reviews say (replaces the saved one, with
                                                         today's date); reviews=0: looked and found none, which
@@ -102,9 +112,11 @@ not_flag = "--not" in args
 args = [a for a in args if a != "--not"]
 person_flag = "--person" in args
 args = [a for a in args if a != "--person"]
+quick_flag = "--quick" in args
+args = [a for a in args if a != "--quick"]
 IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
-                               "alias", "split", "own", "recheck-running", "rules", "shared-update"):
+                               "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing"):
     sys.exit(__doc__)
 cmd = args[0]
 
@@ -157,13 +169,18 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
                 added += 1
             entry["reports"] = entry.get("reports", 0) + 1
             for cat, new in checks.items():
-                new = {k: new[k] for k in ("status", "level", "fact", "source_url", "checked", "basis") if new.get(k)}
+                new = {k: new[k] for k in el.SHARED_FIELDS if new.get(k)}
                 old = entry["checks"].get(cat)
                 if not old:
                     entry["checks"][cat] = new
                 elif new["status"] == "flagged" and (old["status"] == "clear" or (
                         old.get("level") != "direct" and new.get("level") == "direct")):
                     entry["checks"][cat] = new
+                elif new["status"] == old["status"] == "flagged" and old.get("quick") and not new.get("quick") \
+                        and new.get("level") == old.get("level"):
+                    entry["checks"][cat] = new  # a full screen's finding replaces a quick check's of the same level
+                elif new.get("quick") and not old.get("quick"):
+                    continue  # a quick check never replaces a full screen's result, however new
                 elif new["status"] == old["status"] and new.get("checked", "") > old.get("checked", ""):
                     entry["checks"][cat] = dict(old, checked=new["checked"]) if new["status"] == "clear" else new
                 elif new["status"] == "clear" and old["status"] == "flagged":
@@ -181,6 +198,22 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
     print(f"{into}: {len(data['employers'])} employers ({added} new), {changed} category checks added or changed")
 
 
+def masker(person_env, what):
+    """A function that replaces every part of the person's name in a fact with "the person" (seen: a fact naming the
+    developer, 6 Nov 2026). SystemExit when no name is known: nothing may leave unmasked."""
+    import profilelib  # every spelling of the person's name: job-search.env's lines and the profile's
+    names = profilelib.identity(person_env)[0]
+    if not names:
+        sys.exit(f"{what}: no name to mask (person.name in the profile, or PERSON_NAME in job-search.env): nothing "
+                 "was written")
+    parts = {p for n in names for w in n.split() if len(w) >= 3 for p in (w, w.translate(jsenv.ASCII))}
+    person = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, sorted(parts))) + r")(?![\w-])") if parts else None
+
+    def unnamed(check):
+        return dict(check, fact=person.sub("the person", check.get("fact", ""))) if person else check
+    return unnamed
+
+
 if cmd == "merge":
     rest = [a for a in args[1:] if not a.startswith("--")]
     into = el.BLACKLIST
@@ -188,19 +221,9 @@ if cmd == "merge":
         into = args[args.index("--into") + 1]
         rest.remove(into)
     if "--from-checks" in args:
-        # The developer's own checks, shaped like a usage report: the checks only, never their decisions, and every
-        # part of their name in a fact replaced (seen: a fact naming the developer, 6 Nov 2026).
+        # The developer's own checks, shaped like a usage report: the checks only, never their decisions.
         dev_env = jsenv.load(env_arg, __file__)
-        import profilelib  # every spelling of the developer's name: job-search.env's lines and the profile's
-        names = profilelib.identity(dev_env)[0]
-        if not names:
-            sys.exit("merge --from-checks: no name to mask (person.name in the profile, or PERSON_NAME in "
-                     "job-search.env): nothing was written")
-        parts = {p for n in names for w in n.split() if len(w) >= 3 for p in (w, w.translate(jsenv.ASCII))}
-        person = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, sorted(parts))) + r")(?![\w-])") if parts else None
-
-        def unnamed(check):
-            return dict(check, fact=person.sub("the person", check.get("fact", ""))) if person else check
+        unnamed = masker(dev_env, "merge --from-checks")
         rest.append({"employers": [{"name": name, "verdict": entry.get("verdict"),
                                     "checks": {c: unnamed(k) for c, k in entry.get("checks", {}).items()},
                                     "environment": entry.get("environment")}
@@ -287,8 +310,35 @@ elif cmd == "record":
     if level not in el.FOUND_LEVELS:
         sys.exit(f"level must be one of {', '.join(el.FOUND_LEVELS)}")
     el.record(env, name, {cat: {"status": status, "level": level, "fact": extra.get("fact", ""),
-                                "source_url": extra.get("source", "")}}, person=person_flag)
-    print(name, cat, status, level, "(the person's own: a shared-list update asks first)" if person_flag else "")
+                                "source_url": extra.get("source", ""), "quick": True if quick_flag else None}},
+              person=person_flag)
+    print(name, cat, status, level, "(the person's own: a shared-list update asks first)" if person_flag else "",
+          "(from a quick check)" if quick_flag else "")
+elif cmd == "outgoing":
+    since = args[args.index("--since") + 1] if "--since" in args else ""
+    if since and not re.fullmatch(r"\d{4}-\d\d-\d\d", since):
+        sys.exit("--since takes a date: YYYY-MM-DD")
+    if "--out" not in args and not el.employers_dir(env):
+        sys.exit("outgoing: EMPLOYER_CHECKS is not set in job-search.env")
+    out_path = os.path.abspath(args[args.index("--out") + 1] if "--out" in args else
+                               os.path.join(el.employers_dir(env), f"outgoing-{el.today()}.json"))
+    unnamed = masker(env, "outgoing")
+    report, counts, quick = {"employers": []}, {}, 0
+    for name, entry in sorted(el.merged_entries(env, ("checks",)), key=lambda x: x[0].lower()):
+        # Findings only, as merge takes them: flagged, sourced, a settled level; never a decision or a second check.
+        checks = {c: unnamed({f: k[f] for f in el.SHARED_FIELDS if k.get(f)})
+                  for c, k in (entry.get("checks") or {}).items()
+                  if c in el.CATEGORIES and k.get("status") == "flagged" and k.get("source_url")
+                  and k.get("level", "direct") in el.LEVELS and k.get("checked", "") >= since}
+        if not checks:
+            continue
+        report["employers"].append({"name": name, "checks": checks})
+        for c, k in checks.items():
+            counts[c] = counts.get(c, 0) + 1
+            quick += bool(k.get("quick"))
+    el.save_json(out_path, report)
+    print(f"{out_path}: {len(report['employers'])} employers, {sum(counts.values())} findings ("
+          + ", ".join(f"{c} {n}" for c, n in sorted(counts.items())) + f"), {quick} from a quick check")
 elif cmd == "environment":
     if len(args) < 3:
         sys.exit(__doc__)

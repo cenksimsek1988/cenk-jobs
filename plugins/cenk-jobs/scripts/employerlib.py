@@ -64,7 +64,11 @@ LEVELS = ("direct", "indirect")
 # nothing and holds nothing up: the person is asked, and the search and the applications go on meanwhile.
 FOUND_LEVELS = LEVELS + ("undecided",)
 OWN_LEVELS = ("direct", "indirect", "none")
-FOUND_FIELDS = ("status", "level", "fact", "source_url", "basis")  # a check as found; a change makes a history item
+# A check as found; a change makes a history item. quick: true when the cheap check (excl-quick:, at most 2 searches)
+# found it and no full screen of that category has run since; a full screen's check replaces it.
+FOUND_FIELDS = ("status", "level", "fact", "source_url", "basis", "quick")
+# What a check takes to the shared list: merge, employer.py outgoing, the usage report.
+SHARED_FIELDS = FOUND_FIELDS + ("checked",)
 OWN_FIELDS = ("own_level", "own_why", "own_checked", "own_rules")  # the second check's: the person's only, never shared
 ENDED = ("rejected", "closed", "declined")  # PIPELINE stages after which an application no longer runs
 ACTIONS = ("exclude", "discuss", "allow")
@@ -884,6 +888,8 @@ def shared_update(env, new=None, apply=False):
             continue
         item = {"employer": entry_name, "category": cat, "was": was, "now": _check_text(now),
                 "fact": (now or {}).get("fact", ""), "source": (now or {}).get("source_url", "")}
+        if (now or {}).get("quick"):
+            item["quick"] = True  # shown as "from a quick check": one research pass, a second check is due
         own = entry_checks(env, entry).get(cat)
         if own and _found(own) == _found(now):
             continue  # their record holds this version already: nothing to update or ask
@@ -904,7 +910,8 @@ def shared_update(env, new=None, apply=False):
         setting = (f"{last.get('verdict')} since {last.get('date', '?')}" + (
             f" ({last['category']})" if last.get("category") else "") if last
                    else f"a finding you stated on {entry.get('opinion', '?')}")
-        changes = "; ".join(f"{labels.get(i['category'], i['category'])}: {i['was']} -> {i['now']}" for i in items)
+        changes = "; ".join(f"{labels.get(i['category'], i['category'])}: {i['was']} -> {i['now']}"
+                            + (" (from a quick check)" if i.get("quick") else "") for i in items)
         out["ask"].append({"employer": entry_name, "category": items[0]["category"], "changes": items,
                            "setting": setting, "fact": items[0]["fact"], "source": items[0]["source"],
                            "question": f"Shared list update for {entry_name}: {changes}. Your setting: {setting}. "
@@ -1196,7 +1203,8 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
         # An "unknown" never replaces a result someone already found (flagged or clear).
         if old and check.get("status") == "unknown":
             continue
-        if old and any(old.get(k) != check.get(k) for k in FOUND_FIELDS):
+        # quick alone is no new finding: a full screen that finds the same keeps the history and the second check.
+        if old and any(old.get(k) != check.get(k) for k in FOUND_FIELDS if k != "quick"):
             # A new finding: the second check of the old one does not carry over (it is due again).
             earlier = {k: v for k, v in old.items() if k != "history"}
             check["history"] = list(old.get("history") or []) + [dict(earlier, until=today())]

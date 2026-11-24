@@ -255,7 +255,7 @@ def report():
         outcomes.append(row)
     employers = []
     for name, entry in sorted(el.merged_entries(env), key=lambda x: x[0]):
-        cats = {c: {k: v for k, v in chk.items() if k in ("status", "level", "fact", "source_url", "checked", "basis")}
+        cats = {c: {k: v for k, v in chk.items() if k in el.SHARED_FIELDS}
                 for c, chk in entry.get("checks", {}).items() if chk.get("status") in ("flagged", "clear")
                 # A finding whose level is undecided stays out of a report: only a settled level is shared.
                 and not (chk.get("status") == "flagged" and chk.get("level") == "undecided")}

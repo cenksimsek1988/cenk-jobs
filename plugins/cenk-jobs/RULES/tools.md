@@ -18,7 +18,7 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `logins.py`: login state: set, sync, show.
 - `sessions.py`: the open sessions and the order to answer them: sync, set, order, show, lock, unlock.
 - `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
-  recheck-running, shared-update (`--apply`), split, repair-clear, import-tracker, merge.
+  recheck-running, shared-update (`--apply`), outgoing (`--since`), split, repair-clear, import-tracker, merge.
 - `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
   scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once).
 - `usage.py`: the usage log and the weekly usage report: log, due, run-due, report, mark-drafted, stats.

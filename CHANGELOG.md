@@ -6,6 +6,26 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.50.0] - 2026-11-24
+
+Lessons 208 and 212 of the job search: every exclusion found goes on the shared list, quick checks marked.
+
+### Added
+
+- `employer.py outgoing [--since <date>] [--out <file>]`: the person's findings for the shared list as a report file
+  that `employer.py merge` reads: every flagged, sourced check with a settled level, quick ones included, the person's
+  name masked, never a decision, verdict or second check. Default file: `EMPLOYERS_DIR/outgoing-<today>.json`.
+  Example: `12 employers, 15 findings (defence 6, israel 9), 6 from a quick check`.
+- `"quick": true` on a check found by the quick check alone (`excl-quick:`, at most 2 searches): `track.py sync`
+  sets it when no screen, second check or judge ran for the employer; by hand `employer.py record ... --quick`.
+
+### Changed
+
+- `employer.py merge`, the usage report and `shared-update` keep the quick flag; a shared-list question names "from
+  a quick check". On the shared list a full finding of the same level replaces a quick one, and a quick one never
+  replaces a full one, however new. In the records a full screen finding the same keeps the second check.
+- The fingerprint of a shared check includes the flag; a check without it keeps its fingerprint.
+
 ## [0.49.2] - 2026-11-23
 
 Lessons from the job search of 20-23 Nov: the 19:00 run that stood aside, and a hand-off's stale "not sent".
