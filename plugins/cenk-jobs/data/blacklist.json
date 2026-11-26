@@ -129,6 +129,29 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Affinidi",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Affinidi is owned by Temasek; Temasek also holds about 51% of ST Engineering, which since July 2020 has a 50/50 joint venture in Singapore (Proteus Advanced Systems) with state-owned Israel Aerospace Industries, selling the Blue Spear anti-ship missile (ST Engineering release, 21 Jul 2020). A tie through the owner's other holding, not Affinidi itself.",
+     "source_url": "https://www.stengg.com/en/newsroom/news-releases/st-engineering-and-iai-set-up-jv-to-market-advanced-naval-missile-systems",
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Affinidi makes identity and data software, no military line. Owner Temasek holds about 51% of ST Engineering (Singapore defence group): non-Western, ask.",
+     "source_url": "https://thesmartinvestor.com.sg/top-3-temasek-owned-singapore-dividend-blue-chip-stocks",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "Affirm",
    "aliases": [],
    "checks": {
@@ -247,20 +270,18 @@
      "level": "direct",
      "fact": "Labelbox, which operates Alignerr, announced on 18 Aug 2022 that it was one of several awardees of a US Air Force JADC2 IDIQ contract with a $950M ceiling, supplying software that prepares image, video and text data for military AI.",
      "source_url": "https://www.prnewswire.com/news-releases/labelbox-joins-air-forces-950-million-jadc2-effort-301608758.html",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "israel": {
      "status": "flagged",
      "level": "indirect",
      "fact": "Labelbox, which operates Alignerr, partners with Google Cloud to offer LLM human evaluation to Vertex AI customers (Labelbox, 9 Apr 2024); BDS's 'What to boycott' page lists Google as a pressure target for cloud and AI services to Israel's military under Project Nimbus.",
      "source_url": "https://labelbox.com/blog/google-cloud-partners-with-labelbox-to-offer-llm-human-evaluation-services/",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Alpaca",
@@ -299,20 +320,42 @@
      "level": "direct",
      "fact": "AWS provides Israel's Military Intelligence Directorate with a server farm that stores intelligence from mass surveillance of Gaza, used in some cases before airstrikes, +972 Magazine and Local Call report citing intelligence sources (4 Aug 2024).",
      "source_url": "https://www.972mag.com/cloud-israeli-army-gaza-amazon-google-microsoft/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "direct",
      "fact": "AWS runs a dedicated US defence offering: it supports each military service's JADC2 command-and-control initiative, took part in edge-computing tests for the Air Force's Advanced Battle Management System, and sells Modular Data Centers to DoD JWCC customers for the tactical edge.",
      "source_url": "https://aws.amazon.com/federal/defense/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
+  },
+  {
+   "name": "Analog Devices",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Own R&D centre in Herzliya, Israel (Globes, older report) and a 2025 allegation of component shipments to Elbit Systems (BHRRC summary). Elbit is a private firm, so this is a customer tie. List checks (BDS, UN OHCHR, Who Profits, AFSC) not run in the 2-search budget; HQ is in the US and the company was not found founded in Israel.",
+     "source_url": "https://en.globes.co.il/en/article-352354",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "ADI has an Aerospace & Defense business unit with defence solutions pages. HQ is in the US (Western), so the exclusion applies.",
+     "source_url": "https://wcm-cce.cldnet.analog.com/en/solutions/aerospace-and-defense/government-research-and-engineering.html",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Apple (via WA Consultants)",
@@ -379,20 +422,18 @@
      "level": "indirect",
      "fact": "Lemonade appears among the customer logos on Ashby's customers page; Lemonade's FY2023 10-K (Exhibit 21.1) lists its subsidiary Lemonade Ltd., incorporated in Israel.",
      "source_url": "https://www.ashbyhq.com/customers",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "indirect",
      "fact": "Ashby's customers page carries a testimonial from Slingshot Aerospace, which won a $69.2M US Space Force contract for AI-powered mission rehearsal and training of Guardians (Via Satellite, 15 Jul 2026).",
      "source_url": "https://www.ashbyhq.com/customers",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Atolls",
@@ -467,8 +508,8 @@
      "basis": "hit"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Billie",
@@ -515,12 +556,11 @@
      "level": "direct",
      "fact": "BNP Paribas is listed in the Don't Buy Into Occupation V report (Nov 2025) as no. 1 of 47 European creditors (US$41,480m, Jan 2023-Aug 2025) and no. 12 of the top 100 European investors (US$30,239m, Aug 2025) in 104 businesses it lists as involved in Israel's occupation.",
      "source_url": "https://dontbuyintooccupation.org/wp-content/uploads/2025/11/2025-DBIO-V-report-1.pdf",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "BNP Paribas Fortis",
@@ -531,20 +571,18 @@
      "level": "direct",
      "fact": "The Don't Buy Into Occupation coalition's 2024 report names BNP Paribas Fortis among the Belgian banks investing in companies active in Israeli settlements, and ranks BNP Paribas the largest European creditor of such companies for the fourth year running (The Brussels Times, 26 Nov 2024).",
      "source_url": "https://www.brusselstimes.com/belgium/1328338/belgian-banks-investing-in-massive-violations-of-international-law-in-palestine-tbtb/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "indirect",
      "fact": "The Don't Buy Into Occupation report says BNP Paribas lends USD 91 million to Elbit Systems, a supplier to the Israeli army (11.11.11 press release, 11 Dec 2023).",
      "source_url": "https://pers.11.be/new-report-european-banks-invest-massively-in-companies-in-occupied-palestinian-territory",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Brainbridge IT Staffing",
@@ -579,16 +617,20 @@
    "aliases": [],
    "checks": {
     "israel": {
-     "status": "clear",
-     "checked": "2026-11-06"
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Majority owner Mastercard (acquisition completed 3 Aug 2026, The Block) runs Mastercard Israel and Dynamic Yield's head office in Tel Aviv / Ramat Gan.",
+     "source_url": "https://careers.mastercard.com/us/en/tel-aviv-israel",
+     "quick": true,
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "clear",
      "checked": "2026-11-06"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Camunda",
@@ -676,15 +718,23 @@
    "checks": {
     "defence": {
      "status": "flagged",
-     "level": "indirect",
-     "fact": "On 2 Feb 2026 Celonis launched 'Celonis for Defense & Security', an initiative built on its process-intelligence platform for defence logistics, maintenance and supply chains; the release names KNDS, Navantia, CycloTech and Daimler Truck as existing defence-supplier customers.",
-     "source_url": "https://www.celonis.com/news/press/celonis-launches-defense-security-initiative-to-drive-mission-readiness",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "level": "direct",
+     "fact": "Celonis sells its defence line to armed forces itself: its defence page names the US Department of Defense, Navy and Air Force as users (finance and audit readiness, procure-to-pay, logistics, depot maintenance), and its job ads sell to the German Bundeswehr. 'Celonis for Defense & Security' launched 2 Feb 2026 (customers KNDS, Navantia).",
+     "source_url": "https://www.celonis.com/solutions/defense",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Celonis's sole official partner in Israel, ERGO Consulting Group (Kfar Saba), offers Celonis to Israel's defence industries and public sector and names no customer: direct under the person's presumption rule of 10 Nov 2026 (a defence product offered in a state without named customers counts as sold to its army or defence ministry). No named Israeli military, ministry or arms-maker buyer found.",
+     "source_url": "https://www.celonis.com/partner/find-partner",
+     "quick": true,
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Circle (circle.so)",
@@ -859,16 +909,20 @@
    "aliases": [],
    "checks": {
     "israel": {
-     "status": "clear",
-     "checked": "2026-11-06"
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Datadog runs an engineering site in Tel Aviv: its Director, Engineering posting (open 10 Nov 2026) says the site builds Product Analytics, Universal Service Monitoring, Security Monitoring and Software Delivery tools. 4 of its 400 open jobs were in Israel on 10 Nov 2026 (this one and 3 account executives). It bought the Israeli companies Seekret (Aug 2022) and OzCode. No contract with Israel's government, military or police found on 10 Nov 2026.",
+     "source_url": "https://careers.datadoghq.com/detail/8098863/",
+     "quick": true,
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "clear",
      "checked": "2026-11-06"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Dataroid (Commencis)",
@@ -891,12 +945,11 @@
      "level": "indirect",
      "fact": "Bain Capital, Deltatre's majority shareholder (Deltatre, 26 Mar 2026), lists ITP Aero among its current private-equity investments; ITP Aero develops, produces and maintains the Eurofighter's EJ200 engine and is a partner in the TP400 (A400M) and MTR390-E (Tiger helicopter) military engines.",
      "source_url": "https://www.itpaero.com/en/defence/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Denodo",
@@ -915,16 +968,28 @@
    "aliases": [],
    "checks": {
     "israel": {
-     "status": "clear",
-     "checked": "2026-11-06"
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Deutsche Bank's own wealth-management site lists an office in Israel: Deutsche Bank Global Markets Ltd., Alrov Tower, 46 Rothschild Blvd, Tel Aviv (7 Nov 2026). Globes (6 Mar 2024) also names it one of 4 underwriters of Israel's USD 8 bn wartime bond sale.",
+     "source_url": "https://wealth.db.com/en/locations/europe-middle-east-and-africa/israel.html",
+     "quick": true,
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "clear",
      "checked": "2026-11-06"
+    },
+    "climate": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Banking on Climate Chaos, 17th edition (Rainforest Action Network, 8 Jun 2026): Deutsche Bank's fossil-fuel financing rose 20% in 2025 over 2024.",
+     "source_url": "https://www.ran.org/press-releases/bocc26/",
+     "quick": true,
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Devoteam",
@@ -1067,20 +1132,18 @@
      "level": "direct",
      "fact": "SAP, which completed its purchase of Dremio in July 2026, houses its Israeli R&D centre, SAP Labs (about 800 staff), in a NIS 240m Ra'anana building; SAP Israel's local customers include the government and the Israeli army (Times of Israel, 28 May 2017).",
      "source_url": "https://www.timesofisrael.com/sap-sets-up-new-67-million-hq-in-raanana/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "direct",
      "fact": "SAP NS2, an independent US subsidiary of Dremio's parent SAP SE, announced a $1bn IDIQ contract with the US Army, awarded in Sept 2025 and running to Sept 2035, for RISE with SAP enterprise resource planning, supply-chain and analytics software (SAP NS2 release, 23 Oct 2025).",
      "source_url": "https://www.prnewswire.com/news-releases/sap-ns2-announces-1b-contract-with-united-states-army-302582039.html",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "DSV - Global Transport and Logistics",
@@ -1215,20 +1278,42 @@
      "level": "direct",
      "fact": "On 1 Jul 2019 Israel Police's Technology and Communications Division sought to renew its Elasticsearch subscription via Matrix, the product's exclusive marketer in Israel: about NIS 7.4M over 4 years to 30 Sep 2023, for dispatch-centre, GIS patrol-car tracking and licence-plate-recognition systems.",
      "source_url": "https://mr.gov.il/ilgstorefront/he/p/attachment/005056BF4DAB1EDABCC014930793E123/%D7%94%D7%9E%D7%9C%D7%A6%D7%95%D7%AA%20%D7%9E%D7%A7%D7%A6%D7%95%D7%A2%D7%99%D7%95%D7%AA",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "indirect",
      "fact": "Elastic's defense industry page says military agencies use Elastic to eliminate data silos across commands and weapon systems, offers air-gapped and FedRAMP deployments, and names NCIS, Army CERDEC and Air Combat Command.",
      "source_url": "https://www.elastic.co/industries/public-sector/defense",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
+  },
+  {
+   "name": "Elbit Systems Deutschland",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Owner Elbit Systems: HQ Haifa, Israel; main supplier of Israel's land-based military equipment.",
+     "source_url": "https://en.wikipedia.org/wiki/Elbit_Systems",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Elbit Systems produces military systems (UAS, EW, SIGINT, radios); Elbit Systems Deutschland is its wholly owned subsidiary (ex Telefunken RACOMS, renamed 2020).",
+     "source_url": "https://en.wikipedia.org/wiki/Elbit_Systems",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Eligo Group of Companies",
@@ -1245,6 +1330,22 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Engel & Völkers",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Majority owner Permira (60%) has a Head of Israel based in Tel Aviv and a Tel Aviv representative office since Oct 2020; E&V itself: no Israel shop found; neither on BDS current targets nor in UN database A/HRC/60/19.",
+     "source_url": "https://www.permira.com/people/directory/ran-maidan/",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "EPAM Systems",
@@ -1395,6 +1496,22 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Filigran",
+   "aliases": [],
+   "checks": {
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Own page 'Enhancing national security' and a whitepaper for defence and government sectors; the French Ministry of Armed Forces named as client in the press. France is a Western country. Found by the search of 13 Nov 2026, one research pass; second check due.",
+     "source_url": "https://filigran.io/public-sector/",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "Findr",
    "aliases": [],
    "checks": {
@@ -1519,12 +1636,11 @@
      "level": "direct",
      "fact": "Precision Castparts, a subsidiary of GEICO's parent Berkshire Hathaway, makes investment castings and forgings for armament applications and components for military aerospace (Berkshire 10-K for FY2025).",
      "source_url": "https://www.sec.gov/Archives/edgar/data/1067983/000119312526083899/brka-20251231.htm",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Gelecek Varlık Yönetimi",
@@ -1559,8 +1675,8 @@
      "basis": "tie"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-07"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "GetYourGuide",
@@ -1687,20 +1803,18 @@
      "level": "direct",
      "fact": "Time (12 Apr 2024) reported a draft contract in which Google billed Israel's Ministry of Defense over US$1M for Google Cloud consulting at a 15% Nimbus-framework discount; the ministry already had its own Google Cloud landing zone.",
      "source_url": "https://time.com/6966102/google-contract-israel-defense-ministry-gaza-war/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "direct",
      "fact": "Google Public Sector announced a contract with a US$200M ceiling from the US Department of Defense's Chief Digital and AI Office (CDAO) to supply frontier AI and cloud infrastructure for defence challenges (Google Cloud blog, 14 Jul 2025).",
      "source_url": "https://cloud.google.com/blog/topics/public-sector/google-public-sector-awarded-200-million-contract-to-accelerate-ai-and-cloud-capabilities-across-department-of-defenses-chief-digital-and-artificial-intelligence-office-cdao",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "GR8 Tech",
@@ -1851,8 +1965,7 @@
      "level": "indirect",
      "fact": "BOSS is the official fashion partner of Maccabi Tel Aviv FC through a collaboration with FACTORY 54, in its third year in Jan 2023, and has a flagship store at Ramat Aviv mall, Tel Aviv (Maccabi Tel Aviv, 10 Jan 2023).",
      "source_url": "https://www.maccabi-tlv.co.il/?p=276768",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     },
     "human_rights": {
      "status": "flagged",
@@ -1863,8 +1976,8 @@
      "basis": "hit"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "HumanIT Digital Consulting (client: business-aviation tech company)",
@@ -1935,6 +2048,22 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Imperva",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Imperva's own locations page lists two offices in Israel, Tel Aviv and Rehovot (7 Nov 2026); founded in Israel in 2002, headquarters moved to the US in 2012, about 500 of 1,400 staff at its Tel Aviv development centre (Globes, 25 Jul 2023); owned by Thales since Dec 2023.",
+     "source_url": "https://www.imperva.com/Company/Contact",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "INFINNI",
    "aliases": [],
    "checks": {
@@ -1995,20 +2124,18 @@
      "level": "indirect",
      "fact": "Integrity360 lists Tufin among its technology partners; Tufin's 2019 SEC prospectus puts its corporate headquarters and main R&D team in Tel Aviv, Israel.",
      "source_url": "https://www.integrity360.com/partners",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "indirect",
      "fact": "Integrity360 lists Thales, a French aerospace and defence group that makes military systems, among its technology partners.",
      "source_url": "https://www.integrity360.com/partners",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "IntelliCare",
@@ -2159,8 +2286,8 @@
      "basis": "hit"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "JustMarkets",
@@ -2207,12 +2334,11 @@
      "level": "direct",
      "fact": "Microsoft, which owns King through Activision Blizzard, is listed by BDS as a consumer-boycott priority target; BDS calls for boycotting Microsoft's Xbox and gaming, cutting institutional contracts with Microsoft and divesting from it.",
      "source_url": "https://bdsmovement.net/get-involved/what-to-boycott",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "knowmad mood",
@@ -2301,20 +2427,18 @@
      "level": "direct",
      "fact": "Labelbox announced it was awarded a place on the US Air Force's multiple-award JADC2 IDIQ contract (USD 950M ceiling) to supply its AI data software for Joint All-Domain Command and Control capability (Labelbox release, 18 Aug 2022).",
      "source_url": "https://www.prnewswire.com/news-releases/labelbox-joins-air-forces-950-million-jadc2-effort-301608758.html",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "israel": {
      "status": "flagged",
      "level": "indirect",
      "fact": "Labelbox partners with Google Cloud to offer LLM human-evaluation services to Vertex AI customers (Labelbox blog, 9 Apr 2024); BDS lists Google as a pressure target over Project Nimbus, its cloud contract with the Israeli government and military (BDS 'What to boycott', seen Nov 2026).",
      "source_url": "https://labelbox.com/blog/google-cloud-partners-with-labelbox-to-offer-llm-human-evaluation-services/",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Landytech",
@@ -2327,6 +2451,30 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Leonardo",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "AFSC Investigate puts Leonardo on its BDS Divestment Shortlist (valid as of 30 Jan 2024): Leonardo OTO Melara naval guns on Israeli Navy Sa'ar 4.5/5/6 warships (the Sa'ar 6 first used on 16 Oct 2023 in the attacks on Gaza), 30 M-346 trainer jets sold to Israel in 2012, and the 2022 merger of its US subsidiary Leonardo DRS with Israeli military radar maker RADA.",
+     "source_url": "https://investigate.afsc.org/company/leonardo",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "SIPRI Top 100 arms producers (Dec 2025) ranks Leonardo 12th in the world for 2024: arms revenue USD 13.83 bn, 72% of its total revenue.",
+     "source_url": "https://www.sipri.org/sites/default/files/2025-11/fs_2512_top_100_2024.pdf",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Levy Professionals",
@@ -2373,20 +2521,18 @@
      "level": "direct",
      "fact": "Liebherr's aerospace Defense market page says it is a key supplier to the Eurofighter Typhoon and supplies air management for the Rafale, flight control and air management systems for the A400M, major systems for the Eurodrone and flight and environmental control parts for the NH90.",
      "source_url": "https://www.liebherr.com/en-int/aerospace-and-transportation-systems/markets/defense/defense-7174919",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "israel": {
      "status": "flagged",
      "level": "direct",
      "fact": "Who Profits lists Liebherr International (Liebherr-International AG) under the Wall and checkpoints, settlement enterprise and occupied-land construction, saying Liebherr 942 and 944 excavators were documented building the separation Wall at Ni'lin in the occupied West Bank (entry valid to 2017).",
      "source_url": "https://www.whoprofits.org/companies/company/3758?liebherr-international",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Lightspeed Commerce",
@@ -2489,12 +2635,11 @@
      "level": "direct",
      "fact": "Mastercard's careers site lists its Tel Aviv office in One Tower, Ramat Gan, as the headquarters of Mastercard Israel and of Dynamic Yield, which Mastercard bought in full in April 2022.",
      "source_url": "https://careers.mastercard.com/us/en/tel-aviv-israel",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Match Profiler",
@@ -2621,12 +2766,11 @@
      "level": "direct",
      "fact": "Migros One is the digital subsidiary of Migros Ticaret, which Anadolu Group controls. Anadolu Savunma, an Anadolu Group brand that develops military vehicles, hosted Turkey's Defence Industries Presidency (SSB) at its production facilities on 23-24 Sep 2026 (company statement, 28 Sep 2026).",
      "source_url": "https://www.foreks.com/haber/detay/6aba473a95016b5817e61221/FRKS/tr/ssb-kara-araclari-daire-baskanligi-heyeti-anadolu-savunma-uretim-tesislerini-ziyaret-etti-28-09-26/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Mirakl",
@@ -2677,12 +2821,11 @@
      "level": "direct",
      "fact": "MoneyPay is a subsidiary of Migros Ticaret, which Anadolu Group controls. Anadolu Defence (Anadolu Savunma), an Anadolu Group brand active in defence since 2017, launched the SEYIT 6x6 tactical wheeled vehicle and the KIA light tactical vehicle at IDEF 2025 (press conference, 24 Jul 2025).",
      "source_url": "https://defenceturkey.com/news/anadolu-defence-introduces-seyit-6x6-tta-and-kia-ltv",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "MongoDB",
@@ -2961,6 +3104,22 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Northrop Grumman",
+   "aliases": [],
+   "checks": {
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Wikidata (Northrop Grumman Corporation): arms industry",
+     "source_url": "https://www.wikidata.org/wiki/Q329953",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "NTT DATA Europe & Latam",
    "aliases": [],
    "checks": {
@@ -3029,6 +3188,22 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Okta",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Israel development center since the Spera acquisition (Dec 2023); bought Tel Aviv-based Axiom Security (2025).",
+     "source_url": "https://en.globes.co.il/en/article-1001519918",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "Oliver Bernard (agency)",
    "aliases": [],
    "checks": {
@@ -3095,6 +3270,30 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "OutSystems",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "OutSystems Developer Cloud region in Israel since 31 Jan 2024; resellers in Israel; no own office there. Found by the search of 13 Nov 2026, one research pass; second check due.",
+     "source_url": "https://www.outsystems.com/product-updates/odc-cloud-region-israel",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "A US Army system built by a partner and Portuguese Air Force core systems run on its platform; no defence product line found. Found by the search of 13 Nov 2026, one research pass; second check due.",
+     "source_url": "https://www.outsystems.com/case-studies/bam-technologies-us-army",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Owen Thomas | B Corp (recruiter; client unnamed, global tech business)",
@@ -3271,10 +3470,18 @@
     "defence": {
      "status": "clear",
      "checked": "2026-11-06"
+    },
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "AXA has owned 51% of Prima since 28 Nov 2025 (AXA press release); AXA is a consumer boycott priority target on the BDS movement's current page of companies to boycott and is profiled on AFSC Investigate (valid as of 1 May 2026).",
+     "source_url": "https://www.axa.com/press/press-releases/axa-completes-the-acquisition-of-a-majority-stake-in-prima",
+     "quick": true,
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Proxify",
@@ -3421,12 +3628,11 @@
      "level": "direct",
      "fact": "REWE's German online shop offered two Hermon wines and a Yarden white labelled 'Israel' that Frankfurter Rundschau research traced to occupied territories; REWE took the Yarden wine offline pending review (BHRRC, 4 Feb 2026).",
      "source_url": "https://www.business-humanrights.org/en/latest-news/israelopt-deutsche-supermarktketten-verkaufen-laut-recherche-weine-aus-besetzten-gebieten-mit-der-herkunftsangabe-israel/",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "RGI Group",
@@ -3461,12 +3667,11 @@
      "level": "indirect",
      "fact": "Rightyon's homepage says it builds tailored projects with '18 years of defence-industry experience' and lists defence alongside textiles, aviation and retail among its sectors (seen Nov 2026).",
      "source_url": "https://www.rightyon.com/",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Robert Walters (recruiter; client bank not named)",
@@ -3501,8 +3706,24 @@
      "basis": "hit"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
+  },
+  {
+   "name": "Roland Berger",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "No Israel office: Middle East offices are Abu Dhabi, Doha, Dubai, Manama, Riyadh; Wikipedia names no Israeli office. Partner based in Israel: 11 Jan 2022 MoU with Start-Up Nation Central (non-profit headquartered in Tel Aviv) for joint initiatives, research and marketing to bring Israeli tech firms to the GCC. Also a Roland Berger study with the Israel Export Institute on Israel's automotive start-ups (date not checked).",
+     "source_url": "https://rolandberger.com/en/Locations/Middle-East/Offices",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Runtime Group",
@@ -3519,6 +3740,22 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "S&you (client: Aerospace & Defence company, Rome)",
+   "aliases": [],
+   "checks": {
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Employer (direct hire) is an Aerospace & Defence company in Rome building command-and-control systems (posting text, Indeed, 3 Nov 2026).",
+     "source_url": "https://to.indeed.com/aagrwgbgpxph",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Sabadell Digital (Banco Sabadell)",
@@ -3669,12 +3906,11 @@
      "level": "direct",
      "fact": "BDS lists Siemens (Germany) among its consumer boycott priority targets as the main contractor for the Euro-Asia Interconnector, an Israel-EU undersea power cable planned to connect Israeli settlements to Europe (BDS 'What to Boycott', Nov 2026).",
      "source_url": "https://bdsmovement.net/get-involved/what-to-boycott",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "SIXT",
@@ -3753,6 +3989,22 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Snyk",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Founded 2015 out of Tel Aviv and London; office in Tel Aviv.",
+     "source_url": "https://en.wikipedia.org/wiki/Snyk",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "Social Discovery Group",
    "aliases": [],
    "checks": {
@@ -3799,6 +4051,22 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Solaris SE",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Majority owner SBI Holdings has an Israel affiliate/office, SBI JI Innovation Advisory (Tel Aviv), per its Integrated Report 2024; Solaris itself: offices Berlin, Paris, Milan, Madrid, no Israel; neither on BDS current targets nor in UN database A/HRC/60/19.",
+     "source_url": "https://www.sbigroup.co.jp/english/investors/library/annualreport/pdf/2024ar_e-132.pdf",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Solera Holdings",
@@ -3851,6 +4119,29 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Spotify",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Israeli telecom Partner Communications (entry 67 in the UN 2020 database of businesses tied to settlements) launched Spotify for its TV subscribers (Globes, 2019); bdsmovement.net carries a PACBI consumer-boycott call on Spotify citing that deal (24 Feb 2026). Not on the BDS What to boycott list (Dec 2024).",
+     "source_url": "https://bdsmovement.net/boycott-spotify",
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Spotify makes no arms; executive chairman Daniel Ek's firm Prima Materia led Helsing's EUR 600m round (Jun 2025) and Ek chairs Helsing (German defence AI)",
+     "source_url": "https://www.thestar.com.my/tech/tech-news/2025/06/17/german-defence-start-up-helsing-raises-600-million-euros-in-latest-investment-round",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "Squarespace",
@@ -3927,6 +4218,22 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Stripe",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Own sales team in Israel (job ad 'Account Executive, Enterprise Grower (Israel)', Aug 2026; operations reported since Jan 2022); Israel is not among the countries where it serves businesses. Found by the search of 13 Nov 2026, one research pass; second check due.",
+     "source_url": "https://www.calcalistech.com/articles/0,7340,L-3926338,00.html",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "SUMEX AG",
@@ -4097,20 +4404,18 @@
      "level": "direct",
      "fact": "BNP Paribas S.A., TEB's majority owner, has a representative office in Tel Aviv, listed by the Bank of Israel among the representative offices of foreign banks in Israel (list updated 1 Dec 2024).",
      "source_url": "https://boi.org.il/media/x0hn21ep/202423en.pdf",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     },
     "defence": {
      "status": "flagged",
      "level": "indirect",
      "fact": "BNP Paribas, TEB's majority owner, deployed EUR 24 billion at end-2024 to large groups and SMEs, of which EUR 12 billion was directly attributable to the defence sector, mainly in NATO countries (BNP Paribas press release, 6 Mar 2025).",
      "source_url": "https://invest.bnpparibas/document/bnp-paribas-reaffirms-its-long-standing-commitment-to-the-defense-sector-and-its-corporate-clients",
-     "checked": "2026-11-06",
-     "basis": "tie"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 1,
-   "updated": "2026-11-06"
+   "reports": 2,
+   "updated": "2026-11-24"
   },
   {
    "name": "Tebi",
@@ -4165,6 +4470,46 @@
    "updated": "2026-11-06"
   },
   {
+   "name": "Telespazio",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Majority owner Leonardo (67%; Thales 33%) is on AFSC Investigate's BDS Divestment Shortlist (valid as of 30 Jan 2024) for naval guns on Israeli Navy warships, M-346 jets sold to Israel and its 2022 merger with Israeli military radar maker RADA.",
+     "source_url": "https://investigate.afsc.org/company/leonardo",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Leonardo 67% / Thales 33% JV; military satellite communications (SICRAL 1, Syracuse IV services).",
+     "source_url": "https://en.wikipedia.org/wiki/Telespazio",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
+   "name": "Tenable",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "indirect",
+     "fact": "Acquired Israel-based Indegy (2019), Ermetic (2023) and Eureka (2024): own subsidiaries/teams in Israel.",
+     "source_url": "https://en.wikipedia.org/wiki/Tenable,_Inc.",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
+  },
+  {
    "name": "Tenth Revolution Group",
    "aliases": [],
    "checks": {
@@ -4195,6 +4540,30 @@
    },
    "reports": 1,
    "updated": "2026-11-06"
+  },
+  {
+   "name": "Thales",
+   "aliases": [],
+   "checks": {
+    "israel": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "Disclose (13 Mar 2025): 12 invoices from 2018 to 2023 show Thales sold about EUR 2 m of drone parts (transponders, collision-avoidance radars, radar altimeters) to Israel Aerospace Industries for the Heron TP and to Elbit Systems for the Hermes 900; Thales confirmed sales to Israeli entities and called the parts non-lethal.",
+     "source_url": "https://disclose.ngo/en/article/arms-sales-to-israel-frances-thales-supplying-equipment-for-armed-drones-since-2018",
+     "quick": true,
+     "checked": "2026-11-24"
+    },
+    "defence": {
+     "status": "flagged",
+     "level": "direct",
+     "fact": "SIPRI Top 100 arms producers (Dec 2025) ranks Thales 15th in the world for 2024: arms revenue USD 11.8 bn, 53% of its total revenue.",
+     "source_url": "https://www.sipri.org/sites/default/files/2025-11/fs_2512_top_100_2024.pdf",
+     "quick": true,
+     "checked": "2026-11-24"
+    }
+   },
+   "reports": 1,
+   "updated": "2026-11-24"
   },
   {
    "name": "That Recruitment Company (client: insurance software company, not named)",
@@ -4521,12 +4890,11 @@
      "level": "direct",
      "fact": "Vonage Apps. Ltd., in Israel, is listed as a subsidiary in Exhibit 21.1 (List of Subsidiaries) of Vonage Holdings Corp.'s 10-K for FY2021.",
      "source_url": "https://www.sec.gov/Archives/edgar/data/1272830/000127283022000040/a10-k2021exhibit211.htm",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Wallapop",
@@ -4677,12 +5045,11 @@
      "level": "direct",
      "fact": "Zendesk's Sub-processor Policy (effective 2 Sep 2026 for new customers) lists Unleash Labs Ltd., Israel, under 'Zendesk Group Sub-processors', the Zendesk Group members through which Zendesk employs personnel.",
      "source_url": "https://support.zendesk.com/hc/en-us/articles/4408883061530-Sub-processor-Policy",
-     "checked": "2026-11-06",
-     "basis": "hit"
+     "checked": "2026-11-24"
     }
    },
-   "reports": 2,
-   "updated": "2026-11-06"
+   "reports": 3,
+   "updated": "2026-11-24"
   },
   {
    "name": "Zyte",
@@ -4721,7 +5088,7 @@
    "updated": "2026-11-06"
   }
  ],
- "_about": "The shared employer blacklist of the cenk-jobs plugin: per employer and category, a sourced check (flagged, or clear when someone checked and found nothing). Built from users' usage reports by employer.py merge; it holds no person's data. A flagged check needs its source.",
+ "_about": "The shared employer blacklist of the cenk-jobs plugin: per employer and category, a sourced check (flagged, or clear when someone checked and found nothing). Built from users' usage reports by employer.py merge; it holds no person's data. A flagged check needs its source. An 'environment' block holds what employee reviews say (rating, number of reviews, complaint topics, source, date); it never decides anything.",
  "categories": [
   "israel",
   "defence",
@@ -4729,7 +5096,8 @@
   "climate",
   "sexism",
   "human_rights",
-  "working_conditions"
+  "working_conditions",
+  "sanctions"
  ],
- "updated": "2026-11-06"
+ "updated": "2026-11-24"
 }

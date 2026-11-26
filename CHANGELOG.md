@@ -6,6 +6,16 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.50.1] - 2026-11-24
+
+The shared employer list takes the findings of one person's search since the plugin began, quick checks marked.
+
+### Changed
+
+- `data/blacklist.json`: 52 employers, 75 findings merged (19 employers and 30 categories new, 3 clear results now
+  flagged, 36 findings newer or stronger); 32 findings marked "from a quick check". A quick finding kept the full one
+  already listed (6). Findings whose level is undecided were left out, as merge requires.
+
 ## [0.50.0] - 2026-11-24
 
 Lessons 208 and 212 of the job search: every exclusion found goes on the shared list, quick checks marked.
