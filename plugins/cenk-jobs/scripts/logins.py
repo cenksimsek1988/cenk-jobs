@@ -19,7 +19,7 @@ application waits on it (since <date>)", the earlier note kept in its history.
 Example: `set "Acme Jobs" signed-in "no open job: the offer closed, 6 Nov 2026"`.
 The file (LOGINS in job-search.env) is the one place login state lives: the dashboard's Logins tab and its "Do now"
 list read it, and each job-site row points at the tracker's jobs by id instead of repeating them. Claude writes it at
-every session's health check: a connector's status from one cheap call, a site's from what the person or the browser
+every session's setup check: a connector's status from one cheap call, a site's from what the person or the browser
 showed. Add --env <job-search.env> anywhere to pick the env file. Every write goes through recordlib.py (STALE, exit
 3: run the command again).
 """
@@ -53,7 +53,7 @@ BASE = ""
 def load():
     global BASE
     data, BASE = recordlib.load(env, "logins", {
-        "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each health check.",
+        "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check.",
         "logins": []})
     return data
 

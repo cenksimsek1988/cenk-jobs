@@ -1,7 +1,7 @@
 """Usage log and the usage report the person may share with the plugin's developer (only with their yes).
 
 python -I usage.py log <step> <ok|failed|stopped> ["<note>"] [variant=<name>]
-                                                               one line per routine step (health check, gmail,
+                                                               one line per routine step (setup check, gmail,
                                                                search, screen, apply, folders, dashboard, prep, ...);
                                                                the note stays local, it never goes into a report;
                                                                step "run" with started, then ok|failed|stopped,

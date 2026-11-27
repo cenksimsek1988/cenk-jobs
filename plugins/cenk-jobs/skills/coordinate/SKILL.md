@@ -60,7 +60,7 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
    lines wait for the sign-in round, its other lines for the last list (RULES.md, "Apply order"). Example: "sign in
    to Workday · Acme: 2 planned" comes after the applications that need nothing. With nobody there, each goes in
    Do now.
-6. The health check (RULES/run.md), then the calendar check (RULES/hiring-steps.md, "Calendar").
+6. The setup check (RULES/run.md), then the calendar check (RULES/hiring-steps.md, "Calendar").
 7. The Questions page's answers: `questions.py record`, then `build` and write the page in the same turn, so the
    jobs they free go on in this run and the page shows them done; act on each "act on" line; bring up every
    "Discuss" in the chat.
@@ -172,12 +172,19 @@ state from these rows.
 - New sessions start with the `SESSION_MODEL` that `choices.py show` prints (`start_session`'s `model`; default
   `sonnet`, also when empty), except an essays round and study for a step, which take the main session's model. The app takes the main session's model
   or a cheaper one and ignores a higher one: then say so to the person.
-- A fresh coordinator per day: at the start of each turn the person's message started, never inside a run,
-  `cost.py context`. "hand off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by
-  default): write `handoffs/job-search-coordinator.md`, `sessions.py unlock`, start a fresh session in the main
-  folder ("Run /cenk-jobs:coordinate. The person asked: <their request, in a few words>."), tell the person in one
-  line to go on there, with its link, and do nothing more here. Seen 6-18 Nov: one coordinator ran 12 days, its
-  context up to 966k, and cost 241M W, half of all.
+- A fresh coordinator is the person's choice: at the start of each turn the person's message started, never inside a
+  run, `cost.py context`. "hand off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by
+  default): one line at the end of that turn's answer, then go on as usual. Example: "This coordinator holds 420k
+  tokens since 22 Nov: hand off to a fresh one?" Asked once a day; never start one alone. Seen 24 Nov: one started
+  after a one-line answer; the person keeps a coordinator until they open a new one. Seen 6-18 Nov: one coordinator
+  ran 12 days, its context up to 966k, and cost 241M W, half of all.
+- On the person's yes: write `handoffs/job-search-coordinator.md`, `sessions.py unlock`, start a fresh session in the
+  main folder whose brief holds the person's request, so it runs at once ("Run /cenk-jobs:coordinate. The person
+  asked: <their request, in a few words>."), tell the person in one line to go on there, with its link, and do
+  nothing more here.
+- A coordinator this one started that waits at a prompt cannot be stopped or archived from here: take the lock back
+  (`sessions.py lock <own id>`), name that session to the person with its link to close, and go on as the
+  coordinator. Seen 24 Nov.
 
 ## Pieces
 

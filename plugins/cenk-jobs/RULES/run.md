@@ -1,8 +1,8 @@
 # cenk-jobs rules: run
 
-A part of `RULES.md`. Read when you run the health check, or create or refresh the dashboard.
+A part of `RULES.md`. Read when you run the setup check, or create or refresh the dashboard.
 
-## The health check
+## The setup check
 
 A step of the run (/cenk-jobs:coordinate, "Each run"):
 

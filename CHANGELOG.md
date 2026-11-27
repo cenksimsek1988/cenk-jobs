@@ -6,6 +6,20 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.50.2] - 2026-11-27
+
+Lessons 205-207 of the job search: a fresh coordinator only on the person's yes, and "setup check".
+
+### Changed
+
+- The coordinator never starts a fresh coordinator alone: when `cost.py context` says "hand off", it adds one line
+  to its answer, once a day, and goes on. Example: "This coordinator holds 420k tokens since 22 Nov: hand off to a
+  fresh one?" On yes: the hand-off, unlock, and a fresh session whose brief holds the person's request. Seen 24 Nov:
+  one started after a one-line answer.
+- A coordinator it started that waits at a prompt cannot be stopped from there: the older one takes the lock back
+  and names that session to the person, with its link, to close.
+- "Health check" is "setup check" in every text: the person read "health check" as a check of their own health.
+
 ## [0.50.1] - 2026-11-24
 
 The shared employer list takes the findings of one person's search since the plugin began, quick checks marked.

@@ -8,7 +8,7 @@ Usage: python -I check_setup.py [--env] [<job-search.env or main folder>]
        check runs the same way as every other script)
 Prints one line per check (OK / WARN / FAIL) and exits 1 if anything FAILs. It changes nothing.
 Logins and connectors (Gmail, Google Calendar, Google Drive, Claude in Chrome, job sites) cannot be seen from a
-script: every run checks those with its own tools (RULES/run.md, "The health check").
+script: every run checks those with its own tools (RULES/run.md, "The setup check").
 """
 import importlib.util
 import json

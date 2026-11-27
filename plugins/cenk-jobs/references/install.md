@@ -1,6 +1,6 @@
 # Programs: checks and install lines
 
-Read by /cenk-jobs:setup, step 1, and by a session whose health check names a missing program.
+Read by /cenk-jobs:setup, step 1, and by a session whose setup check names a missing program.
 
 - Check each program:
 

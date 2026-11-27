@@ -65,7 +65,7 @@ FILES = {
                   "not to apply).",
         "jobs": []},
     os.path.join(home, "apply", "logins.json"): {
-        "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each health check (logins.py).",
+        "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check (logins.py).",
         "logins": []},
     os.path.join(home, "apply", "pipeline.json"): {
         "_about": "Hiring stage per sent job (key = job id), written only by track.py step and track.py outcome. "

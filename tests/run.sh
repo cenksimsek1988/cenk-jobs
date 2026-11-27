@@ -4944,6 +4944,13 @@ check "record 0.50.0: a full check finding what the quick one found drops the fl
     "$1" -I "$2/q.py" "$3/apply/employer-checks.json" "employers.Phi AG.checks.defence.history" absent' _ "$PY" "$T" "$H"
 (cd "$T" && "$PY" -I "$S/employer.py" outgoing --out q50-bare.json --env "$ENVF" >/dev/null 2>&1)
 check "outgoing --out 0.50.0: a bare file name is written in the current folder" test -s "$T/q50-bare.json"
+# --- 0.50.2: a fresh coordinator on the person's yes; "setup check" ------------------------------------------------
+check "0.50.2 rules: the coordinator asks before a fresh one; a waiting one is named; no health check left" sh -c '
+    grep -q "^- A fresh coordinator is the person.s choice" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "never start one alone" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "cannot be stopped or archived from here: take the lock back" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "^## The setup check" "$1/RULES/run.md" &&
+    ! grep -rqi "health check" "$1/RULES.md" "$1/RULES" "$1/skills" "$1/references" "$1/scripts" "$1/templates"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

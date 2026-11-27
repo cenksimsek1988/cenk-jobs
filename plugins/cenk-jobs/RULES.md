@@ -54,7 +54,7 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 
 ## Every run
 
-The run's order is /cenk-jobs:coordinate's "Each run" list; the health check and the dashboard: `RULES/run.md`.
+The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and the dashboard: `RULES/run.md`.
 
 ## Keep learning about the person
 

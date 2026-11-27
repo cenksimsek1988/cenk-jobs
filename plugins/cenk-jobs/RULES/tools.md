@@ -57,7 +57,7 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 
 ## Setup and cost
 
-- `check_setup.py`: the health check (`--needs`: what the next run waits on).
+- `check_setup.py`: the setup check (`--needs`: what the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).
 - `cost.py`: the plan cost table: table, calibrate, context.
 - `statusline.py`: the opt-in status line: install, read.
