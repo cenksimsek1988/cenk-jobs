@@ -48,8 +48,8 @@ as found jobs; nothing is prepared or sent. Its script: `tune.py` (its docstring
 
 ## Limits
 
-- Calls: at most 600 LinkedIn and 650 Himalayas calls a run; a refusal stops that source for the round, and its
-  rows' postings count as not found ("LinkedIn unread").
+- Calls: at most 650 Himalayas calls a run; a refusal stops that source for the round. LinkedIn rows are not read
+  (only /cenk-jobs:search reads LinkedIn): their postings count as not found ("LinkedIn unread").
 - Tokens: `fit` estimates employers times one fit check's cost and refuses past `TUNE_TOKENS`.
 - Files: the run's folder `apply/tune/<date>/` keeps the rounds, tables and every fit result whole
   (`fit-results.json`, graded again under today's rules); the raw answers are in the system's temp folder.

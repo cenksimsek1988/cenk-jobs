@@ -6,6 +6,32 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.50.3] - 2026-11-27
+
+Lessons 249 and 250 of the job search: LinkedIn is read in the person's signed-in Chrome, and a blocked source is
+held and asked about at once.
+
+### Added
+
+- `linkedin.py plan --dir <dir>`: the due LinkedIn searches' addresses for Chrome, at most 10 a run, with the file to
+  save each page as; `linkedin.py wait`: a random gap of 8 to 20 s between two reads.
+- `references/sites/linkedin-search.md`: one search page per row, each posting's text from the list's detail view, at
+  most 10 pages and 60 texts a run, the page saved as `{"postings": [...]}`.
+- `collect_postings.py --linkedin <dir>`: takes those pages in; each text becomes the posting's text file, so the fit
+  check never opens LinkedIn. A row without its page stays due.
+- `searches.py hold <source> "<cause>"` and `release <source>`: a held source's rows leave `due` until the person
+  fixes it or says skip; `due` names it. Example: `held: linkedin since 2026-11-27: a security check on every page`.
+
+### Changed
+
+- No script reads LinkedIn: the guest search, the guest job texts (`collect_postings.py`, `fetch_jd.py`) and the
+  fit check's guest page are gone, and `TEXT_FETCHES` with them. Seen 27 Nov: the guest pages answered 429 after
+  about 46 calls, on every row.
+- A blocked source stops only itself: 2 refusals in a row hold it and print `HELD <source>`, which the session tells
+  the person at once, in the chat and on the Questions page ("fixed" releases it for this run, "skip" for the next
+  day). Before, it was tried again at every run.
+- tune-search reads no LinkedIn rows: their postings count as "LinkedIn unread".
+
 ## [0.50.2] - 2026-11-27
 
 Lessons 205-207 of the job search: a fresh coordinator only on the person's yes, and "setup check".

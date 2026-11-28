@@ -20,7 +20,8 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
   recheck-running, shared-update (`--apply`), outgoing (`--since`), split, repair-clear, import-tracker, merge.
 - `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
-  scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once).
+  scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once), hold and
+  release (a blocked source, until the person fixes it or says skip).
 - `usage.py`: the usage log and the weekly usage report: log, due, run-due, report, mark-drafted, stats.
 - `feedback.py`: employer replies as fit clues: add, silent, clues, analyse.
 - `profilelib.py`: the person's profile through cenk-base: home, path, get, set (compare-and-set), erase, create,
@@ -29,7 +30,9 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 
 ## Search and the funnel
 
-- `collect_postings.py`: new postings from every due script search, without a model (`--out`, `--add`).
+- `collect_postings.py`: new postings from every due script search, without a model (`--out`, `--add`,
+  `--linkedin`: the LinkedIn pages saved from Chrome).
+- `linkedin.py`: plan (the due LinkedIn searches' addresses for Chrome), wait (8 to 20 s, random).
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
 - `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days.

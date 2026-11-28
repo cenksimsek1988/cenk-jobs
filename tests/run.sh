@@ -1841,13 +1841,13 @@ cat >"$T/cp-src/greenhouse-acme.json" <<'EOF'
  {"title": "Platform Engineer", "location": {"name": "Remote"}, "absolute_url": "https://boards.example.com/acme/jobs/4", "first_published": "2026-11-12T08:00:00Z"}
 ]}
 EOF
-cat >"$T/cp-src/linkedin-search.html" <<'EOF'
-<li><div class="base-card relative"><a class="base-card__full-link absolute" href="https://www.linkedin.com/jobs/view/1234567890/?trk=x">x</a>
-<h3 class="base-search-card__title">Java Developer</h3><h4 class="base-search-card__subtitle"><a>Beta Ltd</a></h4>
-<span class="job-search-card__location">Rome, Lazio</span><time datetime="2026-11-12">1 day ago</time></div></li>
-<li><div class="base-card relative"><a class="base-card__full-link absolute" href="https://www.linkedin.com/jobs/view/2222222222/?trk=y">y</a>
-<h3 class="base-search-card__title">Backend Developer</h3><h4 class="base-search-card__subtitle"><a>Zeta Works</a></h4>
-<span class="job-search-card__location">Rome, Lazio</span><time datetime="2026-11-12">1 day ago</time></div></li>
+cat >"$T/cp-src/linkedin-search.json" <<'EOF'
+{"postings": [
+ {"title": "Java Developer", "company": "Beta Ltd", "place": "Rome, Lazio", "date": "2026-11-12",
+  "url": "https://www.linkedin.com/jobs/view/1234567890/?trk=x", "text": ""},
+ {"title": "Backend Developer", "company": "Zeta Works", "place": "Rome, Lazio", "date": "2026-11-12",
+  "url": "https://www.linkedin.com/search/results/?currentJobId=2222222222&trk=y", "text": ""}
+]}
 EOF
 # A US-remote posting is left out; a bare "Remote" one passes; REMOTE_REGIONS lets "Remote, EU" through.
 cat >"$T/cp-src/greenhouse-acme.json" <<'EOF'
@@ -1894,12 +1894,23 @@ searches add "Gone board" "engineer" source=ashby board=gone >/dev/null 2>&1
 echo 404 >"$T/cp-src/ashby-gone.status"
 echo 429 >"$T/cp-src/linkedin-search.status"
 searches add LinkedIn "developer" source=linkedin place="Milan" >/dev/null 2>&1
+searches add LinkedIn "developer" source=linkedin place="Turin" >/dev/null 2>&1
 echo "MAX_NEW_PER_RUN=1" >>"$ENVF"
 "$PY" -I "$S/collect_postings.py" --from "$T/cp-src" --out "$T/cp2.json" --env "$ENVF" >"$T/cp2.out" 2>&1
 check "collect_postings: the window starts at the last finished run's start" grep -q "window from 2026-11-12 19:00$" "$T/cp2.out"
-check "collect_postings: LinkedIn refused (429) stops LinkedIn for the run; its searches stay due" sh -c '
-    grep -q "not read (HTTP 429): LinkedIn stops for this run; it stays due" "$1" &&
-    "$2" -I "$3/searches.py" due --env "$4" | grep -q "LinkedIn | developer"' _ "$T/cp2.out" "$PY" "$S" "$ENVF"
+check "collect_postings 0.50.3: 2 refusals in a row hold the source; due names it and leaves its rows out" sh -c '
+    grep -q "^HELD linkedin: 2 refusals in a row (HTTP 429), " "$1" &&
+    "$2" -I "$3/searches.py" due --env "$4" >"$5" && grep -q "^held: linkedin since .*: 2 refusals in a row" "$5" &&
+    ! grep -q "LinkedIn | developer" "$5" &&
+    "$2" -I "$3/searches.py" due --json --env "$4" | grep -qv "\"source\": \"linkedin\""' \
+    _ "$T/cp2.out" "$PY" "$S" "$ENVF" "$T/cp2-due.out"
+searches release linkedin >"$T/cp2-release.out" 2>&1
+check "searches release 0.50.3: a held source's rows are due again" sh -c '
+    grep -q "^released: linkedin: its searches are due again$" "$1" &&
+    "$2" -I "$3/searches.py" due --env "$4" | grep -q "LinkedIn | developer" &&
+    "$2" -I "$3/searches.py" release linkedin --env "$4" | grep -q "^linkedin was not held$"' \
+    _ "$T/cp2-release.out" "$PY" "$S" "$ENVF"
+rm -f "$T/cp-src/linkedin-search.status"
 check "collect_postings --out: at most MAX_NEW_PER_RUN jobs; the tracker's unprepared finds wait" sh -c '
     grep -q "^1 postings for this run.s funnel (MAX_NEW_PER_RUN=1); 5 wait for the next run$" "$1" &&
     "$2" -I "$3/dq.py" "$4" "sum(len(c[\"jobs\"]) for c in R[\"companies\"]) == 1"' _ "$T/cp2.out" "$PY" "$T" "$T/cp2.json"
@@ -2265,14 +2276,11 @@ w("remoteok-feed.json", [{"legal": "made up"},
      "url": "https://feeds.example.com/acme/1"},
     {"position": "Staff Engineer", "company": "Delta GmbH", "location": "Worldwide", "date": "2026-11-16T09:00:00Z",
      "url": "https://feeds.example.com/delta/1"}])
-card = lambda n, title, company: (  # noqa: E731
-    f'<li><div class="base-card relative"><a class="base-card__full-link absolute" href="https://www.linkedin.com/jobs/view/{n}/?trk=x">x</a>'
-    f'<h3 class="base-search-card__title">{title}</h3><h4 class="base-search-card__subtitle"><a>{company}</a></h4>'
-    f'<span class="job-search-card__location">Milan, Lombardy, Italy</span><time datetime="2026-11-16">1 day ago</time></div></li>')
-w("linkedin-search.html", card(5550000001, "Staff Engineer Java", "Zeta Works") + card(5550000002, "Principal Architect", "Eta Labs"))
-w("linkedin-search.status", "429 200")
-w("linkedin-job-5550000001.html", "<div>A fully remote role in Italy.</div>")
-w("linkedin-job-5550000002.html", "<div>Hybrid: three days a week in our Milan office.</div>")
+card = lambda n, title, company, text: {"title": title, "company": company, "place": "Milan, Lombardy, Italy",  # noqa: E731
+                                        "date": "2026-11-16", "url": f"https://www.linkedin.com/jobs/view/{n}/", "text": text}
+w("linkedin-search.json", {"postings": [card(5550000001, "Staff Engineer Java", "Zeta Works", "A fully remote role in Italy. " * 12),
+                                        card(5550000002, "Principal Architect", "Eta Labs",
+                                             "Hybrid: three days a week in our Milan office. " * 8)]})
 json.dump({"low": "junior", "level": "staff|principal|lead|architect", "no": "sales", "need": "engineer|architect"},
           open(os.path.join(home, "apply", "search-rules.json"), "w", encoding="utf-8"))
 career = json.load(open(os.path.join(home, "career-records", "career.json"), encoding="utf-8"))
@@ -2295,8 +2303,9 @@ check "0.38 collect: title rules leave titles out before any text; a feed postin
 check "0.38 collect: one job on a board and a feed is screened once (the board kept); a fit skip of 30 days stands" sh -c '
     grep -q "| Acme | Staff Engineer | the same job as P.* (found twice this run)$" "$1" &&
     grep -q "| Delta GmbH | Staff Engineer | the same job as S1, skipped for fit$" "$1"' _ "$T/s38.out"
-check "0.38 collect: LinkedIn refused once goes on after the pause; a remote search hit whose text says no remote is left out" sh -c '
-    ! grep -q "LinkedIn stops" "$1" && grep -q "| Eta Labs | Principal Architect | location: its text says nothing of remote work" "$1"' _ "$T/s38.out"
+check "0.38 collect: a remote search hit whose text (saved from Chrome) says no remote is left out" sh -c '
+    grep -q "| Eta Labs | Principal Architect | location: its text says nothing of remote work" "$1" &&
+    grep -q "^Zeta Works | Staff Engineer Java | " "$1"' _ "$T/s38.out"
 check "0.38 collect: the funnel takes boards and feeds first, LinkedIn remote last, each found with its search row" sh -c '
     "$1" -I "$2/dq.py" "$3" "[c[\"name\"] for c in R[\"companies\"]] == [\"Acme\", \"Beta Ltd\", \"Zeta Works\"]" &&
     "$1" -I "$2/dq.py" "$4/apply/targets.json" "[j.get(\"search\") for j in R[\"jobs\"] if j[\"company\"] == \"Beta Ltd\" and j[\"id\"].startswith(\"P\")] == [\"2\"]"' \
@@ -2339,7 +2348,7 @@ assert c.feed_postings("arbeitnow", {"data": [{"title": "T", "company_name": "B"
 assert c.feed_postings("jobicy", {"jobs": [{"jobTitle": "T", "companyName": "B", "jobGeo": "Europe", "pubDate": "2026-11-16 10:00:00", "url": "u"}]})[0][2] == "Remote, Europe"
 none = c.feed_postings("remoteok", [{"position": "T", "company": "B", "location": "", "url": "u"}])[0][2]
 assert none == "Remote, no region given" and not c.place_ok(none, [], ["europe", "worldwide"])
-assert c.job_text("https://example.com/jobs/acme-lead", None, c.LinkedInQueue(False)) is None' "$S"
+assert not hasattr(c, "job_text") and not hasattr(c, "LinkedInQueue")' "$S"
 check "0.38 scope: each field of search_scope stands alone; one missing keeps the env value" "$PY" -I -c '
 import json, os, sys; sys.path.insert(0, sys.argv[1]); import collect_postings as c
 class E(dict):
@@ -2522,8 +2531,10 @@ check "Workable search: remote only, with a place or region of the person; a tea
     ! grep -q "^Rho |" "$1" && ! grep -q "^Pi |" "$1"' _ "$T/s41.out"
 check "Himalayas search: discovery only, the apply link left for the employer's own page" \
     "$PY" -I "$T/dq.py" "$T/s41-search.json" "[(j[\"apply_url\"], bool(j.get(\"apply_note\"))) for c in R[\"companies\"] if c[\"name\"] == \"Nu\" for j in c[\"jobs\"]] == [(\"\", True)]"
-check "feeds: 2 refusals in a row stop a source for the run; its rows stay due" \
-    grep -q "jobicy stopped this run (2 refusals in a row); it stays due" "$T/s41.out"
+check "feeds 0.50.3: 2 refusals in a row hold the source; its next rows wait for the person" sh -c '
+    grep -q "^HELD jobicy: 2 refusals in a row (HTTP 429), " "$1" &&
+    grep -q "jobicy is held (2 refusals in a row); it waits for the person.s fix or skip" "$1"' _ "$T/s41.out"
+searches release jobicy >/dev/null 2>&1
 check "an unread job goes to the next fit check with its saved text" \
     "$PY" -I "$T/dq.py" "$T/s41-search.json" "[j.get(\"text_file\", \"\").endswith(\"postings/L4.md\") for c in R[\"companies\"] for j in c[\"jobs\"] if j[\"id\"] == \"L4\"] == [True]"
 check "searches: boards and Workable search weekly by default; every sets a source's rows" sh -c '
@@ -3518,23 +3529,22 @@ lever = c.parse("lever", "Acme", json.dumps([{"text": "Engineer", "categories": 
                                               "createdAt": 1763280000000, "hostedUrl": "https://jobs.example.com/l/1"}]))
 assert lever[0][2] == "Remote", lever
 ' "$S"
-check "collect 0.46.0: LinkedIn pages newest first, each from the posting after the last one read" "$PY" -I -c '
+check "linkedin 0.50.3: the Chrome address asks newest first, OR-joined terms, remote filter; no script reads LinkedIn" "$PY" -I -c '
 import datetime, sys, urllib.parse
 sys.path.insert(0, sys.argv[1])
 import collect_postings as c
-calls = []
-def fake(url):
-    q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-    calls.append((int(q["start"][0]), q["sortBy"][0], q["keywords"][0]))
-    return "<div class=\"base-card x\"></div>" * (10 if len(calls) < 3 else 0)
-c.fetch = fake
-class Q:
-    def call(self, f, gap=None):
-        return f()
-c.answers({"source": "linkedin", "query": "engineering manager, cto"}, None, Q(),
-          datetime.datetime.now() - datetime.timedelta(days=1), ["engineering manager", "cto"])
-assert [x[0] for x in calls] == [0, 10, 20] and calls[0][1] == "DD", calls
-assert calls[0][2] == "\"engineering manager\" OR cto", calls
+import linkedin as li
+c.fetch = c.get = lambda url: sys.exit("a script read " + url)
+start = datetime.datetime.now() - datetime.timedelta(days=1)
+q = urllib.parse.parse_qs(urllib.parse.urlparse(li.address({"place": "Rome", "mode": "remote"}, start,
+                                                            ["engineering manager", "cto"])).query)
+assert q["keywords"] == ["\"engineering manager\" OR cto"] and q["sortBy"] == ["DD"] and q["f_WT"] == ["2"], q
+assert q["location"] == ["Rome"] and 86000 < int(q["f_TPR"][0][1:]) < 87000, q
+try:
+    c.answers({"id": 7, "source": "linkedin", "query": "cto"}, None, start, ["cto"])
+    raise AssertionError("read without a saved page")
+except OSError as problem:
+    assert "not read in Chrome" in str(problem), problem
 ' "$S"
 check "collect 0.46.0: some overlap with US hours keeps a posting; working US hours, or a full overlap, leaves it out" "$PY" -I -c '
 import os, sys
@@ -3574,7 +3584,7 @@ PYEOF
 "$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r46b-src" --out "$T/r46b.json" --add --env "$ENVF" >"$T/r46b.out" 2>&1
 check "collect 0.46.0: a board's first read takes its older postings; a region-only place passes; the list's text is the text_file" sh -c '
     grep -q "^Acme | Senior Engineer | Rome, Italy | 2026-10-20 | " "$1" && grep -q "^Acme | Platform Engineer | EMEA | " "$1" &&
-    grep -q "^1 posting texts saved for the fit check (boards. lists, LinkedIn remote checks)$" "$1" &&
+    grep -q "^1 posting texts saved for the fit check (boards. lists, LinkedIn pages from Chrome)$" "$1" &&
     "$2" -I "$3/dq.py" "$4" "sorted((j[\"title\"], bool(j.get(\"text_file\"))) for c in R[\"companies\"] for j in c[\"jobs\"]) == [(\"Analyst\", False), (\"Platform Engineer\", False), (\"Senior Engineer\", True)]" &&
     grep -q "Lead the payments platform team in Rome." "$5"/apply/postings/P*.md' _ "$T/r46b.out" "$PY" "$T" "$T/r46b.json" "$H"
 "$PY" -I "$T/mk46b.py" "$T/r46b-src/greenhouse-acme.json" again
@@ -3656,8 +3666,9 @@ mkdir -p "$T/r46-src"
 "$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r46-src" --out "$T/r46.json" --env "$ENVF" >"$T/r46-collect.out" 2>&1
 check "collect 0.46.0: a reopened job joins the funnel on its reopened day, whoever found it (0.47.0: any found job too)" sh -c '
     "$1" -I "$2/dq.py" "$3" "sorted(j[\"id\"] for c in R[\"companies\"] for j in c[\"jobs\"]) == [\"K1\", \"K7\"]"' _ "$PY" "$T" "$T/r46.json"
-check "workflow 0.46.0: the fit check reads a LinkedIn job with no saved text at its public guest page" \
-    grep -q "read its text at https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/<number>" "$S/../workflows/screen-and-prepare.js"
+check "workflow 0.50.3: the fit check never fetches a LinkedIn job; no script names the guest pages" sh -c '
+    grep -q "with no text_file: never fetch LinkedIn" "$1/workflows/screen-and-prepare.js" &&
+    ! grep -rq "jobs-guest" "$1/scripts"/*.py "$1/workflows"' _ "$S/.."
 check "choices 0.46.0: FIT_MODEL sonnet by default; opus and opus-max move the fit check to Opus, medium or max effort" sh -c '
     "$1" -I "$2/choices.py" workflow --env "$3" | grep -q "\"fitModel\": \"sonnet\"" &&
     "$1" -I "$2/choices.py" set FIT_MODEL=opus-max --env "$3" >/dev/null 2>&1 &&
@@ -4490,10 +4501,10 @@ def fake(source, url):
     return json.dumps({"jobs": [{"title": "Engineer", "companyName": "Acme", "pubDate": d, "guid": f"u{n}{d}"} for d in days]})
 c.paced_fetch = fake
 row = {"source": "himalayas-search", "board": "Italy"}
-assert len(c.answers(row, None, c.LinkedInQueue(False), datetime.datetime(2026, 11, 20), ["engineer"])) == 3, calls
+assert len(c.answers(row, None, datetime.datetime(2026, 11, 20), ["engineer"])) == 3, calls
 assert calls[1].endswith("&page=2") and calls[2].endswith("&page=3"), calls
 calls.clear()
-assert len(c.answers(row, None, c.LinkedInQueue(False), datetime.datetime(2026, 11, 21, 12), ["engineer"])) == 2, calls
+assert len(c.answers(row, None, datetime.datetime(2026, 11, 21, 12), ["engineer"])) == 2, calls
 assert c.older_than(json.dumps({"jobs": []}), datetime.datetime(2026, 11, 20)) and c.older_than("x", datetime.datetime(2026, 11, 20))
 # A deeper page that fails ends its term only; a refusal (429) there ends the feed.
 def failing(code):
@@ -4504,9 +4515,9 @@ def failing(code):
     return fetch
 calls.clear()
 c.paced_fetch = failing(0)
-assert len(c.answers(row, None, c.LinkedInQueue(False), datetime.datetime(2026, 11, 20), ["java", "kotlin"])) == 4, calls
+assert len(c.answers(row, None, datetime.datetime(2026, 11, 20), ["java", "kotlin"])) == 4, calls
 c.paced_fetch = failing(429)
-assert len(c.answers(row, None, c.LinkedInQueue(False), datetime.datetime(2026, 11, 20), ["java", "kotlin"])) == 1
+assert len(c.answers(row, None, datetime.datetime(2026, 11, 20), ["java", "kotlin"])) == 1
 ' "$S"
 check "collect 0.48.0: We Work Remotely's feed and Jobicy's tags are read; a board keeps every place it names" "$PY" -I -c '
 import json, sys
@@ -4567,11 +4578,10 @@ w("ashby-acme.json", json.dumps({"jobs": [
      "jobUrl": "https://jobs.example.com/acme/1", "publishedAt": "2026-11-20T08:00:00Z"},
     {"title": "Data Engineer", "location": "Berlin, Germany", "jobUrl": "https://jobs.example.com/acme/2",
      "publishedAt": "2026-11-20T08:00:00Z"}]}))
-card = lambda n, title, company: (  # noqa: E731
-    f'<li><div class="base-card relative"><a class="base-card__full-link absolute" href="https://www.linkedin.com/jobs/view/{n}/?trk=x">x</a>'
-    f'<h3 class="base-search-card__title">{title}</h3><h4 class="base-search-card__subtitle"><a>{company}</a></h4>'
-    f'<span class="job-search-card__location">Rome, Lazio, Italy</span><time datetime="2026-11-20">1 day ago</time></div></li>')
-w("linkedin-search.html", card(4800000001, "Senior Backend Developer", "Kappa Works") + card(4800000002, "Sales Manager", "Lambda SpA"))
+card = lambda n, title, company: {"title": title, "company": company, "place": "Rome, Lazio, Italy",  # noqa: E731
+                                  "date": "2026-11-20", "url": f"https://www.linkedin.com/jobs/view/{n}/", "text": ""}
+w("linkedin-search.json", json.dumps({"postings": [card(4800000001, "Senior Backend Developer", "Kappa Works"),
+                                                   card(4800000002, "Sales Manager", "Lambda SpA")]}))
 w("weworkremotely-feed.json", "<rss><channel><item><title>Mu Labs: Backend Engineer</title><region>Europe Only</region>"
   "<pubDate>Thu, 20 Nov 2026 10:00:00 +0000</pubDate><link>https://wwr.example.com/mu-1</link>"
   "<description><![CDATA[<p>Remote in Europe.</p>]]></description></item></channel></rss>")
@@ -4951,6 +4961,71 @@ check "0.50.2 rules: the coordinator asks before a fresh one; a waiting one is n
     grep -q "cannot be stopped or archived from here: take the lock back" "$1/skills/coordinate/SKILL.md" &&
     grep -q "^## The setup check" "$1/RULES/run.md" &&
     ! grep -rqi "health check" "$1/RULES.md" "$1/RULES" "$1/skills" "$1/references" "$1/scripts" "$1/templates"' _ "$S/.."
+# --- 0.50.3: LinkedIn read in Chrome; a blocked source held ---------------------------------------------------------
+mkhome "$T/l53" flat
+use "$T/l53"
+{ echo "ROLE_TERMS=engineer"; echo "PLACES=Rome"; echo "REMOTE_REGIONS=Italy, Europe"; } >>"$ENVF"
+for n in 1 2 3 4 5 6 7 8 9 10 11; do searches add "LinkedIn $n" "engineer" source=linkedin place=Rome >/dev/null 2>&1; done
+searches add "LinkedIn remote" "engineer" source=linkedin place=Italy mode=remote >/dev/null 2>&1
+"$PY" -I "$S/linkedin.py" plan --dir "$T/l53-li" --env "$ENVF" >"$T/l53-plan.out" 2>&1
+check "linkedin plan 0.50.3: at most 10 addresses a run, city rows first; the rest named and left due" sh -c '
+    [ "$(grep -c " | https://www.linkedin.com/jobs/search/?keywords=engineer&location=Rome&f_TPR=r[0-9]*&sortBy=DD | " "$1")" -eq 10 ] &&
+    grep -q "^1 | LinkedIn 1 | .* | .*/l53-li/1.json$" "$1" &&
+    grep -q "^11 | LinkedIn 11: stays due (10 LinkedIn pages a run)$" "$1" &&
+    grep -q "^12 | LinkedIn remote: stays due" "$1" && grep -q "^10 LinkedIn pages to read in Chrome; at most 60 " "$1" &&
+    test -d "$2"' _ "$T/l53-plan.out" "$T/l53-li"
+"$PY" -I - "$T/l53-li" <<'PYEOF'
+import json
+import os
+import sys
+
+post = lambda n, title, place, text: {"title": title, "company": "Acme", "place": place, "date": "2026-11-26",  # noqa: E731
+                                      "url": f"https://www.linkedin.com/jobs/view/backend-at-acme-{n}/?trk=x", "text": text}
+json.dump({"postings": [post(4700000001, "Backend Engineer", "Rome, Lazio, Italy", "Build the platform. " * 20)]},
+          open(os.path.join(sys.argv[1], "1.json"), "w", encoding="utf-8"))
+json.dump({"postings": [post(4700000002, "Platform Engineer", "Milan, Lombardy, Italy", "A fully remote role. " * 20),
+                        post(4700000003, "Cloud Engineer", "Turin, Piedmont, Italy", "")]},
+          open(os.path.join(sys.argv[1], "12.json"), "w", encoding="utf-8"))
+open(os.path.join(sys.argv[1], "3.json"), "w", encoding="utf-8").write('{"postings": [{"title": "cut off')
+open(os.path.join(sys.argv[1], "4.json"), "w", encoding="utf-8").write('[]')
+PYEOF
+"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --linkedin "$T/l53-li" --out "$T/l53-search.json" --add --env "$ENVF" >"$T/l53.out" 2>&1
+check "collect 0.50.3: the saved pages are read, links kept as /jobs/view/<number>/; a row without its page stays due" sh -c '
+    grep -q "^Acme | Backend Engineer | Rome, Lazio, Italy | 2026-11-26 | https://www.linkedin.com/jobs/view/4700000001/ | script:linkedin:search$" "$1" &&
+    grep -q "^search 2 LinkedIn 2: not read (not read in Chrome (linkedin.py plan; " "$1" &&
+    "$2" -I "$3/searches.py" due --env "$4" | grep -q "^2 LinkedIn 2 | " &&
+    ! "$2" -I "$3/searches.py" due --env "$4" | grep -q "^1 LinkedIn 1 | "' _ "$T/l53.out" "$PY" "$S" "$ENVF"
+check "collect 0.50.3: a broken or wrong-shaped saved page costs only its own row, which stays due" sh -c '
+    grep -q "^search 3 LinkedIn 3: not read (.*3.json: not a {\"postings\": \[...\]} page); it stays due$" "$1" &&
+    grep -q "^search 4 LinkedIn 4: not read (.*4.json: not a {\"postings\": \[...\]} page); it stays due$" "$1" &&
+    grep -q "^search 12 LinkedIn remote: 2 matching, read$" "$1"' _ "$T/l53.out"
+check "collect 0.50.3: a page's texts become the postings' text files; a remote posting with no text is named and waits" sh -c '
+    "$1" -I "$2/dq.py" "$3" "sorted(j[\"title\"] for c in R[\"companies\"] for j in c[\"jobs\"] if j.get(\"text_file\")) == [\"Backend Engineer\", \"Platform Engineer\"]" &&
+    grep -q "^no text saved for P[0-9a-f]* (https://www.linkedin.com/jobs/view/4700000003/): save it from Chrome as " "$4" &&
+    grep -q "^1 LinkedIn remote postings wait for the next run: no text saved from Chrome$" "$4"' _ "$PY" "$T" "$T/l53-search.json" "$T/l53.out"
+searches hold linkedin "a security check on every page, 2026-11-27" >"$T/l53-hold.out" 2>&1
+"$PY" -I "$S/linkedin.py" plan --dir "$T/l53-li" --env "$ENVF" >"$T/l53-plan2.out" 2>&1
+check "searches hold 0.50.3: a held LinkedIn gives no address, its cause and how to release it" sh -c '
+    grep -q "^held: linkedin: a security check on every page, 2026-11-27; tell the person now" "$1" &&
+    grep -q "^LinkedIn is held since [0-9-]*: a security check on every page, 2026-11-27: nothing to read" "$2" &&
+    ! grep -q "jobs/search" "$2" && "$3" -I "$4/searches.py" due --env "$5" | grep -q "^held: linkedin since "' \
+    _ "$T/l53-hold.out" "$T/l53-plan2.out" "$PY" "$S" "$ENVF"
+track add L1 "Acme" "Engineer" "https://www.linkedin.com/jobs/view/4999999999/" >/dev/null 2>&1
+"$PY" -I "$S/fetch_jd.py" L1 --posting --env "$ENVF" >"$T/l53-jd.out" 2>&1
+check "fetch_jd 0.50.3: a LinkedIn link is never read by a script: it names Chrome" sh -c '
+    grep -q "^L1 could not read https://www.linkedin.com/jobs/view/4999999999/ - ValueError a LinkedIn job: read its text in Chrome" "$1" &&
+    grep -q "^L1 FAILED: no link gave the posting text$" "$1"' _ "$T/l53-jd.out"
+check "linkedin wait 0.50.3: a random gap of 8 to 20 s" "$PY" -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import linkedin as li
+waits = []
+li.time.sleep = waits.append
+sys.argv = ["linkedin.py", "wait"]
+for _ in range(50):
+    li.main()
+assert all(8 <= w <= 20 for w in waits) and len(set(waits)) > 40, waits
+' "$S"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

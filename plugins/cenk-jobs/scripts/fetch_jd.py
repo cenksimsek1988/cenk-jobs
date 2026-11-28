@@ -4,12 +4,13 @@ Usage: python -I fetch_jd.py [--env <job-search.env>] <job id> [<job id> ...] [-
 --posting: a job not applied to yet (an unread posting): saved as <job id>.md in POSTINGS_DIR (default
 apply/postings), where the next run's fit check reads it (collect_postings.py passes it as the job's text_file).
 For each job: the posting link comes from the tracker (its "url", then its apply link); the text comes from the job
-board's public API where there is one (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday's job JSON,
-LinkedIn's public job page), else from the page's JSON-LD JobPosting, else from the page's text. It is saved as
+board's public API where there is one (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday's job JSON),
+else from the page's JSON-LD JobPosting, else from the page's text. A LinkedIn link is never read here: its text is
+read in the person's Chrome (references/sites/linkedin-search.md); the job's other link is tried instead. It is saved as
 job-description.md in the folder whose overview.md names that job id (run build_app_folders.py first). An existing
 job-description.md is kept unless --force is given. A text under 300 characters is not the posting (a page drawn by
 script gives only its title): it is not saved, so the next run tries again; read it in the browser instead.
-LinkedIn is read at most every 3 s, and a 429 (too many requests) waits 60 s once.
+A 429 (too many requests) waits 60 s once.
 --start / --end cut a page's text to the posting itself (for pages that carry site menus or sign-in prompts); use
 them with one job id at a time.
 Postings change and close: save the text while it is live, best right after applying.
@@ -31,8 +32,6 @@ import jsenv  # noqa: E402
 from trackerlib import companies, expand_row  # noqa: E402
 
 MIN_TEXT = 300  # characters: less is a page's title or menu, never the posting
-LINKEDIN_GAP = 3.0  # seconds between two LinkedIn reads (the search's pacing: 429 after ~46 quick reads)
-_last_linkedin = [0.0]
 
 
 class Text(HTMLParser):
@@ -75,9 +74,6 @@ def to_text(markup):
 
 def get(url, final=None):
     """A page's text; a 429 waits 60 s and tries once more. final: a list that gets the address after redirects."""
-    if "linkedin.com" in url:
-        time.sleep(max(0.0, _last_linkedin[0] + LINKEDIN_GAP - time.time()))
-        _last_linkedin[0] = time.time()
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (job-search assistant)"})
     for attempt in (1, 2):
         try:
@@ -197,12 +193,8 @@ def fetch(url):
         return (f"{data.get('title')} | {loc.get('city')}, {loc.get('country')} | published {data.get('published')}",
                 "\n\n".join(to_text(data.get(k)) for k in ("description", "requirements", "benefits") if data.get(k)))
     if "linkedin.com" in host:
-        job = (query.get("currentJobId") or [""])[0] or next((p for p in reversed(parts) if p.isdigit()), "")
-        if not job:
-            m = re.search(r"-(\d{6,})/?$", u.path)
-            job = m.group(1) if m else ""
-        if job:
-            return url, to_text(get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job}"))
+        # No logged-out read of LinkedIn (0.50.3; seen 27 Nov: its guest pages answered 429 after ~46 calls).
+        raise ValueError("a LinkedIn job: read its text in Chrome (references/sites/linkedin-search.md)")
     page = page if page is not None else get(url)
     found = job_posting_ld(page)
     if found and len(found[1].strip()) >= MIN_TEXT:

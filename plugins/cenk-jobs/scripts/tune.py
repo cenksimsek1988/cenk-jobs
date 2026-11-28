@@ -33,9 +33,9 @@ python -I tune.py winner <n> <candidate> [--apply]
     cache.
 python -I tune.py clean
     deletes the cache of raw answers.
-Calls: a network call waits 3 s after the last one to its host, 6 s on LinkedIn; a run makes at most 600 LinkedIn and
-650 Himalayas calls (seen 23 Nov 2026: refused after about 650 and 700), and a refusal stops that source for the
-round. Tokens: a fit run's estimate is its employers times the model's cost of one fit check (Sonnet 38k, measured 23
+Calls: a network call waits 3 s after the last one to its host; a run makes at most 650 Himalayas calls (seen 23 Nov
+2026: refused after about 700), and a refusal stops that source for the round. LinkedIn is never read by a script
+(0.50.3): a candidate's LinkedIn rows are named "not read", and a LinkedIn remote posting counts as unread. Tokens: a fit run's estimate is its employers times the model's cost of one fit check (Sonnet 38k, measured 23
 Nov; Opus 100k; Opus at max effort 225k). The counted model is FIT_MODEL: the screen (Sonnet) checks every job, the
 counted model re-checks the screen's highs (seen 23 Nov: Sonnet graded 44 high, Opus kept 10). A job is one
 employer and title, however many links it has; a posting found by several rows counts for each candidate that holds
@@ -67,8 +67,8 @@ from trackerlib import (as_result, companies, expand_row, is_company_shape, job_
                         terms)
 
 FIT_COST = {"sonnet": 38000, "opus": 100000, "opus-max": 225000}
-LIMITS = {"linkedin": 600, "himalayas": 650}  # network calls a run, by source
-PACE = {"linkedin": 6.0}  # seconds between two calls to one host; others GAP
+LIMITS = {"himalayas": 650}  # network calls a run, by source
+PACE = {}  # seconds between two calls to one host; others GAP
 GAP = 3.0
 SCREEN = "sonnet"
 KEY_FIELDS = ("source", "board", "query", "place", "mode", "tech", "tag")
@@ -207,8 +207,8 @@ def install_cache(run, offline):
             last[fam] = time.monotonic()
             calls[fam] = calls.get(fam, 0) + 1
             run.save()  # the count survives a stop mid-round, so the next round keeps to the limit
-        # LinkedIn's sign-in wall and an empty answer are read again next time, never kept as the answer.
-        if text.strip() and not (fam == "linkedin" and "authwall" in text):
+        # An empty answer is read again next time, never kept as the answer.
+        if text.strip():
             with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
             os.replace(path + ".tmp", path)
@@ -232,8 +232,7 @@ class Context:
         self.results = read_json(run.file("fit-results.json"), {})
         self.texts_dir = os.path.join(run.data["cache"], "texts")
         os.makedirs(self.texts_dir, exist_ok=True)
-        self.queue = cp.LinkedInQueue(False)  # no waits of its own: the cache paces LinkedIn
-        self.remote, self.linkedin_stopped, self.keys, self.excluded, self.known_of = {}, "", {}, {}, {}
+        self.remote, self.keys, self.excluded, self.known_of = {}, {}, {}, {}
         self.checks_problem = ""  # the first employer check that could not be read, named once
         with open(env.path("TRACKER"), encoding="utf-8") as fh:
             tracker = json.load(fh)
@@ -261,33 +260,15 @@ class Context:
         return os.path.join(self.texts_dir, post["id"] + ".md")
 
     def remote_text(self, post):
-        """yes, no or unread: whether a LinkedIn posting's own text speaks of remote work (its guest page, cached).
-        A refusal (429) or the run's last call stops LinkedIn's texts for the round; a page that is gone is a no."""
-        if post["id"] in self.remote:
-            return self.remote[post["id"]]
-        if self.linkedin_stopped:
-            return "unread"
-        try:
-            text = cp.job_text(post["url"], None, self.queue)
-        except (cp.Refused, OSError, ValueError) as problem:
-            gone = isinstance(problem, cp.Refused) and problem.code in (404, 410)
-            if gone:
-                self.remote[post["id"]] = "no"
-                return "no"
-            if (isinstance(problem, cp.Refused) and problem.code == 429) or "calls are used" in str(problem):
-                self.linkedin_stopped = str(problem)
-                print(f"LinkedIn texts stop for this round ({problem}): the postings that need one count as unread")
-            return "unread"
-        if text is None:
-            state = "no"
-        else:
-            plain = html.unescape(re.sub(r"<[^>]+>", " ", text))
-            state = "yes" if cp.REMOTE_WORDS.search(plain) else "no"
-            cp.keep_text(post["url"], text)
-            if post["url"] in cp.TEXTS and not os.path.isfile(self.text_path(post)):
-                cp.save_text(self.text_path(post), post, cp.TEXTS[post["url"]])
-        self.remote[post["id"]] = state
-        return state
+        """yes, no or unread: whether a LinkedIn posting's own text speaks of remote work, from a text saved in the
+        run's cache; none saved: unread (no script reads LinkedIn, 0.50.3)."""
+        if post["id"] not in self.remote:
+            if not os.path.isfile(self.text_path(post)):
+                return "unread"
+            with open(self.text_path(post), encoding="utf-8") as fh:
+                plain = html.unescape(re.sub(r"<[^>]+>", " ", fh.read()))
+            self.remote[post["id"]] = "yes" if cp.REMOTE_WORDS.search(plain) else "no"
+        return self.remote[post["id"]]
 
     def employer_out(self, name):
         if name not in self.excluded:
@@ -357,9 +338,9 @@ def read_round(run, ctx, cands, offline):
             print(f"not read: {site} | {row.get('query', '')} ({stopped.get(fam) or 'no terms and no ROLE_TERMS'})")
             continue
         try:
-            texts = cp.answers(row, None, ctx.queue, begin, words)
+            texts = cp.answers(row, None, begin, words)
         except (cp.Refused, OSError, ValueError) as problem:
-            if fam in ("linkedin", "himalayas") and ("429" in str(problem) or "calls are used" in str(problem)):
+            if fam == "himalayas" and ("429" in str(problem) or "calls are used" in str(problem)):
                 stopped[fam] = str(problem)  # refused or out of calls: the source rests for this round
             print(f"not read: {site} | {row.get('query', '')} ({problem})")
             continue

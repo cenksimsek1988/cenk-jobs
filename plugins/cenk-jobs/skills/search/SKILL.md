@@ -12,10 +12,12 @@ tracker, and nothing is prepared or sent.
 
 1. Read the person's rules from the master record: where they will work (cities, remote, relocation), the pay
    rule, the roles they want, the languages they work in, and `EMPLOYER_RULES`.
-2. First `collect_postings.py --out <outDir>/search.json --add` (the window starts at the last finished run;
+2. First LinkedIn in Chrome: `linkedin.py plan --dir <outDir>/linkedin`, each line read as
+   `../../references/sites/linkedin-search.md` says (at most 10 pages and 60 texts). Then `collect_postings.py
+   --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last finished run;
    the search file holds at most `MAX_NEW_PER_RUN` postings, the rest wait for the next run; a repost of a role
    already applied to or declined is left out and recorded `skipped`, `reposts.py`): every due search a script can read (method
-   `script`: a job board's public API, a remote job feed, LinkedIn's guest search) without a model, in the order and
+   `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome) without a model, in the order and
    with the filters its docstring gives; it adds the new postings to the tracker with `found_by` and the row's
    `search` id.
    - Remote Rocketship, one row per country: `searches.py add "Remote Rocketship Italy" "<titles>"
@@ -33,6 +35,9 @@ tracker, and nothing is prepared or sent.
      `REMOTE_REGIONS` and its `any_mode_places` for `PLACES`, each when present. A scope the person states is written
      in the same turn, after their yes: `career_view.py scope --set remote_regions=Germany,EU,Worldwide
      any_mode_places=Springfield`.
+   - A blocked source stops only itself: a `HELD <source>` line, or LinkedIn blocked in Chrome, is told to the
+     person at once in the chat and asked on the Questions page (`../../references/sites/linkedin-search.md`,
+     "Blocked"); the other sources go on. `searches.py due` names a held source until `release`.
    - Its lines for the session: "outside the scope" (from `searches.py due`): one question each on the Questions
      page, `questions.py add general "Turn off the saved search <site> (<place>)? It is outside your search scope."
      options="off:Turn it off|keep:Keep it"`; the answer runs `searches.py every <id> off` or `searches.py scope-ok

@@ -58,6 +58,11 @@ python -I searches.py every <id|source> <days|off>                              
                                                                                  source) is read; example: every
                                                                                  greenhouse 7; off: never due again
                                                                                  (a number turns it back on)
+python -I searches.py hold <source> "<cause>"                                    a source that cannot be read
+                                                                                 (example: linkedin "429 on every
+                                                                                 page"): its rows leave "due" until
+                                                                                 release; the person is asked at once
+python -I searches.py release <source>                                           the person fixed it or said skip
 python -I searches.py discover --file <links file>                               board discovery: one link per line
                                                                                  (web search results); prints each
                                                                                  board a script reads that has no
@@ -120,7 +125,7 @@ if "--today" in args:
         sys.exit("--today takes a date, YYYY-MM-DD")
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
-                               "discover", "scope-ok", "query", "suggest", "rules"):
+                               "discover", "scope-ok", "query", "suggest", "rules", "hold", "release"):
     sys.exit(__doc__)
 env = jsenv.load(env_arg, __file__)
 if args[0] == "rules":
@@ -264,8 +269,26 @@ def covers(row, host):
 
 data = load()
 rows = data["searches"]
+# A blocked source, held until the person fixes it or says skip (0.50.3; seen 27 Nov: LinkedIn answered 429 on every
+# row, and each run tried it again). Example: {"linkedin": {"cause": "429 on every page", "since": "2026-11-27"}}.
+holds = data.get("holds") or {}
 cmd = args[0]
-if cmd == "add":
+if cmd == "hold":
+    if len(args) != 3 or not args[1].strip() or not args[2].strip():
+        sys.exit('hold <source> "<cause>"')
+    holds[args[1]] = {"cause": args[2].strip(), "since": today.isoformat()}
+    data["holds"] = holds
+    save(data)
+    print(f"held: {args[1]}: {args[2].strip()}; tell the person now, in the chat and on the Questions page")
+elif cmd == "release":
+    if len(args) != 2:
+        sys.exit("release <source>")
+    if holds.pop(args[1], None) is None:
+        print(f"{args[1]} was not held")
+    else:
+        save(data)
+        print(f"released: {args[1]}: its searches are due again")
+elif cmd == "add":
     if len(args) < 4:
         sys.exit(__doc__)
     extra = pairs(args[3:])
@@ -377,12 +400,18 @@ elif cmd == "due" and "--json" in args:
     again = lambda r: (since and r.get("method") == "script" and not r.get("gone") and not r.get("off")  # noqa: E731
                        and (r.get("last_checked") or "") >= since)
     outside = scope_check()
-    print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r)], ensure_ascii=False))
+    print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r) and r.get("source") not in holds],
+                     ensure_ascii=False))
 elif cmd == "due":
     if not rows:
         print("no saved search: add one per site and query (searches.py add; searches.py sites lists the tracker's sites)")
     outside = scope_check()
+    for source, h in sorted(holds.items()):
+        print(f"held: {source} since {h.get('since', '?')}: {h.get('cause', '?')}: its searches wait for the person's fix or skip "
+              f"(searches.py release {source})")
     for r in filter(is_due, rows):
+        if r.get("source") in holds:
+            continue
         if outside(r):
             print(f"outside the scope: {r['id']} {r['site']} ({r.get('place', '')}): ask the person to turn it off "
                   f"(searches.py every {r['id']} off) or keep it (searches.py scope-ok {r['id']})")

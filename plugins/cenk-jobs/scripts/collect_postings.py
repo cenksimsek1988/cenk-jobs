@@ -1,7 +1,8 @@
 """Collect new postings without a model: every saved search with method "script" (searches.py), read from the job
-board's public API or LinkedIn's guest search, filtered by its terms and places, minus what the tracker already has.
+board's public API or the LinkedIn pages a session saved from Chrome, filtered by its terms and places, minus what the tracker already has.
 
-python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file>] [--add] [--from <dir>] [--rows <ids>]
+python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file>] [--add] [--linkedin <dir>]
+                             [--from <dir>] [--rows <ids>]
     prints one line per new posting: company | title | place | date | link | found_by, then one line per search read.
     --rows <id,id>: only these due searches (a widening round's new rows); a listed one not due is named, not read.
     --since: where the window starts for a search never read; default the start of the last finished run in the
@@ -11,8 +12,12 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     tracker's found jobs from earlier runs that were never prepared, whoever found them (a script, an agent, track.py
     add --file); the rest wait for the next run.
     --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>).
-    --from <dir>: reads each source's answer from <dir>/<source>-<board>.json (.html for linkedin, -p2 and -p3 for
-    its next pages; <source>-<board>.status holding an HTTP code answers with that error) instead of the web; tests.
+    --linkedin <dir>: the LinkedIn rows' pages, read in the person's signed-in Chrome (linkedin.py plan,
+    references/sites/linkedin-search.md): <dir>/<row id>.json, {"postings": [{title, company, place, date, url,
+    text}]}. A LinkedIn row without its file is not read and stays due; no script reads LinkedIn.
+    --from <dir>: reads each source's answer from <dir>/<source>-<board>.json (linkedin-search.json for every
+    LinkedIn row, -p2 and -p3 for a feed's next pages; <source>-<board>.status holding an HTTP code answers with
+    that error) instead of the web; tests.
 Only searches due today are read (searches.py due), and each is marked read (searches.py done <id> found=<n>); with
 --since, also a script search read since then, again over the window given (seen: a search read at 01:00 was not
 read again with --since 00:00).
@@ -40,7 +45,8 @@ funnel, and passed as its text_file.
 A row's own place narrows the person's places, never widens them: a posting that is not remote must also be in one
 of PLACES (or the scope's any_mode_places). Example: a LinkedIn row "Berlin" with PLACES=Rome, Italy passes nothing
 from a Berlin office.
-Feeds, 3 s apart per source; 2 refusals (429) in a row stop a source for the run, its searches stay due. New
+Feeds, 3 s apart per source; 2 refusals (429) in a row hold the source (searches.py hold): a "HELD" line, for the
+session to tell the person at once in the chat and on the Questions page; its searches wait until release. New
 sources: remoterocketship (board=<country slug>, a term is a title slug, optional tech=<stack>; the 20 newest per
 page, so daily), himalayas-search (board=<country>; up to 3 pages a term while a page holds postings from the
 window's start on; discovery only: apply_url is left empty with an apply_note, the fit check finds the employer's own
@@ -59,11 +65,9 @@ its "reopened" day.
 Remote Rocketship: a title or stack with no page (404) is skipped with one line; the row fails only when every page
 does. A posting's place is the countries it hires in (its locationCountries, else location), not the board's; one
 whose required language the master record does not list is left out, counted in one line.
-LinkedIn: up to 5 pages per search over the window since its start, newest first, each page from the posting after
-the last one read, the row's terms (else ROLE_TERMS) joined with OR (linkedin_keywords), 4.5 s between calls and a
-job text 6 s after
-the last call; one refusal (429) pauses 60 s and slows to 8 s, an error or a second refusal stops LinkedIn for this
-run and its remaining searches stay due. A board that answers 404 twice is marked gone (searches.py fail).
+LinkedIn: one page per search, read in Chrome (linkedin.py plan gives each row's address: the row's terms, else
+ROLE_TERMS, joined with OR, over the window since its start, newest first); each posting's text comes from the
+list's detail view and is saved as its text file. A board that answers 404 twice is marked gone (searches.py fail).
 found_by is script:<source>:<board>; the run report counts script and agent finds apart.
 The order, in which the funnel is filled too: company boards and remote feeds (remotive, remoteok, jobicy,
 himalayas, arbeitnow, remoterocketship, himalayas-search, workable-search, weworkremotely), then LinkedIn by city
@@ -73,8 +77,8 @@ templates/search-rules-example.json) apply before any text is read, to
 boards and feeds too, whose postings are often sales or operations roles: another language's title form, a low
 level, no level word, a word they drop, no engineering word. A feed's posting passes only with a region of the
 scope in its own location field: "Remote, Europe" passes with the region Europe, "Remote, USA only" does not. A
-LinkedIn remote search's posting goes on only when its own text speaks of remote work (one text read, no model,
-TEXT_FETCHES a run; seen: 73 of 82 were hybrid in one city), unless it is placed in the row's country itself, no
+LinkedIn remote search's posting goes on only when its own text (from Chrome) speaks of remote work (seen: 73 of
+82 were hybrid in one city; one with no saved text is named in a "no text saved" line), unless it is placed in the row's country itself, no
 city ("Italy" for a row place Italy). The location check, seen 19 Nov: 32 of 40 "Europe"
 postings were single-country elsewhere. A repost of a role already applied to or declined, or skipped for fit in
 the last 30 days, is left out (reposts.py). So is a title that names only main programming languages or platforms
@@ -122,8 +126,6 @@ API = {
     "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{board}/postings",
     "workable": "https://apply.workable.com/api/v1/widget/accounts/{board}",
 }
-LINKEDIN = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
-LINKEDIN_JOB = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}"
 # Remote job feeds: public JSON, each posting with its own location field. {term}, {geo}, {n}: filled per page.
 FEED_API = {
     "remotive": "https://remotive.com/api/remote-jobs?limit=200&search={term}",
@@ -174,42 +176,10 @@ REMOTE_IN = re.compile(rf"\b(?i:remote)\s*[-–(,]\s*({_REMOTE_WORD}(?:{_AND}{_R
 TIME_ZONES = re.compile(r"(?i)\b(?:US|U\.S\.|North American?|EST|PST|CST|Pacific|Eastern|Central)\s+(?:time\s*zones?|"
                         r"hours|business hours)\b")
 LOCATION_CHECKS = 60  # postings whose own page is read for the location check, per run (LOCATION_CHECKS)
-# LinkedIn: 4.5 s between calls, a job text 6 s after the last call; one refusal (429) pauses 60 s and slows to 8 s;
-# a second one stops LinkedIn for the run. Seen on 17 Nov: 4.5 s ran into 429 after ~46 texts, 8 s ran through.
-LINKEDIN_GAP, TEXT_GAP, SLOW_GAP, PAUSE = 4.5, 6.0, 8.0, 60
-LINKEDIN_PAGES = 5  # calls per search, newest first: 10 postings a page since Nov 2026 (25 before)
-TEXT_FETCHES = 40  # LinkedIn job texts read per run for the remote check (TEXT_FETCHES in job-search.env)
 # A remote LinkedIn search returns city hybrid jobs too (18 Nov: 73 of 82): its posting goes to the funnel only when
 # its own text speaks of remote work.
 REMOTE_WORDS = re.compile(r"(?i)\b(remote|remotely|fully[- ]remote|da remoto|in remoto|full remote|telelavoro|"
                           r"uzaktan|work from home|work from anywhere|distributed team)\b")
-
-
-class LinkedInQueue:
-    """One queue for every LinkedIn call of the run: the gap, and whether it was refused once."""
-
-    def __init__(self, live):
-        self.live, self.last, self.gap, self.refused = live, 0.0, LINKEDIN_GAP, False
-
-    def wait(self, gap=None):
-        rest = max(self.gap, gap or 0) - (time.monotonic() - self.last)
-        if rest > 0 and self.live:
-            time.sleep(rest)
-        self.last = time.monotonic()
-
-    def call(self, read, gap=None):
-        """read() under the queue; the first 429 pauses PAUSE seconds, slows to SLOW_GAP and tries once more."""
-        self.wait(gap)
-        try:
-            return read()
-        except Refused as problem:
-            if problem.code != 429 or self.refused:
-                raise
-            self.refused, self.gap = True, SLOW_GAP
-            if self.live:
-                time.sleep(PAUSE)
-            self.wait(gap)
-            return read()
 
 
 def get(url):
@@ -227,7 +197,7 @@ def day(value):
 
 
 class Refused(Exception):
-    """An HTTP error from a source: its code (404 for a board that is gone, 429 for LinkedIn refusing)."""
+    """An HTTP error from a source: its code (404 for a board that is gone, 429 for a source refusing)."""
 
     def __init__(self, code):
         super().__init__(f"HTTP {code}")
@@ -237,14 +207,16 @@ class Refused(Exception):
 def parse(source, board, text):
     """[(title, company, place, date, url)] from one source's answer."""
     if source == "linkedin":
+        # A page saved from Chrome (0.50.3): its postings, each with its text from the list's detail view. A link is
+        # kept as /jobs/view/<number>/, whatever tracking the page added.
         out = []
-        for card in re.split(r'<div class="base-card', text)[1:]:
-            pick = lambda pattern: html.unescape(re.sub(r"<[^>]+>", "", (re.search(pattern, card, re.S) or [None, ""])[1])).strip()  # noqa: E731
-            url = (re.search(r'class="base-card__full-link[^"]*"\s+href="([^"]+)"', card) or [None, ""])[1]
-            out.append((pick(r'class="base-search-card__title">(.*?)</h3>'),
-                        pick(r'class="base-search-card__subtitle">(.*?)</h4>'),
-                        pick(r'class="job-search-card__location">(.*?)</span>'),
-                        (re.search(r'datetime="([\d-]+)"', card) or [None, ""])[1], html.unescape(url).split("?")[0]))
+        for j in json.loads(text).get("postings", []):
+            url = str(j.get("url") or "")
+            m = re.search(r"currentJobId=(\d{6,})", url) or re.search(r"/view/(?:[^/?#]*?-)?(\d{6,})", url)
+            url = f"https://www.linkedin.com/jobs/view/{m.group(1)}/" if m else url.split("?")[0]
+            keep_text(url, str(j.get("text") or ""))
+            out.append((str(j.get("title") or "").strip(), str(j.get("company") or "").strip(),
+                        str(j.get("place") or "").strip(), day(j.get("date")), url))
         return out
     data = next_data(text) if source == "remoterocketship" else text if source == "weworkremotely" else json.loads(text)
     if source in FEEDS:
@@ -608,10 +580,23 @@ def linkedin_keywords(words):
     return " OR ".join(f'"{w}"' if " " in w else w for w in (str(w).strip() for w in words) if w)
 
 
-def answers(row, from_dir, queue, start, words=()):
-    """The source's answer texts for this search: one for a board, up to LINKEDIN_PAGES for LinkedIn, a feed's
-    pages."""
+def answers(row, from_dir, start, words=(), chrome=None):
+    """The source's answer texts for this search: one for a board or a LinkedIn row (its page saved from Chrome in
+    the chrome folder, never fetched), a feed's pages."""
     source, board = row["source"], row.get("board", "")
+    if source == "linkedin" and not from_dir:
+        path = os.path.join(chrome, f"{row['id']}.json") if chrome else ""
+        if not path or not os.path.isfile(path):
+            raise OSError("not read in Chrome (linkedin.py plan; references/sites/linkedin-search.md)")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        try:  # a page written by hand: a broken one costs only its own row, never the run
+            page = json.loads(text)
+        except ValueError:
+            page = None
+        if not isinstance(page, dict) or not isinstance(page.get("postings"), list):
+            raise ValueError(f"{path}: not a {{\"postings\": [...]}} page")
+        return [text]
     if source == "remoterocketship":
         return rocketship_pages(row, list(words), from_dir)
     if from_dir:
@@ -621,17 +606,16 @@ def answers(row, from_dir, queue, start, words=()):
             code = saved_status(base)
             if code:
                 raise Refused(code)
-            pages = [base + ("." if n == 1 else f"-p{n}.") + ("html" if source == "linkedin" else "json")
-                     for n in (1, 2, 3)]
+            pages = [base + ("." if n == 1 else f"-p{n}.") + "json" for n in (1, 2, 3)]
             out = []
-            for path in pages[:1 if source not in FEEDS and source != "linkedin" else 3]:
+            for path in pages[:1 if source not in FEEDS else 3]:
                 if os.path.isfile(path):
                     with open(path, encoding="utf-8") as fh:
                         out.append(fh.read())
             if not out:
                 raise OSError(f"no saved answer {pages[0]}")
             return out
-        return queue.call(saved) if source == "linkedin" else saved()
+        return saved()
     if source in FEEDS:
         out = []
         for url in feed_urls(row, list(words)):
@@ -656,23 +640,7 @@ def answers(row, from_dir, queue, start, words=()):
                     break
                 out.append(text)
         return out
-    if source != "linkedin":
-        return [fetch(API[source].format(board=urllib.parse.quote(board)))]
-    seconds = max(3600, int((datetime.datetime.now() - start).total_seconds()))
-    filters = {"f_WT": "2"} if row.get("mode") == "remote" else {}
-    out, offset = [], 0
-    for _ in range(LINKEDIN_PAGES):
-        query = urllib.parse.urlencode({"keywords": linkedin_keywords(list(words)), "location": row.get("place", ""),
-                                        **filters, "f_TPR": f"r{seconds}", "sortBy": "DD", "start": offset})
-        text = queue.call(lambda: fetch(LINKEDIN.format(query=query)))
-        out.append(text)
-        held = text.count('<div class="base-card')
-        if not held:
-            break
-        # "start" counts postings: a page held 25 before Nov 2026 and 10 since (seen 21 Nov: steps of 25 skipped
-        # postings 10-24 and 35-49), so the next page starts after the last posting read.
-        offset += held
-    return out
+    return [fetch(API[source].format(board=urllib.parse.quote(board)))]
 
 
 def own_page(url, from_dir, pid):
@@ -731,25 +699,6 @@ def location_out(p, from_dir, regions):
     if zones and not overlap and not place_ok("Remote, US", PLACES, regions):
         return "works " + zones.group(0)
     return ""
-
-
-def job_text(url, from_dir, queue):
-    """A LinkedIn job's own text (guest page), for the remote check; None when its link holds no job number (it can
-    never be read); raises Refused or OSError when unread this time."""
-    m = re.search(r"(\d{6,})/?(?:\?|$)", url) or re.search(r"/view/[^/]*?(\d{6,})", url)
-    if not m:
-        return None
-    if from_dir:
-        base = os.path.join(from_dir, f"linkedin-job-{m.group(1)}")
-
-        def saved():
-            code = saved_status(base)
-            if code:
-                raise Refused(code)
-            with open(base + ".html", encoding="utf-8") as fh:
-                return fh.read()
-        return queue.call(saved, TEXT_GAP)
-    return queue.call(lambda: fetch(LINKEDIN_JOB.format(id=m.group(1))), TEXT_GAP)
 
 
 RULE_KEYS = ("forms_out", "low", "level", "senior", "senior_need", "senior_no", "no", "soft_no", "need")
@@ -966,7 +915,7 @@ def main():
     global ENV
     args = sys.argv[1:]
     opts = {}
-    for flag in ("--env", "--out", "--from", "--since", "--rows"):
+    for flag in ("--env", "--out", "--from", "--since", "--rows", "--linkedin"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -1004,19 +953,15 @@ def main():
         rows = [r for r in rows if int(r["id"]) in wanted_ids]
         if not_due:
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
-    rows.sort(key=rank)  # boards and feeds first: a LinkedIn refusal never costs them
-    found, read, linkedin_stopped, refusals = [], [], "", {}
-    queue = LinkedInQueue(live=not opts.get("--from"))
+    rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
+    found, read, refusals = [], [], {}
     for row in rows:
         if not (terms(row.get("query")) or role_terms):
             read.append(f"search {row['id']} {row['site']}: no terms and no ROLE_TERMS: skipped; it stays due")
             continue
-        if row["source"] == "linkedin" and linkedin_stopped:
-            read.append(f"search {row['id']} {row['site']}: LinkedIn stopped this run ({linkedin_stopped}); it stays due")
-            continue
         if refusals.get(row["source"], 0) >= SOURCE_REFUSALS:
-            read.append(f"search {row['id']} {row['site']}: {row['source']} stopped this run ({SOURCE_REFUSALS} "
-                        "refusals in a row); it stays due")
+            read.append(f"search {row['id']} {row['site']}: {row['source']} is held ({SOURCE_REFUSALS} refusals in a "
+                        "row); it waits for the person's fix or skip")
             continue
         last = row.get("last_checked") or ""
         # A search that stayed due over runs (refused, down) starts at its own last read, so nothing is skipped.
@@ -1024,22 +969,22 @@ def main():
         if opts.get("--since") and last[:10] and start > run_start:
             start = run_start  # read again by hand: the window given wins over the row's own last read
         try:
-            texts = answers(row, opts.get("--from"), queue, start, terms(row.get("query")) or role_terms)
+            texts = answers(row, opts.get("--from"), start, terms(row.get("query")) or role_terms,
+                            opts.get("--linkedin"))
         except Refused as problem:
-            if row["source"] == "linkedin":
-                linkedin_stopped = str(problem)
-                read.append(f"search {row['id']} {row['site']}: not read ({problem}): LinkedIn stops for this run; "
-                            "it stays due")
-                continue
             if problem.code == 404:
                 print(run("searches.py", "fail", str(row["id"]), "404").strip())
             if problem.code == 429:
                 refusals[row["source"]] = refusals.get(row["source"], 0) + 1
+                if refusals[row["source"]] == SOURCE_REFUSALS:
+                    # A blocked source is held, not tried again each run, and the person is asked at once (0.50.3;
+                    # seen 27 Nov: LinkedIn answered 429 on every row, run after run).
+                    cause = f"{SOURCE_REFUSALS} refusals in a row (HTTP 429), {datetime.date.today().isoformat()}"
+                    run("searches.py", "hold", row["source"], cause)
+                    print(f"HELD {row['source']}: {cause}: tell the person now, in the chat and on the Questions page")
             read.append(f"search {row['id']} {row['site']}: not read ({problem}); it stays due")
             continue
         except (OSError, ValueError) as problem:
-            if row["source"] == "linkedin" and not opts.get("--from"):
-                linkedin_stopped = str(problem)
             read.append(f"search {row['id']} {row['site']}: not read ({problem}); it stays due")
             continue
         refusals[row["source"]] = 0  # an answer ends a run of refusals
@@ -1155,10 +1100,7 @@ def main():
         order = sorted(fresh, key=lambda p: p["date"] or "", reverse=True) + \
             sorted(backlog, key=lambda p: p["date"] or "", reverse=True)
         order.sort(key=lambda p: p["rank"])
-        texts_raw = (ENV.get("TEXT_FETCHES") or str(TEXT_FETCHES)).strip()
-        if not texts_raw.isdigit():
-            sys.exit(f"TEXT_FETCHES is a number: got {texts_raw!r}")
-        budget = int(texts_raw)
+        postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
         checks_raw = (ENV.get("LOCATION_CHECKS") or str(LOCATION_CHECKS)).strip()
         if not checks_raw.isdigit():
             sys.exit(f"LOCATION_CHECKS is a number: got {checks_raw!r}")
@@ -1168,27 +1110,21 @@ def main():
             if cap is not None and len(chosen) >= cap:
                 break
             if p.get("gate"):
-                if budget <= 0 or linkedin_stopped:
+                # Its text from Chrome: this run's page (TEXTS), else a text file saved before.
+                text_file = os.path.join(postings, p["id"] + ".md")
+                text = TEXTS.get(p["url"], "")
+                if not text and os.path.isfile(text_file):
+                    with open(text_file, encoding="utf-8") as fh:
+                        text = fh.read()
+                if not text:
+                    print(f"no text saved for {p['id']} ({p['url']}): save it from Chrome as "
+                          f"{text_file.replace(os.sep, '/')} (references/sites/linkedin-search.md); it waits")
                     unread += 1
-                    continue  # waits for the next run, unread
-                budget -= 1
-                try:
-                    text = job_text(p["url"], opts.get("--from"), queue)
-                except (Refused, OSError, ValueError) as problem:
-                    if isinstance(problem, Refused) and problem.code == 429:
-                        linkedin_stopped = str(problem)
-                    print(f"text not read: {p['id']} | {p['url']} | {problem}; it waits for the next run")
-                    unread += 1
-                    continue
-                if text is None:  # its link holds no job number: no run can read it
-                    left[p["id"]] = "location: no LinkedIn job number to check its text for remote work"
-                    print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
                     continue
                 if not REMOTE_WORDS.search(html.unescape(re.sub(r"<[^>]+>", " ", text))):
                     left[p["id"]] = "location: its text says nothing of remote work (LinkedIn remote search)"
                     print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
                     continue
-                keep_text(p["url"], text)  # the guest page holds the whole posting: the fit check needs no fetch
             elif checks > 0 and not p["found_by"].startswith("script:linkedin"):
                 checks -= 1  # the posting's own page, before any token is spent on it (19 Nov: 32 of 40 out)
                 why = location_out(p, opts.get("--from"), regions)
@@ -1198,8 +1134,7 @@ def main():
                     continue
             chosen.append(p)
         if unread:
-            print(f"{unread} LinkedIn remote postings wait for the next run: their text was not read (TEXT_FETCHES, "
-                  "or LinkedIn refused)")
+            print(f"{unread} LinkedIn remote postings wait for the next run: no text saved from Chrome")
         taken = {p["id"] for p in chosen}
         fresh = [p for p in fresh if p["id"] not in left]
         backlog = [p for p in backlog if p["id"] not in left]
@@ -1211,7 +1146,6 @@ def main():
         companies = {}
         pays = pay_table(ENV)[1]
         # A posting the last fit check could not read: its text is saved now (fetch_jd.py --posting) for this one.
-        postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
         unread_ids = [p["id"] for p in chosen if p.get("unread")]
         if unread_ids and not opts.get("--from"):
             print(run("fetch_jd.py", *unread_ids, "--posting").strip())
@@ -1225,7 +1159,7 @@ def main():
                 save_text(text_file, p, TEXTS[p["url"]])
                 saved += 1
         if saved:
-            print(f"{saved} posting texts saved for the fit check (boards' lists, LinkedIn remote checks)")
+            print(f"{saved} posting texts saved for the fit check (boards' lists, LinkedIn pages from Chrome)")
         for p in chosen:
             # A page drawn by script (seen: jobs.dover.com) gives no text to a script or to the fit check.
             text_file = os.path.join(postings, p["id"] + ".md")
