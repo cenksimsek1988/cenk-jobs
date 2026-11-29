@@ -15,15 +15,13 @@ waits on the person.
   skip now is skipped with its reason (an other-language role, a hard gap). A "held:" row (the person is working on
   it) is not sent before the person answers about it (the plan skill, step 1).
 - Check the posting is still open and its link lands on the employer's own form (RULES.md, "Links"). The site's
-  own notes are in `../../references/sites/<site>.md` (greenhouse, ashby, linkedin, smartrecruiters, successfactors,
-  workday, eightfold, remoteok, freelancermap, himalayas, indeed, bamboohr, dover, marketplaces, zoho-recruit,
-  breezy, workable, careers-page):
-  read the one for the form in hand.
+  own note is the file in `../../references/sites/` named after the site (example: `greenhouse.md`; a talent
+  marketplace: `marketplaces.md`): the applier reads it; the session names it in the brief.
 - The letter is the one the funnel prepared (`track.py brief <id>`: its `letter:` line); the funnel writes one only
   for a form whose fields it read with a letter field. A job without one gets it now, only when the open form shows a
   field, by `LETTERS`: `asked` (the default) a cover-letter field (many have none: often Workable, Rippling, HiBob,
   Ashby, Lever, Easy Apply); `always` also a file field that takes one; `never` none. An application by email counts
-  as a letter field. Its PDF is built on the day it is sent (`../../references/filling.md`).
+  as a letter field. Its PDF is built on the day it is sent (`../../references/filling-session.md`).
   Each essay question goes to the Questions page before filling.
 - Check the employer again if the last check is old (`employer.py check`).
 - Before telling the person a job "only needs a yes", `records.py show <id>` (its status and hiring process, one
@@ -49,37 +47,41 @@ waits on the person.
   limit on the employer with its window in days (`employer.py limit "<employer>" 3 60`): while its jobs sent in
   those days reach it, the search leaves its other roles out and `track.py sync` holds them ("held: <id> |
   <employer> | ... (its limit)"). A limit with no window stays until `limit "<employer>" 0`.
-- Several applications at once: one `cenk-jobs:applier` subagent per application, started together, one tab each,
-  at most `APPLY_PARALLEL` at once (default 2), never two on the same site. A subagent cannot ask the person: its
-  brief holds every answer, names the CV and letter, already copied for upload, the `filling:` line of `track.py
-  brief` (with the first name for tab titles), and the site's notes file
-  (`../../references/sites/<site>.md`, when there is one); what it cannot do comes back as
-  `needs-person`. It writes no record: this session records each block as it returns, one at a time ("After each
+- Every form is filled by a `cenk-jobs:applier`, a single one too. The session opens no form itself: it builds the
+  briefs, starts the appliers (at most `APPLY_PARALLEL` at once, default 2, never two on one site), records each
+  returned block, and handles what an applier returns as `needs-person`. A step only the person can do live (a
+  code, a sign-in, a CAPTCHA) is done in the applier's held tab. Example: three jobs on three sites: three briefs,
+  two appliers at once, the third when one returns.
+- The brief is a file: `track.py brief <id> --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole, the
+  `filling:` line with the first name for tab titles, the letter's text file, the name, email and phone a form
+  asks for); add the CV and letter copies and the site's note, and give the applier the file's path. It never
+  holds a guarded or private value: the session types those in the held tab.
+- An applier writes no record: this session records each block as it returns, one at a time ("After each
   submission"). Several forms on one site (example: Easy Apply): one applier for the batch, resumed with the next
-  posting's brief (`SendMessage` to its id) once its block is recorded. Seen 24 Nov: five forms, one applier, one
-  tab; cheaper than one agent per form.
+  posting's brief (`SendMessage` to its id) once its block is recorded.
 
 ## Filling
 
-The filling rules are in `../../references/filling.md`, and each site's in `../../references/sites/<site>.md`: read
-both before the first field. Read each page with `find` or `read_page` (`filter: interactive`, `max_chars` 5000);
-never take a screenshot.
+The session's part is in `../../references/filling-session.md`: read it before the first brief. What an applier
+does on a page is in `../../references/filling-applier.md`, which the applier reads, not this session. A page the
+session reads itself (a posting, a confirmation): `find` or `read_page` (`filter: interactive`, `max_chars` 5000);
+never a screenshot.
 
 ## Sending
 
 - `send` not in `ASK_FIRST` (`choices.py show`): submit every form whose answers all come from the person's
   records, then report; a form that sends a one-time code on Submit is filled and held before Submit, and its
-  Submit goes in the last list (RULES.md, "Apply order"; `../../references/filling.md`).
+  Submit goes in the last list (RULES.md, "Apply order"; `../../references/filling-session.md`).
 - `send` in `ASK_FIRST` (or the older `APPLY_MODE=review`): stop at the review page; submit after the person's
   go-ahead for that job or batch.
 - `APPLY=list`: no form is filled; the fitting jobs are listed with their links.
-- A form left filled at the review page for the person: read it back first (`filling.md`), then the tab's title and
+- A form left filled at the review page for the person: the applier read it back; then the tab's title and
   the question both say that Submit sends the form as it is now (example title: ">>> Jane: Acme review, Submit
-  sends it <<<"), with its plain link and the site's draft fact (`Held:` in `filling.md`). A change asked later
+  sends it <<<"), with its plain link and the site's draft fact (`Held:` in `filling-session.md`). A change asked later
   waits until the person confirms they have not pressed Submit. After a
   go-ahead, read the page first: a form already sent is recorded as sent, never changed.
-- If the permission check refuses a submit click: it is the person's step (`../../references/filling.md`); try no
-  other way.
+- If the permission check refuses a submit click: it is the person's step (`../../references/filling-session.md`);
+  try no other way.
 - A posting that applies by email: a draft to the address the posting names, the role and its reference in the
   subject, the CV and the letter PDF attached, by the draft rules (RULES/hiring-steps.md, "Mail"); the person sends
   it. Recorded as submitted once the sent mail is in the thread. Example: "Application: Engineering Manager (ref.

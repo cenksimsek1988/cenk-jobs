@@ -210,7 +210,7 @@ and runs no browser sweep: an apply sub-session's appliers share that sub-sessio
 
 | Piece | What the sub-session does | Example name |
 |---|---|---|
-| Apply | One `cenk-jobs:applier` subagent per application, started together, one tab each: fills the form and submits by `ASK_FIRST` (with `send`: after the forwarded go-ahead), reports. At most `APPLY_PARALLEL` at once, never two on the same site. A form that needs the person live: a sub-session with `/cenk-jobs:apply`. | `apply-acme` |
+| Apply | Every form is filled by a `cenk-jobs:applier`, a single one too, one tab each: it fills the form and submits by `ASK_FIRST` (with `send`: after the forwarded go-ahead), and returns a block the session records. The session opens no form itself. At most `APPLY_PARALLEL` at once, never two on the same site. A step only the person can do live (a code, a sign-in, a CAPTCHA) is done in the applier's held tab, in a sub-session with `/cenk-jobs:apply`. | `apply-acme` |
 | Prepare one step | `/cenk-jobs:prepare` prep notes for one hiring step, in its own folder. | `prep-acme-18nov` |
 | Study for one step | `/cenk-jobs:prepare` studying: brief, weak points, likely questions, with the person. | `study-acme-6nov` |
 | Practice for one step | `/cenk-jobs:practice`, on prepare's request with its question list: coding tasks and a theory quiz in the person's practice project, one topic a session. | `practice-acme-18nov` |
@@ -239,7 +239,8 @@ Written to `handoffs/<short name>.md` in the main folder (shared rules). One blo
 line each; a fact about the person themselves is already in the profile: only its key, such as `person.phone`); hiring steps or deadlines seen (date, time, name, link); sign-ins seen; employee reviews looked up
 (employer, rating, number of reviews, complaint topics, source); a study or after-a-step session's `Weak answers:`
 lines (`references/study.md`); a `write` session's approved text: its job, question and file
-(`handoffs/<short name>.answer.md`); one `Held:` line per form left open in a tab (`../../references/filling.md`);
+(`handoffs/<short name>.answer.md`); one `Held:` line per form left open in a tab
+(`../../references/filling-session.md`);
 one `Draft:` line per email draft left for the person to send, with its Gmail thread (`Draft: J7, reply to the
 recruiter at Acme, thread <id>`).
 Nothing else.

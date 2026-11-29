@@ -69,10 +69,15 @@ python -I track.py queue                                                  the fi
                                                                            | <employer> | <title>; then "held:" lines
                                                                            (a day's room, an employer's limit); then
                                                                            "all weak" when none is high or normal
-python -I track.py brief <id> [<id> ...]                                  the filling settings (LETTERS, EMAILED_CODES,
+python -I track.py brief <id> [<id> ...] [--out <dir>]                    the filling settings (LETTERS, EMAILED_CODES,
                                                                            OPTIONAL_FIELDS), then a compact view of
                                                                            prepared jobs: links, CV,
-                                                                           letter, answers, open points
+                                                                           letter, answers, open points; --out: an
+                                                                           applier's brief as a file a job,
+                                                                           <dir>/<id>.txt: nothing cut, the letter's
+                                                                           text file, the name, email and phone a form
+                                                                           asks for (never a guarded or private
+                                                                           value); prints each file's path
 python -I track.py reopen [--weak] [--apply [--per-day N]]               the fits skipped only by a setting's cut the
                                                                            person's settings no longer make (APPLY_FITS
                                                                            =high, LONG_SHOTS_PER_DAY or WEAK_PER_DAY
@@ -1099,31 +1104,56 @@ elif cmd == "split":
     split_tracker_files(data, "--apply" in args)
 elif cmd == "brief":
     import profilelib
+    out_dir = None
+    if "--out" in args:
+        i = args.index("--out")
+        if i + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))
+        out_dir = args[i + 1]
+        del args[i:i + 2]
+        os.makedirs(out_dir, exist_ok=True)
     wanted = args[1:]
     # The settings that change how a form is filled, once, so every applier's brief carries them.
     # The first name titles a tab that waits on the person: ">>> Jane: Acme type the code <<<".
-    print("filling: " + " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES",
-                                                                              "OPTIONAL_FIELDS"))
-          + f" first_name={profilelib.person(env)['first']}")
+    filling = ("filling: " + " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES",
+                                                                                   "OPTIONAL_FIELDS"))
+               + f" first_name={profilelib.person(env)['first']}")
+    cut = (lambda text, n: text) if out_dir else (lambda text, n: text[:n])  # a file holds every answer whole
+    head = [filling]
+    if out_dir:
+        # The contact values a form asks for go into the file, for the applier, never onto the session's screen;
+        # the address, the birth date and every private value stay in the profile (the session types those).
+        own = (profilelib.load(env).get("data") or {}).get("person") or {}
+        contact = {"name": profilelib.person(env)["name"], "email": own.get("email"), "phone": own.get("phone")}
+        if any(contact.values()):
+            head.append("contact: " + " | ".join(f"{k}={v}" for k, v in contact.items() if v))
+    else:
+        print(filling)
     for company, job in companies(data):
         if job["id"] not in wanted:
             continue
         job = expand_row(PATH, job)
         p = job.get("prep") or job
-        print("==", job["id"], company.get("name", ""), "|", job.get("title"), "|", p.get("action"), "|",
-              p.get("platform"))
-        print("   url:", p.get("apply_url") or job.get("apply_url") or job.get("url"))
         cv = job.get("cv") or p.get("cv_pdf") or ""
         letter = job.get("letter") or p.get("letter_pdf") or ""
-        print("   cv:", os.path.basename(cv.replace("\\", "/")), "| letter:", letter.replace("\\", "/"))
         salary = next((p[k] for k in ("salary_eur", "salary") if p.get(k) is not None), job.get("salary_note"))
-        print("   salary (private):", salary, "| setup:",
-              (p.get("setup") or job.get("setup") or "")[:160])
-        for a in p.get("answers") or []:
-            print("   Q:", a["question"][:95], "=>", a["answer"][:150])
-        for n in needs_of(p):
-            print("   NEED:", n[:230])
-        print("   reason:", (p.get("reason") or job.get(NOTE) or "")[:260])
+        lines = [f"== {job['id']} {company.get('name', '')} | {job.get('title')} | {p.get('action')} | "
+                 f"{p.get('platform')}",
+                 f"   url: {p.get('apply_url') or job.get('apply_url') or job.get('url')}",
+                 f"   cv: {os.path.basename(cv.replace(chr(92), '/'))} | letter: {letter.replace(chr(92), '/')}"]
+        if out_dir:
+            lines.append(f"   letter_txt: {str(p.get('letter_txt') or '').replace(chr(92), '/') or 'none'}")
+        lines.append(f"   salary (private): {salary} | setup: {cut(p.get('setup') or job.get('setup') or '', 160)}")
+        lines += [f"   Q: {cut(a['question'], 95)} => {cut(a['answer'], 150)}" for a in p.get("answers") or []]
+        lines += [f"   NEED: {cut(n, 230)}" for n in needs_of(p)]
+        lines.append(f"   reason: {cut(p.get('reason') or job.get(NOTE) or '', 260)}")
+        if out_dir:
+            target = os.path.join(out_dir, job["id"] + ".txt")
+            with open(target, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("\n".join(head + lines) + "\n")
+            print(job["id"], "->", target.replace(chr(92), "/"))
+        else:
+            print("\n".join(lines))
 elif cmd == "reopen":
     # A fit skipped only by a setting's cut the person's settings no longer make (APPLY_FITS=high on a normal fit,
     # LONG_SHOTS_PER_DAY=0 on a long-shot, WEAK_PER_DAY=0 on a weak one), never sent: back to found with the old fit

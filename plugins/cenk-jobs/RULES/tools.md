@@ -9,7 +9,8 @@ folder>/job-search.env"`.
 
 - `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), wait, todo (add, done,
   list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the fits not sent
-  yet in the apply order's rounds), brief, list (`--open`, `--count`, `--employer`), summary, replies, sync
+  yet in the apply order's rounds), brief (`--out <dir>`: an applier's brief as a file), list (`--open`,
+  `--count`, `--employer`), summary, replies, sync
   (a screening run's journal), split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);

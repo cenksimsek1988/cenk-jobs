@@ -6,6 +6,31 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.56.0] - 2026-11-29
+
+Commit 5 of the token refactor's plan (findings F8, F20), built ahead of commits 3 and 4 because it depends on
+neither and saves the most: applying. Lessons 221 (the brief's contact values) and 242.
+
+### Added
+
+- `track.py brief <id> ... --out <dir>`: an applier's brief as a file a job, `<dir>/<id>.txt`: every prepared
+  answer whole, the letter's text file, and the name, email and phone a form asks for; never a guarded or private
+  value. It prints only each file's path. Without `--out` the output is unchanged.
+- `references/filling-applier.md` (what an applier does on a page and where it stops) and
+  `references/filling-session.md` (the briefs, what an applier returns, a form that waits on the person).
+  `references/filling.md` points to both.
+
+### Changed
+
+- Every form is filled by a `cenk-jobs:applier`, a single one too: the apply session opens no form itself. It
+  builds the briefs, starts the appliers, records each returned block and does the steps only a session can
+  (a letter written now, a guarded value typed in the held tab, the Questions page).
+- The applier takes three calls a page: one read, one `browser_batch` with every fill, one read-back; its page text
+  is cut at 5,000 characters; it reads a held tab's title back before it returns; its report names only the fields
+  whose value did not come from the brief.
+- A guarded or private value is never in a brief: the applier stops at the field and the session types it.
+- The apply skill names a site's note by the site, with no list of names.
+
 ## [0.55.0] - 2026-11-29
 
 Commit 2 of the token refactor's plan (findings F10, F15, F22, F27): one call per fact. Lessons 219, 222, 238, 243.

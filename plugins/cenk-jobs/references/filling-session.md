@@ -1,0 +1,92 @@
+# Filling a form: what the session does around its appliers
+
+Read by a session that applies (/cenk-jobs:apply). Every form is filled by a `cenk-jobs:applier`, a single one
+too: the session opens no form itself. It builds the briefs, starts the appliers, records what each returns, and
+does the steps below. What an applier does on the page is in `filling-applier.md`. `RULES.md` wins over both.
+
+## Before an applier starts
+
+- Read the employer's own posting page (`fetch_jd.py`): its location and remote terms win over a job board's
+  "remote" label, and a place outside the person's places stops the job (skipped, "on-site per the employer's
+  page"). Example: a board says "Remote", the employer's page says "Hybrid, Berlin".
+- Build the letter on the day it is sent (`make_letter_pdf.py --company .. --role .. --body <body file> --variant
+  "<CV variant>" --out-dir <letter folder>`), and copy it and the CV the plan chose into the session's scratchpad:
+  Claude in Chrome `file_upload` reads only files this session may read. The brief names both copies.
+- The brief is a file: `track.py brief <id> ... --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole,
+  the letter's text file, the contact values a form asks for); the applier gets its path. It never holds a guarded
+  or private value.
+- Every answer comes from the master record, and the person's own facts from their profile (`profilelib.py get
+  <key>`): a health, family or identity answer only from `private.<key>`, read by the session that fills the form,
+  never handed to a screen-and-prepare agent or an applier. Anything they do not answer goes to the Questions page
+  with the job that needs it (`questions.py add`, RULES.md "Questions for the person").
+- Years of experience, in total or of a skill: only the master record's `form_answers.years_of_experience` line
+  (example: "Java 9, Spring 7, total 12"); a skill it does not name is a question for the person, never a count.
+- A written answer (essay, motivation) is built only from the records; only a missing fact is asked. A number the
+  person recalled with no record behind it never goes into one. An employer's AI rule (its posting, its form, its
+  page on AI in hiring) is followed: Claude does only what it allows, and the job waits for the person, also when
+  essays are "auto".
+- A contractor pay field, from the person's rates and day counts in their records, by the contract's length: one
+  year or longer, the day rate x the working days of a year / 12 for a month; about six months, the day rate x the
+  working days of a month; no length, or only some hours a day, the hourly rate x the posting's hours. Always
+  round up. Example: 500 a day, 220 working days, 12 months: 500 x 220 / 12 = 9,167 a month, typed 9,500.
+- Every pay figure typed into a form, current pay included, is rounded up until its significant part ends in 0 or 5:
+  the figure counted in its currency's salary unit (thousands a year, hundreds a month, tens a day, ones an hour;
+  others where that currency counts otherwise, `paylib.py`: TRY thousands a month too, JPY ten thousands), rounded up
+  to a whole number, then up to the next one ending in 0 or 5.
+  `fx.py <amount> <from> <to> --per year|month|day|hour` prints it after "typed:", the same currency twice too
+  (no rate); its line is the answer's note, and the brief carries the typed figure. Examples: 87,920 USD a year
+  -> 90,000; 6,667 EUR a month -> 7,000; 14,700 EUR a month -> 15,000; 220,000 TRY a month stays 220,000. In another
+  currency at the day's ECB rate: `60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)`.
+
+## What an applier returns
+
+- A guarded item (date of birth, street address, references, criminal record, relatives at the company, health) or
+  a private answer (`OPTIONAL_FIELDS=fill`: gender, demographic and EEO fields from `private.<key>`): the session
+  types the value from the profile into the applier's held tab, in the form's own field; never invented, never in a
+  file, a brief or a message. Example: `profilelib.py get person.birth_date`.
+- A letter field and no prepared letter: write one now, unless `LETTERS=never` (an application by email counts as a
+  letter field), then resume the applier with its copy.
+- A bot check: `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once the person
+  passes it in the same Chrome profile, try again there.
+- A pay band only the form shows, more than 10% under the pay rule's figure, is a hard pay gap: `track.py set <id>
+  skipped "fit: a hard gap: pay: the form's band is <range>"`, so a repost of the job is not screened again within
+  `FIT_CACHE_DAYS` (30).
+- A pick above the evidence, or a hypothetical question: say so to the person in plain words before an option is
+  proposed. Example: "How comfortable would you be doing that tomorrow?" asks how ready the person is, not for a
+  meeting tomorrow.
+
+## A form that waits on the person
+
+- Stop on that page and put the field in Do now (RULES.md, "Honesty and what Claude never does"). If the step
+  expires (an emailed or SMS code, a CAPTCHA, a Submit waiting for their yes, a sign-in page), send one
+  notification in its round of the apply order (`RULES/urgent.md`), "At your PC:" or "From your phone:", and keep
+  the tab open. A Submit answered by "The captcha is invalid." means an invisible CAPTCHA ran: a CAPTCHA stop.
+- With `EMAILED_CODES=on`: the code or confirmation link an application's own site emails for the form just
+  submitted, read in Gmail from that site's sender within 15 minutes, is typed in the held tab or opened by the
+  session. A sign-in or sign-up code stays the person's.
+- A site that sends a one-time code on Submit (example: Greenhouse's emailed security code): everything is filled
+  and the form stops before Submit. Its Submit is in the last list of the apply order (RULES.md), pressed while the
+  person is active (they wrote in any job-search session in the last 15 minutes) or has said they are at the PC;
+  the code request is then passed on at once ("At your PC: type the code Acme just emailed"), or, with
+  `EMAILED_CODES=on`, the session types it.
+  Keep-alive while it waits: a second tab on the same site, reloaded every 10 minutes for at most 2 hours; never the
+  form's own tab. A public form without a sign-in gets none (a reload clears it): say so and name the refill time.
+  Example: "This form has no login: if the tab closes, I refill it in about 5 minutes."
+- A held tab is found by its title, never by a link (a link opens a fresh, empty copy): tell the person to use
+  Chrome's tab search (Ctrl+Shift+A) for `>>> <first name>: <company> <action> <<<`.
+- Every held form is named the same way in the question, its to-do and the handoff's `Held:` line: the tab title,
+  the plain link as text marked "open in Chrome" (for when the tab is gone), and the site's draft fact (its site
+  note's "Draft:" line). Example: `Held: ">>> Jane: Acme review, Submit sends it <<<", https://acme.example/apply/12
+  (open in Chrome), the site keeps a draft: no`. A session holding one (`sessions.py` `tab=yes`) is never stopped,
+  ended or archived: its tab group would go with it.
+- A Submit click the browser tool refuses is the person's step: name it with its plain link and the draft fact
+  (`Held:` above). Never another way: no Enter key, no script click, no `submit()`, no copy of the form in another
+  tab.
+- A held form whose tab is gone, before filling it again: search Gmail for the employer's or its hiring system's
+  confirmation since the form was held. Found: `track.py set <id> submitted "<the confirmation>"`, no refill.
+  Example: the person pressed Submit in the held tab before it closed.
+- A tab in another session's tab group cannot be seen: a form another session filled is filled again by the session
+  that takes it over; say so, do not look for the tab.
+- Tabs: only the session that opened a tab closes it; a tab group that holds filled forms is never closed, else it
+  is emptied before the session's final report or handoff (RULES.md, "Claude in Chrome"); a confirmation tab closes
+  right after its Submit.

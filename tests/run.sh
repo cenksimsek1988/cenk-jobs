@@ -3239,7 +3239,7 @@ check "0.44.4 text: tabs closed before a report, no createIfEmpty in the health 
     ! grep -q "apply where the person is" "$1/skills/coordinate/SKILL.md" &&
     ! grep -q "does its pieces as subagents" "$1/skills/schedule/SKILL.md"' _ "$S/.."
 check "0.46.1 text: a held form has its tab title, plain link and draft fact; its session is never archived; every site note has a Draft line" sh -c '
-    grep -q "^- Every held form is named the same way" "$1/references/filling.md" &&
+    grep -q "^- Every held form is named the same way" "$1/references/filling-session.md" &&
     grep -q "its session is never archived" "$1/RULES.md" && grep -q "Never one with .tab=yes." "$1/skills/coordinate/SKILL.md" &&
     grep -q "one .Held:. line per form left open" "$1/skills/coordinate/SKILL.md" && grep -q "Held:" "$1/skills/apply/SKILL.md" &&
     for f in "$1"/references/sites/*.md; do grep -q "^- Draft: " "$f" || exit 1; done' _ "$S/.."
@@ -3782,10 +3782,10 @@ check "0.46.3 text: no paid plan; drafts read back; no update_draft on a draft w
     grep -q "A posting that applies by email" "$1/skills/apply/SKILL.md"' _ "$S/.."
 check "0.46.3 text: bot checks, refused Submits and missing letters are the person's; a vanished form is looked up" sh -c '
     grep -q "blocked \"<what it shows>\"" "$1/RULES.md" &&
-    grep -q "blocked \"<what it shows>\"" "$1/references/filling.md" &&
+    grep -q "blocked \"<what it shows>\"" "$1/references/filling-session.md" &&
     grep -q "needs-person. \"Submit refused\"" "$1/agents/applier.md" &&
-    grep -q "needs-person. \"letter\"" "$1/agents/applier.md" && grep -q "no .submit()." "$1/references/filling.md" &&
-    grep -q "A held form whose tab is gone" "$1/references/filling.md"' _ "$S/.."
+    grep -q "needs-person. \"letter\"" "$1/agents/applier.md" && grep -q "no .submit()." "$1/references/filling-applier.md" &&
+    grep -q "A held form whose tab is gone" "$1/references/filling-session.md"' _ "$S/.."
 check "0.46.3 text: the employer's AI rule is followed; the write skill reads the live page by job id" sh -c '
     grep -q "on AI in hiring (its careers site)" "$1/skills/write/SKILL.md" &&
     grep -q "fetch_jd.py <id> --force" "$1/skills/write/SKILL.md" &&
@@ -3864,7 +3864,7 @@ check "workflow 0.46.5: the prep and the review make every salary and pay answer
     grep -q "a pay figure in an answer (current or expected pay) is the one \${FX} prints" "$1" &&
     grep -q "is the figure \${FX} prints after .typed:." "$1" &&
     grep -q "fx.py <amount> <from> <to> --per year|month|day|hour" "$2"' \
-    _ "$S/../workflows/screen-and-prepare.js" "$S/../references/filling.md"
+    _ "$S/../workflows/screen-and-prepare.js" "$S/../references/filling-session.md"
 # --- 0.46.6: more fits from the catch-up's lessons, fewer fit checks wasted on hard skips -------------------------
 mkhome "$T/r466" flat
 use "$T/r466"
@@ -4034,7 +4034,7 @@ check "check_setup 0.46.7: an unset draft_answers is named, with the command tha
     grep -q "Setting draft_answers - not set, so no essay is drafted" "$T/r467-setup.out"
 check "0.46.7 text: application limits, a form-only pay band, the end-list title, no createIfEmpty, the new site notes" sh -c '
     grep -q "states an application limit" "$1/skills/apply/SKILL.md" &&
-    grep -q "A pay band only the form shows" "$1/references/filling.md" &&
+    grep -q "A pay band only the form shows" "$1/references/filling-session.md" &&
     grep -q "Jane: Acme end list" "$1/RULES.md" && grep -q "Never call .tabs_context_mcp. with .createIfEmpty." "$1/agents/applier.md" &&
     for f in himalayas indeed bamboohr; do grep -q "^- Draft: " "$1/references/sites/$f.md" || exit 1; done &&
     grep -q "Turnstile on Apply" "$1/references/sites/dover.md" && grep -q "comboboxes" "$1/references/sites/smartrecruiters.md"' \
@@ -4443,7 +4443,7 @@ check "0.47.0 text: hires_in, not a job and platforms in the fit prompt and the 
     grep -q "or only the platforms Android, iOS, Flutter, SAP, Salesforce, ServiceNow or Frontend (a web framework such as React, and React Native, is no platform here)" "$1/workflows/screen-and-prepare.js" &&
     grep -q "the fit check lists where a remote worker" "$1/references/choices.md" &&
     grep -q "ask the person about each \"held:\" line" "$1/skills/plan/SKILL.md" &&
-    grep -q "dover, marketplaces" "$1/skills/apply/SKILL.md" && grep -q "track.py role <id>" "$1/references/sites/marketplaces.md" &&
+    grep -q "named after the site" "$1/skills/apply/SKILL.md" && grep -q "track.py role <id>" "$1/references/sites/marketplaces.md" &&
     grep -q "role (the role the person is really in" "$1/RULES/tools.md" &&
     grep -q "^python -I track.py add --file <search file>" "$1/scripts/track.py" &&
     grep -q "^python -I track.py role <id> \"<the real role>\"" "$1/scripts/track.py"' _ "$S/.."
@@ -5034,7 +5034,7 @@ check "0.50.4 forms: the site notes, filling rules, the applier batch and Gmail'
     grep -q "himalayas.app/apply/<code>" "$1/references/sites/himalayas.md" &&
     grep -q "Please complete the CAPTCHA verification" "$1/references/sites/dover.md" &&
     grep -q "Success! Thank you" "$1/references/sites/zoho-recruit.md" && grep -q "^- Draft: " "$1/references/sites/breezy.md" &&
-    grep -q "^- A Radix select" "$1/references/filling.md" && grep -q "prefilled answer against the brief" "$1/references/filling.md" &&
+    grep -q "^- A Radix select" "$1/references/filling-applier.md" && grep -q "prefilled answer against the brief" "$1/references/filling-applier.md" &&
     grep -q "one applier for the batch, resumed" "$1/skills/apply/SKILL.md" &&
     grep -q "navigate your own tab to it" "$1/agents/applier.md" &&
     grep -q "search lags new mail by minutes" "$1/RULES/hiring-steps.md"' _ "$S/.."
@@ -5171,7 +5171,7 @@ check "export 0.51.0: the to-send line counts long-shots and weak fits apart, ea
 check "0.51.0 text: one source for years of experience, in the prep prompt, the apply skill and the filling rules" sh -c '
     grep -q "only from form_answers.years_of_experience" "$1/workflows/screen-and-prepare.js" &&
     grep -q "form_answers.years_of_experience. line" "$1/skills/apply/SKILL.md" &&
-    grep -q "form_answers.years_of_experience" "$1/references/filling.md" &&
+    grep -q "form_answers.years_of_experience" "$1/references/filling-session.md" &&
     grep -q "^WEAK_PER_DAY=0$" "$1/templates/job-search.env.template"' _ "$S/.."
 # --- 0.52.0: search: reposts by vacancy id, title technologies, leads by hand, progress and a 429 retry, Chrome texts --
 mkhome "$T/h52" flat
@@ -5576,7 +5576,7 @@ assert "shadow root" in linkedin and '"Follow company" is ticked by default' in 
 assert "creates its file input only when clicked" in linkedin and "by its name" in linkedin
 for name, fact in (("workable", "api/v2/accounts"), ("careers-page", "application-root")):
     note = read(f"references/sites/{name}.md")
-    assert "- Draft: " in note and fact in note and name in read("skills/apply/SKILL.md"), name
+    assert "- Draft: " in note and fact in note, name
 sys.path.insert(0, plugin + "/scripts")
 import json
 import urllib.error
@@ -5780,6 +5780,66 @@ assert not left, left
 PYEOF
 check "0.55.0 text: records read through their scripts; a fact asked, never inferred; the plan by the queue" \
     "$PY" -I "$T/t55.py" "$S/.."
+# --- 0.56.0 (the plan's commit 5): applying: every form by an applier; filling rules in two files; the brief file ----
+mkhome "$T/h58" flat
+use "$T/h58"
+"$PY" -I - "$H/apply/targets.json" <<'PYEOF'
+import json
+import sys
+
+prep = {"id": "A1", "title": "Engineer", "action": "apply", "platform": "Greenhouse", "variant": "backend",
+        "apply_url": "https://example.com/apply/A1", "letter_pdf": "apply/letters/A1.pdf",
+        "letter_txt": "apply/letters/A1.txt", "needs": [],
+        "answers": [{"question": "Why us?", "answer": "x" * 400}, {"question": "Notice period", "answer": "1 month"}]}
+job = {"id": "A1", "company": "Acme Corp", "title": "Engineer", "url": "https://example.com/A1", "status": "to-apply",
+       "note": "ready", "prep": prep, "history": [{"date": "2026-11-20", "status": "to-apply", "note": "ready"}]}
+json.dump({"jobs": [job]}, open(sys.argv[1], "w", encoding="utf-8"))
+PYEOF
+track brief A1 >"$T/b58-old.out" 2>&1
+track brief A1 --out "$T/briefs58" >"$T/b58-out.out" 2>&1
+check "track brief --out 0.56.0: the brief as a file: every answer whole, the letter text, name, email and phone" sh -c '
+    grep -q "^A1 -> .*/briefs58/A1.txt$" "$1" && [ "$(grep -c "" "$1")" -eq 1 ] && ! grep -q "jane@example.com" "$1" &&
+    grep -q "^filling: LETTERS=asked EMAILED_CODES=off OPTIONAL_FIELDS=off first_name=Jane$" "$2" &&
+    grep -q "^contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000$" "$2" &&
+    grep -q "^   letter_txt: apply/letters/A1.txt$" "$2" && grep -q "=> x\{400\}$" "$2" &&
+    ! grep -q "1990-01-02\|Example Street\|vegetarian" "$2"' _ "$T/b58-out.out" "$T/briefs58/A1.txt"
+check "track brief 0.56.0: without --out the output is the one it was: answers cut, no contact line" sh -c '
+    grep -q "^filling: LETTERS=asked EMAILED_CODES=off OPTIONAL_FIELDS=off first_name=Jane$" "$1" &&
+    grep -q "^== A1 Acme Corp | Engineer | apply | Greenhouse$" "$1" &&
+    grep -q "^   url: https://example.com/apply/A1$" "$1" && grep -q "^   cv:  | letter: apply/letters/A1.pdf$" "$1" &&
+    grep -q "^   Q: Why us? => x\{150\}$" "$1" && grep -q "^   Q: Notice period => 1 month$" "$1" &&
+    ! grep -q "^contact:\|letter_txt" "$1" && ! grep -q "jane@example.com" "$1"' _ "$T/b58-old.out"
+cat >"$T/t58.py" <<'PYEOF'
+import sys
+
+plugin = sys.argv[1]
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+pointer, applier, session = read("references/filling.md"), read("references/filling-applier.md"), \
+    read("references/filling-session.md")
+assert len(pointer) < 600 and "filling-applier.md" in pointer and "filling-session.md" in pointer
+assert "(session)" not in applier and "(session)" not in session
+assert "One `browser_batch` with every fill of that page" in applier and "slice(0, 5000)" in applier
+assert "are never in a brief" in applier and "Read the title back before you return" in applier
+# Rules of the old single file that an applier must still read.
+for line in ("return before Submit, also when the brief says", "a gender, demographic or EEO field: stop and return it",
+             "Read the hint under a count question", "return which fields"):
+    assert line in applier, line
+assert "never handed to a screen-and-prepare agent or an applier" in session
+for line in ("- Every held form is named the same way", "- A held form whose tab is gone",
+             'blocked "<what it shows>"', "form_answers.years_of_experience", "track.py brief <id> ... --out <dir>"):
+    assert line in session, line
+agent = read("agents/applier.md")
+assert "references/filling-applier.md` first" in agent and "one `browser_batch` with every fill" in agent
+assert "read its title back" in agent and "8000" not in agent and "browser_batch" in agent.split("---")[1]
+assert "only the fields whose value did not come from your brief" in agent
+skill = read("skills/apply/SKILL.md")
+assert "Every form is filled by a `cenk-jobs:applier`, a single one too" in skill
+assert "named after the site" in skill and "dover, marketplaces" not in skill
+assert "`track.py brief <id> --out <dir>`" in skill and "filling-session.md" in skill
+assert "Every form is filled by a `cenk-jobs:applier`, a single one too" in read("skills/coordinate/SKILL.md")
+PYEOF
+check "0.56.0 text: every form by an applier; a page in three calls; the session's and the applier's filling rules" \
+    "$PY" -I "$T/t58.py" "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
