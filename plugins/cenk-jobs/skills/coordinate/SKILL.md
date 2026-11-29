@@ -69,12 +69,13 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 9. The run's new questions to the page (`questions.py build`), `build_app_folders.py` and the dashboard refresh
    (RULES/run.md, "Dashboard"): each `check:` line fixed, or named in the report.
 10. The run's own Chrome tabs closed, except held `>>>` tabs (RULES.md, "Claude in Chrome"); the deadline
-    notification (RULES/urgent.md) and the report ("Ending"), whose last line is `token_report.py --days 1` for the
-    run's W and, from the run 7 days back, `variants.py count`. On the first run of the week, when `sessions.py
+    notification (RULES/urgent.md) and the report ("Ending"). On the first run of the week, when `sessions.py
     show` lists no open session, the report also says: "Chrome: Claude tab groups with no `>>>` tab can be closed
     (right-click the group name, Close group)."
-11. "Run finished at 21:40.", `usage.py log run ok` (or `failed` / `stopped`), then `sessions.py unlock <id>`: a
-    lock left behind holds the next coordinator for 30 minutes.
+11. "Run finished at 21:40.", `usage.py log run ok` (or `failed` / `stopped`), then the report's last line:
+    `token_report.py --days 1` for the run's W (after the end row, so the run is in its own report) and, from the
+    run 7 days back, `variants.py count`. Then `sessions.py unlock <id>`: a lock left behind holds the next
+    coordinator for 30 minutes.
 
 Each step is logged with `usage.py log <step> <ok|failed|stopped> "<note>"`; the dashboard header shows the run's
 state from these rows.

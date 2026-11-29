@@ -5356,6 +5356,148 @@ check "0.52.0 text: read before a title-only skip, hires_in from the posting's t
     grep -q "A title whose technologies are all absent from the record is a hard gap" "$1/references/choices.md" &&
     for f in bamboohr dover himalayas zoho-recruit; do grep -q -e "--text" "$1/references/sites/$f.md" || exit 1; done' \
     _ "$S/.."
+# --- 0.53.0: the token report by session, tool, step and agent; the usage log's session and started rows -------------
+mkhome "$T/h53" flat
+use "$T/h53"
+"$PY" -I - "$H" "$T/cc53" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import sys
+
+home, cc = sys.argv[1], sys.argv[2]
+proj = os.path.join(cc, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(home)))
+sid = "abcdef0123456789"
+os.makedirs(os.path.join(proj, sid, "subagents"), exist_ok=True)
+now = datetime.datetime.now(datetime.timezone.utc)
+at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def assistant(i, model, fresh, read, write, call):
+    return {"type": "assistant", "timestamp": at, "sessionId": sid, "message": {"id": i, "model": model,
+                                                                             "content": [call], "usage": {
+        "input_tokens": fresh, "cache_read_input_tokens": read, "cache_creation_input_tokens": write,
+        "output_tokens": 10}}}
+
+
+def use(i, name, given):
+    return {"type": "tool_use", "id": i, "name": name, "input": given}
+
+
+def result(i, content):
+    return {"type": "user", "timestamp": at, "sessionId": sid, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": i, "content": content}]}}
+
+
+# Every input and every result holds the word MARKER: no report may print it.
+bash = use("t1", "Bash", {"command": "python -I C:/p/scripts/track.py list MARKER --env C:/x/job-search.env"})
+lines = [
+    {"type": "custom-title", "customTitle": "Job search coordinator", "sessionId": sid},
+    assistant("m1", "claude-opus-5-5", 2000, 9000, 1000, bash),
+    # a line of another type that repeats the call: never counted twice
+    {"type": "api-request-blob", "timestamp": at, "message": {"content": [bash]}},
+    result("t1", "MARKER" + "a" * 494),
+    assistant("m2", "claude-opus-5-5", 1000, 18000, 1000, use("t2", "Write", {
+        "file_path": "C:/x/MARKER.txt", "content": "MARKER" + "b" * 94})),
+    result("t2", [{"type": "text", "text": "MARKER" + "c" * 14}]),
+    assistant("m3", "claude-opus-5-5", 1000, 13000, 1000, use("t3", "mcp__x__list_sessions", {"q": "MARKER"})),
+    result("t3", "MARKER" + "d" * 2994),
+]
+with open(os.path.join(proj, sid + ".jsonl"), "w", encoding="utf-8") as f:
+    f.write("".join(json.dumps(x) + "\n" for x in lines))
+# A forked session: its file repeats the first message, its call and its result, under the first session's id.
+# Its name sorts first: the line's session id, not the file order, says who wrote the message.
+with open(os.path.join(proj, "00fork0123456789.jsonl"), "w", encoding="utf-8") as f:
+    f.write("".join(json.dumps(x) + "\n" for x in ({"type": "custom-title", "customTitle": "A fork"}, lines[1],
+                                                    lines[3])))
+agent = [assistant("a1", "claude-sonnet-5-5", 1000, 4000, 0, use("u1", "Read", {"file_path": "C:/x/MARKER.md"})),
+         result("u1", "MARKER" + "e" * 694)]
+with open(os.path.join(proj, sid, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8") as f:
+    f.write("".join(json.dumps(x) + "\n" for x in agent))
+with open(os.path.join(proj, sid, "subagents", "agent-a1.meta.json"), "w", encoding="utf-8") as f:
+    json.dump({"agentType": "cenk-jobs:fitter"}, f)
+# A run around the messages: the search step is open for 35 minutes.
+here = datetime.datetime.now().replace(microsecond=0)
+t = lambda minutes: (here + datetime.timedelta(minutes=minutes)).isoformat()  # noqa: E731
+rows = [{"time": t(-60), "step": "run", "result": "started", "variant": "a"},
+        {"time": t(-30), "step": "search", "result": "started", "session": "s1"},
+        {"time": t(5), "step": "search", "result": "ok"},
+        {"time": t(10), "step": "run", "result": "ok"}]
+with open(f"{home}/apply/usage-log.jsonl", "w", encoding="utf-8") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+PYEOF
+report() { CLAUDE_CONFIG_DIR="$T/cc53" "$PY" -I "$S/token_report.py" "$@" --days 3 --env "$ENVF"; }
+report --by tool --json "$T/t53.json" >"$T/t53-tool.out" 2>&1
+report --by session >"$T/t53-session.out" 2>&1
+report --by agent >"$T/t53-agent.out" 2>&1
+report --by step >"$T/t53-step.out" 2>&1
+report --compare "$T/t53.json" >"$T/t53-compare.out" 2>&1
+report --by tool --title "nobody" >"$T/t53-none.out" 2>&1
+report --by tool --session abcdef01 >"$T/t53-one.out" 2>&1
+report >"$T/t53-default.out" 2>&1
+check "token_report --by tool 0.53.0: calls, characters read and typed per tool, and per script named in a shell call" sh -c '
+    grep -q "^tool mcp__x__list_sessions | calls 1 | read 3000 | typed " "$1" &&
+    grep -q "^tool Bash | calls 1 | read 500 | typed " "$1" && grep -q "^tool Write | calls 1 | read 20 | typed " "$1" &&
+    grep -q "^script track.py | calls 1 | read 500$" "$1" &&
+    grep -q "^agent-tool Read | calls 1 | read 700 | typed " "$1" &&
+    "$2" -I "$3/dq.py" "$4" "[t[\"typed\"] >= 100 for t in R[\"tools\"] if t[\"name\"] == \"Write\"] == [True]" &&
+    ! grep -q "^tool " "$5" && diff "$1" "$6"' _ "$T/t53-tool.out" "$PY" "$T" "$T/t53.json" "$T/t53-none.out" "$T/t53-one.out"
+check "token_report 0.53.0: with no --by the report is the one it was: a line per run, per agent kind, the total" sh -c '
+    grep -q "^run [0-9T:-]* a  *[0-9]* min  main    0.01M  agents   0.00M  good-fit   -  per good-fit " "$1" &&
+    grep -q "^agent cenk-jobs:fitter  *1  *1k W each  {.sonnet-5-5.: 1}$" "$1" &&
+    grep -q "^last 3 days: main sessions 0.0M W, agents 0.0M W$" "$1" && [ "$(grep -c "" "$1")" -eq 3 ]' \
+    _ "$T/t53-default.out"
+check "token_report --by session 0.53.0: requests, the first and the largest context, characters read and typed" sh -c '
+    grep -q "^session abcdef01 | Job search coordinator | opus-5-5 | requests 3 | start 12k | max 20k | W 0.0[0-9]M | read 3520 | typed [0-9]*$" "$1" &&
+    grep -q "^total | sessions 1 | requests 3 | " "$1"' _ "$T/t53-session.out"
+cat >"$T/t53b.py" <<'PYEOF'
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+import token_report as tr
+
+# m1 4200 + m2 4100 + m3 3600 W: the fork's copy of m1 adds nothing.
+totals = json.load(open(sys.argv[2], encoding="utf-8"))["totals"]
+assert totals["main_w"] == 11900, totals
+assert tr.script_of("python -I C:/p/scripts/track.py list") == "track.py"
+assert tr.script_of('python -c "print(1)"') == "(inline python)" and tr.script_of("python -I - <<EOF") == "(inline python)"
+assert tr.script_of("git status") == "(other)"
+PYEOF
+check "token_report 0.53.0: a message a forked session repeats is counted once; inline python has its own name" sh -c '
+    "$1" -I "$2/t53b.py" "$3" "$2/t53.json" && ! grep -q "00fork01" "$4" && ! grep -q "calls 2" "$5"' \
+    _ "$PY" "$T" "$S" "$T/t53-session.out" "$T/t53-tool.out"
+check "token_report --by agent and --by step 0.53.0: requests and start per agent kind; a step from its started row" sh -c '
+    grep -q "^agent cenk-jobs:fitter | count 1 | W [0-9]*k each | requests 1 each | start 5k | read 700 each | " "$1" &&
+    grep -q "^step search | 35 min | requests 3 | main [0-9]*k W | agents [0-9]*k W$" "$2"' \
+    _ "$T/t53-agent.out" "$T/t53-step.out"
+check "token_report 0.53.0: no report prints or keeps an input's or a result's text, nor a title in the JSON" sh -c '
+    ! grep -l "MARKER" "$1"/t53*.out "$1/t53.json" && ! grep -q "Job search coordinator" "$1/t53.json"' _ "$T"
+check "token_report --compare 0.53.0: a file against itself gives only zeros, per tool and per agent kind" sh -c '
+    grep -q "^tool Bash | calls 1 -> 1 (0) | read 500 -> 500 (0) | typed [0-9]* -> [0-9]* (0)$" "$1" &&
+    grep -q "^agent cenk-jobs:fitter | count 1 -> 1 (0) | " "$1" && ! grep -q "([+-][0-9]" "$1" &&
+    grep -q "^agent-tool Read | calls 1 -> 1 (0) | read 700 -> 700 (0) | " "$1" &&
+    [ "$(grep -c "(0)" "$1")" -eq "$(grep -c "" "$1")" ]' _ "$T/t53-compare.out"
+"$PY" -I "$S/usage.py" log write started session=s1 --env "$ENVF" >/dev/null 2>&1
+"$PY" -I "$S/usage.py" log write ok "two letters" variant=a session=s1 --env "$ENVF" >/dev/null 2>&1
+CLAUDE_CONFIG_DIR="$T/cc53" "$PY" -I "$S/cost.py" context --log --env "$ENVF" >"$T/c53.out" 2>&1
+cat >"$T/t53.py" <<'PYEOF'
+import json
+import sys
+
+rows = lambda name: [json.loads(x) for x in open(f"{sys.argv[1]}/apply/{name}", encoding="utf-8") if x.strip()]  # noqa: E731
+logged = [(r["result"], r.get("session"), r["note"], r.get("variant")) for r in rows("usage-log.jsonl")
+          if r.get("step") == "write"]
+assert logged == [("started", "s1", "", None), ("ok", "s1", "two letters", "a")], logged
+kept = [(r["session"], r["context"]) for r in rows("context-log.jsonl")]
+assert kept == [("abcdef0123456789", 15000)], kept
+PYEOF
+check "usage log and cost context --log 0.53.0: a started row with its session; the context kept with the session id" sh -c '
+    grep -q "^coordinator context 15k, started .*: keep$" "$1" && "$2" -I "$3/t53.py" "$4"' \
+    _ "$T/c53.out" "$PY" "$T" "$H"
+check "0.53.0 text: the run's token report comes after its end row; the tools list names the new options" sh -c '
+    grep -q "after the end row, so the run is in its own report" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "by session|tool|step|" "$1/RULES/tools.md"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

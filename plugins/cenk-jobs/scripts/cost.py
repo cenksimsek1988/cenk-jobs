@@ -9,10 +9,12 @@ python -I cost.py calibrate [<plan>]
     W per 1% of the 7-day limit, from the status line's log (PLAN_USAGE_LOG, written by statusline.py --log) and the
     W of every transcript on this computer in between; then the plan's week and Pro's week in W. Needs a rise of 5
     points or more within one reset period.
-python -I cost.py context
+python -I cost.py context [--log]
     the main folder's coordinator session ("Job search coordinator", the newest): its context and the day it
     started, then "hand off" when it started before today or its context is over COORDINATOR_CONTEXT (default
     200000 tokens), else "keep". Example: "coordinator context 340k, started 2026-11-06: hand off".
+    --log: also appends {"at", "session", "context"} to context-log.jsonl beside the usage log: the context after
+    each piece of a run, by the transcript's own session id.
 Add --env <job-search.env> anywhere to pick the env file. Exit 0; 1 when nothing can be read.
 """
 import datetime
@@ -25,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from token_report import local, messages, projects_dir, weight  # noqa: E402
+from variants import usage_rows  # noqa: E402
 
 TABLE = os.path.join(os.path.dirname(HERE), "data", "plan-costs.json")
 TITLE = "Job search coordinator"
@@ -88,16 +91,17 @@ def log_rows(env):
 
 
 def all_weight(start, end):
-    """W of every transcript on this computer (every project, agents included) between start and end."""
+    """W of every transcript on this computer (every project, agents included) between start and end; a message
+    that stands in two files (a forked session copies its history) counts once."""
     base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    total = 0.0
-    for path in glob.glob(os.path.join(base, "projects", "**", "*.jsonl"), recursive=True):
+    total, counted = 0.0, set()
+    for path in sorted(glob.glob(os.path.join(base, "projects", "**", "*.jsonl"), recursive=True)):
         try:
             if datetime.datetime.fromtimestamp(os.path.getmtime(path)) < start:
                 continue
         except OSError:
             continue
-        for t, m, u in messages(path):
+        for t, m, u in messages(path, counted):
             at = local(t)
             if at is not None and start <= at <= end:
                 total += weight(u, m)
@@ -134,7 +138,7 @@ def calibrate(env, plan):
         print("Pro week: name the plan (cost.py calibrate pro|max5|max20)")
 
 
-def context(env):
+def context(env, log=False):
     folder = projects_dir(env)
     paths = sorted(glob.glob(os.path.join(folder, "*.jsonl")), key=os.path.getmtime, reverse=True)
     for path in paths:
@@ -171,6 +175,15 @@ def context(env):
         old = first is not None and first.date() < datetime.date.today()
         print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: "
               + ("hand off" if old or ctx > limit else "keep"))
+        if log:
+            row = {"at": datetime.datetime.now().replace(microsecond=0).isoformat(),
+                   "session": os.path.basename(path)[:-6], "context": ctx}
+            kept = os.path.join(os.path.dirname(usage_rows(env)[0]), "context-log.jsonl")
+            try:
+                with open(kept, "a", encoding="utf-8", newline="\n") as fh:
+                    fh.write(json.dumps(row) + "\n")
+            except OSError as problem:  # the line above is the answer; the log is only kept beside it
+                print(f"context-log: cannot append to {kept}: {problem}; context not kept", file=sys.stderr)
         return
     sys.exit(f"no session titled {TITLE!r} in {folder}")
 
@@ -185,7 +198,9 @@ def main():
             sys.exit("--env takes a value")
         explicit = args[i + 1]
         del args[i:i + 2]
-    if not args or args[0] not in ("table", "calibrate", "context") or len(args) > 2:
+    log = "--log" in args
+    args = [a for a in args if a != "--log"]
+    if not args or args[0] not in ("table", "calibrate", "context") or len(args) > 2 or (log and args[0] != "context"):
         sys.exit(__doc__)
     env = jsenv.load(explicit, __file__)
     plan = args[1] if len(args) > 1 else (env.get("PLAN") or "")
@@ -194,7 +209,7 @@ def main():
     elif args[0] == "calibrate":
         calibrate(env, plan)
     else:
-        context(env)
+        context(env, log)
 
 
 if __name__ == "__main__":

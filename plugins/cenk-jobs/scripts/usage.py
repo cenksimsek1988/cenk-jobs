@@ -1,6 +1,6 @@
 """Usage log and the usage report the person may share with the plugin's developer (only with their yes).
 
-python -I usage.py log <step> <ok|failed|stopped> ["<note>"] [variant=<name>]
+python -I usage.py log <step> <started|ok|failed|stopped> ["<note>"] [variant=<name>] [session=<id>]
                                                                one line per routine step (setup check, gmail,
                                                                search, screen, apply, folders, dashboard, prep, ...);
                                                                the note stays local, it never goes into a report;
@@ -317,8 +317,11 @@ cmd = args[0]
 if cmd == "log":
     if len(args) < 3:
         sys.exit(__doc__)
-    extra = dict(a.split("=", 1) for a in args[4:] if "=" in a and a.split("=", 1)[0] in ("variant",))
-    append({"time": now.isoformat(), "step": args[1], "result": args[2], "note": args[3] if len(args) > 3 else "", **extra})
+    # session: the id of the session that does the step (the lock holder's): token_report.py --by step reads the
+    # rows, and a "started" row opens a step's time.
+    extra = dict(a.split("=", 1) for a in args[3:] if "=" in a and a.split("=", 1)[0] in ("variant", "session"))
+    note = args[3] if len(args) > 3 and args[3].split("=", 1)[0] not in extra else ""
+    append({"time": now.isoformat(), "step": args[1], "result": args[2], "note": note, **extra})
     print("logged", args[1], args[2])
 elif cmd == "due":
     sharing = env.get("USAGE_SHARING", "").lower()

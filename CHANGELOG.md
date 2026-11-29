@@ -6,6 +6,31 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.53.0] - 2026-11-29
+
+The first commit of the token refactor (finding F19 of the review of 29 Nov): the plugin measures itself by step,
+session and tool, so each later commit is judged by numbers.
+
+### Added
+
+- `token_report.py --by session|tool|step|agent`: per session its requests, first and largest context, W, and the
+  characters read and typed; per tool its calls and characters (the sessions' own calls as `tool` lines, their
+  agents' as `agent-tool` lines); per plugin script named in a shell call its calls and characters read
+  ("(inline python)" and "(other)" for the rest); per step of a run its minutes, requests and W; per agent kind its
+  requests, start context and characters read. `--title` and `--session` narrow it.
+  Example: `token_report.py --by tool --days 3 --title "Job search coordinator"`.
+- `token_report.py --compare <older json>`: before, after and difference per tool and per agent kind.
+- Numbers and the names of tools and scripts only: no report line holds a call's input or a result's text, and
+  the `--json` file holds no session title.
+- `usage.py log <step> started session=<id>`: a `started` row opens a step's time; `session` names who did it.
+- `cost.py context --log`: appends the coordinator's context to `context-log.jsonl` beside the usage log.
+
+### Changed
+
+- `token_report.py` and `cost.py calibrate` count a message that stands in two transcripts once (a forked session
+  copies its history): in the file of the session that wrote it, by the session id its lines carry.
+- The run's token report comes after its end row (`usage.py log run ok`), so a run is in its own report.
+
 ## [0.52.0] - 2026-11-29
 
 Lessons 189, 190 (fetch_jd), 197, 199, 200, 202 and 204 of the job search: the search.
