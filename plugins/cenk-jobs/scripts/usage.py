@@ -57,6 +57,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
+import loginlib  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
 import cli  # noqa: E402
@@ -298,7 +299,8 @@ def report():
         }, mask, pay=True),
         "outcomes": scrub(outcomes, mask, pay=True),
         "sites": scrub([{"kind": r.get("kind", ""), "name": r.get("name") or r.get("id", ""),
-                         "status": r.get("status", "")} for r in logins.get("logins", [])], mask),
+                         "status": r.get("status", "")}
+                        for r in loginlib.rows_of(env, logins, [], st.jobs("live"))], mask),  # either version
         "employers": scrub(employers, mask),
         "employer_rules": turned_down(jobs, pipeline),
         "steps": [{"step": s, "result": r, "count": n} for (s, r), n in sorted(steps.items())],

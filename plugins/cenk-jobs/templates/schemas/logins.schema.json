@@ -1,10 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "LOGINS: one row per connector or job-site sign-in",
-  "description": "Written by logins.py (recordlib.py). origin says who made the row: sync (logins.py sync, for a job that waits on the site), claude (a check in a session), person (the person said so).",
+  "description": "Written by logins.py (loginlib.py, recordlib.py). origin says who made the row: sync (logins.py sync, for a job that waits on the site), claude (a check in a session), person (the person said so). version absent or 1: each row's id is the name a command takes. version 2: each row's id is its site's stored id (loginlib: one id per trackerlib.site_key, plus logins.py sync's Workday host rule; a connector its own id, a job board its name such as linkedin, any other site site:<slug of its site key>, with ~<8 hex> when the slug loses a character), name the name it is shown by, aliases the names it had, listed the jobs a version 1 row listed that wait naming no site; its jobs are made at the read.",
   "type": "object",
   "properties": {
     "_about": {"type": "string"},
+    "version": {"enum": [1, 2]},
     "logins": {"type": "array", "items": {"$ref": "#/$defs/login"}}
   },
   "$defs": {
@@ -24,6 +25,9 @@
         "note": {"type": "string"},
         "link": {"type": "string"},
         "jobs": {"type": "array"},
+        "aliases": {"type": "array", "items": {"type": "string"}, "description": "version 2: the names the row had (an earlier id, a merged row's name)"},
+        "listed": {"type": "array", "items": {"type": "string"}, "description": "version 2: job ids the row listed that wait naming no site (loginlib keeps them while they are in its jobs)"},
+        "site": {"type": "string", "description": "a row loginlib read from a version 2 file: its site id (stored as that file's id)"},
         "history": {"type": "array"}
       }
     }

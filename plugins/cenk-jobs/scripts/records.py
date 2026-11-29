@@ -123,6 +123,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import loginlib  # noqa: E402
 import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
@@ -158,6 +159,8 @@ def load_all(env, loaded=None, st=None):
             continue
         out[kind] = st.tracker() if kind == "tracker" else st.pipeline("all") if kind == "pipeline" \
             else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
+        if kind == "logins":  # either version of the file (loginlib): a version 2 file's rows in today's shape
+            out[kind] = loginlib.content(env, out[kind], lambda: st.jobs("live"))
     return out
 
 

@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
+import loginlib  # noqa: E402
 from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, login_of,  # noqa: E402
                         is_to_send, needs_of, pipeline_entry, site_key, step_done, waits_on_person)
 
@@ -46,7 +47,9 @@ class Records:
         self.jobs = self.st.jobs("all")
         self.by_id = {j["id"]: j for j in self.jobs}
         self.pipeline = self.st.pipeline("all")
-        self.logins = (read(env, "LOGINS", {}) if env.get("LOGINS") else {}).get("logins") or []
+        # Through loginlib (either version of the file); a missing or broken file gives no rows, as before.
+        self.logins = loginlib.rows_of(env, read(env, "LOGINS", {}) if env.get("LOGINS") else {}, None,
+                                      self.st.jobs("live")) or []
         self.questions = (read(env, "QUESTIONS", {}) if env.get("QUESTIONS") else {}).get("questions") or {}
         self._folders = None
 
@@ -90,6 +93,7 @@ class Records:
             return "", ""
         key = site_key({"id": site})
         row = next((r for r in self.logins if r.get("id") == site), None) \
+            or (loginlib.find(self.logins, site) if loginlib.version_of(self.logins) == 2 else None) \
             or next((r for r in self.logins if r.get("kind") == "site" and site_key(r) == key), None)
         return site, (row or {}).get("status") or "no row"
 

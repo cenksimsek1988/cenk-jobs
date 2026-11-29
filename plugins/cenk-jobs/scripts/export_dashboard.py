@@ -125,6 +125,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import loginlib  # noqa: E402
 import records  # noqa: E402
 import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
@@ -835,16 +836,22 @@ def build(env, now, calendar=None, cap=None):
     logins_path = env.path("LOGINS") if env.get("LOGINS") else ""
     all_logins = []
     if logins_path and os.path.exists(logins_path):
-        all_logins = json.load(open(logins_path, encoding="utf-8")).get("logins", [])
+        all_logins = loginlib.read(env, jobs=lambda: st.jobs("live"))  # either version
+    # A version 2 row's other names (its aliases, its site id) -> its id, so a job naming one finds the row; {} for a
+    # version 1 file.
+    aka = loginlib.names(all_logins)
     on_site = {}  # login id -> the employers of the tracker's jobs on it
     for job in jobs:
-        on_site.setdefault(login_of(job), set()).add(job.get("company", ""))
+        on_site.setdefault(aka.get(login_of(job), login_of(job)), set()).add(job.get("company", ""))
     # An excluded employer's site needs no sign-in, whatever its last state: not in the tab, in Do now or in a count.
     logins = [r for r in all_logins if r.get("status") != "excluded" and r.get("kind") != "employer"
               and not (r.get("kind", "site") == "site" and el.excluded_site(r, excluded_rows, on_site.get(r["id"], ())))]
     logins, login_alias, merged = merge_logins(logins)
     checks += merged
     login_by_id = {r["id"]: r for r in logins}
+    for other, rid in aka.items():
+        if login_alias.get(rid, rid) in login_by_id:
+            login_alias.setdefault(other, login_alias.get(rid, rid))
     login_by_id.update({old: login_by_id[new] for old, new in login_alias.items()})
     site_of = lambda job: login_alias.get(login_of(job), login_of(job))  # noqa: E731
     # "needs": the person has something to do there (a connector, or a site a job waits on); the page groups by it.
@@ -857,7 +864,7 @@ def build(env, now, calendar=None, cap=None):
                    "account": r.get("account", ""), "jobs": len(r.get("jobs", [])), "needs": "yes" if needs(r) else "",
                    "stale": "yes" if stale_login(r, now, run_start) else ""}
                   for r in logins]
-    sites = {r["id"] for r in all_logins}
+    sites = {r["id"] for r in all_logins} | set(aka)
 
     # The sessions, from the coordinator's record: the ones not done take the to-dos that name them.
     record = sl.load(env)

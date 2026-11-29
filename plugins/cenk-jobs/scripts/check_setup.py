@@ -34,6 +34,7 @@ import careerlib  # noqa: E402
 import choices  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
+import loginlib  # noqa: E402
 import profilelib as pl  # noqa: E402
 from trackerlib import flat_jobs, login_of, site_key, waits_on_person  # noqa: E402
 
@@ -52,13 +53,27 @@ def needs():
         except (FileNotFoundError, SystemExit, ValueError):
             unread.append(key)
             return []
-    logins = {r["id"]: r for r in records("LOGINS", "logins")}
+    store = jobstore.open(env)  # reads nothing yet: the tracker at its first use
+
+    def live():
+        """A version 2 file's jobs: a tracker that cannot be read gives loginlib.UNKNOWN here (the rows' listed jobs)
+        and is named as TRACKER below."""
+        try:
+            return store.jobs("live")
+        except (FileNotFoundError, SystemExit, ValueError):
+            return loginlib.UNKNOWN
+    try:  # either version of the file (loginlib); an unreadable one is named below, as before
+        listed = loginlib.read(env, jobs=live)
+    except (FileNotFoundError, SystemExit, ValueError):
+        unread.append("LOGINS")
+        listed = []
+    logins = {r["id"]: r for r in listed}
     fine = ("connected", "signed-in", "excluded")
     lines = [f"install {what}: {detail}" for level, what, detail in programs() if level != "OK"]
     lines += [f"connector {r.get('name') or r['id']}: {r.get('status')}" + (f"; {r['fix']}" if r.get("fix") else "")
               for r in logins.values() if r.get("kind") == "connector" and r.get("status") not in fine]
     try:
-        jobs = jobstore.open(env).jobs()
+        jobs = store.jobs()
     except (FileNotFoundError, SystemExit, ValueError):
         unread.append("TRACKER")
         jobs = []
@@ -72,8 +87,9 @@ def needs():
     for login, planned in sorted(by_login.items()):
         # No site named yet (a job board that only forwards): the apply session finds it; no sign-in to ask for. A
         # site with no login row takes no account, as views.queue reads it (0.68.0): no sign-in to ask for either.
-        row = logins.get(login) or next((r for r in logins.values() if r.get("kind") == "site"
-                                         and site_key(r) == site_key({"id": login})), None) if login else None
+        row = logins.get(login) or (loginlib.find(listed, login) if loginlib.version_of(listed) == 2 else None) \
+            or next((r for r in logins.values() if r.get("kind") == "site"
+                     and site_key(r) == site_key({"id": login})), None) if login else None
         if row is not None and row.get("status") not in fine:
             lines.append(f"sign in to {login}: {len(planned)} planned, first {planned[0].get('company')}, {planned[0].get('title')}")
     lines += [f"{n} job(s) wait: {status}" for status, n in sorted(waiting.items())]
@@ -188,10 +204,18 @@ def report(level, what, detail=""):
         print(f"{level:4}  {what}" + (f" - {detail}" if detail else ""))
 
 
-def load_json(path, what):
+def load_json(path, what, check=None):
+    """The file's JSON, after one OK line; a FAIL line and None when it is missing, no JSON, or check (a function of
+    the data) exits with its one line. Example: check=lambda d: loginlib.version(env, d)."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        if check is not None:
+            try:
+                check(data)
+            except SystemExit as e:
+                report("FAIL", what, str(e.code))
+                return None
         report("OK", what, os.path.basename(path))
         return data
     except FileNotFoundError:
@@ -332,10 +356,15 @@ if not NEW_LAYOUT and isinstance(tracker, dict) and os.path.getsize(env.path("TR
            "run: counts and bytes), then track.py split --apply with the person's yes")
 load_json(jobstore.jobs_path(env) if NEW_LAYOUT else env.path("PIPELINE"), "Hiring stages")
 if env.get("LOGINS"):
-    logins = load_json(env.path("LOGINS"), "Logins (connectors and job-site sign-ins)")
+    login_rows = []
+    # Either version of the file (loginlib): a version 2 row by its name. A version it does not know, or a version 2
+    # row it refuses, is one FAIL line, as a broken file is, and the report goes on.
+    logins = load_json(env.path("LOGINS"), "Logins (connectors and job-site sign-ins)", lambda d: login_rows.append(
+        loginlib.rows_of(env, d, [], lambda: flat_jobs(tracker) if isinstance(tracker, dict) else loginlib.UNKNOWN)))
     if logins is not None:
         # Only logins something waits on: a connector, or a site with a job or a fix; an excluded employer never.
-        waiting = [r["id"] for r in logins.get("logins", []) if r.get("status") not in ("connected", "signed-in", "excluded")
+        waiting = [r["id"] for r in login_rows[0]
+                   if r.get("status") not in ("connected", "signed-in", "excluded")
                    and (r.get("kind") == "connector" or r.get("jobs") or r.get("fix"))]
         report("WARN" if waiting else "OK", "Logins needing the person", ", ".join(waiting[:8]) + (" ..." if len(waiting) > 8 else ""))
 # The main folder's CLAUDE.md is in every session's and every agent's context from its first turn.

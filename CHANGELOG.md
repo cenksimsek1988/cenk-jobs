@@ -6,6 +6,58 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.75.0] - 2026-11-29
+
+The logins file in two versions. Commit 15 of the token refactor's plan, stage S7: no change of behaviour for
+today's file; no command writes a version 2 file from a version 1 one, and no folder holds one yet.
+
+### Added
+
+- `scripts/loginlib.py`: LOGINS by its own `version` (absent or 1: today's rows; 2: each row's `id` its site's
+  stored id, `name` the name it is shown by, `aliases` the names it had, `listed` the jobs a version 1 row listed
+  that wait naming no site, no `jobs`). `load`, `read`, `rows_of`, `content` give today's row shape on both (a
+  version 2 row: `id` the name it is shown by, unique in the file; `site` its stored id; `jobs` made at the read
+  as `logins.py sync` files them, from the live jobs the caller gives); `find` (exact id, name, alias, stored id,
+  then a site row's site key; a connector only by its own id, name or alias); `save` and `plan` write the file's
+  own version through recordlib (STALE, exit 3; one change-log line) and never drop a row. One site is
+  `trackerlib.site_key` plus sync's Workday host rule: a connector keeps its id, a job board its name
+  (`linkedin`), any other site `site:<slug of its site key>`, with `~<8 hex>` when the slug loses a character.
+  `to_v2`: the version 2 content, the rows of one site as one row with the state `merge_logins` shows (a sync row
+  never gives it; the latest check, its `origin` with it; the plainest name; beside a row named by its Workday
+  host, the named row's state, as `sync` folds it), the others' names into `aliases`, their keys into one `was`
+  history item; a row with no place is refused by name. A loaded row is one site by its stored id; two rows of
+  one stored id are refused; `"version": null` is version 1; a reader that cannot give the jobs passes
+  `UNKNOWN` and the listed jobs are kept. An unknown version is refused in one line by every
+  reader. Example: `logins version 3 is not known (this plugin reads 1 and 2)`.
+- `logins.schema.json`: `version`, `aliases`, `listed`, `site`.
+
+### Changed
+
+- Through loginlib: `logins.py` (every command; on a version 2 file `set`, `seen`, `remove` find a row by its name, an
+  old id, an alias or its stored id, never by another name of its site, and print the id as typed; sync files a job on
+  its site's row as version 1 does), `export_dashboard.py` (`build`'s login block: a job naming an alias finds its
+  row), `views.py` (`Records.logins`, `login`), `check_setup.py` (both LOGINS reads; an unknown version or a version 2
+  row it refuses is one FAIL line, a tracker that cannot be read is named as TRACKER), `records.py` (`load_all`'s
+  LOGINS read), `track.py` (wait's LOGINS read; `signed-in`), `usage.py report`. Each keeps its own default for a
+  missing, unset or broken file. A version 2 file's rows take their jobs from the caller's own store or read.
+- `logins.py` reads the tracker and PIPELINE through `jobstore.open(env, ...)` (stage S1a's port, for its last
+  reader): `sync` with the defaults it had (`"all"` for the hosts, the excluded employers and their sites,
+  `"live"` for the waiting jobs), `remove` with `unset={"tracker": {}}`, each file read once. The 0.70.0 lists:
+  `logins.py` left `ALLOWED`, its two opens are in `OPENS`. On the new layout of the application records (0.74.0,
+  read only) `logins.py sync` and `remove` now work: they read the jobs through the store and write only LOGINS
+  (0.74.0 named them as not yet).
+- `tests/run.sh`, the 0.74.0 equivalence run: the export's own time (its `meta:generated` row, to the minute) is
+  set aside when two exports' files are compared; two exports on both sides of a minute failed the check.
+- `tests/run.sh`: a version 1 home and its version 2 twin (`to_v2`): show, show --open, `q logins`, records.py check,
+  check_setup --needs, usage stats and report, the export's logins; set (by name; by the old id), seen, remove, wait,
+  signed-in, sync: the same lines but the listed ones. On version 1, as 0.73.0: the printed lines of the reads and the
+  writes, the change log and the file byte for byte; STALE for set and signed-in; a missing file, a BOM, no `logins`
+  key; `sync` and `remove` with TRACKER unset, missing or broken and PIPELINE unset or missing. On version 2: rows of
+  other site keys stay apart, two rows of one name keep both, a listed job is freed by signed-in, sync files jobs as
+  the read does, an unknown version is refused by every reader with nothing written; the second review's cases (origin
+  with the state, a board only in the old id, a lone row named by its Workday host, set and remove by name, the host
+  fold, crossing names and stored ids, listed kept with TRACKER unset, check_setup on a bad row, a null version).
+
 ## [0.74.0] - 2026-11-29
 
 The application records in a second layout, read only: `jobs.json` and `prep/<id>.json` beside the tracker. Commit

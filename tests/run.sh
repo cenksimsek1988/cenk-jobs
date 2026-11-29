@@ -13697,7 +13697,6 @@ ALLOWED = {
     "init_career_folder.py": "creates the files",
     "move_to_profile.py": "the records folder it leaves out",
     "track.py": "split and summary: the tracker's own path (split's file copy and size; a company's detail: S6)",
-    "logins.py": "not ported: the LOGINS reads (S7)",
     "appview.py": "Records.full: a company's detail file through expand_company (S6)",
     "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
     "views.py": "Records.job: the tracker's path in a message, no read",
@@ -13828,6 +13827,7 @@ OPENS = {
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"],
+    "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
@@ -15143,14 +15143,16 @@ if cmd == "writes":  # s74.py writes <twin>: each write is refused with the one 
         print(f"{' '.join(argv[:3])}: exit {code}, {'the one line alone' if alone else repr((out + err)[-160:])}, "
               f"files {'unchanged' if same else 'CHANGED'}")
         bad += [] if code == 1 and alone and same else [" ".join(argv[:3])]
-    # Not this build's (stage S7 ports logins.py to the store): logins.py sync reads TRACKER itself, which the new
-    # layout does not have. Listed, not hidden: it fails, and writes nothing.
+    # logins.py sync reads the jobs through the store (0.75.0, stage S7) and writes its own file, LOGINS, with its
+    # change-log line: it goes on, and no file of the application records changes.
     before = tree(home)
     code, out, err = run(home, "logins.py", "sync")
-    gap = code == 1 and "FileNotFoundError" in err and tree(home) == before
-    print(f"listed gap (stage S7): logins.py sync: exit {code}, {err.strip().splitlines()[-1:]}, "
-          f"files {'unchanged' if tree(home) == before else 'CHANGED'}")
-    bad += [] if gap else ["logins.py sync: not the listed gap any more"]
+    own = ("apply/logins.json", "apply/changes.jsonl")
+    after = tree(home)
+    moved = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    fine = code == 0 and not err.strip() and all(k in own for k in moved)
+    print(f"logins.py sync: exit {code}, {err.strip().splitlines()[-1:]}, files changed: {moved}")
+    bad += [] if fine else ["logins.py sync: its own file only, exit 0"]
     print("\n".join(f"not refused as it should be: {b}" for b in bad))
     sys.exit(1 if bad else 0)
 if cmd == "edit":  # s74.py edit <twin copy>: an unknown row key and top key in jobs.json; a prep file changed by hand
@@ -15328,9 +15330,17 @@ def tree(root):
             path = os.path.join(base, name)
             with open(path, "rb") as f:
                 raw = f.read()
-            data = json.loads(raw) if name == "index.json" else None
+            try:
+                data = json.loads(raw) if name.endswith(".json") else None
+            except ValueError:
+                data = None
             if isinstance(data, dict) and "built" in data:  # the folders' index: built is the second of its build
                 raw = json.dumps(dict(data, built=""), sort_keys=True).encode("utf-8")
+            elif isinstance(data, list) and any(isinstance(r, dict) and r.get("key") == "meta:generated" for r in data):
+                # The export's own time, to the minute: the one row that differs between two exports of the same
+                # records when they fall on both sides of a minute (seen 30 Nov: one run in three suites at once).
+                raw = json.dumps([dict(r, label="") if isinstance(r, dict) and r.get("key") == "meta:generated" else r
+                                  for r in data], sort_keys=True).encode("utf-8")
             out[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(raw).hexdigest()[:12]
     return out
 
@@ -15523,6 +15533,965 @@ use "$T/h15fn"
 check "0.74.0 new layout, a {jobs} home's twin: the commands print the same, or their written difference" \
     "$PY" -I "$T/eq.py" "$T/h15f" "$T/h15fn" "$T/w74.py" flat
 grep '^eq .*listed' "$T/last.out" | sed 's/^/     /'
+# --- 0.75.0 (the plan's commit 15, stage S7): the logins file in two versions ---
+# loginlib.py reads and writes LOGINS in its own version: a version 1 home and its twin, whose file is what to_v2
+# makes of it, give the same lines for every reader and writer but the listed ones (a version 2 row is shown by its
+# name; the two rows of one site are one row there). On version 1 the printed lines, the change log and the file
+# (built here by hand from the file before each command) are what 0.73.0 gives; the version 2 file stays version 2
+# and fits the schema. logins.py reads the tracker and PIPELINE through the store with its old defaults.
+cat >"$T/s75.py" <<'PYEOF'
+import copy
+import datetime
+import hashlib
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+import loginlib  # noqa: E402
+import recordlib as rl  # noqa: E402
+from trackerlib import SYNC_NOTE, flat_jobs  # noqa: E402
+
+S = os.environ["SCRIPTS"]
+DOT = chr(183)
+WD = "Workday " + DOT + " Beta Ltd"
+HOST = "beta.wd3.myworkdayjobs.com"
+T = datetime.date.today().isoformat()
+NOW = re.compile(T + "T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]")
+PAGES = 'pages behind: refresh both (RULES/run.md, "Dashboard")'
+STALE = "STALE: apply/logins.json changed since it was read: run the command again"
+UNKNOWN = "logins version 3 is not known"
+# Version 2 shows a row by its name; a version 1 row whose id is not its name is shown by its id.
+RENAMED = {"gmail": "Gmail", "google-drive": "Google Drive", "acme-careers": "Acme Careers"}
+# The two rows of one site: version 2 keeps LinkedIn (its name is the plainest, its check the latest), with
+# "LinkedIn Easy Apply" as its alias.
+MERGED = "LinkedIn Easy Apply"
+
+
+def scripts_for(home):
+    return S
+
+
+def site(rid, status, origin, checked, note, **more):
+    return dict({"id": rid, "name": more.pop("name", rid), "kind": "site", "status": status, "origin": origin,
+                 "checked": checked, "note": note}, **more)
+
+
+LOGINS = {"_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check.",
+          "logins": [
+              {"id": "gmail", "name": "Gmail", "kind": "connector", "status": "connected", "origin": "claude",
+               "checked": "2026-11-20T09:00:00", "note": "answered"},
+              {"id": "google-drive", "name": "Google Drive", "kind": "connector", "status": "needs-reconnect",
+               "origin": "claude", "checked": "2026-11-20T09:01:00", "note": "no answer",
+               "fix": "reconnect Google Drive in the connector settings"},
+              site("Delta Portal", "expired", "claude", "2026-11-21T10:00:00", "a sign-in page where the form was",
+                   jobs=["J6"]),
+              site("LinkedIn", "signed-in", "person", "2026-11-22T08:00:00", "signed in",
+                   link="https://www.linkedin.com/login", jobs=[]),
+              site(MERGED, "needs-sign-in", "claude", "2026-11-10T08:00:00", "a sign-in page on the form", jobs=[],
+                   history=[{"checked": "2026-11-01T08:00:00", "status": "unknown", "note": "older"}]),
+              site("Old Board", "unknown", "claude", "2026-11-01T08:00:00", "an older board",
+                   link="https://oldboard.example/login"),
+              # J11 waits naming no site: only this row's list names it (P7).
+              site(WD, "needs-sign-in", "sync", "2026-11-20T09:30:00", SYNC_NOTE, jobs=["J11", "J5"],
+                   link="https://" + HOST + "/en-US/careers/job/5"),
+              site("acme-careers", "signed-in", "person", "2026-11-19T12:00:00", "signed in", name="Acme Careers",
+                   link="https://careers.acme.example/login", account="jane@example.com", jobs=[])]}
+
+
+def job(jid, title, status, url, note, **more):
+    return dict({"id": jid, "title": title, "url": url, "status": status, "outcome": note,
+                 "history": more.pop("history", [{"date": "2026-11-18", "status": "to-apply", "outcome": "ready"}])},
+                **more)
+
+
+WAITED = [{"date": "2026-11-18", "status": "to-apply", "outcome": "ready"},
+          {"date": "2026-11-20", "status": "account-needed", "outcome": "an account"}]
+TRACKER = {"companies": [
+    {"name": "Acme Corp", "verdict": "allow", "jobs": [
+        job("J7", "Platform Engineer", "to-apply", "https://careers.acme.example/jobs/7", "ready",
+            platform="Acme Careers")]},
+    {"name": "Beta Ltd", "verdict": "allow", "jobs": [
+        job("J5", "Data Engineer", "account-needed", "https://" + HOST + "/en-US/careers/job/5", "an account",
+            history=WAITED, waits_on={"kind": "account", "login": WD, "since": "2026-11-20"},
+            todo=[{"kind": "click", "text": "an account", "login": WD, "since": "2026-11-20"}]),
+        job("J10", "ML Engineer", "to-apply", "https://" + HOST + "/en-US/careers/job/10", "ready"),
+        job("J11", "Data Analyst", "account-needed", "https://www.linkedin.com/jobs/view/11", "an account",
+            history=WAITED, platform="LinkedIn", waits_on={"kind": "account", "since": "2026-11-20"})]},
+    {"name": "Delta Co", "verdict": "allow", "jobs": [
+        job("J6", "Analyst", "account-needed", "https://delta.example/jobs/6", "an account", history=WAITED,
+            platform="Delta Portal", waits_on={"kind": "account", "login": "Delta Portal", "since": "2026-11-20"})]},
+    {"name": "Gamma Inc", "verdict": "allow", "jobs": [
+        job("J8", "Designer", "to-apply", "https://www.linkedin.com/jobs/view/88", "ready",
+            platform="LinkedIn Easy Apply")]}]}
+
+
+def dump(data):
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(dump(data))
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def raw(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def text(path):
+    with open(path, encoding="utf-8") as f:
+        return NOW.sub("NOW", f.read()).replace(T, "TODAY")
+
+
+def logins_file(home):
+    return os.path.join(home, "apply", "logins.json")
+
+
+def tree(home):
+    """{path: sha256} of every file under the home."""
+    out = {}
+    for root, _, files in os.walk(home):
+        for name in files:
+            out[os.path.relpath(os.path.join(root, name), home)] = hashlib.sha256(
+                raw(os.path.join(root, name))).hexdigest()
+    return out
+
+
+def clone(home, name):
+    copy_home = f"{home}-{name}"
+    shutil.rmtree(copy_home, ignore_errors=True)
+    shutil.copytree(home, copy_home)
+    return copy_home
+
+
+def fixture(home):
+    write(os.path.join(home, "apply", "targets.json"), TRACKER)
+    write(logins_file(home), LOGINS)
+
+
+def twin(home):
+    write(logins_file(home), loginlib.to_v2(LOGINS))
+
+
+def run(home, script, *argv):
+    env = dict(os.environ, JOB_SEARCH_ENV=os.path.join(home, "job-search.env"),
+               CENK_HOME=os.path.join(home, "profile"))
+    res = subprocess.run([sys.executable, "-I", os.path.join(scripts_for(home), script), *argv,
+                          "--env", env["JOB_SEARCH_ENV"]],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    out = res.stdout + res.stderr
+    for form in (home, home.replace("/", chr(92))):
+        out = out.replace(form, "HOME")
+    out = NOW.sub("NOW", out).replace(T, "TODAY").replace(chr(92), "/")
+    return res.returncode, out.splitlines()
+
+
+def view(home):
+    """A home's logins in today's shape, as loginlib reads them, with the tracker's rows as the live jobs."""
+    return loginlib.rows_of(None, load(logins_file(home)),
+                            jobs=flat_jobs(load(os.path.join(home, "apply", "targets.json"))))
+
+
+def renamed(lines, cut=None, sep=None):
+    """Version 1 lines as version 2 gives them: a row by its name, the merged row's line gone."""
+    out = []
+    for line in lines:
+        rid = line[:cut].rstrip() if cut else line.split(sep)[0]
+        if rid == MERGED:
+            continue
+        new = RENAMED.get(rid, rid)
+        out.append((f"{new:{cut}}" + line[cut:]) if cut else sep.join([new] + line.split(sep)[1:]))
+    return out
+
+
+def same(what, one, two, bad):
+    if one != two:
+        bad.append(f"{what}: version 1 gives {one!r}, version 2 {two!r}")
+
+
+SHOWN = {
+    "gmail": "gmail                            connector connected       0 jobs  answered",
+    "drive": "google-drive                     connector needs-reconnect 0 jobs  no answer",
+    "delta": "Delta Portal                     site      expired         1 jobs  a sign-in page where the form was",
+    "li": "LinkedIn                         site      signed-in       0 jobs  signed in",
+    "lea": "LinkedIn Easy Apply              site      needs-sign-in   0 jobs  a sign-in page on the form",
+    "old": "Old Board                        site      unknown         0 jobs  an older board",
+    "wd": f"{WD}               site      needs-sign-in   2 jobs  {SYNC_NOTE}",
+    "acme": "acme-careers                     site      signed-in       0 jobs  signed in"}
+TAB = chr(9)
+EMPTY = ["  " + x for x in ('"jobs": 0,', '"by_category": {},', '"by_origin": {}')]
+V1_READS = {  # (script, argv...) -> (exit, lines) as 0.73.0 prints them on the version 1 home
+    ("logins.py", "show"): (0, list(SHOWN.values())),
+    ("logins.py", "show", "--open"): (0, [SHOWN["drive"], SHOWN["delta"], SHOWN["wd"]]),
+    ("records.py", "q", "logins"): (0, [TAB.join(["google-drive", "connector", "needs-reconnect", "0", "no answer"]),
+                                        TAB.join(["Delta Portal", "site", "expired", "1",
+                                                  "a sign-in page where the form was"]),
+                                        TAB.join([WD, "site", "needs-sign-in", "2", SYNC_NOTE]), "3 logins"]),
+    ("records.py", "check"): (0, ['check: waits: account-needed with no site named: J11 -> track.py wait <id> '
+                                  'account-needed "<what>" login="<platform> ' + DOT + ' <employer>"',
+                                  "check: 1 record faults"]),
+    ("usage.py", "stats"): (0, ["Turned down because of the employer rules: 0 before applying, 0 withdrawn after "
+                                "applying; 0 waiting on the person's answer.", "{",
+                                ' "excluded_before_applying": {', *EMPTY, " },",
+                                ' "withdrawn_after_applying": {', *EMPTY[:2], '  "by_origin": {},',
+                                '  "before_a_step": 0,', '  "after_a_step": 0', " },",
+                                ' "waiting_on_discuss": {', *EMPTY, " }", "}"])}
+
+
+def reads(h1, h2):
+    bad = []
+    for key, want in V1_READS.items():
+        got = run(h1, key[0], *key[1:])
+        if got != want:
+            bad.append(f"version 1 {' '.join(key)}: {got!r}")
+    for argv, cut, sep in ((["show"], 32, None), (["show", "--open"], 32, None)):
+        c1, l1 = run(h1, "logins.py", *argv)
+        c2, l2 = run(h2, "logins.py", *argv)
+        if not l1 or c1:
+            bad.append(f"logins.py {' '.join(argv)} on version 1: exit {c1}, {l1}")
+        same("logins.py " + " ".join(argv), (c1, renamed(l1, cut, sep)), (c2, l2), bad)
+    c1, l1 = run(h1, "records.py", "q", "logins")
+    c2, l2 = run(h2, "records.py", "q", "logins")
+    same("records.py q logins", (c1, renamed(l1, None, chr(9))), (c2, l2), bad)
+    # records.py check (P4): the same fault lines on both versions.
+    c1, l1 = run(h1, "records.py", "check")
+    c2, l2 = run(h2, "records.py", "check")
+    same("records.py check", (c1, l1), (c2, l2), bad)
+    c1, l1 = run(h1, "check_setup.py", "--needs")
+    c2, l2 = run(h2, "check_setup.py", "--needs")
+    # The merged pair: J8 waits on "LinkedIn Easy Apply", which version 2 reads as LinkedIn, signed in.
+    planned = [x for x in l1 if x.startswith("sign in to " + MERGED + ":")]
+    if len(planned) != 1 or not any(x.startswith("sign in to " + WD + ": 1 planned") for x in l1) \
+            or "3 job(s) wait: account-needed" not in l1:
+        bad.append(f"check_setup.py --needs on version 1: {l1}")
+    same("check_setup.py --needs", (c1, [x for x in l1 if x not in planned]), (c2, l2), bad)
+    same("usage.py stats", run(h1, "usage.py", "stats"), run(h2, "usage.py", "stats"), bad)
+    sites = []
+    for h in (h1, h2):
+        out = os.path.join(h, "usage-report.json")
+        code, lines = run(h, "usage.py", "report", "--out", out)
+        sites.append(load(out)["sites"] if not code and os.path.isfile(out) else ("exit", code, lines[-3:]))
+    same("usage.py report sites", [s for s in sites[0] if s.get("name") != MERGED] if isinstance(sites[0], list)
+         else sites[0], sites[1], bad)
+    pages = []
+    for h in (h1, h2):
+        out = os.path.join(h, "dash")
+        code, lines = run(h, "export_dashboard.py", out)
+        rows = load(os.path.join(out, "logins.json")) if os.path.isfile(os.path.join(out, "logins.json")) else None
+        pages.append((code, rows, [x for x in lines if x.startswith("check:") and "login" in x]))
+    if not isinstance(sites[0], list) or len(sites[0]) != 8 or pages[0][0] or len(pages[0][1] or []) != 7:
+        bad.append(f"version 1: the report's sites {sites[0]!r}, the export's exit {pages[0][0]} and logins")
+    one = [dict(r, id=RENAMED.get(r["id"], r["id"])) for r in pages[0][1] or []]
+    same("export logins.json", (pages[0][0], one), pages[1][:2], bad)
+    # The merged pair is a check line of version 1 only: version 2 holds one row.
+    pair = [x for x in pages[0][2] if x.startswith("check: one site, 2 login rows: LinkedIn, " + MERGED)]
+    if len(pair) != 1:
+        bad.append(f"export on version 1: no line for the pair: {pages[0][2]}")
+    same("export login check lines", [x for x in pages[0][2] if x not in pair], pages[1][2], bad)
+    return bad
+
+
+class Expected:
+    """The version 1 file as 0.73.0's commands leave it, made by plain edits."""
+
+    def __init__(self):
+        self.data = copy.deepcopy(LOGINS)
+
+    def row(self, rid):
+        return next(r for r in self.data["logins"] if r["id"] == rid)
+
+    def sort(self):
+        self.data["logins"].sort(key=lambda r: (r.get("kind") != "connector", r["id"]))
+
+    def keep(self, row, keys=("checked", "status", "note", "origin")):
+        row.setdefault("history", []).append({k: row[k] for k in keys if k in row})
+
+    def set(self, rid, status, note, origin="claude"):
+        row = self.row(rid)
+        self.keep(row)
+        row.update(origin=origin, status=status, note=note, checked="NOW")
+        self.sort()
+
+    def seen(self, *ids):
+        for rid in ids:
+            row = self.row(rid)
+            if row["status"] != "connected":
+                self.keep(row)
+                row["note"] = "answered"
+            row.update(status="connected", checked="NOW", origin="claude")
+
+    def remove(self, rid):
+        self.data["logins"] = [r for r in self.data["logins"] if r["id"] != rid]
+
+    def signed_in(self, rid):
+        row = self.row(rid)
+        self.keep(row)
+        row.update(origin="person", status="signed-in", note="signed in (track.py signed-in)", checked="NOW")
+        row["jobs"] = []
+
+    def sync(self):
+        # Each site row: its jobs, then its link (the waiting job's page, else ""), then a note when none waits.
+        for row in self.data["logins"]:
+            if row["kind"] == "site":
+                row.setdefault("link", "https://delta.example/jobs/6" if row["id"] == "Delta Portal" else "")
+        for rid in (MERGED, "acme-careers"):
+            row = self.row(rid)
+            self.keep(row, ("checked", "status", "note"))
+            row["note"] = "no application waits on it (since TODAY)"
+
+    def text(self):
+        return dump(self.data)
+
+
+L = "apply/logins.json"
+TR = "apply/targets.json"
+# (script, argv, the expected edit, version 1's printed lines, version 1's change-log lines (file, ids)), as 0.73.0.
+WRITES = [
+    ("logins.py", ["set", "Delta Portal", "signed-in", "signed in", "origin=person"],
+     lambda e: e.set("Delta Portal", "signed-in", "signed in", "person"),
+     ["Delta Portal -> signed-in", PAGES], [(L, ["Delta Portal"])]),
+    ("logins.py", ["set", "acme-careers", "expired", "a sign-in page where the form was"],
+     lambda e: e.set("acme-careers", "expired", "a sign-in page where the form was"),
+     ["acme-careers -> expired", PAGES], [(L, ["acme-careers"])]),
+    ("logins.py", ["seen", "gmail", "google-drive"], lambda e: e.seen("gmail", "google-drive"),
+     ["connected: gmail, google-drive", PAGES], [(L, ["gmail", "google-drive"])]),
+    ("logins.py", ["remove", "Delta Portal"], lambda e: None,
+     ["Delta Portal is kept: 1 job(s) wait on it (J6)"], []),
+    ("logins.py", ["remove", "Old Board"], lambda e: e.remove("Old Board"),
+     ["Old Board removed", PAGES], [(L, ["Old Board"])]),
+    ("track.py", ["wait", "J10", "account-needed", "an account on the Workday site", "login=" + HOST],
+     lambda e: None, [f"added:  1 click    an account on the Workday site  [since TODAY, login {WD}]",
+                      "J10 Beta Ltd ML Engineer -> account-needed", PAGES], [(TR, ["J10"])]),
+    ("track.py", ["signed-in", WD], lambda e: e.signed_in(WD),
+     [f"signed-in {WD}: 3 jobs back: J5 to-apply, J10 to-apply, J11 to-apply, 2 to-dos removed", PAGES],
+     [(TR, ["J10", "J11", "J5"]), (L, [WD])]),
+    ("logins.py", ["sync"], lambda e: e.sync(),
+     ["5 sites, 2 connectors -> HOME/apply/logins.json"], [(L, ["Delta Portal", MERGED, "acme-careers"])]),
+]
+EXIT1 = {("logins.py", "remove", "Delta Portal")}
+# Lines the two versions print differently, each with its reason: sync counts the merged pair once on version 2.
+DIFFER = {("logins.py", "sync"): ["4 sites, 2 connectors -> HOME/apply/logins.json"]}
+
+
+def valid(path):
+    data = load(path)
+    sch = rl.schema("logins")
+    out = [f"{w}: {m}" for w, m in rl.faults(data, sch, sch, "logins")]
+    if data.get("version") != 2:
+        out.append(f"version {data.get('version')!r}")
+    ids = [r.get("id") for r in data.get("logins") or []]
+    if len(ids) != len(set(ids)):
+        out.append(f"an id twice: {ids}")
+    return out
+
+
+def changes(home):
+    path = os.path.join(home, "apply", "changes.jsonl")
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [(x["file"], x["ids"], x["script"]) for x in map(json.loads, f.read().splitlines())]
+
+
+def writes(h1, h2):
+    bad, ex = [], Expected()
+    for script, argv, edit, printed, logged in WRITES:
+        what = f"{script} {' '.join(argv)}"
+        before = len(changes(h1))
+        c1, l1 = run(h1, script, *argv)
+        c2, l2 = run(h2, script, *argv)
+        code = 1 if (script, argv[0], argv[-1]) in EXIT1 else 0
+        if (c1, l1) != (code, printed):
+            bad.append(f"{what}: version 1 prints {(c1, l1)!r}, not {(code, printed)!r}")
+        got = [(f, ids) for f, ids, s in changes(h1)[before:] if s == script]
+        if got != logged or len(changes(h1)) - before != len(logged):
+            bad.append(f"{what}: version 1 logs {changes(h1)[before:]!r}, not {logged!r}")
+        if (script, argv[0]) in DIFFER:
+            same(what + " (listed lines)", (c1, DIFFER[(script, argv[0])]), (c2, l2), bad)
+        else:
+            same(what, (c1, l1), (c2, l2), bad)
+        edit(ex)
+        if text(logins_file(h1)) != ex.text():
+            bad.append(f"{what}: version 1 file is not as 0.73.0 writes it")
+        bad += [f"{what}: the version 2 file: {fault}" for fault in valid(logins_file(h2))]
+        if script == "track.py" and text(os.path.join(h1, TR)) != text(os.path.join(h2, TR)):
+            bad.append(f"{what}: the trackers differ")
+    v2 = load(logins_file(h2))["logins"]
+    acme = [r for r in v2 if r.get("name") == "Acme Careers"]
+    if len(acme) != 1 or acme[0]["status"] != "expired" or acme[0].get("aliases") != ["acme-careers"]:
+        bad.append(f"set by the old id did not find the row by its alias: {acme}")
+    wd = next((r for r in v2 if r.get("name") == WD), {})
+    if wd.get("status") != "signed-in" or "jobs" in wd or "listed" in wd:
+        bad.append(f"signed-in on version 2: {wd}")
+    j11 = next(j for j in flat_jobs(load(os.path.join(h2, TR))) if j["id"] == "J11")
+    if j11["status"] != "to-apply":
+        bad.append(f"signed-in on version 2 did not free J11, which only the row listed: {j11['status']}")
+    return bad
+
+
+def refused(rows, word, bad):
+    try:
+        loginlib.to_v2(rows)
+        bad.append(f"to_v2 took {rows}")
+    except SystemExit as e:
+        if word not in str(e.code):
+            bad.append(f"to_v2 refused {rows} with {e.code!r}")
+
+
+def convert():
+    bad = []
+    once = loginlib.to_v2(LOGINS)
+    if loginlib.to_v2(once) != once or loginlib.to_v2(copy.deepcopy(LOGINS["logins"]))["logins"] != once["logins"]:
+        bad.append("to_v2 twice is not to_v2 once")
+    ids = [r["id"] for r in once["logins"]]
+    wd_id = "site:workday-beta-ltd~" + hashlib.sha256(WD.lower().encode()).hexdigest()[:8]
+    same("site ids", ids, ["gmail", "google-drive", "site:delta-portal", "linkedin", "site:old-board", wd_id,
+                           "site:acme-careers"], bad)
+    li = next(r for r in once["logins"] if r["id"] == "linkedin")
+    if li["name"] != "LinkedIn" or li["status"] != "signed-in" or li.get("aliases") != [MERGED] \
+            or li["history"][-1].get("was") != MERGED or li["history"][-1].get("status") != "needs-sign-in" \
+            or li["history"][-1].get("history") != [{"checked": "2026-11-01T08:00:00", "status": "unknown",
+                                                     "note": "older"}]:
+        bad.append(f"two rows of one site are not one row: {li}")
+    if any("jobs" in r for r in once["logins"]):
+        bad.append("a version 2 row keeps jobs")
+    # Nothing of a version 1 row is lost: every key and value is in its row, its aliases, listed or its history.
+    for r in LOGINS["logins"]:
+        kept = next(x for x in once["logins"] if r["id"] in [x["id"], x["name"], *x.get("aliases", [])])
+        held = [kept] + [h for h in kept.get("history", []) if h.get("was") == r["id"]]
+        lost = [k for k, v in r.items() if k not in ("id", "jobs") and not any(h.get(k) == v for h in held)]
+        lost += [j for j in r.get("jobs", []) if j not in kept.get("listed", [])]
+        if lost:
+            bad.append(f"to_v2 lost {lost} of {r['id']}")
+    # P1: one stored id for one site_key (and the Workday host rule) only.
+    apart = [site(n, "signed-in", "person", "2026-11-01T00:00:00", "x", link=link) for n, link in (
+        ("Acme jobs", "https://jobs.lever.co/acme"), ("Beta jobs", "https://jobs.lever.co/beta"),
+        ("AG Insurance", ""), ("SA Insurance", ""), ("Acme", ""), ("Acme Group", ""),
+        ("M" + chr(252) + "ller Karriere", ""), ("M" + chr(246) + "ller Karriere", ""),
+        (chr(26481) + chr(20140), ""), (chr(22823) + chr(38442), ""),
+        ("SuccessFactors " + DOT + " Acme", "https://career5.successfactors.eu/career?company=x"),
+        ("SuccessFactors " + DOT + " Beta", "https://career5.successfactors.eu/career?company=x"))]
+    got = loginlib.to_v2(apart)["logins"]
+    if len(got) != len(apart) or len({r["id"] for r in got}) != len(apart) or any("history" in r for r in got):
+        bad.append(f"rows of different site keys were merged or share an id: {[r['id'] for r in got]}")
+    # P3: the state merge_logins shows: a sync row never gives the state; the latest check; the plainest name.
+    pair = loginlib.to_v2([site("LinkedIn", "signed-in", "person", "2026-11-10T00:00:00", "signed in"),
+                           site("linkedin", "needs-sign-in", "sync", "2026-11-20T00:00:00", SYNC_NOTE)])["logins"]
+    if len(pair) != 1 or pair[0]["name"] != "LinkedIn" or pair[0]["status"] != "signed-in" \
+            or pair[0]["history"][-1].get("was") != "linkedin" or pair[0]["history"][-1]["status"] != "needs-sign-in":
+        bad.append(f"a sync row gave the state: {pair}")
+    # Refused by name: a row with no place in version 2.
+    for rows, word in (([{"id": "Zeta", "site": "x"}], "'Zeta' has a key site"),
+                       ([{"id": "Zeta", "listed": []}], "'Zeta' has a key listed"),
+                       ([{"id": "Zeta", "jobs": "J1"}], "'Zeta' has jobs that are no list"),
+                       ([{"id": "Zeta", "aliases": [1]}], "'Zeta' has aliases that are no list"),
+                       ([{"name": "Zeta"}], "row 1 has no id"), (["Zeta"], "row 1 is no object"),
+                       ({"logins": "Zeta"}, "the logins are no list")):
+        refused(rows, word, bad)
+    view_ = loginlib.rows_of(None, once, jobs=flat_jobs(TRACKER))
+    if loginlib.store(view_) != once["logins"]:
+        bad.append("the rows read back are not the rows stored")
+    # P11: find never gives a wrong row.
+    checks = [(MERGED, "LinkedIn"), ("gmail", "Gmail"), (wd_id, WD), ("LinkedIn Jobs", "LinkedIn"), ("Zeta", None),
+              ("acme-careers", "Acme Careers")]
+    for ref, want in checks:
+        row = loginlib.find(view_, ref)
+        if (row or {}).get("id") != want:
+            bad.append(f"find {ref!r}: {(row or {}).get('id')!r}, not {want!r}")
+    mm = loginlib.rows_of(None, loginlib.to_v2([site("M" + chr(252) + "ller Karriere", "signed-in", "person",
+                                                     "2026-11-01T00:00:00", "x"),
+                                                {"id": "indeed-mcp", "name": "Indeed MCP", "kind": "connector"}]),
+                          jobs=[])
+    if loginlib.find(mm, "M" + chr(246) + "ller Karriere") is not None or loginlib.find(mm, "Indeed") is not None:
+        bad.append("find: a name of another site key, or a site's name, found a row")
+    # P8: no "logins" key or no list behaves as version 1 does; a row that is no object is refused by name.
+    for data, absent, want in (({"version": 2}, [], []), ({"version": 2, "logins": "x"}, [], "x")):
+        if loginlib.rows_of(None, data, absent, jobs=[]) != want:
+            bad.append(f"rows_of {data}: not {want!r}")
+    try:
+        loginlib.rows_of(None, {"version": 2}, jobs=[])
+        bad.append("no logins key with RAISE: no KeyError")
+    except KeyError:
+        pass
+    try:
+        loginlib.rows_of(None, {"version": 2, "logins": [{"id": "a"}, "b"]}, jobs=[])
+        bad.append("a row that is no object was read")
+    except SystemExit as e:
+        if "logins row 2 is no object" not in str(e.code):
+            bad.append(f"a row that is no object: {e.code!r}")
+    noname = loginlib.rows_of(None, {"version": 2, "logins": [{"id": "site:zeta", "kind": "site"}]}, jobs=[])
+    if noname[0]["id"] != "site:zeta" or loginlib.store(noname) != [{"id": "site:zeta", "kind": "site"}]:
+        bad.append(f"a row with no name: {noname}")
+    return bad
+
+
+def edges(home):
+    """Version 1 faults and defaults, as 0.73.0 gives them: STALE, a missing file, a BOM, no "logins" key."""
+    bad = []
+    for name, script, argv in (("stale-set", "logins.py", ["set", "Delta Portal", "signed-in", "x"]),
+                               ("stale-signed", "track.py", ["signed-in", WD])):
+        h = clone(home, name)
+        before = {p: raw(os.path.join(h, p)) for p in (L, TR)}
+        res = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "stale1", h, script, *argv],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             env=dict(os.environ, CENK_HOME=os.path.join(h, "profile"),
+                                      JOB_SEARCH_ENV=os.path.join(h, "job-search.env")))
+        after = {p: raw(os.path.join(h, p)) for p in (L, TR)}
+        if res.returncode != 3 or STALE not in res.stderr or after[L] != before[L] + b" " or after[TR] != before[TR] \
+                or os.path.exists(os.path.join(h, L + ".tmp")) or changes(h):
+            bad.append(f"{name}: exit {res.returncode}, {res.stderr.strip()[-200:]!r}, files or change log written")
+        shutil.rmtree(h)
+    h = clone(home, "missing")
+    os.remove(os.path.join(h, L))
+    code, lines = run(h, "logins.py", "set", "Zeta", "signed-in", "x")
+    want = dump({"_about": LOGINS["_about"], "logins": [{"id": "Zeta", "name": "Zeta", "kind": "site", "jobs": [],
+                                                         "origin": "claude", "status": "signed-in", "note": "x",
+                                                         "checked": "NOW"}]})
+    if (code, lines) != (0, ["Zeta -> signed-in", PAGES]) or text(os.path.join(h, L)) != want:
+        bad.append(f"a missing file: exit {code}, {lines}, {text(os.path.join(h, L))!r}")
+    shutil.rmtree(h)
+    h = clone(home, "bom")
+    with open(os.path.join(h, L), "wb") as f:
+        f.write(b"\xef\xbb\xbf" + raw(os.path.join(home, L)))
+    code, lines = run(h, "logins.py", "show")
+    code2, lines2 = run(h, "logins.py", "set", "Delta Portal", "signed-in", "x")
+    ex = Expected()
+    ex.set("Delta Portal", "signed-in", "x")
+    if code or len(lines) != 8 or (code2, lines2) != (0, ["Delta Portal -> signed-in", PAGES]) \
+            or raw(os.path.join(h, L))[:3] == b"\xef\xbb\xbf" or text(os.path.join(h, L)) != ex.text():
+        bad.append(f"a BOM: {code} {lines[:2]}, {code2} {lines2}")
+    shutil.rmtree(h)
+    h = clone(home, "nokey")
+    write(os.path.join(h, L), {"_about": "x"})
+    before = tree(h)
+    got = [run(h, "logins.py", "show"), run(h, "track.py", "signed-in", WD), run(h, "records.py", "q", "logins")]
+    want = [(1, "KeyError: 'logins'"), (1, f"signed-in: no login row names '{WD}' (logins.py show lists them): "
+                                           "nothing written"), (0, "0 logins")]
+    for (code, lines), (wcode, wline) in zip(got, want):
+        if code != wcode or (wline and (not lines or lines[-1] != wline)) or (wline is None and lines):
+            bad.append(f"no logins key: exit {code}, {lines[-1:]}, not {wcode}, {wline!r}")
+    if tree(h) != before:
+        bad.append("no logins key: a file was written")
+    shutil.rmtree(h)
+    return bad
+
+
+def stale1(home, script, *argv):
+    """One command in this process; the logins file changes right after loginlib.load read it."""
+    load_ = loginlib.load
+
+    def moved(*a, **k):
+        out = load_(*a, **k)
+        with open(logins_file(home), "ab") as f:
+            f.write(b" ")
+        return out
+    loginlib.load = moved
+    sys.argv = [os.path.join(S, script), *argv, "--env", os.path.join(home, "job-search.env")]
+    runpy.run_path(os.path.join(S, script), run_name="__main__")
+
+
+def unknown(home, out):
+    """Every reader refuses a version it does not know, in one line, and writes nothing."""
+    run(home, "usage.py", "mark-drafted")  # the usage log's install line, which report writes first, is there
+    data = load(logins_file(home))
+    data["version"] = 3
+    write(logins_file(home), data)
+    before = tree(home)
+    bad = []
+    commands = [("logins.py", ["show"]), ("logins.py", ["show", "--open"]), ("logins.py", ["set", "Zeta", "expired"]),
+                ("logins.py", ["seen", "gmail"]), ("logins.py", ["remove", "Old Board"]), ("logins.py", ["sync"]),
+                ("track.py", ["wait", "J10", "account-needed", "an account", "login=" + HOST]),
+                ("track.py", ["signed-in", WD]), ("records.py", ["check"]), ("records.py", ["q", "logins"]),
+                ("export_dashboard.py", [out]), ("usage.py", ["report", "--out", os.path.join(out, "r.json")])]
+    for script, argv in commands:
+        code, lines = run(home, script, *argv)
+        if code != 1 or not lines or UNKNOWN not in lines[-1] or sum(UNKNOWN in x for x in lines) != 1:
+            bad.append(f"{script} {' '.join(argv)}: exit {code}, {lines[-2:]}")
+    code, lines = run(home, "check_setup.py")
+    fail = [x for x in lines if UNKNOWN in x]
+    if len(fail) != 1 or not fail[0].startswith("FAIL") or "Logins" not in fail[0] or lines[-1] == fail[0] \
+            or "Traceback" in " ".join(lines):
+        bad.append(f"check_setup.py: exit {code}, {fail}, last {lines[-1:]}")
+    code, lines = run(home, "check_setup.py", "--needs")
+    if "cannot read LOGINS: check it in job-search.env" not in lines or any(UNKNOWN in x for x in lines):
+        bad.append(f"check_setup.py --needs: exit {code}, {lines[-3:]}")
+    if tree(home) != before or os.path.exists(out) and os.listdir(out):
+        bad.append("a refused read wrote a file")
+    return bad
+
+
+def port(home):
+    """logins.py remove and sync read the tracker and PIPELINE through the store (0.75.0) with the defaults they had,
+    as 0.73.0 gave them: TRACKER unset is {} for remove (the row goes, then the change log, which lives beside
+    TRACKER, exits) and stops sync before any write; a missing or broken tracker raises; PIPELINE unset or missing
+    is {}. (exit, the last line, whether Old Board left the file) of each, on copies of the version 1 home."""
+    cases = [  # (copy, its change, command, exit, a word of the last line, Old Board gone)
+        ("unset", "TRACKER", ["remove", "Old Board"], 1, "TRACKER is not set", True),
+        ("unset", "TRACKER", ["sync"], 1, "TRACKER is not set", False),
+        ("missing", "targets.json", ["remove", "Old Board"], 1, "FileNotFoundError", False),
+        ("missing", "targets.json", ["sync"], 1, "FileNotFoundError", False),
+        ("broken", "targets.json", ["remove", "Old Board"], 1, "JSONDecodeError", False),
+        ("broken", "targets.json", ["sync"], 1, "JSONDecodeError", False),
+        ("nopipe", "PIPELINE", ["sync"], 0, "6 sites, 2 connectors", False),
+        ("nopipe", "pipeline.json", ["sync"], 0, "6 sites, 2 connectors", False)]
+    bad = []
+    for name, change, argv, code, word, gone in cases:
+        copy_home = clone(home, f"{name}-{argv[0]}-{change[:4]}")
+        env_file = os.path.join(copy_home, "job-search.env")
+        if change.isupper():
+            with open(env_file, encoding="utf-8") as f:
+                lines = [x for x in f.read().splitlines() if not x.startswith(change + "=")]
+            with open(env_file, "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(lines) + "\n")
+        elif name == "broken":
+            with open(os.path.join(copy_home, "apply", change), "w", encoding="utf-8") as f:
+                f.write("{not json")
+        else:
+            os.remove(os.path.join(copy_home, "apply", change))
+        got, lines = run(copy_home, "logins.py", *argv)
+        left = all(r["id"] != "Old Board" for r in load(logins_file(copy_home))["logins"])
+        if got != code or not lines or word not in lines[-1] or left != gone:
+            bad.append(f"{name} {change}: logins.py {' '.join(argv)}: exit {got}, {lines[-1:]}, Old Board gone {left}")
+        shutil.rmtree(copy_home)
+    return bad
+
+
+def v2rows(home):
+    """Version 2 only: rows of other site keys stay apart (P1); a shown id is unique and no write drops a row (P2);
+    rows made by set and sync (P6); a row with no name (P8); a tracker that cannot be read is named so (P9)."""
+    bad = []
+    h = clone(home, "apart")
+    data = load(logins_file(h))
+    data["logins"].append({"id": "site:acme-jobs", "name": "Acme jobs", "kind": "site", "status": "signed-in",
+                           "origin": "person", "checked": "2026-11-01T00:00:00", "note": "signed in",
+                           "link": "https://jobs.lever.co/acme"})
+    data["logins"].append({"id": "site:zeta", "kind": "site", "status": "unknown"})
+    write(logins_file(h), data)
+    tracker = load(os.path.join(h, TR))
+    tracker["companies"].append({"name": "Zeta Co", "verdict": "allow", "jobs": [
+        job("J20", "Tester", "account-needed", "https://zeta.example/jobs/20", "an account", history=WAITED,
+            platform="Zeta Portal", waits_on={"kind": "account", "login": "Zeta Portal", "since": "2026-11-20"})]})
+    write(os.path.join(h, TR), tracker)
+    code, lines = run(h, "logins.py", "set", "Beta jobs", "needs-sign-in", "x", "link=https://jobs.lever.co/beta")
+    code2, lines2 = run(h, "logins.py", "sync")
+    rows = {r.get("name", r["id"]): r for r in load(logins_file(h))["logins"]}
+    acme, beta, zeta = rows.get("Acme jobs", {}), rows.get("Beta jobs", {}), rows.get("Zeta Portal", {})
+    if code or code2 or acme.get("status") != "signed-in" or "history" in acme or beta.get("id") != "site:beta-jobs" \
+            or zeta.get("id") != "site:zeta-portal" or "history" in zeta \
+            or "name" in rows.get("site:zeta", {"name": "none"}) or valid(logins_file(h)):
+        bad.append(f"set and sync on version 2: {code} {lines}, {code2} {lines2}, {acme}, {beta}, {zeta}, "
+                   f"{rows.get('site:zeta')}")
+    shutil.rmtree(h)
+    twins = [  # two rows of one name, each with the id it is shown by
+        ([{"id": "site:acme-careers", "name": "Acme Careers", "kind": "site", "status": "signed-in",
+           "origin": "person", "checked": "2026-11-01T00:00:00", "aliases": ["acme"],
+           "link": "https://careers.acme.example/login"},
+          {"id": "site:acme-careers-2", "name": "Acme Careers", "kind": "site", "status": "needs-sign-in",
+           "origin": "claude", "checked": "2026-11-02T00:00:00", "note": "x"}], ["acme", "site:acme-careers-2"]),
+        ([{"id": "indeed-mcp", "name": "Indeed", "kind": "connector", "status": "connected", "origin": "claude",
+           "checked": "2026-11-01T00:00:00"},
+          {"id": "indeed", "name": "Indeed", "kind": "site", "status": "signed-in", "origin": "person",
+           "checked": "2026-11-01T00:00:00", "note": "signed in"}], ["indeed-mcp", "indeed"])]
+    for n, (pair, shown) in enumerate(twins):
+        h = clone(home, f"names{n}")
+        data = load(logins_file(h))
+        data["logins"] = [r for r in data["logins"] if r["id"] not in ("site:acme-careers", "indeed")] + pair
+        write(logins_file(h), data)
+        got = [r["id"] for r in view(h) if r["site"] in (pair[0]["id"], pair[1]["id"])]
+        if got != shown or any(a in loginlib.names(view(h)) for a in shown):
+            bad.append(f"two rows of one name are shown by {got}, not {shown}")
+        for argv in (["set", "Delta Portal", "signed-in", "x"], ["remove", "Old Board"], ["sync"],
+                     ["set", shown[1], "expired", "y"]):
+            code, lines = run(h, "logins.py", *argv)
+            ids = {r["id"] for r in load(logins_file(h))["logins"]}
+            if code or not {pair[0]["id"], pair[1]["id"]} <= ids:
+                bad.append(f"logins.py {' '.join(argv)} on two rows of one name: exit {code}, {lines}, {ids}")
+        shutil.rmtree(h)
+    for name, change in (("notracker", None), ("badtracker", "{not json")):
+        h = clone(home, name)
+        if change:
+            with open(os.path.join(h, TR), "w", encoding="utf-8") as f:
+                f.write(change)
+        else:
+            os.remove(os.path.join(h, TR))
+        code, lines = run(h, "check_setup.py", "--needs")
+        if "cannot read TRACKER: check it in job-search.env" not in lines or \
+                "cannot read LOGINS: check it in job-search.env" in lines:
+            bad.append(f"{name}: check_setup.py --needs: {lines[-3:]}")
+        shutil.rmtree(h)
+    return bad
+
+
+def p10(home, h2name):
+    """sync files each waiting job on version 1 where the read files it on version 2: a Workday job under the row
+    linked on its host (a board's row too), an older row named by its host folded in."""
+    bad = []
+    h1 = clone(home, "p10")
+    data = load(logins_file(h1))
+    next(r for r in data["logins"] if r["id"] == WD)["jobs"] = ["J5"]  # J11, listed only, is P7's (writes)
+    data["logins"] += [site("Indeed", "signed-in", "person", "2026-11-01T00:00:00", "signed in",
+                            link="https://gamma.wd1.myworkdayjobs.com/x"),
+                       site("gamma.wd1.myworkdayjobs.com", "needs-sign-in", "sync", "2026-11-02T00:00:00", SYNC_NOTE,
+                            jobs=["J12"])]
+    data["logins"].sort(key=lambda r: (r.get("kind") != "connector", r["id"]))
+    write(logins_file(h1), data)
+    tracker = load(os.path.join(h1, TR))
+    next(c for c in tracker["companies"] if c["name"] == "Gamma Inc")["jobs"].append(
+        job("J12", "Engineer", "account-needed", "https://gamma.wd1.myworkdayjobs.com/x/job/12", "an account",
+            history=WAITED, waits_on={"kind": "account", "since": "2026-11-20"}))
+    write(os.path.join(h1, TR), tracker)
+    h2 = clone(h1, h2name)
+    write(logins_file(h2), loginlib.to_v2(load(logins_file(h1))))
+    code, lines = run(h1, "logins.py", "sync")
+    two = view(h2)
+    for r in load(logins_file(h1))["logins"]:
+        row = loginlib.find(two, r["id"])
+        if code or row is None or sorted(r.get("jobs", [])) != row["jobs"] and r["id"] != MERGED:
+            bad.append(f"{r['id']}: version 1 sync files {r.get('jobs')}, version 2 reads {(row or {}).get('jobs')}")
+    if next(r for r in two if r["id"] == "Indeed")["jobs"] != ["J12"]:
+        bad.append("the Workday job is not under the row linked on its host")
+    shutil.rmtree(h1)
+    shutil.rmtree(h2)
+    return bad
+
+
+def pairs(home):
+    """P3: a file with pairs of one site; the export shows the same state and name on both versions."""
+    bad = []
+    h1 = clone(home, "pairs")
+    data = load(logins_file(h1))
+    data["logins"] = [r for r in data["logins"] if r["id"] not in ("LinkedIn", MERGED, "acme-careers")] + [
+        site("LinkedIn", "signed-in", "person", "2026-11-10T00:00:00", "signed in"),
+        site("linkedin", "needs-sign-in", "sync", "2026-11-20T00:00:00", SYNC_NOTE),
+        site("Acme Careers", "expired", "claude", "2026-11-01T00:00:00", "expired", link="https://acme.example/a"),
+        site("acme careers", "signed-in", "person", "2026-11-15T00:00:00", "signed in", fix="sign in as Jane")]
+    data["logins"].sort(key=lambda r: (r.get("kind") != "connector", r["id"]))
+    write(logins_file(h1), data)
+    h2 = clone(h1, "pairs2")
+    write(logins_file(h2), loginlib.to_v2(load(logins_file(h1))))
+    shown = []
+    for h in (h1, h2):
+        out = os.path.join(h, "dash")
+        code, _ = run(h, "export_dashboard.py", out)
+        keys = ("name", "kind", "status", "checked", "note", "fix", "link", "account", "jobs", "needs", "stale")
+        shown.append(sorted([tuple(r.get(k) for k in keys) for r in load(os.path.join(out, "logins.json"))])
+                     if not code else code)
+    same("the export's logins of pairs of one site", shown[0], shown[1], bad)
+    shutil.rmtree(h1)
+    shutil.rmtree(h2)
+    return bad
+
+
+def v1home(home, name, rows, jobs=()):
+    """A copy of the version 1 home with these login rows (connectors kept) and these jobs added (company, job), and
+    its version 2 twin."""
+    h1 = clone(home, name)
+    data = load(logins_file(h1))
+    data["logins"] = [r for r in data["logins"] if r["kind"] == "connector"] + rows
+    data["logins"].sort(key=lambda r: (r.get("kind") != "connector", r["id"]))
+    write(logins_file(h1), data)
+    tracker = load(os.path.join(h1, TR))
+    for company, row in jobs:
+        next(c for c in tracker["companies"] if c["name"] == company)["jobs"].append(row)
+    write(os.path.join(h1, TR), tracker)
+    h2 = clone(h1, "v2")
+    write(logins_file(h2), loginlib.to_v2(load(logins_file(h1))))
+    return h1, h2
+
+
+def rows_named(home, name):
+    return [r for r in load(logins_file(home))["logins"] if r.get("name", r["id"]) == name or r["id"] == name]
+
+
+def second(home):
+    """The second review: Q1 origin with the state, Q2 a board only in the old id, Q3 a lone row named by its
+    Workday host, Q4 set and remove by the row the person named, Q5 the host fold, Q6 shown ids, Q9 listed kept
+    with the jobs unknown."""
+    bad = []
+    # Q1: Indeed (sync) and Indeed Apply (person, signed in): sync with no job waiting keeps the signed-in state.
+    h1, h2 = v1home(home, "q1", [site("Indeed", "needs-sign-in", "sync", "2026-11-20T00:00:00", SYNC_NOTE, jobs=[]),
+                                 site("Indeed Apply", "signed-in", "person", "2026-11-10T00:00:00", "signed in")])
+    one = rows_named(h2, "Indeed")
+    if len(one) != 1 or one[0]["status"] != "signed-in" or one[0].get("origin") != "person":
+        bad.append(f"Q1 to_v2: {one}")
+    for h in (h1, h2):
+        run(h, "logins.py", "sync")
+    kept1 = [r["status"] for r in load(logins_file(h1))["logins"] if r["id"].startswith("Indeed")]
+    kept2 = [r["status"] for r in rows_named(h2, "Indeed")]
+    if kept1 != ["signed-in"] or kept2 != ["signed-in"]:
+        bad.append(f"Q1 sync with no job waiting: version 1 {kept1}, version 2 {kept2}")
+    shutil.rmtree(h1), shutil.rmtree(h2)
+    # Q2: the board name only in the old id; a job waiting on LinkedIn; sync on version 2 makes no second row.
+    h1, h2 = v1home(home, "q2", [dict(site("LinkedIn Easy Apply", "signed-in", "person", "2026-11-10T00:00:00",
+                                           "signed in"), name="Easy Apply")],
+                    [("Gamma Inc", job("J13", "Writer", "account-needed", "https://www.linkedin.com/jobs/view/13",
+                                       "an account", history=WAITED,
+                                       waits_on={"kind": "account", "login": "LinkedIn", "since": "2026-11-20"}))])
+    run(h2, "logins.py", "sync")
+    li = [r for r in load(logins_file(h2))["logins"] if r["id"].startswith("linkedin")]
+    on = [r["jobs"] for r in view(h2) if r["site"] == "linkedin"]
+    if len(li) != 1 or on != [["J13"]]:
+        bad.append(f"Q2 sync on version 2: {[r['id'] for r in li]}, jobs {on}")
+    shutil.rmtree(h1), shutil.rmtree(h2)
+    # Q3: a lone row named by its Workday host, J12 on that host naming no login.
+    gh = "gamma.wd1.myworkdayjobs.com"
+    h1, h2 = v1home(home, "q3", [site(gh, "needs-sign-in", "sync", "2026-11-02T00:00:00", SYNC_NOTE, jobs=["J12"]),
+                                 site("Delta Portal", "expired", "claude", "2026-11-21T10:00:00", "x", jobs=["J6"])],
+                    [("Gamma Inc", job("J12", "Engineer", "account-needed", f"https://{gh}/x/job/12", "an account",
+                                       history=WAITED, waits_on={"kind": "account", "since": "2026-11-20"}))])
+    for argv in (["show", "--open"], ["remove", gh], ["set", "Delta Portal", "signed-in", "x"]):
+        c1, l1 = run(h1, "logins.py", *argv)
+        same("Q3 logins.py " + " ".join(argv), (c1, renamed(l1, 32) if argv[0] == "show" else l1),
+             run(h2, "logins.py", *argv), bad)
+    if run(h1, "logins.py", "remove", gh)[0] != 1:
+        bad.append("Q3: version 1 let the row J12 waits on go")
+    if [r["jobs"] for r in view(h2) if r["id"] == gh] != [["J12"]] or rows_named(h1, gh)[0]["jobs"] != ["J12"]:
+        bad.append(f"Q3: J12 left the row named by its host: {[r['jobs'] for r in view(h2) if r['id'] == gh]}")
+    shutil.rmtree(h1), shutil.rmtree(h2)
+    # Q4: remove and set by the row the person named only; a new name joins its site's row at the write, and the
+    # export shows the same state as version 1 (which keeps it as a third row of the site and merges it there).
+    h1, h2 = clone(home, "q4"), clone(home, "q4v2")
+    write(logins_file(h2), loginlib.to_v2(load(logins_file(h1))))
+    same("Q4 remove LinkedIn Jobs", run(h1, "logins.py", "remove", "LinkedIn Jobs"),
+         run(h2, "logins.py", "remove", "LinkedIn Jobs"), bad)
+    for h in (h1, h2):
+        run(h, "logins.py", "set", "LinkedIn Jobs", "needs-sign-in", "x")
+    li = [r for r in load(logins_file(h2))["logins"] if r["id"] == "linkedin"]
+    if len(li) != 1 or li[0]["status"] != "needs-sign-in" or li[0]["note"] != "x" or li[0]["name"] != "LinkedIn" \
+            or li[0].get("aliases") != [MERGED, "LinkedIn Jobs"] or len(load(logins_file(h2))["logins"]) != 7:
+        bad.append(f"Q4 set LinkedIn Jobs on version 2: {li}")
+    shown = []
+    for h in (h1, h2):
+        run(h, "export_dashboard.py", os.path.join(h, "dash"))
+        shown.append([(r["name"], r["status"], r["note"]) for r in load(os.path.join(h, "dash", "logins.json"))
+                      if r["name"] == "LinkedIn"])
+    same("Q4 the export's LinkedIn row after set LinkedIn Jobs", shown[0], shown[1], bad)
+    shutil.rmtree(h1), shutil.rmtree(h2)
+    # Q5: a row named by its Workday host beside the row linked on it: sync keeps the named row's state.
+    ah = "acme.wd5.myworkdayjobs.com"
+    h1, h2 = v1home(home, "q5", [site("Workday " + DOT + " Acme", "expired", "claude", "2026-11-10T00:00:00", "x",
+                                      link=f"https://{ah}/careers"),
+                                 site(ah, "signed-in", "claude", "2026-11-20T00:00:00", "y")],
+                    [("Acme Corp", job("J14", "Engineer", "account-needed", f"https://{ah}/careers/job/14",
+                                       "an account", history=WAITED, waits_on={"kind": "account", "since": "2026-11-20"}))])
+    run(h1, "logins.py", "sync")
+    keys = ("name", "status", "checked", "note", "origin")
+    one = [tuple(r.get(k) for k in keys) + (r.get("jobs"),) for r in load(logins_file(h1))["logins"]
+           if r["kind"] == "site" and "Acme" in r.get("name", "")]
+    two = [tuple(r.get(k) for k in keys) + (r["jobs"],) for r in view(h2) if "Acme" in r.get("name", "")]
+    same("Q5 the host fold", one, two, bad)
+    shutil.rmtree(h1), shutil.rmtree(h2)
+    # Q6: four rows whose names and stored ids cross; a set of another row keeps all four.
+    h = clone(home, "q6")
+    write(logins_file(h), loginlib.to_v2(load(logins_file(h))))
+    data = load(logins_file(h))
+    data["logins"] += [{"id": "site:x", "name": "X", "kind": "site"}, {"id": "X", "kind": "site"},
+                       {"id": "site:site-x", "name": "site:x", "kind": "site"},
+                       {"id": "site:d", "name": "site:site-x", "kind": "site"}]
+    write(logins_file(h), data)
+    shown_ids = [r["id"] for r in view(h)]
+    code, lines = run(h, "logins.py", "set", "Delta Portal", "signed-in", "x")
+    left = [r["id"] for r in load(logins_file(h))["logins"] if r["id"] in ("site:x", "X", "site:site-x", "site:d")]
+    if len(set(shown_ids)) != len(shown_ids) or code or len(left) != 4:
+        bad.append(f"Q6: shown {shown_ids}, set exit {code} {lines}, left {left}")
+    data["logins"].append({"id": "X", "kind": "site"})
+    write(logins_file(h), data)
+    code, lines = run(h, "logins.py", "show")
+    if code != 1 or lines[-1:] != ["apply/logins.json: two logins rows have the id 'X': nothing read"]:
+        bad.append(f"Q6: two rows of one stored id: {code} {lines[-1:]}")
+    shutil.rmtree(h)
+    # Q9: TRACKER unset: a set on version 2 keeps a row's listed jobs.
+    h = clone(home, "q9")
+    write(logins_file(h), loginlib.to_v2(load(logins_file(h))))
+    env_file = os.path.join(h, "job-search.env")
+    with open(env_file, encoding="utf-8") as f:
+        kept = [x for x in f.read().splitlines() if not x.startswith("TRACKER=")]
+    with open(env_file, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(kept) + "\n")
+    run(h, "logins.py", "set", "Delta Portal", "signed-in", "x")
+    wd = rows_named(h, WD)
+    if not wd or wd[0].get("listed") != ["J11", "J5"]:
+        bad.append(f"Q9: listed with the jobs unknown: {wd}")
+    shutil.rmtree(h)
+    # Q7: check_setup's report goes on past a version 2 row it refuses; Q10: "version": null is version 1.
+    h = clone(home, "q7")
+    data = loginlib.to_v2(load(logins_file(h)))
+    data["logins"].append("not a row")
+    write(logins_file(h), data)
+    code, lines = run(h, "check_setup.py")
+    fail = [x for x in lines if "logins row 8 is no object" in x]
+    if len(fail) != 1 or not fail[0].startswith("FAIL") or lines[-1] == fail[0] or "Traceback" in " ".join(lines):
+        bad.append(f"Q7 check_setup.py: {fail}, last {lines[-1:]}")
+    shutil.rmtree(h)
+    if loginlib.version(None, {"version": None}) != 1 or loginlib.version_of(
+            loginlib.rows_of(None, {"version": None, "logins": []})) != 1:
+        bad.append("Q10: version null is not version 1")
+    return bad
+
+
+cmd = sys.argv[1]
+if cmd == "fixture":
+    fixture(sys.argv[2])
+    sys.exit(0)
+if cmd == "twin":
+    twin(sys.argv[2])
+    sys.exit(0)
+if cmd == "stale1":
+    stale1(*sys.argv[2:])
+    sys.exit(0)
+CHECKS = {"reads": lambda a: reads(*a), "writes": lambda a: writes(*a), "convert": lambda a: convert(),
+          "edges": lambda a: edges(*a), "unknown": lambda a: unknown(*a), "port": lambda a: port(*a),
+          "v2rows": lambda a: v2rows(*a), "p10": lambda a: p10(a[0], "p10v"), "pairs": lambda a: pairs(*a),
+          "second": lambda a: second(*a)}
+bad = CHECKS[cmd](sys.argv[2:]) if cmd in CHECKS else [f"usage: {cmd}"]
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PYEOF
+s75() { "$PY" -I "$T/s75.py" "$@"; }
+mkhome "$T/h75" old
+s75 fixture "$T/h75"
+cp -R "$T/h75" "$T/h75v"
+s75 twin "$T/h75v"
+cp -R "$T/h75v" "$T/h75u"
+cp -R "$T/h75v" "$T/h75w"
+cp -R "$T/h75" "$T/h75p"
+use "$T/h75v"
+use "$T/h75w"
+use "$T/h75p"
+check "0.75.0 logins: sync and remove read the tracker and PIPELINE through the store: the same defaults and faults" \
+    s75 port "$T/h75p"
+check "0.75.0 logins: version 1: STALE for set and signed-in, a missing file, a BOM, no logins key, as 0.73.0" \
+    s75 edges "$T/h75p"
+check "0.75.0 logins: sync files each waiting job where the version 2 read files it (the Workday host rule)" \
+    s75 p10 "$T/h75p"
+check "0.75.0 logins: pairs of one site: the export shows the same name and state on both versions" \
+    s75 pairs "$T/h75p"
+check "0.75.0 logins: the second review: origin with the state, a board in the old id, a lone Workday host row, set and remove by name, the host fold, shown ids, listed kept, check_setup goes on" \
+    s75 second "$T/h75p"
+use "$T/h75"
+check "0.75.0 logins: to_v2: twice equals once, one row per site key, nothing lost, refusals by name; find" \
+    s75 convert
+check "0.75.0 logins: show, show --open, q logins, records.py check, check_setup --needs, usage, the export: the same on both versions but the listed lines" \
+    s75 reads "$T/h75" "$T/h75v"
+check "0.75.0 logins: set, seen, remove, wait, signed-in, sync: version 1's lines, change log and file as 0.73.0; version 2 the same lines, still version 2 and valid" \
+    s75 writes "$T/h75" "$T/h75v"
+use "$T/h75w"
+check "0.75.0 logins: version 2: rows of other site keys apart, shown ids unique, no row dropped, TRACKER named" \
+    s75 v2rows "$T/h75w"
+use "$T/h75u"
+check "0.75.0 logins: a version the plugin does not know: every reader refuses it in one line, nothing written" \
+    s75 unknown "$T/h75u" "$T/d75u"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

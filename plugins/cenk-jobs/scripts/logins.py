@@ -33,17 +33,22 @@ The file (LOGINS in job-search.env) is the one place login state lives: the dash
 list read it, and each job-site row points at the tracker's jobs by id instead of repeating them. Claude writes it at
 every session's setup check: a connector's status from one cheap call, a site's from what the person or the browser
 showed. Add --env <job-search.env> anywhere to pick the env file. Every write goes through recordlib.py (STALE, exit
-3: run the command again).
+3: run the command again). The file is read and written through loginlib.py, in its own version: in a version 2 file
+a row is shown by its name, and set, seen and remove find it by that, by an id it had before, an alias or its stored
+id, never by another name of its site; the line names the id as typed. A new name there becomes a row that the write
+joins to the row of its site. Example: `set "LinkedIn Easy Apply" signed-in "signed in"` sets the LinkedIn row
+whose alias it is; `remove "LinkedIn Jobs"` is refused when no row has that name.
 """
 import datetime
-import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import loginlib  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import JOB_BOARD, PER_EMPLOYER, employer_link, flat_jobs, job_urls, login_of, workday_host  # noqa: E402
+from trackerlib import JOB_BOARD, PER_EMPLOYER, employer_link, job_urls, login_of, workday_host  # noqa: E402
 from trackerlib import PAGES_BEHIND, SYNC_NOTE, made_by_sync, site_key  # noqa: E402
 from trackerlib import capped, known_pairs, set_login  # noqa: E402
 import cli  # noqa: E402
@@ -66,50 +71,74 @@ now = datetime.datetime.now().replace(microsecond=0).isoformat()
 
 
 BASE = ""
+DEFAULT = {"_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check.",
+           "logins": []}
 
 
 def load():
     global BASE
-    data, BASE = recordlib.load(env, "logins", {
-        "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check.",
-        "logins": []})
-    return data
+    # A version 2 file's rows take their jobs from the store's live rows; a version 1 file never reads them.
+    listed, BASE = loginlib.load(env, DEFAULT, loginlib.RAISE, live)
+    return {"logins": listed}
 
 
 def save(data):
-    recordlib.save(env, "logins", data, BASE, "logins.py")
+    loginlib.save(env, data["logins"], BASE, "logins.py", DEFAULT)
+
+
+def live():
+    """The live jobs, for a version 2 file's rows. sync and remove read the tracker as before (a fault stops them);
+    the other commands need none: a tracker they cannot read gives loginlib.UNKNOWN (every listed job kept)."""
+    if args[0] in ("sync", "remove"):
+        return st.jobs("live")
+    try:
+        return st.jobs("live") if env.get("TRACKER") else loginlib.UNKNOWN
+    except (OSError, ValueError):
+        return loginlib.UNKNOWN
+
+
+def ref(name, same_site=False):
+    """The id of the row a name finds: in a version 2 file its id, its name, an earlier id or alias, or its stored id
+    (loginlib.find); with same_site (sync filing a job, as version 1's sync does) the row of its site too; in a
+    version 1 file the name itself, as before."""
+    row = loginlib.find(list(rows.values()), name, same_site) if V2 else None
+    return row["id"] if row else name
 
 
 if not args or args[0] not in ("sync", "set", "seen", "show", "remove") or (args[0] == "remove" and len(args) != 2) \
         or (args[0] == "seen" and len(args) < 2):
     sys.exit(cli.usage(__doc__, __file__))
+# The tracker and PIPELINE through the store, each read once, at its first use, as each command read them before:
+# sync: an unset TRACKER exits, a missing one raises, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
+st = jobstore.open(env) if args[0] == "sync" else jobstore.open(env, unset={"tracker": {}})
 data = load()
+V2 = loginlib.version_of(data["logins"]) == 2
 rows = {r["id"]: r for r in data["logins"]}
 if args[0] == "remove":
     login_id = args[1]
-    if login_id not in rows:
+    key = ref(login_id)
+    if key not in rows:
         sys.exit(f"no login {login_id!r}: `logins.py show` lists them")
-    tracker = json.load(open(env.path("TRACKER"), encoding="utf-8")) if env.get("TRACKER") else {}
-    waiting = sorted(set(rows[login_id].get("jobs") or []) | {
-        j["id"] for j in flat_jobs(tracker) if j.get("status") == "account-needed" and login_of(j) == login_id})
+    waiting = sorted(set(rows[key].get("jobs") or []) | {
+        j["id"] for j in st.jobs("live") if j.get("status") == "account-needed" and login_of(j) == key})
     if waiting:
         sys.exit(f"{login_id} is kept: {len(waiting)} job(s) wait on it ({', '.join(waiting[:5])})")
-    del rows[login_id]
+    del rows[key]
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)
     print(login_id, "removed")
     print(PAGES_BEHIND)
 elif args[0] == "sync":
-    tracker = json.load(open(env.path("TRACKER"), encoding="utf-8"))
+    st.tracker()  # the tracker is read here, first, as before
     waiting, links = {}, {}
     # A Workday site is one row per tenant host: a row named by its host (older syncs) takes the employer's name, or
     # goes into the named row of the same host; a job matches the row on its host, whatever the employer's spelling.
     # Seen: a "Workday · <Employer>" row with 0 jobs while a job on its host waited under the host's name.
     on_host = {}
-    for job in flat_jobs(tracker):
+    for job in st.jobs("all"):
         h = workday_host(*job_urls(job))
         if h:
-            on_host.setdefault(h, login_of(job))
+            on_host.setdefault(h, ref(login_of(job), True))
     named = {}
     for row in [r for r in rows.values() if r.get("kind") == "site"]:
         h = workday_host(row["id"], row.get("link") or "")
@@ -137,11 +166,12 @@ elif args[0] == "sync":
     for row in sorted((r for r in rows.values() if r.get("kind") == "site"),
                       key=lambda r: (len(str(r.get("name") or r["id"])), r["id"])):
         same_site.setdefault(site_key(row), row["id"])
-    for job in flat_jobs(tracker):
+    for job in st.jobs("live"):
         if job.get("status") == "account-needed":
             login = named.get(workday_host(*job_urls(job))) or login_of(job)
             if not login:
                 continue  # no site named yet (a job board that only forwards): export_dashboard.py --check names it
+            login = ref(login, True)
             if login not in rows:
                 login = same_site.setdefault(site_key({"id": login}), login)
             waiting.setdefault(login, []).append(job["id"])
@@ -173,11 +203,11 @@ elif args[0] == "sync":
     for rid in [k for k, r in rows.items() if r.get("kind") == "employer"]:
         del rows[rid]
     import employerlib as el
-    pipeline = el.load_json(env.path("PIPELINE"), {}) if env.get("PIPELINE") else {}
-    excluded = el.excluded_list(env, flat_jobs(tracker), pipeline)
+    pipeline = st.pipeline("all")
+    excluded = el.excluded_list(env, st.jobs("all"), pipeline)  # an excluded employer's ended jobs too
     on_site = {}  # login id -> the employers of the tracker's jobs on it
-    for job in flat_jobs(tracker):
-        on_site.setdefault(login_of(job), set()).add(job.get("company", ""))
+    for job in st.jobs("all"):
+        on_site.setdefault(ref(login_of(job), True), set()).add(job.get("company", ""))
     for site in [r for r in rows.values() if r.get("kind") == "site" and not r.get("jobs")]:
         # Whatever its last state: "Workday · Acme", expired, is Acme's own site (employerlib.excluded_site).
         hit = el.excluded_site(site, excluded, on_site.get(site["id"], ()))
@@ -195,21 +225,21 @@ elif args[0] == "set":
         sys.exit(f"status must be one of {', '.join(STATUSES)}")
     # A check is a wish to record: a note over its cap or a key no reader knows is refused, nothing written (0.68.0).
     extra = known_pairs(args[4:], SET_KEYS, False, "logins.py set")
-    set_login(rows, login_id, status, capped("login note", note, False), extra, now)
+    set_login(rows, ref(login_id), status, capped("login note", note, False), extra, now)
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)
     print(login_id, "->", status)
     print(PAGES_BEHIND)
 elif args[0] == "seen":
     ids = list(dict.fromkeys(args[1:]))
-    other = [i for i in ids if rows.get(i, {}).get("kind") != "connector"]
+    other = [i for i in ids if rows.get(ref(i), {}).get("kind") != "connector"]
     if other:
         # A guessed id would make a second row for one connector: the rows are named, and `set` makes a new one.
         have = ", ".join(r["id"] for r in data["logins"] if r.get("kind") == "connector") or "none yet"
         sys.exit(f"no connector row: {', '.join(other)} (connectors: {have}). Nothing written. A new one: logins.py "
                  "set <id> connected \"<what was seen>\" kind=connector name=<Name>")
     for login_id in ids:
-        row = rows[login_id]
+        row = rows[ref(login_id)]
         if row.get("status") != "connected":
             row.setdefault("history", []).append({k: row[k] for k in ("checked", "status", "note", "origin")
                                                   if k in row})

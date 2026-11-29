@@ -281,6 +281,7 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import loginlib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, as_result,  # noqa: E402
                         companies, date_in, employer_link, entries, expand, expand_company, job_urls, login_of,
@@ -1605,10 +1606,12 @@ elif cmd == "signed-in":
     if len(args) != 2 or not args[1].strip():
         sys.exit('signed-in "<site>"')
     site = args[1].strip()
-    logins_data, logins_base = recordlib.load(env, "logins", {"logins": []})
-    rows = {r["id"]: r for r in logins_data.get("logins") or [] if isinstance(r, dict) and r.get("id")}
+    listed, logins_base = loginlib.load(env, jobs=lambda: st.jobs("live"))  # either version
+    rows = {r["id"]: r for r in listed or [] if isinstance(r, dict) and r.get("id")}
     sites = [r for r in rows.values() if r.get("kind", "site") == "site"]  # never a connector's row
-    login = next((r for r in sites if r["id"] == site), None) \
+    v2 = loginlib.version_of(listed) == 2
+    # A version 2 row is found by its name, an earlier id, an alias or its site id too (loginlib.find).
+    login = next((r for r in sites if r["id"] == site), None) or (loginlib.find(sites, site) if v2 else None) \
         or next((r for r in sites if site_key(r) == site_key({"id": site})), None)
     if login is None:
         sys.exit(f"signed-in: no login row names {no_pay(site)[:60]!r} (logins.py show lists them): nothing written")
@@ -1623,7 +1626,7 @@ elif cmd == "signed-in":
         if not named:
             return job["id"] in (login.get("jobs") or [])
         return named == login["id"] or site_key({"id": named}) == key \
-            or bool(host) and workday_host(*job_urls(job)) == host
+            or bool(host) and workday_host(*job_urls(job)) == host or v2 and loginlib.find([login], named) is not None
 
     def waited_from(job):
         """The status before the wait: the newest open, not waiting status in its history; pending without one."""
@@ -1634,7 +1637,9 @@ elif cmd == "signed-in":
     def sign_in_todo(item):
         named = str(item.get("login") or "")
         return (item.get("kind") or "todo") == "click" and bool(named) and (named == login["id"]
-                                                                          or site_key({"id": named}) == key)
+                                                                          or site_key({"id": named}) == key
+                                                                          or v2 and loginlib.find([login], named)
+                                                                          is not None)
     freed, removed, unnamed = [], 0, 0
     for company, row in companies(data):
         if not waits_here(company, row):
@@ -1669,7 +1674,7 @@ elif cmd == "signed-in":
         login["jobs"] = [j for j in login["jobs"] if j not in ids]
     # Each file's base is checked, then both are written (recordlib.save_many).
     recordlib.save_many(env, (st.plan(ids) if freed else [])
-                        + [("logins", logins_data, logins_base, [])], "track.py")
+                        + [loginlib.plan(env, listed, logins_base)], "track.py")
     n = len(freed)
     print(f"signed-in {no_pay(login['id'])}: {n} job{'' if n == 1 else 's'} back"
           + (": " + ", ".join(f"{job_id} {back}" for job_id, back, _ in freed) if freed else "")
@@ -1722,9 +1727,9 @@ elif cmd == "wait":
     login, host = named or site_of_job(company, job), workday_host(*job_urls(job))
     if host and env.get("LOGINS") and os.path.isfile(env.path("LOGINS")):
         # A Workday site's row is found by its tenant host, as logins.py sync does: one name per site.
-        with open(env.path("LOGINS"), encoding="utf-8") as fh:
-            login = next((r["id"] for r in json.load(fh).get("logins", []) if r.get("kind") == "site"
-                          and r["id"].lower() != host and workday_host(r["id"], r.get("link") or "") == host), login)
+        # Either version of the file (loginlib): a version 2 row by its name; its jobs are not needed here.
+        login = next((r["id"] for r in loginlib.read(env, jobs=()) if r.get("kind") == "site"
+                      and r["id"].lower() != host and workday_host(r["id"], r.get("link") or "") == host), login)
     link = extra.get("link") or employer_link(job, login) or job.get("apply_url", "")
     # waits_on holds the site from now on (logins.py sync files the job under it); an older row's own login goes.
     job["waits_on"] = waits_on(job, status, login if status == "account-needed" else named)
