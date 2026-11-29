@@ -14,9 +14,11 @@ and documents." Each step is safe to run again: it skips what is already there a
 ## 1. Programs
 
 Check the programs setup needs and install the missing ones by `../../references/install.md` (each program,
-what it is for, its check and its install line per system). Ask once, listing only the missing ones with what
-each is for: "I'll install these now, unless you say no to any." Example: "pypdf and Poppler are missing: pypdf
-reads your PDFs, Poppler shows me their pages. I'll install both now, unless you say no."
+what it is for, its check and its install line per system). Setup reads every line of the setup check, the OK
+ones too: `check_setup.py --all` (without `--all`: only WARN and FAIL, then the count). Ask once, listing only the
+missing ones with what each is for: "I'll install these now, unless you say no to any." Example: "pypdf and
+Poppler are missing: pypdf reads your PDFs, Poppler shows me their pages. I'll install both now, unless you say
+no."
 
 ## 2. Logins and connectors
 

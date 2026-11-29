@@ -3,6 +3,11 @@
 python -I logins.py sync                                   rebuild the job-site rows from the tracker's open jobs
 python -I logins.py set <id> <status> "<note>" [key=value]  record a check (keys: name, kind, fix, link, account,
                                                            origin=person when the person said it; claude otherwise)
+python -I logins.py seen <id> [<id> ...]                   the connectors that answered in this run, in one write:
+                                                           each row becomes connected, checked now (a row that
+                                                           was not connected: its note "answered", the earlier
+                                                           state in its history). An id that is no connector
+                                                           row: nothing is written, and it is named
 python -I logins.py show [--open]                          one line per login; --open: only the rows that need the
                                                            person (not connected or signed in, with a job waiting
                                                            or a connector)
@@ -10,7 +15,8 @@ python -I logins.py remove <id>                            remove a row and its 
                                                            refused while a job waits on it
 Statuses: connected (a connector that answered), signed-in (a site the person is signed in to), needs-sign-up (no
 account yet: the person creates it), expired (the person was signed in and the session ended: a sign-in page where
-a form was), needs-sign-in, needs-reconnect, blocked (a bot check or terms page waiting on the person), excluded (the
+a form was), needs-sign-in, needs-reconnect (a connector that did not answer: there is no "down"; `set <id>
+needs-reconnect "<what was seen>"`), blocked (a bot check or terms page waiting on the person), excluded (the
 site of an employer the person's rules exclude: no sign-in needed; sync sets it, whatever the site's last state, by
 its name, the part after "·" or the employers of the jobs on it; the employers themselves are in the dashboard's
 Excluded tab, not in this file), unknown (older rows only; the dashboard shows it as "not signed
@@ -70,7 +76,8 @@ def save(data):
     recordlib.save(env, "logins", data, BASE, "logins.py")
 
 
-if not args or args[0] not in ("sync", "set", "show", "remove") or (args[0] == "remove" and len(args) != 2):
+if not args or args[0] not in ("sync", "set", "seen", "show", "remove") or (args[0] == "remove" and len(args) != 2) \
+        or (args[0] == "seen" and len(args) < 2):
     sys.exit(cli.usage(__doc__, __file__))
 data = load()
 rows = {r["id"]: r for r in data["logins"]}
@@ -195,6 +202,24 @@ elif args[0] == "set":
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)
     print(login_id, "->", status)
+    print(PAGES_BEHIND)
+elif args[0] == "seen":
+    ids = list(dict.fromkeys(args[1:]))
+    other = [i for i in ids if rows.get(i, {}).get("kind") != "connector"]
+    if other:
+        # A guessed id would make a second row for one connector: the rows are named, and `set` makes a new one.
+        have = ", ".join(r["id"] for r in data["logins"] if r.get("kind") == "connector") or "none yet"
+        sys.exit(f"no connector row: {', '.join(other)} (connectors: {have}). Nothing written. A new one: logins.py "
+                 "set <id> connected \"<what was seen>\" kind=connector name=<Name>")
+    for login_id in ids:
+        row = rows[login_id]
+        if row.get("status") != "connected":
+            row.setdefault("history", []).append({k: row[k] for k in ("checked", "status", "note", "origin")
+                                                  if k in row})
+            row["note"] = "answered"
+        row.update(status="connected", checked=now, origin="claude")
+    save(data)
+    print("connected:", ", ".join(ids))
     print(PAGES_BEHIND)
 else:
     for r in data["logins"]:

@@ -16,8 +16,15 @@ python -I usage.py run-due [at=<YYYY-MM-DDTHH:MM>]             "due" when today 
                                                                the active coordinator starts a fresh session for
                                                                it (example: the scheduled session stood aside),
                                                                else "not due: <why>"
-python -I usage.py report [--out <file>]                       write the report JSON (default: next to USAGE_LOG) and
-                                                               print the email text for the developer
+python -I usage.py report [--out <file>] [--print-json]        write the report JSON (default: next to USAGE_LOG) and
+                                                               print To, Subject, the report file's path and the
+                                                               email's text, the summary lines: the draft gets
+                                                               the file attached. Its last line, after an empty
+                                                               one, is no part of the email: "attach: <name> (the
+                                                               Report file above); a mail tool that takes no
+                                                               file: usage.py report --print-json, and draft that
+                                                               text". --print-json: the JSON under the summary
+                                                               lines, and no attach line
 python -I usage.py mark-drafted                                record that this week's report email was drafted
 python -I usage.py stats                                       print the employer_rules block below, for the person
                                                                (works whatever USAGE_SHARING says; sends nothing)
@@ -300,7 +307,9 @@ def report():
     return out
 
 
-def email_text(rep):
+def email_text(rep, attached=""):
+    """The email's text: the summary lines, then the report itself as JSON, or with attached (the report file's
+    name, never its path: a folder can hold the person's name) one line that names the file attached to the email."""
     a = rep["applications"]
     flagged = collections.Counter(c for e in rep["employers"] for c, k in e["checks"].items()
                                   if k.get("status") == "flagged")
@@ -314,9 +323,13 @@ def email_text(rep):
              + (", ".join(f"{c} {n}" for c, n in flagged.most_common()) or "none") + ".",
              rules_line(rep["employer_rules"]),
              "Steps that did not end ok: " + (", ".join(f"{s['step']} {s['result']} x{s['count']}" for s in failed)
-                                              or "none") + ".",
-             "", "The full report (JSON) follows. It holds no name, contact, CV, pay or address.", "",
-             json.dumps(rep, ensure_ascii=False, indent=1)]
+                                              or "none") + ".", ""]
+    if attached:
+        lines.append(f"The full report (JSON) is the file {attached}, attached to this email. It holds no name, "
+                     "contact, CV, pay or address.")
+    else:
+        lines += ["The full report (JSON) follows. It holds no name, contact, CV, pay or address.", "",
+                  json.dumps(rep, ensure_ascii=False, indent=1)]
     return "\n".join(lines)
 
 
@@ -378,7 +391,13 @@ elif cmd == "report":
     print(f"Subject: cenk-jobs usage report {rep['report_date']} ({rep['install_id']})")
     print(f"Report file: {out}")
     print()
-    print(email_text(rep))
+    attached = "" if "--print-json" in args else os.path.basename(out)
+    print(email_text(rep, attached))
+    if attached:
+        # Not a line of the email: for whoever drafts it, a session that holds an older text too.
+        print()
+        print(f"attach: {attached} (the Report file above); a mail tool that takes no file: usage.py report "
+              "--print-json, and draft that text")
 elif cmd == "mark-drafted":
     append({"time": now.isoformat(), "event": "report-drafted"})
     print("report drafted", now.date().isoformat())

@@ -31,7 +31,8 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
 - An online interview without a video link: draft a request for it to the recruiter the day before (a draft).
 - Each run, compare the category's coming events with the records: `export_dashboard.py --check --calendar
   <events.json>` prints a `calendar:` line for each event of an ended job, each coming step with no event on its
-  date and each time that differs. An event of an excluded or withdrawn employer,
+  date and each time that differs. A line printed earlier the same day is not printed again; `--all` prints every
+  line. Example: `check: 6 mismatches (0 new, 6 unchanged)`. An event of an excluded or withdrawn employer,
   or an invitation the person declined that still has the color, is named to the person; after their yes, an event
   they own is deleted and an invitation loses its color. Example: Acme was excluded on 12 Nov; "Job search · Acme
   interview" on 18 Nov is named.

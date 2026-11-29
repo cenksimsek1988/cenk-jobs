@@ -6,6 +6,85 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.59.0] - 2026-11-29
+
+Commit 4 of the token refactor's plan, part one (findings F4, F9, F18; lessons 216, 230, 231, 248): the sessions
+record kept by id, and checks that print only what is new or needs a look. Part two is `run.py`.
+
+### Added
+
+- `sessions.py add <id> name=<short name> [title="<title>"] [state=ready|you] [jobs=<ids>]`: a session's row right
+  after its start, since today (state: the title's prefix, else `ready`); a known id gets the name and, when
+  given, the title. A name another row holds is refused. Example: `sessions.py add local_ab12 name=apply-acme
+  jobs=J1,J2` prints `added: apply-acme`; again, `known: apply-acme (state and jobs: sessions.py set)`, since
+  `add` changes neither on a known id; with neither given, `known: apply-acme`.
+- `sessions.py drop <id|name>`: an archived session's row goes, from the order too; refused while `tab=yes`.
+  Example: `dropped: apply-acme`.
+- `sessions.py sync` takes lines: a file that does not start with `[` or `{`, or `-` for stdin, one line a
+  session: `id<TAB>title<TAB>running yes|no[<TAB>archived yes|no[<TAB>last activity]]`. A line is a session of
+  this folder; a known row keeps its link; the last activity (the app's time, any zone) is kept as `active`, as
+  from the JSON list. `--partial`: a session the list leaves out stays and is not named. Example: `sessions.py
+  sync - --partial` with `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`
+  prints `3 sessions: 0 added, 0 archived and dropped`.
+- `sessions.py stale-handoffs`: one line per session not done whose `handoffs/<name>.md` is missing or older than
+  its last activity, then the count; it writes nothing. Example: `local_ab12 | apply-acme | active
+  2026-11-29T18:02 | handoff older`, then `1 stale hand-off`. A row with no name has no such file and is not
+  counted: `local_cd34 | (no name) | active 2026-11-29 | no name -> sessions.py add local_cd34 name=<short name>`.
+- `export_dashboard.py --check --all`: every check line, then `check: <n> mismatches`; nothing is written.
+- `export_dashboard.py --calendar <file>` reads the calendar tool's answer as it came (lesson 230): JSON however
+  it wraps the events (the first list of objects with `start`, at any depth, also inside a tool result's JSON
+  text), or one line an event: `id<TAB>summary<TAB>start<TAB>colorId<TAB>tag`. Example line:
+  `e1<TAB>Acme interview<TAB>2026-12-01T10:00:00+01:00<TAB>3<TAB>J1`.
+- `check_setup.py --all`: every line, the OK ones too. Two new WARN lines: the main folder's `CLAUDE.md` over
+  5,000 characters, and anything in `handoffs/` that is no hand-off (a subfolder, or a file that is not `*.md`).
+  Example: `WARN  handoffs/ holds only hand-offs - 2 other: data/, report.csv: ...`.
+- `logins.py seen <id> [<id> ...]`: the connectors that answered become `connected`, checked now, in one write.
+  An id that is no connector row: nothing is written, and the connector rows are named. Example: `logins.py seen
+  gmail calendar` prints `connected: gmail, calendar`.
+- `usage.py report --print-json`: the report's JSON under the summary lines, for a mail tool that takes no file.
+
+### Changed
+
+- `export_dashboard.py --check` prints a check line only when it is new since the last `--check` of the same day,
+  then `check: <n> mismatches (<k> new, <m> unchanged)`; the first one of a day prints every line; the connector
+  line (`connectors not checked`) and each page line (behind the records, or not the template) every time. The
+  lines are kept in `dashboard-checks.json` beside the tracker, the one file it writes; a write that fails prints
+  `check: the seen lines were not kept: <the error's name>` and the exit code stays 0. A calendar line stays kept
+  while a call passes no `--calendar`; a line that went and came back is new. Example: a second call the same day
+  prints `check: 9 mismatches (0 new, 9 unchanged)`. The export itself prints every line, as before.
+- The folders not counted are one check line a kind, each job with its folder (lesson 231): under `--check` the
+  count and at most 8 jobs, under `--check --all` and in the export every job. Example: `stale folders: 106 (not
+  counted; the job is sent or ended): J1 in not-applied (submitted), ..., and 98 more`, and `duplicate folders: 1
+  (the second is not counted): J7 in pending and not-applied`.
+- `--calendar`: an event outside the category (no colour, prefix or tag) whose title names the step's company, on
+  the step's date, is that step's event, never "no event" (lesson 248): the name as whole words, and never a name
+  of 3 characters or fewer. Example: "Alphabeta lunch" is no event of Beta. A tag written `[job-search:<id>]`,
+  with no space, is read too.
+- The session check line and `sessions.py`'s own messages name today's commands: `the sessions record was synced
+  3 days ago -> sessions.py sync - --partial (...)`; a name two rows share: `more than one session 'apply-acme' in
+  the record: name it by its id: local_ab12, local_cd34`; no such session: `sessions.py add <id> name=<short
+  name>`.
+- `check_setup.py` prints only the WARN and FAIL lines, then one count line. Example: `setup check: 38 ok, 1 warn,
+  0 fail`. The env file and main folder lines go with `--all`.
+- `questions.py record` prints only the lists that hold something; with none, `no answers`. `answer` prints each
+  list, as before.
+- `usage.py report` prints To, Subject, the report file's path and the email's text, the summary lines, whose last
+  line names the file by name only: `The full report (JSON) is the file usage-report-2026-11-29.json, attached to
+  this email.` Then, after an empty line and no part of the email: `attach: usage-report-2026-11-29.json (the
+  Report file above); a mail tool that takes no file: usage.py report --print-json, and draft that text`.
+- A session row's `active` is local time (before: the app's UTC time, cut to the minute); from a line it is the
+  fifth field, and without one the time of the sync that saw the session running.
+- `coordinate`: the sessions record by id (`add` after a start, `drop` after an archive, `set` for a state); one
+  sync a run, at the handoff check (`list_sessions` with `linked: true`, then `sessions.py sync - --partial`, each
+  line with the list's last activity); the handoff request goes to the ids `sessions.py stale-handoffs` prints,
+  and an id whose message cannot be delivered is dropped. The usage report's draft gets the report file attached.
+- `RULES/run.md`: the four connector reads, then one `logins.py seen`; a connector that does not answer is
+  `needs-reconnect` (lesson 216); the refresh no longer syncs the sessions. `RULES/tools.md` and `setup` name the
+  new commands and options. `RULES/hiring-steps.md`: a calendar line printed earlier the same day is not printed
+  again; `--all` prints every line.
+- A session that holds the older text: `sessions.py sync <list.json>`, `logins.py set` and every other command it
+  names work as before.
+
 ## [0.58.0] - 2026-11-29
 
 Commit 3 of the token refactor's plan, part two (findings F7, F10, F13): a batch of record writes in one call, and

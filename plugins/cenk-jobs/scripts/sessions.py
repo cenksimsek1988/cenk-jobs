@@ -1,6 +1,28 @@
 """The person's open sessions and the order to answer them (SESSIONS in job-search.env, default apply/sessions.json).
 
-python -I sessions.py sync <list.json>                  take in the app's session list, saved as a file
+python -I sessions.py sync <list.json|lines file|-> [--partial]
+                                                        take in the app's session list: its JSON saved as a file, or
+                                                        lines (a file, or - for stdin), one a session:
+                                                        id<TAB>title<TAB>running yes|no[<TAB>archived
+                                                        yes|no[<TAB>last activity]] (the app's time, ISO, any
+                                                        zone). --partial: the list holds only some sessions
+                                                        (the coordinator's own family): one it leaves out stays
+                                                        and is not named
+python -I sessions.py add <id> name=<short name> [title="<title>"] [state=ready|you] [jobs=<ids>]
+                                                        right after a session is started: a new row, since today
+                                                        (state: the title's prefix, else ready); a known id: its
+                                                        name and title updated. Prints "added: <name>", or
+                                                        "known: <name>" (with "(state and jobs: sessions.py
+                                                        set)" when one of the two was given: add changes neither)
+python -I sessions.py drop <id|name>                    after a session is archived: removes its row; refused while
+                                                        tab=yes
+python -I sessions.py stale-handoffs                    the open sessions to ask for a hand-off: one line per row not
+                                                        done whose handoffs/<name>.md in the main folder is missing
+                                                        or older than its last activity ("<id> | <name> | active
+                                                        <time> | handoff none|older"), then the count. A row
+                                                        with no name has no such file: "<id> | (no name) | active
+                                                        <time> | no name -> sessions.py add <id> name=<short
+                                                        name>", not counted. It writes nothing
 python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|done, waits="<what it waits on>",
                                                         jobs=J1,J2 (the job in hand first; empty clears),
                                                         due=<date>|none, tab=yes|no (it holds a filled form open
@@ -33,6 +55,12 @@ session in the main folder is added with the state of its title's prefix (none: 
 title, running and last activity, and keeps its state; one the list marks archived is dropped and named (one that
 held a form, tab=yes, on its own line: its tab group went with it); one missing from the list stays and is named.
 The main session ("Job search coordinator") is no row.
+A list that does not start with "[" or "{" (a file, or stdin) is lines. Every line is a session of this folder (a
+line carries no folder): a new id comes in without a name (`add` names it) and a known row keeps its link. A row's last
+activity (active, local time) is the list's lastActivityAt: from lines the fifth field, and without one the time of
+the sync that saw the session running. Example: `sessions.py sync - --partial` with the one line
+"local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z" prints "3 sessions: 0 added, 0
+archived and dropped", and the row's active is that time on this computer's clock (18:02 in Rome).
 The order of the sessions that wait on the person: the ones named by `order`; then urgent (an Urgent to-do, or a
 task due today or tomorrow, on one of its jobs); then a fixed date, the nearest first (due, else the earliest
 coming step or to-do date of its jobs); then a form held open in a browser tab (tab=yes); then the fewest steps left
@@ -153,9 +181,12 @@ def ranked(data, jobs, pipeline, today):
 def find(data, word):
     rows = data.get("sessions") or []
     hit = [s for s in rows if s["id"] == word] or [s for s in rows if s.get("name") == word]
-    if len(hit) != 1:
-        sys.exit(f"{'no' if not hit else 'more than one'} session {word!r} in the record: `sessions.py show` lists "
-                 "them; a new one comes in with `sessions.py sync <list.json>`")
+    if len(hit) > 1:
+        sys.exit(f"more than one session {word!r} in the record: name it by its id: "
+                 + ", ".join(s["id"] for s in hit))
+    if not hit:
+        sys.exit(f"no session {word!r} in the record: `sessions.py show` lists them; a new one comes in with "
+                 "`sessions.py add <id> name=<short name>`")
     return hit[0]
 
 
@@ -164,15 +195,62 @@ def same_folder(a, b):
     return bool(a) and norm(a) == norm(b)
 
 
-def sync(env, data, path, today):
-    with open(path, encoding="utf-8") as f:
-        listed = json.load(f)
-    listed = listed.get("sessions", []) if isinstance(listed, dict) else listed
+YES, NO = ("yes", "true", "1"), ("no", "false", "0", "")
+LINE = "id<TAB>title<TAB>running yes|no[<TAB>archived yes|no[<TAB>last activity]]"
+
+
+def from_lines(text):
+    """The session list from lines, one a session, as LINE says. A yes|no field may repeat its name ("running
+    yes"); the last activity is the app's time (lastActivityAt), a date first; an empty line is skipped."""
+    rows = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = [p.strip() for p in line.split("\t")]
+        flags = [p.lower().split(" ")[-1] for p in parts[2:4]]
+        last = parts[4] if len(parts) > 4 else ""
+        if len(parts) < 3 or not parts[0] or any(f not in YES + NO for f in flags) \
+                or (last and not ISO_DATE.match(last)):
+            sys.exit(f"sync: line {n} is not {LINE}")
+        row = {"sessionId": parts[0], "title": parts[1], "isRunning": flags[0] in YES,
+               "isArchived": len(flags) > 1 and flags[1] in YES}
+        rows.append(dict(row, lastActivityAt=last) if last else row)
+    return rows
+
+
+def read_list(path):
+    """(the listed sessions, whether they came as lines): a file that starts with "[" or "{" is the app tool's JSON,
+    any other text is lines; "-" reads stdin."""
+    if path == "-":
+        text = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")  # a title holds "·": never cp1252
+    else:
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+    if text.lstrip()[:1] in ("[", "{"):
+        listed = json.loads(text)
+        return (listed.get("sessions", []) if isinstance(listed, dict) else listed), False
+    return from_lines(text), True
+
+
+def local_minute(stamp):
+    """The app's time of a session's last activity ("2026-11-13T08:40:30.321Z") as local time to the minute, so
+    stale-handoffs compares it with a file's time; one with no zone, or not a time, is cut as it is."""
+    try:
+        when = datetime.datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
+    except ValueError:
+        return (stamp or "")[:16]
+    return (when.astimezone().replace(tzinfo=None) if when.tzinfo else when).isoformat(timespec="minutes")
+
+
+def sync(env, data, path, today, partial=False):
+    listed, lines = read_list(path)
+    now = datetime.datetime.now()
     known = {s["id"]: s for s in data.get("sessions") or []}
     seen, added, dropped = set(), [], []
     for row in listed:
         sid = row.get("sessionId") or row.get("id")
-        if not sid or (sid not in known and not same_folder(row.get("cwd"), env.home)):
+        # Lines carry no folder: they hold only this folder's sessions, so a new id comes in.
+        if not sid or (sid not in known and not lines and not same_folder(row.get("cwd"), env.home)):
             continue  # another project's session
         if row.get("title") == MAIN_TITLE or RUN_TITLE.search(row.get("title") or ""):
             known.pop(sid, None)  # a main session (the person's, or a scheduled run's): no row
@@ -188,17 +266,23 @@ def sync(env, data, path, today):
                               "state": split_title(row.get("title"))[0] or "ready", "waits": "", "jobs": [],
                               "since": today}
             added.append(s)
-        s.update(title=row.get("title") or "", running=bool(row.get("isRunning")),
-                 active=(row.get("lastActivityAt") or "")[:16], link=row.get("link") or "")
+        s.update(title=row.get("title") or "", running=bool(row.get("isRunning")))
+        if not lines:
+            s.update(active=local_minute(row.get("lastActivityAt")), link=row.get("link") or "")
+        elif row.get("lastActivityAt"):
+            s["active"] = local_minute(row["lastActivityAt"])  # the line's fifth field, as the JSON list's
+        elif s["running"]:
+            s["active"] = now.isoformat(timespec="minutes")  # a line with no last activity: it runs, so it is now
         if row.get("name"):
             s["name"] = row["name"]
     data["sessions"] = list(known.values())
     data["order"] = [sid for sid in data.get("order") or [] if sid in known]
-    data["synced"] = datetime.datetime.now().replace(microsecond=0).isoformat()
+    data["synced"] = now.replace(microsecond=0).isoformat()
     label = lambda s: s.get("name") or s["id"]  # noqa: E731
-    missing = [s for sid, s in known.items() if sid not in seen]
-    print(f"{len(known)} sessions: {len(added)} added, {len(dropped)} archived and dropped, "
-          f"{len(missing)} not in the list")
+    # --partial: the list is only a part (the coordinator's own family), so a session it leaves out is not missing.
+    missing = [] if partial else [s for sid, s in known.items() if sid not in seen]
+    print(f"{len(known)} sessions: {len(added)} added, {len(dropped)} archived and dropped"
+          + ("" if partial else f", {len(missing)} not in the list"))
     for word, rows in (("added", added), ("dropped", dropped), ("not in the list (it stays; list 200, archived "
                                                                    "included)", missing)):
         if rows:
@@ -208,6 +292,92 @@ def sync(env, data, path, today):
             jobs = ", ".join(s.get("jobs") or []) or "none"
             print(f"archived while holding a filled form: {label(s)} (jobs {jobs}); "
                   "its tab is gone: give the person the form's plain link and whether the site keeps a draft")
+
+
+def job_ids(env, value):
+    """The ids of a jobs= value; the script ends on one the tracker does not know."""
+    ids = [j for j in value.split(",") if j]
+    with open(env.path("TRACKER"), encoding="utf-8") as f:
+        tracked = {j["id"] for j in flat_jobs(json.load(f))}
+    unknown = [j for j in ids if j not in tracked]
+    if unknown:
+        sys.exit(f"not in the tracker: {', '.join(unknown)}")
+    return ids
+
+
+def add(env, data, sid, pairs, today):
+    """A session that was just started: a new row {id, name, title, state, waits, jobs, since}; a known id gets the
+    name and, when given, the title, and keeps the rest (its state and jobs change with set)."""
+    given = {}
+    for pair in pairs:
+        key, eq, value = pair.partition("=")
+        if not eq or key not in ("name", "title", "state", "jobs"):
+            sys.exit(f"expected name=, title=, state= or jobs=, got {pair!r}")
+        given[key] = value
+    if "=" in sid or not given.get("name"):
+        sys.exit(cli.usage(__doc__, __file__))
+    rows = data.setdefault("sessions", [])
+    taken = [s["id"] for s in rows if s.get("name") == given["name"] and s["id"] != sid]
+    if taken:
+        sys.exit(f"the name {given['name']} is the row {taken[0]}: `sessions.py drop {taken[0]}` once that session is "
+                 "archived, or another name")
+    known = next((s for s in rows if s["id"] == sid), None)
+    if known is not None:
+        known["name"] = given["name"]
+        if "title" in given:
+            known["title"] = given["title"]
+        # A state or jobs given for a known id is not taken: the caller is told which command changes them.
+        print(f"known: {given['name']}" + (" (state and jobs: sessions.py set)" if {"state", "jobs"} & set(given)
+                                           else ""))
+        return
+    if given.get("state") not in (None, "", "ready", "you"):
+        sys.exit("state is ready or you: a session that starts is never done")
+    said = split_title(given.get("title"))[0]
+    rows.append({"id": sid, "name": given["name"], "title": given.get("title", ""),
+                 "state": given.get("state") or (said if said in ("ready", "you") else "ready"), "waits": "",
+                 "jobs": job_ids(env, given["jobs"]) if given.get("jobs") else [], "since": today})
+    print(f"added: {given['name']}")
+
+
+def drop(data, word):
+    """An archived session's row goes; one that holds a filled form stays, as it is never archived."""
+    s = find(data, word)
+    name = s.get("name") or s["id"]
+    if s.get("tab"):
+        sys.exit(f"{name} holds a filled form (tab=yes): give the person its tab title, plain link and draft fact "
+                 "first, then set tab=no; a session with tab=yes is never dropped or archived")
+    data["sessions"] = [x for x in data["sessions"] if x is not s]
+    data["order"] = [sid for sid in data.get("order") or [] if sid != s["id"]]
+    print(f"dropped: {name}")
+
+
+def stale_handoffs(env, data):
+    """One line per session not done whose hand-off (handoffs/<name>.md in the main folder) is missing, or older
+    than the row's last activity (active, else since): the sessions to ask for one. Then the count. A row with no
+    name (a line of sync added it) can have no such file: it is named with the command that names it, not counted."""
+    found = 0
+    for s in data.get("sessions") or []:
+        if s.get("state") == "done":
+            continue
+        name = s.get("name") or ""
+        active = s.get("active") or s.get("since") or ""
+        if not name:
+            print(f"{s['id']} | (no name) | active {active or 'unknown'} | no name -> sessions.py add {s['id']} "
+                  "name=<short name>")
+            continue
+        path = os.path.join(env.home, "handoffs", name + ".md")
+        word = "none"
+        if os.path.isfile(path):
+            try:
+                last = datetime.datetime.fromisoformat(active)
+            except ValueError:
+                continue  # no activity known: the hand-off there is the newest fact
+            if datetime.datetime.fromtimestamp(os.path.getmtime(path)) >= last.replace(tzinfo=None):
+                continue
+            word = "older"
+        print(f"{s['id']} | {name} | active {active or 'unknown'} | handoff {word}")
+        found += 1
+    print(f"{found} stale hand-off{'' if found == 1 else 's'}")
 
 
 def set_fields(env, data, word, pairs, today):
@@ -225,13 +395,7 @@ def set_fields(env, data, word, pairs, today):
                 s["since"] = today
             s["state"] = value
         elif key == "jobs":
-            ids = [j for j in value.split(",") if j]
-            with open(env.path("TRACKER"), encoding="utf-8") as f:
-                tracked = {j["id"] for j in flat_jobs(json.load(f))}
-            unknown = [j for j in ids if j not in tracked]
-            if unknown:
-                sys.exit(f"not in the tracker: {', '.join(unknown)}")
-            s["jobs"] = ids
+            s["jobs"] = job_ids(env, value)
         elif key == "due":
             if value not in ("", "none") and not ISO_DATE.fullmatch(value):
                 sys.exit(f"due is a date, YYYY-MM-DD, or none: got {value!r}")
@@ -354,7 +518,7 @@ def main():
         i = args.index("--env")
         env_arg = args[i + 1]
         del args[i:i + 2]
-    if not args or args[0] not in ("sync", "set", "order", "show", "lock", "unlock"):
+    if not args or args[0] not in ("sync", "add", "drop", "stale-handoffs", "set", "order", "show", "lock", "unlock"):
         sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # a title may hold a character the console cannot print
@@ -378,10 +542,23 @@ def main():
     if args[0] == "show":
         show(env, data, today)
         return
+    if args[0] == "stale-handoffs":
+        stale_handoffs(env, data)
+        return
     if args[0] == "sync":
+        partial = "--partial" in args
+        args = [a for a in args if a != "--partial"]
         if len(args) < 2:
-            sys.exit("sessions.py sync <list.json>")
-        sync(env, data, args[1], today)
+            sys.exit(cli.usage(__doc__, __file__))
+        sync(env, data, args[1], today, partial)
+    elif args[0] == "add":
+        if len(args) < 3:
+            sys.exit(cli.usage(__doc__, __file__))
+        add(env, data, args[1], args[2:], today)
+    elif args[0] == "drop":
+        if len(args) != 2:
+            sys.exit(cli.usage(__doc__, __file__))
+        drop(data, args[1])
     elif args[0] == "set":
         if len(args) < 3:
             sys.exit("sessions.py set <id|name> key=value ...")

@@ -49,7 +49,9 @@ python -I questions.py record <answers dir>
     allow-or-exclude and yes-or-no question) records nothing: the question stays open with a note, and is printed
     under "discuss", for Claude to bring up with the person in the chat. A general question's answer, and a keep
     question's button answer, is kept with a note and printed under "act on". After record, run build and write the
-    page in the same turn: until then the page shows the recorded questions as open.
+    page in the same turn: until then the page shows the recorded questions as open. It prints only the lists that
+    hold something; with none, one line: "no answers". Example: one button answer prints its "recorded" line, "go on
+    with: J7", "delete these answers ...: job-j7-relocate", the "next" line and "pages behind".
 python -I questions.py answer <id> "<answer>"|--file <text file> [typed="<their words>"] [replace=yes]
     record one answer the person gave in the chat (example: after discussing it), the same way as record; --file:
     the answer from a UTF-8 file (a long text, such as an essay written with /cenk-jobs:write);
@@ -633,15 +635,24 @@ else:  # record, answer
     flush()
     # Only jobs still to send: one this round excluded (an "exclude" answer) does not go on.
     go_on = sorted({j for j in go_on if (jobs.get(j) or {}).get("status") not in DONE})
-    print("go on with:", " ".join(go_on) or "none")
-    print("delete these answers on the page (their questions stay as done; then run build):", " ".join(delete) or "none")
-    print("discuss with the person:", "; ".join(discuss) or "none")
-    print("act on (do what the answer says, then questions.py note):", "; ".join(act_on) or "none")
-    print("ask the person (not recorded; the answer stays on the page):", "; ".join(ask_person) or "none")
-    print("no profile (not recorded; ask the person where it goes, then profilelib.py create <folder>):",
-          "; ".join(no_profile) or "none")
-    print("read first (record each plain answer with answer, spelling and grammar fixed; reply to a question):")
-    print("\n".join(read_first) or "none")
-    print("next, in this turn: questions.py build <dir> --page <dir> and write the page; until then it shows these "
-          "questions as open")
-    print(PAGES_BEHIND)
+    lists = (("go on with:", " ".join(go_on)),
+             ("delete these answers on the page (their questions stay as done; then run build):", " ".join(delete)),
+             ("discuss with the person:", "; ".join(discuss)),
+             ("act on (do what the answer says, then questions.py note):", "; ".join(act_on)),
+             ("ask the person (not recorded; the answer stays on the page):", "; ".join(ask_person)),
+             ("no profile (not recorded; ask the person where it goes, then profilelib.py create <folder>):",
+              "; ".join(no_profile)))
+    # record prints only the lists that hold something (a run with no answer: one line); answer prints each one.
+    quiet = args[0] == "record"
+    if quiet and not read_first and not any(text for _, text in lists):
+        print("no answers")
+    else:
+        for head, text in lists:
+            if text or not quiet:
+                print(head, text or "none")
+        if read_first or not quiet:
+            print("read first (record each plain answer with answer, spelling and grammar fixed; reply to a question):")
+            print("\n".join(read_first) or "none")
+        print("next, in this turn: questions.py build <dir> --page <dir> and write the page; until then it shows "
+              "these questions as open")
+        print(PAGES_BEHIND)

@@ -22,17 +22,23 @@ folder>/job-search.env"`.
   `references/handoff.md`; `--check`: only the lines' shape; `--session`: the coordinator's lock).
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
-- `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record.
-- `logins.py`: login state: set, sync, show (`--open`: the rows that need the person), remove (a wrong row;
-  refused while a job waits on it).
-- `sessions.py`: the open sessions and the order to answer them: sync, set, order, show, lock, unlock.
+- `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the
+  lists that hold something; none: `no answers`).
+- `logins.py`: login state: set, seen (the connectors that answered, in one write), sync, show (`--open`: the rows
+  that need the person), remove (a wrong row; refused while a job waits on it).
+- `sessions.py`: the open sessions and the order to answer them: add (after a start), drop (after an archive),
+  sync (the app's list as JSON or as lines, a line's fifth field the last activity; `-`: lines from stdin;
+  `--partial`: a list of some sessions), stale-handoffs (the sessions to ask for a hand-off; a row with no name
+  is named with its `add` line), set, order, show, lock, unlock.
 - `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
   recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the employer's stated application
   limit), split, repair-clear, import-tracker, merge.
 - `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
   scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once), hold and
   release (a blocked source, until the person fixes it or says skip).
-- `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report, mark-drafted, stats.
+- `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
+  report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
+  text, for a mail tool that takes no file), mark-drafted, stats.
 - `feedback.py`: employer replies as fit clues: add, silent, clues, analyse.
 - `profilelib.py`: the person's profile through cenk-base: home, path, get, set (compare-and-set), erase, create,
   pin, coordinator (the shared coordinator rules' path).
@@ -65,14 +71,18 @@ folder>/job-search.env"`.
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file.
 - `build_app_folders.py`: the application folders; never deletes what the person or Claude wrote.
-- `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`, `--uploaded`).
+- `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
+  since the last `--check` of the same day, the first one of a day every line, the connector line and each page
+  line every time; `--check --all`: every one; `--uploaded`; `--calendar <file>`: the calendar tool's answer as
+  it came, or one line an event).
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call.
 - `fx.py`: a pay figure as typed into a form (`--per year|month|day|hour`): in another currency at the ECB's rate of
   the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`).
 
 ## Setup and cost
 
-- `check_setup.py`: the setup check (`--needs`: what the next run waits on).
+- `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
+  the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).
 - `cost.py`: the plan cost table: table, calibrate, context.
 - `statusline.py`: the opt-in status line: install, read.

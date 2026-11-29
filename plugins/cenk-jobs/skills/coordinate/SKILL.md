@@ -31,10 +31,15 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
    person in plain words with the line for their terminal, then a new session: "cenk-base is not loaded" as RULES.md
    says ("Keep learning about the person"); "coordinator.md is missing" (cenk-base older than 0.2.0): `claude
    plugin update cenk-base@cenk`. A scheduled run puts the same line in Do now and ends.
-1. List the open sessions in the main folder (`list_sessions`, this session left out).
-2. A session active since the previous run's start (`usage.py last-run`; at the first check: every session): one
-   message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short name>.md, then stop." A
-   running session finishes first.
+1. The run's one sync of the sessions record: `list_sessions` with `linked: true` (this session's own family), then
+   `sessions.py sync - --partial` with one line a session of the main folder on stdin:
+   `id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity` (the list's `lastActivityAt`, as it
+   came). Example line: `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`.
+2. `sessions.py stale-handoffs`: each id it prints (an open session with no handoff file, or one active after it
+   wrote one) gets one message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short
+   name>.md, then stop." A running session finishes first. Example: `local_ab12 | apply-acme | active
+   2026-11-29T18:02 | handoff older`. An id whose message cannot be delivered (a session archived outside a run)
+   is dropped: `sessions.py drop <id>`. Example: `sessions.py drop local_cd34` prints `dropped: prep-beta`.
 3. Each file of `handoffs/*.md`, oldest first, never a subfolder or a `*.answer.md`: `records.py apply <file>
    --session <own id>`, then its printed lines, as in "The handoff" below.
 4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
@@ -163,13 +168,15 @@ state from these rows.
   transcript, the person's own go-ahead for that exact version (example: "send it" under the final letter), the
   coordinator forwards it, quoted, and that session submits: its tab is in its own group, which the coordinator
   cannot see. A go-ahead for an earlier draft does not count, and an email stays a draft (`send_mode`).
-- Keeps the sessions record (`SESSIONS`), which the dashboard's Answer first rows and Sessions tab read. After
-  every start, change of state and handoff: save the app's session list as a file (`list_sessions`, limit 200,
-  archived included: it lists 20 by default), `sessions.py sync <file>`, then `sessions.py set <name>
+- Keeps the sessions record (`SESSIONS`), which the dashboard's Answer first rows and Sessions tab read, by id,
+  with no session list: after a session is started, `sessions.py add <id> name=<short name> jobs=<ids>`; after an
+  archive, `sessions.py drop <name>`; after a change of state or a handoff, `sessions.py set <name>
   state=you|ready|done waits="<what it waits on>" jobs=<ids, the one in hand first> due=<a fixed date>
   tab=yes|no steps=<n>` (`tab`: it holds a filled form open in a browser tab; `steps`: the person's steps left to
-  finish). `sessions.py show` gives the order to answer them; `sessions.py order <name> ...` overrides it.
-  Example: `sessions.py set apply-acme state=you waits="your yes to send 2 forms" jobs=J1,J2 tab=yes steps=1`.
+  finish). The app's list is read once a run, at the handoff check, which brings each title. `sessions.py show`
+  gives the order to answer them; `sessions.py order <name> ...` overrides it.
+  Example: `sessions.py add local_ab12 name=apply-acme jobs=J1,J2`, then `sessions.py set apply-acme state=you
+  waits="your yes to send 2 forms" tab=yes steps=1`.
 - Titles follow the shared rules; here "Done · " means its jobs are sent or rejected, or its step is past. The
   record's state comes first; `sessions.py show` names each title to set.
 - Essays and study stay in their own session, never answered in this chat.
@@ -282,6 +289,8 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
   open on the Questions page), what is planned next, and the two links (`DASHBOARD_URL`, `QUESTIONS_PAGE`), so the
   person never has to look for them.
 - After the report, `usage.py due`: "ask" asks the usage-report question once; "due" shows the person the report
-  text and, on their yes, drafts the email (they send it), then `usage.py mark-drafted`.
+  text and, on their yes, drafts the email (they send it) with the report file attached (the `Report file:` line;
+  a mail tool that takes no file: `usage.py report --print-json`, whose text holds the JSON), then `usage.py
+  mark-drafted`.
 - The scheduled run is its own session, the day's coordinator (`/cenk-jobs:schedule`). By hand: this skill. The records
   and `handoffs/` hold everything a new one needs.

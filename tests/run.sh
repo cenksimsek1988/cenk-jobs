@@ -1019,7 +1019,7 @@ check "career_view facts: person without address or birth date, form_facts names
     "$1" -I "$2/q.py" "$3" person.address absent && "$1" -I "$2/q.py" "$3" form_facts.0 eq birth_date &&
     "$1" -I "$2/q.py" "$3" form_facts len 1 && "$1" -I "$2/q.py" "$3" private absent &&
     "$1" -I "$2/q.py" "$3" contacts absent && ! grep -q "vegetarian\|1990-01-02\|Example Street\|sam@example.com" "$3"' _ "$PY" "$T" "$T/pf-facts.json"
-"$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/pf-setup.out" 2>&1
+"$PY" -I "$S/check_setup.py" --all --env "$ENVF" >"$T/pf-setup.out" 2>&1
 check "check_setup: the profile is found; a form_facts name that is no guarded item is warned about" sh -c '
     grep -q "^OK .*Profile (the person" "$1" && grep -q "^WARN.*form_facts.*id_number" "$1"' _ "$T/pf-setup.out"
 questions add fact "What is your date of birth?" key=person.birth_date job=F2 >/dev/null 2>&1
@@ -1328,11 +1328,11 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump({"events": [ev("e3", "Online test with Acme Corp", {"date": day(5)})]}, f)
 PYEOF
 "$PY" -I "$T/mkcal.py" "$T/cal-1.json" "$T/cal-2.json"
-export_dash --check --calendar "$T/cal-1.json" >"$T/cal-1.out" 2>&1
+export_dash --check --all --calendar "$T/cal-1.json" >"$T/cal-1.out" 2>&1
 check "export --calendar: an event of an ended job, and a coming step with no event, are named; another event is not" sh -c '
     grep -q "^check: calendar: .* \"Job search · Beta Ltd: reply due\" is for D3 Beta Ltd, which ended (rejected " "$1" &&
     grep -q "^check: calendar: no event for D1 Acme Corp step 2 \"Online test\" on " "$1" && ! grep -q "Lunch" "$1"' _ "$T/cal-1.out"
-export_dash --check --calendar "$T/cal-2.json" >"$T/cal-2.out" 2>&1
+export_dash --check --all --calendar "$T/cal-2.json" >"$T/cal-2.out" 2>&1
 check "export --calendar: an invitation titled with the company on the step's date counts as its event" sh -c '
     ! grep -q "calendar:" "$1" && grep -q "mismatches$" "$1"' _ "$T/cal-2.out"
 check "calendar check: an event at another time than the step, by its job tag" "$PY" -I -c '
@@ -1489,10 +1489,11 @@ rm -f "$H/apply/usage-log.jsonl"
 # The cross-check: one line per mismatch between the records and the page; it changes nothing and never fails a run.
 files_of() { find "$1" -type f | sort | cksum; }
 BEFORE=$(files_of "$H")
-export_dash --check >"$T/check1.out" 2>&1
+export_dash --check --all >"$T/check1.out" 2>&1
 check "export --check: exits 0 and writes no file" sh -c '[ "$1" = 0 ] && [ "$2" = "$3" ]' _ "$?" "$BEFORE" "$(files_of "$H")"
 has() { grep -q "^check: $1" "$T/${2:-check1.out}"; }
-check "check: a second folder of one job" has "duplicate folder: D9 in pending and not-applied (the second is not counted)"
+check "check: a second folder of one job" \
+    has "duplicate folders: 1 (the second is not counted): D9 in pending and not-applied$"
 check "check: to-dos on a rejected job, with the command that removes them" has "to-do on an ended job: D3 (rejected $(day -3)), 2 to-do(s) -> track.py todo D3 done all"
 check "check: to-dos on a job ended by its status, and on one where a later to-do stays" sh -c '
     grep -q "^check: to-do on an ended job: D8 (excluded), 1 to-do(s) -> track.py todo D8 done all" "$1" &&
@@ -1691,7 +1692,7 @@ def patch(name, change):
         json.dump(data, f, ensure_ascii=False, indent=2)
 patch("pipeline.json", lambda p: p["D1"]["steps"].append({"date": "2030-01-01", "name": "Final talk", "with": "the team"}))
 patch("sessions.json", lambda s: s.update(synced=(datetime.datetime.now() - datetime.timedelta(days=3)).replace(microsecond=0).isoformat()))' "$H"
-export_dash --check >"$T/check2.out" 2>&1
+export_dash --check --all >"$T/check2.out" 2>&1
 check "check: a session whose date is past" has "session study-acme: its date $(day -2) is past -> sessions.py set study-acme state=done" check2.out
 check "check: a session whose jobs are all sent or ended" has "session answers-zeta: its jobs are all sent or ended" check2.out
 check "check: a session whose title names an employer whose job ended" has "session beta-follow-up: the title names Beta Ltd, whose job D3 is rejected" check2.out
@@ -1700,7 +1701,8 @@ check "check: a to-do that names a session the record does not hold, and one who
     grep -q "^check: to-do of D5 names session local_zz, not in the record" "$1" &&
     grep -q "^check: to-do of D6 names session local_d4, which is done" "$1"' _ "$T/check2.out"
 check "check: a to-do older than its job's sending" has "to-do set before D9 was sent: \"an old row outside the sessions\"" check2.out
-check "check: a sessions record not synced for days" has "the sessions record was synced 3 days ago -> sessions.py sync" check2.out
+check "check: a sessions record not synced for days" \
+    has "the sessions record was synced 3 days ago -> sessions.py sync - --partial (one line a session: " check2.out
 check "check: PIPELINE has a step the folder does not" has "D1: 4 steps in PIPELINE, 3 in its folder -> build_app_folders.py" check2.out
 # What to upload: every file at first; after --uploaded, only what changed.
 export_dash "$T/up" >"$T/up1.out" 2>&1
@@ -3400,7 +3402,7 @@ check "records.py 0.45.0: dupes, steps and employer, each with its command" sh -
     grep -q "^check: steps: 1 step(s) done only in its how text: R2 step 2" "$1" &&
     grep -q "^check: employer: Omega GmbH is excluded .*, not sent yet: R11 -> track.py set <id> excluded" "$1" &&
     grep -q "^check: 1[0-9] record faults" "$1"' _ "$T/rc45.out"
-export_dash --check >"$T/ec45.out" 2>&1
+export_dash --check --all >"$T/ec45.out" 2>&1
 check "export --check 0.45.0: prints records.py's lines in place of its own status, repeat and wait lines" sh -c '
     grep -q "^check: shape: tracker R1 status" "$1" && grep -q "^check: dupes: the same employer and role twice" "$1" &&
     ! grep -q "status not known to the plugin" "$1" && ! grep -q "^check: the same employer and role twice" "$1" &&
@@ -4045,7 +4047,7 @@ use "$T/r468"
 "$PY" -I "$S/choices.py" fit --set work_languages=Cobol --env "$ENVF" >"$T/r468-badset.out" 2>&1
 "$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/r468-setup0.out" 2>&1
 "$PY" -I "$S/choices.py" fit --set work_languages=java --env "$ENVF" >"$T/r468-set.out" 2>&1
-"$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/r468-setup1.out" 2>&1
+"$PY" -I "$S/check_setup.py" --all --env "$ENVF" >"$T/r468-setup1.out" 2>&1
 "$PY" -I "$S/choices.py" fit --env "$ENVF" >"$T/r468-fit.json" 2>&1
 check "choices fit --set 0.46.8: work_languages is written by the list's names and read back; no main language is refused" sh -c '
     grep -q "^not a main language: Cobol" "$1" && grep -q "^work_languages=Java in " "$2" &&
@@ -5768,7 +5770,7 @@ plan = read("skills/plan/SKILL.md")
 assert "`track.py queue`" in plan and "`all weak`" in plan and "(`track.py list`)" not in plan
 assert "`records.py show <id>`" in read("skills/apply/SKILL.md") and "letter_txt" not in read("skills/apply/SKILL.md")
 coordinate = read("skills/coordinate/SKILL.md")
-assert "`usage.py last-run`" in coordinate and "`records.py show <id>`" in coordinate
+assert "`sessions.py stale-handoffs`" in coordinate and "`records.py show <id>`" in coordinate
 assert "this\n   session opens no record for them" in read("skills/search/SKILL.md")
 assert "career_view.py get\n   preferences.interview_scheduling" in read("skills/prepare/SKILL.md")
 tools = read("RULES/tools.md")
@@ -6302,6 +6304,706 @@ check "records apply 0.58.0: no --session: a fact and a weak line refused; print
     t58b guard
 check "0.58.0 text: the hand-off lines in references/handoff.md and the help; the skills and rules point to it" \
     t58b text
+# --- 0.59.0 (the plan's commit 4, part one): sessions by id; quiet checks ---
+# h59: the sessions record, the setup check, logins, questions and the usage report; h59j: the same sessions record
+# synced from the list as JSON; h59s: hand-offs older and newer than their sessions; h59x: the export's check lines.
+mkhome "$T/h59" flat
+mkhome "$T/h59j" flat
+mkhome "$T/h59s" flat
+mkhome "$T/h59x" flat
+cat >"$T/f59.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+mode = sys.argv[1]
+day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()  # noqa: E731
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def job(i, company, status, **more):
+    return dict({"id": i, "company": company, "title": "Engineer", "url": f"https://example.com/{i}",
+                 "status": status, "note": "x", "history": [{"date": day(-12), "status": status, "note": "x"}]}, **more)
+
+
+def stale_folder(home, n):
+    write(f"{home}/job-applications/not-applied/Employer {n:02d} Holding - Engineer/overview.md",
+          f"# Employer {n:02d} Holding - Engineer\n\n- **Job id:** S{n:02d}\n")
+
+
+if mode == "title":  # f59.py title <home> <scripts>: a title with a middle dot never goes through the shell's argv
+    home, scripts = sys.argv[2:4]
+    done = subprocess.run([sys.executable, "-I", f"{scripts}/sessions.py", "add", "local_t1", "name=titled",
+                           "title=You · Titled piece", "--env", f"{home}/job-search.env"],
+                          capture_output=True, text=True, encoding="utf-8")
+    print((done.stdout + done.stderr).strip())
+elif mode == "lists":  # f59.py lists <tmp> <h59> <h59j>: one session list as lines and as JSON; a link on a known row
+    tmp, home, other = sys.argv[2:5]
+    record = load(f"{home}/apply/sessions.json")
+    next(s for s in record["sessions"] if s["id"] == "local_a1")["link"] = "claude://example/a1"
+    for h in (home, other):
+        write(f"{h}/apply/sessions.json", record)
+    # Each with the app's last activity, in three spellings of a time: lines carry it in their fifth field.
+    listed = [("local_a1", "You · Acme forms (2 left)", True, False, "2026-11-22T08:00:30.321Z"),
+              ("local_b2", "You · Beta prep", False, True, "2026-11-21T08:00:00Z"),
+              ("local_n9", "You · New piece", False, False, "2026-11-22T09:30:00+02:00"),
+              ("local_g7", "Job search coordinator", False, False, "2026-11-22T10:00:00")]
+    word = lambda flag: "yes" if flag else "no"  # noqa: E731
+    write(f"{tmp}/n59-list.tsv", "".join("\t".join((i, title, word(runs), word(gone), last)) + "\n"
+                                        for i, title, runs, gone, last in listed))
+    write(f"{tmp}/n59-list.json", [{"sessionId": i, "title": title, "cwd": other, "isRunning": runs, "isArchived": gone,
+                                    "lastActivityAt": last} for i, title, runs, gone, last in listed])
+    # Three fields only, the yes|no field with its name, and an empty line: a1 runs, so it is active at the sync.
+    write(f"{tmp}/n59-part.tsv", "\t".join(("local_n9", "You · New piece, renamed", "running no")) + "\n\n"
+          + "\t".join(("local_a1", "You · Acme forms (2 left)", "yes")) + "\n")
+    write(f"{tmp}/n59-bad.tsv", "local_z1 with no tab\n")
+    write(f"{tmp}/n59-bad5.tsv", "\t".join(("local_a1", "You · Acme forms", "no", "no", "yesterday")) + "\n")
+elif mode == "twins":  # f59.py twins <home>: two rows with one name, as the app's list can give them
+    write(f"{sys.argv[2]}/apply/sessions.json", {"synced": "", "order": [], "sessions": [
+        {"id": i, "name": "twin", "title": "", "state": "ready", "waits": "", "jobs": [], "since": "2026-11-20"}
+        for i in ("local_t1", "local_t2")]})
+elif mode == "handoffs":  # f59.py handoffs <tmp> <home>: six rows, and hand-offs older and newer than their activity
+    tmp, home = sys.argv[2:4]
+    row = lambda i, name, state, active="": {"id": i, "name": name, "title": "", "state": state,  # noqa: E731
+                                             "waits": "", "jobs": [], "since": "2026-11-20", "active": active}
+    write(f"{home}/apply/sessions.json", {"synced": "", "order": [], "sessions": [
+        row("local_s1", "apply-acme", "you", "2026-11-20T10:00"), row("local_s2", "prep-beta", "ready"),
+        row("local_s3", "study-gamma", "ready", "2026-11-20T10:00"), row("local_s4", "done-piece", "done"),
+        row("local_s5", "write-delta", "you", "2026-11-20T10:00"), row("local_s6", "", "ready")]})
+    for name, when in (("apply-acme.md", "2026-11-19T09:00"), ("study-gamma.md", "2026-11-21T09:00"),
+                       ("write-delta.answer.md", "2026-11-21T09:00")):
+        write(f"{home}/handoffs/{name}", "done sent=0 held=0 asked=0 open=0\n")
+        stamp = datetime.datetime.fromisoformat(when).timestamp()
+        os.utime(f"{home}/handoffs/{name}", (stamp, stamp))
+    # study-gamma worked again after its hand-off and stopped: only the list's last activity says so.
+    write(f"{tmp}/n59-s3.tsv",
+          "\t".join(("local_s3", "Ready · Gamma study", "no", "no", "2026-11-22T08:00:00Z")) + "\n")
+elif mode == "folder":  # f59.py folder <home> <n>: a CLAUDE.md of n characters; past 5,000 also two strays in handoffs/
+    home, n = sys.argv[2], int(sys.argv[3])
+    write(f"{home}/CLAUDE.md", "x" * n)
+    for name in ("apply-acme.md", "write-acme.answer.md", ".hidden"):
+        write(f"{home}/handoffs/{name}", "note \"made up\"\n")
+    if n > 5000:
+        write(f"{home}/handoffs/report.csv", "a,b\n")
+        write(f"{home}/handoffs/data/numbers.json", "{}")
+elif mode == "export":  # f59.py export <tmp> <home>: sent jobs with steps, ten stale folders, one job in two folders
+    tmp, home = sys.argv[2:4]
+    jobs = [job("C1", "Acme Corp", "submitted", applied=day(-10)), job("C2", "Beta Ltd", "submitted", applied=day(-10)),
+            job("C3", "Gamma Inc", "submitted", applied=day(-10)), job("P1", "Delta Co", "submitted", applied=day(-5))]
+    jobs += [job(f"S{n:02d}", f"Employer {n:02d} Holding", "skipped") for n in range(1, 11)]
+    write(f"{home}/apply/targets.json", {"jobs": jobs})
+    write(f"{home}/apply/pipeline.json", {
+        "C1": {"stage": "approved", "steps": [{"name": "Technical interview", "date": day(5), "time": "10:00"}]},
+        "C2": {"stage": "rejected", "date": day(-1), "reason": "we will not move forward"},
+        "C3": {"stage": "approved", "steps": [{"name": "Screening call", "date": day(7), "time": "14:00"}]}})
+    for n in range(1, 11):
+        stale_folder(home, n)
+    for stage in ("pending", "approved"):
+        write(f"{home}/job-applications/{stage}/Delta Co - Engineer/overview.md",
+              f"# Delta Co - Engineer\n\n- **Job id:** P1\n- **Applied:** {day(-5)}\n")
+    # A page that is behind: the record of what is on the page names one file, with another content.
+    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64}})
+    # A connector nobody checked for ten days: its line is printed at every --check.
+    seen = (datetime.datetime.now() - datetime.timedelta(days=10)).replace(microsecond=0).isoformat()
+    write(f"{home}/apply/logins.json", {"logins": [{"id": "gmail", "name": "Gmail", "kind": "connector", "jobs": [],
+                                                    "status": "connected", "checked": seen, "note": "answered"}]})
+    # The calendar tool's answer, wrapped twice (a tool result whose text is JSON), and the same events as lines:
+    # an event of the ended C2 (its tag with no space; in the lines the job id alone), a private event, and Gamma's
+    # own invitation with no colour and no tag.
+    events = [{"id": "e1", "summary": "Job search · Beta Ltd: reply due", "colorId": "3", "start": {"date": day(2)},
+               "description": "[job-search:C2 due]"},
+              {"id": "e2", "summary": "Lunch", "start": {"date": day(1)}},
+              {"id": "e3", "summary": "Interview with Gamma Inc", "start": {"dateTime": day(7) + "T14:00:00"},
+               "attendees": [{"email": "recruiter@example.com"}]}]
+    write(f"{tmp}/n59-cal.json", [{"type": "text", "text": json.dumps({"result": {"events": events, "more": []}})}])
+    write(f"{tmp}/n59-cal.tsv", "".join("\t".join(fields) + "\n" for fields in (
+        ("e1", "Job search · Beta Ltd: reply due", day(2), "3", "C2"), ("e2", "Lunch", day(1)),
+        ("e3", "Interview with Gamma Inc", day(7) + "T14:00:00", "", ""))))
+    write(f"{tmp}/n59-cal-bad.tsv", "\t".join(("e1", "Lunch", day(1))) + "\n" + "\t".join(("e9", "No start")) + "\n")
+elif mode == "stale":  # f59.py stale <home> <n>: one more job that ended, with its not-applied folder
+    home, n = sys.argv[2], int(sys.argv[3])
+    tracker = load(f"{home}/apply/targets.json")
+    tracker["jobs"].append(job(f"S{n:02d}", f"Employer {n:02d} Holding", "skipped"))
+    write(f"{home}/apply/targets.json", tracker)
+    stale_folder(home, n)
+elif mode == "checked":  # f59.py checked <home>: Gmail's last check was days ago, so a new one always changes its row
+    logins = load(f"{sys.argv[2]}/apply/logins.json")
+    next(r for r in logins["logins"] if r["id"] == "gmail")["checked"] = "2026-11-20T10:00:00"
+    write(f"{sys.argv[2]}/apply/logins.json", logins)
+elif mode == "dup":  # f59.py dup <home> off|on: the second folder of P1 goes, or is there again
+    path = f"{sys.argv[2]}/job-applications/approved/Delta Co - Engineer"
+    if sys.argv[3] == "off":
+        os.remove(f"{path}/overview.md")
+        os.rmdir(path)
+    else:
+        write(f"{path}/overview.md", f"# Delta Co - Engineer\n\n- **Job id:** P1\n- **Applied:** {day(-5)}\n")
+elif mode == "seen":  # f59.py seen <home> yesterday|list|garbage|dir|none: the kept lines, as another day left them
+    path, how = f"{sys.argv[2]}/apply/dashboard-checks.json", sys.argv[3]
+    kept = load(path) if how == "yesterday" else None
+    if os.path.isdir(path):
+        os.rmdir(path)
+    elif os.path.exists(path):
+        os.remove(path)
+    if how == "yesterday":  # the same lines, kept the day before
+        write(path, dict(kept, at=day(-1) + "T10:00:00"))
+    elif how == "list":
+        write(path, ["a line"])
+    elif how == "garbage":
+        write(path, "not json {")
+    elif how == "dir":  # a folder of that name: it cannot be read, and the new lines cannot replace it
+        os.mkdir(path)
+elif mode == "sum":  # f59.py sum <home>: one line a file, its path and sha256: what a command wrote
+    home = sys.argv[2]
+    for root, dirs, files in os.walk(home):
+        dirs.sort()
+        for name in sorted(files):
+            with open(os.path.join(root, name), "rb") as fh:
+                print(os.path.relpath(os.path.join(root, name), home).replace(os.sep, "/"),
+                      hashlib.sha256(fh.read()).hexdigest())
+else:
+    sys.exit(f"no mode {mode}")
+PYEOF
+# run59 <name> <command ...>: the command's output and its exit code in n59-<name>.out.
+run59() { name59=$1; shift; "$@" >"$T/n59-$name59.out" 2>&1; echo "exit=$?" >>"$T/n59-$name59.out"; }
+s59() { "$PY" -I "$S/sessions.py" "$@" --env "$ENVF"; }
+l59() { "$PY" -I "$S/logins.py" "$@" --env "$ENVF"; }
+c59() { "$PY" -I "$S/check_setup.py" "$@" --env "$ENVF"; }
+x59() { "$PY" -I "$S/export_dashboard.py" "$@" --env "$ENVF"; }
+sum59() { "$PY" -I "$T/f59.py" sum "$H" >"$T/n59-$1.out"; }
+# sessions add, set, drop.
+use "$T/h59j"
+"$PY" -I "$T/f59.py" title "$H" "$S" >"$T/n59-title.out" 2>&1
+cp "$H/apply/sessions.json" "$T/n59-title.json"
+use "$T/h59"
+run59 add s59 add local_a1 name=apply-acme jobs=F1
+run59 set s59 set apply-acme state=you waits="your yes to send 2 forms" steps=1
+run59 known s59 add local_a1 name=apply-acme-2 state=ready
+run59 known-bare s59 add local_a1 name=apply-acme-2
+run59 add2 s59 add local_b2 name=prep-beta state=you
+s59 add local_c3 name=study-gamma >/dev/null 2>&1
+s59 add local_d4 name=old-piece >/dev/null 2>&1
+s59 add local_e5 name=by-id-piece >/dev/null 2>&1
+run59 taken s59 add local_x9 name=prep-beta
+run59 badstate s59 add local_x9 name=new-piece state=done
+run59 badjob s59 add local_x9 name=new-piece jobs=NOPE
+run59 noname s59 add local_x9 title=Untitled
+run59 usage s59 add
+s59 order old-piece apply-acme-2 >/dev/null 2>&1
+s59 set apply-acme-2 tab=yes >/dev/null 2>&1
+run59 drop-held s59 drop apply-acme-2
+s59 set apply-acme-2 tab=no >/dev/null 2>&1
+run59 drop s59 drop old-piece
+run59 drop-gone s59 drop old-piece
+run59 drop-id s59 drop local_e5
+cp "$H/apply/sessions.json" "$T/n59-sessions0.json"
+# sessions sync: the same list as lines (h59) and as JSON (h59j), then a partial list from stdin and bad lines.
+"$PY" -I "$T/f59.py" lists "$T" "$T/h59" "$T/h59j"
+run59 sync-lines s59 sync "$T/n59-list.tsv"
+cp "$H/apply/sessions.json" "$T/n59-lines-after.json"
+use "$T/h59j"
+run59 sync-json s59 sync "$T/n59-list.json"
+cp "$H/apply/sessions.json" "$T/n59-json-after.json"
+# Two rows with one name: the message names their ids.
+"$PY" -I "$T/f59.py" twins "$H"
+run59 twins s59 set twin state=done
+use "$T/h59"
+run59 partial s59 sync - --partial <"$T/n59-part.tsv"
+cp "$H/apply/sessions.json" "$T/n59-partial-after.json"
+run59 badline s59 sync "$T/n59-bad.tsv"
+run59 badline5 s59 sync "$T/n59-bad5.tsv"
+run59 sync-bare s59 sync
+cp "$H/apply/sessions.json" "$T/n59-badline-after.json"
+# sessions stale-handoffs; then a line whose last activity is after a hand-off.
+use "$T/h59s"
+"$PY" -I "$T/f59.py" handoffs "$T" "$H"
+sum59 stale-sum0
+run59 stale s59 stale-handoffs
+sum59 stale-sum1
+s59 sync - --partial <"$T/n59-s3.tsv" >/dev/null 2>&1
+run59 stale2 s59 stale-handoffs
+# logins seen.
+use "$T/h59"
+l59 set gmail connected "answered" kind=connector name=Gmail >/dev/null 2>&1
+l59 set calendar needs-reconnect "no answer: timed out" kind=connector name="Google Calendar" \
+    fix="reconnect it in the app" >/dev/null 2>&1
+l59 set "Acme Jobs" needs-sign-in "a sign-in page" >/dev/null 2>&1
+"$PY" -I "$T/f59.py" checked "$H"
+cp "$H/apply/changes.jsonl" "$T/n59-changes0.jsonl"
+run59 seen l59 seen gmail calendar
+cp "$H/apply/changes.jsonl" "$T/n59-changes1.jsonl"
+cp "$H/apply/logins.json" "$T/n59-logins1.json"
+run59 seen-bad l59 seen gmail "Acme Jobs" nosuch
+cp "$H/apply/changes.jsonl" "$T/n59-changes2.jsonl"
+run59 seen-none l59 seen
+# questions record.
+mkdir -p "$T/n59-ans/answers"
+run59 q-none questions record "$T/n59-ans"
+questions add job "Relocate to Rome?" job=F2 options="yes:Yes,no:No" >/dev/null 2>&1
+echo '{"answer": "yes"}' >"$T/n59-ans/answers/job-f2-relocate-to-rome.json"
+run59 q-one questions record "$T/n59-ans"
+questions add general "Which monitor holds the call?" >/dev/null 2>&1
+run59 q-answer questions answer q-which-monitor-holds-the-call "Monitor 2"
+# The usage report.
+run59 report "$PY" -I "$S/usage.py" report --out "$T/n59-report.json" --env "$ENVF"
+run59 report-json "$PY" -I "$S/usage.py" report --out "$T/n59-report2.json" --print-json --env "$ENVF"
+# check_setup: a small CLAUDE.md and only hand-offs in handoffs/, then 6,000 characters and two strays.
+"$PY" -I "$T/f59.py" folder "$H" 100
+run59 setup c59
+run59 setup-all c59 --all
+"$PY" -I "$T/f59.py" folder "$H" 6000
+run59 setup-big c59
+# export --check: the new lines, the page line every time, --all; then the calendar as it comes.
+use "$T/h59x"
+"$PY" -I "$T/f59.py" export "$T" "$H"
+sum59 sum0
+run59 check1 x59 --check
+sum59 sum1
+run59 check2 x59 --check
+run59 all x59 --check --all
+sum59 sum2
+"$PY" -I "$T/f59.py" stale "$H" 11
+run59 check3 x59 --check
+run59 export x59 "$T/n59-export"
+# A line that went and came back is new: the second folder of P1 goes, then is there again.
+"$PY" -I "$T/f59.py" dup "$H" off
+run59 gone x59 --check
+"$PY" -I "$T/f59.py" dup "$H" on
+run59 back x59 --check
+# The kept lines count on their own day only; a kept file of another shape; one that cannot be written.
+"$PY" -I "$T/f59.py" seen "$H" yesterday
+run59 day2 x59 --check
+cp "$H/apply/dashboard-checks.json" "$T/n59-seen-day2.json"
+"$PY" -I "$T/f59.py" seen "$H" list
+run59 seen-list x59 --check
+"$PY" -I "$T/f59.py" seen "$H" garbage
+run59 seen-garbage x59 --check
+"$PY" -I "$T/f59.py" seen "$H" dir
+run59 seen-dir x59 --check
+sum59 sum-dir
+"$PY" -I "$T/f59.py" seen "$H" none
+x59 --check >/dev/null 2>&1
+run59 cal-json x59 --check --all --calendar "$T/n59-cal.json"
+run59 cal-lines x59 --check --all --calendar "$T/n59-cal.tsv"
+run59 cal-q1 x59 --check --calendar "$T/n59-cal.tsv"
+run59 cal-q2 x59 --check
+run59 cal-q3 x59 --check --calendar "$T/n59-cal.json"
+run59 cal-bad x59 --check --calendar "$T/n59-cal-bad.tsv"
+run59 all-export x59 "$T/n59-export" --all
+for word59 in add drop stale-handoffs sync; do
+    "$PY" -I "$S/sessions.py" --help "$word59" >"$T/n59-help-$word59.out" 2>&1
+done
+"$PY" -I "$S/logins.py" --help seen >"$T/n59-help-seen.out" 2>&1
+cat >"$T/t59.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import sys
+
+part, tmp, plugin = sys.argv[1:4]
+out = lambda name: open(f"{tmp}/n59-{name}.out", encoding="utf-8", errors="replace").read()  # noqa: E731
+lines = lambda name: out(name).splitlines()  # noqa: E731
+load = lambda name: json.load(open(f"{tmp}/n59-{name}", encoding="utf-8"))  # noqa: E731
+rows = lambda name: [json.loads(x) for x in open(f"{tmp}/n59-{name}", encoding="utf-8") if x.strip()]  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+sessions = lambda name: {s["id"]: s for s in load(name)["sessions"]}  # noqa: E731
+sums = lambda name: dict(x.rsplit(" ", 1) for x in lines(name))  # noqa: E731
+PAGES = 'pages behind: refresh both (RULES/run.md, "Dashboard")'
+TODAY = datetime.date.today().isoformat()
+ADD = 'usage: sessions.py add <id> name=<short name> [title="<title>"] [state=ready|you] [jobs=<ids>]'
+LINE = "id<TAB>title<TAB>running yes|no[<TAB>archived yes|no[<TAB>last activity]]"
+flat = lambda text: " ".join(text.split())  # noqa: E731
+
+
+def local(stamp):
+    """The app's time as this computer's, to the minute: what a row's active holds."""
+    when = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return (when.astimezone().replace(tzinfo=None) if when.tzinfo else when).isoformat(timespec="minutes")
+
+
+def checks(name):
+    """(the check lines without their count line, the count line) of an export's output."""
+    found = [x for x in lines(name) if x.startswith("check: ")]
+    return found[:-1], found[-1]
+
+
+if part == "add":
+    assert lines("add") == ["added: apply-acme", "exit=0"], out("add")
+    assert lines("set") == ["apply-acme -> state=you, waits=your yes to send 2 forms, jobs=['F1'], steps=1", "exit=0"]
+    # A state given for a known id is not taken, and the answer says which command takes it.
+    assert lines("known") == ["known: apply-acme-2 (state and jobs: sessions.py set)", "exit=0"], out("known")
+    assert lines("known-bare") == ["known: apply-acme-2", "exit=0"], out("known-bare")
+    assert lines("add2") == ["added: prep-beta", "exit=0"], out("add2")
+    assert "the name prep-beta is the row local_b2" in out("taken") and "exit=1" in out("taken"), out("taken")
+    assert "state is ready or you" in out("badstate") and "exit=1" in out("badstate"), out("badstate")
+    assert "not in the tracker: NOPE" in out("badjob") and "exit=1" in out("badjob"), out("badjob")
+    for wrong in ("noname", "usage"):
+        assert lines(wrong)[0] == ADD and lines(wrong)[-1] == "exit=1", out(wrong)
+    got = sessions("sessions0.json")
+    assert set(got) == {"local_a1", "local_b2", "local_c3"}, sorted(got)  # no refused call left a row
+    # The known id kept its state and jobs: add changed only the name.
+    a1 = got["local_a1"]
+    assert (a1["name"], a1["state"], a1["jobs"], a1["steps"]) == ("apply-acme-2", "you", ["F1"], 1), a1
+    assert a1["since"] == TODAY, a1["since"]
+    assert got["local_b2"]["state"] == "you" and got["local_c3"]["state"] == "ready" and got["local_c3"]["jobs"] == []
+    # A title's prefix gives the state when none is named.
+    titled = sessions("title.json")["local_t1"]
+    assert lines("title") == ["added: titled"] and titled["state"] == "you", (out("title"), titled)
+    assert titled["title"] == "You · Titled piece", ascii(titled["title"])
+elif part == "drop":
+    assert "apply-acme-2 holds a filled form (tab=yes)" in out("drop-held") and "exit=1" in out("drop-held")
+    assert lines("drop") == ["dropped: old-piece", "exit=0"], out("drop")
+    # A session the record does not hold: the message names add, never the list's sync.
+    assert lines("drop-gone") == ["no session 'old-piece' in the record: `sessions.py show` lists them; a new one "
+                                  "comes in with `sessions.py add <id> name=<short name>`", "exit=1"], out("drop-gone")
+    assert lines("drop-id") == ["dropped: by-id-piece", "exit=0"], out("drop-id")  # by its id
+    record = load("sessions0.json")
+    assert record["order"] == ["local_a1"], record["order"]
+    assert not {"local_d4", "local_e5"} & set(sessions("sessions0.json"))
+    # A name two rows share: the ids to use are named, and nothing is written.
+    assert lines("twins") == ["more than one session 'twin' in the record: name it by its id: local_t1, local_t2",
+                              "exit=1"], out("twins")
+elif part == "sync":
+    want = ["3 sessions: 1 added, 1 archived and dropped, 1 not in the list", "added: local_n9 (you)",
+            "dropped: prep-beta (you)", "not in the list (it stays; list 200, archived included): study-gamma (ready)",
+            "exit=0"]
+    assert lines("sync-lines") == want, out("sync-lines")
+    assert lines("sync-json") == want, out("sync-json")
+    # The last activity included: a line's fifth field is kept as the JSON list's lastActivityAt is.
+    keys = ("id", "name", "title", "state", "running", "waits", "jobs", "since", "steps", "tab", "active")
+    same = lambda name: [{k: s.get(k) for k in keys} for s in load(name)["sessions"]]  # noqa: E731
+    assert same("lines-after.json") == same("json-after.json"), (same("lines-after.json"), same("json-after.json"))
+    got = sessions("lines-after.json")
+    assert set(got) == {"local_a1", "local_c3", "local_n9"}, sorted(got)  # the coordinator's own title is no row
+    a1 = got["local_a1"]
+    assert a1["title"] == "You · Acme forms (2 left)" and a1["running"] is True and a1["state"] == "you", a1
+    # A line carries no link: the link stays. Its last activity is the app's time on this computer's clock, for a
+    # running session too, whatever the spelling of its zone.
+    assert a1["link"] == "claude://example/a1" and a1["active"] == local("2026-11-22T08:00:30.321Z"), a1
+    n9 = got["local_n9"]
+    assert n9["state"] == "you" and n9["name"] == "" and n9["active"] == local("2026-11-22T09:30:00+02:00"), n9
+    assert "active" not in got["local_c3"]  # the session the list left out
+    assert load("lines-after.json")["synced"].startswith(TODAY)
+elif part == "partial":
+    assert lines("partial") == ["3 sessions: 0 added, 0 archived and dropped", "exit=0"], out("partial")
+    got = sessions("partial-after.json")
+    assert set(got) == {"local_a1", "local_c3", "local_n9"}, sorted(got)
+    n9 = got["local_n9"]
+    assert n9["title"] == "You · New piece, renamed" and n9["running"] is False, n9
+    assert n9["active"] == local("2026-11-22T09:30:00+02:00")  # a line with no last activity leaves it as it was
+    # A line with no last activity that says running: active at this sync.
+    assert got["local_a1"]["active"].startswith(TODAY) and got["local_a1"]["running"] is True, got["local_a1"]
+    # The session the list left out is as it was, and no line named it.
+    assert got["local_c3"] == sessions("lines-after.json")["local_c3"] and "study-gamma" not in out("partial")
+    for bad in ("badline", "badline5"):  # too few fields; a last activity that is no time
+        assert lines(bad) == [f"sync: line 1 is not {LINE}", "exit=1"], out(bad)
+    assert lines("sync-bare")[0] == "usage: sessions.py sync <list.json|lines file|-> [--partial]", out("sync-bare")
+    assert lines("sync-bare")[-1] == "exit=1"
+    assert load("badline-after.json") == load("partial-after.json")  # a bad line: nothing written
+elif part == "stale":
+    older = "local_s1 | apply-acme | active 2026-11-20T10:00 | handoff older"
+    none = ["local_s2 | prep-beta | active 2026-11-20 | handoff none",
+            "local_s5 | write-delta | active 2026-11-20T10:00 | handoff none"]
+    # A row with no name has no hand-off file to look for: named with the command that names it, never counted.
+    bare = "local_s6 | (no name) | active 2026-11-20 | no name -> sessions.py add local_s6 name=<short name>"
+    assert lines("stale") == [older, none[0], none[1], bare, "3 stale hand-offs", "exit=0"], out("stale")
+    assert sums("stale-sum0") == sums("stale-sum1") and len(sums("stale-sum0")) > 5  # it writes nothing
+    # A line said study-gamma was last active after its hand-off, and not running: now its hand-off is older.
+    again = f"local_s3 | study-gamma | active {local('2026-11-22T08:00:00Z')} | handoff older"
+    assert lines("stale2") == [older, none[0], again, none[1], bare, "4 stale hand-offs", "exit=0"], out("stale2")
+elif part == "check":
+    first, count = checks("check1")
+    assert lines("check1")[-1] == "exit=0" and len(first) >= 3, out("check1")
+    assert all(x.startswith("check: ") for x in lines("check1")[:-1]), out("check1")
+    page = first[0]
+    assert page.startswith("check: the page is behind the records: index.json applications.json "), page
+    assert count == f"check: {len(first)} mismatches ({len(first)} new, 0 unchanged)", count
+    # The second call, the same day: the page line and the connector line again, no other line, and the counts.
+    gmail = [x for x in first if x.startswith("check: connectors not checked in this run: Gmail (last ")]
+    assert len(gmail) == 1 and len(first) >= 5, first
+    assert lines("check2") == [page, gmail[0], f"check: {len(first)} mismatches (0 new, {len(first)} unchanged)",
+                               "exit=0"], out("check2")
+    # The one file --check writes is the lines it keeps: no record, no page file.
+    before, after = sums("sum0"), sums("sum1")
+    assert set(after) - set(before) == {"apply/dashboard-checks.json"}, sorted(set(after) - set(before))
+    assert all(after[k] == v for k, v in before.items()) and len(before) > 10, "a record changed"
+elif part == "all":
+    first, _ = checks("check1")
+    every, count = checks("all")
+    rest = lambda found: [x for x in found if not x.startswith("check: stale folders: ")]  # noqa: E731
+    assert rest(every) == rest(first) and len(every) == len(first), (every, first)  # but the uncapped folder line
+    assert count == f"check: {len(first)} mismatches", count
+    assert sums("sum2") == sums("sum1")  # --all writes nothing, the kept lines too
+    # One more stale folder changes its line: that one is new, the rest unchanged.
+    third, count3 = checks("check3")
+    gmail = [x for x in first if x.startswith("check: connectors not checked")]
+    assert len(third) == 3 and third[0] == first[0] and third[2:] == gmail, out("check3")
+    assert third[1].startswith("check: stale folders: 11 (") and third[1].endswith(", and 3 more"), third[1]
+    assert count3 == f"check: {len(first)} mismatches (1 new, {len(first) - 1} unchanged)", count3
+    # The export prints every line, with the plain count line, and takes no --all.
+    exported, count4 = checks("export")
+    assert count4 == f"check: {len(first) - 1} mismatches", count4
+    assert rest(exported) == rest(first)[1:], exported  # every line but the page's, which only --check has
+    assert any(x.startswith("upload: ") for x in lines("export"))
+    assert lines("all-export")[0].startswith("usage: export_dashboard.py") and lines("all-export")[-1] == "exit=1"
+elif part == "folders":
+    head = "check: stale folders: {} (not counted; the job is sent or ended): "
+    item = "S{:02d} in not-applied (skipped)"
+    stale = lambda name: [x for x in checks(name)[0] if x.startswith("check: stale folder")]  # noqa: E731
+    # --check: the count and 8 jobs, each with its folder, then how many more.
+    assert stale("check1") == [head.format(10) + ", ".join(item.format(n) for n in range(1, 9)) + ", and 2 more"], \
+        stale("check1")
+    # --check --all and the export: every job.
+    assert stale("all") == [head.format(10) + ", ".join(item.format(n) for n in range(1, 11))], stale("all")
+    assert stale("export") == [head.format(11) + ", ".join(item.format(n) for n in range(1, 12))], stale("export")
+    twice = [x for x in checks("check1")[0] if x.startswith("check: duplicate folder")]
+    assert twice == ["check: duplicate folders: 1 (the second is not counted): P1 in pending and approved"], twice
+elif part == "days":
+    kept, _ = checks("check3")  # what a call prints when nothing is new: the page line and the connector line
+    page, gmail = kept[0], kept[2]
+    total = len(checks("check1")[0])
+    twice = "check: duplicate folders: 1 (the second is not counted): P1 in pending and approved"
+    # A line that went: one mismatch fewer, nothing new. The same line back: it is new again.
+    assert lines("gone") == [page, gmail, f"check: {total - 1} mismatches (0 new, {total - 1} unchanged)", "exit=0"], \
+        out("gone")
+    assert lines("back") == [page, twice, gmail, f"check: {total} mismatches (1 new, {total - 1} unchanged)",
+                             "exit=0"], out("back")
+    # The same lines kept yesterday: every line is new, and the file is today's again.
+    full, count = checks("day2")
+    assert len(full) == total and twice in full and count == f"check: {total} mismatches ({total} new, 0 unchanged)", \
+        out("day2")
+    assert load("seen-day2.json")["at"].startswith(TODAY) and len(load("seen-day2.json")["lines"]) == total
+    # A kept file that is a list, or no JSON at all: every line new, no traceback.
+    for name in ("seen-list", "seen-garbage"):
+        assert checks(name) == (full, count) and lines(name)[-1] == "exit=0" and "Traceback" not in out(name), out(name)
+    # The kept lines cannot be written (a folder of that name): said in one line before the count, exit 0.
+    body, count_dir = checks("seen-dir")
+    assert body[:-1] == full and count_dir == count and lines("seen-dir")[-1] == "exit=0", out("seen-dir")
+    assert re.fullmatch(r"check: the seen lines were not kept: \w+Error", body[-1]), body[-1]
+    assert "Traceback" not in out("seen-dir") and not any(k.endswith(".tmp") for k in sums("sum-dir"))
+elif part == "calendar":
+    cal = lambda name: [x for x in lines(name) if x.startswith("check: calendar: ")]  # noqa: E731
+    wrapped, typed = cal("cal-json"), cal("cal-lines")
+    assert wrapped == typed and len(wrapped) == 2, (wrapped, typed)
+    assert '"Job search · Beta Ltd: reply due" is for C2 Beta Ltd, which ended (rejected ' in wrapped[0], wrapped[0]
+    assert wrapped[1].startswith('check: calendar: no event for C1 Acme Corp step 1 "Technical interview" on '), wrapped
+    # Gamma's own invitation, no colour and no tag, on its step's date: no "no event" line for C3.
+    assert not any("C3" in x or "Gamma" in x for x in wrapped + typed), wrapped + typed
+    assert "Lunch" not in out("cal-json") + out("cal-lines")
+    assert lines("cal-json")[-1] == lines("cal-lines")[-1] == "exit=0"
+    # The same rule on its own: the invitation on the step's date is its event; none, or one on another day, is
+    # "no event"; one at another time is named with both times.
+    sys.path.insert(0, f"{plugin}/scripts")
+    import export_dashboard as x
+    env, since = {"CALENDAR_COLOR": "3"}, "2026-11-20"
+    jobs = [{"id": "J1", "company": "Gamma Inc", "status": "submitted"}]
+    pipe = {"J1": {"stage": "approved", "steps": [{"date": "2026-12-01", "time": "14:00", "name": "Screening call"}]}}
+    invite = {"id": "a", "summary": "Interview with Gamma Inc", "start": {"dateTime": "2026-12-01T14:00:00"}}
+    assert x.calendar_checks(env, [invite], jobs, pipe, since) == []
+    assert len(x.calendar_checks(env, [], jobs, pipe, since)) == 1
+    moved = dict(invite, start={"dateTime": "2026-12-02T14:00:00"})
+    assert "no event for J1 Gamma Inc step 1" in x.calendar_checks(env, [moved], jobs, pipe, since)[0]
+    late = dict(invite, start={"dateTime": "2026-12-01T16:00:00"})
+    assert "is at 14:00 in PIPELINE, its event at 16:00" in x.calendar_checks(env, [late], jobs, pipe, since)[0]
+    # An answer with an empty list has no events; one with no list is no calendar answer.
+    assert x.events_in({"events": [], "more": "x"}) == [] and x.events_in({"note": "none"}) is None
+    # The untagged rule takes the company's name as whole words, and no name of 3 characters or fewer.
+    call = {"J2": {"stage": "approved", "steps": [{"date": "2026-12-01", "name": "Call"}]}}
+    beta = [{"id": "J2", "company": "Beta", "status": "submitted"}]
+    lunch = {"id": "b", "summary": "Alphabeta lunch", "start": {"date": "2026-12-01"}}
+    assert "no event for J2 Beta step 1" in x.calendar_checks(env, [lunch], beta, call, since)[0]
+    assert x.calendar_checks(env, [dict(lunch, summary="Lunch with Beta")], beta, call, since) == []
+    eta = [{"id": "J2", "company": "Eta", "status": "submitted"}]
+    dinner = dict(lunch, summary="Eta dinner")
+    assert "no event for J2 Eta step 1" in x.calendar_checks(env, [dinner], eta, call, since)[0]
+    # In the category (its colour set), the short name still names its job, as before.
+    assert x.calendar_checks(env, [dict(dinner, colorId="3")], eta, call, since) == []
+    # A tag written with no space after the colon names its job: here one that ended.
+    over = {"C2": {"stage": "rejected", "date": "2026-11-18"}}
+    tagged = {"id": "c", "summary": "Reply due", "start": {"date": "2026-12-01"}, "description": "[job-search:C2]"}
+    named = x.calendar_checks(env, [tagged], [{"id": "C2", "company": "Beta Ltd", "status": "submitted"}], over, since)
+    assert len(named) == 1 and '"Reply due" is for C2 Beta Ltd, which ended (rejected 2026-11-18)' in named[0], named
+elif part == "calkept":
+    cal = lambda name: [x for x in lines(name) if x.startswith("check: calendar: ")]  # noqa: E731
+    number = lambda name: [int(n) for n in re.findall(r"\d+", checks(name)[1])]  # noqa: E731
+    total, new, _ = number("cal-q1")
+    assert len(cal("cal-q1")) == 2 and new == 2, out("cal-q1")
+    # A call without --calendar has two lines fewer and forgets neither: the next call with one prints none again.
+    assert number("cal-q2") == [total - 2, 0, total - 2] and not cal("cal-q2"), out("cal-q2")
+    assert number("cal-q3") == [total, 0, total] and not cal("cal-q3"), out("cal-q3")
+    bad = out("cal-bad")
+    assert "is not readable (line 2 is not id<TAB>summary<TAB>start<TAB>colorId<TAB>tag" in bad and "exit=1" in bad, bad
+elif part == "setup":
+    def split(name):
+        body = lines(name)
+        found = re.fullmatch(r"setup check: (\d+) ok, (\d+) warn, (\d+) fail", body[-2])
+        assert found, body[-2:]
+        return body[:-2], [int(n) for n in found.groups()], body[-1]
+    quiet, (ok, warn, fail), code = split("setup")
+    assert quiet and all(x.startswith(("WARN  ", "FAIL  ")) for x in quiet), out("setup")  # no OK line, no header
+    assert sum(x.startswith("WARN") for x in quiet) == warn and sum(x.startswith("FAIL") for x in quiet) == fail
+    assert fail > 0 and code == "exit=1" and ok > 5, (ok, warn, fail, code)
+    full, numbers, code_all = split("setup-all")
+    assert full[0].startswith("Env file: ") and full[1].startswith("Main folder: "), full[:2]
+    assert numbers == [ok, warn, fail] and code_all == code
+    assert sum(x.startswith("OK  ") for x in full) == ok and [x for x in full if x[:4] in ("WARN", "FAIL")] == quiet
+    assert "OK    Main folder CLAUDE.md - 100 characters" in full and "OK    handoffs/ holds only hand-offs" in full
+    big, numbers_big, _ = split("setup-big")
+    assert numbers_big == [ok - 2, warn + 2, fail], (numbers_big, ok, warn, fail)
+    assert any(x.startswith("WARN  Main folder CLAUDE.md - 6,000 characters, over 5,000: ") for x in big), big
+    assert any(x.startswith("WARN  handoffs/ holds only hand-offs - 2 other: data/, report.csv: ") for x in big), big
+elif part == "seen":
+    assert lines("seen") == ["connected: gmail, calendar", PAGES, "exit=0"], out("seen")
+    before, after = rows("changes0.jsonl"), rows("changes1.jsonl")
+    assert after[:len(before)] == before and len(after) == len(before) + 1, len(after) - len(before)  # one write
+    last = after[-1]
+    assert (last["script"], last["file"]) == ("logins.py", "apply/logins.json"), last
+    assert last["ids"] == ["calendar", "gmail"], last
+    got = {r["id"]: r for r in load("logins1.json")["logins"]}
+    assert got["gmail"]["status"] == got["calendar"]["status"] == "connected" and got["gmail"]["note"] == "answered"
+    assert "history" not in got["gmail"] and got["gmail"]["checked"] == got["calendar"]["checked"], got["gmail"]
+    # The one that had not answered: its earlier state is kept, and how to reconnect it.
+    cal = got["calendar"]
+    assert cal["note"] == "answered" and cal["fix"] == "reconnect it in the app" and cal["origin"] == "claude", cal
+    assert [(h["status"], h["note"]) for h in cal["history"]] == [("needs-reconnect", "no answer: timed out")], cal
+    assert got["Acme Jobs"]["status"] == "needs-sign-in"
+    bad = lines("seen-bad")
+    assert bad[0].startswith("no connector row: Acme Jobs, nosuch (connectors: calendar, gmail). Nothing written."), bad
+    assert bad[-1] == "exit=1" and rows("changes2.jsonl") == after
+    assert lines("seen-none")[0] == "usage: logins.py seen <id> [<id> ...]" and lines("seen-none")[-1] == "exit=1"
+elif part == "record":
+    assert lines("q-none") == ["no answers", "exit=0"], out("q-none")
+    one = lines("q-one")
+    assert one[0].startswith("job-f2-relocate-to-rome: recorded - Yes: the application goes on"), one
+    assert one[1] == "go on with: F2" and one[2].endswith("then run build): job-f2-relocate-to-rome"), one
+    assert one[3].startswith("next, in this turn: questions.py build") and one[4:] == [PAGES, "exit=0"], one
+    assert "none" not in out("q-one")  # no list that holds nothing
+    # answer prints each list, as before.
+    spoken = out("q-answer")
+    for head in ("go on with: none", "discuss with the person: none", "ask the person (", "no profile (",
+                 "read first ("):
+        assert head in spoken, (head, spoken)
+    assert "act on (do what the answer says, then questions.py note): q-which-monitor-holds-the-call | " in spoken
+elif part == "report":
+    short, full = lines("report"), out("report-json")
+    assert short[0].startswith("To: ") and short[1].startswith("Subject: cenk-jobs usage report "), short[:2]
+    assert short[2] == f"Report file: {tmp}/n59-report.json" and short[3] == "", short[2:4]
+    assert short[4].startswith("cenk-jobs usage report ") and any(x.startswith("Applications sent: ") for x in short)
+    # The email's last line names the file, by name only; then, after an empty line, what whoever drafts it does.
+    assert short[-4:] == ["The full report (JSON) is the file n59-report.json, attached to this email. It holds no "
+                          "name, contact, CV, pay or address.", "",
+                          "attach: n59-report.json (the Report file above); a mail tool that takes no file: usage.py "
+                          "report --print-json, and draft that text", "exit=0"], short[-4:]
+    assert '"plugin"' not in out("report") and len(short) < 17, len(short)
+    assert load("report.json")["plugin"] == "cenk-jobs" and load("report2.json")["plugin"] == "cenk-jobs"
+    assert "The full report (JSON) follows. It holds no name" in full and '"plugin": "cenk-jobs"' in full
+    assert "attach" not in full and full.rstrip().endswith("exit=0")  # the JSON is in the text: nothing to attach
+elif part == "text":
+    helped = lambda word: open(f"{tmp}/n59-help-{word}.out", encoding="utf-8", errors="replace").read()  # noqa: E731
+    assert helped("add").startswith("python -I sessions.py add <id> name=<short name> [title=")
+    assert helped("drop").startswith("python -I sessions.py drop <id|name>") and "tab=yes" in helped("drop")
+    assert helped("stale-handoffs").startswith("python -I sessions.py stale-handoffs")
+    assert helped("sync").startswith("python -I sessions.py sync <list.json|lines file|-> [--partial]")
+    assert "last activity" in helped("sync") and "(no name)" in helped("stale-handoffs")
+    assert helped("seen").startswith("python -I logins.py seen <id> [<id> ...]")
+    coordinate = flat(read("skills/coordinate/SKILL.md"))
+    for words in ("`list_sessions` with `linked: true`", "`sessions.py sync - --partial`",
+                  "`sessions.py stale-handoffs`", "`sessions.py add <id> name=<short name> jobs=<ids>`",
+                  "`sessions.py drop <name>`",
+                  "`id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity`",
+                  "`local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`",
+                  "An id whose message cannot be delivered (a session archived outside a run) is dropped: "
+                  "`sessions.py drop <id>`",
+                  "drafts the email (they send it) with the report file attached (the `Report file:` line; a mail "
+                  "tool that takes no file: `usage.py report --print-json`, whose text holds the JSON), then "
+                  "`usage.py mark-drafted`"):
+        assert words in coordinate, words
+    assert "`sessions.py sync <file>`" not in coordinate and "limit 200" not in coordinate
+    run = flat(read("RULES/run.md"))
+    assert "`logins.py seen <id> <id> ...`" in run and 'no answer is `needs-reconnect`: there is no "down"' in run
+    assert "- Refresh: `logins.py sync`, `build_app_folders.py`, export" in run and "sessions.py sync <list" not in run
+    for words in ("prints alone the ones new since the last `--check` of the same day",
+                  "the first one of a day prints every line; the connector line and each page line every time",
+                  "`--check --all` prints every one"):
+        assert words in run, words
+    tools = flat(read("RULES/tools.md"))
+    for words in ("seen (the connectors that answered, in one write)", "add (after a start), drop (after an archive)",
+                  "`--partial`", "stale-handoffs (the sessions to ask for a hand-off;", "`--print-json`",
+                  "a line's fifth field the last activity", "an `attach:` line",
+                  "the ones new since the last `--check` of the same day, the first one of a day every line, the "
+                  "connector line and each page line every time", "`--check --all`: every one",
+                  "`--calendar <file>`", "(`--all`: every line; `--needs`",
+                  "record (only the lists that hold something; none: `no answers`)"):
+        assert words in tools, words
+    steps = flat(read("RULES/hiring-steps.md"))
+    assert "A line printed earlier the same day is not printed again; `--all` prints every line." in steps
+    assert "`check_setup.py --all`" in read("skills/setup/SKILL.md")
+    assert '"version": "0.59.0"' in read(".claude-plugin/plugin.json")
+    script = flat(read("scripts/export_dashboard.py"))
+    assert "the one file --check writes" in script and "The first --check of a day prints every line" in script
+elif part == "hints":
+    # The session check line names the run's one sync as it is run now, never a saved list.
+    sys.path.insert(0, f"{plugin}/scripts")
+    import export_dashboard as x
+    done = [{"id": "local_a1", "name": "apply-acme", "state": "done", "title": ""}]
+    now = datetime.datetime(2026, 11, 29, 12, 0)
+    said = lambda synced: x.session_checks({"synced": synced}, done, [], {}, "2026-11-29", now,  # noqa: E731
+                                           lambda name: set())
+    assert said("") == ["the sessions record was never synced -> sessions.py sync - --partial (one line a session: "
+                        "/cenk-jobs:coordinate, the handoff check)"], said("")
+    old = said("2026-11-26T12:00:00")
+    assert old[0].startswith("the sessions record was synced 3 days ago -> sessions.py sync - --partial ("), old
+    assert said("2026-11-29T09:00:00") == []
+    # No message of sessions.py sends anyone to a saved list any more: its usage line names all three forms.
+    assert "sync <list.json>" not in read("scripts/sessions.py")
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t59() { "$PY" -I "$T/t59.py" "$1" "$T" "$S/.."; }
+check "sessions add 0.59.0: a row by id, then set on it; a known id prints known, and where state and jobs change" \
+    t59 add
+check "sessions drop 0.59.0: by name and by id; refused while tab=yes; a name two rows share names their ids" \
+    t59 drop
+check "sessions sync 0.59.0: lines give what the same list as JSON gives, the last activity too; the link stays" \
+    t59 sync
+check "sessions sync --partial 0.59.0: from stdin; a session the list leaves out is not named; a bad line is" \
+    t59 partial
+check "sessions stale-handoffs 0.59.0: missing, or older than the last activity a line gave; a row with no name" \
+    t59 stale
+check "export --check 0.59.0: every line once, then the page and connector lines and the counts; one file written" \
+    t59 check
+check "export --check --all 0.59.0: every line and nothing written; a changed line is new; the export as before" \
+    t59 all
+check "export 0.59.0: stale and duplicate folders, one line a kind: 8 jobs under --check, every job with --all" \
+    t59 folders
+check "export --check 0.59.0: kept lines count on their day only; a line that came back is new; a failed write said" \
+    t59 days
+check "export --calendar 0.59.0: a wrapped answer and lines agree; an untagged invitation by the company's whole name" \
+    t59 calendar
+check "export --check 0.59.0: calendar lines stay kept over a call with no --calendar; a bad calendar line is named" \
+    t59 calkept
+check "check_setup 0.59.0: no OK line, the count; --all every line; a CLAUDE.md of 6,000 and a stray hand-off warn" \
+    t59 setup
+check "logins seen 0.59.0: two connectors in one write; an id that is no connector row: nothing written" t59 seen
+check "questions record 0.59.0: nothing to record is one line; only the lists that hold something; answer as before" \
+    t59 record
+check "usage report 0.59.0: To, Subject, the file, the summary and the attach line; --print-json: the JSON as text" \
+    t59 report
+check "0.59.0 hints: the session check line names sync - --partial; no message of sessions.py a saved list" t59 hints
+check "0.59.0 text: the skills, the rules and each script's help name the new commands and options" t59 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

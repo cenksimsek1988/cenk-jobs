@@ -2,11 +2,17 @@
 tracker.
 
 Usage: python -I check_setup.py [--env] [<job-search.env or main folder>]
+       python -I check_setup.py --all [--env] [...]      every line, the OK ones and the two folders first
+                                                         (/cenk-jobs:setup)
        python -I check_setup.py --needs [--env] [...]    the programs, connectors, sign-ins and answers the next run
                                                          waits on, one line each (/cenk-jobs:coordinate, "Each run")
        (default: $JOB_SEARCH_ENV, else the job-search.env above the current folder; --env is optional, so the
        check runs the same way as every other script)
-Prints one line per check (OK / WARN / FAIL) and exits 1 if anything FAILs. It changes nothing.
+Prints one line per check that is WARN or FAIL, then the count of all three, and exits 1 if anything FAILs. It
+changes nothing. Example: "WARN  Main folder CLAUDE.md - 6,000 characters ...", then "setup check: 38 ok, 1 warn, 0
+fail". Among the WARN lines: a CLAUDE.md in the main folder over 5,000 characters (every session and every agent
+holds it from its first turn), and anything in handoffs/ that is no hand-off (a subfolder, or a file that is not
+*.md; an *.answer.md is a write session's answer): the coordinator reads that folder at every hand-off check.
 Logins and connectors (Gmail, Google Calendar, Google Drive, Claude in Chrome, job sites) cannot be seen from a
 script: every run checks those with its own tools (RULES/run.md, "The setup check").
 """
@@ -23,7 +29,7 @@ import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib as pl  # noqa: E402
 from trackerlib import flat_jobs, login_of, waits_on_person  # noqa: E402
 
-given = [a for a in sys.argv[1:] if a not in ("--env", "--needs")]
+given = [a for a in sys.argv[1:] if a not in ("--env", "--needs", "--all")]
 env = jsenv.load(given[0] if given else None, __file__)
 
 
@@ -151,6 +157,8 @@ def programs():
 if "--needs" in sys.argv:
     needs()
     sys.exit(0)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")  # a name in handoffs/ may hold a character the console cannot print
 results = []
 REQUIRED_DIRS = ("RECORDS_DIR", "CVS_DIR", "CV_VERSIONS_DIR", "CERTIFICATES_DIR", "APPLICATIONS_DIR", "LETTERS_DIR",
                  "LETTER_BODIES_DIR")
@@ -159,9 +167,15 @@ OPTIONAL_DIRS = ("DOCUMENTS_INBOX_DIR", "DIPLOMAS_DIR", "PORTFOLIO_DIR")
 REQUIRED_KEYS = ("MASTER_RECORD", "TRACKER", "PIPELINE") + REQUIRED_DIRS
 
 
+EVERY = "--all" in sys.argv  # the OK lines too; without it only what needs a look is printed
+CLAUDE_MD_MAX = 5000  # characters of the main folder's CLAUDE.md
+SHOWN = 8  # names in one line
+
+
 def report(level, what, detail=""):
     results.append(level)
-    print(f"{level:4}  {what}" + (f" - {detail}" if detail else ""))
+    if EVERY or level != "OK":
+        print(f"{level:4}  {what}" + (f" - {detail}" if detail else ""))
 
 
 def load_json(path, what):
@@ -177,7 +191,8 @@ def load_json(path, what):
     return None
 
 
-print(f"Env file: {env.file}\nMain folder: {env.home}\n")
+if EVERY:
+    print(f"Env file: {env.file}\nMain folder: {env.home}\n")
 missing_keys = [k for k in REQUIRED_KEYS if not env.get(k)]
 report("FAIL" if missing_keys else "OK", "job-search.env has every required value",
        "empty or missing: " + ", ".join(missing_keys) if missing_keys else "")
@@ -283,9 +298,27 @@ if env.get("LOGINS"):
         waiting = [r["id"] for r in logins.get("logins", []) if r.get("status") not in ("connected", "signed-in", "excluded")
                    and (r.get("kind") == "connector" or r.get("jobs") or r.get("fix"))]
         report("WARN" if waiting else "OK", "Logins needing the person", ", ".join(waiting[:8]) + (" ..." if len(waiting) > 8 else ""))
+# The main folder's CLAUDE.md is in every session's and every agent's context from its first turn.
+claude_md = os.path.join(env.home, "CLAUDE.md")
+if os.path.isfile(claude_md):
+    with open(claude_md, encoding="utf-8", errors="replace") as f:
+        size = len(f.read())
+    report("WARN" if size > CLAUDE_MD_MAX else "OK", "Main folder CLAUDE.md", f"{size:,} characters" + (
+        f", over {CLAUDE_MD_MAX:,}: every session and every agent holds it from its first turn; keep what all of "
+        "them need and move the rest into a file it names" if size > CLAUDE_MD_MAX else ""))
+# handoffs/ is read whole at every hand-off check: only hand-offs there (<name>.md; <name>.answer.md is a write
+# session's answer). A hidden file (a name with a dot first, the file manager's desktop.ini) is nobody's.
+handoffs = os.path.join(env.home, "handoffs")
+if os.path.isdir(handoffs):
+    other = sorted(n + ("/" if os.path.isdir(os.path.join(handoffs, n)) else "") for n in os.listdir(handoffs)
+                   if not n.startswith(".") and n.lower() != "desktop.ini"
+                   and (os.path.isdir(os.path.join(handoffs, n)) or not n.endswith(".md")))
+    report("WARN" if other else "OK", "handoffs/ holds only hand-offs",
+           f"{len(other)} other: {', '.join(other[:SHOWN])}{' ...' if len(other) > SHOWN else ''}: move each out of "
+           "the folder the coordinator reads (a report or data file belongs elsewhere)" if other else "")
 # The dashboard always exists: a run that finds no link creates it (RULES.md, "Dashboard").
 report("OK" if env.get("DASHBOARD_URL") else "FAIL", "Dashboard",
        env.get("DASHBOARD_URL") or "not created yet: create it now, then offer to pin it")
 
-print(f"\n{results.count('OK')} OK, {results.count('WARN')} warnings, {results.count('FAIL')} failures")
+print(f"setup check: {results.count('OK')} ok, {results.count('WARN')} warn, {results.count('FAIL')} fail")
 sys.exit(1 if "FAIL" in results else 0)

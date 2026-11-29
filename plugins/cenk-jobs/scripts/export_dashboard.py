@@ -1,14 +1,31 @@
 """Export the job search as the dashboard's tree of small JSON files, each fact in one file only.
 
 Usage: python -I export_dashboard.py <out dir> [--env <job-search.env>]   write the files, then say what to upload
-       python -I export_dashboard.py --check                               only the check lines; writes nothing
+       python -I export_dashboard.py --check [--all]                       only the check lines, and of those the ones
+                                                                           new since the last --check of the same
+                                                                           day; --all: every line, and nothing is
+                                                                           written
        python -I export_dashboard.py --uploaded <out dir> <file> ...       record the files really uploaded as the ones
                                                                            on the page; the others keep their earlier
                                                                            record. "all" in place of the names: every
                                                                            file.
 Every run ends with one "check:" line per mismatch between the records and the page, then "check: <n> mismatches";
 the exit code stays 0. Example: "check: to-do on an ended job: J3 (rejected 2026-11-10), 2 to-do(s) -> track.py
-todo J3 done all". The lines: a folder not counted (two for one job, or of a job that ended); a to-do on an ended
+todo J3 done all".
+--check prints a line only when it is new since its last call of the same day: the lines of that call are kept in
+dashboard-checks.json beside the tracker (the one file --check writes: no record, no page), and it ends with
+"check: <n> mismatches (<k> new, <m> unchanged)". The first --check of a day prints every line: lines kept on
+another day count for nothing, so a fault nobody fixed is named again each day. Printed at every call: each line
+that names a page (behind the records, or not the plugin's template), which asks for a refresh each time, and the
+"connectors not checked" line (RULES/run.md, the setup check). A calendar line stays kept while a call passes no
+--calendar. A line that went and came back is new. --check --all and the export print every line and keep none.
+The kept lines that cannot be written: "check: the seen lines were not kept: <the error's name>" before the count
+line, and the exit code stays 0. Example: a second --check on the same records, the same day, prints only "check: 9
+mismatches (0 new, 9 unchanged)".
+The lines: the folders not counted, one line a kind with its count ("duplicate folders": a second folder of one
+job, "J7 in pending and not-applied"; "stale folders": a not-applied folder of a job that is sent or ended, "J1 in
+not-applied (submitted)"), under --check at most 8 jobs and "and <n> more", under --check --all and in the export
+every job; a to-do on an ended
 job, set before its job was sent, without "since", or naming a session the record does not hold; a to-do's past due
 date; a job whose site is signed in and that nobody started; a found or pending job with no owner; a job waiting on
 a sign-in with no row; sign-ins not checked for days; a session that is over, whose title differs from its state or
@@ -21,9 +38,18 @@ ended job; Moving forward with nothing for 7 days; and the records' own faults, 
 (against dashboard-uploads.json), and when the Questions page is (questions.py build --check), so one check covers
 both pages.
 --calendar <file> (with either form): the Google Calendar list_events answer for today to 60 days ahead, saved as
-JSON; adds "calendar:" lines: a job-search event of a job that ended, a coming PIPELINE step with no event of its
-job on its date, or one at another time. Example: "calendar: 2026-11-19 "Job search · Acme: reply due" is for J3
-Acme, which ended (rejected 2026-11-16) -> after the person's yes, delete the event".
+it came: JSON, however it wraps the events (a list, or an object that holds the first list of objects with
+"start", at any depth, also as JSON text inside a tool result), or one line an event:
+id<TAB>summary<TAB>start<TAB>colorId<TAB>tag (start: a date, or a time with its zone; tag: the event's
+"[job-search: <id> ...]" or the job id alone; colorId and tag may be empty). Example line:
+"e1<TAB>Acme interview<TAB>2026-12-01T10:00:00+01:00<TAB>3<TAB>J1".
+It adds "calendar:" lines: a job-search event of a job that ended, a coming PIPELINE step with no event of its
+job on its date, or one at another time. An event outside the category (no colour, prefix or tag: a company's
+invitation as it arrived) whose title names the step's company, on the step's date, is that step's event: the
+name as whole words, and never a name of 3 characters or fewer ("Alphabeta lunch" is no event of Beta, "Eta
+dinner" none of Eta). Example:
+"calendar: 2026-11-19 "Job search · Acme: reply due" is for J3 Acme, which ended (rejected 2026-11-16) -> after
+the person's yes, delete the event".
 --page <file> (with either form): the dashboard store's files/index.html as saved (ArtifactData list with out_dir);
 a first check line when it is not the plugin's templates/dashboard/index.html.
 After the files it prints "upload:" (the files that differ from the ones on the page) and "unchanged:" (no new
@@ -125,7 +151,10 @@ CLAUDES = re.compile(r"(?i)^\s*claude\b\s*[:,-]")
 CLOSED_WORDS = re.compile(r"(?i)\b(?:filled|no longer (?:open|available|hiring)|(?:position|role|posting|vacancy|job)"
                           r" (?:has been |was |is )?(?:closed|cancell?ed|withdrawn|put on hold|on hold|paused))\b")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "dashboard", "index.html")
-JOB_TAG = re.compile(r"\[job-search: ([^\s\]]+)")
+JOB_TAG = re.compile(r"\[job-search:\s*([^\s\]]+)")
+FOLDER_IDS = 8  # under --check a grouped folder line names this many jobs and counts the rest
+# With the page lines, the lines --check prints at every call: the setup check's step reads this one each run.
+EVERY_CALL = ("connectors not checked",)
 
 
 def open_job(status):
@@ -417,8 +446,10 @@ def session_checks(record, ranked, jobs, pipeline, today, now, keys):
         except ValueError:
             age = None
         if age is None or age >= 1:
+            # The fix is the run's one sync, at the handoff check: lines from the app's list, on stdin.
             out.append("the sessions record was " + ("never synced" if age is None else f"synced {age} days ago")
-                       + " -> sessions.py sync <list.json>")
+                       + " -> sessions.py sync - --partial (one line a session: /cenk-jobs:coordinate, the handoff "
+                       "check)")
     return out
 
 
@@ -499,12 +530,62 @@ def idle_checks(apps, steps, today):
     return out
 
 
+def events_in(answer, depth=0):
+    """The events inside a calendar answer, however it wraps them: the first list of objects with "start", looked
+    for through the object's values and the list's items in their order, and inside a text that is JSON itself (a
+    tool result's "text"). [] when the only list found is empty, None when there is none. Example: {"result":
+    {"events": [...]}} gives the events, and so does [{"type": "text", "text": <that object as JSON text>}]."""
+    if depth > 6:
+        return None
+    if isinstance(answer, str):
+        if answer.lstrip()[:1] not in ("[", "{"):
+            return None
+        try:
+            answer = json.loads(answer)
+        except ValueError:
+            return None
+    if isinstance(answer, list) and any(isinstance(e, dict) and "start" in e for e in answer):
+        return answer
+    empty = [] if answer == [] else None
+    for part in (answer.values() if isinstance(answer, dict) else answer if isinstance(answer, list) else ()):
+        found = events_in(part, depth + 1)
+        if found:
+            return found
+        empty = [] if found == [] else empty
+    return empty
+
+
+def calendar_file(raw):
+    """The events of a --calendar file: JSON as events_in reads it, else one line an event,
+    id<TAB>summary<TAB>start<TAB>colorId<TAB>tag. A ValueError names what is wrong."""
+    if raw.lstrip()[:1] in ("[", "{"):
+        events = events_in(json.loads(raw))
+        if events is None:
+            raise ValueError('no list of events (objects with "start") in it')
+        return events
+    events = []
+    for n, line in enumerate(raw.splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = [p.strip() for p in line.split("\t")] + ["", ""]
+        start = parts[2].replace(" ", "T", 1) if len(parts) > 4 else ""
+        try:
+            datetime.datetime.fromisoformat(start.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(f"line {n} is not id<TAB>summary<TAB>start<TAB>colorId<TAB>tag, start a date or a "
+                             "time") from None
+        tag = parts[4]
+        events.append({"id": parts[0], "summary": parts[1], "colorId": parts[3],
+                       "start": {"dateTime": start} if "T" in start else {"date": start},
+                       "description": tag if not tag or "[" in tag else f"[job-search: {tag}]"})
+    return events
+
+
 def event_rows(answer):
-    """[{id, title, day, at, job, colour}] from a saved Google Calendar list_events answer (or its events list): day
+    """[{id, title, day, at, job, colour}] from a Google Calendar list_events answer (events_in finds its events): day
     is the local date, at the local HH:MM ("" all day), job the id in "[job-search: <id> ...]" of the description."""
-    events = answer.get("events", []) if isinstance(answer, dict) else answer
     rows = []
-    for e in events or []:
+    for e in events_in(answer) or []:
         start = e.get("start") or {}
         if start.get("dateTime"):
             when = datetime.datetime.fromisoformat(start["dateTime"].replace("Z", "+00:00"))
@@ -521,20 +602,31 @@ def event_rows(answer):
 def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     """The calendar against the records: an event of a job that ended; a coming step with no event of its job on its
     date, or one at another time. An event belongs to a job by its "[job-search: <id>" tag, else by the company's
-    name in its title; only job-search events count (the colour, the title prefix or the tag)."""
+    name in its title; only job-search events count (the colour, the title prefix or the tag). One exception: an
+    event outside the category whose title names the step's company, on the step's date, is that step's event (a
+    company's invitation as it arrived, before anyone set its colour). There the whole calendar is read, so the
+    name is one of the company's keys longer than 3 characters, as whole words: "Alphabeta lunch" is no event of
+    Beta, "Eta dinner" none of Eta."""
     import employerlib as el
     colour = str(env.get("CALENDAR_COLOR") or "3")
     prefix = env.get("CALENDAR_PREFIX") or "Job search · "
     until = (datetime.date.fromisoformat(today) + datetime.timedelta(days=days)).isoformat()
     by_id = {j["id"]: j for j in jobs}
-    events = [e for e in event_rows(answer)
-              if e["colour"] == colour or e["title"].startswith(prefix.strip()) or e["job"]]
+    ours = lambda e: bool(e["colour"] == colour or e["title"].startswith(prefix.strip()) or e["job"])  # noqa: E731
+    rows = event_rows(answer)
+    events, loose = [e for e in rows if ours(e)], [e for e in rows if not ours(e)]
 
     def owner(e, among):
         if e["job"] in by_id:
             return [by_id[e["job"]]]
         title = " " + re.sub(r"[^a-z0-9]+", " ", e["title"].lower()) + " "
         return [j for j in among if any(f" {k} " in title for k in el.keys(j.get("company") or ""))]
+
+    def invites(e, job):
+        """An event outside the category is the company's own invitation: its title holds one of the company's
+        keys, longer than 3 characters, as whole words."""
+        title = " " + " ".join(re.findall(r"[a-z0-9]+", e["title"].lower())) + " "
+        return any(len(k) > 3 and f" {k} " in title for k in el.keys(job.get("company") or ""))
 
     out = []
     for e in events:
@@ -556,7 +648,7 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
             if not ISO_DATE.fullmatch(day) or not today <= day <= until or step.get("cancelled") or step_done(step):
                 continue
             name = f"{job['id']} {job.get('company', '')} step {n} \"{short(step.get('name') or 'Step', 50)}\""
-            same = [e for e in mine if e["day"] == day]
+            same = [e for e in mine if e["day"] == day] or [e for e in loose if e["day"] == day and invites(e, job)]
             hit = re.match(r"\d{1,2}:\d{2}", str(step.get("time") or ""))
             at = hit.group(0).zfill(5) if hit else ""  # no time in PIPELINE: any event that day counts
             if not same:
@@ -584,9 +676,27 @@ def page_check(saved):
                             "templates/dashboard/index.html (RULES/run.md, Dashboard)"]
 
 
-def build(env, now, calendar=None, page=None):
+def folder_lines(extra, counted, by_id, cap=None):
+    """The folders not counted, one line a kind however many there are: a second folder of one job ("duplicate"),
+    and a not-applied folder of a job that is sent or ended ("stale"), each job with its folder. Each line has the
+    count, and every job, or with cap only that many and how many more. Example, cap 8: "stale folders: 106 (not
+    counted; the job is sent or ended): J1 in not-applied (submitted), ..., and 98 more"."""
+    kinds = (("duplicate", "the second is not counted",
+              [f"{j} in {counted[j]} and {stage}" for j, stage, _ in extra if j in counted]),
+             ("stale", "not counted; the job is sent or ended",
+              [f"{j} in {stage} ({by_id[j].get('status')})" for j, stage, _ in extra if j not in counted]))
+    out = []
+    for kind, why, items in kinds:
+        shown = items if cap is None else items[:cap]
+        if items:
+            out.append(f"{kind} folders: {len(items)} ({why}): {', '.join(shown)}"
+                       + (f", and {len(items) - len(shown)} more" if len(items) > len(shown) else ""))
+    return out
+
+
+def build(env, now, calendar=None, cap=None):
     """([(file name, rows)], [check lines], the one-line summary): the seven files and what in the records disagrees
-    with them. Writes nothing."""
+    with them. Writes nothing. cap: how many jobs a folder line names (None: every one)."""
     checks = []
     root = env.path("APPLICATIONS_DIR")
     today = now.date().isoformat()
@@ -601,10 +711,7 @@ def build(env, now, calendar=None, page=None):
     chosen, extra = application_folders(root, by_id, pipeline)
     known = {c[0] for c in chosen}
     counted = {c[0]: c[1] for c in chosen}
-    for job_id, stage_dir, _ in extra:
-        checks.append(f"duplicate folder: {job_id} in {counted[job_id]} and {stage_dir} (the second is not counted)"
-                      if job_id in counted else
-                      f"stale folder: {job_id} in {stage_dir}, the job is {by_id[job_id].get('status')} (not counted)")
+    checks += folder_lines(extra, counted, by_id, cap)
     # The stage folder against the records: the page shows a row's stage from its folder.
     for job_id, stage_dir, name, _ in chosen:
         job = by_id.get(job_id)
@@ -948,7 +1055,7 @@ def build(env, now, calendar=None, page=None):
         checks.append(f"sign-ins not checked for more than {LOGIN_CHECK_DAYS} days: {', '.join(old)}")
     cold = [f"{r['name']} (last {r['checked']})" for r in login_rows if r["stale"] and r["kind"] == "connector"]
     if cold:
-        checks.append(f"connectors not checked in this run: {', '.join(cold)} -> one cheap call each, then logins.py set")
+        checks.append(f"connectors not checked in this run: {', '.join(cold)} -> one cheap call each, then logins.py seen <id> ...")
     odd = [r["name"] for r in login_rows if r["status"] in OK_LOGIN and asks_sign_in(login_by_id[r["id"]].get("note", ""))]
     if odd:
         checks.append(f"reads signed in or connected, but its note asks for a sign-in or an account: {', '.join(odd)} "
@@ -958,8 +1065,6 @@ def build(env, now, calendar=None, page=None):
     checks += idle_checks(apps, steps, today)
     if calendar is not None:
         checks += calendar_checks(env, calendar, jobs, pipeline, today)
-    if page is not None:
-        checks = page_check(page) + checks
     bare = [x["employer"] for x in excluded if not x.get("source")]
     if bare:
         checks.append(f"excluded employers without a source: {', '.join(bare)}")
@@ -1003,6 +1108,47 @@ def uploads_path(env):
     return os.path.join(os.path.dirname(env.path("TRACKER")), "dashboard-uploads.json")
 
 
+def seen_path(env):
+    """Beside dashboard-uploads.json: the check lines of the last --check ({"at", "lines": [...]}), so the next one
+    of the same day prints only the new ones. Not a record: no script reads it but this one."""
+    return os.path.join(os.path.dirname(env.path("TRACKER")), "dashboard-checks.json")
+
+
+def seen_lines(env, today):
+    """The lines --check kept earlier today, or None: no file, one that cannot be read or is not {"at", "lines"},
+    or one kept on another day. With None every line is new and the file is written again, so a fault nobody fixed
+    is printed once a day, never kept out of sight for ever."""
+    try:
+        with open(seen_path(env), encoding="utf-8") as fh:
+            kept = json.load(fh)
+        lines = kept.get("lines")
+        if str(kept.get("at") or "")[:10] != today or not isinstance(lines, list):
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return [x for x in lines if isinstance(x, str)]
+
+
+def keep_seen(env, now, lines, kept):
+    """Write the lines of this --check, unless they are the ones kept today already (kept: seen_lines' answer).
+    Returns "" or, for a write that failed, the error's name: the check is done either way, and never ends on it."""
+    if kept is not None and lines == kept:
+        return ""
+    tmp = seen_path(env) + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump({"at": now.replace(microsecond=0).isoformat(), "lines": lines}, fh, ensure_ascii=False,
+                      indent=1)
+        os.replace(tmp, seen_path(env))
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return type(e).__name__
+    return ""
+
+
 def digest(name, rows):
     """The sha256 of a file's rows as the page has them, without the export time (meta:generated): the same records
     give the same digest at any minute. Example: two exports a minute apart with no new record have one digest for
@@ -1042,18 +1188,23 @@ def main():
         if opt in args:
             i = args.index(opt)
             if i + 1 >= len(args):
-                sys.exit(f"{opt} takes a saved file: " + ("a Google Calendar list_events answer (JSON)"
+                sys.exit(f"{opt} takes a saved file: " + ("a Google Calendar list_events answer (JSON, or lines)"
                          if opt == "--calendar" else "the dashboard store's files/index.html (JSON or HTML)"))
             try:
-                with open(args[i + 1], encoding="utf-8") as fh:
+                with open(args[i + 1], encoding="utf-8-sig" if opt == "--calendar" else "utf-8") as fh:
                     raw = fh.read()
-                given[opt] = raw if opt == "--page" and not raw.lstrip().startswith("{") else json.loads(raw)
+                if opt == "--calendar":
+                    given[opt] = calendar_file(raw)
+                else:
+                    given[opt] = raw if not raw.lstrip().startswith("{") else json.loads(raw)
             except (OSError, ValueError) as e:
                 sys.exit(f"{opt}: {args[i + 1]} is not readable ({e})")
             del args[i:i + 2]
     calendar = given.get("--calendar")
     flags, rest = {a for a in args if a.startswith("--")}, [a for a in args if not a.startswith("--")]
-    if flags - {"--check", "--uploaded"} or len(flags) > 1:
+    every = "--all" in flags  # with --check only: every line, as the export prints them, and nothing written
+    flags.discard("--all")
+    if flags - {"--check", "--uploaded"} or len(flags) > 1 or (every and "--check" not in flags):
         sys.exit(cli.usage(__doc__, __file__))
     if "--uploaded" in flags and len(rest) < 2:
         sys.exit("--uploaded <out dir> <file> ...: name the files you uploaded (the export's \"upload:\" line), or "
@@ -1096,7 +1247,10 @@ def main():
         if never:
             print(f"never recorded as uploaded: {' '.join(never)}")
         return
-    files, checks, summary = build(env, now, calendar, given.get("--page"))
+    quiet = "--check" in flags and not every  # only the new lines, and a folder line names FOLDER_IDS jobs at most
+    files, checks, summary = build(env, now, calendar, FOLDER_IDS if quiet else None)
+    # The lines that name a page come first, and --check prints them at every call: each asks for a refresh.
+    pages = page_check(given["--page"]) if "--page" in given else []
     behind = []
     if "--check" in flags and os.path.isfile(uploads_path(env)):
         # The records against what is on the page, without writing: each file as the export would write it.
@@ -1104,12 +1258,13 @@ def main():
             on_page = json.load(fh).get("files", {})
         behind = [name for name, rows in files if digest(name, rows) != on_page.get(name)]
         if behind:
-            checks.insert(0, f"the page is behind the records: {' '.join(behind)} -> export, upload them, then "
-                             "--uploaded")
+            pages.insert(0, f"the page is behind the records: {' '.join(behind)} -> export, upload them, then "
+                            "--uploaded")
     if "--check" in flags:
         line = questions_check(env)
         if line:
-            checks.insert(1 if behind else 0, line)
+            pages.insert(1 if behind else 0, line)
+    checks = pages + checks
     if "--check" not in flags:
         out_dir = rest[0]
         os.makedirs(out_dir, exist_ok=True)
@@ -1125,9 +1280,23 @@ def main():
         changed = [name for name in FILES if digest_file(os.path.join(out_dir, name)) != on_page.get(name)]
         print("upload:", " ".join(changed) or "none")
         print("unchanged:", " ".join(name for name in FILES if name not in changed) or "none")
+    if not quiet:
+        for line in checks:
+            print("check:", line)
+        print(f"check: {len(checks)} mismatches")
+        return
+    kept = seen_lines(env, now.date().isoformat())  # None: nothing kept today, so every line is new
+    before = kept or []
+    new = [line for line in checks if line not in before]
     for line in checks:
-        print("check:", line)
-    print(f"check: {len(checks)} mismatches")
+        if line in pages or line.startswith(EVERY_CALL) or line in new:
+            print("check:", line)
+    # A call without --calendar says nothing about the calendar: its lines stay kept for the next call with one.
+    carried = [] if calendar is not None else [x for x in before if x.startswith("calendar: ") and x not in checks]
+    failed = keep_seen(env, now, checks + carried, kept)
+    if failed:
+        print(f"check: the seen lines were not kept: {failed}")
+    print(f"check: {len(checks)} mismatches ({len(new)} new, {len(checks) - len(new)} unchanged)")
 
 
 if __name__ == "__main__":
