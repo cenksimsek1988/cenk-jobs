@@ -1,0 +1,8 @@
+{
+ "_about": "What career_view.py migrate moves out of the master record (schema 1 to 2): only keys the plugin itself writes (init_career_folder.py, questions.py). The person's own career-migrate.json beside the master record adds to these lists. log: top-level keys to career-log.jsonl, one line a list item (decisions: the items whose scope is not employer). archive: top-level keys to archive/<key>.json. fact_holders: top-level keys or dotted paths of lists whose fact lines go to facts. log_key_patterns: regular expressions on a key's name, at any depth, to the log.",
+ "version": 1,
+ "log": ["learnings", "decisions"],
+ "archive": ["open_questions", "sources"],
+ "fact_holders": [],
+ "log_key_patterns": []
+}

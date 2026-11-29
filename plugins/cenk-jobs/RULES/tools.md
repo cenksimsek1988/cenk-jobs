@@ -103,6 +103,9 @@ folder>/job-search.env"`.
   first-person words, 40 facts as one string, 5 keys outside the vocabulary, 9 items with no id`.
 - `career_view.py evidence --job <id> --limit <n>`: at schema 2, the bullets whose tags meet the job's fit
   result, as `[{id, text}]`. Example: `evidence --job J7 --limit 5`.
+- `career_view.py migrate [--apply] [--steps <a,b>]`: the master record from schema 1 to 2, the only writer of
+  `meta.schema`; a dry run by default, counts and key names only; with the person, by
+  `references/career-migration.md`. Example: `migrate --steps answers`.
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file; with `--write-back` it writes `letter_txt` and `letter_pdf` into that job of the file

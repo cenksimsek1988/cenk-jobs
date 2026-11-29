@@ -42,6 +42,15 @@ python -I career_view.py check                  counts only, never a value: valu
                                                  bullets with no id. Example: check: 12 values over 80 characters, 3
                                                  with first-person words, 40 facts as one string, 5 keys outside the
                                                  vocabulary, 9 items with no id
+python -I career_view.py migrate [--apply] [--steps <a,b,...>]
+                                                 the master record from schema 1 to 2, the only command that sets
+                                                 meta.schema: a dry run by default (writes nothing; counts and key
+                                                 names, never a value); --apply writes a byte copy first
+                                                 (<record>.before-migrate-<stamp>.json). Steps, in this order:
+                                                 answers, log, archive, facts, bullet-ids (default: all); the moves
+                                                 come from templates/career-migrate.json and the person's
+                                                 career-migrate.json beside the record. A second run changes nothing.
+                                                 More: migratelib.py, references/career-migration.md
 python -I career_view.py evidence --job <id> [--limit <n>]
                                                  a record at schema 2: the bullets whose skills or domain tags meet the
                                                  job's must-haves, gaps and requirements (its fit result in the
@@ -127,9 +136,13 @@ def option(name):
 
 
 env_arg, out, set_to, old_arg = option("--env"), option("--out"), option("--set"), option("--old")
-job_arg, limit_arg = option("--job"), option("--limit")
-new_key = "--new-key" in args
-args = [a for a in args if a != "--new-key"]
+job_arg, limit_arg, steps_arg = option("--job"), option("--limit"), option("--steps")
+new_key, apply_arg = "--new-key" in args, "--apply" in args
+args = [a for a in args if a not in ("--new-key", "--apply")]
+if args == ["migrate"]:
+    # Schema 1 to 2 (0.66.0): a dry run unless --apply; migratelib.py holds the steps and the order of writes.
+    import migratelib
+    sys.exit(migratelib.main(jsenv.load(env_arg, __file__), apply_arg, steps_arg))
 if len(args) == 2 and args[0] == "pay":
     # One city's pay figure from PAY_TABLE; --set adds or changes it (worked out once from the pay rule).
     from trackerlib import pay_table
@@ -322,7 +335,9 @@ if len(args) == 2 and args[0] in ("get", "answer"):
             name = args[1] if args[0] == "answer" else names[1]
             if name not in given:
                 sys.exit("not in the records" if args[0] == "answer" else f"no such key: {args[1]}")
-            print(given[name] if args[0] == "answer" else json.dumps(given[name], ensure_ascii=False))
+            # A text as it is; any other answer (one left in form_answers) as JSON, as at schema 1.
+            print(given[name] if args[0] == "answer" and isinstance(given[name], str)
+                  else json.dumps(given[name], ensure_ascii=False))
         elif len(names) == 1:
             print(json.dumps(given, ensure_ascii=False))
         else:

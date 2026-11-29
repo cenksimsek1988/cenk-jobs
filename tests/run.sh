@@ -11035,6 +11035,827 @@ check "careerlib 0.65.0: a parts file with no schema-2 set applies as written at
 check "0.65.0: a half-migrated record at 2 read without loss; an old question's key stored; a profile not read" \
     t65 half
 check "0.65.0: no write command of the release sets meta.schema" t65 nometa
+# --- 0.66.0 (the plan's commit 13, part two): career_view.py migrate ---
+# h66: a made-up record at schema 1 that holds every case, migrated whole (a dry run, --apply, --apply again);
+# h66s: the same, --steps answers then the rest; h66r: a save that fails after the log was written, then --apply
+# again; h66m: a marker of another digest; h66t: the record changed meanwhile; h66p: decisions with no scope;
+# h66x: unusable migration files. Each folder is kept as {path: sha256} (n66-tree-<name>.json) to see what changed.
+for h66 in h66 h66s h66r h66m h66t h66p h66x; do mkhome "$T/$h66" flat; done
+cat >"$T/f66.py" <<'PYEOF'
+import json
+import os
+import sys
+
+# Made-up texts no line of the script could print by chance; dates of 1999, which no stamp of a run holds.
+LONG = "Yes, from the first of February; a later date is possible when the notice period at Acme runs longer."
+SPACED = "  " + "Jane-spaced: open to a later start when the team at Acme asks for one, for a month or two more.  "
+RECORD = {
+    "meta": {"about": "The made-up master record of Jane Doe."},
+    "profile": {"headline": "Backend engineer", "summary": "I built payment services at Acme.", "initials": "Zq",
+                "summary_words": "jane-typed-summary",
+                "facts": ["interview.no_calls_before: jane-ten-sharp (1999-11-06)"]},
+    "experience": [
+        {"employer": "Acme", "title": "Senior Engineer",
+         "achievements": ["Led a team of five at Acme.", {"text": "Moved the payments service to Java 21."},
+                          {"id": "acme-x", "text": "Wrote the Go tooling.", "typed_words": "jane-typed-tooling"}]},
+        {"id": "e1", "employer": "Beta Ltd", "title": "Engineer", "bullets": [{"text": "Built an API for Beta."}]}],
+    "education": [{"school": "Example University", "degree": "BSc Computer Science"}],
+    "skills": {"levels": {"Java": "jane-expert-level"}, "notes": ["skill.java_years: 9 (1999-11-01)"]},
+    "preferences": {"locations": {"places": ["Jane-Rome-place"]}, "work_modes": ["jane-remote-mode"],
+                    "pay": {"private": True, "rules": [{"city": "Jane-Rome-place", "min": 61000}]}},
+    "answers": {"heard_from": {"value": "a job board", "as_of": "1999-12-31", "source": "jane-chat"}},
+    "form_answers": {
+        "_about": "Answers Jane gave for forms.",
+        "notice_period": {"answer": "jane-one-month", "date": "1999-11-05", "source": "jane-chat",
+                          "question": "What is your notice period?", "typed": "jane-typed-notice",
+                          "history": [{"answer": "jane-two-months", "date": "1999-10-01", "source": "jane-chat"}]},
+        "relocation": "no relocation",
+        "start_date": {"answer": LONG, "date": "1999-11-06", "source": "jane-chat",
+                       "question": "When can you start?"},
+        "visa": {"answer": "jane-not-needed", "date": "1999-11-07", "source": "jane-chat", "status": "pending"},
+        "heard_from": {"answer": "a friend at Acme", "date": "1999-11-08", "source": "jane-chat"},
+        "years_of_experience": {"answer": 10, "date": "1999-11-05"},
+        "pay_expectation": {"answer": "75000 EUR a year", "date": "5 Nov"},
+        # Left in form_answers, counted, read the same after: a boolean, a list, an object, an empty text, a long
+        # text with spaces around it.
+        "remote_ok": {"answer": True, "date": "1999-11-09"},
+        "tools": {"answer": ["jane-tool-go", "jane-tool-java"], "date": "1999-11-09"},
+        "address_note": {"answer": {"jane-street": "jane-street-one"}, "date": "1999-11-09"},
+        "empty_one": "",
+        "motivation": {"answer": SPACED, "date": "1999-11-09"}},
+    "notes": ["contract.type: permanent (1999-11-06)", "Ask Beta Ltd about the team."],
+    "facts": ["contract.hours: 40 (1999-11-06)"],
+    "cv_rules": [{"rule": "two pages", "date": "1999-11-01"}],
+    "never_claim": ["a PhD"],
+    "decisions": [{"date": "1999-11-01", "scope": "employer", "employer": "Acme", "decision": "jane-allow"},
+                  {"date": "1999-11-02", "scope": " Employers ", "employer": "Beta Ltd", "decision": "jane-ask"},
+                  {"date": "1999-11-02", "scope": "cv", "decision": "CV of two pages"},
+                  {"date": "1999-11-03", "decision": "no photo on the CV"}],
+    "learnings": ["1999-11-01: Workday forms take a while.", "1999-11-02: Greenhouse asks for a letter."],
+    "open_questions": [{"q": "Is a car needed at Beta Ltd?", "status": "jane-open-state"}],
+    "sources": [],
+    "cv_revision_history": [{"date": "1999-10-01", "change": "a shorter summary"}],
+    "conversion_notes": "Converted from the old CV document in October.",
+}
+OWN = {"version": 1, "log": ["conversion_notes"], "archive": ["cv_revision_history"],
+       "fact_holders": ["notes", "profile.facts"], "log_key_patterns": ["_words$"]}
+# An earlier migration's archive file of the same key: never overwritten.
+EARLIER = {"archived": "1999-10-01", "migration": "1999-10-01T09:00:00", "key": "open_questions", "value": ["old"]}
+# Decisions with no scope, and a text under facts that is no fact line.
+PLAIN = {"decisions": [{"date": "1999-11-02", "decision": "CV of two pages"}, "no photo on the CV"],
+         "learnings": ["1999-11-01: Workday forms take a while."],
+         "facts": ["contract.hours: 40 (1999-11-06)", "jane-not-a-fact-line"]}
+BAD = {"json": "{", "pattern": {"version": 1, "log_key_patterns": ["x" * 101]},
+       "regex": {"version": 1, "log_key_patterns": ["(open"]}, "unknown": {"version": 1, "move": []},
+       "kept": {"version": 1, "archive": ["form_answers"]}, "both": {"version": 1, "log": ["notes"],
+                                                                     "archive": ["notes"]},
+       "name": {"version": 1, "archive": ["../outside"]}, "version": {"version": 2},
+       "list": {"version": 1, "log": "learnings"},
+       # A pattern that meets what the steps own, or a field name of schema 2.
+       "p-answers": {"version": 1, "log_key_patterns": ["_answers$"]},
+       "p-date": {"version": 1, "log_key_patterns": ["date"]},
+       "p-value": {"version": 1, "log_key_patterns": ["value"]}, "p-id": {"version": 1, "log_key_patterns": ["id"]},
+       "device": {"version": 1, "archive": ["Com1"]}, "device2": {"version": 1, "archive": ["nul.json"]}}
+# Top-level answers a record at 1 holds that no reader at 2 takes: --apply refused, nothing written.
+SHAPES = {"text": {"why_acme": "jane-plain-why"}, "list": ["jane-x"], "value": {"k": {"value": ["jane-a"]}}}
+
+
+def write(path, data, ascii_only=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        if isinstance(data, str):
+            f.write(data)
+        else:
+            json.dump(data, f, ensure_ascii=ascii_only, indent=1)
+
+
+def main(mode, home):
+    folder = f"{home}/career-records"
+    if mode == "record":
+        write(f"{folder}/career.json", RECORD)
+        write(f"{folder}/career-migrate.json", OWN)
+        write(f"{folder}/archive/open_questions.json", EARLIER)
+    elif mode == "own2":  # the person's lists, one key more
+        write(f"{folder}/career-migrate.json", dict(OWN, log=OWN["log"] + ["never_claim"]))
+    elif mode == "own":
+        write(f"{folder}/career-migrate.json", OWN)
+    elif mode == "schema3":
+        write(f"{folder}/career.json", dict(RECORD, meta={"schema": 3}))
+    elif mode == "plain":
+        write(f"{folder}/career.json", PLAIN)
+    elif mode.startswith("shape-"):
+        write(f"{folder}/career.json", dict(RECORD, answers=SHAPES[mode[6:]]))
+    elif mode == "surrogate":  # an archived value no file can hold (a lone surrogate, as JSON's escape)
+        write(f"{folder}/career.json", dict(RECORD, cv_revision_history=["jane" + chr(0xD800)]), ascii_only=True)
+        write(f"{folder}/career-migrate.json", OWN)
+    elif mode.startswith("bad-"):
+        write(f"{folder}/career.json", RECORD)
+        write(f"{folder}/career-migrate.json", BAD[mode[4:]])
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+cat >"$T/t66.py" <<'PYEOF'
+import collections
+import copy
+import hashlib
+import json
+import os
+import re
+import sys
+
+part, tmp, scripts = sys.argv[1:4]
+sys.path.insert(0, tmp)
+sys.path.insert(0, scripts)
+import f66  # noqa: E402  (the made-up records)
+
+out = lambda name: open(f"{tmp}/n66-{name}.out", encoding="utf-8").read()  # noqa: E731
+err = lambda name: open(f"{tmp}/n66-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+code = lambda name: err(name)[-1]  # noqa: E731
+load = lambda path: json.load(open(path, encoding="utf-8"))  # noqa: E731
+tree = lambda name: load(f"{tmp}/n66-tree-{name}.json")  # noqa: E731
+lines = lambda path: [json.loads(x) for x in open(path, encoding="utf-8")]  # noqa: E731
+SIX = ("screen", "fit", "facts", "form", "letter", "review")
+KEYS = [k for k in f66.RECORD["form_answers"] if not k.startswith("_")]
+LOGGED = ("typed", "question", "history")
+
+
+def leaves(value):
+    """Every text and number of a value, at any depth, as texts (key names are not values)."""
+    if isinstance(value, dict):
+        return [x for inner in value.values() for x in leaves(inner)]
+    if isinstance(value, list):
+        return [x for inner in value for x in leaves(inner)]
+    return [] if value is None or isinstance(value, bool) else [str(value)]
+
+
+# Values of the fixture no line of migrate may print: every text (dates of 1999 and the short "Zq" among them) that
+# is no part of a key name of the record (key names may be printed), and the made-up pay figures. A bare number is
+# left out: a count could hold it.
+NAMES = set()
+
+
+def key_names(value):
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            NAMES.add(key)
+            key_names(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            key_names(inner)
+
+
+key_names(f66.RECORD)
+NAMES.add("career-migrate.pending.json")  # the marker's name holds "pending", a status of the fixture
+SECRET = sorted({x for x in leaves(f66.RECORD) + leaves(f66.PLAIN) + leaves(f66.SHAPES) if x.strip()
+                 and not any(x in name for name in NAMES) and not re.fullmatch(r"[0-9]+", x)} | {"61000", "75000"})
+assert "1999-12-31" in SECRET and "Zq" in SECRET
+
+
+def clean(*names):
+    for name in names:
+        text = out(name) + "\n".join(err(name))
+        found = [v for v in SECRET if v in text]
+        assert not found, (name, found)
+
+
+def changed(one, two):
+    """The files that differ between two snapshots ({path: sha256}), added and removed ones too."""
+    return sorted(p for p in set(one) | set(two) if one.get(p) != two.get(p))
+
+
+def step(path):
+    """"a.b[2].c" as [("a", None), ("b", 2), ("c", None)]."""
+    out_ = []
+    for bit in path.split("."):
+        found = re.fullmatch(r"([^\[\]]+)(?:\[([0-9]+)\])?", bit)
+        out_.append((found.group(1), int(found.group(2)) if found.group(2) else None))
+    return out_
+
+
+def put_back(record, path, value):
+    """A key the log took by pattern, set again at its path."""
+    holder, steps = record, step(path)
+    for name, at in steps[:-1]:
+        holder = holder[name] if at is None else holder[name][at - 1]
+    name, at = steps[-1]
+    assert at is None, path
+    holder[name] = value
+
+
+def rebuild(after, log, archive):
+    """The old record from the record, the log and the archive (see the check's name)."""
+    old = copy.deepcopy(after)
+    meta = old["meta"]
+    del meta["schema"], meta["migrated"]
+    for held in archive:
+        old[held["key"]] = held["value"]
+    items, extra, pattern = collections.defaultdict(list), collections.defaultdict(dict), []
+    for line in log:
+        steps = step(line["path"])
+        if steps[0][0] == "form_answers":
+            extra[steps[1][0]][steps[2][0]] = line["value"]
+        elif len(steps) == 1 and steps[0][1] is not None:
+            items[steps[0][0]].append((steps[0][1], line["value"]))
+        elif len(steps) == 1:
+            old[steps[0][0]] = line["value"]
+        else:
+            pattern.append(line)
+    for name, pairs in items.items():
+        held = old.setdefault(name, [])
+        for at, value in sorted(pairs, key=lambda p: p[0]):
+            held.insert(at - 1, value)
+    for line in pattern:
+        put_back(old, line["path"], line["value"])
+    answers, form = {}, dict(old.get("form_answers", {}))
+    for key, entry in old.pop("answers").items():
+        if key in f66.RECORD["answers"]:
+            answers[key] = entry
+        elif key.startswith("_"):
+            form[key] = entry
+        elif set(entry) <= {"value", "long"} and key not in extra:
+            form[key] = entry.get("value", entry.get("long"))  # a plain text
+        else:
+            back = {"answer": entry.get("value", entry.get("long"))}
+            back.update({("date" if k == "as_of" else k): v for k, v in entry.items() if k not in ("value", "long")})
+            back.update(extra.get(key, {}))
+            form[key] = back
+    old["answers"], old["form_answers"] = answers, form
+    return old
+
+
+def fact_lines(facts):
+    return sorted(f"{x['key']}: {x['value']} ({x['as_of']})" if isinstance(x, dict) else x for x in facts)
+
+
+def plain_items(record):
+    """experience with the ids migrate gave left out and an achievement's text as {text}."""
+    given = {b.get("id") for item in f66.RECORD["experience"] for b in [item] + item.get("achievements", [])
+             + item.get("bullets", []) if isinstance(b, dict)}
+    out_ = []
+    for item in record["experience"]:
+        item = {k: v for k, v in item.items() if k != "id" or v in given}
+        for name in ("achievements", "bullets"):
+            if name in item:
+                item[name] = [{k: v for k, v in (b if isinstance(b, dict) else {"text": b}).items()
+                               if k != "id" or v in given} for b in item[name]]
+        out_.append(item)
+    return out_
+
+
+if part != "tree" and not part.startswith("do-"):  # h66's record before and after, its log and archive files
+    OLD, NEW = load(f"{tmp}/n66-before.json"), load(f"{tmp}/n66-after.json")
+    LOG = lines(f"{tmp}/n66-log.jsonl")
+    ARCHIVE = [load(f"{tmp}/n66-archive/{n}") for n in sorted(os.listdir(f"{tmp}/n66-archive"))]
+    THIS = [a for a in ARCHIVE if a.get("migration") != f66.EARLIER["migration"]]
+
+if part == "do-marker":  # t66.py do-marker <tmp> <scripts> <record>: a marker left by a run that wrote the record
+    record = sys.argv[4]
+    after = hashlib.sha256(open(record, "rb").read()).hexdigest()
+    json.dump({"migration": "1999-12-30T08:00:00", "digest": "0" * 64, "after": after, "lists": "",
+               "steps": ["answers"], "backup": "career.json.before-migrate-x.json"},
+              open(os.path.join(os.path.dirname(record), "career-migrate.pending.json"), "w", encoding="utf-8"))
+elif part.startswith("do-"):
+    # t66.py do-<how> <tmp> <scripts> <env file> <name>: migrate --apply in this process, with one fault: its save
+    # failing (do-cut), the record changed right after it was read (do-stale) or at the first archive file, after
+    # the marker (do-stale2), the second archive file failing (do-arch), the backup's sync failing (do-backup);
+    # stdout and stderr as run66 keeps them.
+    envf, name = sys.argv[4:6]
+    import jsenv
+    import migratelib
+    import recordlib
+    env = jsenv.load(envf)
+    full = OSError(28, "No space left on device")
+    if part == "do-cut":
+        def no_save(*_, **__):
+            raise full
+        recordlib.save = no_save
+    elif part in ("do-arch", "do-stale2"):
+        real, calls = migratelib.write_new, []
+
+        def write_new(*given):
+            calls.append(1)
+            if part == "do-arch" and len(calls) == 2:
+                raise full
+            if part == "do-stale2" and len(calls) == 1:
+                with open(env.path("MASTER_RECORD"), "ab") as f:
+                    f.write(b" ")
+            return real(*given)
+        migratelib.write_new = write_new
+    elif part == "do-backup":
+        def no_sync(f):
+            raise full
+        migratelib.synced = no_sync
+    else:
+        planned = migratelib.plan
+
+        def moved(*given):
+            made = planned(*given)
+            with open(env.path("MASTER_RECORD"), "ab") as f:
+                f.write(b" ")
+            return made
+        migratelib.plan = moved
+    with open(f"{tmp}/n66-{name}.out", "w", encoding="utf-8") as o, \
+            open(f"{tmp}/n66-{name}.err", "w", encoding="utf-8") as e:
+        sys.stdout, sys.stderr = o, e
+        try:
+            rc = migratelib.main(env, True, None)
+        except SystemExit as said:
+            rc = said.code
+        sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+        e.write(f"exit={rc}\n")
+elif part == "tree":  # t66.py tree <tmp> <scripts> <folder> <out>: {path: sha256} of every file under a folder
+    folder, target = sys.argv[4:6]
+    snap = {}
+    for root, _, files in os.walk(folder):
+        for name in files:
+            full = os.path.join(root, name)
+            snap[os.path.relpath(full, folder).replace(os.sep, "/")] = hashlib.sha256(
+                open(full, "rb").read()).hexdigest()
+    json.dump(snap, open(target, "w", encoding="utf-8"))
+elif part == "dry":
+    assert code("dry") == "exit=0" and err("dry") == ["exit=0"], err("dry")
+    assert tree("before") == tree("dry"), changed(tree("before"), tree("dry"))
+    clean("dry")
+    got = out("dry").splitlines()
+    assert got[0].startswith("dry run, nothing written: migrate of career-records/career.json at schema 1"), got
+    assert [x.split(":")[0] for x in got[1:]] == ["answers", "log", "archive", "facts", "bullet-ids", "facts",
+                                                 "size", "not taken", "check"], got
+    assert got[1] == ("answers: would move 4 keys to answers, 1 to long, 1 with typed words to the log, 2 with the "
+                      "question and 1 with a history to the log, 1 note keys (_) carried as they are, 1 keys answers "
+                      "holds already, read from answers after: heard_from: left in form_answers, 7 entries that are "
+                      "no text answer, an empty one, one whose date is not YYYY-MM-DD or one that would read "
+                      "otherwise: left"), got[1]
+    assert got[2] == ("log: would move 5 lines from 3 keys (learnings 2, decisions 2, conversion_notes 1), 2 keys by "
+                      "pattern (summary_words, typed_words) to career-log.jsonl"), got[2]
+    assert got[3] == "archive: would move 3 keys to archive/ (open_questions, sources, cv_revision_history)", got[3]
+    assert got[4] == ("facts: would move 2 fact lines into facts (notes 1, profile.facts 1), 1 converted under facts, "
+                      "fact lines left elsewhere: skills 1"), got[4]
+    assert got[5] == "bullet-ids: would give ids to 1 items and 2 bullets, 1 plain achievements made {id, text}"
+    # profile.facts is in fit and form at 1; their sets at 2 show no facts: said, so the person can choose.
+    assert got[6] == "facts: the lines of profile.facts leave the parts fit, form: their set at schema 2 shows no " \
+        "facts", got[6]
+    assert re.fullmatch(r"size: [0-9,]+ characters before, [0-9,]+ after", got[7]), got[7]
+    # The keys no step takes, largest first, each with its size: what the person's file may name.
+    sizes = [int(x.split(" ")[-1].replace(",", "")) for x in got[8][len("not taken: "):].replace(
+        " characters", "").split(", ")]
+    assert got[8].startswith("not taken: decisions ") and sizes == sorted(sizes, reverse=True), got[8]
+    assert got[9].endswith(" (after)") and got[9].startswith("check: "), got[9]
+elif part == "apply":
+    assert code("apply") == "exit=0", err("apply")
+    clean("apply")
+    got = out("apply").splitlines()
+    assert got[0] == "migrated: career-records/career.json is at schema 2, steps answers, log, archive, facts, " \
+        "bullet-ids", got[0]
+    assert got[1].startswith("answers: moved 4 keys") and got[5].startswith("bullet-ids: gave ids"), got
+    wrote = got[-1]
+    assert wrote.startswith("wrote: career-records/career.json.before-migrate-") and wrote.endswith(
+        ", career-records/archive/open_questions-2.json, career-records/archive/sources.json, "
+        "career-records/archive/cv_revision_history.json, 11 lines in career-records/career-log.jsonl, "
+        "career-records/career.json"), wrote
+    backup = wrote.split(", ")[0][len("wrote: "):]
+    assert re.fullmatch(r"career-records/career\.json\.before-migrate-[0-9]{8}-[0-9]{6}\.json", backup), backup
+    # The backup is a byte copy of the record as it was.
+    assert tree("apply")[backup] == tree("before")["career-records/career.json"]
+    import recordlib
+    sch = recordlib.schema("career")
+    assert NEW["meta"]["schema"] == 2 and recordlib.faults(NEW, sch, sch, "career") == [], \
+        recordlib.faults(NEW, sch, sch, "career")
+    assert set(NEW["meta"]["migrated"]) == {"answers", "log", "archive", "facts", "bullet-ids"}
+    # Written: the backup, the two archive files, the log, the record; outside the record's folder only the change
+    # log recordlib.save appends to; the earlier archive file and the person's migration file as they were.
+    assert changed(tree("before"), tree("apply")) == sorted([
+        backup, "career-records/archive/open_questions-2.json", "career-records/archive/sources.json",
+        "career-records/archive/cv_revision_history.json",
+        "career-records/career-log.jsonl", "career-records/career.json", "apply/changes.jsonl"]), \
+        changed(tree("before"), tree("apply"))
+    assert "career-records/career-migrate.pending.json" not in tree("apply")
+    assert load(f"{tmp}/n66-archive/open_questions.json") == f66.EARLIER
+    assert {a["key"] for a in THIS} == {"open_questions", "sources", "cv_revision_history"}
+    assert all(set(a) == {"archived", "migration", "key", "value"} for a in THIS)
+    assert all(set(x) == {"at", "migration", "path", "value"} for x in LOG) and len(LOG) == 11, LOG
+    # The answers: value or long, as_of; typed, question and history only in the log.
+    ans = NEW["answers"]
+    assert ans["notice_period"] == {"value": "jane-one-month", "as_of": "1999-11-05", "source": "jane-chat"}, ans
+    assert ans["start_date"] == {"long": f66.LONG, "as_of": "1999-11-06", "source": "jane-chat"}
+    assert ans["relocation"] == {"value": "no relocation"} and ans["visa"]["status"] == "pending"
+    assert ans["_about"] == f66.RECORD["form_answers"]["_about"] and ans["heard_from"] == f66.RECORD["answers"][
+        "heard_from"]
+    assert NEW["form_answers"] == {k: f66.RECORD["form_answers"][k] for k in (
+        "heard_from", "years_of_experience", "pay_expectation", "remote_ok", "tools", "address_note", "empty_one",
+        "motivation")}
+    assert not any(k in json.dumps(NEW) for k in ("jane-typed", "What is your notice period?"))
+    # facts and ids
+    assert fact_lines(NEW["facts"]) == sorted(["contract.hours: 40 (1999-11-06)",
+                                               "contract.type: permanent (1999-11-06)",
+                                               "interview.no_calls_before: jane-ten-sharp (1999-11-06)"]), NEW["facts"]
+    assert NEW["notes"] == ["Ask Beta Ltd about the team."] and NEW["profile"]["facts"] == []
+    assert NEW["skills"] == f66.RECORD["skills"]  # a fact line elsewhere stays
+    ids = [b["id"] for item in NEW["experience"] for b in [item] + item.get("achievements", [])
+           + item.get("bullets", [])]
+    assert ids == ["e1_2", "e1_2-1", "e1_2-2", "acme-x", "e1", "e1-1"], ids
+    assert NEW["experience"][0]["achievements"][0] == {"id": "e1_2-1", "text": "Led a team of five at Acme."}
+    # " Employers " counts as employer: both stay.
+    assert NEW["decisions"] == f66.RECORD["decisions"][:2]
+    for key in ("learnings", "open_questions", "sources", "cv_revision_history", "conversion_notes"):
+        assert key not in NEW, key
+elif part == "same":
+    import careerlib
+    view = lambda name: json.loads(out(name))  # noqa: E731
+    old_form = f66.RECORD["form_answers"]
+    # What a part may lose: the log's and the archive's values (typed, question and history among them), and what
+    # every part at 2 leaves out by 0.65.0's rule: a pending item, an answer's source and status, a note key (_) of
+    # the answers; and the old text of a key answers already held (a value at 2 is never overwritten).
+    pending = [e for e in old_form.values() if isinstance(e, dict) and e.get("status") == "pending"]
+    allowed = set(leaves([x["value"] for x in LOG]) + leaves([a["value"] for a in THIS]) + leaves(pending)
+                  + leaves([{k: v for k, v in e.items() if k in ("source", "status")} for e in old_form.values()
+                            if isinstance(e, dict)])
+                  + leaves({k: v for k, v in old_form.items() if k.startswith("_") or k in f66.RECORD["answers"]})
+                  + [""])  # an empty answer: no part at 2 prints it
+    # A fact line of a holder the dry run named for a part: in the facts part after, as a fact.
+    losing = {name for x in out("dry").splitlines() if x.startswith("facts: the lines of ")
+              for name in x.split(" leave the parts ")[1].split(":")[0].split(", ")}
+    facts_after = {(f["key"], f["value"]) for f in view("after-facts")["facts"]}
+    for name in SIX:
+        assert code(f"before-{name}") == "exit=0" and code(f"after-{name}") == "exit=0", (name, err(f"after-{name}"))
+        before, after = view(f"before-{name}"), view(f"after-{name}")
+        have = collections.Counter(leaves(after))
+        missing = collections.Counter(leaves(before)) - have
+        for text in missing:
+            line = re.fullmatch(r"([\w.]+): (.+) \(([0-9-]+)\)", text)
+            assert text in allowed or (line and have[line.group(1)] and have[line.group(2)]) or (
+                line and name in losing and line.groups()[:2] in facts_after), (name, text)
+        # The answers each part prints: the same texts, but for the key answers already held.
+        if "form_answers" in before:
+            one, two = before["form_answers"], after["form_answers"]
+            text = lambda e: e.get("answer") if isinstance(e, dict) else e  # noqa: E731
+            settled = {k: text(e) for k, e in one.items() if not k.startswith("_") and k != "heard_from"
+                       and not (isinstance(e, dict) and e.get("status") == "pending") and text(e) != ""}
+            assert settled == {k: text(e) for k, e in two.items() if k != "heard_from"}, (name, one, two)
+    # career_view.py answer for every key: the same text, but for the pending one (at 1 answer printed it as
+    # stored; at 2 it is not in the records, as 0.65.0 reads it) and the key answers already held.
+    for key in KEYS:
+        if key in ("visa", "heard_from"):
+            continue
+        assert out(f"before-answer-{key}") == out(f"after-answer-{key}") and err(f"before-answer-{key}") == \
+            err(f"after-answer-{key}"), (key, out(f"before-answer-{key}"), out(f"after-answer-{key}"),
+                                         err(f"after-answer-{key}"))
+        assert code(f"after-answer-{key}") == ("exit=1" if key == "empty_one" else "exit=0"), key
+    # The answers left in form_answers read as at 1: a boolean, a list and an object as JSON, the spaces kept.
+    assert out("after-answer-remote_ok") == "true\n" and json.loads(out("after-answer-tools")) == [
+        "jane-tool-go", "jane-tool-java"] and out("after-answer-motivation") == f66.SPACED + "\n"
+    assert out("after-answer-visa") == "" and err("after-answer-visa") == ["not in the records", "exit=1"]
+    assert out("after-answer-heard_from") == "a job board\n"
+    # track.py sync's careerlib.answers_given: the same, but for the key answers already held.
+    one, two = careerlib.answers_given(OLD), careerlib.answers_given(NEW)
+    assert {k: str(v) for k, v in one.items() if k != "heard_from"} == \
+        {k: str(v) for k, v in two.items() if k != "heard_from"}, (one, two)
+elif part == "check":
+    # check at 2: no item without an id; one fact line, the one no holder named (skills); a long answer is not
+    # counted (long), the one left in form_answers is (motivation); the keys outside the vocabulary: visa and the
+    # five left in form_answers that no vocabulary names.
+    assert out("check") == "check: 1 values over 80 characters, 1 with first-person words, 1 facts as one string, " \
+        "6 keys outside the vocabulary, 0 items with no id\n", out("check")
+    assert out("check") == out("apply").splitlines()[-2] + "\n" == out("dry").splitlines()[-1].replace(
+        " (after)", "") + "\n"
+elif part == "rebuild":
+    old = rebuild(NEW, LOG, THIS)
+    holders = ("notes", "profile", "facts", "experience")
+    assert {k: v for k, v in old.items() if k not in holders} == \
+        {k: v for k, v in OLD.items() if k not in holders}, sorted(
+            k for k in set(old) | set(OLD) if old.get(k) != OLD.get(k))
+    assert {k: v for k, v in old["profile"].items() if k != "facts"} == \
+        {k: v for k, v in OLD["profile"].items() if k != "facts"}
+    # The fact lines: every one of the old record's, from its holders and facts, is a fact now.
+    assert fact_lines(old["facts"]) == fact_lines(OLD["facts"] + OLD["notes"][:1] + OLD["profile"]["facts"])
+    assert old["notes"] == OLD["notes"][1:] and old["profile"]["facts"] == []
+    assert plain_items(old) == plain_items(OLD)
+elif part == "again":
+    assert code("again") == "exit=0" and tree("apply") == tree("again"), changed(tree("apply"), tree("again"))
+    assert out("again") == "nothing to do: career-records/career.json is at schema 2 and steps answers, log, " \
+        "archive, facts, bullet-ids are done\n", out("again")
+    assert out("dry-again").splitlines()[0].endswith(": nothing to do") and tree("apply") == tree("dry-again")
+elif part == "steps":
+    # --steps answers, then the rest: the record, the log and the archive of all steps at once.
+    two = load(f"{tmp}/n66-s.json")
+    assert two == NEW, sorted(k for k in set(two) | set(NEW) if two.get(k) != NEW.get(k))
+    strip = lambda x: {k: v for k, v in x.items() if k not in ("at", "migration", "archived")}  # noqa: E731
+    assert [strip(x) for x in lines(f"{tmp}/n66-s-log.jsonl")] == [strip(x) for x in LOG]
+    held = sorted(os.listdir(f"{tmp}/n66-s-archive"))
+    assert held == sorted(os.listdir(f"{tmp}/n66-archive")), held
+    assert [strip(load(f"{tmp}/n66-s-archive/{n}")) for n in held] == [strip(load(f"{tmp}/n66-archive/{n}"))
+                                                                       for n in held]
+    assert out("s-answers").splitlines()[1].startswith("answers: moved 4 keys") and code("s-rest") == "exit=0"
+    assert out("s-rest").splitlines()[0].endswith("steps log, archive, facts, bullet-ids")
+elif part == "cut":
+    # A save that fails after the log was written: one line, what is written and where the backup is; the record
+    # as it was; the marker left. Then --apply again: each log line once, one archive file a key.
+    said = err("r-fail")
+    assert said[-1] == "exit=1" and len(said) == 2, said
+    assert said[0].startswith("migrate stopped at the record (OSError No space left on device): written: the "
+                              "backup career-records/career.json.before-migrate-"), said[0]
+    assert "11 lines in career-records/career-log.jsonl; not written: the record, as it was; run migrate --apply " \
+        "again to finish; the backup: career-records/career.json.before-migrate-" in said[0], said[0]
+    clean("r-fail", "r-again")
+    assert tree("r-fail")["career-records/career.json"] == tree("r-before")["career-records/career.json"]
+    assert "career-records/career-migrate.pending.json" in tree("r-fail")
+    assert code("r-again") == "exit=0" and "was cut short: it is finished now" in out("r-again"), out("r-again")
+    log = lines(f"{tmp}/n66-r-log.jsonl")
+    assert sorted(x["path"] for x in log) == sorted(x["path"] for x in LOG) and len(log) == 11, log
+    names = sorted(os.listdir(f"{tmp}/n66-r-archive"))
+    assert names == ["cv_revision_history.json", "open_questions-2.json", "open_questions.json",
+                     "sources.json"], names
+    backups = [p for p in tree("r-again") if ".before-migrate-" in p]
+    assert len(backups) == 1, backups
+    assert load(f"{tmp}/n66-r.json") == NEW and "career-records/career-migrate.pending.json" not in tree("r-again")
+elif part == "marker":
+    said = err("m")
+    assert said[-1] == "exit=1" and len(said) == 2 and said[0].startswith(
+        "career-records/career-migrate.pending.json: a migration (2026-11-28T10:00:00) is pending for the record as "
+        "it was then, not as it is now: nothing written; the person decides"), said
+    assert tree("m-before") == tree("m-after") and out("m") == "" and err("m-dry") == said
+elif part == "stale":
+    said = err("t")
+    assert said[-1] == "exit=3" and said[0] == "STALE: career-records/career.json changed since it was read: run the " \
+        "command again", said
+    assert changed(tree("t-before"), tree("t-after")) == ["career-records/career.json"]
+elif part == "plain":
+    got = out("p-dry").splitlines()
+    assert "decisions: no item carries a scope: kept whole" in got[2], got
+    assert "1 texts under facts that are no fact line: left" in got[4], got
+    clean("p-dry", "p-apply")
+    after = load(f"{tmp}/n66-p.json")
+    assert after["decisions"] == f66.PLAIN["decisions"] and "learnings" not in after
+    assert after["facts"] == [{"key": "contract.hours", "value": "40", "as_of": "1999-11-06"},
+                              "jane-not-a-fact-line"], after["facts"]
+    # The text left under facts does not fit schema 2: said, kept, and no refusal (no step wrote it).
+    assert "schema 2: 1 places no step writes do not fit career.schema.json, kept as they are: career facts[2]" \
+        in out("p-dry"), out("p-dry")
+elif part == "bad":
+    for name, want in (("json", "not valid JSON"), ("pattern", "log_key_patterns: a pattern over 100 characters"),
+                       ("regex", "is no regular expression"), ("unknown", "unknown key move"),
+                       ("kept", "archive: form_answers is moved by its own step, never named"),
+                       ("both", "notes under both log and archive"), ("name", "cannot be a file name"),
+                       ("version", "its version is not 1"), ("list", "log is not a list of texts"),
+                       ("p-answers", "'_answers$' meets form_answers, a field the steps own or schema 2 names"),
+                       ("p-date", "'date' meets "), ("p-value", "'value' meets "), ("p-id", "'id' meets "),
+                       ("device", "'Com1' is a device name on Windows"),
+                       ("device2", "'nul.json' is a device name on Windows")):
+        said = err(f"x-{name}")
+        assert len(said) == 2 and said[-1] == "exit=1" and "career-migrate.json: " in said[0] and \
+            want in said[0], (name, said)
+        assert out(f"x-{name}") == "" and tree(f"x-{name}-before") == tree(f"x-{name}-after"), name
+        clean(f"x-{name}")
+    assert err("x-steps") == ["--steps: no step pay (the steps: answers, log, archive, facts, bullet-ids)", "exit=1"]
+    assert err("x-schema3") == ["MASTER_RECORD is at schema 3: this plugin reads 1 and 2; update the plugin",
+                                "exit=1"], err("x-schema3")
+    assert tree("x-steps-before") == tree("x-steps-after")
+elif part == "shapes":
+    # H1: a top-level answers no reader at 2 takes: the dry run names the place, --apply is refused, nothing written.
+    for name, place in (("text", "answers.why_acme"), ("list", "answers"), ("value", "answers.k")):
+        line = f"--apply would be refused: {place}: not the shape of schema 2: settle it with the person first"
+        assert line in out(f"h-{name}-dry").splitlines() and code(f"h-{name}-dry") == "exit=0", (name, out(
+            f"h-{name}-dry"))
+        assert err(f"h-{name}") == [f"refused: {place}: not the shape of schema 2: settle it with the person first: "
+                                    "nothing written", "exit=1"], (name, err(f"h-{name}"))
+        assert tree(f"h-{name}-before") == tree(f"h-{name}-after"), name
+        clean(f"h-{name}-dry", f"h-{name}")
+elif part == "changelog":
+    # H3: recordlib.save replaced the record, then could not write its change-log row: the record on disk decides.
+    said = err("c")
+    assert said[-1] == "exit=1" and len(said) == 2 and said[0].startswith(
+        "the record is migrated; not written: its row in the change log (") and said[0].endswith(
+        "); marker removed"), said
+    assert out("c").startswith("migrated: career-records/career.json is at schema 2"), out("c")
+    assert load(f"{tmp}/n66-c.json") == NEW and "career-records/career-migrate.pending.json" not in tree("c-after")
+    clean("c")
+elif part == "archive":
+    # A write that fails at the second archive file: one line; the lists changed meanwhile stop a resume; with
+    # the lists as they were, --apply again: one file a key, each log line once.
+    said = err("a-fail")
+    assert said[-1] == "exit=1" and len(said) == 2 and said[0].startswith(
+        "migrate stopped at the archive (OSError No space left on device): written: the backup "), said
+    assert "career-records/archive/open_questions-2.json; not written: the record, as it was; run migrate --apply " \
+        "again to finish; the backup: career-records/career.json.before-migrate-" in said[0], said
+    assert err("a-lists")[-1] == "exit=1" and err("a-lists")[0].startswith(
+        "career-records/career-migrate.pending.json: the migration ") and \
+        "was cut short with other migration lists than career-migrate.json holds now: nothing written" in \
+        err("a-lists")[0], err("a-lists")
+    assert tree("a-lists-before") == tree("a-lists-after")
+    assert code("a-again") == "exit=0", err("a-again")
+    names = sorted(os.listdir(f"{tmp}/n66-a-archive"))
+    assert names == ["cv_revision_history.json", "open_questions-2.json", "open_questions.json",
+                     "sources.json"], names
+    log = lines(f"{tmp}/n66-a-log.jsonl")
+    assert sorted(x["path"] for x in log) == sorted(x["path"] for x in LOG), log
+    assert load(f"{tmp}/n66-a.json") == NEW
+    clean("a-fail", "a-lists", "a-again")
+elif part == "written":
+    # The record written and only the marker left: the dry run says so, --apply removes the marker, nothing else.
+    assert out("w-dry").splitlines()[0].endswith(": the migration 1999-12-30T08:00:00 wrote the record already: "
+                                                 "--apply removes the marker"), out("w-dry")
+    assert "career-records/career-migrate.pending.json" in tree("w-dry")
+    assert out("w").splitlines()[0].endswith("wrote the record already: marker removed") and code("w") == "exit=0"
+    assert out("w").splitlines()[1].startswith("nothing to do: "), out("w")
+    assert changed(tree("w-before"), tree("w-after")) == ["career-records/career-migrate.pending.json"]
+elif part == "stale2":
+    # H8: STALE after the marker: this run's marker removed, what stays said.
+    said = err("t2")
+    assert said[-1] == "exit=3" and said[0].startswith(
+        "the record changed while it was migrated: not written; this try's archive files and log lines stay "
+        "(migration ") and said[0].endswith("); run migrate again") and said[1].startswith("STALE: "), said
+    assert "career-records/career-migrate.pending.json" not in tree("t2-after")
+    assert "career-records/career.json" in changed(tree("t2-before"), tree("t2-after"))
+elif part == "surrogate":
+    said = err("u")
+    assert said[-1] == "exit=1" and said[0].startswith("migrate stopped at the archive (UnicodeEncodeError): "), said
+    assert not any(p.startswith("career-records/archive/cv_revision_history") for p in tree("u-after"))
+    assert tree("u-before")["career-records/career.json"] == tree("u-after")["career-records/career.json"]
+elif part == "backup":
+    # H6: a backup write that fails half-way leaves no file a reader could take for the backup.
+    said = err("b")
+    assert said == ["migrate stopped at the backup (OSError No space left on device): written: nothing; not "
+                    "written: the record, as it was", "exit=1"], said
+    assert tree("b-before") == tree("b-after")
+elif part == "notmarker":
+    for name in ("n-backup", "n-steps"):
+        assert err(name) == ["career-records/career-migrate.pending.json: cannot be read (ValueError): the person "
+                             "decides (the backups: career.json.before-migrate-*.json)", "exit=1"], (name, err(name))
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+f66() { "$PY" -I "$T/f66.py" "$@"; }
+t66() { p66=$1; shift; "$PY" -I "$T/t66.py" "$p66" "$T" "$S" "$@"; }
+# run66 <name> <command ...>: stdout in n66-<name>.out; stderr, then the exit code, in n66-<name>.err.
+run66() { name66=$1; shift; "$@" >"$T/n66-$name66.out" 2>"$T/n66-$name66.err"; echo "exit=$?" >>"$T/n66-$name66.err"; }
+tree66() { t66 tree "$H" "$T/n66-tree-$1.json"; }
+c66() { "$PY" -I "$S/career_view.py" "$@" --env "$ENVF"; }
+use "$T/h66"
+f66 record "$H"
+cp "$H/career-records/career.json" "$T/n66-before.json"
+tree66 before
+for p66 in screen fit facts form letter review; do run66 "before-$p66" c66 "$p66"; done
+K66="notice_period relocation start_date visa heard_from years_of_experience pay_expectation remote_ok tools"
+K66="$K66 address_note empty_one motivation"
+for k66 in $K66; do run66 "before-answer-$k66" c66 answer "$k66"; done
+run66 dry c66 migrate
+tree66 dry
+run66 apply c66 migrate --apply
+tree66 apply
+cp "$H/career-records/career.json" "$T/n66-after.json"
+cp "$H/career-records/career-log.jsonl" "$T/n66-log.jsonl"
+cp -r "$H/career-records/archive" "$T/n66-archive"
+for p66 in screen fit facts form letter review; do run66 "after-$p66" c66 "$p66"; done
+for k66 in $K66; do run66 "after-answer-$k66" c66 answer "$k66"; done
+run66 check c66 check
+run66 again c66 migrate --apply
+tree66 again
+run66 dry-again c66 migrate
+tree66 dry-again
+use "$T/h66s"
+f66 record "$H"
+run66 s-answers c66 migrate --apply --steps answers
+run66 s-rest c66 migrate --apply --steps log,archive,facts,bullet-ids
+cp "$H/career-records/career.json" "$T/n66-s.json"
+cp "$H/career-records/career-log.jsonl" "$T/n66-s-log.jsonl"
+cp -r "$H/career-records/archive" "$T/n66-s-archive"
+use "$T/h66r"
+f66 record "$H"
+tree66 r-before
+t66 do-cut "$ENVF" r-fail
+tree66 r-fail
+run66 r-again c66 migrate --apply
+tree66 r-again
+cp "$H/career-records/career.json" "$T/n66-r.json"
+cp "$H/career-records/career-log.jsonl" "$T/n66-r-log.jsonl"
+cp -r "$H/career-records/archive" "$T/n66-r-archive"
+use "$T/h66m"
+f66 record "$H"
+printf '%s\n' '{"migration": "2026-11-28T10:00:00", "steps": ["answers"],' \
+    ' "backup": "career.json.before-migrate-x.json",' \
+    ' "digest": "0000000000000000000000000000000000000000000000000000000000000000"}' \
+    >"$H/career-records/career-migrate.pending.json"
+tree66 m-before
+run66 m c66 migrate --apply
+run66 m-dry c66 migrate
+tree66 m-after
+# Markers that are no marker: a backup that is no text, no steps.
+printf '%s\n' '{"migration": "1999-12-30T08:00:00", "steps": ["answers"], "backup": 5}' \
+    >"$H/career-records/career-migrate.pending.json"
+run66 n-backup c66 migrate --apply
+printf '%s\n' '{"migration": "1999-12-30T08:00:00", "steps": []}' >"$H/career-records/career-migrate.pending.json"
+run66 n-steps c66 migrate --apply
+rm "$H/career-records/career-migrate.pending.json"
+# The record written and only the marker left (its digest of the record after).
+run66 w-apply c66 migrate --apply
+t66 do-marker "$H/career-records/career.json"
+tree66 w-before
+run66 w-dry c66 migrate
+tree66 w-dry
+run66 w c66 migrate --apply
+tree66 w-after
+# H1: answers at 1 that no reader at 2 takes.
+for s66 in text list value; do
+    f66 record "$H"
+    rm -f "$H"/career-records/career.json.before-migrate-* "$H/career-records/career-log.jsonl"
+    f66 "shape-$s66" "$H"
+    tree66 "h-$s66-before"
+    run66 "h-$s66-dry" c66 migrate
+    run66 "h-$s66" c66 migrate --apply
+    tree66 "h-$s66-after"
+done
+use "$T/h66t"
+f66 record "$H"
+tree66 t-before
+t66 do-stale "$ENVF" t
+tree66 t-after
+f66 record "$H"
+tree66 t2-before
+t66 do-stale2 "$ENVF" t2
+tree66 t2-after
+# H6: the backup's sync fails: no backup file left.
+f66 record "$H"
+rm -rf "$H/career-records/archive" "$H/career-records/career-log.jsonl" "$H"/career-records/career.json.before-*
+f66 record "$H"
+tree66 b-before
+t66 do-backup "$ENVF" b
+tree66 b-after
+# A value no file can hold, at the archive: one line, the record as it was.
+f66 surrogate "$H"
+tree66 u-before
+run66 u c66 migrate --apply
+tree66 u-after
+# H3: recordlib.save replaces the record, then cannot write the change log (a folder in its place).
+mkhome "$T/h66c" flat
+use "$T/h66c"
+f66 record "$H"
+mkdir "$H/apply/changes.jsonl"
+run66 c c66 migrate --apply
+tree66 c-after
+cp "$H/career-records/career.json" "$T/n66-c.json"
+# The second archive file fails; the person's lists change; back as they were, --apply again.
+mkhome "$T/h66a" flat
+use "$T/h66a"
+f66 record "$H"
+t66 do-arch "$ENVF" a-fail
+f66 own2 "$H"
+tree66 a-lists-before
+run66 a-lists c66 migrate --apply
+tree66 a-lists-after
+f66 own "$H"
+run66 a-again c66 migrate --apply
+cp "$H/career-records/career.json" "$T/n66-a.json"
+cp "$H/career-records/career-log.jsonl" "$T/n66-a-log.jsonl"
+cp -r "$H/career-records/archive" "$T/n66-a-archive"
+use "$T/h66p"
+f66 plain "$H"
+run66 p-dry c66 migrate
+run66 p-apply c66 migrate --apply
+cp "$H/career-records/career.json" "$T/n66-p.json"
+use "$T/h66x"
+for b66 in json pattern regex unknown kept both name version list p-answers p-date p-value p-id device device2; do
+    f66 "bad-$b66" "$H"
+    tree66 "x-$b66-before"
+    run66 "x-$b66" c66 migrate --apply
+    tree66 "x-$b66-after"
+done
+f66 record "$H"
+tree66 x-steps-before
+run66 x-steps c66 migrate --apply --steps answers,pay
+tree66 x-steps-after
+f66 schema3 "$H"
+run66 x-schema3 c66 migrate --apply
+check "career_view migrate 0.66.0: the dry run writes nothing and prints counts and key names, never a value" t66 dry
+check "career_view migrate 0.66.0: --apply: a byte-copy backup, schema 2 that passes the schema file, every move" \
+    t66 apply
+check "career_view migrate 0.66.0: every part, answer and answers_given read the same answers after the migration" \
+    t66 same
+check "career_view migrate 0.66.0: check after it: no item without an id, only the fact lines no holder named" \
+    t66 check
+check "career_view migrate 0.66.0: the old record is rebuilt from the record, the log and the archive" t66 rebuild
+check "career_view migrate 0.66.0: --apply a second time changes no file" t66 again
+check "career_view migrate 0.66.0: --steps answers, then the rest, equals all steps at once" t66 steps
+check "career_view migrate 0.66.0: a save that fails after the log: one line; again: each log line once" t66 cut
+check "career_view migrate 0.66.0: a marker of another digest stops the run, nothing written" t66 marker
+check "career_view migrate 0.66.0: a record changed since it was read is refused (STALE), nothing written" t66 stale
+check "career_view migrate 0.66.0: decisions with no scope stay whole; a text under facts that is no fact line stays" \
+    t66 plain
+check "career_view migrate 0.66.0: an unusable migration file, step or schema is one line, exit 1, nothing written" \
+    t66 bad
+check "career_view migrate 0.66.0: answers no reader at 2 takes: named by the dry run, --apply refused" t66 shapes
+check "career_view migrate 0.66.0: the record replaced but no change-log row: said so, the marker removed" \
+    t66 changelog
+check "career_view migrate 0.66.0: the second archive file fails; other lists stop the resume; again: each once" \
+    t66 archive
+check "career_view migrate 0.66.0: the record written and only the marker left: --apply removes the marker" \
+    t66 written
+check "career_view migrate 0.66.0: STALE after the marker: this run's marker removed, what stays said" t66 stale2
+check "career_view migrate 0.66.0: a value no file can hold stops at the archive in one line" t66 surrogate
+check "career_view migrate 0.66.0: a backup that fails half-way leaves no file" t66 backup
+check "career_view migrate 0.66.0: a marker with a backup that is no text, or no steps, is one line" t66 notmarker
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

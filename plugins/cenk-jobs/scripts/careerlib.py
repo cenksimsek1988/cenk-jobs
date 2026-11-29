@@ -42,7 +42,7 @@ PROFILE_KEYS = ("person", "private", "contacts")  # the profile's own: never a p
 # These three print the record as stored while the person has no file of their own: their output before 0.61.0.
 OLD_PARTS = ("screen", "fit", "facts")
 # career_view.py's own words: no part's name
-COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence")
+COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence", "migrate")
 TOP = ("version", "drop_keys", "drop_key_patterns", "parts")
 SET_2 = "schema 2"  # a parts file's set of parts for a record at schema 2, shaped as "parts"
 SCHEMAS = (1, 2)  # the shapes of the master record this plugin reads

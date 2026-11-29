@@ -10,7 +10,7 @@
       "required": ["schema"],
       "properties": {"schema": {"enum": [2]}}
     },
-    "answers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/answer"}},
+    "answers": {"type": "object", "patternProperties": {"^_": {}}, "additionalProperties": {"$ref": "#/$defs/answer"}},
     "experience": {"type": "array", "items": {"$ref": "#/$defs/job"}},
     "skills": {"type": ["array", "object"], "items": {"$ref": "#/$defs/skill"}},
     "scope": {"type": "object"},

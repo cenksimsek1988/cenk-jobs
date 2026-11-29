@@ -286,7 +286,8 @@ def rules(kind, rid, was, row):
     return out
 
 
-# --- schemas: a JSON Schema subset ($ref, type, enum, properties, additionalProperties, items, required, pattern) --
+# --- schemas: a JSON Schema subset ($ref, type, enum, properties, patternProperties, additionalProperties, items,
+# required, pattern) ---------------------------------------------------------------------------------------------
 
 _schemas = {}
 
@@ -357,6 +358,8 @@ def faults(value, node, root, where, unknown=True):
                 out.append((where, f"key '{key}' has spaces around it"))
             if key in props:
                 out += faults(sub, props[key], root, f"{where} {key}", unknown)
+            elif _pattern_node(node, key) is not None:
+                out += faults(sub, _pattern_node(node, key), root, f"{where} {key}", unknown)
             elif extra is False:
                 if unknown:
                     out.append((where, f"key '{key}' is not in the schema"))
@@ -368,6 +371,14 @@ def faults(value, node, root, where, unknown=True):
         for i, sub in enumerate(value):
             out += faults(sub, node["items"], root, f"{where}[{i + 1}]", unknown)
     return out
+
+
+def _pattern_node(node, key):
+    """The node of the first patternProperties entry whose pattern meets key, or None."""
+    for pattern, sub in (node.get("patternProperties") or {}).items():
+        if re.search(pattern, key):
+            return sub
+    return None
 
 
 def _spaced_keys(value, where):
@@ -397,7 +408,8 @@ def changed(old, new, node, root, where):
     if isinstance(old, dict) and isinstance(new, dict) and (not kinds or "object" in kinds):
         props, extra, out = node.get("properties", {}), node.get("additionalProperties", True), []
         for key, value in new.items():
-            sub = props.get(key, extra if isinstance(extra, dict) else None)
+            sub = props.get(key, _pattern_node(node, key))
+            sub = sub if sub is not None else extra if isinstance(extra, dict) else None
             if sub is not None:
                 out += changed(old.get(key, _MISSING), value, sub, root, f"{where} {key}")
         return out

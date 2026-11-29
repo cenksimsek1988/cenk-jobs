@@ -6,6 +6,49 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.66.0] - 2026-11-29
+
+The master record's migration. Commit 13 of the token refactor's plan, part two (finding F17):
+`career_view.py migrate` moves a master record from schema 1 to 2 and is the only writer of `meta.schema`. Built
+and tested on made-up records only; its first run is a dry run on a copy, with the person.
+
+### Added
+
+- `career_view.py migrate [--apply] [--steps <a,b>]` (`scripts/migratelib.py`): a dry run by default that writes
+  nothing and prints counts and key names only, never a value; steps in this order: `answers` (`form_answers` to
+  `answers`, a text over 80 characters to `long`, `date` to `as_of`; `typed`, `question` and `history` to the log),
+  `log` (named keys and keys by pattern to `career-log.jsonl`, one line an item; `decisions` only the items whose
+  scope is not employer, when one carries a scope), `archive` (named keys to `archive/<key>.json`, an existing file
+  never overwritten), `facts` (fact lines of the named holders to `facts` as `{key, value, as_of}`), `bullet-ids`
+  (`e<n>` and `<item id>-<n>`, an id never given twice). Example: `answers: would move 35 keys to answers, 4 to
+  long, 9 with typed words to the log`. Also printed: the size before and after, the keys no step takes with their
+  sizes, the parts a holder's fact lines leave, and `check`'s line as it would read after.
+- `--apply`: the backup `<record>.before-migrate-<stamp>.json` (a byte copy, read back), the marker
+  `career-migrate.pending.json`, the archive files, the log lines, then the record through `recordlib.save`
+  (`meta.schema` 2, `meta.migrated` `{step: date}`), then the marker goes. A run cut short is finished by the next
+  `--apply` (each log line and archive file once); a marker of another record state, or other migration lists,
+  stops it; a second `--apply` changes no file. Each file is synced before the next step. Refused before the first
+  write, nothing written: a record changed since it was read (STALE), a place the steps write that would not pass
+  `career.schema.json`, a planned record one of careerlib's readers at schema 2 refuses (the dry run names the
+  place). A STALE stop after the marker removes this run's marker; its archive files and log lines stay. When
+  `recordlib.save` replaced the record but could not write its change-log row, the line says the record is
+  migrated.
+- `templates/career-migrate.json`: the moves of the keys the plugin writes: `log` learnings and decisions,
+  `archive` open_questions and sources. The person's `career-migrate.json` beside the record adds to its lists. A
+  file that cannot be used is one line and exit 1. Example: `career-migrate.json: log is not a list of texts`. So
+  is a `log_key_patterns` entry that meets a field name of schema 2 or a key the steps own (example: `date`), and
+  an archive key that is a device name of Windows (example: `com1`).
+- `references/career-migration.md`: the road for the session that migrates with the person: the dry run on a copy,
+  what their file may name, `--apply`, going back, the steps that follow.
+
+### Changed
+
+- `recordlib.py` reads `patternProperties`; `career.schema.json` lets a key of `answers` that starts with `_` (a
+  note, carried over by the migration) be any value.
+- `RULES/tools.md`: the `career_view.py` lines name `migrate`.
+- `career_view.py answer` at schema 2: an answer that is no text (one left in `form_answers`) prints as JSON, as
+  at schema 1. Example: `true`, not `True`.
+
 ## [0.65.0] - 2026-11-29
 
 The master record in two shapes. Commit 13 of the token refactor's plan, part one (finding F17): the readers of
