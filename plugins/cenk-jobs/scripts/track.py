@@ -13,7 +13,11 @@ python -I track.py role <id> "<the real role>"                            the ro
                                                                            the posting's title and stored fit move into
                                                                            its history row; the status stays
 python -I track.py set --file <file>                                      many outcomes in one write: lines
-                                                                           "<id><TAB><status><TAB><note>"
+                                                                           "<id><TAB><status><TAB><note>"; every line
+                                                                           checked first (unknown ids named, the rest
+                                                                           written); a line equal to the saved status
+                                                                           and note (an empty note is the saved one)
+                                                                           adds no history
 python -I track.py set <id> <status> "<note>" [key=value ...]             record an outcome (and update fields, e.g.
                                                                            cv=<path> letter=<path>; letter=none:
                                                                            no letter was sent, the form had no field)
@@ -59,7 +63,8 @@ python -I track.py brief <id> [<id> ...]                                  the fi
                                                                            letter, answers, open points
 python -I track.py reopen [--weak] [--apply [--per-day N]]               the fits skipped only by a setting's cut the
                                                                            person's settings no longer make (APPLY_FITS
-                                                                           =high, LONG_SHOTS_PER_DAY=0), never sent;
+                                                                           =high, LONG_SHOTS_PER_DAY or WEAK_PER_DAY
+                                                                           =0), never sent;
                                                                            --weak: also the old score grade's "weak
                                                                            fit" skips, for a fresh fit check; --apply
                                                                            sets them back to found (old fit result in
@@ -81,6 +86,8 @@ python -I track.py regrade [--apply]                                      every 
                                                                            it saved
 python -I track.py list [<status>]                                        one line per job
 python -I track.py summary                                                counts by status (and screening verdict)
+python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
+                                                                           step), rejected, closed, no reply
 python -I track.py sync <journal.jsonl> [...]                             merge screening and preparation results
                                                                            into the tracker, print the queue
 python -I track.py split [--apply]                                        split the tracker: one summary row per job
@@ -512,6 +519,12 @@ def sync(journals):
     save(collapse(data, PATH))  # rows with a detail file go back to summary rows and their files
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
              for j in c["jobs"] if "prep" in j and j["status"] == "pending"]
+    # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
+    reached = el.at_limit(env, flat_jobs(data)) if env.get("EMPLOYER_CHECKS") else {}
+    over = [q for q in queue if el.limit_hit(q[0], reached)]
+    for name, j in over:
+        print(f"held: {j['id']} | {name} | {el.limit_hit(name, reached)}")
+    queue = [q for q in queue if q not in over]
     # The best grades first; inside a grade a job without a scope gap before one with it (a staff, head or director
     # role after a lead or EM role: no positive reply from those in the 19 Nov analysis), then the newest.
     queue.sort(key=lambda q: str(q[1].get("date") or next((h.get("date") for h in q[1].get("history") or []
@@ -519,13 +532,13 @@ def sync(journals):
     queue.sort(key=lambda q: any(g.get("kind") == "scope" for g in q[1]["prep"].get("gaps") or []
                                  if isinstance(g, dict)))
     queue.sort(key=lambda q: {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}.get(q[1]["prep"].get("grade"), 4))
-    # Long-shots and weak fits: at most LONG_SHOTS_PER_DAY a day together, counting today's submitted ones; the rest
-    # wait for a later day.
-    room = long_shot_room(data)
-    held = [q for q in queue if q[1]["prep"].get("grade") in LONG_SHOTS][room:]
-    queue = [q for q in queue if q not in held]
-    if held:
-        print(f"long-shots and weak fits waiting for a later day (LONG_SHOTS_PER_DAY): {len(held)}")
+    # Long-shots at most LONG_SHOTS_PER_DAY a day, weak fits at most WEAK_PER_DAY (0.51.0), each counting today's
+    # submitted ones; the rest wait for a later day.
+    for g, key in (("long-shot", "LONG_SHOTS_PER_DAY"), ("weak", "WEAK_PER_DAY")):
+        held = [q for q in queue if q[1]["prep"].get("grade") == g][grade_room(data, g):]
+        queue = [q for q in queue if q not in held]
+        if held:
+            print(f"{g} fits waiting for a later day ({key}): {len(held)}")
     for name, j in queue:
         p = j["prep"]
         print(j["id"], "|", name, "|", j["title"][:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
@@ -536,14 +549,12 @@ def sync(journals):
     print("verdicts:", counts, "| queue:", len(queue))
 
 
-LONG_SHOTS = ("long-shot", "weak")  # the grades LONG_SHOTS_PER_DAY limits together (0.46.0: a weak fit is no skip)
-
-
-def long_shot_room(data):
-    """How many more long-shots and weak fits may go today: LONG_SHOTS_PER_DAY minus those submitted today."""
-    cap = int(choices.value(env, "LONG_SHOTS_PER_DAY")[0] or 0)
+def grade_room(data, g):
+    """How many more fits of grade g (long-shot or weak) may go today: LONG_SHOTS_PER_DAY or WEAK_PER_DAY minus
+    those of that grade submitted today."""
+    cap = choices.per_day(env)[0 if g == "long-shot" else 1]
     sent = sum(1 for _, j in entries(data) if j.get("status") == "submitted" and j.get("applied") == today
-               and (j.get("grade") or (j.get("prep") or {}).get("grade")) in LONG_SHOTS)
+               and (j.get("grade") or (j.get("prep") or {}).get("grade")) == g)
     return max(cap - sent, 0)
 
 
@@ -552,11 +563,11 @@ def attach_prep(company, prep):
     below the person's APPLY_FITS is a skip with the reason, as in the workflow. An unread posting gets no prep: it
     stays "found", marked "unread", so the next run's fit check reads it again with its saved text."""
     level, settings = choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env)
-    long_shots = int(choices.value(env, "LONG_SHOTS_PER_DAY")[0] or 0)
+    long_shots, weak = choices.per_day(env)
     for pj in (prep or {}).get("jobs", []):
         for job in company["jobs"]:
             if job["id"] == pj.get("id"):
-                prep_job = choices.graded(pj, level, settings, long_shots)
+                prep_job = choices.graded(pj, level, settings, long_shots, weak)
                 if prep_job.get("grade") == "unread" and job.get("status") == "found":
                     job["unread"] = today
                     continue
@@ -781,7 +792,7 @@ def outcome_command(pipeline, job, rest):
 
 # --- the commands -------------------------------------------------------------------------------------------------
 if not args or args[0] not in ("add", "set", "todo", "wait", "step", "outcome", "show", "brief", "list", "summary",
-                               "sync", "split", "reopen", "regrade", "role"):
+                               "replies", "sync", "split", "reopen", "regrade", "role"):
     sys.exit(__doc__)
 cmd = args[0]
 
@@ -919,9 +930,21 @@ elif cmd == "set" and args[1:2] == ["--file"]:
     if skipped:
         print(f"set --file: {len(lines)} lines written, {skipped} not changed (named above)")
     ready()
+    # A line equal to what the job holds (status and note) adds no history row (0.51.0; seen: a catch-up file
+    # repeated every job's saved state, one history row each).
+    # Checked line by line as they are applied, so an id named twice is judged against its state at that line.
+    same, written = [], []
     for ln in lines:
+        _, row = find(data, ln[0])
+        if row.get("status") == ln[1] and (len(ln) < 3 or not ln[2] or row.get(NOTE, "") == ln[2]):
+            same.append(ln[0])
+            continue
         set_one(data, ln[0], ln[1], ln[2] if len(ln) > 2 else "", [])
-    save(data, [ln[0] for ln in lines])
+        written.append(ln[0])
+    if same:
+        print(f"set --file: {len(same)} line(s) equal to the saved status and note, no change: {', '.join(same[:10])}")
+    if written:
+        save(data, written)
     print(PAGES_BEHIND)
 elif cmd == "set":
     if len(args) < 3:
@@ -1050,8 +1073,9 @@ elif cmd == "brief":
         print("   reason:", (p.get("reason") or job.get(NOTE) or "")[:260])
 elif cmd == "reopen":
     # A fit skipped only by a setting's cut the person's settings no longer make (APPLY_FITS=high on a normal fit,
-    # LONG_SHOTS_PER_DAY=0 on a long-shot or weak one), never sent: back to found with the old fit result in its
-    # history row, so the next run's funnel checks and prepares it (collect_postings.py takes "reopened" rows).
+    # LONG_SHOTS_PER_DAY=0 on a long-shot, WEAK_PER_DAY=0 on a weak one), never sent: back to found with the old fit
+    # result in its history row, so the next run's funnel checks and prepares it (collect_postings.py takes
+    # "reopened" rows).
     # A cut job posted again under a new link is already back in the tracker (collect_postings.py lets it in): the
     # newer row wins and the old one stays skipped, so one job never gets two fit checks; of two cut rows of one job,
     # only the newest comes back.
@@ -1078,7 +1102,7 @@ elif cmd == "reopen":
     # A cut whose stored fit is a hard gap under today's fit rules stays skipped: a fresh fit check would skip it
     # again (0.46.8: an other-language role).
     rules = (choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env),
-             int(choices.value(env, "LONG_SHOTS_PER_DAY")[0] or 0))
+             *choices.per_day(env))
     hard = [t for t in cuts if str(choices.regraded(expand_row(PATH, t[1]).get("prep"), *rules).get("reason")
                                    or "").startswith("a hard gap")]
     cuts = [t for t in cuts if t not in hard]
@@ -1147,7 +1171,7 @@ elif cmd == "regrade":
     # information. Found and ended rows stay (a found one gets a fresh fit check; reopen grades its cuts again). A fit
     # the person chose to send over a cut stays, unless it is a hard gap now; an "unread" result changes nothing.
     rules = (choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env),
-             int(choices.value(env, "LONG_SHOTS_PER_DAY")[0] or 0))
+             *choices.per_day(env))
     # A row the person is working on is held, never skipped (0.47.0; seen 23 Nov: a marketplace row in vetting was
     # skipped by the must-haves of the posting that found it): an open to-do other than a sign-in click, or a PIPELINE
     # entry. The plan skill asks the person about each one: its real role (track.py role) or a skip by hand.
@@ -1256,6 +1280,29 @@ elif cmd == "role":
     print(f"{args[1]} {company.get('name', '')}: {shown[:60]} -> {real} ({job.get('status', '')}; the posting's fit "
           "is in its history)")
     print(PAGES_BEHIND)
+elif cmd == "replies":
+    # What sent applications brought, per fit grade (0.51.0): invited (a hiring step in PIPELINE), rejected or
+    # closed without a step, no reply yet. Counts only: which grades earn answers.
+    pipeline = recordlib.load(env, "pipeline", {})[0] if env.get("PIPELINE") else {}
+    table = collections.defaultdict(collections.Counter)
+    for _, row in companies(data):
+        if row.get("status") != "submitted":
+            continue
+        g = row.get("grade") or ((row.get("prep") or {}).get("grade") if not row.get(DETAILS)
+                                 else (expand_row(PATH, row).get("prep") or {}).get("grade")) or "-"
+        entry = pipeline_entry(pipeline, row["id"])
+        kind = ("invited" if entry.get("steps") or entry.get("stage") == "approved" else
+                "rejected" if entry.get("stage") == "rejected" else
+                "closed" if entry.get("stage") in ENDED_STAGE else "no reply")
+        table[g]["sent"] += 1
+        table[g][kind] += 1
+    cols = ("sent", "invited", "rejected", "closed", "no reply")
+    print(f"{'grade':10} " + " ".join(f"{c:>8}" for c in cols))
+    order = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
+    for g in sorted(table, key=lambda k: (order.get(k, 4), k)):
+        print(f"{g:10} " + " ".join(f"{table[g][c]:>8}" for c in cols))
+    total = sum(table.values(), collections.Counter())
+    print(f"{'total':10} " + " ".join(f"{total[c]:>8}" for c in cols))
 elif cmd == "list":
     for company, job in companies(data):
         if len(args) < 2 or job.get("status") == args[1]:

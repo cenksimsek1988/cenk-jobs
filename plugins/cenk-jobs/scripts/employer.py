@@ -67,6 +67,11 @@ python -I employer.py decide "<name>" <exclude|allow> [<category>] [--group]
                                                         exclude prints the employer's running applications ("running:
                                                         u021 | Engineer | sent 2026-11-14 | stage sent"), each one for
                                                         the withdrawal question
+python -I employer.py limit "<name>" <n> [<days>]      the employer's own stated limit on applications (example: "at
+                                                        most 3 applications in 90 days" -> 3 90); once its jobs
+                                                        submitted in those days reach it, collect_postings.py leaves
+                                                        its other roles out and track.py sync holds them; without
+                                                        <days> every sent job counts; 0 removes it
 python -I employer.py repair-clear [--apply]            an israel or defence "clear" with no fact or source
                                                         becomes "unknown"; prints the counts, and with --apply writes them after a backup
 python -I employer.py import-tracker                    fill EMPLOYER_CHECKS from an older {companies: [...]} tracker's
@@ -116,7 +121,8 @@ quick_flag = "--quick" in args
 args = [a for a in args if a != "--quick"]
 IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
-                               "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing"):
+                               "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
+                               "limit"):
     sys.exit(__doc__)
 cmd = args[0]
 
@@ -381,6 +387,16 @@ elif cmd == "decide":
                 for j in jobs_of:
                     print(f"running: {j.get('id', '')} | {j.get('title', '')} | sent {j.get('applied') or '?'} | "
                           f"stage {el.pipeline_row(pipeline, j.get('id')).get('stage', 'sent')}")
+elif cmd == "limit":
+    if len(args) not in (3, 4) or not all(a.isdigit() for a in args[2:]):
+        sys.exit('limit "<name>" <n> [<days>]: numbers; n = 0 removes the limit')
+    days = int(args[3]) if len(args) == 4 and int(args[3]) else None
+    el.record(env, args[1], limit=int(args[2]), limit_days=days)
+    print(args[1], "->", (f"at most {args[2]} applications" + (f" in {days} days" if days else ""))
+          if int(args[2]) else "no limit")
+    reached = el.at_limit(env, flat_jobs(recordlib.load(env, "tracker")[0]))
+    if el.limit_hit(args[1], reached):
+        print("reached:", el.limit_hit(args[1], reached), "- its other roles are left out")
 elif cmd == "repair-clear":
     path = env.path("EMPLOYER_CHECKS")
     data, base = recordlib.load(env, "employer-checks", {"employers": {}})

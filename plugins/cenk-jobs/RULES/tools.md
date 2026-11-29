@@ -7,18 +7,20 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 ## Records
 
 - `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), wait, todo (add, done,
-  list), show (`--full`), brief, list, summary, sync (a screening run's journal), split (summary rows and detail
-  files), reopen, regrade (the fits waiting to be sent, graded again under today's fit rules; a row the person is
-  working on is held), role (the role the person is really in, as the title; the posting's fit into history);
+  list), show (`--full`), brief, list, summary, replies (sent jobs per grade: invited, rejected, no reply), sync
+  (a screening run's journal), split (summary rows and detail files), reopen, regrade (the fits waiting to be
+  sent, graded again under today's fit rules; a row the person is working on is held),
+  role (the role the person is really in, as the title; the posting's fit into history);
   `PIPELINE`: step (add, done, cancel, set), outcome.
 - `records.py`: check: the records' faults by id (shape, sent, waits, links, dupes, steps, employer); writes nothing.
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record.
-- `logins.py`: login state: set, sync, show.
+- `logins.py`: login state: set, sync, show, remove (a wrong row; refused while a job waits on it).
 - `sessions.py`: the open sessions and the order to answer them: sync, set, order, show, lock, unlock.
 - `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
-  recheck-running, shared-update (`--apply`), outgoing (`--since`), split, repair-clear, import-tracker, merge.
+  recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the employer's stated application
+  limit), split, repair-clear, import-tracker, merge.
 - `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
   scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once), hold and
   release (a blocked source, until the person fixes it or says skip).

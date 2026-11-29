@@ -21,9 +21,10 @@ Keys (default first):
     APPLY           auto | list              fill and send, or only a list of fitting jobs with links
     APPLY_FITS      normal | high            auto-send high and normal fits (at most one kind of soft gap), or only
                                              high (none)
-    LONG_SHOTS_PER_DAY 0 | <n>               long-shots and weak fits (two or more kinds of soft gaps) auto-sent a day,
-                                             after the high and normal ones; 0: none, they stay listed for the
-                                             person
+    LONG_SHOTS_PER_DAY 0 | <n>               long-shots (two kinds of soft gaps) auto-sent a day, after the high and
+                                             normal ones; 0: none, they stay listed for the person
+    WEAK_PER_DAY    0 | <n>                  weak fits (three or more kinds of soft gaps) auto-sent a day, after the
+                                             long-shots; 0: none, listed for the person
     FIT_MODEL       sonnet | opus | opus-max the fit check's model: Sonnet (about 60k tokens an employer), Opus at
                                              medium effort (about 100k), which reads the requirements closer, or
                                              Opus at max effort (about 150-300k, estimated)
@@ -68,6 +69,7 @@ KEYS = {
     "CALENDAR": (("auto", "self"), "auto"),
     "MAX_NEW_PER_RUN": (None, "30"),
     "LONG_SHOTS_PER_DAY": (None, "0"),
+    "WEAK_PER_DAY": (None, "0"),
     "SESSION_MODEL": (("sonnet", "opus", "haiku", ""), "sonnet"),
     "FIT_MODEL": (("sonnet", "opus", "opus-max"), "sonnet"),
     "EMAILED_CODES": (("off", "on"), "off"),
@@ -141,8 +143,8 @@ def problem(key, value):
     if key == "ASK_FIRST":
         bad = [s for s in value.split(",") if s.strip() and s.strip() not in STEPS]
         return f"ASK_FIRST takes {', '.join(STEPS)}, comma-separated: got {', '.join(bad)}" if bad else None
-    if key == "LONG_SHOTS_PER_DAY":
-        return None if value.isdigit() else f"LONG_SHOTS_PER_DAY is a number: got {value!r}"
+    if key in ("LONG_SHOTS_PER_DAY", "WEAK_PER_DAY"):
+        return None if value.isdigit() else f"{key} is a number: got {value!r}"
     return None if value == "unlimited" or value.isdigit() else f"MAX_NEW_PER_RUN is a number or unlimited: got {value!r}"
 
 
@@ -269,6 +271,7 @@ def workflow_args(env):
     get = lambda k: value(env, k)[0]  # noqa: E731
     return {"writerModel": get("WRITER_MODEL"), "fitModel": get("FIT_MODEL"), "employerCheck": get("EMPLOYER_CHECK"),
             "apply": get("APPLY"), "applyFits": get("APPLY_FITS"), "longShots": int(get("LONG_SHOTS_PER_DAY") or 0),
+            "weak": int(get("WEAK_PER_DAY") or 0),
             "letters": get("LETTERS"), "askFirst": ask_first(env), "fit": fit_settings(env)}
 
 
@@ -280,11 +283,19 @@ def setting_cut(note, env):
     note = re.sub(r"^fit:\s*", "", str(note or "").strip())
     if note.startswith("not a high fit (APPLY_FITS=high)") and value(env, "APPLY_FITS")[0] != "high":
         return "APPLY_FITS"
-    room = value(env, "LONG_SHOTS_PER_DAY")[0]
-    if (re.match(r"(long-shot|weak): \d+ soft gap", note) and "(LONG_SHOTS_PER_DAY=0)" in note
-            and room.isdigit() and int(room) > 0):
-        return "LONG_SHOTS_PER_DAY"
+    # A weak fit's cut is WEAK_PER_DAY's since 0.51.0; one written before names LONG_SHOTS_PER_DAY.
+    cut = re.match(r"(long-shot|weak): \d+ soft gap.*\((LONG_SHOTS_PER_DAY|WEAK_PER_DAY)=0\)", note)
+    if cut:
+        key = "WEAK_PER_DAY" if cut.group(1) == "weak" else "LONG_SHOTS_PER_DAY"
+        room = value(env, key)[0]
+        if room.isdigit() and int(room) > 0:
+            return key
     return ""
+
+
+def per_day(env):
+    """(LONG_SHOTS_PER_DAY, WEAK_PER_DAY) as numbers: how many long-shots and weak fits may go a day."""
+    return tuple(int(value(env, k)[0] or 0) for k in ("LONG_SHOTS_PER_DAY", "WEAK_PER_DAY"))
 
 
 def gap_count(gaps):
@@ -371,7 +382,7 @@ def hires_elsewhere(job, settings=None):
     return f"hires only in {', '.join(hires)}, outside the person's places"
 
 
-def grade(job, apply_fits="normal", settings=None, long_shots=0):
+def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     """(grade, reason): high, normal, long-shot, weak or unread; a reason means the job is a skip, listed with it.
 
     A hard gap (place, work mode, eligibility, a required language, a security clearance, pay far under the rule, an
@@ -379,8 +390,8 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0):
     person's places: hires_elsewhere) is a skip with grade "". A
     posting not read in full is "unread", a skip that waits for the next run's fit check with
     the posting text. Else the kinds of soft gaps decide (0.46.0; 19 Nov reply analysis: 72% of rejections had two
-    or more gap groups, 31% of invitations): 0 high, 1 normal, 2 long-shot, 3 or more weak (gap_count). A long-shot or
-    a weak fit goes on only within LONG_SHOTS_PER_DAY (0: a skip, listed for the person); a normal fit with
+    or more gap groups, 31% of invitations): 0 high, 1 normal, 2 long-shot, 3 or more weak (gap_count). A long-shot
+    goes on only within LONG_SHOTS_PER_DAY, a weak fit within WEAK_PER_DAY (0: a skip, listed); a normal fit with
     APPLY_FITS=high is a skip. A read posting with no must-haves and no requirements counts one kind ("no
     evidence"): never high. The weighted score stays on the job as information (graded). Example: two stack gaps ->
     ("normal", ""); a domain gap with no adjacent fact -> ("long-shot", "long-shot: 2 soft gap kinds
@@ -410,16 +421,18 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0):
         n = max(n + 1, 2)
         what = "; ".join(x for x in (what, "the title asks " + ", ".join(title_absent) + ", not held") if x)
     g = "high" if n == 0 else "normal" if n == 1 else "long-shot" if n == 2 else "weak"
-    if g in ("long-shot", "weak") and not long_shots:
+    if g == "long-shot" and not long_shots:
         return g, f"{g}: {n} soft gap kinds (LONG_SHOTS_PER_DAY=0): {what}"
+    if g == "weak" and not weak:
+        return g, f"{g}: {n} soft gap kinds (WEAK_PER_DAY=0): {what}"
     if g == "normal" and apply_fits == "high":
         return g, f"not a high fit (APPLY_FITS=high): {what}"
     return g, ""
 
 
-def graded(job, apply_fits="normal", settings=None, long_shots=0):
+def graded(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     """The job with its grade and score; a job below the person's level becomes a skip with the reason."""
-    g, why = grade(job, apply_fits, settings, long_shots)
+    g, why = grade(job, apply_fits, settings, long_shots, weak)
     out = dict(job, grade=g)
     s = score(job, settings)
     if s is not None:
@@ -434,7 +447,7 @@ def graded(job, apply_fits="normal", settings=None, long_shots=0):
 OWN_SKIP = re.compile(r"^(fit:\s*)?(a hard gap: |unread: |(long-shot|weak): \d+ soft gap|not a high fit \()")
 
 
-def regraded(prep, apply_fits="normal", settings=None, long_shots=0):
+def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0):
     """A stored fit (a tracker row's prep) graded again under today's rules (track.py regrade, reopen; tune-search
     reuses it): the grade's own cut undone, then graded. A skip the fit check made itself (a closed posting) stays.
     A fit from before 0.46.0 has no gap kinds: only the other-language rule grades it again, its grade stays.
@@ -449,7 +462,7 @@ def regraded(prep, apply_fits="normal", settings=None, long_shots=0):
     if "gaps" not in fit:
         other = other_language(fit, settings)
         return dict(fit, action="skip", grade="", reason="a hard gap: " + other) if other else prep
-    return graded(fit, apply_fits, settings, long_shots)
+    return graded(fit, apply_fits, settings, long_shots, weak)
 
 
 def write(env, pairs):
@@ -485,10 +498,10 @@ def main():
             sys.exit("grade takes a prepared-jobs JSON file")
         env = jsenv.load(explicit, __file__)
         level, settings = value(env, "APPLY_FITS")[0], fit_settings(env)
-        long_shots = int(value(env, "LONG_SHOTS_PER_DAY")[0] or 0)
+        long_shots, weak = per_day(env)
         with open(rest[0], encoding="utf-8") as fh:
             for j in json.load(fh).get("jobs", []):
-                g = graded(j, level, settings, long_shots)
+                g = graded(j, level, settings, long_shots, weak)
                 print(" | ".join((str(j.get("id", "")), g.get("action", ""), g.get("grade") or "-",
                                   str(g.get("score", "-")), g.get("reason", ""))))
         return

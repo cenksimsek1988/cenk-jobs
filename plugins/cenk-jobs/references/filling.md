@@ -58,6 +58,8 @@ site's notes in `sites/<site>.md`. The safety rules here are `RULES.md`'s, in sh
   which fields are theirs. A notes file is no place to select.
 - A tab in another session's tab group cannot be seen: a form another session filled is filled again by the session
   that takes it over; say so, do not look for the tab.
+- (session) Years of experience, in total or of a skill: only the master record's `form_answers.years_of_experience`
+  line (example: "Java 9, Spring 7, total 12"); a skill it does not name is a question for the person, never a count.
 - (session) Every answer from the master record, and the person's own facts from their profile (`profilelib.py get <key>`):
   a health, family or identity answer only from `private.<key>`, read by the session that fills the form (never
   handed to a screen-and-prepare agent; an applier's brief carries the ones its form asks for). Anything they do not

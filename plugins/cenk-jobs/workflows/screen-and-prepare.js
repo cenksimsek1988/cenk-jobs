@@ -37,8 +37,8 @@
 //   companies[].lookup  the free lookup's line for that employer (employer_lookup.py), what the cheap check starts from
 //   companies[].quick  true when the free lookup (employer_lookup.py) could not decide the employer: the cheap
 //                 check (excl-quick:, Sonnet, at most 2 web searches) runs for it, before or after the fit check by order
-//   fit, longShots  the fit settings (weights, grade bands, channel notes, languages and platforms, the person's places
-//                 as scope) and LONG_SHOTS_PER_DAY (choices.py)
+//   fit, longShots, weak  the fit settings (weights, grade bands, channel notes, languages and platforms, the
+//                 person's places as scope), LONG_SHOTS_PER_DAY and WEAK_PER_DAY (choices.py)
 //   fitClues      optional: the earlier replies' clues file (feedback.py clues), read by the fit check
 //   searchFile jobs[].text_file  optional: a posting's saved text (fetch_jd.py --posting), read before the web
 //   models        optional {step: {model, effort}} for fit, quick, screen, verify, judge, form, writer, review, review_plain
@@ -247,7 +247,8 @@ const modelOf = step => ({ ...DEFAULT_MODELS[step], ...(((A.models || {})[step])
 // The fit grade, in code (choices.py grade does the same for the records). The fitter returns every gap with its
 // kind. A hard gap is a skip; a posting not read in full is "unread" (a skip; the next run reads it again with its
 // saved text); else the kinds of soft gaps decide: each kind counts 1, a domain kind with no adjacent real fact 2;
-// 0 high, 1 normal, 2 long-shot, 3 or more weak. A long-shot or a weak fit goes on only within LONG_SHOTS_PER_DAY (0: a skip, listed);
+// 0 high, 1 normal, 2 long-shot, 3 or more weak. A long-shot goes on only within LONG_SHOTS_PER_DAY, a weak fit within
+// WEAK_PER_DAY (0: a skip, listed);
 // with applyFits "high", normal is a skip. The weighted requirement score stays on the job as information.
 const SOFT = (A.fit && A.fit.soft) || ['missing_must_have', 'pay_below', 'seniority', 'stack', 'domain', 'scope', 'relocation']
 const FIT = A.fit || { weights: { title: 4, must_years: 3, must: 2, nice: 1 }, grades: { high: 80, normal: 65, long_shot: 50 }, channel_notes: {} }
@@ -331,7 +332,8 @@ const gradeOf = j => {
     what = [what, 'the title asks ' + titleAbsent.join(', ') + ', not held'].filter(x => x).join('; ')
   }
   const g = n === 0 ? 'high' : n === 1 ? 'normal' : n === 2 ? 'long-shot' : 'weak'
-  if ((g === 'long-shot' || g === 'weak') && !A.longShots) return [g, `${g}: ${n} soft gap kinds (LONG_SHOTS_PER_DAY=0): ${what}`]
+  if (g === 'long-shot' && !A.longShots) return [g, `${g}: ${n} soft gap kinds (LONG_SHOTS_PER_DAY=0): ${what}`]
+  if (g === 'weak' && !A.weak) return [g, `${g}: ${n} soft gap kinds (WEAK_PER_DAY=0): ${what}`]
   if (g === 'normal' && A.applyFits === 'high') return [g, `not a high fit (APPLY_FITS=high): ${what}`]
   return [g, '']
 }
@@ -417,7 +419,7 @@ CV versions: ${(A.cvs || []).map(v => v.variant + ' = ' + v.file).join('; ')}.
 ${FACTS}
 FOR EACH OF THESE JOBS:
 1. setup: the city and mode, with the assumptions the pay rule needs. Keep its id, title, apply_url, platform and variant exactly as given: never change a CV file, and cv_pdf is the file the CV versions give for that variant. The salary keeps its value from the fit check and becomes the figure the form gets: run ${FX} <salary> <its currency> <the form's currency> --per <year|month|day|hour> and keep the number after "typed:" (rounded up until its significant part ends in 0 or 5; example: 87920 USD a year, typed 90000). Its currency and period are those of the job's pay figure (field pay of the job in ${c.jobs_file || A.searchFile}; example: "75000 EUR gross a year" is EUR, year), else the pay rule's in the record. A salary of 0 (the form asks no pay) stays 0, with no ${FX}. If ${FX} fails, keep the salary and add "fx: <its error>" to needs.
-2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:". Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>".
+2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; years of experience (in total or of a skill) only from form_answers.years_of_experience, the record's one line for them (example: "Java 9, Spring 7, total 12"), never counted again from the dates: a skill it does not name goes into needs as "years: <skill>"; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:". Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>".
 3. Leave the letter and the free text to the writer: letter_pdf and letter_txt ""; each question of kind free_text goes into needs word for word as "essay: <the question>"; notes say "no letter field" when the fit check found none. If the site needs a candidate account or a platform sign-in (not LinkedIn), say so in needs.
 platform = Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable, Personio, Teamtailor, HiBob, BambooHR, LinkedIn Easy Apply, LinkedIn to company site, Workday, SuccessFactors, a freelance platform's name, email, or the site's name.
 OUTPUT: do NOT put the result as JSON in your reply and do not call a StructuredOutput tool. Write ONLY these jobs, each with action "apply", review "due", letter_pdf "" and letter_txt "", as JSON with exactly the fields of this schema: ${JSON.stringify(PREP_SCHEMA)}

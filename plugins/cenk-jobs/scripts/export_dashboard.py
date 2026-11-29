@@ -874,7 +874,7 @@ def build(env, now, calendar=None, page=None):
     # Claude's next: open jobs nobody owns, one row per reason, so every open job has an owner on the page. A job
     # whose site is signed in but still "account-needed"; one ready to send (to-apply, a long-shot held for a later
     # day among them); an unread posting the next fit check reads again; a found or pending job with no to-do.
-    ready, new, rowless, to_send, unread, long_shots = {}, [], [], [], [], 0
+    ready, new, rowless, to_send, unread, long_shots, weak = {}, [], [], [], [], 0, 0
     login_action = {r["id"] for r in logins if needs(r)}
     for job in jobs:
         if job["id"] in owned or ended(job, pipeline)[0]:
@@ -887,7 +887,9 @@ def build(env, now, calendar=None, page=None):
                 rowless.append(job["id"])  # its site's row says nothing waits on it, or is an excluded employer's
         elif job.get("status") == "to-apply":
             to_send.append(job["id"])
-            long_shots += (job.get("grade") or (job.get("prep") or {}).get("grade")) == "long-shot"
+            grade = job.get("grade") or (job.get("prep") or {}).get("grade")
+            long_shots += grade == "long-shot"
+            weak += grade == "weak"
         elif job.get("status") == "found" and job.get("unread"):
             unread.append(job["id"])
         elif job.get("status") in ("found", "pending"):
@@ -896,9 +898,11 @@ def build(env, now, calendar=None, page=None):
     queued = [(f"queued:ready:{site}", ids, f"{len(ids)} application{plural(len(ids))} ready to send: "
                f"{login_by_id[site].get('name', site)} is signed in") for site, ids in sorted(ready.items())]
     if to_send:
+        # Long-shots and weak fits go a few a day, each by its own setting (0.51.0: WEAK_PER_DAY).
+        later = "; ".join(f"{n} {what}{plural(n)} wait for a later day: {key}" for n, what, key in (
+            (long_shots, "long-shot", "LONG_SHOTS_PER_DAY"), (weak, "weak fit", "WEAK_PER_DAY")) if n)
         queued.append(("queued:send", to_send, f"{len(to_send)} application{plural(len(to_send))} prepared, "
-                       "to send" + (f" ({long_shots} long-shot{plural(long_shots)} wait for a later day: "
-                                    "LONG_SHOTS_PER_DAY)" if long_shots else "")))
+                       "to send" + (f" ({later})" if later else "")))
     if nosite:
         queued.append(("queued:nosite", nosite, f"{len(nosite)} application{plural(len(nosite))} wait{'s' if len(nosite) == 1 else ''} on "
                        "an account at a site not named yet: Claude finds it on the posting"))

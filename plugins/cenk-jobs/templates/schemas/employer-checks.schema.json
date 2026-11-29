@@ -15,6 +15,7 @@
         "verdict_date": {"type": "string"},
         "aliases": {"type": "array"},
         "decisions": {"type": "array"},
+        "limit": {"type": "object", "description": "The employer's stated application limit (employer.py limit): {max, date, days}."},
         "details": {"type": "object"}
       }
     }

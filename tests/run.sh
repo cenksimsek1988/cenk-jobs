@@ -2458,8 +2458,8 @@ EOF
 else
     echo "SKIP fit score in JS: no node"
 fi
-"$PY" -I "$S/choices.py" set LONG_SHOTS_PER_DAY=2 --env "$ENVF" >/dev/null 2>&1
-check "fit grade 0.46.0: with LONG_SHOTS_PER_DAY above 0 a long-shot and a weak fit go on" sh -c '
+"$PY" -I "$S/choices.py" set LONG_SHOTS_PER_DAY=2 WEAK_PER_DAY=2 --env "$ENVF" >/dev/null 2>&1
+check "fit grade 0.51.0: with LONG_SHOTS_PER_DAY and WEAK_PER_DAY above 0 a long-shot and a weak fit go on" sh -c '
     "$1" -I "$2/choices.py" grade "$3" --env "$4" >"$5" && grep -q "^G3 | apply | long-shot | - |" "$5" &&
     grep -q "^G6 | apply | weak | - |" "$5"' _ "$PY" "$S" "$T/score41.json" "$ENVF" "$T/score41b.out"
 track add L4 "Lambda Co" "Lead Java Engineer 4" "https://example.com/lambda/4" found_by=script:greenhouse:lambda >/dev/null 2>&1
@@ -2589,8 +2589,8 @@ cat >"$T/journal41.jsonl" <<EOF
 {"type": "result", "agentId": "l1", "result": {"jobs": [{"id": "L1", "action": "apply", "read": "full", "title": "Lead Java Engineer 1", $LS}, {"id": "L2", "action": "apply", "read": "full", "title": "Lead Java Engineer 2", $LS}, {"id": "L3", "action": "apply", "read": "full", "title": "Lead Java Engineer 3", $LS}, {"id": "L4", "action": "skip", "grade": "unread", "reason": "unread", "read": "summary", "title": "Lead Java Engineer 4", $LS}, {"id": "L5", "action": "apply", "read": "full", "title": "Lead Java Engineer 5", "gaps": [{"kind": "stack", "what": "Go"}, {"kind": "domain", "what": "payments", "closest": "none"}], "requirements": []}]}}
 EOF
 track sync "$T/journal41.jsonl" >"$T/sync41.out" 2>&1
-check "long-shots and weak fits 0.46.0: at most LONG_SHOTS_PER_DAY together in the queue, the rest wait (a weak fit is no skip); an unread job stays found" sh -c '
-    [ "$(grep -c "^L[1235] | Lambda Co" "$1")" -eq 2 ] && grep -q "^long-shots and weak fits waiting for a later day (LONG_SHOTS_PER_DAY): 2$" "$1" &&
+check "long-shots 0.51.0: at most LONG_SHOTS_PER_DAY in the queue, the rest wait; a weak fit at WEAK_PER_DAY=0 is a skip; an unread job stays found" sh -c '
+    [ "$(grep -c "^L[1235] | Lambda Co" "$1")" -eq 2 ] && grep -q "^long-shot fits waiting for a later day (LONG_SHOTS_PER_DAY): 1$" "$1" &&
     ! grep -q "^L[45] | Lambda Co" "$1" &&
     "$2" -I "$3/dq.py" "$4" "next(j for c in R[\"companies\"] for j in c[\"jobs\"] if j[\"id\"] == \"L4\")[\"status\"] == \"found\"" &&
     "$2" -I "$3/dq.py" "$4" "next(j for c in R[\"companies\"] for j in c[\"jobs\"] if j[\"id\"] == \"L4\").get(\"unread\")" &&
@@ -4025,8 +4025,8 @@ check "track set --file 0.46.7: the lines it can are written; an unknown id and 
     "$2" -I "$3/dq.py" "$4" "[j[\"status\"] for j in R[\"jobs\"] if j[\"id\"] == \"Y1\"] == [\"skipped\"]"' \
     _ "$T/r467-set.out" "$PY" "$T" "$H/apply/targets.json"
 "$PY" -I "$S/build_app_folders.py" --env "$ENVF" >"$T/r467-build.out" 2>&1
-check "build_app_folders 0.46.7: of two roles whose names cut to one folder, the first keeps it, the other gets its id" sh -c '
-    [ "$(ls "$1"/pending | wc -l)" -eq 2 ] && ls "$1"/pending | grep -q " (X2)$" && ! ls "$1"/pending | grep -q " (X1)$"' \
+check "build_app_folders 0.51.0: two roles whose names are cut get two folders, each with its id" sh -c '
+    [ "$(ls "$1"/pending | wc -l)" -eq 2 ] && ls "$1"/pending | grep -q " (X2)$" && ls "$1"/pending | grep -q " (X1)$"' \
     _ "$H/job-applications"
 "$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/r467-setup.out" 2>&1
 check "check_setup 0.46.7: an unset draft_answers is named, with the command that sets it" \
@@ -5037,6 +5037,141 @@ check "0.50.4 forms: the site notes, filling rules, the applier batch and Gmail'
     grep -q "one applier for the batch, resumed" "$1/skills/apply/SKILL.md" &&
     grep -q "navigate your own tab to it" "$1/agents/applier.md" &&
     grep -q "search lags new mail by minutes" "$1/RULES/hiring-steps.md"' _ "$S/.."
+# --- 0.51.0: records: logins remove, set --file no-ops, replies, WEAK_PER_DAY, employer limits, app folders -----------
+mkhome "$T/h51" flat
+use "$T/h51"
+"$PY" -I - "$H" <<'PYEOF'
+import datetime
+import json
+import sys
+
+home = sys.argv[1]
+SENT = (datetime.date.today() - datetime.timedelta(days=9)).isoformat()
+def job(i, company, status, grade="", applied=""):
+    return {"id": i, "company": company, "title": f"Engineer {i}", "url": f"https://example.com/{i}", "status": status,
+            "note": "waiting for a phone number" if i == "F1" else "x", "applied": applied, "grade": grade,
+            "history": [{"date": "2026-11-20", "status": status, "note": "x"}]}
+
+jobs = [job("F1", "Acme Corp", "needs-person"), job("F2", "Beta Ltd", "found"),
+        job("F3", "Acme Corp", "submitted", "high", SENT), job("F4", "Delta Co", "submitted", "high", SENT),
+        job("F5", "Delta Co", "submitted", "long-shot", SENT), job("F6", "Acme Corp GmbH", "found"),
+        job("F7", "Zeta Co", "to-apply", "weak"), job("F8", "Zeta Co", "to-apply", "long-shot")]
+json.dump({"jobs": jobs}, open(f"{home}/apply/targets.json", "w", encoding="utf-8"))
+json.dump({"F3": {"stage": "approved", "steps": [{"name": "screening call", "date": "2026-11-25"}]},
+           "F5": {"stage": "rejected", "date": "2026-11-24"}}, open(f"{home}/apply/pipeline.json", "w", encoding="utf-8"))
+json.dump({"logins": [{"id": "Old Site", "name": "Old Site", "kind": "site", "status": "expired", "jobs": [],
+                       "history": [{"status": "signed-in"}]},
+                      {"id": "Wait Site", "name": "Wait Site", "kind": "site", "status": "needs-sign-in",
+                       "jobs": ["F1"]}]}, open(f"{home}/apply/logins.json", "w", encoding="utf-8"))
+PYEOF
+"$PY" -I "$S/logins.py" remove "Old Site" --env "$ENVF" >"$T/l51-rm.out" 2>&1
+"$PY" -I "$S/logins.py" remove "Wait Site" --env "$ENVF" >"$T/l51-wait.out" 2>&1; echo "exit=$?" >>"$T/l51-wait.out"
+"$PY" -I "$S/logins.py" remove "No Site" --env "$ENVF" >"$T/l51-none.out" 2>&1; echo "exit=$?" >>"$T/l51-none.out"
+check "logins.py remove 0.51.0: a row and its history go; a row a job waits on and an unknown id are refused" sh -c '
+    grep -q "^Old Site removed$" "$1" && grep -q "^Wait Site is kept: 1 job(s) wait on it (F1)$" "$2" &&
+    grep -q "^exit=1$" "$2" && grep -q "^no login .No Site." "$3" &&
+    "$4" -I "$5/dq.py" "$6" "[r[\"id\"] for r in R[\"logins\"]] == [\"Wait Site\"]"' \
+    _ "$T/l51-rm.out" "$T/l51-wait.out" "$T/l51-none.out" "$PY" "$T" "$H/apply/logins.json"
+"$PY" -I -c 'import sys; t = chr(9); open(sys.argv[1], "w", encoding="utf-8").write(t.join(("F1", "needs-person", "waiting for a phone number")) + chr(10) + (t.join(("F2", "skipped", "not a fit")) + chr(10)) * 2)' "$T/s51.tsv"
+track set --file "$T/s51.tsv" >"$T/s51.out" 2>&1
+check "track set --file 0.51.0: a line equal to the saved status and note adds no history (a repeated line too); the others are written" sh -c '
+    grep -q "^set --file: 2 line(s) equal to the saved status and note, no change: F1, F2$" "$1" &&
+    "$2" -I "$3/dq.py" "$4" "[len(j[\"history\"]) for j in R[\"jobs\"] if j[\"id\"] in (\"F1\", \"F2\")] == [1, 2]" &&
+    "$2" -I "$3/dq.py" "$4" "[j[\"status\"] for j in R[\"jobs\"] if j[\"id\"] == \"F2\"] == [\"skipped\"]"' \
+    _ "$T/s51.out" "$PY" "$T" "$H/apply/targets.json"
+track replies 2>&1 | tr -s " " >"$T/r51.out"
+check "track replies 0.51.0: sent jobs per grade: invited, rejected, closed, no reply" sh -c '
+    grep -q "^grade sent invited rejected closed no reply$" "$1" && grep -q "^high 2 1 0 0 1$" "$1" &&
+    grep -q "^long-shot 1 0 1 0 0$" "$1" && grep -q "^total 3 1 1 0 1$" "$1"' _ "$T/r51.out"
+"$PY" -I - "$T/g51.json" <<'PYEOF'
+import json
+import sys
+
+gaps2 = [{"kind": "stack", "what": "Go"}, {"kind": "scope", "what": "staff role"}]
+gaps3 = gaps2 + [{"kind": "seniority", "what": "principal"}]
+jobs = [{"id": i, "action": "apply", "read": "full", "title": "Lead", "gaps": g, "requirements": []}
+        for i, g in (("W1", gaps2), ("W2", gaps3))]
+json.dump({"jobs": jobs}, open(sys.argv[1], "w", encoding="utf-8"))
+PYEOF
+"$PY" -I "$S/choices.py" grade "$T/g51.json" --env "$ENVF" >"$T/g51-0.out" 2>&1
+"$PY" -I "$S/choices.py" set WEAK_PER_DAY=1 --env "$ENVF" >/dev/null 2>&1
+"$PY" -I "$S/choices.py" grade "$T/g51.json" --env "$ENVF" >"$T/g51-1.out" 2>&1
+"$PY" -I "$S/choices.py" set WEAK_PER_DAY=some --env "$ENVF" >"$T/g51-bad.out" 2>&1
+check "WEAK_PER_DAY 0.51.0: a weak fit has its own cap; LONG_SHOTS_PER_DAY counts long-shots only; a number only" sh -c '
+    grep -q "^W1 | skip | long-shot | - | long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): " "$1" &&
+    grep -q "^W2 | skip | weak | - | weak: 3 soft gap kinds (WEAK_PER_DAY=0): " "$1" &&
+    grep -q "^W1 | skip | long-shot | " "$2" && grep -q "^W2 | apply | weak | - | $" "$2" &&
+    grep -q "WEAK_PER_DAY is a number" "$3" && grep -q "^WEAK_PER_DAY=1$" "$4"' \
+    _ "$T/g51-0.out" "$T/g51-1.out" "$T/g51-bad.out" "$ENVF"
+cat >"$T/t51a.py" <<'PYEOF'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import choices, jsenv
+env = jsenv.load(sys.argv[2], os.path.join(sys.argv[1], "choices.py"))
+assert choices.setting_cut("fit: weak: 3 soft gap kinds (LONG_SHOTS_PER_DAY=0): x", env) == "WEAK_PER_DAY"
+assert choices.setting_cut("weak: 3 soft gap kinds (WEAK_PER_DAY=0): x", env) == "WEAK_PER_DAY"
+assert choices.setting_cut("long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): x", env) == ""
+assert choices.per_day(env) == (0, 1)
+PYEOF
+check "WEAK_PER_DAY 0.51.0: a weak cut written under LONG_SHOTS_PER_DAY=0 reopens with WEAK_PER_DAY above 0" \
+    "$PY" -I "$T/t51a.py" "$S" "$ENVF"
+employer limit "Acme Corp" 1 >"$T/e51.out" 2>&1
+employer limit "Delta Co" 3 >>"$T/e51.out" 2>&1
+check "employer.py limit 0.51.0: saved on the employer; reached once its sent jobs meet it, by any shared name" sh -c '
+    grep -q "^Acme Corp -> at most 1 applications$" "$1" &&
+    grep -q "^reached: Acme Corp: 1 of 1 applications sent (its limit) - its other roles are left out$" "$1" &&
+    ! grep -q "^reached: Delta" "$1"' _ "$T/e51.out"
+cat >"$T/t51b.py" <<'PYEOF'
+import json, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import employerlib as el, jsenv, trackerlib as tl
+emp = os.path.join(sys.argv[1], "employer.py")
+env = jsenv.load(sys.argv[2], emp)
+jobs = tl.flat_jobs(json.load(open(env.path("TRACKER"), encoding="utf-8")))
+reached = el.at_limit(env, jobs)
+assert reached == {"Acme Corp": (1, 1)}, reached
+assert el.limit_hit("Acme Corp GmbH", reached).startswith("Acme Corp: 1 of 1"), reached
+assert el.limit_hit("Delta Co", reached) == ""
+subprocess.run([sys.executable, "-I", emp, "limit", "Acme Corp", "0", "--env", sys.argv[2]], check=True,
+               capture_output=True)
+el._FILES.clear()
+assert el.at_limit(env, jobs) == {}
+
+
+def limit(*numbers):
+    out = subprocess.run([sys.executable, "-I", emp, "limit", "Delta Co", *numbers, "--env", sys.argv[2]], check=True,
+                         capture_output=True, text=True).stdout
+    el._FILES.clear()
+    return out
+
+
+# A window: the two Delta jobs were sent 9 days ago.
+assert "Delta Co -> at most 2 applications in 30 days" in limit("2", "30")
+assert el.at_limit(env, jobs) == {"Delta Co": (2, 2)}, el.at_limit(env, jobs)
+limit("2", "5")
+assert el.at_limit(env, jobs) == {}, el.at_limit(env, jobs)
+PYEOF
+check "employer limit 0.51.0: another spelling is named; 0 removes it; a window counts only the jobs sent in its days" \
+    "$PY" -I "$T/t51b.py" "$S" "$ENVF"
+check "employer limit 0.51.0: the funnel and the send queue leave out an employer at its limit" sh -c '
+    grep -q "el.at_limit(ENV, flat_jobs" "$1/scripts/collect_postings.py" &&
+    grep -q "held: {j\[.id.\]} | {name} | {el.limit_hit" "$1/scripts/track.py"' _ "$S/.."
+APPS="$H/job-applications/not-applied"
+mkdir -p "$APPS/Gone Co - Engineer"
+printf -- "- **Job id:** GONE1\n" >"$APPS/Gone Co - Engineer/overview.md"
+echo "[.ShellClassInfo]" >"$APPS/Gone Co - Engineer/desktop.ini"
+"$PY" -I "$S/build_app_folders.py" --env "$ENVF" >"$T/b51.out" 2>&1
+check "build_app_folders 0.51.0: a stale not-applied folder with Drive's desktop.ini in it is removed" sh -c '
+    [ ! -d "$1/Gone Co - Engineer" ] && grep -q "1 removed" "$2"' _ "$APPS" "$T/b51.out"
+"$PY" -I "$S/export_dashboard.py" "$T/d51" --env "$ENVF" >"$T/d51.out" 2>&1
+check "export 0.51.0: the to-send line counts long-shots and weak fits apart, each with its setting" \
+    dq "$T/d51/actions.json" \
+    '"(1 long-shot wait for a later day: LONG_SHOTS_PER_DAY; 1 weak fit wait for a later day: WEAK_PER_DAY)" in K["queued:send"]["text"]'
+check "0.51.0 text: one source for years of experience, in the prep prompt, the apply skill and the filling rules" sh -c '
+    grep -q "only from form_answers.years_of_experience" "$1/workflows/screen-and-prepare.js" &&
+    grep -q "form_answers.years_of_experience. line" "$1/skills/apply/SKILL.md" &&
+    grep -q "form_answers.years_of_experience" "$1/references/filling.md" &&
+    grep -q "^WEAK_PER_DAY=0$" "$1/templates/job-search.env.template"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

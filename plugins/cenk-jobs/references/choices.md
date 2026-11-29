@@ -45,10 +45,10 @@ week: not known yet."
    `track.py regrade` grades every fit waiting to be sent again from its stored fit under today's rules (a dry run;
    `--apply` skips what is a skip now): the plan and apply skills run it first. Example: four Go roles graded on
    21 Nov, before the rule.
-   Long-shots and weak fits a day on top: `LONG_SHOTS_PER_DAY`, default 0 (none, listed for the person; about
-   180k-1.1M W each). The weighted score stays as information; the soft kinds and channel notes: `FIT_SETTINGS`
+   Long-shots a day on top: `LONG_SHOTS_PER_DAY`; weak fits a day: `WEAK_PER_DAY` (since 0.51.0); each default 0
+   (none, listed for the person; about 180k-1.1M W each). The weighted score stays as information; the soft kinds and channel notes: `FIT_SETTINGS`
    (`templates/fit-settings-example.json`).
-   After `APPLY_FITS` goes from high to normal, or `LONG_SHOTS_PER_DAY` up from 0: `track.py reopen` lists the fits
+   After `APPLY_FITS` goes from high to normal, or `LONG_SHOTS_PER_DAY` or `WEAK_PER_DAY` up from 0: `track.py reopen` lists the fits
    the old setting skipped, never sent; on the person's yes, `track.py reopen --apply --per-day 15` sets them back to
    found, 15 a day newest first (one fit check and one preparation each); a fit outside the places now stays skipped.
    `--weak` adds the skips the old score graded weak before 0.46.0, for a fresh fit check. Example: "48 to reopen".

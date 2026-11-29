@@ -32,6 +32,10 @@ waits on the person.
 - A job's prepared answers go stale after the person's later answers: fill the newer answer from the records and
   correct the prepared answers with it. Example: the prep says 6 years of Java, a later answer says 8: fill 8 and
   update the prep.
+- Years of experience (in total or of a skill) have one source: the master record's
+  `form_answers.years_of_experience` line (example: "Java 9, Spring 7, total 12"), read for every form; never
+  counted from the dates per job. A skill it does not name goes to the Questions page (`questions.py add`, kind
+  fact, key `years_of_experience`), and its answer joins that line.
 - The person must be signed in to the site: sign-ins are asked in one round, after every application that needs
   nothing from the person (RULES.md, "Apply order"). Ask them to tick "Keep me signed in" or "Remember me" where
   the site offers it, and to keep Chrome's "clear cookies when you close all windows" off. A sign-in that expired
@@ -39,7 +43,10 @@ waits on the person.
 - Every fitting role at one employer is applied to at the same time: never wait for one application there to
   finish before sending the next. An employer that states an application limit (its careers page or form: "up to
   3 applications in 60 days"): count its sent jobs in that window, apply to the best-graded roles within it, and
-  record each role left out: `track.py set <id> skipped "<employer>'s limit: 3 applications in 60 days"`.
+  record each role left out: `track.py set <id> skipped "<employer>'s limit: 3 applications in 60 days"`. Save the
+  limit on the employer with its window in days (`employer.py limit "<employer>" 3 60`): while its jobs sent in
+  those days reach it, the search leaves its other roles out and `track.py sync` holds them ("held: <id> |
+  <employer> | ... (its limit)"). A limit with no window stays until `limit "<employer>" 0`.
 - Several applications at once: one `cenk-jobs:applier` subagent per application, started together, one tab each,
   at most `APPLY_PARALLEL` at once (default 2), never two on the same site. A subagent cannot ask the person: its
   brief holds every answer, names the CV and letter, already copied for upload, the `filling:` line of `track.py

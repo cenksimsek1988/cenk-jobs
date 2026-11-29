@@ -27,10 +27,11 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
    "<text>" link=<form>`): sign-ins (`click`), answers and essays (`todo`). Open free-text questions are never
    filled for them, unless their setting `draft_answers` is `yes` (RULES.md, "Honesty and what Claude never does").
 6. Propose today's batch: the groups the person can start now, high fits first, then normal, then long-shots up to
-   `LONG_SHOTS_PER_DAY` a day, newest first in each (the order `track.py sync` prints). Weak fits are listed with
-   their score for the person, never in a batch; an unread posting waits for the next run's fit check. Every role that fits at one employer is proposed
-   and applied to at the same time: an application already running there is no reason to wait. The running ones are
-   listed beside it (role, stage, next date), as information. Under `APPLY=auto` the batch goes to
+   `LONG_SHOTS_PER_DAY` a day, then weak fits up to `WEAK_PER_DAY` (0: listed with their score for the person, never
+   in a batch), newest first in each (the order `track.py sync` prints); an unread posting waits for the next run's
+   fit check. Every role that fits at one employer is proposed and applied to at the same time: an application
+   already running there is no reason to wait. The running ones are listed beside it (role, stage, next date), as
+   information. Under `APPLY=auto` the batch goes to
    `/cenk-jobs:apply` at once (or the coordinator's sessions, one per site; with `send` in `ASK_FIRST` each stops at
    the review page); under `APPLY=list` the batch is the list in the report. Refresh the dashboard.
 

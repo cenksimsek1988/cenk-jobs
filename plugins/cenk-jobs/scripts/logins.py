@@ -4,6 +4,8 @@ python -I logins.py sync                                   rebuild the job-site 
 python -I logins.py set <id> <status> "<note>" [key=value]  record a check (keys: name, kind, fix, link, account,
                                                            origin=person when the person said it; claude otherwise)
 python -I logins.py show                                   one line per login
+python -I logins.py remove <id>                            remove a row and its history (a wrong or duplicate row);
+                                                           refused while a job waits on it
 Statuses: connected (a connector that answered), signed-in (a site the person is signed in to), needs-sign-up (no
 account yet: the person creates it), expired (the person was signed in and the session ended: a sign-in page where
 a form was), needs-sign-in, needs-reconnect, blocked (a bot check or terms page waiting on the person), excluded (the
@@ -62,11 +64,25 @@ def save(data):
     recordlib.save(env, "logins", data, BASE, "logins.py")
 
 
-if not args or args[0] not in ("sync", "set", "show"):
+if not args or args[0] not in ("sync", "set", "show", "remove") or (args[0] == "remove" and len(args) != 2):
     sys.exit(__doc__)
 data = load()
 rows = {r["id"]: r for r in data["logins"]}
-if args[0] == "sync":
+if args[0] == "remove":
+    login_id = args[1]
+    if login_id not in rows:
+        sys.exit(f"no login {login_id!r}: `logins.py show` lists them")
+    tracker = json.load(open(env.path("TRACKER"), encoding="utf-8")) if env.get("TRACKER") else {}
+    waiting = sorted(set(rows[login_id].get("jobs") or []) | {
+        j["id"] for j in flat_jobs(tracker) if j.get("status") == "account-needed" and login_of(j) == login_id})
+    if waiting:
+        sys.exit(f"{login_id} is kept: {len(waiting)} job(s) wait on it ({', '.join(waiting[:5])})")
+    del rows[login_id]
+    data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
+    save(data)
+    print(login_id, "removed")
+    print(PAGES_BEHIND)
+elif args[0] == "sync":
     tracker = json.load(open(env.path("TRACKER"), encoding="utf-8"))
     waiting, links = {}, {}
     # A Workday site is one row per tenant host: a row named by its host (older syncs) takes the employer's name, or

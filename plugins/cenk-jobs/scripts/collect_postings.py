@@ -104,6 +104,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
+import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
@@ -1090,6 +1091,12 @@ def main():
             left.update(language_left([p for p in new + backlog if p["id"] not in left], fit))
         except SystemExit as problem:  # a broken fit settings file stops this filter only, never the search
             print(f"the other-language filter is off this run: {problem}")
+        # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0).
+        with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
+            reached = el.at_limit(ENV, flat_jobs(json.load(fh))) if ENV.get("EMPLOYER_CHECKS") else {}
+        if reached:
+            left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
+                         if p["id"] not in left and el.limit_hit(p["company"], reached)})
         for p in new + backlog:
             if p["id"] in left:
                 print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")

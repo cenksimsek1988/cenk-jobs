@@ -52,6 +52,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -160,6 +161,9 @@ def clean(text):
     for pattern, repl in REDACT:
         text = pattern.sub(repl, text)
     return text
+
+
+FULL = 10 ** 6  # safe()'s limit for a name unique() cuts itself
 
 
 def safe(name, limit=70):
@@ -289,10 +293,11 @@ def role_titles(job):
     return found
 
 
-def old_names(job, prefix):
+def old_names(job, prefix, title=""):
     """The folder names the job's earlier titles gave it, each also with the id unique() adds to a shared one.
-    prefix: "<date> <employer> - " for a sent job, "<employer> - " for one not sent."""
-    names = []
+    prefix: "<date> <employer> - " for a sent job, "<employer> - " for one not sent. title: the current one, whose
+    name cut at 70 characters without the id (before 0.51.0) moves to the name with it."""
+    names = [safe(f"{prefix}{title}")] if title else []
     for t in role_titles(job):
         name = safe(f"{prefix}{t}")
         names += [name, f"{safe(name, max(0, 70 - len(job['id']) - 3))} ({job['id']})"]
@@ -337,19 +342,21 @@ for company, job in companies(data):
         # An application that shares another's process ("same_as") is in that one's stage unless it has its own.
         stage = pipeline_entry(pipeline, job["id"]).get("stage", "pending")
         stage = stage if stage in STAGES else "pending"
-        folders[job["id"]] = (stage, safe(f"{applied(job)} {company['name']} - {job.get('title') or ''}"))
+        folders[job["id"]] = (stage, safe(f"{applied(job)} {company['name']} - {job.get('title') or ''}", FULL))
 
 
 def unique(names):
-    """{job id: folder name}: of the jobs whose names cut to one folder name (case aside, as Windows and Drive read
-    it), the first by id keeps it, so a folder that exists keeps its owner and nothing is left behind, and each other
-    one gets its id at the end (0.46.7; seen 21 Nov: four roles at one employer in one folder). Every other name stays.
-    Example: "2026-11-21 Acme Holding ... - Engineer" and "2026-11-21 Acme Holding ... - Engin (I1121b07)"."""
+    """{job id: folder name} from the full names: a name over 70 characters is cut and always gets its id at the end,
+    so a cut never makes two jobs' names one, now or in a later run (0.51.0); of two equal names (case aside, as
+    Windows and Drive read them), the first by id keeps it and the other gets its id (0.46.7; seen 21 Nov: four roles
+    at one employer in one folder). Example: "2026-11-21 Acme Holding ... - Engin (I1121b07)"."""
+    def with_id(name, jid):
+        return f"{safe(name, max(0, 70 - len(jid) - 3))} ({jid})"
+    names = {jid: name if len(name) <= 70 else with_id(name, jid) for jid, name in names.items()}
     first = {}
     for jid in sorted(names):
         first.setdefault(names[jid].lower(), jid)
-    return {jid: name if first[name.lower()] == jid else f"{safe(name, max(0, 70 - len(jid) - 3))} ({jid})"
-            for jid, name in names.items()}
+    return {jid: name if first[name.lower()] == jid else with_id(name, jid) for jid, name in names.items()}
 
 
 def title_of(company, job):
@@ -363,7 +370,7 @@ sent_names = unique({jid: name for jid, (_, name) in folders.items()})
 folders = {jid: (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
 # The not-applied folders, named the same way: the jobs the loop below keeps (open, the employer not ruled out).
 pending_names = unique({
-    job["id"]: safe(f"{merged['name']} - {title}")
+    job["id"]: safe(f"{merged['name']} - {title}", FULL)
     for company, job in companies(data)
     if job.get("status") != "submitted" and open_label(job.get("status", ""))
     and (company.get("verdict") or job.get("verdict") or "allow") in ("allow", "clear", "discuss")
@@ -389,13 +396,13 @@ for company, job in companies(data):
     date = applied(job) if sent else ""
     if sent:
         stage, folder = folders[job["id"]]
-        path = place_folder(folder, os.path.join(out, stage), old_names(job, f"{date} {company['name']} - "),
-                            job["id"])
+        path = place_folder(folder, os.path.join(out, stage),
+                            old_names(job, f"{date} {company['name']} - ", job.get("title") or ""), job["id"])
     else:
         stage, folder = "not-applied", pending_names.get(job["id"]) or safe(f"{company['name']} - {title}")
         path = os.path.join(pending_dir, folder)
         if not os.path.isdir(path):  # a title track.py role changed: the job's own folder of the old one moves
-            old = next((os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ")
+            old = next((os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ", title)
                         if os.path.isdir(os.path.join(pending_dir, n))
                         and id_in(os.path.join(pending_dir, n, "overview.md")) == job["id"]), "")
             if old:
@@ -583,11 +590,16 @@ def has_twin(path):
                for twin in TWINS.get(name, []))
 
 
+# Files a synced drive or the file manager writes into any folder (seen: Google Drive's desktop.ini kept a stale
+# folder): never the person's own.
+SYSTEM_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
+
+
 def regenerable(folder, name):
     path = os.path.join(folder, name)
     if os.path.isdir(path):
         return False
-    if name in GENERATED:
+    if name in GENERATED or name.lower() in SYSTEM_FILES:
         return True
     # A CV or letter copy goes only when its source still holds the very same file.
     return bool(re.fullmatch(re.escape(env.file_prefix(WHO["name"])) + r"-(CV|Cover-Letter)-.+\.pdf", name)) \
@@ -611,6 +623,7 @@ for gone in sorted(before - {r[5] for r in open_rows}):
             kept_stale.append(gone)
             continue
         for name in left:
+            os.chmod(os.path.join(stale, name), stat.S_IWRITE)  # a read-only desktop.ini refuses os.remove
             os.remove(os.path.join(stale, name))
         os.rmdir(stale)
         removed_stale += 1

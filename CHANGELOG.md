@@ -6,6 +6,28 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.51.0] - 2026-11-29
+
+Lessons 190b, 191, 193, 198, 201 and 211 of the job search: records scripts.
+
+### Added
+
+- `logins.py remove <id>`: a wrong or duplicate login row and its history go; refused while a job waits on it.
+- `track.py replies`: sent jobs per fit grade: invited (a hiring step), rejected, closed, no reply.
+- `WEAK_PER_DAY` (default 0): weak fits auto-sent a day; `LONG_SHOTS_PER_DAY` now counts long-shots only. A weak
+  cut written before under `LONG_SHOTS_PER_DAY=0` reopens with `WEAK_PER_DAY` above 0.
+- `employer.py limit "<name>" <n> [<days>]`: an employer's stated application limit and its window; while its jobs
+  submitted in those days reach it, the funnel leaves its other roles out and `track.py sync` holds them from the
+  send queue. Without `<days>` every sent job counts; 0 removes it. Example: `limit "Acme" 3 90`.
+
+### Changed
+
+- `track.py set --file`: a line equal to the saved status and note adds no history row.
+- Years of experience have one source: the master record's `form_answers.years_of_experience` line, read by the
+  prep step, the apply skill and the filling rules; a skill it does not name is a question, never a count.
+- `build_app_folders.py`: a name over 70 characters is cut and always gets its id, so cuts never collide; a stale
+  not-applied folder holding only Drive's `desktop.ini` (or thumbs.db) beside generated files is removed.
+
 ## [0.50.4] - 2026-11-28
 
 Lessons 181, 183-188, 192, 196, 203 and 209-210 of the job search: what forms on five sites do, and one applier per

@@ -739,6 +739,34 @@ def running(jobs, pipeline):
     return out
 
 
+def at_limit(env, jobs):
+    """{employer name: (limit, sent)} for each employer whose stated application limit (employer.py limit; example:
+    "at most 3 applications in 90 days") its submitted jobs reach: its other roles are left out of the funnel and
+    never prepared. With a window (limit.days) only the jobs sent in the last that many days count, so the limit
+    ends by itself; a sent job with no applied date counts. Without one every sent job counts, until `limit "<name>"
+    0`. A job counts by any shared lookup key ("Acme" and "Acme GmbH")."""
+    out = {}
+    for name, entry in (checks_file(env).get("employers") or {}).items():
+        limit = entry.get("limit") if isinstance(entry.get("limit"), dict) else {}
+        cap, days = limit.get("max"), limit.get("days")
+        if not isinstance(cap, int) or cap < 1:
+            continue
+        since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat() if isinstance(days, int) else ""
+        mine = keys(name)
+        sent = sum(1 for j in jobs if j.get("status") == "submitted" and keys(j.get("company") or "") & mine
+                   and (not since or not j.get("applied") or str(j["applied"])[:10] >= since))
+        if sent >= cap:
+            out[name] = (cap, sent)
+    return out
+
+
+def limit_hit(name, reached):
+    """The at_limit() line for an employer name, or "": "Acme: 3 of 3 applications sent (its limit)"."""
+    mine = keys(name or "")
+    hit = next((k for k in reached if keys(k) & mine), "")
+    return f"{hit}: {reached[hit][1]} of {reached[hit][0]} applications sent (its limit)" if hit else ""
+
+
 def recheck_running(env, jobs, pipeline, write=True):
     """Every employer with a running application, judged again under the person's current rules and records:
     [{employer, saved, now, reasons, recheck, jobs: [{id, title, stage}]}] for those that need the person or a second
@@ -1177,7 +1205,7 @@ def decide(env, name, checks, rule_set=None):
 
 
 def record(env, name, checks=None, verdict=None, decided=False, category=None, group=False, environment=None,
-           person=False):
+           person=False, limit=None, limit_days=None):
     """Write checks (and a verdict, or with decided=True the person's decision) for an employer into EMPLOYER_CHECKS.
     person=True: the person stated these checks themselves, so the employer has their opinion (as with a decision).
     group=True: the entry also covers every name that starts with its own (the group's units).
@@ -1222,6 +1250,13 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
         entry["verdict_date"] = today()
     if group:
         entry["group"] = True
+    if limit is not None:
+        # The employer's own stated limit on applications, with its window in days when it states one (at_limit);
+        # 0 removes it.
+        if limit:
+            entry["limit"] = dict({"max": limit, "date": today()}, **({"days": limit_days} if limit_days else {}))
+        else:
+            entry.pop("limit", None)
     if person:
         entry["opinion"] = today()
     if decided:
