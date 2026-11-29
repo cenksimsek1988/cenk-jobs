@@ -13,3 +13,15 @@ like), by the plan session for its row, and by a session that applies to one.
   never skipped by the pool's must-haves; the plan skill asks the person about it.
 - Two postings of one marketplace are often one process: the vetting runs through the row sent first. Record its
   steps on that row (`track.py step`); a second row needs no second sign-up.
+- A sign-up's top-skills field: its "Add" button stays disabled when the browser tool types the skill. The skills
+  are the person's step: `track.py wait <id> needs-person "add your top skills on <site>"`. Example: "Java" typed,
+  "Add" stays grey.
+- micro1: an application has a "Your details" step (resume, profile rate) before the screening questions. Its
+  hourly-rate field comes prefilled, so typing appends: select all, type the rate, read the value back. Example: a
+  prefilled `40` and a typed `55` read back as `4055`.
+- Askable: the role form is public and needs no account: read the form before recording `account-needed`. Its
+  public role page shows "Log in" even when signed in: `my.askable.com/login` tells, by redirecting to
+  `/opportunities` when signed in.
+- Askable's form: name, email, phone and one required consent; then one question a screen; then country, GitHub,
+  profile URL, CV and an AI-training box, an optional consent that stays off (`../filling.md`). No letter field;
+  the confirmation comes by email.

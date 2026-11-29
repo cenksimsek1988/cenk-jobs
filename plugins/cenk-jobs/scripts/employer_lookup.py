@@ -161,6 +161,9 @@ def judge(env, name, found, rule_set):
 
 def main():
     args = sys.argv[1:]
+    if "--help" in args or "-h" in args:  # never looked up as an employer's name
+        print(__doc__)
+        return
     opts = {}
     for flag in ("--env", "--file", "--out", "--from", "--wait"):
         if flag in args:
@@ -171,6 +174,9 @@ def main():
             del args[i:i + 2]
     record = "--record" in args
     names = [a for a in args if a != "--record"]
+    unknown = [a for a in names if a.startswith("--")]
+    if unknown:
+        sys.exit(f"unknown option {unknown[0]}: employer_lookup.py --help lists them")
     env = jsenv.load(opts.get("--env"), __file__)
     if opts.get("--file"):
         with open(opts["--file"], encoding="utf-8") as fh:

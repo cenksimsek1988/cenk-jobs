@@ -16,7 +16,8 @@ waits on the person.
   it) is not sent before the person answers about it (the plan skill, step 1).
 - Check the posting is still open and its link lands on the employer's own form (RULES.md, "Links"). The site's
   own notes are in `../../references/sites/<site>.md` (greenhouse, ashby, linkedin, smartrecruiters, successfactors,
-  workday, eightfold, remoteok, freelancermap, himalayas, indeed, bamboohr, dover, marketplaces):
+  workday, eightfold, remoteok, freelancermap, himalayas, indeed, bamboohr, dover, marketplaces, zoho-recruit,
+  breezy, workable, careers-page):
   read the one for the form in hand.
 - The letter is the one the funnel prepared (`track.py brief <id>`: `letter_txt`); the funnel writes one only for a
   form whose fields it read with a letter field. A job without one gets it now, only when the open form shows a

@@ -5498,6 +5498,103 @@ check "usage log and cost context --log 0.53.0: a started row with its session; 
 check "0.53.0 text: the run's token report comes after its end row; the tools list names the new options" sh -c '
     grep -q "after the end row, so the run is in its own report" "$1/skills/coordinate/SKILL.md" &&
     grep -q "by session|tool|step|" "$1/RULES/tools.md"' _ "$S/.."
+# --- 0.54.0: the practice skill and its project; STUDY_MODEL; employer_lookup.py --help ------------------------------
+mkhome "$T/h54" flat
+use "$T/h54"
+practice() { "$PY" -I "$S/practice.py" "$@" --env "$ENVF"; }
+mkdir -p "$T/practice54"
+practice where acme >"$T/p54-unset.out" 2>&1; echo "exit=$?" >>"$T/p54-unset.out"
+practice set project="$T/no-such-folder" >"$T/p54-nofolder.out" 2>&1; echo "exit=$?" >>"$T/p54-nofolder.out"
+practice set project="$T/practice54" package=Io.Github >"$T/p54-badpackage.out" 2>&1; echo "exit=$?" >>"$T/p54-badpackage.out"
+cp "$ENVF" "$T/p54-env-refused"
+practice set project="$T/practice54" package=io.github.janedoe.practice >"$T/p54-set.out" 2>&1
+practice where >"$T/p54-where.out" 2>&1
+practice where "Acme Corp" >"$T/p54-acme.out" 2>&1
+practice where "1st Co" >"$T/p54-digit.out" 2>&1
+practice where "Final" >"$T/p54-keyword.out" 2>&1
+practice set package=io.case.practice >"$T/p54-keyword-package.out" 2>&1; echo "exit=$?" >>"$T/p54-keyword-package.out"
+check "practice.py 0.54.0: not set, it names the question to ask; a missing folder and a wrong package are refused" sh -c '
+    grep -q "^PRACTICE_PROJECT is not set: ask the person once for the folder of their practice project" "$1" &&
+    grep -q "^exit=1$" "$1" && grep -q "^no such folder: " "$2" && grep -q "^exit=1$" "$2" &&
+    grep -q "^package is lower-case names joined by dots" "$3" && grep -q "^exit=1$" "$3" &&
+    ! grep -q "^PRACTICE_" "$4"' _ "$T/p54-unset.out" "$T/p54-nofolder.out" "$T/p54-badpackage.out" "$T/p54-env-refused"
+check "practice.py 0.54.0: the project and base package are kept; a job gives its package, test folder and command" sh -c '
+    grep -q "^PRACTICE_PROJECT=.*/practice54$" "$1" && grep -q "^PRACTICE_PACKAGE=io.github.janedoe.practice$" "$1" &&
+    grep -q "^no pom.xml in it: " "$1" && grep -q "^PRACTICE_PACKAGE=io.github.janedoe.practice$" "$2" &&
+    grep -q "^project: .*/practice54$" "$3" && grep -q "^package: io.github.janedoe.practice$" "$3" &&
+    grep -q "^package: io.github.janedoe.practice.acmecorp$" "$4" &&
+    grep -q "^folder: .*/practice54/src/test/java/io/github/janedoe/practice/acmecorp$" "$4" &&
+    grep -q "^test: mvn -q test -Dtest=<Class>Test$" "$4" &&
+    grep -q "^package: io.github.janedoe.practice.j1stco$" "$5"' \
+    _ "$T/p54-set.out" "$ENVF" "$T/p54-where.out" "$T/p54-acme.out" "$T/p54-digit.out"
+check "practice.py 0.54.0: a Java keyword is never a package part: j before a job's, a base package refused" sh -c '
+    grep -q "^package: io.github.janedoe.practice.jfinal$" "$1" && grep -q "none a Java keyword" "$2" &&
+    grep -q "^exit=1$" "$2" && grep -q "^PRACTICE_PACKAGE=io.github.janedoe.practice$" "$3"' \
+    _ "$T/p54-keyword.out" "$T/p54-keyword-package.out" "$ENVF"
+"$PY" -I "$S/choices.py" show --env "$ENVF" >"$T/c54-show.out" 2>&1
+"$PY" -I "$S/choices.py" set STUDY_MODEL=sonnet --env "$ENVF" >"$T/c54-set.out" 2>&1
+"$PY" -I "$S/choices.py" set STUDY_MODEL=opus --env "$ENVF" >"$T/c54-bad.out" 2>&1
+check "STUDY_MODEL 0.54.0: main by default, sonnet on the person's word, nothing else" sh -c '
+    grep -q "STUDY_MODEL.*main" "$1" && grep -q "^STUDY_MODEL=sonnet$" "$2" &&
+    grep -q "STUDY_MODEL is one of main, sonnet: got .opus." "$3"' _ "$T/c54-show.out" "$ENVF" "$T/c54-bad.out"
+"$PY" -I "$S/employer_lookup.py" --help >"$T/e54-help.out" 2>&1; echo "exit=$?" >>"$T/e54-help.out"
+"$PY" -I "$S/employer_lookup.py" --bogus Acme --env "$ENVF" >"$T/e54-bogus.out" 2>&1; echo "exit=$?" >>"$T/e54-bogus.out"
+check "employer_lookup.py 0.54.0: --help prints the usage and looks nothing up; an unknown option is refused" sh -c '
+    grep -q "^The free employer lookup: " "$1" && grep -q "^python -I employer_lookup.py <name>" "$1" &&
+    grep -q "^exit=0$" "$1" && ! grep -q "^--help | " "$1" &&
+    grep -q "^unknown option --bogus: employer_lookup.py --help lists them$" "$2" && grep -q "^exit=1$" "$2"' \
+    _ "$T/e54-help.out" "$T/e54-bogus.out"
+cat >"$T/t54.py" <<'PYEOF'
+import re
+import sys
+
+plugin = sys.argv[1]
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+skill = read("skills/practice/SKILL.md")
+described = re.search('description: "(.*)"', skill).group(1)
+assert len(described) < 300, len(described)
+assert "practice.py where" in skill and "../../references/practice.md" in skill
+assert "Claude never writes the\n  solution" in skill or "never writes the solution" in skill
+# The body reads the rules only for its hand-off.
+assert "`../../RULES.md` only when it writes its hand-off" in skill
+assert "practise" not in re.search('description: "(.*)"', read("skills/prepare/SKILL.md")).group(1).lower()
+assert "/cenk-jobs:practice" in read("skills/prepare/SKILL.md")
+assert "`practice` (coding tasks and a quiz" in read("RULES.md")
+assert "/cenk-jobs:practice" in read("skills/coordinate/SKILL.md") and "`STUDY_MODEL`" in read("skills/coordinate/SKILL.md")
+assert "One topic a session" in read("references/study.md")
+assert "// TODO" in read("references/practice.md") and "src/main" in read("references/practice.md")
+# Lessons 213, 218, 224, 235-237, 239-241: one fact and one example each, in the site's note.
+market, linkedin = read("references/sites/marketplaces.md"), read("references/sites/linkedin.md")
+assert '"Add" button stays disabled' in market and "micro1" in market and "my.askable.com/login" in market
+assert "shadow root" in linkedin and '"Follow company" is ticked by default' in linkedin
+assert "creates its file input only when clicked" in linkedin and "by its name" in linkedin
+for name, fact in (("workable", "api/v2/accounts"), ("careers-page", "application-root")):
+    note = read(f"references/sites/{name}.md")
+    assert "- Draft: " in note and fact in note and name in read("skills/apply/SKILL.md"), name
+sys.path.insert(0, plugin + "/scripts")
+import json
+import urllib.error
+
+import fetch_jd
+
+calls = []
+
+
+def get(url, final=None):
+    calls.append(url)
+    if "/api/v3/" in url:
+        raise urllib.error.HTTPError(url, 404, "x", None, None)
+    return json.dumps({"title": "Engineer", "location": {"city": "Rome", "country": "Italy"}, "published": "2026-11-20",
+                       "description": "<p>" + "We build payment systems. " * 20 + "</p>"})
+
+
+fetch_jd.get = get
+head, body = fetch_jd.fetch("https://apply.workable.com/acme/j/1A2B3C4D5E")
+assert [u.split("/api/")[1][:2] for u in calls] == ["v3", "v2"], calls
+assert head.startswith("Engineer | Rome, Italy") and len(body) > 300, (head, len(body))
+PYEOF
+check "0.54.0 text: the practice skill's description under 300 characters; the site notes; Workable's v2 route after a 404" \
+    "$PY" -I "$T/t54.py" "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

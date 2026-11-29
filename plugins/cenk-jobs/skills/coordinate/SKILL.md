@@ -171,8 +171,9 @@ state from these rows.
   record's state comes first; `sessions.py show` names each title to set.
 - Essays and study stay in their own session, never answered in this chat.
 - New sessions start with the `SESSION_MODEL` that `choices.py show` prints (`start_session`'s `model`; default
-  `sonnet`, also when empty), except an essays round and study for a step, which take the main session's model. The app takes the main session's model
-  or a cheaper one and ignores a higher one: then say so to the person.
+  `sonnet`, also when empty), except an essays round, which takes the main session's model, and a study or practice
+  session, which takes `STUDY_MODEL` (`main`: the main session's model; `sonnet`). The app takes the main session's
+  model or a cheaper one and ignores a higher one: then say so to the person.
 - A fresh coordinator is the person's choice: at the start of each turn the person's message started, never inside a
   run, `cost.py context`. "hand off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by
   default): one line at the end of that turn's answer, then go on as usual. Example: "This coordinator holds 420k
@@ -210,7 +211,8 @@ and runs no browser sweep: an apply sub-session's appliers share that sub-sessio
 |---|---|---|
 | Apply | One `cenk-jobs:applier` subagent per application, started together, one tab each: fills the form and submits by `ASK_FIRST` (with `send`: after the forwarded go-ahead), reports. At most `APPLY_PARALLEL` at once, never two on the same site. A form that needs the person live: a sub-session with `/cenk-jobs:apply`. | `apply-acme` |
 | Prepare one step | `/cenk-jobs:prepare` prep notes for one hiring step, in its own folder. | `prep-acme-18nov` |
-| Study for one step | `/cenk-jobs:prepare` studying: brief, weak points, practice, with the person. | `study-acme-6nov` |
+| Study for one step | `/cenk-jobs:prepare` studying: brief, weak points, likely questions, with the person. | `study-acme-6nov` |
+| Practice for one step | `/cenk-jobs:practice`, on prepare's request with its question list: coding tasks and a theory quiz in the person's practice project, one topic a session. | `practice-acme-18nov` |
 | Search sweep | `/cenk-jobs:search`; one row per posting. | `search-2026-11-06` |
 | Tune the search | `/cenk-jobs:tune-search`, on the person's word: candidate searches over one week, the winner applied, its report. | `tune-2026-11-23` |
 | Employer check | Before an employer's first hiring step: `workflow_args.py --screen "<name>" --out <dir>` (it prints "screened on <date>" when the check ran in the last 90 days), the workflow on that `args.json`, and the journal's path in the handoff; the coordinator runs `track.py sync <journal>`. | `check-acme` |

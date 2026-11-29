@@ -67,6 +67,7 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).
 - `cost.py`: the plan cost table: table, calibrate, context.
 - `statusline.py`: the opt-in status line: install, read.
+- `practice.py`: where the practice project is (`where <job>`: its package, folder and test command; `set`).
 - `token_report.py`: tokens per run and per agent kind from this computer's transcripts; `--by session|tool|step|
   agent` (requests, start and largest context, characters read and typed, per tool and per script name), `--json`,
   `--compare <older json>`. Numbers and tool and script names only.

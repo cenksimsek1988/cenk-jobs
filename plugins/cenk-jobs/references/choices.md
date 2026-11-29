@@ -80,5 +80,8 @@ week: not known yet."
     It also logs each change of the 7-day share (`PLAN_USAGE_LOG`); after a week, `cost.py calibrate <plan>` gives
     W per 1% of the week, the figure the shares come from.
 11. Sub-sessions: Sonnet (0.6 of the Opus cost per turn; measured: apply, search and prep sessions cost about 130M
-    W in 12 days on Opus) or Opus. Essays and study always take the main session's model.
+    W in 12 days on Opus) or Opus. An essays round always takes the main session's model.
     `SESSION_MODEL=sonnet|opus|haiku`, default sonnet (empty counts as sonnet).
+    Study and practice: on the main model, about 26k W a turn in a long session, or on Sonnet, about 40% less
+    (measured 24-27 Nov: study and prepare sessions were a quarter of the main sessions' W).
+    `STUDY_MODEL=main|sonnet`, default main.

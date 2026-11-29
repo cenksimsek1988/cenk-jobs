@@ -1,6 +1,6 @@
 ---
 name: prepare
-description: "Prepare the hiring steps: reads invitations and tests in Gmail, books slots, puts steps in the calendar, writes prep notes, practises. Use for 'prepare my interview', 'let's practise', 'book the interview', 'any interview invitations?', 'mülakata hazırla'. Never accepts offers; replies are drafts."
+description: "Prepare the hiring steps: reads invitations and tests in Gmail, books slots, puts steps in the calendar, writes prep notes and study sheets. Use for 'prepare my interview', 'book the interview', 'any interview invitations?', 'mülakata hazırla'. Never accepts offers; replies are drafts."
 ---
 
 # Prepare: hiring steps and interviews
@@ -47,6 +47,10 @@ first: a prep written days before goes stale. Example: a prep of 9 Nov names a C
 
 A study session or an after-a-step session reads `../../references/study.md` first: the study notes, studying
 with the person, and what to record after a step.
+
+Coding tasks and a theory quiz are a practice session's (`/cenk-jobs:practice`), never done here: ask the
+coordinator to start one, with the step and the list of likely questions. Example: "Practice for Acme technical,
+18 Nov 14:00: intervals, heaps, Kafka consumer groups."
 
 ## Report
 

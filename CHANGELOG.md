@@ -6,6 +6,35 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.54.0] - 2026-11-29
+
+Commit L of the token refactor's plan: the practice skill (the brief of 27 Nov, lesson 251), a cost choice for
+study and practice sessions, and lessons 213, 218, 220, 224, 235-237 and 239-241.
+
+### Added
+
+- Skill `practice` (`/cenk-jobs:practice`): coding tasks as a task class and a test class, and a theory quiz, in
+  its own session; Claude never writes the solution. `references/practice.md` holds the two shapes and the review.
+- `practice.py where <job>` and `practice.py set project=<folder> package=<base package>`: every task lives in the
+  person's practice project (`PRACTICE_PROJECT`, `PRACTICE_PACKAGE`), never in the project that is open. Example:
+  `practice.py where acme` -> `folder: <project>/src/test/java/io/github/janedoe/practice/acme`.
+- `STUDY_MODEL=main|sonnet` (default main): the model a study or practice session starts with. Example cost line:
+  "on the main model, about 26k W a turn in a long session, or on Sonnet, about 40% less".
+- `employer_lookup.py --help` prints the usage; before, "--help" was looked up as an employer's name. An unknown
+  option is refused.
+- Site notes: `sites/workable.md` and `sites/careers-page.md` (a form in a shadow root, its upload, its public
+  field list); `sites/marketplaces.md`: a top-skills "Add" button that stays disabled, micro1's prefilled rate,
+  Askable's public form and its sign-in check; `sites/linkedin.md`: the Easy Apply dialog in a shadow root, "Follow
+  company" ticked by default, the resume read again by name, the file input made only on "Upload resume".
+
+### Changed
+
+- `prepare` hands coding tasks and the quiz to a practice session, through the coordinator; its description no
+  longer answers "let's practise".
+- Study: one topic a session; at each pause the hand-off, and the next topic starts a fresh session.
+- `fetch_jd.py`: a Workable posting that answers 404 on the v3 route is read from
+  `apply.workable.com/api/v2/accounts/<account>/jobs/<code>`.
+
 ## [0.53.0] - 2026-11-29
 
 The first commit of the token refactor (finding F19 of the review of 29 Nov): the plugin measures itself by step,

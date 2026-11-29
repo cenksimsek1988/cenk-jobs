@@ -42,7 +42,9 @@ Keys (default first):
     CALENDAR        auto | self              Claude books slots and keeps the calendar, or only records the date
     MAX_NEW_PER_RUN 30 | <n> | unlimited     postings one run takes into the funnel
     SESSION_MODEL   sonnet | opus | haiku | (empty)   the model new sub-sessions start with; empty: sonnet
-                                             (essays and study always take the main session's model)
+                                             (an essays round always takes the main session's model)
+    STUDY_MODEL     main | sonnet            the model a study or practice session starts with: the main session's,
+                                             or Sonnet (about 40% less a turn)
     PLAN            pro | max5 | max20 | other   only to suggest defaults; never decides alone (max: an older max5)
 Essays (`show` names it): "auto" is ASK_FIRST without free_text, "ask" with it; no key of its own.
 Example: `choices.py set APPLY_FITS=high LETTERS=never` writes both lines, each replacing the key's old line.
@@ -71,6 +73,7 @@ KEYS = {
     "LONG_SHOTS_PER_DAY": (None, "0"),
     "WEAK_PER_DAY": (None, "0"),
     "SESSION_MODEL": (("sonnet", "opus", "haiku", ""), "sonnet"),
+    "STUDY_MODEL": (("main", "sonnet"), "main"),
     "FIT_MODEL": (("sonnet", "opus", "opus-max"), "sonnet"),
     "EMAILED_CODES": (("off", "on"), "off"),
     "OPTIONAL_FIELDS": (("off", "fill"), "off"),

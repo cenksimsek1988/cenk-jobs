@@ -1,6 +1,10 @@
 # Study and after a step
 
-Read by a study session and an after-a-step session (/cenk-jobs:prepare).
+Read by a study session and an after-a-step session (/cenk-jobs:prepare), and by a practice session
+(/cenk-jobs:practice) for the study notes.
+
+One topic a session: at each pause the hand-off, and the next topic starts in a fresh session. Example: "Kafka
+consumer groups" ends with its hand-off; "heaps" opens a new session.
 
 ## Study notes
 

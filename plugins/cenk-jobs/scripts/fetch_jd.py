@@ -201,7 +201,13 @@ def fetch(url):
                             if data.get(k)))
     if "workable.com" in host and "j" in parts and parts.index("j") > 0:
         account, code = parts[0], parts[parts.index("j") + 1]
-        data = json.loads(get(f"https://apply.workable.com/api/v3/accounts/{account}/jobs/{code}"))
+        try:
+            data = json.loads(get(f"https://apply.workable.com/api/v3/accounts/{account}/jobs/{code}"))
+        except urllib.error.HTTPError as problem:
+            if problem.code != 404:
+                raise
+            # Some accounts answer only on the older route (0.54.0; seen 26 Nov: a 404 on v3).
+            data = json.loads(get(f"https://apply.workable.com/api/v2/accounts/{account}/jobs/{code}"))
         loc = data.get("location") or {}
         return (f"{data.get('title')} | {loc.get('city')}, {loc.get('country')} | published {data.get('published')}",
                 "\n\n".join(to_text(data.get(k)) for k in ("description", "requirements", "benefits") if data.get(k)))
