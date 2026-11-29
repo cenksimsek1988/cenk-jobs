@@ -2,7 +2,9 @@
 
 python -I logins.py sync                                   rebuild the job-site rows from the tracker's open jobs
 python -I logins.py set <id> <status> "<note>" [key=value]  record a check (keys: name, kind, fix, link, account,
-                                                           origin=person when the person said it; claude otherwise)
+                                                           origin=person when the person said it; claude otherwise;
+                                                           another key is refused with these); a note over 120
+                                                           characters is refused (0.68.0)
 python -I logins.py seen <id> [<id> ...]                   the connectors that answered in this run, in one write:
                                                            each row becomes connected, checked now (a row that
                                                            was not connected: its note "answered", the earlier
@@ -43,6 +45,7 @@ import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import JOB_BOARD, PER_EMPLOYER, employer_link, flat_jobs, job_urls, login_of, workday_host  # noqa: E402
 from trackerlib import PAGES_BEHIND, SYNC_NOTE, made_by_sync, site_key  # noqa: E402
+from trackerlib import capped, known_pairs, set_login  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -50,6 +53,7 @@ if __name__ == "__main__":
 
 STATUSES = recordlib.vocabulary("logins", "status")
 OK = ("connected", "signed-in")
+SET_KEYS = ("name", "kind", "fix", "link", "account", "origin")  # the keys set takes (0.68.0): the ones read
 args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
@@ -189,16 +193,9 @@ elif args[0] == "set":
     login_id, status, note = args[1], args[2], args[3] if len(args) > 3 else ""
     if status not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)}")
-    row = rows.setdefault(login_id, {"id": login_id, "name": login_id, "kind": "site", "jobs": []})
-    # Keep the earlier state: the old note is often the only record of what was seen and when.
-    if "status" in row and (row["status"], row.get("note", "")) != (status, note):
-        row.setdefault("history", []).append({k: row[k] for k in ("checked", "status", "note", "origin")
-                                              if k in row})
-    row["origin"] = "claude"  # origin=person below when the person said it
-    for pair in args[4:]:
-        key, _, value = pair.partition("=")
-        row[key] = value
-    row.update(status=status, note=note, checked=now)
+    # A check is a wish to record: a note over its cap or a key no reader knows is refused, nothing written (0.68.0).
+    extra = known_pairs(args[4:], SET_KEYS, False, "logins.py set")
+    set_login(rows, login_id, status, capped("login note", note, False), extra, now)
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)
     print(login_id, "->", status)

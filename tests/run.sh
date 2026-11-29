@@ -7061,9 +7061,13 @@ if mode == "main":  # f60.py main <home> <tmp>: the choices, the plan's share, a
                             "status": "to-apply", "url": "https://example.com/p1", "platform": "Greenhouse",
                             "note": "ready", "history": [{"date": "2026-10-01", "status": "to-apply", "note": "x"}]})
     write(f"{home}/apply/targets.json", tracker)
-    # A connector nobody checked for ten days: the export's check names it at every call.
+    # A connector nobody checked for ten days: the export's check names it at every call. The planned job's site
+    # needs a sign-in (0.68.0: a site with no login row asks for none, check_setup.py as views.queue).
     write(f"{home}/apply/logins.json", {"logins": [{"id": "gmail", "name": "Gmail", "kind": "connector", "jobs": [],
-                                                    "status": "connected", "checked": ago(days=10), "note": "ok"}]})
+                                                    "status": "connected", "checked": ago(days=10), "note": "ok"},
+                                                   {"id": "Greenhouse", "name": "Greenhouse", "kind": "site",
+                                                    "jobs": [], "status": "needs-sign-in", "checked": ago(days=1),
+                                                    "note": "not signed in"}]})
     # A run that ended nine days ago: variants.py count counts it at the next end.
     rows(f"{home}/apply/usage-log.jsonl", [run_row(ago(days=9), "started", "scheduled"),
                                            run_row(ago(days=9, minutes=-40), "ok")])
@@ -12220,16 +12224,21 @@ def main(mode, *more):
             assert j["history"][-1].get("reason") == code, j["history"][-1]
         assert "EUR" not in out("pay"), out("pay")  # the printed line holds no pay figure
         assert "reason must be one of fit-hard, fit-cut-apply-fits" in out("unknown"), out("unknown")
-        assert "at most 60" in out("long"), out("long")
-        assert out("unknown").count("exit=1") == 1 and out("long").count("exit=1") == 1
-        # Refused: nothing written for A08 and A09; set writes no code, a new status or note drops one.
-        assert "reason" not in got["A08"] and got["A08"]["status"] == "skipped", got["A08"]
+        # 0.68.0: an ending is a fact: a detail over 60 characters is taken as the note, the job ended.
+        assert "at most 60: taken as the note, the detail left empty" in out("long"), out("long")
+        assert out("unknown").count("exit=1") == 1 and out("long").count("exit=0") == 1
+        # Refused: nothing written for an unknown code; set writes no code, a new status or note drops one.
+        assert (got["A08"]["status"], got["A08"].get("reason"), got["A08"].get("reason_detail"),
+                got["A08"]["outcome"]) == ("skipped", "other", None, "0" * 61), got["A08"]
         assert (got["A10"]["status"], got["A10"].get("reason")) == ("skipped", None), got["A10"]
         assert (got["A11"]["status"], got["A11"].get("reason")) == ("found", None), got["A11"]
         assert got["A12"].get("reason") == "other" and got["A12"]["outcome"] == "kept", got["A12"]
-        assert "platform_key must be one of linkedin, linkedin-easy-apply" in out("pk"), out("pk")
-        assert "mode_key must be one of remote, hybrid, on-site, unknown" in out("mode"), out("mode")
-        assert "cv_variant must be one of Backend, Backend Lead, other" in out("cvv"), out("cvv")
+        # 0.68.0: on an event (A12 is skipped) a value outside its list is left out and named, the record written.
+        assert "left out: platform_key= is not one of linkedin, linkedin-easy-apply" in out("pk"), out("pk")
+        assert "left out: mode_key= is not one of remote, hybrid, on-site, unknown" in out("mode"), out("mode")
+        assert "left out: cv_variant= is not one of Backend, Backend Lead, other" in out("cvv"), out("cvv")
+        assert all(out(n).endswith("exit=0\n") for n in ("pk", "mode", "cvv"))
+        assert got["A12"].get("platform_key") != "Workday" and got["A12"].get("mode_key") != "Remote"
         assert out("cvo").endswith("exit=0\n") and got["A12"]["cv_variant"] == "other", (out("cvo"), got["A12"])
         n1, n2 = got["N1"], got["N2"]
         assert (n1.get("cv_variant"), n1.get("platform_key"), n1.get("mode_key")) == ("Backend Lead", "workday",
@@ -12242,10 +12251,12 @@ def main(mode, *more):
         # A wait after an end: the job is open and holds no code (K1).
         a09 = got["A09"]
         assert (a09["status"], a09.get("reason"), a09.get("reason_detail")) == ("needs-person", None, None), a09
-        # end --file: an unknown code and a long detail are named and left out; the others are written.
+        # end --file: an unknown code is named and left out; a long detail is the note (0.68.0); the others are
+        # written.
         said = out("file")
         assert "end --file: line 2, A08, not changed: no reason code 'bogus'" in said, said
-        assert "end --file: line 3, A09, not changed: a detail of 61 characters (at most 60)" in said, said
+        assert ("end --file: A09: the detail is 61 characters, at most 60: taken as the note, the detail left "
+                "empty") in said, said
         assert (got["A07"]["status"], got["A07"]["reason"], got["A07"]["reason_detail"]) == \
             ("skipped", "duplicate", "A01"), got["A07"]
     elif mode == "reopened":  # f67.py reopened <tracker> <reopen dry run> <reopen --apply>
@@ -12441,6 +12452,729 @@ echo '{"answer": "decline"}' >"$T/r67/qa/answers/job-a02-go.json"
 questions record "$T/r67/qa" >"$T/r67/q-record.out" 2>&1
 check "0.67.0 questions: done is read and written as answered; a decline ends the job with person-declined" \
     f67 answered "$H"
+# --- 0.68.0 (the plan's commit 14, part two): one command an event, to-apply, caps ---
+# h68: a made-up tracker with a job in every status and a batch; h68b: its copy, planned (queue --plan), every reader
+# compared with h68; h68w: signed-in; h68s and h68t: sent against set submitted; h68c: the caps and the keys; h68r: a
+# hand-off file; h68y: a sync's own skip sentence; h68k: a planned job whose fit becomes a skip; h68m: twelve planned.
+for h68 in h68 h68w h68s h68t h68c h68r h68y h68k h68m; do mkhome "$T/$h68" old; done
+cat >"$T/f68.py" <<'PYEOF'
+import hashlib
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+STATUSES = ["found", "pending", "to-apply", "account-needed", "needs-person", "needs-captcha", "submitted", "skipped",
+            "excluded", "failed", "closed", "declined"]
+FIT = {"action": "apply", "grade": "high", "gaps": [], "platform": "Greenhouse", "variant": "Backend",
+       "apply_url": "https://example.com/apply",
+       "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]}
+SOFT = [{"kind": "stack", "what": "Go"}, {"kind": "scope", "what": "staff"}]
+OWNER = re.compile(r"no owner")  # export_dashboard.py --check's line of the jobs no one holds
+CAPS = {"note": 120, "to-do": 120, "wait": 80, "step name": 60, "outcome reason": 120, "question": 200,
+        "waits text": 80, "login note": 120, "not_fit text": 120}
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def jobs_of(path):
+    data = load(path)
+    return {j["id"]: j for j in data.get("jobs") or [j for c in data.get("companies", []) for j in c["jobs"]]}
+
+
+def text(n):
+    """A made-up text of exactly n characters: words of six letters and a space."""
+    words, out = "abcdef ghijkl mnopqr stuvwx yzabcd efghij".split(), ""
+    i = 0
+    while len(out) < n:
+        out += words[i % len(words)] + " "
+        i += 1
+    out = out[:n]
+    return out[:-1] + "x" if out.endswith(" ") else out
+
+
+def job(job_id, status, grade="high", **more):
+    row = {"id": job_id, "title": f"Engineer {job_id}", "url": f"https://example.com/{job_id}", "status": status,
+           "applied": "", "outcome": f"made up {status}", "date": "2026-11-02",
+           "history": [{"date": "2026-11-01", "status": status, "outcome": f"made up {status}"}]}
+    if status != "found":
+        row["prep"] = dict(FIT, id=job_id, title=row["title"], grade=grade, gaps=[] if grade == "high" else SOFT)
+        row["grade"] = grade
+    if status in ("account-needed", "needs-person", "needs-captcha"):
+        row["waits_on"] = {"kind": {"account-needed": "account", "needs-person": "person",
+                                    "needs-captcha": "captcha"}[status], "since": "2026-11-20"}
+    if status == "submitted":
+        row["applied"] = "2026-11-21"
+    row.update(more)
+    return row
+
+
+def fixture():
+    """A job in every status (A01-A12), an older needs-jane (A13), a pending normal fit (A15), three long-shots of
+    which one was planned on an earlier day (L2), a pending skip (P4) and a pending job with no prep (P5)."""
+    jobs = [job(f"A{n:02}", s) for n, s in enumerate(STATUSES, 1)]
+    jobs.append(dict(job("A13", "needs-person"), status="needs-jane"))
+    jobs.append(job("A15", "pending", "normal"))
+    jobs += [job("L1", "pending", "long-shot"), job("L2", "to-apply", "long-shot"), job("L3", "pending", "long-shot")]
+    jobs[-3]["prep"]["cv_pdf"] = "CVs/Jane-Doe-CV-Backend-Lead.pdf"  # L1: sent with cv=<variant>, its PDF recorded
+    p4 = job("P4", "pending")
+    p4["prep"]["action"] = "skip"
+    jobs.append(p4)
+    jobs.append({k: v for k, v in job("P5", "pending").items() if k not in ("prep", "grade")})
+    return jobs
+
+
+def normal(text_of, planned):
+    """The output of a home before the plan, as the planned home prints it: a planned job's status to-apply."""
+    out = []
+    for line in text_of.splitlines():
+        if any(re.search(r"(^|[^A-Za-z0-9])" + i + r"([^A-Za-z0-9]|$)", line) for i in planned):
+            line = line.replace("pending  ", "to-apply ", 1) if "pending  " in line else \
+                line.replace("pending", "to-apply", 1)
+        out.append(line)
+    return "\n".join(out)
+
+
+def counts(text_of):
+    """{(words before the count): n} of list --count's lines ("pending 4") or the summary's ("allow pending 4")."""
+    return {tuple(p[:-1]): int(p[-1]) for p in (ln.split() for ln in text_of.splitlines())
+            if len(p) >= 2 and p[-1].isdigit()}
+
+
+def moved(had, n):
+    """The counts after n jobs went from pending to to-apply, whatever words come before the status."""
+    out = dict(had)
+    pend = next(k for k in out if k[-1] == "pending")
+    out[pend] -= n
+    out = {k: v for k, v in out.items() if v}
+    plan = pend[:-1] + ("to-apply",)
+    out[plan] = out.get(plan, 0) + n
+    return out
+
+
+def figure_note():
+    """A note of 130 characters whose figure 90 000 EUR straddles the cut at 117."""
+    head = text(111) + " 90 000 EUR "
+    return (head + text(130 - len(head)))[:130]
+
+
+def link_note():
+    """A note of 150 characters that ends in a long link."""
+    head = text(40) + " see "
+    return head + "https://example.com/" + "a" * (150 - len(head) - 20)
+
+
+def shortens():
+    """trackerlib.shorten: whole words, never a digit or a piece of a link before "...", one long word at the cap."""
+    import trackerlib as tl
+    assert tl.shorten("one two three", 10) == "one two..." and tl.shorten("one two", 10) == "one two"
+    assert tl.shortened("pay 90 000 EUR a year", 15) == ("pay...", True)
+    fig = tl.shorten(figure_note(), 120)
+    assert len(fig) <= 120 and fig.endswith("...") and not fig[-4].isdigit() and " 90" not in fig, fig
+    link = tl.shorten(link_note(), 120)
+    assert "://" not in link and link == text(40) + " see...", link
+    assert tl.shortened("x" * 130, 120) == ("x" * 117 + "...", False)
+    for n in (119, 120, 121, 125, 300):
+        out = tl.shorten(text(n), 120)
+        assert len(out) <= 120 and (n <= 120 and out == text(n) or cut_ok(out, n, 120)), (n, out)
+
+
+def cut_ok(stored, n, cap):
+    """The stored text is text(n) cut at a word's end with "...", at most cap characters."""
+    whole = text(n)
+    head = stored[:-3]
+    return (stored.endswith("...") and len(stored) <= cap and whole.startswith(head) and head
+            and whole[len(head)] == " ")
+
+
+def main(mode, *more):
+    if mode == "text":  # f68.py text <n>
+        print(text(int(more[0])))
+    elif mode == "fixture":  # f68.py fixture <home>
+        home = more[0]
+        write(f"{home}/apply/targets.json", {"companies": [{"name": "Acme Corp", "verdict": "allow",
+                                                             "jobs": fixture()}]})
+        for name in ("1 Backend.json", "2 Backend Lead.json"):
+            write(f"{home}/CVs/versions/{name}", {"title": name})
+        with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+            f.write("APPLY_FITS=normal\nLONG_SHOTS_PER_DAY=1\nWEAK_PER_DAY=0\n")
+        write(f"{home}/apply/empty.jsonl", "")
+    elif mode == "sha":  # f68.py sha <file>...: one hash of the files (a missing one counts as none)
+        h = hashlib.sha256()
+        for path in more:
+            h.update(open(path, "rb").read() if os.path.exists(path) else b"none")
+        print(h.hexdigest())
+    elif mode == "planned":  # f68.py planned <before tracker> <after tracker> <plan output> <queue output>
+        a, b = jobs_of(more[0]), jobs_of(more[1])
+        said, queue = open(more[2], encoding="utf-8").read(), open(more[3], encoding="utf-8").read()
+        changed = sorted(i for i in a if a[i] != b[i])
+        assert changed == ["A02", "A15"], changed
+        for i in changed:
+            assert (a[i]["status"], b[i]["status"]) == ("pending", "to-apply"), (a[i], b[i])
+            assert b[i]["outcome"] == a[i]["outcome"], b[i]  # its note kept
+            last = b[i]["history"][-1]
+            assert last["status"] == "to-apply" and last["outcome"] == "planned: today's batch" and last["planned"]
+            assert {k: v for k, v in b[i].items() if k not in ("status", "history")} == \
+                {k: v for k, v in a[i].items() if k not in ("status", "history")}
+        lines = said.splitlines()
+        # The lines the plan prints are the queue's own, then its count; the batch: 7 lines, the held ones apart.
+        assert lines[:-2] == queue.splitlines(), (lines, queue)
+        assert lines[-2] == "queue --plan: 2 set to-apply (A02, A15); the batch: 7", lines[-2]
+        # A planned long-shot of an earlier day (L2) keeps the day's room; the pending ones wait.
+        assert re.search(r"(?m)^1 \| L2 \| long-shot \|", queue) and "held: L1 |" in queue and "held: L3 |" in queue
+    elif mode == "same":  # f68.py same <dir before> <dir after> <names> <planned ids>: as the plan's status alone
+        planned = more[3].split(",")
+        for name in more[2].split(","):
+            a, b = (open(os.path.join(d, name), encoding="utf-8").read() for d in more[:2])
+            assert a.strip(), (name, a)
+            if name == "logins.out":  # logins.py sync's rows, each sync's own time apart
+                a, b = (re.sub(r'"checked": "[^"]*"', '"checked": ""', x) for x in (a, b))
+            if name in ("count.out", "summary.out"):
+                assert counts(b) == moved(counts(a), len(planned)), (name, counts(a), counts(b))
+                continue
+            assert normal(a, planned) == b.rstrip("\n") or normal(a, planned) == b, (name, a[:600], b[:600])
+    elif mode == "goodfit":  # f68.py goodfit <tracker a> <tracker b>: variants.good_fit counts the same
+        import variants
+        import trackerlib as tl
+        a, b = (tl.flat_jobs(load(p)) for p in more)
+        for start, end in (("2026-11-01", "2026-11-30"), ("2026-11-29", "2026-11-29"), ("2020-01-01", "2030-12-31")):
+            assert variants.good_fit(a, start, end) == variants.good_fit(b, start, end), (start, end)
+    elif mode == "sentlike":  # f68.py sentlike <tracker a> <tracker b> <id>: sent from pending and from to-apply
+        a, b = (jobs_of(p)[more[2]] for p in more[:2])
+        assert a["status"] == b["status"] == "submitted" and a["applied"] == b["applied"], (a, b)
+        plain = lambda h: [r for r in h if not r.get("planned")]  # noqa: E731
+        assert plain(a["history"]) == plain(b["history"]), (a["history"], b["history"])
+        assert {k: v for k, v in a.items() if k != "history"} == {k: v for k, v in b.items() if k != "history"}
+    elif mode == "export":  # f68.py export <before> <after> <planned ids>: the same lines but the planned jobs'
+        planned = more[2].split(",")
+        a, b = (open(p, encoding="utf-8").read().splitlines() for p in more[:2])
+        on = lambda ln: any(re.search(r"(^|[^A-Za-z0-9])" + i + r"([^A-Za-z0-9]|$)", ln) for i in planned)  # noqa
+        gone, new = [x for x in a if x not in b], [x for x in b if x not in a]
+        print("before only:", gone)
+        print("after only:", new)
+        assert a and all(on(x) or OWNER.search(x) for x in gone + new), (gone, new)
+    elif mode == "waits":  # f68.py waits <home>: W1-W9 at Acme Corp and the login rows they wait on
+        home = more[0]
+        data = load(f"{home}/apply/targets.json")
+        row = lambda i, status, hist=None, **x: dict({  # noqa: E731
+            "id": i, "title": "Engineer " + i, "url": "https://example.com/" + i, "status": status, "applied": "",
+            "outcome": "fit: apply", "grade": "high",
+            "history": hist if hist is not None else [{"date": "2026-11-20", "status": status, "outcome": "fit: apply"}],
+            "prep": {"action": "apply", "grade": "high", "gaps": [], "variant": "Backend",
+                     "apply_url": "https://example.com/apply/" + i}}, **x)
+        wait = lambda site: {"kind": "account", "since": "2026-11-21", **({"login": site} if site else {})}  # noqa
+        click = lambda site, text_of: dict({"kind": "click", "text": text_of, "since": "2026-11-21"},  # noqa: E731
+                                           **({"login": site} if site else {}))
+        jobs = [row("W1", "pending"), row("W2", "to-apply"), row("W3", "pending"), row("W4", "pending"),
+                row("W5", "pending"),
+                # W6: no open status before its wait: back to pending
+                row("W6", "account-needed", [{"date": "2026-11-21", "status": "account-needed", "outcome": "x"}],
+                    waits_on=wait("Acme Careers"), todo=[click("Acme Careers", "sign in to Acme Careers")]),
+                # W7: waits on LinkedIn Easy Apply, the row is LinkedIn: one site by its key
+                row("W7", "account-needed", [{"date": "2026-11-20", "status": "pending", "outcome": "x"},
+                                             {"date": "2026-11-21", "status": "account-needed", "outcome": "y"}],
+                    waits_on=wait("LinkedIn Easy Apply"), todo=[click("LinkedIn Easy Apply", "sign in")]),
+                # W8: its site is named otherwise, its form is on the row's Workday host
+                row("W8", "account-needed", [{"date": "2026-11-20", "status": "to-apply", "outcome": "x"},
+                                             {"date": "2026-11-21", "status": "account-needed", "outcome": "y"}],
+                    waits_on=wait("Acme jobs portal"), apply_url="https://acme.wd5.myworkdayjobs.com/job/8"),
+                # W9: names no site (a board that forwards); the Acme Careers row lists it
+                row("W9", "account-needed", [{"date": "2026-11-20", "status": "found", "outcome": "x"},
+                                             {"date": "2026-11-21", "status": "account-needed", "outcome": "y"}],
+                    waits_on=wait(""), platform="LinkedIn", url="https://www.linkedin.com/jobs/view/99")]
+        data["companies"][0]["jobs"] += jobs
+        write(f"{home}/apply/targets.json", data)
+    elif mode == "rows":  # f68.py rows <home>: the login rows (after the waits), written by hand
+        home = more[0]
+        site = lambda i, jobs, **x: dict({"id": i, "name": i, "kind": "site", "status": "needs-sign-in",  # noqa
+                                          "origin": "sync", "checked": "2026-11-21T10:00:00",
+                                          "note": "an application waits on this site's sign-in or account",
+                                          "jobs": jobs}, **x)
+        write(f"{home}/apply/logins.json", {"logins": [
+            {"id": "Gmail", "name": "Gmail", "kind": "connector", "status": "needs-reconnect", "jobs": [],
+             "checked": "2026-11-21T10:00:00", "note": "did not answer"},
+            site("Acme Careers", ["W1", "W2", "W5", "W6", "W9"]), site("Beta Careers", ["W3"]),
+            site("LinkedIn", ["W7"]), site("Acme Workday", [], link="https://acme.wd5.myworkdayjobs.com/login")]})
+    elif mode == "signed":  # f68.py signed <home> <dir>
+        home, d = more
+        said = lambda n: open(f"{d}/e68-{n}.out", encoding="utf-8").read().splitlines()  # noqa: E731
+        got = jobs_of(f"{home}/apply/targets.json")
+        logins = {r["id"]: r for r in load(f"{home}/apply/logins.json")["logins"]}
+        # Each goes back to the status it waited from, named in the line; a job that waited twice to the one before
+        # both waits; one with no open status before its wait to pending; one naming no site, listed by the row.
+        assert said("si")[0] == ("signed-in Acme Careers: 5 jobs back: W1 pending, W2 to-apply, W5 pending, "
+                                 "W6 pending, W9 found, 4 to-dos removed, 1 to-do with no site left"), said("si")
+        assert said("si-key")[0] == "signed-in LinkedIn: 1 job back: W7 pending, 1 to-do removed", said("si-key")
+        assert said("si-host")[0] == "signed-in Acme Workday: 1 job back: W8 to-apply, 0 to-dos removed"
+        back = {"W1": "pending", "W2": "to-apply", "W5": "pending", "W6": "pending", "W7": "pending",
+                "W8": "to-apply", "W9": "found"}
+        for i, status in back.items():
+            w = got[i]
+            assert w["status"] == status and "waits_on" not in w, w
+            last = w["history"][-1]
+            assert last["status"] == status and last["waits_on"]["kind"] == "account", last
+        # Only a to-do naming the site goes; a click to-do naming none stays; W5's to-do of its first wait stays.
+        assert [t["text"] for t in got["W1"]["todo"]] == ["sign in at the portal"], got["W1"]
+        assert len(got["W1"]["history"][-1]["todo_dropped"]) == 1, got["W1"]["history"][-1]
+        assert [t["kind"] for t in got["W5"]["todo"]] == ["todo"], got["W5"]
+        assert not got["W6"].get("todo") and not got["W7"].get("todo"), (got["W6"], got["W7"])
+        # Another site's wait and a wait on the person stay as they are.
+        w3, w4 = got["W3"], got["W4"]
+        assert w3["status"] == "account-needed" and w3["waits_on"]["login"] == "Beta Careers" and w3["todo"], w3
+        assert w4["status"] == "needs-person" and w4["todo"], w4
+        row = logins["Acme Careers"]
+        assert (row["status"], row["origin"], row["jobs"]) == ("signed-in", "person", []), row
+        assert row["history"][-1]["status"] == "needs-sign-in", row
+        assert logins["Beta Careers"]["status"] == "needs-sign-in" and logins["Beta Careers"]["jobs"] == ["W3"]
+        assert logins["Gmail"]["status"] == "needs-reconnect", logins["Gmail"]  # a connector is never a site
+        assert said("si-gmail")[-1] == "exit=1" and "no login row names 'Gmail'" in said("si-gmail")[0]
+    elif mode == "undone":  # f68.py undone <home> <dir>: a planned job whose fit is a skip now
+        home, d = more
+        a02, a15 = (jobs_of(f"{home}/apply/targets.json")[i] for i in ("A02", "A15"))
+        assert a02["status"] == "pending" and a02["prep"]["action"] == "skip", a02
+        assert a02["history"][-1] == {"date": a02["history"][-1]["date"], "status": "pending",
+                                      "outcome": "plan undone: the fit is a skip now"}, a02["history"]
+        assert a02["history"][-2]["planned"], a02["history"]
+        assert a15["status"] == "to-apply", a15  # not in the journal: still planned
+        queue = open(f"{d}/e68-undone-queue.out", encoding="utf-8").read()
+        assert "| A02 |" not in queue and re.search(r"(?m)^1 \| A15 \|", queue), queue
+        assert "A02: planned, a skip now: pending again, out of the batch" in \
+            open(f"{d}/e68-undone-sync.out", encoding="utf-8").read()
+    elif mode == "undojournal":  # f68.py undojournal <home>: Acme Corp's fit check, A02 a skip now
+        home = more[0]
+        fit = dict(FIT, id="A02", title="Engineer A02", action="skip", reason="the posting is closed", gaps=[],
+                   open="no", salary=0, letter_field="no", questions=[], must_haves=["Java"], hires_in=[],
+                   read="full")
+        rows = [{"type": "started", "agentId": "f1", "label": "prep-fit:Acme Corp"},
+                {"type": "result", "agentId": "f1", "result": {"company": "Acme Corp", "jobs": [fit]}}]
+        write(f"{home}/apply/j68u.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+    elif mode == "many":  # f68.py many <home>: twelve pending high fits, nothing else
+        home = more[0]
+        write(f"{home}/apply/targets.json", {"companies": [{"name": "Acme Corp", "verdict": "allow", "jobs": [
+            job(f"M{n:02}", "pending") for n in range(1, 13)]}]})
+    elif mode == "shorten":
+        shortens()
+    elif mode in ("wishes", "events", "files", "keys"):  # f68.py <part> <home> <dir of outputs>
+        {"wishes": wishes, "events": events, "files": files, "keys": keys}[mode](*more)
+    elif mode == "handoff":  # f68.py handoff <home> <output>
+        home, said = more[0], open(more[1], encoding="utf-8").read().splitlines()
+        got = jobs_of(f"{home}/apply/targets.json")
+        assert said[0] == "line 1: refused: the to-do is 121 characters, the cap is 120: shorten it", said
+        assert "line 2: the note was cut to 120 characters (it had 130)" in said, said
+        assert "line 3: the note was cut to 120 characters (it had 300)" in said, said
+        assert any(x.startswith("line 3: left out: bogus= is no key of track.py sent") for x in said), said
+        assert "line 4: refused: the note is 121 characters, the cap is 120: shorten it" in said, said
+        # A sent line with no cv= or letter=, and an event's set line with a stray argument: applied, the stray
+        # argument left out, its pay figure masked.
+        assert any(x.startswith("line 6: left out: [private] is no key of track.py set") for x in said), said
+        assert "90,000" not in "\n".join(said), said
+        assert said[-1] == "applied 4, refused 2", said
+        assert got["A02"]["status"] == "skipped" and cut_ok(got["A02"]["outcome"], 130, 120), got["A02"]
+        assert got["A15"]["status"] == "submitted" and cut_ok(got["A15"]["outcome"], 300, 120), got["A15"]
+        assert got["L1"]["status"] == "submitted" and got["L1"]["outcome"] == "sent on Greenhouse", got["L1"]
+        assert got["A03"]["status"] == "closed" and got["A03"]["outcome"] == "closed, said so", got["A03"]
+        assert got["A01"]["status"] == "found" and not got["A01"].get("todo"), got["A01"]
+    elif mode == "synced":  # f68.py synced <tracker> <sync output>
+        z = jobs_of(more[0])["Z1"]
+        said = open(more[1], encoding="utf-8").read()
+        assert z["status"] == "skipped" and z["reason"] == "fit-skip", z
+        assert len(z["outcome"]) <= 120 and z["outcome"].startswith("fit: the posting is closed: ") and \
+            z["outcome"].endswith("..."), z["outcome"]
+        assert z["history"][-1]["outcome"] == z["outcome"] and len(z["prep"]["reason"]) > 200, z
+        assert " was cut to " not in said, said  # shortened by the script, never refused or announced
+    elif mode == "journal":  # f68.py journal <home>: Z1 found at Acme Corp; a fit check skips it, a long reason
+        home = more[0]
+        data = load(f"{home}/apply/targets.json")
+        data["companies"][0]["jobs"].append({"id": "Z1", "title": "Engineer Z1", "url": "https://example.com/Z1",
+                                             "status": "found", "applied": "", "outcome": ""})
+        write(f"{home}/apply/targets.json", data)
+        fit = dict(FIT, id="Z1", title="Engineer Z1", action="skip", reason="the posting is closed: " + text(220),
+                   gaps=[], open="no", salary=0, letter_field="no", questions=[], must_haves=["Java"], hires_in=[],
+                   read="full")
+        rows = [{"type": "started", "agentId": "f1", "label": "prep-fit:Acme Corp"},
+                {"type": "result", "agentId": "f1", "result": {"company": "Acme Corp", "jobs": [fit]}}]
+        write(f"{home}/apply/j68.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+    elif mode == "figure":  # f68.py figure|link: the made-up notes of shortens()
+        print(figure_note())
+    elif mode == "link":
+        print(link_note())
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+def outputs(home, d):
+    out = lambda name: open(f"{d}/e68-{name}.out", encoding="utf-8").read()  # noqa: E731
+    return out, (lambda name: out(name).splitlines()), jobs_of(f"{home}/apply/targets.json"), \
+        load(f"{home}/apply/pipeline.json")
+
+
+def wishes(home, d):
+    """A wish over its cap: one line with both numbers, exit 1, every record as it was; at the cap: written whole."""
+    out, lines, got, pipeline = outputs(home, d)
+    for name, what, n in (("note-w", "note", 121), ("todo-w", "to-do", 121), ("wait-w", "wait", 81),
+                          ("step-w", "step name", 61), ("question-w", "question", 201),
+                          ("waits-w", "waits text", 81), ("login-w", "login note", 121),
+                          ("notfit-w", "not_fit text", 121)):
+        said = lines(name)
+        assert said[-1] == "exit=1" and said[-2].endswith(
+            f"the {what} is {n} characters, the cap is {CAPS[what]}: shorten it"), (name, said)
+        assert out(f"{name}-sum0") == out(f"{name}-sum1"), name
+    assert got["A01"]["outcome"] == text(120) and got["A01"]["status"] == "found", got["A01"]
+    assert [t["text"] for t in got["A01"]["todo"]] == [text(120)], got["A01"]
+    assert got["A15"]["status"] == "needs-person" and got["A15"]["outcome"] == text(80), got["A15"]
+    steps = pipeline["A07"]["steps"]
+    assert [s["name"] for s in steps] == [text(60)] and steps[0]["done"], steps
+    questions = load(f"{home}/apply/questions.json")["questions"]
+    assert [q["text"] for q in questions.values()] == [text(200)], questions
+    sessions = load(f"{home}/apply/sessions.json")["sessions"]
+    assert [s["waits"] for s in sessions] == [text(80)], sessions
+    logins = {r["id"]: r for r in load(f"{home}/apply/logins.json")["logins"]}
+    assert logins["Acme Jobs"]["note"] == text(120), logins
+    feedback = [json.loads(x) for x in open(f"{home}/apply/reply-feedback.jsonl", encoding="utf-8") if x.strip()]
+    assert [r["not_fit"] for r in feedback] == [text(120)], feedback
+
+
+def events(home, d):
+    """An event over its cap: written, cut at a word's end (never after a figure or in a link), one line with both
+    numbers; at the cap: whole; a key's value outside its list left out, named; end's long detail is the note."""
+    out, lines, got, pipeline = outputs(home, d)
+    assert got["A03"]["status"] == "closed" and got["A03"]["outcome"] == text(120), got["A03"]
+    assert got["A02"]["status"] == "skipped" and got["A02"]["reason"] == "other", got["A02"]
+    assert cut_ok(got["A02"]["outcome"], 121, 120), got["A02"]["outcome"]
+    assert "the note was cut to 120 characters (it had 121)" in lines("note-e") and lines("note-e")[-1] == "exit=0"
+    assert cut_ok(got["L1"]["outcome"], 300, 120) and got["L1"]["status"] == "submitted", got["L1"]
+    assert got["L1"]["cv_variant"] == "Backend Lead" and got["L1"]["letter"] == "none", got["L1"]
+    assert got["L1"]["cv"] == "CVs/Jane-Doe-CV-Backend-Lead.pdf", got["L1"]  # the variant's prepared PDF
+    said = lines("sent-e")
+    assert "the note was cut to 120 characters (it had 300)" in said and said[-1] == "exit=0", said
+    assert any(x.startswith("left out: bogus= is no key of track.py sent (known: cv, letter, ") for x in said), said
+    entry = pipeline["A07"]
+    assert entry["stage"] == "rejected" and entry["date"] == "2026-12-03" and cut_ok(entry["reason"], 121, 120), entry
+    assert entry["history"][-1]["reason"] == text(120) and "offer" not in entry, entry
+    said = lines("outcome-e")
+    assert "the outcome reason was cut to 120 characters (it had 121)" in said and said[-1] == "exit=0", said
+    # outcome refuses a key it does not take, as before 0.68.0: nothing written; its pay figure masked in the line.
+    said = lines("outcome-key")
+    assert said[-1] == "exit=1" and said[0].startswith("outcome rejected takes reason=, mail= got ") and \
+        "[private]" in said[0] and "90,000" not in "".join(said), said
+    assert out("outcome-key-sum0") == out("outcome-key-sum1")
+    # A value outside its list on an event: left out and named, the record written; on a wish refused (0.67.0).
+    said = lines("val-e")
+    assert "left out: cv_variant= is not one of Backend, Backend Lead, other" in said, said
+    assert "left out: mode_key= is not one of remote, hybrid, on-site, unknown" in said and said[-1] == "exit=0"
+    assert got["L2"]["status"] == "submitted" and got["L2"]["cv_variant"] == "Backend Lead", got["L2"]
+    assert "mode_key" not in got["L2"], got["L2"]
+    said = lines("val-set")
+    assert "left out: platform_key= is not one of linkedin, linkedin-easy-apply" in said[0] and said[-1] == "exit=0"
+    assert got["A13"]["status"] == "submitted" and got["A13"].get("platform_key") != "Workday", got["A13"]
+    said = lines("val-w")
+    assert said[-1] == "exit=1" and said[-2].startswith("platform_key must be one of linkedin"), said
+    assert out("val-w-sum0") == out("val-w-sum1")
+    # end: a detail over 60 characters is the note, the detail empty, the job ended.
+    said = lines("detail-e")
+    assert said[0] == "the detail is 70 characters, at most 60: taken as the note, the detail left empty", said
+    assert said[-1] == "exit=0" and got["A04"]["status"] == "skipped" and got["A04"]["outcome"] == text(70) and \
+        "reason_detail" not in got["A04"], got["A04"]
+    # The cut never ends in a figure or a link; one word over the cap is cut inside it, and the line says so.
+    fig, link, word = got["A10"]["outcome"], got["A09"]["outcome"], got["A11"]["outcome"]
+    assert fig.endswith("...") and not fig[-4].isdigit() and " 90" not in fig and len(fig) <= 120, fig
+    assert link.endswith(" see...") and "://" not in link, link
+    assert word == "x" * 117 + "..." and "the note was cut to 120 characters (it had 130), inside its one word" in \
+        lines("word-e"), lines("word-e")
+    # A stray word on an event, with a pay figure: left out, masked.
+    said = lines("stray-e")
+    assert any(x.startswith("left out: [private] is no key of track.py set") for x in said), said
+    assert "90,000" not in out("stray-e") and got["A12"]["outcome"] == "declined, said so", (said, got["A12"])
+
+
+def files(home, d):
+    """set --file and end --file: a plan's line over the cap refused alone, an event's line cut and written, and the
+    same file again the same as saved: twice writes once."""
+    out, lines, got, pipeline = outputs(home, d)
+    assert got["L3"]["status"] == "declined" and cut_ok(got["L3"]["outcome"], 125, 120), got["L3"]
+    said = lines("file-mix")
+    assert "set --file: line 1, P4, not changed: the note is 121 characters, the cap is 120: shorten it" in said, said
+    assert "set --file: L3: the note was cut to 120 characters (it had 125)" in said and said[-1] == "exit=0", said
+    assert got["P4"]["status"] == "pending", got["P4"]
+    said = lines("file-mix2")
+    assert "set --file: 1 line(s) equal to the saved status and note, no change: L3" in said, said
+    assert not any(" was cut to " in x for x in said) and out("file-mix2-sum0") == out("file-mix2-sum1"), said
+    said = lines("file-w")  # its one line refused: nothing written, exit 1
+    assert "set --file: line 1, P4, not changed: the note is 121 characters, the cap is 120: shorten it" in said
+    assert said[-1] == "exit=1" and out("file-w-sum0") == out("file-w-sum1"), said
+    said = lines("end-file")
+    assert "end --file: A05: the detail is 70 characters, at most 60: taken as the note, the detail left empty" in \
+        said and said[-1] == "exit=0", said
+    assert (got["A05"]["status"], got["A05"]["reason"], got["A05"]["outcome"]) == ("skipped", "other", text(70))
+    said = lines("end-file2")
+    assert "end --file: 1 line(s) equal to the saved status and note, no change: A05" in said, said
+    assert out("end-file2-sum0") == out("end-file2-sum1"), said
+
+
+def keys(home, d):
+    """Unknown keys: a wish refuses with the known ones, nothing written; an event leaves the key out and writes."""
+    out, lines, got, pipeline = outputs(home, d)
+    for name, start in (("key-set", "track.py set takes cv=, letter=, "), ("key-add", "track.py add takes cv=, "),
+                        ("key-login", "logins.py set takes name=, kind=, fix=, link=, account=, origin=: got bogus="),
+                        ("key-question", "questions.py add takes key=, job=, "),
+                        ("key-feedback", "feedback.py add takes not_fit=: got bogus=")):
+        said = lines(name)
+        assert said[-1] == "exit=1" and said[-2].startswith(start), (name, said)
+        assert out(f"{name}-sum0") == out(f"{name}-sum1"), name
+    assert got["A12"]["outcome"] == "declined, said so" and "bogus" not in got["A12"], got["A12"]
+    assert any(x.startswith("left out: bogus= is no key of track.py set") for x in lines("key-event")), \
+        lines("key-event")
+    assert "N9" not in got
+    # The keys set took before 0.68.0 and a script reads: login= still writes the site of a wait.
+    assert lines("key-login-set")[-1] == "exit=0" and got["P5"]["waits_on"]["login"] == "Workday - Acme", got["P5"]
+    assert got["P5"]["other_urls"] == ["https://example.com/a", "https://example.com/b"], got["P5"]
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")
+    main(*sys.argv[1:])
+PYEOF
+f68() { "$PY" -I "$T/f68.py" "$@"; }
+# run68 <name> <command ...>: its output and exit code in e68-<name>.out
+run68() { n=$1; shift; { "$@"; echo "exit=$?"; } >"$T/e68-$n.out" 2>&1; }
+# sum68 <name>: the record files of the current home, hashed into e68-<name>.out
+sum68() { f68 sha "$H/apply/targets.json" "$H/apply/pipeline.json" "$H/apply/logins.json" "$H/apply/questions.json" \
+    "$H/apply/sessions.json" "$H/apply/reply-feedback.jsonl" >"$T/e68-$1.out"; }
+logins68() { "$PY" -I "$S/logins.py" "$@" --env "$ENVF"; }
+sessions68() { "$PY" -I "$S/sessions.py" "$@" --env "$ENVF"; }
+feedback68() { "$PY" -I "$S/feedback.py" "$@" --env "$ENVF"; }
+records68() { "$PY" -I "$S/records.py" "$@" --env "$ENVF"; }
+# wish68 <name> <command ...>: the records' sum before and after, the output and exit code
+wish68() { n68=$1; shift; sum68 "$n68-sum0"; run68 "$n68" "$@"; sum68 "$n68-sum1"; }
+check "0.68.0 shorten: whole words; never a digit or a piece of a link before the dots; one long word at the cap" \
+    f68 shorten
+
+# queue --plan: the batch's pending jobs become to-apply; every reader prints the same as before but that status.
+use "$T/h68"
+f68 fixture "$H"
+cp -R "$T/h68" "$T/h68b"
+track queue >"$T/e68-queue-before.out" 2>&1
+use "$T/h68b"
+track queue --plan >"$T/e68-plan.out" 2>&1
+check "0.68.0 queue --plan: the batch's two pending jobs become to-apply (note kept, a planned history row); nothing else" \
+    f68 planned "$T/h68/apply/targets.json" "$T/h68b/apply/targets.json" "$T/e68-plan.out" "$T/e68-queue-before.out"
+sum68 plan-sum0
+track queue --plan >"$T/e68-plan2.out" 2>&1
+sum68 plan-sum1
+check "0.68.0 queue --plan: a second call sets nothing, every record byte for byte as it was" sh -c '
+    cmp -s "$1" "$2" && grep -q "^queue --plan: 0 set to-apply; the batch: 7$" "$3"' \
+    _ "$T/e68-plan-sum0.out" "$T/e68-plan-sum1.out" "$T/e68-plan2.out"
+for h68 in h68 h68b; do
+    use "$T/$h68"
+    mkdir -p "$T/s68-$h68"
+    track list >"$T/s68-$h68/list.out" 2>&1
+    track list --open >"$T/s68-$h68/open.out" 2>&1
+    track list --count >"$T/s68-$h68/count.out" 2>&1
+    track summary >"$T/s68-$h68/summary.out" 2>&1
+    track queue >"$T/s68-$h68/queue.out" 2>&1
+    track regrade >"$T/s68-$h68/regrade.out" 2>&1
+    track reopen >"$T/s68-$h68/reopen.out" 2>&1
+    for q68 in waiting stale logins; do records68 q "$q68" >"$T/s68-$h68/q-$q68.out" 2>&1; done
+    records68 check >"$T/s68-$h68/check.out" 2>&1
+    "$PY" -I "$S/check_setup.py" --needs --env "$ENVF" >"$T/s68-$h68/needs.out" 2>&1
+    "$PY" -I "$S/export_dashboard.py" --check --env "$ENVF" >"$T/s68-$h68/export.out" 2>&1
+    logins68 sync >/dev/null 2>&1
+    cp "$H/apply/logins.json" "$T/s68-$h68/logins.out"
+    # The sync's queue lines (an empty journal, --all: every pending or planned job's line); sync writes, so last.
+    track sync "$H/apply/empty.jsonl" --all >"$T/s68-$h68/sync.out" 2>&1
+done
+check "0.68.0 queue --plan safety: list, --open, --count, summary, queue, regrade, reopen, q, check, sync, check_setup --needs and logins.py sync the same but the status" \
+    f68 same "$T/s68-h68" "$T/s68-h68b" \
+    "list.out,open.out,count.out,summary.out,queue.out,regrade.out,reopen.out,q-waiting.out,q-stale.out,q-logins.out,check.out,sync.out,needs.out,logins.out" \
+    A02,A15
+check "0.68.0 queue --plan safety: export_dashboard.py --check prints the same but the planned jobs' owner" \
+    f68 export "$T/s68-h68/export.out" "$T/s68-h68b/export.out" A02,A15
+check "0.68.0 check_setup --needs: a planned job on a site with no login row asks for no sign-in" sh -c '
+    grep -q "^A02.to-apply" "$2" && ! grep -q "sign in to Greenhouse" "$1"' _ "$T/s68-h68b/needs.out" "$T/s68-h68b/open.out"
+check "0.68.0 queue --plan safety: a planned job stays in the sync's queue lines and in list --open" sh -c '
+    grep -q "^A02 | Acme Corp |" "$1" && grep -q "^A15 | Acme Corp |" "$1" && grep -q "^A02.to-apply.high.Acme" "$2"' \
+    _ "$T/s68-h68b/sync.out" "$T/s68-h68b/open.out"
+check "0.68.0 queue --plan safety: variants.py counts the same good-fit jobs (the planned row is no fit verdict)" \
+    f68 goodfit "$T/h68/apply/targets.json" "$T/h68b/apply/targets.json"
+# A planned job is sent as a pending one is: the same row, the planned history row apart.
+for h68 in h68 h68b; do use "$T/$h68"; track sent A02 cv=Backend letter=none "sent on Greenhouse" >/dev/null 2>&1; done
+check "0.68.0 sent: a to-apply job is sent as a pending one (the same row, but the plan's history row)" \
+    f68 sentlike "$T/h68/apply/targets.json" "$T/h68b/apply/targets.json" A02
+# A planned job whose fit is a skip now leaves the batch: pending again, out of the queue.
+use "$T/h68k"
+f68 fixture "$H"
+track queue --plan >/dev/null 2>&1
+f68 undojournal "$H"
+track sync "$H/apply/j68u.jsonl" >"$T/e68-undone-sync.out" 2>&1
+track queue >"$T/e68-undone-queue.out" 2>&1
+check "0.68.0 queue --plan: a planned job whose fit becomes a skip goes back to pending and out of the queue" \
+    f68 undone "$H" "$T"
+# Set to-apply by hand against a fit that says skip: a held line, never a line of the batch; a sync leaves it so.
+track set A02 to-apply "the person wants it" >/dev/null 2>&1
+track sync "$H/apply/j68u.jsonl" >/dev/null 2>&1
+track queue >"$T/e68-undone-hand.out" 2>&1
+check "0.68.0 queue: a to-apply job whose fit says no apply is a held line, never in the batch" sh -c '
+    grep -q "^held: A02 | Acme Corp | to-apply, its fit is no apply$" "$1" && ! grep -q "^[0-9]* | A02 |" "$1" &&
+    grep -q "^1 | A15 |" "$1"' _ "$T/e68-undone-hand.out"
+use "$T/h68m"
+f68 many "$H"
+track queue --plan >"$T/e68-many.out" 2>&1
+check "0.68.0 queue --plan: the count line names ten ids, then how many more" grep -q \
+    "^queue --plan: 12 set to-apply (M01, M02, M03, M04, M05, M06, M07, M08, M09, M10 and 2 more); the batch: 12$" \
+    "$T/e68-many.out"
+
+# sent equals set submitted on the same input: the trackers byte for byte; a 300-character text and an unknown key
+# are recorded; a note holding "=" and a space is the note.
+LONG68=$(f68 text 300)
+for h68 in h68s h68t; do use "$T/$h68"; f68 fixture "$H"; done
+use "$T/h68s"
+run68 sent-s track sent A15 cv="Backend Lead" letter=none "$LONG68" bogus=1
+track sent A02 cv=Backend "ref=AB12 confirmed" >/dev/null 2>&1
+use "$T/h68t"
+run68 set-t track set A15 submitted "$LONG68" cv="Backend Lead" letter=none bogus=1
+track set A02 submitted "ref=AB12 confirmed" cv=Backend >/dev/null 2>&1
+check "0.68.0 sent: the row set <id> submitted writes, byte for byte; the text cut and the unknown key left out" sh -c '
+    cmp -s "$1/h68s/apply/targets.json" "$1/h68t/apply/targets.json" &&
+    grep -q "^the note was cut to 120 characters (it had 300)$" "$2" && grep -q "^left out: bogus= is no key of track.py sent" "$2" &&
+    grep -q "^exit=0$" "$2" && grep -q "^exit=0$" "$3" &&
+    "$4" -I "$1/q.py" "$1/h68s/apply/targets.json" companies.0.jobs.id=A15.status eq submitted &&
+    "$4" -I "$1/q.py" "$1/h68s/apply/targets.json" companies.0.jobs.id=A02.outcome eq "ref=AB12 confirmed" &&
+    "$4" -I "$1/q.py" "$1/h68s/apply/targets.json" companies.0.jobs.id=A15.cv_variant eq "Backend Lead"' \
+    _ "$T" "$T/e68-sent-s.out" "$T/e68-set-t.out" "$PY"
+check "0.68.0 sent: track.py --help sent prints its usage" sh -c '
+    "$1" -I "$2/track.py" --help sent | grep -q "track.py sent <id> cv=<variant> letter=<path|none>"' _ "$PY" "$S"
+
+# signed-in: jobs wait on Acme Careers (one twice, one with no open status before, one naming no site), on Beta
+# Careers, on LinkedIn Easy Apply (the row LinkedIn), on a Workday host, and on the person.
+use "$T/h68w"
+f68 fixture "$H"
+f68 waits "$H"
+{
+    track wait W1 account-needed "sign in to Acme Careers" login="Acme Careers"
+    track todo W1 add click "sign in at the portal"
+    track wait W2 account-needed "sign in to Acme Careers" login="Acme Careers"
+    track wait W3 account-needed "sign in to Beta Careers" login="Beta Careers"
+    track wait W4 needs-person "asks a reference"
+    track wait W5 needs-person "asks a code"
+    track wait W5 account-needed "sign in to Acme Careers" login="Acme Careers"
+} >/dev/null 2>&1
+f68 rows "$H"
+sum68 si-sum0
+run68 si-none track signed-in "Nope Site"
+run68 si-gmail track signed-in "Gmail"
+sum68 si-sum1
+check "0.68.0 signed-in: a site no row names, or a connector's row: one line, exit 1, nothing written" sh -c '
+    [ "$(wc -l <"$1")" -eq 2 ] && grep -q "^signed-in: no login row names .Nope Site." "$1" && grep -q "^exit=1$" "$1" &&
+    cmp -s "$2" "$3"' _ "$T/e68-si-none.out" "$T/e68-si-sum0.out" "$T/e68-si-sum1.out"
+run68 si track signed-in "Acme Careers"
+run68 si-key track signed-in "LinkedIn"
+run68 si-host track signed-in "Acme Workday"
+check "0.68.0 signed-in: each waiting job back to the status it waited from, named; only to-dos naming the site go; others stay" \
+    f68 signed "$H" "$T"
+sum68 si-sum2
+run68 si-again track signed-in "Acme Careers"
+sum68 si-sum3
+check "0.68.0 signed-in: the second time unchanged, nothing written" sh -c '
+    grep -q "^signed-in Acme Careers: unchanged$" "$1" && grep -q "^exit=0$" "$1" && cmp -s "$2" "$3"' \
+    _ "$T/e68-si-again.out" "$T/e68-si-sum2.out" "$T/e68-si-sum3.out"
+track queue >"$T/e68-si-queue.out" 2>&1
+records68 check >"$T/e68-si-check.out" 2>&1
+check "0.68.0 signed-in: the freed jobs are in the queue again; records.py check names none of them" sh -c '
+    grep -q "^1 | W1 | high |" "$1" && grep -q "^1 | W2 | high |" "$1" && grep -q "^2 | W3 | high |" "$1" &&
+    ! grep -qE "W1|W2|W6|W7|W8" "$2"' _ "$T/e68-si-queue.out" "$T/e68-si-check.out"
+
+# The caps and the keys, each at its number and one over, on a wish (refused) and on an event (cut, written).
+use "$T/h68c"
+f68 fixture "$H"
+sessions68 add local_c68 name=apply-acme >/dev/null 2>&1
+wish68 note-w track set A01 found "$(f68 text 121)"
+track set A01 found "$(f68 text 120)" >/dev/null 2>&1
+wish68 todo-w track todo A01 add todo "$(f68 text 121)"
+track todo A01 add todo "$(f68 text 120)" >/dev/null 2>&1
+wish68 wait-w track wait A15 needs-person "$(f68 text 81)"
+track wait A15 needs-person "$(f68 text 80)" >/dev/null 2>&1
+wish68 step-w track step A07 add name="$(f68 text 61)" date=2026-12-01
+track step A07 add name="$(f68 text 60)" date=2026-12-01 >/dev/null 2>&1
+track step A07 done 1 2026-12-01 >/dev/null 2>&1
+wish68 question-w questions add general "$(f68 text 201)"
+questions add general "$(f68 text 200)" >/dev/null 2>&1
+wish68 waits-w sessions68 set apply-acme waits="$(f68 text 81)"
+sessions68 set apply-acme waits="$(f68 text 80)" >/dev/null 2>&1
+wish68 login-w logins68 set "Acme Jobs" needs-sign-in "$(f68 text 121)"
+logins68 set "Acme Jobs" needs-sign-in "$(f68 text 120)" >/dev/null 2>&1
+wish68 notfit-w feedback68 add A07 rejection not_fit="$(f68 text 121)"
+feedback68 add A07 rejection not_fit="$(f68 text 120)" >/dev/null 2>&1
+check "0.68.0 caps, wishes: each over its cap refused with both numbers, nothing written; at the cap written whole" \
+    f68 wishes "$H" "$T"
+track set A03 closed "$(f68 text 120)" >/dev/null 2>&1
+run68 note-e track end A02 other "" "$(f68 text 121)"
+run68 sent-e track sent L1 cv="Backend Lead" letter=none "$(f68 text 300)" bogus=1
+track outcome A07 rejected 2026-12-02 reason="$(f68 text 120)" >/dev/null 2>&1
+run68 outcome-e track outcome A07 rejected 2026-12-03 reason="$(f68 text 121)"
+wish68 outcome-key track outcome A07 rejected 2026-12-04 reason="x" offer="EUR 90,000"
+run68 val-e track sent L2 cv="Backend Lead" cv_variant=Backend-Led mode_key=sometimes "sent"
+run68 val-set track set A13 submitted "sent" platform_key=Workday
+wish68 val-w track set A01 found "x" platform_key=Workday
+run68 detail-e track end A04 other "$(f68 text 70)"
+run68 fig-e track set A10 failed "$(f68 figure)"
+run68 link-e track set A09 excluded "$(f68 link)"
+run68 word-e track set A11 closed "$("$PY" -I -c 'print("x" * 130)')"
+run68 stray-e track set A12 declined "declined, said so" "EUR 90,000"
+check "0.68.0 caps, events: cut at a word's end (no figure or link before the dots), written; a bad value left out; a long detail the note" \
+    f68 events "$H" "$T"
+printf 'P4\tfound\t%s\nL3\tdeclined\t%s\n' "$(f68 text 121)" "$(f68 text 125)" >"$T/e68-mix.tsv"
+run68 file-mix track set --file "$T/e68-mix.tsv"
+wish68 file-mix2 track set --file "$T/e68-mix.tsv"
+printf 'P4\tfound\t%s\n' "$(f68 text 121)" >"$T/e68-wish.tsv"
+wish68 file-w track set --file "$T/e68-wish.tsv"
+printf 'A05\tother\t%s\t\n' "$(f68 text 70)" >"$T/e68-end.tsv"
+run68 end-file track end --file "$T/e68-end.tsv"
+wish68 end-file2 track end --file "$T/e68-end.tsv"
+check "0.68.0 caps, --file lines: a plan's line refused alone, an event's cut and written; the same file again writes nothing" \
+    f68 files "$H" "$T"
+wish68 key-set track set A01 found "x" bogus=1
+wish68 key-add track add N9 "Acme Corp" "Engineer" "https://example.com/n9" bogus=1
+wish68 key-login logins68 set "Acme Jobs" signed-in "x" bogus=1
+wish68 key-question questions add general "Which monitor?" bogus=1
+wish68 key-feedback feedback68 add A07 rejection bogus=1
+run68 key-event track set A12 declined "declined, said so" bogus=1
+run68 key-login-set track set P5 account-needed "sign in" login="Workday - Acme" \
+    other_urls="https://example.com/a,https://example.com/b"
+check "0.68.0 caps, keys: a wish refuses an unknown key with the known ones; an event leaves it out; older keys kept" \
+    f68 keys "$H" "$T"
+
+# A hand-off file with an over-long line: that line refused alone, the others applied (an event's text cut).
+use "$T/h68r"
+f68 fixture "$H"
+{
+    printf 'todo A01 add todo "%s"\n' "$(f68 text 121)"
+    printf 'set A02 skipped "%s"\n' "$(f68 text 130)"
+    printf 'sent A15 cv=Backend letter=none "%s" bogus=1\n' "$(f68 text 300)"
+    printf 'set A01 pending "%s"\n' "$(f68 text 121)"
+    printf 'sent L1 "sent on Greenhouse"\n'
+    printf 'set A03 closed "closed, said so" "EUR 90,000"\n'
+} >"$T/e68-handoff.txt"
+records68 apply "$T/e68-handoff.txt" >"$T/e68-handoff.out" 2>&1
+check "0.68.0 records.py apply: an over-long plan line refused alone; event lines applied, cut, a stray word left out" \
+    f68 handoff "$H" "$T/e68-handoff.out"
+
+# A sentence the sync writes itself is shortened to the cap, never refused.
+use "$T/h68y"
+f68 fixture "$H"
+f68 journal "$H"
+track sync "$H/apply/j68.jsonl" >"$T/e68-sync.out" 2>&1
+check "0.68.0 sync: its skip sentence over the cap is shortened at a word's end; the prep keeps the whole reason" \
+    f68 synced "$H/apply/targets.json" "$T/e68-sync.out"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

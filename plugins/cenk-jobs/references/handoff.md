@@ -9,7 +9,7 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
 - Only what no script has recorded yet. What the session may write (/cenk-jobs:coordinate, "Keeps the shared
   records") it writes itself, before the hand-off, several writes in one file of lines: `records.py apply <file>`
   (`records.py --help apply` lists the lines). A sent job is the session's own write, never a hand-off line.
-  Example: `set J7 submitted "sent with the backend CV" cv=<path> letter=none`.
+  Example: `sent J7 cv="Backend Lead" letter=none "sent with the backend CV"`.
 - One line an item, quoted as in a shell, and nothing else: no heading, no list mark, no prose. An empty line is
   skipped. Example: `open J9 needs-person`.
 - Never a profile, private, guarded or pay value (RULES.md, "Honesty and what Claude never does"). A fact about
@@ -18,6 +18,11 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
 
 ## The lines
 
+- `sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]`: an application sent (`track.py sent`), the
+  session's own write in its file of lines; applied whatever its text's length or keys: a long text is cut.
+  Example: `sent J7 cv="Backend Lead" letter=none "sent on Greenhouse"`.
+- `signed-in "<site>"`: the person signed in to a site (`track.py signed-in`), the session's own write; the jobs
+  waiting on it go back. Example: `signed-in "Acme Careers"`.
 - `held <job id> "<tab title>" <link> draft=yes|no`: a form left filled in a tab: the tab's title, the form's plain
   link, and whether the site keeps a draft (its site note's "Draft:" line).
   Example: `held J7 ">>> Jane: Acme review, Submit sends it <<<" https://acme.example/apply/12 draft=no`.

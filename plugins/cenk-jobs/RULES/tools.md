@@ -19,7 +19,16 @@ folder>/job-search.env"`.
   split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);
-  `PIPELINE`: step (add, done, cancel, set), outcome.
+  `PIPELINE`: step (add, done, cancel, set), outcome. From 0.68.0: queue --plan (the batch's pending jobs become
+  to-apply), sent (`sent <id> cv=<variant> letter=<path|none> "<what was sent>"`: set submitted's row), signed-in
+  (`signed-in "<site>"`: the login row signed-in, its waiting jobs back to the status they waited from, their
+  to-dos naming the site gone).
+  Caps in characters: note 120, to-do 120, wait 80, step name 60, outcome reason 120; questions.py's question 200,
+  sessions.py's waits 80, logins.py's note 120, feedback.py's not_fit 120. A plan over its cap or with a key it does
+  not take is refused, nothing written. Example: `the note is 163 characters, the cap is 120: shorten it`. An event
+  (sent, set submitted or an ending, end, outcome, signed-in) is written with its text cut; on sent and set it also
+  leaves out, and names, a key or a key's value it cannot take, and end takes a detail over 60 as its note.
+  outcome still refuses a key it does not take.
 - `records.py`: show (a job's context in at most 8 lines), q (waiting, steps, outcomes, employer, logins, stale),
   check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer): each writes nothing; state
   (the coordinator's hand-off from the records; `--write` saves it in `handoffs/`); apply (a file of writes, one

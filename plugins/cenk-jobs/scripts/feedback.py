@@ -5,6 +5,7 @@ python -I feedback.py add <job id> invitation|rejection|silence [not_fit="<what 
     one line for the job: the date, the outcome, the CV variant, the role type (from the title), the fit's score,
     grade and reason (from the tracker), and what did not fit (from the reply and the posting). A job's newer line
     replaces its older one. Example: feedback.py add J12 rejection not_fit="payments domain; Kotlin main language"
+    (not_fit at most 120 characters, the one key: else refused, 0.68.0)
 python -I feedback.py silent [--days 14] [--add]
     submitted jobs with no reply line after that many days since the application; --add writes a silence line each.
 python -I feedback.py clues
@@ -27,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import companies, expand_row  # noqa: E402
+from trackerlib import capped, companies, expand_row, known_pairs  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -103,7 +104,9 @@ def line_of(job_id, company, job, outcome, not_fit):
 def add(env, rest):
     if len(rest) < 2 or rest[1] not in OUTCOMES:
         sys.exit("add takes <job id> invitation|rejection|silence [not_fit=\"...\"]")
-    not_fit = next((r.split("=", 1)[1] for r in rest[2:] if r.startswith("not_fit=")), "")
+    # The one key add takes; another is refused, and a not_fit over 120 characters too (0.68.0): nothing written.
+    pairs = known_pairs(rest[2:], ("not_fit",), False, "feedback.py add")
+    not_fit = capped("not_fit text", next((v for k, v in pairs if k == "not_fit"), ""), False)
     jobs = tracker_jobs(env)
     if rest[0] not in jobs:
         sys.exit(f"{rest[0]}: not in the tracker")

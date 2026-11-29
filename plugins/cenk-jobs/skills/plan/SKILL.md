@@ -33,7 +33,9 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
    in a batch), newest first in each (the order `track.py sync` prints); an unread posting waits for the next run's
    fit check. Every role that fits at one employer is proposed and applied to at the same time: an application
    already running there is no reason to wait. The running ones are listed beside it (role, stage, next date), as
-   information. Under `APPLY=auto` the batch goes to
+   information. The batch is recorded with `track.py queue --plan`: each pending job of its lines becomes
+   `to-apply`, which keeps the day's room on a later day too. Example: `queue --plan: 2 set to-apply (J7, J9); the
+   batch: 4`. Under `APPLY=auto` the batch goes to
    `/cenk-jobs:apply` at once (or the coordinator's sessions, one per site; with `send` in `ASK_FIRST` each stops at
    the review page); under `APPLY=list` the batch is the list in the report. Refresh the dashboard.
 

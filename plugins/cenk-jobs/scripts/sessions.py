@@ -23,7 +23,8 @@ python -I sessions.py stale-handoffs                    the open sessions to ask
                                                         with no name has no such file: "<id> | (no name) | active
                                                         <time> | no name -> sessions.py add <id> name=<short
                                                         name>", not counted. It writes nothing
-python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|done, waits="<what it waits on>",
+python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|done, waits="<what it waits on>" (at
+                                                        most 80 characters, else refused: 0.68.0),
                                                         jobs=J1,J2 (the job in hand first; empty clears),
                                                         due=<date>|none, tab=yes|no (it holds a filled form open
                                                         in a browser tab), steps=<n>|none (the person's steps
@@ -80,7 +81,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import ISO_DATE, ended, flat_jobs, pipeline_entry, step_done  # noqa: E402
+from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_done  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -409,6 +410,8 @@ def set_fields(env, data, word, pairs, today):
                 sys.exit(f"steps is a number, or none: got {value!r}")
             s["steps"] = 0 if value in ("", "none") else int(value)
             s.pop("quick", None)
+        elif key == "waits":
+            s[key] = capped("waits text", value, False)  # a wish: over 80 characters refused (0.68.0)
         else:
             s[key] = value
     if s.get("state") == "done" and s.get("tab"):

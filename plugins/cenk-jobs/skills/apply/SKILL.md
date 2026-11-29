@@ -41,7 +41,9 @@ waits on the person.
 - The person must be signed in to the site: sign-ins are asked in one round, after every application that needs
   nothing from the person (RULES.md, "Apply order"). Ask them to tick "Keep me signed in" or "Remember me" where
   the site offers it, and to keep Chrome's "clear cookies when you close all windows" off. A sign-in that expired
-  before its site's turn is asked again in the last list.
+  before its site's turn is asked again in the last list. Once the person is signed in: `track.py signed-in
+  "<site>"`, which frees the jobs waiting on it. Example: `signed-in Acme Careers: 2 jobs back in the queue (J7,
+  J9), 2 to-dos removed`.
 - Every fitting role at one employer is applied to at the same time: never wait for one application there to
   finish before sending the next. An employer that states an application limit (its careers page or form: "up to
   3 applications in 60 days"): count its sent jobs in that window, apply to the best-graded roles within it, and
@@ -92,8 +94,9 @@ never a screenshot.
 - `EMAILED_CODES=on` (`choices.py show`): after a Submit that emails a code or a confirmation link, this session reads
   it in Gmail (the site's own sender, within 15 minutes, this form only) and types it in the held tab or opens it. A
   sign-in or sign-up code, a CAPTCHA and a password stay the person's.
-- After each submission: `track.py set <id> submitted "<what was sent>" cv=<path> letter=<path>`; a form without a
-  letter field: `letter=none`, so its folder lists no prepared letter. Then `fetch_jd.py
+- After each submission: `track.py sent <id> cv=<variant> letter=<path> "<what was sent>"`; a form without a
+  letter field: `letter=none`, so its folder lists no prepared letter. A long text is cut, never refused. Example:
+  `track.py sent J7 cv="Backend Lead" letter=none "sent on Greenhouse"`. Then `fetch_jd.py
   <id>` for every job sent, while the posting is live (the next reply analysis reads it), `build_app_folders.py`, and the dashboard refresh.
 
 ## Report

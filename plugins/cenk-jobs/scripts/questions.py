@@ -2,6 +2,8 @@
 page (QUESTIONS_PAGE: an artifact with a small database), and each answer written into the records.
 
 python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [personal=yes] [detail="..."] [placeholder="..."]
+    every add (0.68.0): a question over 200 characters, or a key add does not take (key, job, personal, detail,
+    placeholder, source, employer, category, options, keep), is refused, nothing written
     a fact forms ask for; key: the form-answer key it becomes (example: notice_period), or a key in the person's
     profile (person.birth_date, person.phone). personal=yes: a private fact (health, family, identity), kept only in
     the profile's private.<key>. The same key again adds the job to the same question. A master record at schema
@@ -88,7 +90,7 @@ import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
 import careerlib  # noqa: E402
 from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape  # noqa: E402
-from trackerlib import is_ended, is_over  # noqa: E402
+from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
@@ -201,6 +203,9 @@ def save_questions():
 
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "q"
+
+
+ADD_KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep")
 
 
 def pairs(items):
@@ -338,9 +343,11 @@ for q in qs.values():  # "done" is read as answered; a save writes answered (0.6
 if args[0] == "add":
     if len(args) < 3 or args[1] not in KINDS:
         sys.exit(cli.usage(__doc__, __file__))
-    kind, text = args[1], args[2]
+    # A question is a wish: over 200 characters, or a key add does not read, is refused, nothing written (0.68.0).
+    kind, text = args[1], capped("question", args[2], False)
     one_job, new_key = "--one-job" in args[3:], "--new-key" in args[3:]
     rest = [a for a in args[3:] if a not in ("--one-job", "--new-key")]
+    known_pairs(rest, ADD_KEYS, False, "questions.py add")
     job_ids = [a.split("=", 1)[1] for a in rest if a.startswith("job=")]
     opts = pairs(a for a in rest if not a.startswith("job="))
     if job_ids:
@@ -626,11 +633,13 @@ else:  # record, answer
                 status = (jobs.get(job_id) or {}).get("status")
                 if answer == "exclude" and not is_over(status):
                     call("track.py", "end", job_id, "employer-excluded", q.get("category", "")[:60],
-                         f"employer excluded: your decision ({source}, {q.get('category_label', '')}), {today}")
+                         shorten(f"employer excluded: your decision ({source}, {q.get('category_label', '')}), "
+                                 f"{today}", CAPS["note"]))
                 elif answer == "allow":
                     if status == "excluded":
                         call("track.py", "set", job_id, "pending",
-                            f"employer cleared: your decision ({source}, {q.get('category_label', '')}), {today}")
+                             shorten(f"employer cleared: your decision ({source}, {q.get('category_label', '')}), "
+                                     f"{today}", CAPS["note"]))
                     go_on.append(job_id)
         elif q["kind"] == "general" or (q.get("keep") and q.get("options")):
             # Not a form field: Claude acts on it (example: drafts the withdrawal mail after "Withdraw").
@@ -705,7 +714,7 @@ else:  # record, answer
             for job_id in q.get("jobs", []):
                 if answer == "decline" and not is_over((jobs.get(job_id) or {}).get("status")):
                     call("track.py", "end", job_id, "person-declined", "",
-                         f"your answer ({source}): {q['text']} - no, {today}")
+                         shorten(f"your answer ({source}): {q['text']} - no, {today}", CAPS["note"]))
                 elif answer != "decline":
                     go_on.append(job_id)
         else:

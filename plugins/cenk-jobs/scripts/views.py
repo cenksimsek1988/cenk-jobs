@@ -228,7 +228,8 @@ def queue(rec):
     1 needs nothing from the person, 2 needs a sign-in first, 3 needs the person beyond that (an open point of its
     preparation, a code, a CAPTCHA, a decision). In a round the best grade first, then the id. Long-shots and weak
     fits beyond
-    today's room (LONG_SHOTS_PER_DAY, WEAK_PER_DAY) and the roles of an employer at its application limit are held."""
+    today's room (LONG_SHOTS_PER_DAY, WEAK_PER_DAY), the roles of an employer at its application limit and a to-apply
+    job whose fit says no apply (0.68.0) are held."""
     env = rec.env
     today = datetime.date.today().isoformat()
     room = dict(zip(("long-shot", "weak"), choices.per_day(env)))
@@ -239,19 +240,27 @@ def queue(rec):
     batch, held = [], []
     waiting = [j for j in rec.jobs if is_to_send(j.get("status")) and (j.get("status") != "pending" or "prep" in j
                                                                       or j.get("details"))]
-    for row in sorted(waiting, key=lambda j: (ORDER.get(rec.grade(j), 4), j["id"])):
+    # A day's room goes to a planned job first (to-apply, queue --plan's batch, 0.68.0), then by id: a job planned
+    # and not sent keeps its place. The lines and held lines print in the order of grade and id, as before.
+    shown = {j["id"]: n for n, j in enumerate(sorted(waiting, key=lambda j: (ORDER.get(rec.grade(j), 4), j["id"])))}
+    for row in sorted(waiting, key=lambda j: (ORDER.get(rec.grade(j), 4), j.get("status") != "to-apply", j["id"])):
         job = rec.full(row)
         prep = job.get("prep") or {}
+        grade, employer = rec.grade(job), str(job.get("company") or "")
         if job.get("status") == "pending" and prep.get("action") != "apply":
             continue
-        grade, employer = rec.grade(job), str(job.get("company") or "")
+        if job.get("status") == "to-apply" and prep.get("action") not in (None, "", "apply"):
+            # Planned (by hand, or by queue --plan before a later row) and its fit says no apply (0.68.0): never in
+            # the batch, and held in a line, so that it is seen. Before: in the batch.
+            held.append((shown[row["id"]], f"held: {job['id']} | {employer} | to-apply, its fit is no apply"))
+            continue
         if el.limit_hit(employer, reached):
-            held.append(f"held: {job['id']} | {employer} | {el.limit_hit(employer, reached)}")
+            held.append((shown[row["id"]], f"held: {job['id']} | {employer} | {el.limit_hit(employer, reached)}"))
             continue
         if grade in room:
             if room[grade] <= 0:
                 key = "LONG_SHOTS_PER_DAY" if grade == "long-shot" else "WEAK_PER_DAY"
-                held.append(f"held: {job['id']} | {employer} | {grade}: over today's {key}")
+                held.append((shown[row["id"]], f"held: {job['id']} | {employer} | {grade}: over today's {key}"))
                 continue
             room[grade] -= 1
         site, state = rec.login(job)
@@ -277,10 +286,10 @@ def queue(rec):
             f"{site}: {'needs sign-in' if sign_in else 'signed-in'}" if site and (sign_in or state in OK_LOGIN)
             else "-",
             f"cv {variant}", f"letter {'yes' if letter and letter.lower() != 'none' else 'no'}", f"waits {waits}",
-            employer, cut(job.get("title") or prep.get("title"), 40))), grade))
-    batch.sort(key=lambda b: (b[0], b[1]))
+            employer, cut(job.get("title") or prep.get("title"), 40))), grade, shown[row["id"]]))
+    batch.sort(key=lambda b: (b[0], b[1], b[4]))
     all_weak = bool(batch) and not any(b[3] in ("high", "normal") for b in batch)
-    return [b[2] for b in batch], held, all_weak
+    return [b[2] for b in batch], [h for _, h in sorted(held)], all_weak
 
 
 def q(rec, name, arg=""):
@@ -337,7 +346,9 @@ def q(rec, name, arg=""):
             dates = [str(j.get(k) or "")[:10] for k in ("applied", "date", "unread")]
             dates.append(str(waits.get("since") or "")[:10])
             dates += [str(t.get("since") or "")[:10] for t in j.get("todo") or [] if isinstance(t, dict)]
-            dates += [str(h.get("date") or "")[:10] for h in j.get("history") or [] if isinstance(h, dict)]
+            # queue --plan's row is no change of the job's own (0.68.0): a planned job not sent can still be stale.
+            dates += [str(h.get("date") or "")[:10] for h in j.get("history") or [] if isinstance(h, dict)
+                      and not h.get("planned")]
             last = max(d for d in dates + [""])
             if last and last < limit:
                 rows.append((last, j["id"], j.get("status"), j.get("company"), cut(j.get("title"), 50)))

@@ -108,7 +108,8 @@ def good_fit(jobs, start, end):
     count = 0
     for job in jobs:
         history = job.get("history") or []
-        passed = next((h for h in history if h.get("status") in PASSED), None)
+        # queue --plan's to-apply row (planned, 0.68.0) is no fit verdict: the job's first other row counts.
+        passed = next((h for h in history if h.get("status") in PASSED and not h.get("planned")), None)
         if not passed or passed.get("date", "")[:10] not in days:
             continue
         status = job.get("status", "")

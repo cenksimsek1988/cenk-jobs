@@ -37,6 +37,8 @@ python -I records.py apply <file|-> [--session <id>] [--check]
   line, once corrected, is applied alone from stdin: the corrected file would run its other lines again.
   The actions, each with the arguments of the command it stands for:
     set <id> <status> "<note>" [key=value ...]                       track.py set
+    sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]    track.py sent (0.68.0)
+    signed-in "<site>"                                               track.py signed-in (0.68.0)
     wait <id> <status> "<what>" [link=<url>] [login=<site>]          track.py wait
     todo <id> add <kind> "<text>" [key=value ...]                    track.py todo
     todo <id> done <n>|all|kind=<kind>|session=<id>                  track.py todo
@@ -72,7 +74,9 @@ python -I records.py apply <file|-> [--session <id>] [--check]
     done sent=<n> held=<n> asked=<n> open=<n>                        printed
   A held, draft or weak line the records already hold is unchanged, so an edited hand-off adds them once.
   Also printed: "fact <key>: replaced a value (the old one: career-history.jsonl)" when a fact took the place of
-  another, and "line 3: dropped 2 to-do(s): ..." when a set removed the to-dos of a sent or ended job.
+  another, and "line 3: dropped 2 to-do(s): ..." when a set removed the to-dos of a sent or ended job; "line 3: the
+  note was cut to 120 characters (it had 163)" or "line 3: left out: ..." when an event's command cut a text or
+  left out a key (0.68.0): the line is applied. A plan's text over its cap is that line's refusal alone.
   Never printed: a profile key's value, a pay figure (masked as on the dashboard, with the line's number), the
   value of a fact whose key names pay. A refused line shows its fault, never its text.
 python -I records.py check [--env <job-search.env>]
@@ -119,6 +123,7 @@ from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
                         PAY, STATUSES, TODO_KINDS, detail_file, flat_jobs, login_of, no_pay, step_done,
                         waits_on_person)
+from trackerlib import CAPS, is_over, shorten  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -325,6 +330,8 @@ def check(env, today=None, loaded=None):
 HERE = os.path.dirname(os.path.abspath(__file__))
 FORMS = {  # an action and its line, as a refusal shows it
     "set": 'set <id> <status> "<note>" [key=value ...]',
+    "sent": 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]',
+    "signed-in": 'signed-in "<site>"',
     "wait": 'wait <id> needs-person|needs-captcha|account-needed "<what>" [link=<url>] [login=<site>]',
     "todo": 'todo <id> add <kind> "<text>" [key=value ...] | todo <id> done <n>|all|kind=<kind>|session=<id>',
     "step": 'step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel <n> [<date>] | '
@@ -382,7 +389,15 @@ def line_fault(words, known):
         return all(key and eq and (keys is None or key in keys) for key, eq, _ in (i.partition("=") for i in items))
 
     if action == "set":
+        # An event's line (submitted or an ending) naming a job is passed on whatever follows: track.py leaves out
+        # what it cannot take and names it (0.68.0).
+        if len(a) >= 2 and a[1] in STATUSES and is_over(a[1]) and not job(a[0]):
+            return ""
         return form if len(a) < 2 or not pairs(a[3:]) else job(a[0]) or status(a[1])
+    if action == "sent":  # a sent line: its first word after sent is a job of the tracker; the rest is the command's
+        return form if not a or not known.get(a[0]) else job(a[0])
+    if action == "signed-in":
+        return "" if len(a) == 1 and a[0].strip() else form
     if action == "wait":
         if len(a) < 3 or not a[2].strip() or not pairs(a[3:], ("link", "login")):
             return form
@@ -505,6 +520,9 @@ class Batch:
         for said_line in res.stdout.splitlines():
             if changed and said_line.startswith("dropped "):  # track.py set: the to-dos a sent or ended job lost
                 print(f"line {n}: {no_pay(said_line.strip())[:200]}")
+            # An event's text cut at its cap, or a key it left out (0.68.0): the record was written, and says so.
+            if " was cut to " in said_line or said_line.startswith("left out: "):
+                print(f"line {n}: {no_pay(said_line.strip())[:200]}")
         return "applied" if changed else "unchanged"
 
     def job(self, job_id):
@@ -572,10 +590,12 @@ class Batch:
         return result
 
     def held(self, n, job_id, title, link, draft):
-        text = f"{title.strip()} (the site keeps a draft: {draft.partition('=')[2]})"
+        # A held form is a fact: its to-do is this script's text, shortened to the to-do's cap (0.68.0).
+        text = shorten(f"{title.strip()} (the site keeps a draft: {draft.partition('=')[2]})", CAPS["to-do"])
         row, result = self.session_row(), "unchanged"
         # The session names a held form in a to-do of its own (references/filling-session.md): no second one.
-        named = lambda todo: title.strip() in todo and todo.startswith(("Held:", title.strip()))  # noqa: E731
+        def named(todo):
+            return todo == text or title.strip() in todo and todo.startswith(("Held:", title.strip()))
         if not any(named(known) for known in self.todos(job_id)):
             more = [f"link={link}"] + ([f"session={row['id']}"] if row else [])
             result = self.command(n, "track.py", ["todo", job_id, "add", "todo", text, *more], ("tracker",), job_id)
@@ -617,8 +637,10 @@ class Batch:
         """One accepted line: "applied", "unchanged" or "refused" (named, with its number)."""
         action, a = words[0], words[1:]
         self.printed = action in PRINTED
-        if action in ("set", "wait", "todo"):
+        if action in ("set", "wait", "todo", "sent"):
             return self.command(n, "track.py", words, ("tracker",), a[0])
+        if action == "signed-in":
+            return self.command(n, "track.py", words, ("tracker", "logins"))
         if action in ("step", "outcome"):
             return self.command(n, "track.py", words, ("pipeline",))
         if action == "login":

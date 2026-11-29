@@ -41,6 +41,8 @@ The vocabularies (STATUSES, TODO_KINDS) come from templates/schemas/tracker.sche
 is_open, is_waiting, is_to_send, is_ready, is_sent, is_ended, is_over: the status groups (schema: status_<group>).
 reason_code(job)     an ended job's reason code (REASONS, 0.67.0), "" when none or unknown: then the note's words count.
 fit_reason(reason)   (code, detail) of a fit skip's reason. platform_key, mode_key, cv_variant: free text to a key.
+CAPS, capped, shorten (0.68.0): the caps on free text at the write; known_pairs: key=value arguments by known keys;
+set_login: a login row's new state (logins.py set, track.py signed-in).
 
 A split tracker (track.py split) keeps one summary row per job and per company; the rest sits in a detail file
 named by the row's "details" key (a path relative to the tracker's folder). Only this module knows that layout:
@@ -63,6 +65,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import urllib.parse
 
 import recordlib
@@ -176,6 +179,88 @@ def as_result(value):
 
 def no_pay(text):
     return re.sub(r"\s{2,}", " ", PAY.sub("[private]", text or "")).strip()
+
+
+# --- caps on free text (0.68.0), counted in characters at the write ----------------------------------------------
+# A command that writes a plan or a wish refuses a text over its cap; one that records what already happened (an
+# application sent, an outcome, a step done, a sign-in, an ending) cuts it at a word's end and writes the record.
+# A text already in a record is left as it is. Example: "the note is 163 characters, the cap is 120: shorten it".
+CAPS = {"note": 120, "to-do": 120, "wait": 80, "step name": 60, "outcome reason": 120, "question": 200,
+        "waits text": 80, "login note": 120, "not_fit text": 120}
+
+
+def shortened(text, cap):
+    """(text, whole_words): the text whole when it fits cap characters, else cut at a word's end with "..." to at
+    most cap characters, never after a digit or a piece of a link (a word holding "://"): such a word goes too.
+    whole_words is False only when no word's end is left, so the cut is at the cap, inside a word. Example:
+    shortened("pay 90 000 EUR a year", 15) -> ("pay...", True)."""
+    text = str(text or "")
+    if len(text) <= cap:
+        return text, True
+    head = text[:cap - 3]
+    words = head.split(" ")
+    if text[cap - 3] != " ":
+        words = words[:-1]  # the last one is cut: it goes
+    while words:
+        last = words[-1].rstrip(" ,;:-")
+        if last and not last[-1].isdigit() and "://" not in last:
+            break
+        words = words[:-1]
+    kept = " ".join(words).rstrip(" ,;:-")
+    if not kept.strip():
+        return head + "...", False
+    return kept + "...", True
+
+
+def shorten(text, cap):
+    """The text of shortened(text, cap). Example: shorten("one two three", 10) -> "one two..."."""
+    return shortened(text, cap)[0]
+
+
+def capped(what, text, event):
+    """The text a command writes, against the cap CAPS[what]: whole when it fits; over it, refused in one line on a
+    wish (exit 1, nothing written) or, on an event, cut (shorten) with one line that says so."""
+    cap, text = CAPS[what], str(text or "")
+    if len(text) <= cap:
+        return text
+    if not event:
+        sys.exit(f"the {what} is {len(text)} characters, the cap is {cap}: shorten it")
+    out, whole = shortened(text, cap)
+    print(f"the {what} was cut to {cap} characters (it had {len(text)})"
+          + ("" if whole else ", inside its one word"))
+    return out
+
+
+def known_pairs(pairs, known, event, command):
+    """[(key, value)] of key=value arguments whose key is one of known. Another key (or no "=") is refused with the
+    known ones on a wish (exit 1); on an event it is left out and named in one line, its value never echoed."""
+    out = []
+    for pair in pairs:
+        key, eq, value = str(pair).partition("=")
+        if eq and key in known:
+            out.append((key, value))
+            continue
+        name = (key if eq else no_pay(str(pair))[:30]) + ("=" if eq else "")
+        if not event:
+            sys.exit(f"{command} takes {', '.join(k + '=' for k in known)}: got {name}")
+        print(f"left out: {name} is no key of {command} (known: {', '.join(known)})")
+    return out
+
+
+def set_login(rows, login_id, status, note, extra, now):
+    """A login row's new state, as logins.py set writes it (track.py signed-in too): its earlier state kept in its
+    history when it changes, origin claude unless extra names another, the extra keys, then status, note and the
+    time. rows: {id: row}; a new id gets a site row. Returns the row."""
+    row = rows.setdefault(login_id, {"id": login_id, "name": login_id, "kind": "site", "jobs": []})
+    # Keep the earlier state: the old note is often the only record of what was seen and when.
+    if "status" in row and (row["status"], row.get("note", "")) != (status, note):
+        row.setdefault("history", []).append({k: row[k] for k in ("checked", "status", "note", "origin")
+                                              if k in row})
+    row["origin"] = "claude"  # origin=person in extra when the person said it
+    for key, value in extra:
+        row[key] = value
+    row.update(status=status, note=note, checked=now)
+    return row
 
 
 # The status groups, each listed once in tracker.schema.json ($defs status_<group>). A helper is membership only;

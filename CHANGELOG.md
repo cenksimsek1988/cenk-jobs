@@ -6,6 +6,71 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.68.0] - 2026-11-29
+
+One command an event, a writer for `to-apply`, caps on free text. Commit 14 of the token refactor's plan, part two.
+A command that records what already happened (an application sent, an ending, an outcome, a sign-in) is never
+refused by this release's caps: its text is cut and the record written. `sent` and `set` to submitted or an ending
+are never refused for a key or a key's value either: the key is left out and named.
+
+### Added
+
+- `track.py queue --plan`: each pending job of the queue's batch (its rounds' lines, never a held one) becomes
+  `to-apply`, its note kept, a history row `planned: today's batch` with `planned` beside it; a job waiting on the
+  person keeps its wait. The lines printed are `queue`'s own, then a count of at most ten ids. Example: `queue
+  --plan: 2 set to-apply (J7, J9); the batch: 4`.
+- `track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]`: the row `set <id> submitted` writes,
+  `cv_variant` beside `cv`; a variant whose PDF the prep holds records that PDF as `cv` (`set submitted` too). An
+  argument is a pair when its key is one of `set`'s or it holds no space. Example: `sent J7 cv=Backend "ref=AB12
+  confirmed"` keeps the note.
+- `track.py signed-in "<site>"`: the site's login row (a site's, never a connector's) signed-in, origin person,
+  through `trackerlib.set_login`, which `logins.py set` now uses; each job waiting on that sign-in back to the
+  status it waited from, its wait and its to-dos naming the site into that history row; a click to-do naming no
+  site stays and is counted. Each file's base is checked before the first write, then both are written. Example:
+  `signed-in Acme Careers: 2 jobs back: J7 pending, J9 found, 2 to-dos removed`; again: `unchanged`; a site no row
+  names: exit 1, nothing written.
+- Caps on free text at the write (`trackerlib.CAPS`): note 120, to-do 120, wait 80, step name 60, outcome reason
+  120, question 200, a session's waits 80, a login's note 120, not_fit 120. A plan or a wish (`add`, `set` to a
+  status that is no event, `wait`, `todo add`, `step add|set`, `questions.py add`, `sessions.py set waits=`,
+  `logins.py set`, `feedback.py add`) over its cap is refused in one line, nothing written. Example: `the note is
+  163 characters, the cap is 120: shorten it`. An event (`set` to submitted or an ending, `sent`, `end`, `set
+  --file` and `end --file` lines of those, `outcome`'s reason) is cut at a word's end with `...`, never after a
+  digit or inside a link, and written. Example: `the note was cut to 120 characters (it had 163)`; one word over
+  the cap: `..., inside its one word`.
+- Known keys for `key=value` (`trackerlib.known_pairs`): `track.py add`, `set`, `sent` (the row's keys the scripts
+  read), `logins.py set` (name, kind, fix, link, account, origin), `questions.py add` (its ten), `feedback.py add`
+  (not_fit). A plan's other key is refused with the list; `sent` and `set` to an event leave it out and name it,
+  a stray word too (masked for pay), and so a `platform_key=`, `mode_key=` or `cv_variant=` outside its list.
+  `outcome` refuses a key it does not take, as before. Example: `left out: bogus= is no key of track.py sent
+  (known: cv, letter, ...)`.
+- `records.py apply`: the actions `sent` (a line whose first word after `sent` is a job) and `signed-in`; a `set`
+  line to submitted or an ending that names a job is passed on whatever follows; a line's cut text or left-out key
+  is printed with its number (`line 3: the note was cut to 120 characters (it had 300)`); an over-long plan line
+  is refused alone. `references/handoff.md` names both lines.
+
+### Changed
+
+- `to-apply` is listed, counted and sent as `pending` is: `track.py sync`'s queue lines list both (before:
+  pending only); `queue` gives a day's long-shot and weak room to a `to-apply` job first, lines and held lines
+  printed in the order of before; a `to-apply` job whose fit says no apply (set by hand, or a skip since) is a
+  held line, never in the batch (before: in the batch). Example: `held: J7 | Acme | to-apply, its fit is no apply`.
+  `records.py q stale` and `variants.py`'s good-fit count leave out the plan's history row.
+- `track.py outcome`: the line that refuses a key masks a pay figure in it. Example: `got 'offer=[private]'`.
+- `track.py sync`: a planned job (its last row the plan's) whose new fit is a skip goes back to `pending`, with a
+  history row `plan undone: the fit is a skip now`.
+- `track.py end` and `end --file`: a detail over 60 characters is taken as the note, the detail left empty (before:
+  refused).
+- `set --file` and `end --file`: a line whose note was cut equals the saved one on a second run: twice writes once.
+- `track.py set` and `add` take the row's keys the scripts read, `login`, `posted`, `country`, `other_urls` (a
+  comma-separated list), `grade`, `salary`, `salary_target_eur` and `company` among them.
+- `check_setup.py --needs`: "sign in to <site>: <n> planned" only for a site whose login row needs a sign-in, as
+  `track.py queue` reads it; a site with no row takes no account.
+- The sentences a script writes itself are shortened to the note's cap: `track.py sync`'s skip, `regrade`'s,
+  `collect_postings.py --add`'s, `employer.py check --record`'s (a row holding the whole one is unchanged),
+  `questions.py record`'s, `records.py apply`'s held to-do.
+- `skills/plan` names `queue --plan` for the batch; `skills/apply` names `sent` after a submission and
+  `signed-in` after a sign-in; `RULES/tools.md` the three and the caps.
+
 ## [0.67.0] - 2026-11-29
 
 Status groups named once, a reason code for an ended job, three enums. Commit 14 of the token refactor's plan, part

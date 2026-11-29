@@ -25,8 +25,37 @@ python -I track.py set <id> <status> "<note>" [key=value ...]             record
                                                                            mode_key= and cv_variant= take a key of their
                                                                            list, else are refused with it; cv= and
                                                                            platform= also write cv_variant and
-                                                                           platform_key beside them (0.67.0)
-python -I track.py end <id> <reason> [<detail>] ["<note>"]                end a job with a reason code (0.67.0): the
+                                                                           platform_key beside them (0.67.0). Keys
+                                                                           (0.68.0): cv, letter, apply_url, url,
+                                                                           title, location, work_mode, mode, setup,
+                                                                           salary_note, note, platform, platform_key,
+                                                                           mode_key, cv_variant, variant, repeat_of,
+                                                                           found_by, date, search, applied,
+                                                                           pay_posted, details; add takes the same
+python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
+                                                                           an application sent (0.68.0): what set <id>
+                                                                           submitted "<what>" cv= letter= writes, the
+                                                                           same row; cv= writes cv_variant beside it.
+                                                                           An argument is a key=value pair when its
+                                                                           key is a key of set or it holds no space;
+                                                                           else it is the text. Never refused for a
+                                                                           text's length, a key or a key's value.
+                                                                           Example: sent J7 cv="Backend Lead"
+                                                                           letter=none "sent on Greenhouse"
+python -I track.py signed-in "<site>"                                     the person signed in (0.68.0): the site's
+                                                                           login row (a site's, never a connector's)
+                                                                           signed-in, each job waiting on that
+                                                                           sign-in (account-needed) back to the
+                                                                           status it waited from, its to-dos naming
+                                                                           the site removed (one naming no site
+                                                                           stays, counted); each file's base checked,
+                                                                           then both written. Example: "signed-in
+                                                                           Acme Careers: 2 jobs back: J7 pending, J9
+                                                                           found, 2 to-dos removed"; a site whose row
+                                                                           is signed-in that no job waits on:
+                                                                           unchanged; a site no row names: exit 1,
+                                                                           nothing written
+python -I track.py end <id> <reason> [<detail>] ["<note>"]              end a job with a reason code (0.67.0): the
                                                                            code's status, the code (reason) and its
                                                                            detail (reason_detail: a job id, a
                                                                            setting's key, a range; at most 60
@@ -39,7 +68,9 @@ python -I track.py end <id> <reason> [<detail>] ["<note>"]                end a 
                                                                            employer-excluded; closed: posting-closed;
                                                                            declined: person-declined; failed: failed.
                                                                            An unknown code is refused with the list.
-                                                                           Example: end J8 repost J7
+                                                                           A detail over 60 characters is taken as
+                                                                           the note, the detail left empty (0.68.0;
+                                                                           before: refused). Example: end J8 repost J7
 python -I track.py end --file <file>                                      many in one write: lines "<id><TAB><reason>
                                                                            <TAB><detail><TAB><note>", checked as set
                                                                            --file checks its lines
@@ -90,7 +121,15 @@ python -I track.py queue                                                  the fi
                                                                            | cv <variant> | letter yes|no | waits <kind>
                                                                            | <employer> | <title>; then "held:" lines
                                                                            (a day's room, an employer's limit); then
-                                                                           "all weak" when none is high or normal
+                                                                           "all weak" when none is high or normal; a
+                                                                           day's room goes to a to-apply job first
+python -I track.py queue --plan                                           the same lines; each pending job of them
+                                                                           (today's batch, never a held one) becomes
+                                                                           to-apply, its note kept, a history row
+                                                                           "planned: today's batch" (0.68.0); then
+                                                                           "queue --plan: 2 set to-apply (J7, J9); the
+                                                                           batch: 4". A to-apply job is listed, counted
+                                                                           and sent as a pending one is
 python -I track.py brief <id> [<id> ...] [--out <dir>]                    the filling settings (LETTERS, EMAILED_CODES,
                                                                            OPTIONAL_FIELDS), then a compact view of
                                                                            prepared jobs: links, CV,
@@ -166,6 +205,16 @@ its reason; regrade); a row without one is read by its note's words, as before. 
 removes the row's code, so a job opened again (reopen, set back to found or pending) holds none. Example: sync's
 "fit: a hard gap: on-site in Oslo" carries reason fit-hard. sync also writes platform_key, cv_variant and mode_key into
 a prepared job beside platform, variant and setup; an agent's platform_key outside the list is mapped and counted.
+Caps (0.68.0), in characters at the write: note 120, to-do 120, wait 80, step name 60, outcome reason 120. A plan or
+a wish (add, set to a status that is no event, wait, todo add, step add|set) over its cap is refused in one line
+("the note is 163 characters, the cap is 120: shorten it"), nothing written; an event (set to submitted or an ending
+status, sent, end, outcome, signed-in) is cut at a word's end with "..." and written ("the note was cut to 120
+characters (it had 163)"), never after a digit or inside a link: a sent application never goes unrecorded. On add
+and set, a key the row does not take, or a platform_key=, mode_key= or cv_variant= outside its list, is refused on a
+plan; on an event (set to submitted or an ending, sent) it is left out and named ("left out: bogus= is no key of
+track.py sent (known: ...)"), and a stray word too. end takes a detail over 60 characters as its note. outcome
+refuses a key it does not take, as before 0.68.0. A sentence a script writes itself (sync's skip, regrade's) is
+shortened to the cap; a text already in a record stays.
 A sent job's later outcome is its stage in PIPELINE (approved, rejected, closed, declined), not its status: PIPELINE
 changes only by step and outcome. A step is known by its position and is never removed; a job whose entry has
 same_as=<id> writes into that entry. step add makes a pending entry approved, and an ended one approved again with its
@@ -242,6 +291,7 @@ from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS
                         cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
 from trackerlib import PAGES_BEHIND  # noqa: E402
+from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -262,6 +312,8 @@ BASE = ""  # the tracker's fingerprint as this command read it (recordlib refuse
 # A waiting status (is_waiting) and its waits_on kind: the keys are the schema's status_waiting group (the tests
 # compare the two).
 WAIT_KIND = {"account-needed": "account", "needs-person": "person", "needs-captcha": "captcha"}
+# A prepared fit the sync's queue lines list: pending, and to-apply (queue --plan's batch, 0.68.0), alike.
+PLANNED = ("pending", "to-apply")
 
 
 def load():
@@ -308,15 +360,29 @@ def link_key(url):
     return re.sub(r"^https?://(www\.)?", "", u.rstrip("/").lower())
 
 
-def fields(pairs):
-    """{key: value} of key=value pairs. platform_key=, mode_key= and cv_variant= take a key of their list (other
-    too), else are refused with it (0.67.0); cv= and platform= also write cv_variant and platform_key beside them,
-    mapped. mode= stays the free text it always was."""
+# The keys set, sent and add take (0.68.0): a job row's keys the scripts read. Another key is refused on a wish
+# (add, set to a status that is no event) and left out, named, on an event (sent, set to submitted or an ending).
+# Left out, as the commands own them: id and status (the arguments), history, prep, todo, waits_on (written by
+# their commands), reason and reason_detail (end's), the note's older name outcome (note= writes it), prep_apply_url
+# (the split layout's), unread, unreviewed and reopened (sync's and reopen's marks).
+SET_KEYS = ("cv", "letter", "apply_url", "url", "title", "location", "work_mode", "mode", "setup", "salary_note",
+            "note", "platform", "platform_key", "mode_key", "cv_variant", "variant", "repeat_of", "found_by", "date",
+            "search", "applied", "pay_posted", "details", "login", "posted", "country", "other_urls", "grade",
+            "salary", "salary_target_eur", "company")
+
+
+def fields(pairs, event=False, command="track.py set"):
+    """{key: value} of key=value pairs whose key is one of SET_KEYS (trackerlib.known_pairs: another is refused, or
+    on an event left out and named). platform_key=, mode_key= and cv_variant= take a key of their list (other
+    too), else are refused with it (0.67.0); on an event such a key is left out and named, the record written
+    (0.68.0). cv= and platform= also write cv_variant and platform_key beside them, mapped. mode= stays the free
+    text it always was. A note= over its cap: refused, or cut on an event. other_urls= is a list, comma-separated."""
     out = {}
-    for pair in pairs:
-        if "=" not in pair:
-            sys.exit(f"expected key=value, got {pair!r}")
-        key, value = pair.split("=", 1)
+    for key, value in known_pairs(pairs, SET_KEYS, event, command):
+        if key == "note":
+            value = capped("note", value, event)
+        if key == "other_urls":
+            value = [u.strip() for u in value.split(",") if u.strip()]
         out[NOTE if key == "note" else key] = value
     lists = {"platform_key": PLATFORM_KEYS, "mode_key": MODES}
     if "cv_variant" in out or "cv" in out:
@@ -324,7 +390,10 @@ def fields(pairs):
         lists["cv_variant"] = variants + ("other",)  # other: what the mapper writes for a CV it cannot name
     for key, allowed in lists.items():
         if key in out and out[key] not in allowed:
-            sys.exit(f"{key} must be one of {', '.join(allowed)}: got {out[key]!r}")
+            if not event:
+                sys.exit(f"{key} must be one of {', '.join(allowed)}: got {out[key]!r}")
+            print(f"left out: {key}= is not one of {', '.join(allowed)}")
+            del out[key]
     if out.get("cv") and "cv_variant" not in out and out["cv"] != "none":
         out["cv_variant"] = cv_variant(out["cv"], variants)
     if out.get("platform") and "platform_key" not in out:
@@ -355,7 +424,7 @@ def todo_command(row, action, rest):
             sys.exit(f"kind must be one of {', '.join(TODO_KINDS)}")
         if not text:
             sys.exit("a to-do needs its text")
-        item = {"kind": kind, "text": text, "since": today}
+        item = {"kind": kind, "text": capped("to-do", text, False), "since": today}  # a wish: 120 (0.68.0)
         for pair in rest[2:]:
             key, eq, value = pair.partition("=")
             if not eq or key not in TODO_KEYS:
@@ -918,7 +987,7 @@ def sync(journals):
               + ", ".join(f"{g[k]} {k}" for k in GRADE_ORDER if g.get(k)))
     mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
-             for j in c["jobs"] if "prep" in j and j["status"] == "pending"]
+             for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
     reached = el.at_limit(env, flat_jobs(data)) if env.get("EMPLOYER_CHECKS") else {}
     over = [q for q in queue if el.limit_hit(q[0], reached)]
@@ -1017,12 +1086,23 @@ def attach_prep(company, prep):
                 job["prep"] = with_keys(prep_job)
                 if prep_job.get("grade"):
                     job["grade"] = prep_job["grade"]  # on the row, so a split tracker still counts long-shots
+                last = (job.get("history") or [{}])[-1]
+                if job.get("status") == "to-apply" and isinstance(last, dict) and last.get("planned") \
+                        and job["prep"].get("action") != "apply":
+                    # Planned by queue --plan, a skip now (0.68.0): out of the batch, pending again; the queue
+                    # leaves a prepared job that is no apply out.
+                    why = "plan undone: the fit is a skip now"
+                    job.setdefault("history", []).append({"date": today, "status": "pending", NOTE: why})
+                    job["status"] = "pending"
+                    print(f"{job['id']}: planned, a skip now: pending again, out of the batch")
                 # Only a job no one has moved on yet ("found") takes the fit's decision as its status.
                 if job.get("status") == "found":
                     skip = job["prep"].get("action") == "skip"
                     status = "skipped" if skip else "pending"
                     if job["status"] != status:
-                        why = "fit: " + (job["prep"].get("reason") or "skip") if skip else "fit: apply"
+                        # The sync's own sentence, shortened to the note's cap (0.68.0); the prep keeps the reason.
+                        why = shorten("fit: " + (job["prep"].get("reason") or "skip"), CAPS["note"]) if skip \
+                            else "fit: apply"
                         change = {"date": today, "status": status, NOTE: why}
                         # The code of the sentence (0.67.0): a skip's from its reason, an apply none.
                         code, detail = fit_reason(job["prep"].get("reason")) if skip else ("", "")
@@ -1158,6 +1238,8 @@ def step_fields(pairs):
             sys.exit(f"time is HH:MM or HH:MM-HH:MM: got {value!r}")
         if key == "proposed" and value not in ("yes", "no"):
             sys.exit("proposed is yes (a time the employer offered, not agreed yet) or no (agreed)")
+        if key == "name":
+            value = capped("step name", value, False)  # add and set plan a step: over 60 refused (0.68.0)
         out[key] = (True if value == "yes" else None) if key == "proposed" else value
     return out
 
@@ -1210,12 +1292,15 @@ def outcome_command(pipeline, job, rest):
         sys.exit(f"outcome <id> {'|'.join(OUTCOME_KINDS)} <date> [reason=...] [mail=...] [why=...] [category=...]")
     kind, when = rest[0], a_date(rest[1], "the outcome's date")
     allowed = ("reason", "mail") + (("why", "category") if kind in ("declined", "withdrawn") else ())
+    # A key it does not take is refused, as before 0.68.0 (a typo reson= would record an outcome with no reason),
+    # its pay figure masked in the line (0.68.0); a reason over 120 characters is cut at a word's end (0.68.0): the
+    # outcome already happened.
     extra = {}
     for pair in rest[2:]:
         key, eq, value = pair.partition("=")
         if not eq or key not in allowed or not value.strip():
-            sys.exit(f"outcome {kind} takes {', '.join(k + '=' for k in allowed)} got {pair!r}")
-        extra[key] = value.strip()
+            sys.exit(f"outcome {kind} takes {', '.join(k + '=' for k in allowed)} got {no_pay(pair)!r}")
+        extra[key] = capped("outcome reason", value.strip(), True) if key == "reason" else value.strip()
     if job.get("status") != "submitted" and job["id"] not in pipeline:
         sys.exit(f"{job['id']} is {job.get('status') or 'not sent'}: an outcome is for a sent job; before sending: "
                  f'track.py set {job["id"]} closed|declined "<why>"')
@@ -1232,13 +1317,17 @@ def outcome_command(pipeline, job, rest):
 # --- the commands -------------------------------------------------------------------------------------------------
 if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "outcome", "show", "brief", "list",
                                "summary",
-                               "replies", "sync", "split", "reopen", "regrade", "role", "get", "queue"):
+                               "replies", "sync", "split", "reopen", "regrade", "role", "get", "queue", "sent",
+                               "signed-in"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
+SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
+PLAN_NOTE = "planned: today's batch"  # the history row of queue --plan (0.68.0)
 
 
 END_USAGE = ('end <id> <reason> [<detail>] ["<note>"]: reason is one of ' + ", ".join(REASONS)
              + '; detail at most 60 characters ("" for none)')
+DETAIL_MOVED = "the detail is {n} characters, at most {cap}: taken as the note, the detail left empty"
 
 
 def end_note(code, detail):
@@ -1246,10 +1335,14 @@ def end_note(code, detail):
     return code + (f": {detail}" if detail else "")
 
 
-def set_one(data, job_id, status, note, more, reason="", detail=""):
+def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, command="track.py set", say=True,
+            unwait=False):
     """One job's new status and note, kept in its history; the caller saves. reason (0.67.0): the ended job's code
     and its detail, on the row and its history row; without one, a new status or note removes the row's code (it
-    told of the note it replaces), so an opened job never keeps one."""
+    told of the note it replaces), so an opened job never keeps one. mark: more keys of the history row (0.68.0:
+    queue --plan's planned). more: key=value pairs, by fields() (an event: submitted or an ending). say: the line
+    naming the change. unwait: the wait is over (signed-in), so waits_on goes into the history row, as for a sent
+    job."""
     if status not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
     company, row = find(data, job_id)
@@ -1262,12 +1355,20 @@ def set_one(data, job_id, status, note, more, reason="", detail=""):
     if old_status == "submitted" and not job.get("applied") and date_in(old):
         # An older job's sent date is only in its note: keep it, so its folder name stays when the note changes.
         job["applied"] = date_in(old)
-    job.update(fields(more))
+    given = fields(more, is_over(status), command)
+    job.update(given)
+    named = str(given.get("cv") or "")  # the cv= of this call, not an earlier one
+    if status == "submitted" and named and job.get("cv_variant") not in (None, "", "other") \
+            and "/" not in named.replace(chr(92), "/") and not named.lower().endswith(".pdf"):
+        # cv=<variant> (sent's form, 0.68.0): the prepared PDF of that variant, so the folder copies the file sent.
+        pdf = str((job.get("prep") or {}).get("cv_pdf") or "")
+        if pdf and cv_variant(pdf, cv_variants(env)) == job["cv_variant"]:
+            job["cv"] = pdf
     job["status"] = status
     if status == "submitted" and old_status != "submitted" and not job.get("applied"):
         job["applied"] = today
     job[NOTE] = note or old
-    change = {"date": today, "status": status, NOTE: note}
+    change = dict({"date": today, "status": status, NOTE: note}, **(mark or {}))
     if reason:
         set_reason(job, reason, detail)
         set_reason(change, reason, detail)
@@ -1281,11 +1382,12 @@ def set_one(data, job_id, status, note, more, reason="", detail=""):
     dropped = job.pop("todo", None) if over else None
     if dropped:
         change["todo_dropped"] = dropped
-    if over and job.get("waits_on"):
+    if (over or unwait) and job.get("waits_on"):
         change["waits_on"] = job.pop("waits_on")
     history.append(change)
     collapse_row(PATH, row, job, is_company_shape(data))
-    print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
+    if say:
+        print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
     if dropped:
         print(f"dropped {len(dropped)} to-do(s): " + "; ".join(t.get("text", "") for t in dropped))
 
@@ -1294,7 +1396,8 @@ if cmd == "sync":
     sync(args[1:])
     print(PAGES_BEHIND)
     sys.exit(0)
-if cmd in ("get", "queue") or (cmd == "list" and {"--open", "--count", "--employer"} & set(args)):
+if cmd == "get" or (cmd == "queue" and "--plan" not in args) \
+        or (cmd == "list" and {"--open", "--count", "--employer"} & set(args)):
     # Narrow reads (0.55.0): one question, a few lines; nothing is written and no detail file is opened unasked.
     import views
     sys.stdout.reconfigure(errors="replace")
@@ -1381,7 +1484,7 @@ elif cmd == "add":
     if any(j["id"] == job_id for _, j in entries(data)):
         sys.exit(f"{job_id} already exists")
     job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
-    job.update(fields(args[5:]))
+    job.update(fields(args[5:], False, "track.py add"))  # a found job is no event: another key is refused (0.68.0)
     job["history"] = [{"date": today, "status": "found", NOTE: job.get(NOTE) or "added"}]
     add_job(data, company, job)
     save(data, [job_id])
@@ -1404,6 +1507,10 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     if coded:  # as set --file's lines: [id, status, note, reason, detail]; an unknown code has no status
         lines = [[ln[0], REASON_STATUS.get(ln[1], ""), ln[3] if len(ln) > 3 else "", ln[1],
                   ln[2] if len(ln) > 2 else ""] for ln in lines]
+        for ln in lines:
+            if len(ln[4]) > DETAIL_MAX:  # an ending is a fact: a long detail is its note (0.68.0), never refused
+                print(f"end --file: {ln[0]}: {DETAIL_MOVED.format(n=len(ln[4]), cap=DETAIL_MAX)}")
+                ln[2], ln[4] = (f"{ln[4]}; {ln[2]}" if ln[2] else ln[4]), ""
     # A line whose id is unknown (or on two rows) or whose status is not one is named and left out; the others are
     # written (0.46.7; seen 21 Nov: one unknown id stopped every line of a catch-up's file).
     rows_of = collections.Counter(job["id"] for _, job in companies(data))
@@ -1411,9 +1518,13 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     def line_fault(ln):
         if coded and ln[3] not in REASONS:
             return f"no reason code {no_pay(ln[3])[:40]!r}"  # a note typed in its place may hold pay
-        if coded and len(ln[4]) > DETAIL_MAX:
-            return f"a detail of {len(ln[4])} characters (at most {DETAIL_MAX})"
-        return "" if ln[1] in STATUSES else f"no status {ln[1]!r}"
+        if ln[1] not in STATUSES:
+            return f"no status {ln[1]!r}"
+        # A plan's note over its cap refuses its line alone; an event's is cut when it is written (0.68.0).
+        note = ln[2] if len(ln) > 2 else ""
+        if not is_over(ln[1]) and len(note) > CAPS["note"]:
+            return f"the note is {len(note)} characters, the cap is {CAPS['note']}: shorten it"
+        return ""
     for n, ln in enumerate(lines, 1):
         why = ("no such job" if not rows_of.get(ln[0]) else f"the id is on {rows_of[ln[0]]} rows"
                if rows_of[ln[0]] > 1 else line_fault(ln))
@@ -1433,10 +1544,17 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     same, written = [], []
     for ln in lines:
         _, row = find(data, ln[0])
+        # An event's note over the cap (line_fault refused the others) is cut before it is compared, so a file
+        # applied twice writes once (0.68.0).
+        had = len(ln[2]) if len(ln) > 2 else 0
+        if had > CAPS["note"]:
+            ln[2] = shorten(ln[2], CAPS["note"])
         if row.get("status") == ln[1] and (len(ln) < 3 or not ln[2] or row.get(NOTE, "") == ln[2]) \
                 and (not coded or (reason_code(row), str(row.get("reason_detail") or "")) == (ln[3], ln[4])):
             same.append(ln[0])
             continue
+        if had > CAPS["note"]:
+            print(f"{what}: {ln[0]}: the note was cut to {CAPS['note']} characters (it had {had})")
         if coded:
             set_one(data, ln[0], ln[1], ln[2] or end_note(ln[3], ln[4]), [], ln[3], ln[4])
         else:
@@ -1450,9 +1568,134 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
 elif cmd == "set":
     if len(args) < 3:
         sys.exit('set <id> <status> "<note>" [key=value ...]')
+    if args[2] not in STATUSES:
+        sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
+    # An event (submitted or an ending) is never refused for its note's length: it is cut; a plan is (0.68.0).
+    note = capped("note", args[3] if len(args) > 3 else "", is_over(args[2]))
     ready()
-    set_one(data, args[1], args[2], args[3] if len(args) > 3 else "", args[4:])
+    set_one(data, args[1], args[2], note, args[4:])
     save(data, [args[1]])
+    print(PAGES_BEHIND)
+elif cmd == "sent":
+    # An application sent (0.68.0): what set <id> submitted does, under a shorter name; cv= writes cv_variant
+    # beside it. An event: never refused for a long text, an unknown key or a key's value outside its list. An
+    # argument is a key=value pair when its key is one of SET_KEYS or it holds no space; else it is the text.
+    # Example: sent J7 cv=Backend "ref=AB12 confirmed" keeps the note "ref=AB12 confirmed".
+    if len(args) < 2:
+        sys.exit(SENT_USAGE)
+
+    def is_pair(arg):
+        key, eq, _ = arg.partition("=")
+        return bool(eq) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) and (key in SET_KEYS or " " not in arg)
+    pairs = [a for a in args[2:] if is_pair(a)]
+    words = [a for a in args[2:] if not is_pair(a)]
+    if not any(p.startswith("cv=") for p in pairs):
+        print(f"{args[1]}: no cv= named (records.py check names a sent job without its CV)")
+    ready()
+    set_one(data, args[1], "submitted", capped("note", " ".join(words), True), pairs, command="track.py sent")
+    save(data, [args[1]])
+    print(PAGES_BEHIND)
+elif cmd == "queue":
+    # queue --plan (0.68.0): the queue's own batch (its rounds' lines, never a held one) gets an owner: each pending
+    # job of it becomes to-apply, its note kept, a history row "planned: today's batch" (planned=<date>). A job
+    # waiting on the person keeps its wait; a to-apply job stays so until it is sent, ended or waits. The lines
+    # printed are queue's own.
+    import views
+    sys.stdout.reconfigure(errors="replace")
+    lines, held, all_weak = views.queue(views.Records(env))
+    status_of = {j["id"]: j.get("status") for _, j in companies(data)}
+    batch = [ln.split(" | ")[1] for ln in lines]
+    planned = [i for i in batch if status_of.get(i) == "pending"]
+    if planned:
+        ready()
+        for job_id in planned:
+            set_one(data, job_id, "to-apply", "", [], mark={NOTE: PLAN_NOTE, "planned": today}, say=False)
+        save(data, planned)
+    print("\n".join(lines + held + (["all weak"] if all_weak else []) or ["nothing waits to be sent"]))
+    named = ", ".join(planned[:10]) + (f" and {len(planned) - 10} more" if len(planned) > 10 else "")
+    print(f"queue --plan: {len(planned)} set to-apply" + (f" ({named})" if planned else "")
+          + f"; the batch: {len(batch)}")
+    if planned:
+        print(PAGES_BEHIND)
+elif cmd == "signed-in":
+    # The person signed in to a site (0.68.0): its login row becomes signed-in (trackerlib.set_login, as logins.py
+    # set writes it), each job waiting on that sign-in (account-needed, its site this row's) goes back to the status
+    # it waited from, as set <id> <that status> writes it, with its waits_on into that history row, and its sign-in
+    # to-dos (click, naming this site) are removed into the same row; a click to-do naming no site stays and is
+    # counted. Another wait stays as it is. Each file's base is checked, then both are written.
+    if len(args) != 2 or not args[1].strip():
+        sys.exit('signed-in "<site>"')
+    site = args[1].strip()
+    logins_data, logins_base = recordlib.load(env, "logins", {"logins": []})
+    rows = {r["id"]: r for r in logins_data.get("logins") or [] if isinstance(r, dict) and r.get("id")}
+    sites = [r for r in rows.values() if r.get("kind", "site") == "site"]  # never a connector's row
+    login = next((r for r in sites if r["id"] == site), None) \
+        or next((r for r in sites if site_key(r) == site_key({"id": site})), None)
+    if login is None:
+        sys.exit(f"signed-in: no login row names {no_pay(site)[:60]!r} (logins.py show lists them): nothing written")
+    key, host = site_key(login), workday_host(login["id"], login.get("link") or "")
+
+    def waits_here(company, job):
+        """True when the job waits on this row's sign-in: account-needed, and its site is the row's (by name, the
+        site key or the Workday host); a job naming no site, when the row lists it."""
+        if job.get("status") != "account-needed":
+            return False
+        named = site_of_job(company, job)
+        if not named:
+            return job["id"] in (login.get("jobs") or [])
+        return named == login["id"] or site_key({"id": named}) == key \
+            or bool(host) and workday_host(*job_urls(job)) == host
+
+    def waited_from(job):
+        """The status before the wait: the newest open, not waiting status in its history; pending without one."""
+        return next((h.get("status") for h in reversed(job.get("history") or [])
+                     if isinstance(h, dict) and is_open(h.get("status")) and not is_waiting(h.get("status"))),
+                    "pending")
+
+    def sign_in_todo(item):
+        named = str(item.get("login") or "")
+        return (item.get("kind") or "todo") == "click" and bool(named) and (named == login["id"]
+                                                                          or site_key({"id": named}) == key)
+    freed, removed, unnamed = [], 0, 0
+    for company, row in companies(data):
+        if not waits_here(company, row):
+            continue
+        back = waited_from(expand_row(PATH, row))
+        unnamed += sum(1 for t in row.get("todo") or [] if isinstance(t, dict)
+                       and (t.get("kind") or "todo") == "click" and not t.get("login"))
+        gone = [t for t in row.get("todo") or [] if isinstance(t, dict) and sign_in_todo(t)]
+        left = [t for t in row.get("todo") or [] if not any(t is g for g in gone)]
+        if gone:
+            if left:
+                row["todo"] = left
+            else:
+                row.pop("todo", None)
+        freed.append((row["id"], back, gone))
+        removed += len(gone)
+    signed = login.get("status") == "signed-in"
+    if not freed and signed:
+        print(f"signed-in {no_pay(login['id'])}: unchanged")
+        sys.exit(0)
+    ids = [job_id for job_id, _, _ in freed]
+    if freed:
+        ready()
+        recordlib.check_base(env, "logins", logins_base)  # a stale logins file: STALE before any detail file
+        for job_id, back, gone in freed:
+            set_one(data, job_id, back, shorten(f"signed in to {login['id']}", CAPS["note"]), [],
+                    mark={"todo_dropped": gone} if gone else None, say=False, unwait=True)
+    if not signed:
+        now = datetime.datetime.now().replace(microsecond=0).isoformat()
+        set_login(rows, login["id"], "signed-in", "signed in (track.py signed-in)", [("origin", "person")], now)
+    if login.get("jobs"):
+        login["jobs"] = [j for j in login["jobs"] if j not in ids]
+    # Each file's base is checked, then both are written (recordlib.save_many).
+    recordlib.save_many(env, ([("tracker", data, BASE, ids)] if freed else [])
+                        + [("logins", logins_data, logins_base, [])], "track.py")
+    n = len(freed)
+    print(f"signed-in {no_pay(login['id'])}: {n} job{'' if n == 1 else 's'} back"
+          + (": " + ", ".join(f"{job_id} {back}" for job_id, back, _ in freed) if freed else "")
+          + f", {removed} to-do{'' if removed == 1 else 's'} removed"
+          + (f", {unnamed} to-do{'' if unnamed == 1 else 's'} with no site left" if unnamed else ""))
     print(PAGES_BEHIND)
 elif cmd == "end":
     # An ended job with its reason code (0.67.0): the code's status, the code and its detail beside the note.
@@ -1463,9 +1706,11 @@ elif cmd == "end":
     if code not in REASONS:
         sys.exit(f"reason must be one of {', '.join(REASONS)}: got {no_pay(code)[:40]!r}")
     if len(detail) > DETAIL_MAX:
-        sys.exit(f"the detail is {len(detail)} characters, at most {DETAIL_MAX}: a job id, a setting's key or a range "
-                 '(a longer text goes in the note: end <id> <reason> "" "<note>")')
+        # An ending is a fact (0.68.0): a long detail is taken as the note, the detail stays empty; before, refused.
+        print(DETAIL_MOVED.format(n=len(detail), cap=DETAIL_MAX))
+        detail, note = "", (f"{detail}; {note}" if note else detail)
     ready()
+    note = capped("note", note, True)  # an ending is a fact: a long note is cut, never refused (0.68.0)
     set_one(data, job_id, REASON_STATUS[code], note or end_note(code, detail), [], code, detail)
     save(data, [job_id])
     print(PAGES_BEHIND)
@@ -1474,7 +1719,7 @@ elif cmd == "wait":
     # together. Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days.
     if len(args) < 4 or args[2] not in WAIT_KIND or not args[3].strip():
         sys.exit('wait <id> needs-person|needs-captcha|account-needed "<what it waits on>" [link=<url>] [login=<site>]')
-    job_id, status, what = args[1], args[2], args[3].strip()
+    job_id, status, what = args[1], args[2], capped("wait", args[3].strip(), False)  # a wish: 80 (0.68.0)
     extra = {}
     for pair in args[4:]:
         key, eq, value = pair.partition("=")
@@ -1794,8 +2039,8 @@ elif cmd == "regrade":
                 job.pop("grade", None)
             collapse_row(PATH, row, job, is_company_shape(data))
         for c, row, prep, new in skips:
-            set_one(data, row["id"], "skipped", f"fit: {new.get('reason', '')} (graded again {today})", [],
-                    *fit_reason(new.get("reason")))
+            set_one(data, row["id"], "skipped", shorten(f"fit: {new.get('reason', '')} (graded again {today})",
+                                                        CAPS["note"]), [], *fit_reason(new.get("reason")))
         save(data, [row["id"] for _, row, _, _ in changes + skips])
         # What was written, named after the save as set names its rows (0.49.1; seen 23 Nov: a grade raised alone
         # printed only the pages line, so the write could not be told from a dry run).

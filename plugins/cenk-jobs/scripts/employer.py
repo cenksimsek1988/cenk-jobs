@@ -294,18 +294,19 @@ def record_excluded(env, excluded, jobs_of, rule_set):
     run writes nothing."""
     import subprocess
     import tempfile
-    from trackerlib import ENDED_STATUS, note_key
+    from trackerlib import CAPS, ENDED_STATUS, note_key, shorten
     tracker = recordlib.load(env, "tracker")[0]
     note_field = note_key(tracker)
     rows = {str(j.get("id")): j for j in flat_jobs(tracker)}
     lines, same, absent = [], 0, 0
     for v in excluded:
-        note = exclusion_note(v, rule_set)
+        whole = exclusion_note(v, rule_set)
+        note = shorten(whole, CAPS["note"])  # this script's own sentence, to the note's cap (0.68.0)
         for job_id in jobs_of.get(v["name"], []):
             row = rows.get(job_id)
             if row is None:
                 absent += 1
-            elif row.get("status") == "excluded" and row.get(note_field, "") == note:
+            elif row.get("status") == "excluded" and row.get(note_field, "") in (note, whole):
                 same += 1
             elif row.get("status") not in ("submitted",) + ENDED_STATUS:
                 lines.append(f"{job_id}\temployer-excluded\t\t{note}\n")

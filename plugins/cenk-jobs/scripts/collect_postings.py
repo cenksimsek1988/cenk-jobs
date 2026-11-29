@@ -123,6 +123,7 @@ import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
+from trackerlib import CAPS, shorten  # noqa: E402
 from fetch_jd import greenhouse_form, save_form, to_text  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
@@ -1336,7 +1337,9 @@ def main():
         # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.
         batch = os.path.join(os.path.dirname(ENV.path("TRACKER")), ".collect-left.tsv")
         with open(batch, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{v}\n" for k, v in left.items()))
+            # The sentence is this script's own: shortened to the note's cap (0.68.0), its code from the whole.
+            fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{shorten(v, CAPS['note'])}\n"
+                             for k, v in left.items()))
         try:
             said = run("track.py", "end", "--file", batch, none_written_ok=True)
             # A line track.py left out is said, never lost unsaid (0.67.0). Example: "end --file: line 2, P1, not

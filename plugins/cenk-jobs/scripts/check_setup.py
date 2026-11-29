@@ -34,7 +34,7 @@ import careerlib  # noqa: E402
 import choices  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib as pl  # noqa: E402
-from trackerlib import flat_jobs, login_of, waits_on_person  # noqa: E402
+from trackerlib import flat_jobs, login_of, site_key, waits_on_person  # noqa: E402
 
 given = [a for a in sys.argv[1:] if a not in ("--env", "--needs", "--all")]
 env = jsenv.load(given[0] if given else None, __file__)
@@ -70,8 +70,11 @@ def needs():
         elif waits_on_person(status):
             waiting[status] = waiting.get(status, 0) + 1
     for login, planned in sorted(by_login.items()):
-        # No site named yet (a job board that only forwards): the apply session finds it; no sign-in to ask for.
-        if login and logins.get(login, {}).get("status") not in fine:
+        # No site named yet (a job board that only forwards): the apply session finds it; no sign-in to ask for. A
+        # site with no login row takes no account, as views.queue reads it (0.68.0): no sign-in to ask for either.
+        row = logins.get(login) or next((r for r in logins.values() if r.get("kind") == "site"
+                                         and site_key(r) == site_key({"id": login})), None) if login else None
+        if row is not None and row.get("status") not in fine:
             lines.append(f"sign in to {login}: {len(planned)} planned, first {planned[0].get('company')}, {planned[0].get('title')}")
     lines += [f"{n} job(s) wait: {status}" for status, n in sorted(waiting.items())]
     lines += [f"profile: {detail}" for level, what, detail in profile_checks()
