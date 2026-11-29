@@ -279,12 +279,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, as_result,  # noqa: E402
-                        collapse, collapse_row,
                         companies, date_in, employer_link, entries, expand, expand_company, job_urls, login_of,
-                        workday_host, expand_row, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
+                        workday_host, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
                         note_key, parse_value, pipeline_entry, result_file, split_tracker, waits_on_person,
                         write_json)
 from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS,  # noqa: E402
@@ -308,7 +308,6 @@ PATH = env.path("TRACKER")
 today = datetime.date.today().isoformat()
 
 
-BASE = ""  # the tracker's fingerprint as this command read it (recordlib refuses a moved base)
 # A waiting status (is_waiting) and its waits_on kind: the keys are the schema's status_waiting group (the tests
 # compare the two).
 WAIT_KIND = {"account-needed": "account", "needs-person": "person", "needs-captcha": "captcha"}
@@ -317,33 +316,11 @@ PLANNED = ("pending", "to-apply")
 
 
 def load():
-    global BASE
-    data, BASE = recordlib.load(env, "tracker")
-    if not BASE:
+    """The tracker as the store read it (its base kept there: recordlib refuses a moved base)."""
+    data = st.tracker()
+    if not st.base():
         sys.exit(f"no tracker at {PATH}")
     return data
-
-
-def save(data, ids=()):
-    global BASE
-    BASE = recordlib.save(env, "tracker", data, BASE, "track.py", ids)
-
-
-def ready():
-    """STALE before the first detail file of a split row is written, when the tracker moved since it was read."""
-    recordlib.check_base(env, "tracker", BASE)
-
-
-def find(data, job_id):
-    """The one row with this id; an id on two rows is refused, so a change never lands on the wrong one."""
-    hits = [(company, job) for company, job in companies(data) if job["id"] == job_id]
-    if len(hits) > 1:
-        sys.exit(f"job {job_id} is on {len(hits)} rows ("
-                 + "; ".join(f"{c.get('name', '') or j.get('company', '')}: {title_of(j)[:40]}" for c, j in hits)
-                 + "): an id names one job; give one of them a new id in the tracker before changing it")
-    if hits:
-        return hits[0]
-    sys.exit(f"no job {job_id} in {PATH}")
 
 
 def title_of(job):
@@ -458,17 +435,6 @@ def todo_command(row, action, rest):
         print(f"removed {len(gone)} to-do(s)" + (": " + "; ".join(t.get("text", "") for t in gone) if gone else ""))
         return bool(gone)
     sys.exit("todo <id> add|done|list")
-
-
-def add_job(data, company, job):
-    if not is_company_shape(data):
-        data["jobs"].append(dict(job, company=company))
-        return
-    home = next((c for c in data["companies"] if c.get("name", "").lower() == company.lower()), None)
-    if home is None:
-        home = {"name": company, "jobs": []}
-        data["companies"].append(home)
-    home.setdefault("jobs", []).append(job)
 
 
 # --- sync ---------------------------------------------------------------------------------------------------------
@@ -861,7 +827,8 @@ def sync(journals):
     refute_also = set(rules.get("refute_incomplete", []))
     overrides = rules.get("verdict_overrides", {})
     exclude_overrides = rules.get("exclude_overrides", {})
-    data = expand(load(), PATH)  # every detail merged: sync reads hits and ties and writes prep
+    load()
+    data = st.tracker(expanded=True)  # every detail merged: sync reads hits and ties and writes prep
     global NOTE
     NOTE = note_key(data)  # the dispatch below sets it only for the other commands
     if not is_company_shape(data):
@@ -973,8 +940,8 @@ def sync(journals):
         company["verdict"] = verdict
         if verdict in ("clear", "allow"):
             attach_prep(company, prep_of(done, names, name, preps))
-    ready()
-    save(collapse(data, PATH))  # rows with a detail file go back to summary rows and their files
+    st.ready()
+    st.save_tracker(data)  # rows with a detail file go back to summary rows and their files
     if MAPPED:
         print(f"platform_key: {MAPPED['platform_key']} outside the list in the prepared files, mapped from platform")
     report_check()  # printed only: the tracker is saved, and nothing of the check is in it
@@ -1151,7 +1118,7 @@ def split_tracker_files(data, apply):
     while os.path.exists(backup):
         n += 1
         backup = f"{PATH}.before-split-{today}-{n}.json"
-    ready()
+    st.ready()
     shutil.copy2(PATH, backup)
     for rel, detail in files.items():
         write_json(os.path.join(base, rel), detail, 1)
@@ -1166,7 +1133,7 @@ def split_tracker_files(data, apply):
     if bad is not None:
         sys.exit(f"the round trip differs at {bad}: the tracker was not changed (backup {backup}; "
                  f"the detail files written are unused)")
-    save(summary)
+    st.save(data=summary)
     print(f"split: {len(files)} detail files written, round trip exact for {len(now)} rows; tracker is now "
           f"{os.path.getsize(PATH)} bytes (backup {backup})")
 
@@ -1193,10 +1160,16 @@ PIPELINE_ABOUT = ("A sent job's hiring steps and outcome, by job id: written by 
                   "only. A missing entry is pending.")
 
 
+# The one store of this command (0.71.0): the tracker and PIPELINE are read through it, once each, and written
+# through it. step and outcome start a missing PIPELINE with its _about line; the other commands read one as {}.
+NEW_PIPELINE = {"_about": PIPELINE_ABOUT} if args[:1] in (["step"], ["outcome"]) else {}
+st = jobstore.open(env, write="track.py", missing={"pipeline": NEW_PIPELINE})
+
+
 def pipeline_load():
     if not env.get("PIPELINE"):
         sys.exit("PIPELINE is not set in job-search.env")
-    return recordlib.load(env, "pipeline", {"_about": PIPELINE_ABOUT})
+    return st.pipeline()
 
 
 def entry_of(pipeline, job_id):
@@ -1345,8 +1318,8 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     job."""
     if status not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
-    company, row = find(data, job_id)
-    job = expand_row(PATH, row)  # a split row: its detail merged in; written back below
+    company, row = st.find(job_id)
+    job = st.full(row)  # a split row: its detail merged in; written back below
     history = job.setdefault("history", [])
     old, old_status = job.get(NOTE, ""), job.get("status", "")
     if old and not any(h.get(NOTE) == old for h in history):
@@ -1385,7 +1358,7 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     if (over or unwait) and job.get("waits_on"):
         change["waits_on"] = job.pop("waits_on")
     history.append(change)
-    collapse_row(PATH, row, job, is_company_shape(data))
+    st.put(row, job)
     if say:
         print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
     if dropped:
@@ -1469,12 +1442,12 @@ if cmd == "add" and args[1:2] == ["--file"]:
                     job[key] = value
             job.setdefault("found_by", "file:" + name_of_file)
             job["history"] = [{"date": today, "status": "found", NOTE: f"added from {name_of_file}"}]
-            add_job(data, employer, job)
+            st.add(employer, job)
             ids.add(job_id)
             by_link[link_key(url)] = job_id
             added.append(job_id)
     if added:
-        save(data, added)
+        st.save(added)
         print(f"added {len(added)} found job(s) from {name_of_file}")
         print(PAGES_BEHIND)
     else:
@@ -1486,8 +1459,8 @@ elif cmd == "add":
     job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
     job.update(fields(args[5:], False, "track.py add"))  # a found job is no event: another key is refused (0.68.0)
     job["history"] = [{"date": today, "status": "found", NOTE: job.get(NOTE) or "added"}]
-    add_job(data, company, job)
-    save(data, [job_id])
+    st.add(company, job)
+    st.save([job_id])
     print("added", job_id, company, title)
     print(PAGES_BEHIND)
 elif cmd in ("set", "end") and args[1:2] == ["--file"]:
@@ -1537,13 +1510,13 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
         sys.exit(f"{what}: no line could be written; nothing was changed")
     if skipped:
         print(f"{what}: {len(lines)} lines written, {skipped} not changed (named above)")
-    ready()
+    st.ready()
     # A line equal to what the job holds (status and note) adds no history row (0.51.0; seen: a catch-up file
     # repeated every job's saved state, one history row each).
     # Checked line by line as they are applied, so an id named twice is judged against its state at that line.
     same, written = [], []
     for ln in lines:
-        _, row = find(data, ln[0])
+        _, row = st.find(ln[0])
         # An event's note over the cap (line_fault refused the others) is cut before it is compared, so a file
         # applied twice writes once (0.68.0).
         had = len(ln[2]) if len(ln) > 2 else 0
@@ -1563,7 +1536,7 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     if same:
         print(f"{what}: {len(same)} line(s) equal to the saved status and note, no change: {', '.join(same[:10])}")
     if written:
-        save(data, written)
+        st.save(written)
     print(PAGES_BEHIND)
 elif cmd == "set":
     if len(args) < 3:
@@ -1572,9 +1545,9 @@ elif cmd == "set":
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
     # An event (submitted or an ending) is never refused for its note's length: it is cut; a plan is (0.68.0).
     note = capped("note", args[3] if len(args) > 3 else "", is_over(args[2]))
-    ready()
+    st.ready()
     set_one(data, args[1], args[2], note, args[4:])
-    save(data, [args[1]])
+    st.save([args[1]])
     print(PAGES_BEHIND)
 elif cmd == "sent":
     # An application sent (0.68.0): what set <id> submitted does, under a shorter name; cv= writes cv_variant
@@ -1591,9 +1564,9 @@ elif cmd == "sent":
     words = [a for a in args[2:] if not is_pair(a)]
     if not any(p.startswith("cv=") for p in pairs):
         print(f"{args[1]}: no cv= named (records.py check names a sent job without its CV)")
-    ready()
+    st.ready()
     set_one(data, args[1], "submitted", capped("note", " ".join(words), True), pairs, command="track.py sent")
-    save(data, [args[1]])
+    st.save([args[1]])
     print(PAGES_BEHIND)
 elif cmd == "queue":
     # queue --plan (0.68.0): the queue's own batch (its rounds' lines, never a held one) gets an owner: each pending
@@ -1607,10 +1580,10 @@ elif cmd == "queue":
     batch = [ln.split(" | ")[1] for ln in lines]
     planned = [i for i in batch if status_of.get(i) == "pending"]
     if planned:
-        ready()
+        st.ready()
         for job_id in planned:
             set_one(data, job_id, "to-apply", "", [], mark={NOTE: PLAN_NOTE, "planned": today}, say=False)
-        save(data, planned)
+        st.save(planned)
     print("\n".join(lines + held + (["all weak"] if all_weak else []) or ["nothing waits to be sent"]))
     named = ", ".join(planned[:10]) + (f" and {len(planned) - 10} more" if len(planned) > 10 else "")
     print(f"queue --plan: {len(planned)} set to-apply" + (f" ({named})" if planned else "")
@@ -1660,7 +1633,7 @@ elif cmd == "signed-in":
     for company, row in companies(data):
         if not waits_here(company, row):
             continue
-        back = waited_from(expand_row(PATH, row))
+        back = waited_from(st.full(row))
         unnamed += sum(1 for t in row.get("todo") or [] if isinstance(t, dict)
                        and (t.get("kind") or "todo") == "click" and not t.get("login"))
         gone = [t for t in row.get("todo") or [] if isinstance(t, dict) and sign_in_todo(t)]
@@ -1678,7 +1651,7 @@ elif cmd == "signed-in":
         sys.exit(0)
     ids = [job_id for job_id, _, _ in freed]
     if freed:
-        ready()
+        st.ready()
         recordlib.check_base(env, "logins", logins_base)  # a stale logins file: STALE before any detail file
         for job_id, back, gone in freed:
             set_one(data, job_id, back, shorten(f"signed in to {login['id']}", CAPS["note"]), [],
@@ -1689,7 +1662,7 @@ elif cmd == "signed-in":
     if login.get("jobs"):
         login["jobs"] = [j for j in login["jobs"] if j not in ids]
     # Each file's base is checked, then both are written (recordlib.save_many).
-    recordlib.save_many(env, ([("tracker", data, BASE, ids)] if freed else [])
+    recordlib.save_many(env, (st.plan(ids) if freed else [])
                         + [("logins", logins_data, logins_base, [])], "track.py")
     n = len(freed)
     print(f"signed-in {no_pay(login['id'])}: {n} job{'' if n == 1 else 's'} back"
@@ -1709,10 +1682,10 @@ elif cmd == "end":
         # An ending is a fact (0.68.0): a long detail is taken as the note, the detail stays empty; before, refused.
         print(DETAIL_MOVED.format(n=len(detail), cap=DETAIL_MAX))
         detail, note = "", (f"{detail}; {note}" if note else detail)
-    ready()
+    st.ready()
     note = capped("note", note, True)  # an ending is a fact: a long note is cut, never refused (0.68.0)
     set_one(data, job_id, REASON_STATUS[code], note or end_note(code, detail), [], code, detail)
-    save(data, [job_id])
+    st.save([job_id])
     print(PAGES_BEHIND)
 elif cmd == "wait":
     # A wait known only in a chat or a hand-off note is invisible on the dashboard: the status and the to-do go
@@ -1726,8 +1699,8 @@ elif cmd == "wait":
         if key not in ("link", "login") or not eq or not value.strip():
             sys.exit(f"wait takes only link=<url> and login=<site>: got {pair!r}")
         extra[key] = value.strip()
-    company, row = find(data, job_id)
-    job = expand_row(PATH, row)
+    company, row = st.find(job_id)
+    job = st.full(row)
     named = extra.get("login", "")
     if status == "account-needed" and not (named or site_of_job(company, job)):
         # A job board that only forwards to the employer's site is never the login (trackerlib.login_of).
@@ -1750,8 +1723,8 @@ elif cmd == "wait":
     # waits_on holds the site from now on (logins.py sync files the job under it); an older row's own login goes.
     job["waits_on"] = waits_on(job, status, login if status == "account-needed" else named)
     job.pop("login", None)
-    ready()
-    collapse_row(PATH, row, job, is_company_shape(data))
+    st.ready()
+    st.put(row, job)
     kind = "click" if status == "account-needed" else "todo"
     same = next((t for t in row.get("todo") or [] if t.get("text") == what), None)
     if same:  # the same wait again, maybe now a sign-in: one to-do, with the new kind and site
@@ -1762,19 +1735,19 @@ elif cmd == "wait":
     else:
         todo_command(row, "add", [kind, what, *([f"link={link}"] if link else []),
                                   *([f"login={login}"] if status == "account-needed" and login else [])])
-    save(data, [job_id])
+    st.save([job_id])
     print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
     print(PAGES_BEHIND)
 elif cmd == "todo":
     if len(args) < 3:
         sys.exit("todo <id> add|done|list")
-    company, row = find(data, args[1])
+    company, row = st.find(args[1])
     if todo_command(row, args[2], args[3:]):
-        save(data, [args[1]])
+        st.save([args[1]])
         print(PAGES_BEHIND)
     elif args[2] == "done":
         # Nothing removed: say where the to-dos went, so nobody looks for them in the wrong place (lesson 21 Nov).
-        drops = [h for h in expand_row(PATH, row).get("history") or [] if h.get("todo_dropped")]
+        drops = [h for h in st.full(row).get("history") or [] if h.get("todo_dropped")]
         if drops and not row.get("todo"):
             print(f"{len(drops[-1]['todo_dropped'])} to-do(s) of {args[1]} were dropped into its history on "
                   f"{drops[-1].get('date', '')}, when it became {drops[-1].get('status', '')}")
@@ -1787,15 +1760,15 @@ elif cmd in ("step", "outcome"):
     # PIPELINE changes only here: the tracker is read for the job, never written.
     if len(args) < 3:
         sys.exit(cli.usage(__doc__, __file__))
-    company, job = find(data, args[1])
-    pipeline, pipeline_base = pipeline_load()
+    company, job = st.find(args[1])
+    pipeline = pipeline_load()
     pid = (step_command if cmd == "step" else outcome_command)(pipeline, job, args[2:])
-    recordlib.save(env, "pipeline", pipeline, pipeline_base, "track.py", [pid])
+    st.save_pipeline(pipeline, [pid])
     print(PAGES_BEHIND)
 elif cmd == "show":
     # Read only: an id on two rows shows both, so the person can see which one to give a new id (find refuses it).
     wanted = [a for a in args[1:] if a != "--full"][0]
-    hits = [(c, j) for c, j in companies(data) if j["id"] == wanted] or [find(data, wanted)]
+    hits = [(c, j) for c, j in companies(data) if j["id"] == wanted] or [st.find(wanted)]
     for company, job in hits:
         row = {"company": company.get("name", "")}
         if is_company_shape(data):
@@ -1805,7 +1778,7 @@ elif cmd == "show":
         # Without --full the row is the summary on every shape: an unsplit row holds its prep and history too. What
         # was left out is named on stderr, for a caller that read them from this output before 0.55.0.
         left = [k for k in ("prep", "history", "earlier") if k in job]
-        row.update(expand_row(PATH, job) if "--full" in args
+        row.update(st.full(job) if "--full" in args
                    else {k: v for k, v in job.items() if k not in left})
         print(json.dumps(row, ensure_ascii=False, indent=1))
         if left and "--full" not in args:
@@ -1843,7 +1816,7 @@ elif cmd == "brief":
     for company, job in companies(data):
         if job["id"] not in wanted:
             continue
-        job = expand_row(PATH, job)
+        job = st.full(job)
         p = job.get("prep") or job
         cv = job.get("cv") or p.get("cv_pdf") or ""
         letter = job.get("letter") or p.get("letter_pdf") or ""
@@ -1897,7 +1870,7 @@ elif cmd == "reopen":
     # again (0.46.8: an other-language role).
     rules = (choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env),
              *choices.per_day(env))
-    hard = [t for t in cuts if str(choices.regraded(expand_row(PATH, t[1]).get("prep"), *rules,
+    hard = [t for t in cuts if str(choices.regraded(st.full(t[1]).get("prep"), *rules,
                                                     code=reason_code(t[1])).get("reason")
                                    or "").startswith("a hard gap")]
     cuts = [t for t in cuts if t not in hard]
@@ -1941,10 +1914,10 @@ elif cmd == "reopen":
         if raw and not (raw.isdigit() and int(raw) > 0):
             sys.exit(f"--per-day is a whole number above 0: got {raw!r}")
         per_day = int(raw) if raw else len(cuts)
-        ready()
+        st.ready()
         start = datetime.date.today()
         for i, (c, row, cut) in enumerate(cuts):
-            job = expand_row(PATH, row)
+            job = st.full(row)
             change = {"date": today, "status": "found", NOTE: f"reopened: {cut} no longer cuts it"}
             if job.get("prep"):
                 change["prep"] = job.pop("prep")
@@ -1953,8 +1926,8 @@ elif cmd == "reopen":
             day = (start + datetime.timedelta(days=i // per_day)).isoformat()
             job.update({"status": "found", NOTE: change[NOTE], "reopened": day})
             set_reason(job, "")  # opened again: its reason code goes (0.67.0)
-            collapse_row(PATH, row, job, is_company_shape(data))
-        save(data, [row["id"] for _, row, _ in cuts])
+            st.put(row, job)
+        st.save([row["id"] for _, row, _ in cuts])
         last = (start + datetime.timedelta(days=(len(cuts) - 1) // per_day)).isoformat()
         print(f"reopened {len(cuts)}: the next run takes {min(per_day, len(cuts))}"
               + (f", then {per_day} a day until {last}" if last != today else "")
@@ -1971,14 +1944,13 @@ elif cmd == "regrade":
     # A row the person is working on is held, never skipped (0.47.0; seen 23 Nov: a marketplace row in vetting was
     # skipped by the must-haves of the posting that found it): an open to-do other than a sign-in click, or a PIPELINE
     # entry. The plan skill asks the person about each one: its real role (track.py role) or a skip by hand.
-    pipeline = {}
-    if env.get("PIPELINE") and os.path.isfile(env.path("PIPELINE")):
-        try:
-            with open(env.path("PIPELINE"), encoding="utf-8") as fh:
-                pipeline = json.load(fh)
-        except ValueError as problem:
-            sys.exit(f"{env.path('PIPELINE')}: not readable JSON ({problem}): regrade needs it to hold rows in a "
-                     "hiring process")
+    # Its own read of PIPELINE, as before: a plain JSON read (a BOM is no JSON), unset or missing: {}.
+    piped = jobstore.open(env)
+    try:
+        pipeline = piped.pipeline()
+    except ValueError as problem:
+        sys.exit(f"{piped.files(('pipeline',))[0]}: not readable JSON ({problem}): regrade needs it to hold rows in a "
+                 "hiring process")
 
     def working_on(row):
         """What shows the person is working on the row, "" when nothing does."""
@@ -1991,7 +1963,7 @@ elif cmd == "regrade":
         status = row.get("status") or ""
         if not (is_to_send(status) or is_sent(status) or waits_on_person(status)):
             continue
-        prep = expand_row(PATH, row).get("prep") or {}
+        prep = st.full(row).get("prep") or {}
         if not (prep.get("requirements") or prep.get("gaps")):
             continue
         new = choices.regraded(prep, *rules)
@@ -2029,19 +2001,19 @@ elif cmd == "regrade":
     if (skips or changes) and "--apply" not in args[1:]:
         print("dry run: nothing was changed (regrade --apply does it)")
     elif skips or changes:
-        ready()
+        st.ready()
         for c, row, prep, new in changes + skips:
-            job = expand_row(PATH, row)
+            job = st.full(row)
             job["prep"] = dict(new, regraded=today)
             if new.get("grade"):
                 job["grade"] = new["grade"]
             else:
                 job.pop("grade", None)
-            collapse_row(PATH, row, job, is_company_shape(data))
+            st.put(row, job)
         for c, row, prep, new in skips:
             set_one(data, row["id"], "skipped", shorten(f"fit: {new.get('reason', '')} (graded again {today})",
                                                         CAPS["note"]), [], *fit_reason(new.get("reason")))
-        save(data, [row["id"] for _, row, _, _ in changes + skips])
+        st.save([row["id"] for _, row, _, _ in changes + skips])
         # What was written, named after the save as set names its rows (0.49.1; seen 23 Nov: a grade raised alone
         # printed only the pages line, so the write could not be told from a dry run).
         print(f"regrade --apply: saved {len(changes) + len(skips)} row(s): {len(changes)} grade(s) changed, "
@@ -2055,8 +2027,8 @@ elif cmd == "role":
     if len(args) < 3 or not args[2].strip():
         sys.exit('role <id> "<the real role>"')
     real = " ".join(args[2].split())
-    company, row = find(data, args[1])
-    job = expand_row(PATH, row)
+    company, row = st.find(args[1])
+    job = st.full(row)
     shown = (job.get("prep") or {}).get("title") or job.get("title") or ""  # the title flat_jobs shows
     if shown == real and not job.get("prep") and not job.get("grade"):
         print(f"{args[1]}: its title is already {real!r} and it holds no posting's fit: nothing changed")
@@ -2071,22 +2043,22 @@ elif cmd == "role":
             change[key] = value
     job["title"] = real
     job.setdefault("history", []).append(change)
-    ready()
-    collapse_row(PATH, row, job, is_company_shape(data))
-    save(data, [args[1]])
+    st.ready()
+    st.put(row, job)
+    st.save([args[1]])
     print(f"{args[1]} {company.get('name', '')}: {shown[:60]} -> {real} ({job.get('status', '')}; the posting's fit "
           "is in its history)")
     print(PAGES_BEHIND)
 elif cmd == "replies":
     # What sent applications brought, per fit grade (0.51.0): invited (a hiring step in PIPELINE), rejected or
     # closed without a step, no reply yet. Counts only: which grades earn answers.
-    pipeline = recordlib.load(env, "pipeline", {})[0] if env.get("PIPELINE") else {}
+    pipeline = st.pipeline()  # unset or missing: {}
     table = collections.defaultdict(collections.Counter)
     for _, row in companies(data):
         if row.get("status") != "submitted":
             continue
         g = row.get("grade") or ((row.get("prep") or {}).get("grade") if not row.get(DETAILS)
-                                 else (expand_row(PATH, row).get("prep") or {}).get("grade")) or "-"
+                                 else (st.full(row).get("prep") or {}).get("grade")) or "-"
         entry = pipeline_entry(pipeline, row["id"])
         kind = ("invited" if entry.get("steps") or entry.get("stage") == "approved" else
                 "rejected" if entry.get("stage") == "rejected" else

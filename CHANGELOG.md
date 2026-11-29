@@ -6,6 +6,38 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.71.0] - 2026-11-29
+
+The writers of the tracker and PIPELINE go through the store. Commit 15 of the token refactor's plan, stage S2: no
+change of behaviour. Every command prints and writes what it did, in the same order, with the same exit codes.
+
+### Added
+
+- `scripts/jobstore.py`, the writer for the old layout: `jobstore.open(env, write="<script>")` reads as `record`
+  and keeps each file's fingerprint (`st.base()`); `ready`, `find`, `put`, `add`, `save`, `save_tracker`,
+  `save_pipeline`, `plan`, `saved`, `files`. Each is the code its script had, moved, or a call of recordlib's or
+  trackerlib's own function. Example: `st.put(row, job)` is `check_base` (unless `ready()` checked), then
+  `collapse_row`. Every `jobstore.open(...)` of 0.70.0 reads as before.
+
+### Changed
+
+- `track.py`: `load`, `save`, `ready`, `find`, `add_job` and `pipeline_load` are store calls; each `expand_row`,
+  `collapse_row`, `expand`, `collapse` and PIPELINE save of `set_one`, `wait`, `todo`, `role`, `reopen`, `regrade`,
+  `sync`, `step`, `outcome`, `brief`, `show`, `replies`, `queue --plan`, `sent`, `signed-in` and `end` is the
+  store's; `regrade` reads PIPELINE through a store of its own (a plain JSON read, as before). `split`, `summary`'s
+  company detail, `sync`'s company loop and the LOGINS reads keep their own code.
+- `questions.py record` (its rows, its tracker write in `flush`), `employer.py decide` (its tracker write) and
+  `records.py apply` (the files a line's command may write: `st.files`) through the store.
+- The store's plain read takes a path that names a folder as a missing file (`os.path.isfile`; 0.70.0: it raised):
+  `track.py regrade` and `sessions.py show` read such a PIPELINE as `{}` again, as before the store. Example: a
+  folder `apply/pipeline.json`: `regrade` goes on.
+- `tests/run.sh`: through the store, a tracker, a detail file or PIPELINE changed between a writer's read and its
+  write still ends with STALE, exit 3, nothing written; the change log of a fixed list of commands names the same
+  script and ids; `records.py apply` tells an applied line from an unchanged one; `add`, `set`, `wait`, `todo add`,
+  `step add`, `outcome` and `end` leave the files as before on the company, flat and split homes. The 0.70.0 lists:
+  `questions.py` and `records.py` name no tracker path now; `track.py`, `questions.py` and `employer.py` open
+  writers.
+
 ## [0.70.0] - 2026-11-29
 
 The readers of the tracker and PIPELINE go through one store. Commit 15 of the token refactor's plan, stage S1a:

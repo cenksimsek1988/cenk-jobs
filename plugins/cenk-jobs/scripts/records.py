@@ -121,8 +121,8 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
-from trackerlib import (BOARD_NAME, DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
-                        PAY, STATUSES, TODO_KINDS, detail_file, flat_jobs, login_of, no_pay, step_done,
+from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
+                        PAY, STATUSES, TODO_KINDS, flat_jobs, login_of, no_pay, step_done,
                         waits_on_person)
 from trackerlib import CAPS, is_over, shorten  # noqa: E402
 import cli  # noqa: E402
@@ -488,24 +488,19 @@ def echoed(text, n):
 class Batch:
     """The run of a file's accepted lines, each through its own command: applied, unchanged or refused."""
 
-    def __init__(self, env, name, session, jobs):
+    def __init__(self, env, name, session, st):
         self.env, self.name, self.session = env, name, session
         self.behind = False  # a command printed "pages behind" for a change it made
         self.out = ""  # what the last command printed
         self.printed = False  # the last line was only printed: no record took it
-        self.detail = {}  # job id: its detail file, for a split row
-        for job in jobs:
-            try:
-                self.detail[job["id"]] = detail_file(env.path("TRACKER"), job) if job.get(DETAILS) else ""
-            except SystemExit:  # a details value no split wrote: the command refuses it
-                continue
+        self.st = st  # the store the lines were checked against: a split row's detail file comes from its rows
 
     def marks(self, kinds, job_id):
         """The fingerprints of the files a line's command may write: a line that moves none changed nothing."""
-        files = [self.detail.get(job_id, "")]
+        files = self.st.files((), job_id)
         for kind in kinds:
             try:
-                files.append(rl.path(self.env, kind))
+                files += self.st.files((kind,))
             except SystemExit:  # a key the env file lacks: the command says so
                 continue
         return [rl.fingerprint(f) for f in files if f]
@@ -755,7 +750,7 @@ def apply_lines(env, source, session="", check_only=False):
                 print(f"sessions.py lock {session}: {said(res)}")
             return 1
     name = "" if source == "-" else os.path.splitext(os.path.basename(source))[0]
-    batch = Batch(env, name, session, rec.jobs)
+    batch = Batch(env, name, session, rec.st)
     wrote = 0  # the lines a record took, or already held
     for n, line, words in accepted:
         result = batch.act(n, line, words)

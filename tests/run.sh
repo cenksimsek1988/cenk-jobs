@@ -13692,15 +13692,13 @@ ALLOWED = {
     "check_setup.py": "its file check: each file by its path and size",
     "init_career_folder.py": "creates the files",
     "move_to_profile.py": "the records folder it leaves out",
-    "track.py": "not ported: the writers (S2)",
+    "track.py": "split and summary: the tracker's own path (split's file copy and size; a company's detail: S6)",
     "logins.py": "not ported: the LOGINS reads (S7)",
     "export_dashboard.py": "not ported (S1b)",
     "build_app_folders.py": "not ported (S1b)",
     "cheat_sheet.py": "not ported (S1b)",
     "fetch_jd.py": "not ported (S1b)",
     "appview.py": "not ported (S1b): the folders' view of 0.69.0",
-    "questions.py": "record: rows written back through expand_row and collapse_row (S2)",
-    "records.py": "Batch: the detail file a line's command may write, for its fingerprint (S2, st.files)",
     "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
     "views.py": "Records.job: the tracker's path in a message, no read",
 }
@@ -13823,14 +13821,15 @@ OPENS = {
     "career_view.py": [RECORD],
     "check_setup.py": ["env"],
     "collect_postings.py": ["ENV"] * 4,
-    "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', "env", RECORD,
-                    'env, missing={"tracker": {}}'],
+    "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
+                    RECORD, 'env, missing={"tracker": {}}'],
     "feedback.py": ["env"],
-    "questions.py": ['env, missing={"tracker": {}}'],
+    "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
     "searches.py": ["env"] * 5,
     "sessions.py": ["env"] * 2,
+    "track.py": ['env, write="track.py", missing={"pipeline": NEW_PIPELINE}', "env"],
     "tune.py": ["env"] * 2,
     "usage.py": ['env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE}'] * 2,
     "variants.py": ["env"],
@@ -13936,6 +13935,276 @@ for h70 in h70o h70f h70s; do
 done
 check '0.70.0 store: env.path("TRACKER") and env.path("PIPELINE") only in the listed scripts' s70 direct
 check "0.70.0 store: each script opens the store with its own read and defaults" s70 opens
+# --- 0.71.0 (the plan's commit 15, stage S2): the writers go through one store ---
+# track.py, questions.py record, employer.py decide and records.py apply write through jobstore.py: a moved base is
+# still STALE (exit 3) with nothing written, the change log names the same script and ids, and the commands leave the
+# same files, built here by hand from the files before them (the day's date read as TODAY).
+cat >"$T/s71.py" <<'PYEOF'
+import contextlib
+import datetime
+import io
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+T = datetime.date.today().isoformat()
+TODAY = "TODAY"
+URL = "https://example.com/n1"
+# The change log of the seven commands on the flat home, then employer.py decide on the company home: (script, file,
+# ids), in their order.
+LOG = {"flat": [("track.py", "apply/targets.json", ["N1"]), ("track.py", "apply/targets.json", ["F2"]),
+                ("track.py", "apply/targets.json", ["F1"]), ("track.py", "apply/targets.json", ["F2"]),
+                ("track.py", "apply/pipeline.json", ["F2"]), ("track.py", "apply/pipeline.json", ["F2"]),
+                ("track.py", "apply/targets.json", ["F2"])],
+       "decide": [("employer.py", "apply/employer-checks.json", ["Acme Corp"]),
+                  ("employer.py", "apply/targets.json", ["company:Acme Corp"])]}
+
+
+def raw(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def load(path):
+    return json.loads(raw(path).decode("utf-8"))
+
+
+def text(data, indent):
+    return json.dumps(data, ensure_ascii=False, indent=indent)
+
+
+def tree(home):
+    """{path under apply/: bytes, the day's date as TODAY}, without the change log."""
+    out = {}
+    apply = os.path.join(home, "apply")
+    for root, _, names in os.walk(apply):
+        for name in names:
+            rel = os.path.relpath(os.path.join(root, name), apply).replace(os.sep, "/")
+            if rel != "changes.jsonl":
+                out[rel] = raw(os.path.join(root, name)).replace(T.encode(), TODAY.encode())
+    return out
+
+
+class Expected:
+    """The files as the commands should leave them, made from the files before them with plain edits."""
+
+    def __init__(self, home):
+        self.home, self.files = home, tree(home)
+        self.tracker = load(os.path.join(home, "apply", "targets.json"))
+        self.pipeline = load(os.path.join(home, "apply", "pipeline.json"))
+        self.shape = "companies" in self.tracker
+        self.note = "outcome" if self.shape else "note"
+        self.details = {rel: json.loads(b) for rel, b in self.files.items() if rel.startswith("details/")}
+
+    def row(self, job_id):
+        return next((c, j) for c, j in tl.companies(self.tracker) if j["id"] == job_id)
+
+    def full(self, row):
+        return tl.join_job(row, self.details[row["details"]]) if row.get("details") else row
+
+    def put(self, row, job):
+        if row.get("details"):
+            new, detail = tl.split_job(job, row["details"], self.shape)
+            self.details[row["details"]] = detail
+            row.clear()
+            row.update(new)
+
+    def noted(self, job, status, note):
+        """A new status and note, the note before it kept first when the history lacks it."""
+        history = job.setdefault("history", [])
+        old = job.get(self.note, "")
+        if old and not any(h.get(self.note) == old for h in history):
+            history.append({"until": TODAY, "status": job.get("status", ""), self.note: old})
+        change = {"date": TODAY, "status": status, self.note: note}
+        job["status"], job[self.note] = status, note
+        return change
+
+    def bytes(self):
+        out = dict(self.files)
+        out["targets.json"] = (text(self.tracker, 1) + "\n").encode("utf-8")
+        out["pipeline.json"] = (text(self.pipeline, None) + "\n").encode("utf-8")
+        for rel, detail in self.details.items():
+            out[rel] = text(detail, 1).encode("utf-8")
+        return out
+
+
+def files(home):
+    """The seven commands on one home, each followed by the files it should leave."""
+    ex = Expected(home)
+    a, b = ("J1", "J3") if ex.shape else ("F2", "F1")
+    env_file = os.path.join(home, "job-search.env")
+
+    def add():
+        job = {"id": "N1", "title": "Engineer", "url": URL, "status": "found", "applied": "",
+               "history": [{"date": TODAY, "status": "found", ex.note: "added"}]}
+        if ex.shape:
+            next(c for c in ex.tracker["companies"] if c["name"] == "Acme Corp")["jobs"].append(job)
+        else:
+            ex.tracker["jobs"].append(dict(job, company="Acme Corp"))
+
+    def set_ready():
+        _, row = ex.row(a)
+        job = ex.full(row)
+        change = ex.noted(job, "to-apply", "ready")
+        job["history"].append(change)
+        ex.put(row, job)
+
+    def wait():
+        _, row = ex.row(b)
+        job = ex.full(row)
+        job.setdefault("history", []).append(ex.noted(job, "needs-person", "a phone number"))
+        job["waits_on"] = {"kind": "person", "since": TODAY}
+        ex.put(row, job)
+        row["todo"] = [{"kind": "todo", "text": "a phone number", "since": TODAY, "link": row["url"]}]
+
+    def todo():
+        _, row = ex.row(a)
+        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "check the form", "since": TODAY}]
+
+    def step():
+        ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20"}], "stage": "approved"}
+
+    def outcome():
+        ex.pipeline[a].update(stage="rejected", date="2026-11-21")
+
+    def end():
+        _, row = ex.row(a)
+        job = ex.full(row)
+        change = ex.noted(job, "closed", "posting-closed")
+        job["reason"] = change["reason"] = "posting-closed"
+        change["todo_dropped"] = job.pop("todo")
+        job["history"].append(change)
+        ex.put(row, job)
+
+    steps = [(["add", "N1", "Acme Corp", "Engineer", URL], add),
+             (["set", a, "to-apply", "ready"], set_ready),
+             (["wait", b, "needs-person", "a phone number"], wait),
+             (["todo", a, "add", "todo", "check the form"], todo),
+             (["step", a, "add", "name=Call", "date=2026-11-20"], step),
+             (["outcome", a, "rejected", "2026-11-21"], outcome),
+             (["end", a, "posting-closed"], end)]
+    bad = []
+    for argv, change in steps:
+        res = subprocess.run([sys.executable, "-I", os.path.join(os.environ["SCRIPTS"], "track.py"), *argv,
+                              "--env", env_file], capture_output=True, text=True, encoding="utf-8")
+        if res.returncode:
+            bad.append(f"{argv[0]}: exit {res.returncode}: {(res.stderr or res.stdout).strip()[:200]}")
+            break
+        change()
+        want, got = ex.bytes(), tree(home)
+        for rel in sorted(set(want) | set(got)):
+            if want.get(rel) != got.get(rel):
+                bad.append(f"{argv[0]} {argv[1]}: apply/{rel} is not as expected")
+    return bad
+
+
+def logged(home, name):
+    with open(os.path.join(home, "apply", "changes.jsonl"), encoding="utf-8") as f:
+        got = [(x["script"], x["file"], x["ids"]) for x in map(json.loads, f.read().splitlines())]
+    return [] if got == LOG[name] else [f"the change log: {got} is not {LOG[name]}"]
+
+
+def stale(env_file):
+    """Through the store: a tracker, a split row's detail file and PIPELINE changed after the read are not written."""
+    env, bad = jsenv.load(env_file), []
+    home = os.path.dirname(env_file)
+    tracker, pipeline = (os.path.join(home, "apply", n) for n in ("targets.json", "pipeline.json"))
+    detail = os.path.join(home, "apply", "details", "jobs", "J1.json")
+
+    def moved(path):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(" ")
+
+    def refused(what, call, path, watched, word):
+        before = {p: raw(p) for p in watched}
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                call()
+            code = 0
+        except SystemExit as e:
+            code = e.code
+        if code != 3 or f"STALE: apply/{word} changed since it was read" not in err.getvalue():
+            bad.append(f"{what}: exit {code}, {err.getvalue().strip()!r}")
+        if any(raw(p) != b for p, b in before.items()) or any(os.path.exists(p + ".tmp") for p in watched):
+            bad.append(f"{what}: a file was written")
+
+    st = jobstore.open(env, write="s71.py")
+    st.tracker()
+    moved(tracker)
+    refused("save", lambda: st.save(["J1"]), tracker, [tracker], "targets.json")
+
+    st = jobstore.open(env, write="s71.py")
+    _, row = st.find("J1")
+    job = st.full(row)
+    job["status"] = "to-apply"
+    moved(tracker)
+    refused("put of a split row", lambda: st.put(row, job), tracker, [tracker, detail], "targets.json")
+
+    st = jobstore.open(env, write="s71.py")
+    st.tracker()
+    moved(tracker)
+    refused("ready", st.ready, tracker, [tracker, detail], "targets.json")
+
+    st = jobstore.open(env, write="s71.py")
+    data = st.pipeline()
+    data["J1"] = {"stage": "approved"}
+    moved(pipeline)
+    refused("save_pipeline", lambda: st.save_pipeline(data, ["J1"]), pipeline, [pipeline], "pipeline.json")
+    return bad
+
+
+cmd = sys.argv[1]
+bad = files(sys.argv[2]) if cmd == "files" else logged(sys.argv[2], sys.argv[3]) if cmd == "log" \
+    else stale(sys.argv[2]) if cmd == "stale" else ["usage: s71.py files|log|stale ..."]
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PYEOF
+s71() { "$PY" -I "$T/s71.py" "$@"; }
+mkhome "$T/h71o" old
+mkhome "$T/h71f" flat
+cp -R "$T/h71o" "$T/h71s"
+use "$T/h71s"
+track split --apply >"$T/h71s-split.out" 2>&1
+cp -R "$T/h71s" "$T/h71t"
+cp -R "$T/h71s" "$T/h71a"
+cp -R "$T/h71o" "$T/h71d"
+for h71 in h71o h71f h71s; do
+    use "$T/$h71"
+    rm -f "$H/apply/changes.jsonl"
+    check "0.71.0 store ($h71): add, set, wait, todo add, step add, outcome and end leave the files they left" \
+        s71 files "$H"
+done
+use "$T/h71f"
+check "0.71.0 store: the change log of the seven commands names the same script, file and ids" s71 log "$H" flat
+use "$T/h71d"
+employer decide "Acme Corp" exclude >"$T/h71d.out" 2>&1
+check "0.71.0 store: employer.py decide logs its tracker write as before" s71 log "$H" decide
+use "$T/h71t"
+check "0.71.0 store: the tracker, a split row's detail or PIPELINE moved after the read: STALE, exit 3, not written" \
+    s71 stale "$ENVF"
+use "$T/h71a"
+printf '%s\n' 'set J1 to-apply "ready"' 'todo J1 done all' 'step J1 add name=Call date=2026-11-20' >"$T/a71.txt"
+"$PY" -I "$S/records.py" apply "$T/a71.txt" --env "$ENVF" >"$T/a71.out" 2>&1
+echo "exit=$?" >>"$T/a71.out"
+check "0.71.0 store: records.py apply on a split home tells the applied lines from the unchanged one" sh -c '
+    grep -q "^applied 2, refused 0, unchanged 1$" "$1" && grep -q "^exit=0$" "$1" &&
+    "$2" -I "$3/dq.py" "$4/apply/details/jobs/J1.json" "R[\"history\"][-1][\"outcome\"] == \"ready\""' \
+    _ "$T/a71.out" "$PY" "$T" "$H"
+# A folder where PIPELINE should be is read as a missing file by the store's plain read, as regrade read it before.
+mkhome "$T/h71p" old
+use "$T/h71p"
+rm -f "$H/apply/pipeline.json"
+mkdir -p "$H/apply/pipeline.json"
+{ track regrade; echo "exit=$?"; } >"$T/h71p.out" 2>&1
+check "0.71.0 store: a folder at the PIPELINE path reads as a missing file: regrade goes on, as before the store" sh -c '
+    grep -q "^exit=0$" "$1" && ! grep -q "Traceback" "$1"' _ "$T/h71p.out"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

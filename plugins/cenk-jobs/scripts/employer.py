@@ -507,14 +507,15 @@ elif cmd == "decide":
     # An older {companies: [...]} tracker keeps a verdict per company: the person's decision replaces it there. A decision
     # on one category: "exclude" still excludes the employer; "allow" replaces only a "discuss", since another category
     # may still exclude it.
-    tracker, tracker_base = recordlib.load(env, "tracker")
+    written = jobstore.open(env, write="employer.py")
+    tracker = written.tracker()
     for company in tracker.get("companies", []):
         old = company.get("verdict")
         replaces = old != args[2] and (not category or args[2] == "exclude" or old == "discuss")
         if replaces and el.keys(company.get("name", "")) & el.keys(args[1]):
             company["verdict"] = args[2]
             company["decided"] = {"date": el.today(), **({"category": category} if category else {})}
-            recordlib.save(env, "tracker", tracker, tracker_base, "employer.py")
+            written.save()
             break
     print(args[1], "->", args[2])
     # The decision is saved now, so recheck-running sees no move: the running applications are named here instead.

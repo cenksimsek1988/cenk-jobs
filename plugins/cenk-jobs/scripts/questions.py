@@ -90,7 +90,7 @@ import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
 import careerlib  # noqa: E402
-from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape  # noqa: E402
+from trackerlib import ENDED_STAGE, flat_jobs  # noqa: E402
 from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
@@ -541,8 +541,9 @@ else:  # record, answer
     else:
         given = [(os.path.basename(f)[:-5], (load(f, {}) or {}).get("answer", ""), "Questions page")
                  for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
-    tracker_path = env.path("TRACKER")
-    tracker, TBASE = recordlib.load(env, "tracker")
+    # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
+    TST = jobstore.open(env, write="questions.py")
+    tracker = TST.tracker()
     jobs = raw_jobs(tracker)
     master, MBASE = recordlib.load(env, "career", {})
     at_2 = careerlib.schema_of(master) == 2  # another schema ends here, before anything is written
@@ -560,11 +561,12 @@ else:  # record, answer
     def flush():
         """Write what this run changed so far: before a script rewrites the tracker, before stopping, at the end.
         The tracker, QUESTIONS and the master record go together: every base is checked before the first write."""
-        global TBASE, QBASE, MBASE
-        writes = ([("tracker", tracker, TBASE, ())] if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
+        global QBASE, MBASE
+        writes = (TST.plan() if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
             + ([("career", master, MBASE, ())] if changed["master"] else [])
         bases = recordlib.save_many(env, writes, "questions.py")
-        TBASE = bases[0] if changed["tracker"] else TBASE
+        if changed["tracker"]:
+            TST.saved(bases[0])
         QBASE = bases[1 if changed["tracker"] else 0]
         MBASE = bases[-1] if changed["master"] else MBASE
         changed.update(tracker=False, master=False)
@@ -587,13 +589,14 @@ else:  # record, answer
 
     def call(script, *argv):
         """Run employer.py or track.py, which rewrite the tracker: flush first, then read the tracker back."""
-        global tracker, jobs, TBASE
+        global tracker, jobs, TST
         flush()
         try:
             out = run(script, *argv)
         except RuntimeError as e:
             sys.exit(f"{e}. The answers before it are recorded; this one and the rest stay open.")
-        tracker, TBASE = recordlib.load(env, "tracker")
+        TST = jobstore.open(env, write="questions.py")
+        tracker = TST.tracker()
         jobs = raw_jobs(tracker)
         return out
 
@@ -707,11 +710,10 @@ else:  # record, answer
             # apply-or-decline question is a decision about the job, not a form field.
             if not any(o["value"] == "decline" for o in q["options"]):
                 for row in [jobs[j] for j in q.get("jobs", []) if j in jobs]:
-                    job = expand_row(tracker_path, row)  # a split row: the detail with the prep is merged in
+                    job = TST.full(row)  # a split row: the detail with the prep is merged in
                     given = job.setdefault("prep", {}).setdefault("answers", [])
                     given[:] = [a for a in given if a.get("question") != q["text"]] + [dict(entry, answer=label, question=q["text"])]
-                    recordlib.check_base(env, "tracker", TBASE)  # before a split row's detail file is written
-                    collapse_row(tracker_path, row, job, is_company_shape(tracker))
+                    TST.put(row, job)  # the base checked before a split row's detail file is written
                     changed["tracker"] = True
             for job_id in q.get("jobs", []):
                 if answer == "decline" and not is_over((jobs.get(job_id) or {}).get("status")):
@@ -724,11 +726,10 @@ else:  # record, answer
             if not row:
                 print(f"{qid}: skipped (job not in the tracker)")
                 continue
-            job = expand_row(tracker_path, row)  # a split row: the detail with the prep is merged in
+            job = TST.full(row)  # a split row: the detail with the prep is merged in
             answers = job.setdefault("prep", {}).setdefault("answers", [])
             answers[:] = [a for a in answers if a.get("question") != q["text"]] + [dict(entry, question=q["text"])]
-            recordlib.check_base(env, "tracker", TBASE)  # before a split row's detail file is written
-            collapse_row(tracker_path, row, job, is_company_shape(tracker))
+            TST.put(row, job)  # the base checked before a split row's detail file is written
             changed["tracker"] = True
             go_on += q["jobs"]
             note = "Saved with the application's answers; Claude puts it into the form."
