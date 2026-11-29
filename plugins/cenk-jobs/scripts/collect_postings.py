@@ -120,6 +120,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
@@ -853,8 +854,7 @@ def rank(row):
 
 def saved_rows(env):
     """Every saved search row (SEARCHES), for the rank and remote check of postings carried from earlier runs."""
-    path = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(os.path.dirname(env.path("TRACKER")),
-                                                                          "searches.json")
+    path = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
     if not os.path.isfile(path):
         return []
     try:
@@ -979,8 +979,7 @@ def tracked_keys():
     opening) and one the fit check skipped only by a setting's cut the person's settings no longer make
     (choices.setting_cut; before 0.46.0 such a cut kept the title out for good). The new posting then comes in, and
     track.py reopen leaves the old row skipped."""
-    with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
-        jobs = flat_jobs(json.load(fh))
+    jobs = jobstore.open(ENV).jobs()
     out = {}
     for j in jobs:
         note = str(j.get("note") or j.get("outcome") or "")
@@ -1132,7 +1131,7 @@ def main():
                        rank=rank(row), gate=remote_gate(row, p))
                   for t, c, p, d, u in kept]
         read.append((row, len(kept), by))
-    links = os.path.join(os.path.dirname(ENV.path("TRACKER")), ".collect-links.txt")
+    links = os.path.join(jobstore.records_dir(ENV), ".collect-links.txt")
     with open(links, "w", encoding="utf-8") as fh:
         fh.write("\n".join(p["url"] for p in found))
     try:
@@ -1167,25 +1166,23 @@ def main():
             sys.exit(f"MAX_NEW_PER_RUN is a number or unlimited: got {raw!r}")
         cap = None if raw == "unlimited" else int(raw)
         rows_by_id = {r["id"]: r for r in saved_rows(ENV)}
-        with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
-            backlog = [dict(id=j["id"], title=j.get("title", ""), company=j.get("company", ""), url=j.get("url", ""),
-                            location=j.get("location", ""), date=j.get("date", ""), found_by=j.get("found_by", ""),
-                            search=j.get("search", ""), unread=j.get("unread", ""))
-                       for j in flat_jobs(json.load(fh))
-                       # Any finder (0.47.0; before, only "script:" ones: a job added by track.py add --file or
-                       # by hand reached no run). track.py reopen: from its "reopened" day on (--per-day paces
-                       # them); the field stays on the row, so a reopened job left found and unprepared comes back
-                       if j.get("status") == "found"
-                       and (not j.get("reopened") or str(j["reopened"]) <= datetime.date.today().isoformat())
-                       and not j.get("prep") and j["id"] not in {p["id"] for p in new}]
+        backlog = [dict(id=j["id"], title=j.get("title", ""), company=j.get("company", ""), url=j.get("url", ""),
+                        location=j.get("location", ""), date=j.get("date", ""), found_by=j.get("found_by", ""),
+                        search=j.get("search", ""), unread=j.get("unread", ""))
+                   for j in jobstore.open(ENV).jobs()
+                   # Any finder (0.47.0; before, only "script:" ones: a job added by track.py add --file or
+                   # by hand reached no run). track.py reopen: from its "reopened" day on (--per-day paces
+                   # them); the field stays on the row, so a reopened job left found and unprepared comes back
+                   if j.get("status") == "found"
+                   and (not j.get("reopened") or str(j["reopened"]) <= datetime.date.today().isoformat())
+                   and not j.get("prep") and j["id"] not in {p["id"] for p in new}]
         for p in backlog:
             row = rows_by_id.get(int(p["search"])) if str(p["search"]).isdigit() else None
             p["rank"] = rank(row) if row else (2 if p["found_by"].startswith("script:linkedin") else 0)
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
         # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
         # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
-        with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
-            index = reposts.Index(ENV, json.load(fh))
+        index = reposts.Index(ENV, jobstore.open(ENV).tracker())
         repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
         skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
@@ -1212,9 +1209,9 @@ def main():
             left.update(language_left([p for p in new + backlog if p["id"] not in left], fit))
         except SystemExit as problem:  # a broken fit settings file stops this filter only, never the search
             print(f"the other-language filter is off this run: {problem}")
-        # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0).
-        with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
-            reached = el.at_limit(ENV, flat_jobs(json.load(fh))) if ENV.get("EMPLOYER_CHECKS") else {}
+        # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0). flat_jobs of
+        # the store's tracker is st.jobs(); a 0.51.0 check reads this line.
+        reached = el.at_limit(ENV, flat_jobs(jobstore.open(ENV).tracker())) if ENV.get("EMPLOYER_CHECKS") else {}
         if reached:
             left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
                          if p["id"] not in left and el.limit_hit(p["company"], reached)})
@@ -1335,7 +1332,7 @@ def main():
     if add and left:
         # One tracker write for every posting left out: it is in the tracker, so it is never "new" again. Each is
         # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.
-        batch = os.path.join(os.path.dirname(ENV.path("TRACKER")), ".collect-left.tsv")
+        batch = os.path.join(jobstore.records_dir(ENV), ".collect-left.tsv")
         with open(batch, "w", encoding="utf-8", newline="\n") as fh:
             # The sentence is this script's own: shortened to the note's cap (0.68.0), its code from the whole.
             fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{shorten(v, CAPS['note'])}\n"

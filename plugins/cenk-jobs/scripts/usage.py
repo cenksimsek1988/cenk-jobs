@@ -56,6 +56,7 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
 import cli  # noqa: E402
@@ -228,11 +229,12 @@ def rules_line(block):
 
 
 def report():
-    tracker = el.load_json(env.path("TRACKER"), {})
-    pipeline = el.load_json(env.path("PIPELINE"), {})
+    st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
+    tracker = st.tracker()
+    pipeline = st.pipeline("all")
     logins = el.load_json(env.path("LOGINS") if env.get("LOGINS") else "", {"logins": []})
-    note = note_key(tracker)
-    jobs = flat_jobs(tracker)
+    note = st.note_key
+    jobs = st.jobs("all")
     sent = [(j, applied_on(j, note)) for j in jobs if j.get("status") == "submitted" or j.get("id") in pipeline]
     sent = [(j, d) for j, d in sent if d]
     weeks = collections.Counter(week(d) for _, d in sent)
@@ -399,6 +401,7 @@ elif cmd == "mark-drafted":
     append({"time": now.isoformat(), "event": "report-drafted"})
     print("report drafted", now.date().isoformat())
 elif cmd == "stats":
-    block = turned_down(flat_jobs(el.load_json(env.path("TRACKER"), {})), el.load_json(env.path("PIPELINE"), {}))
+    st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
+    block = turned_down(st.jobs("all"), st.pipeline("all"))
     print(rules_line(block))
     print(json.dumps(block, ensure_ascii=False, indent=1))

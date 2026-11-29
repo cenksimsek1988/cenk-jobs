@@ -85,6 +85,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
@@ -331,6 +332,7 @@ def run(script, *argv):
 
 if not args or args[0] not in ("add", "list", "build", "record", "answer", "note"):
     sys.exit(cli.usage(__doc__, __file__))
+ST = jobstore.open(env, missing={"tracker": {}})  # the reads of add and build; each file read once, at first use
 data, QBASE = recordlib.load(env, "questions", {
     "_about": "Questions for the person, asked once on their Questions page (questions.py). status: open, answered "
               "(written into the records), closed (its jobs were sent first) or dropped.",
@@ -392,15 +394,15 @@ if args[0] == "add":
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
         if kind == "job":
-            j = next((x for x in flat_jobs(load(env.path("TRACKER"), {})) if x["id"] == opts["job"]), {})
+            j = next((x for x in ST.jobs() if x["id"] == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
         if opts.get("personal") in YES:
             q["personal"] = True
     # A question about a job already sent or ended (example: withdraw from a sent application) is never closed by the
     # build for being moot: it stays open until the person answers it.
-    pipeline = load(env.path("PIPELINE"), {}) if env.get("PIPELINE") else {}
+    pipeline = ST.pipeline()
     if opts.get("keep") in ("yes", "true", "1") or \
-            set(q.get("jobs", [])) & ended_jobs(load(env.path("TRACKER"), {}), pipeline)[1]:
+            set(q.get("jobs", [])) & ended_jobs(ST.tracker(), pipeline)[1]:
         q["keep"] = True
     if add_key:  # every refusal of add has passed: the new answer key, then the question
         add_key()
@@ -428,8 +430,8 @@ elif args[0] == "build":
     out_dir, page_dir = (None if check else args[1]), None
     if "--page" in args:
         page_dir = args[args.index("--page") + 1]
-    tracker = load(env.path("TRACKER"), {})
-    pipeline = load(env.path("PIPELINE"), {}) if env.get("PIPELINE") else {}
+    tracker = ST.tracker()
+    pipeline = ST.pipeline()
     jobs = labels(tracker)
     asked = asks(tracker, pipeline)
     for company, a in asked.items():

@@ -79,6 +79,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_done  # noqa: E402
@@ -298,8 +299,7 @@ def sync(env, data, path, today, partial=False):
 def job_ids(env, value):
     """The ids of a jobs= value; the script ends on one the tracker does not know."""
     ids = [j for j in value.split(",") if j]
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        tracked = {j["id"] for j in flat_jobs(json.load(f))}
+    tracked = {j["id"] for j in jobstore.open(env).jobs()}
     unknown = [j for j in ids if j not in tracked]
     if unknown:
         sys.exit(f"not in the tracker: {', '.join(unknown)}")
@@ -423,13 +423,9 @@ def set_fields(env, data, word, pairs, today):
 
 
 def show(env, data, today):
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        jobs = flat_jobs(json.load(f))
-    pipeline_path = env.path("PIPELINE") if env.get("PIPELINE") else ""
-    pipeline = {}
-    if pipeline_path and os.path.isfile(pipeline_path):
-        with open(pipeline_path, encoding="utf-8") as f:
-            pipeline = json.load(f)
+    st = jobstore.open(env)  # PIPELINE unset or missing: {}
+    jobs = st.jobs()
+    pipeline = st.pipeline()
     rows = ranked(data, jobs, pipeline, today)
     for s in rows:
         print(f"{s['rank'] or '-':>2} {s['state']:5} {(s.get('name') or s['id']):24} {s['why']:22} "

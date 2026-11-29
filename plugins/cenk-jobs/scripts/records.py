@@ -117,6 +117,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
@@ -140,10 +141,12 @@ def listed(items, sep=", "):
 def load_all(env, loaded=None):
     """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing."""
     out = dict(loaded or {})
+    st = jobstore.open(env, read="record")  # the tracker: TRACKER must be set; PIPELINE unset: {}
     for kind, (key, default) in rl.KINDS.items():
         if kind in ("changes", "career") or kind in out:  # the log and the master record have no row schema
             continue
-        out[kind] = rl.load(env, kind)[0] if env.get(key) or default is not None or kind == "tracker" else {}
+        out[kind] = st.tracker() if kind == "tracker" else st.pipeline("all") if kind == "pipeline" \
+            else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
     return out
 
 
@@ -528,7 +531,7 @@ class Batch:
     def job(self, job_id):
         """The job's row as the tracker holds it now; {} when it is gone since the check."""
         try:
-            jobs = flat_jobs(rl.load(self.env, "tracker")[0])
+            jobs = jobstore.open(self.env, read="record").jobs()  # read again at each call: a line's command wrote
         except (SystemExit, ValueError, AttributeError, TypeError):
             return {}
         return next((j for j in jobs if j.get("id") == job_id), {})
@@ -731,7 +734,7 @@ def apply_lines(env, source, session="", check_only=False):
             print(f"line {faults[0][0]}: {faults[0][1]}")
         print("not a line file: read it by hand")
         return 2
-    ledger = os.path.join(os.path.dirname(env.path("TRACKER")), "apply-ledger.jsonl")
+    ledger = os.path.join(jobstore.records_dir(env), "apply-ledger.jsonl")
     sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if source != "-" and not check_only and applied_at(ledger, sha):
         print(f"already applied {applied_at(ledger, sha).replace('T', ' ')[:16]}: nothing changed")

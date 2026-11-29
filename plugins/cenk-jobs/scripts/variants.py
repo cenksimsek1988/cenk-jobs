@@ -45,6 +45,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import flat_jobs  # noqa: E402
 import cli  # noqa: E402
@@ -237,8 +238,7 @@ def main():
         print(json.dumps(steps))
     elif args[0] == "count":
         days = int(args[args.index("--days") + 1]) if "--days" in args else 7
-        with open(env.path("TRACKER"), encoding="utf-8") as fh:
-            jobs = flat_jobs(json.load(fh))
+        jobs = jobstore.open(env).jobs("all")
         counted = {r.get("run") for r in rows if r.get("step") == "run-result"}
         today = datetime.date.today()
         new = []

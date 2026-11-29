@@ -368,8 +368,7 @@ if args == ["check"]:
     sys.exit(0)
 if args == ["evidence"]:
     # The bullets a letter or a form answer can cite for one job, by the tags of a record at schema 2.
-    from trackerlib import expand_row, flat_jobs
-    import recordlib
+    import jobstore
     env = jsenv.load(env_arg, __file__)
     if not job_arg:
         sys.exit("evidence --job <id> [--limit <n>]")
@@ -382,11 +381,11 @@ if args == ["evidence"]:
         sys.exit("evidence: --limit takes a number")
     if limit < 1:
         sys.exit("evidence: --limit takes a number above 0")
-    tracker = recordlib.load(env, "tracker")[0]
-    row = next((j for j in flat_jobs(tracker) if str(j.get("id")) == job_arg), None)
+    st = jobstore.open(env, read="record")
+    row = next((j for j in st.jobs() if str(j.get("id")) == job_arg), None)
     if row is None:
         sys.exit(f"evidence: no job {job_arg} in the tracker")
-    prep = expand_row(env.path("TRACKER"), row).get("prep") or {}
+    prep = st.full(row).get("prep") or {}
     if not isinstance(prep, dict) or not any(isinstance(prep.get(k), list) for k in ("must_haves", "gaps")):
         sys.exit(f"evidence: {job_arg} has no fit result (must_haves, gaps) in the tracker")
     listed = lambda name: prep.get(name) if isinstance(prep.get(name), list) else []  # noqa: E731 (no list: none)

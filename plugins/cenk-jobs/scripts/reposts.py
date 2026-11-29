@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import FIT_CODES, companies, job_urls, reason_code  # noqa: E402
 import cli  # noqa: E402
@@ -162,8 +163,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(explicit, __file__)
-    with open(env.path("TRACKER"), encoding="utf-8") as fh:
-        index = Index(env, json.load(fh))
+    index = Index(env, jobstore.open(env).tracker())
     with open(args[0], encoding="utf-8") as fh:
         found = json.load(fh).get("companies", [])
     for c in found:

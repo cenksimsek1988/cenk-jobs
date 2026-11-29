@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import careerlib  # noqa: E402
 import choices  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib as pl  # noqa: E402
 from trackerlib import flat_jobs, login_of, site_key, waits_on_person  # noqa: E402
@@ -57,8 +58,7 @@ def needs():
     lines += [f"connector {r.get('name') or r['id']}: {r.get('status')}" + (f"; {r['fix']}" if r.get("fix") else "")
               for r in logins.values() if r.get("kind") == "connector" and r.get("status") not in fine]
     try:
-        with open(env.path("TRACKER"), encoding="utf-8") as f:
-            jobs = flat_jobs(json.load(f))
+        jobs = jobstore.open(env).jobs()
     except (FileNotFoundError, SystemExit, ValueError):
         unread.append("TRACKER")
         jobs = []

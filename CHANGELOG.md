@@ -6,6 +6,34 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.70.0] - 2026-11-29
+
+The readers of the tracker and PIPELINE go through one store. Commit 15 of the token refactor's plan, stage S1a:
+no change of behaviour. Every script prints and writes what it did; the files keep their layout.
+
+### Added
+
+- `scripts/jobstore.py`: `jobstore.open(env)` and `records_dir(env)`; the store's `tracker(expanded)`, `jobs`,
+  `pairs`, `full`, `prep`, `has_prep`, `title`, `job`, `pipeline`, `known`, `verdict`, `layout`, `note_key`,
+  `company_shape`. Each calls trackerlib's or recordlib's own function. Example: `st.jobs()` is
+  `flat_jobs(tracker)`. `read` (`json`, `record`, `lenient`), `missing` and `unset` keep each reader's own read and
+  default. Example: `usage.py report` keeps its exit on an unset PIPELINE.
+
+### Changed
+
+- Read through the store: `views.py` (`Records`), `records.py` (`load_all`, `Batch.job`), `sessions.py`,
+  `searches.py`, `collect_postings.py`, `reposts.py`, `tune.py`, `usage.py`, `variants.py`, `workflow_args.py`,
+  `feedback.py`, `career_view.py evidence`, `questions.py add` and `build`, `employer.py` (`check --record`,
+  `recheck-running`, `decide`, `limit`, `import-tracker`), `check_setup.py --needs`. The files kept beside the
+  tracker are found by `records_dir`: searches.json, apply-ledger.jsonl, `.collect-links.txt`, `.collect-left.tsv`,
+  searches-due.json.
+- Each reader asks `scope="all"` where it reads ended jobs, else `"live"`; on this layout both are every job.
+- `tests/run.sh`: the store equals trackerlib's form on the company, flat and split homes; each reader's default
+  for a missing, unset or broken file and a BOM is its own; `env.path("TRACKER")` and `env.path("PIPELINE")` only
+  in a listed set of scripts, each with its reason; each script's `jobstore.open(...)` arguments are listed, so a
+  reader's read or default changes on purpose only. Example: `usage.py` opens with `unset={"pipeline":
+  jobstore.RAISE}` twice.
+
 ## [0.69.0] - 2026-11-29
 
 The application folders are a view of the records; the pages read the records. Commit 14 of the token refactor's

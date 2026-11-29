@@ -51,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import paylib  # noqa: E402
 from trackerlib import companies as tracker_jobs  # noqa: E402
@@ -194,10 +195,9 @@ def main():
         print(note, file=sys.stderr)
     cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
 
-    with open(env.path("TRACKER"), encoding="utf-8") as fh:
-        tracker = json.load(fh)
+    st = jobstore.open(env)
     applied = {}
-    for company, job in tracker_jobs(tracker):
+    for company, job in st.pairs():
         if job.get("status") == "submitted" or job.get("applied"):
             for k in el.keys(job.get("company") or company.get("name", "")):
                 applied.setdefault(k, []).append(job.get("title", ""))
@@ -237,7 +237,7 @@ def main():
         passed.append(entry)
 
     # The full check before a first hiring step (--screen): once per employer, by the date track.py sync keeps.
-    screened = {c.get("name"): c.get("screened") for c in tracker.get("companies", [])}
+    screened = {c.get("name"): c.get("screened") for c in st.tracker().get("companies", [])}
     for name in screens:
         when = str(screened.get(name) or "")[:10]
         try:

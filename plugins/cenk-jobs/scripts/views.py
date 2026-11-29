@@ -12,7 +12,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
-from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, expand_row, flat_jobs, login_of,  # noqa: E402
+import jobstore  # noqa: E402
+from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, login_of,  # noqa: E402
                         is_to_send, needs_of, pipeline_entry, site_key, step_done, waits_on_person)
 
 OK_LOGIN = ("connected", "signed-in")
@@ -40,10 +41,11 @@ class Records:
 
     def __init__(self, env):
         self.env = env
-        self.tracker = read(env, "TRACKER", {"jobs": []})
-        self.jobs = flat_jobs(self.tracker)
+        self.st = jobstore.open(env, read="lenient", missing={"tracker": {"jobs": []}})
+        self.tracker = self.st.tracker()
+        self.jobs = self.st.jobs("all")
         self.by_id = {j["id"]: j for j in self.jobs}
-        self.pipeline = read(env, "PIPELINE", {}) if env.get("PIPELINE") else {}
+        self.pipeline = self.st.pipeline("all")
         self.logins = (read(env, "LOGINS", {}) if env.get("LOGINS") else {}).get("logins") or []
         self.questions = (read(env, "QUESTIONS", {}) if env.get("QUESTIONS") else {}).get("questions") or {}
         self._folders = None
@@ -55,7 +57,7 @@ class Records:
 
     def full(self, job):
         """The row with its detail merged in (one file read for a split row)."""
-        return expand_row(self.env.path("TRACKER"), job)
+        return self.st.full(job)
 
     def grade(self, job):
         return job.get("grade") or (job.get("prep") or {}).get("grade") or "-"

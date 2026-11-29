@@ -13666,6 +13666,276 @@ check "0.69.0 build: an index that cannot be written is one line; the counts pri
     grep -q "^8 applications: {" "$1" && grep -q "^11 applications: 11 written, 0 unchanged$" "$1" &&
     [ ! -e "$2/index.json.tmp" ]' _ "$T/r69/s5.out" "$H/job-applications"
 rmdir "$H/job-applications/index.json"
+
+# --- 0.70.0 (the plan's commit 15, stage S1a): the readers go through one store ---
+# jobstore.py on the old layout gives what each reader built itself before: the rows, the pairs, the full rows,
+# PIPELINE, the expanded tracker, and each reader's own default for a missing, unset or broken file.
+cat >"$T/s70.py" <<'PYEOF'
+import codecs
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import recordlib as rl  # noqa: E402
+import trackerlib as tl  # noqa: E402
+import views  # noqa: E402
+
+# Files that may name env.path("TRACKER") or env.path("PIPELINE"), each with its reason. It shrinks in later stages.
+ALLOWED = {
+    "jobstore.py": "the store",
+    "recordlib.py": "the kinds' paths",
+    "check_setup.py": "its file check: each file by its path and size",
+    "init_career_folder.py": "creates the files",
+    "move_to_profile.py": "the records folder it leaves out",
+    "track.py": "not ported: the writers (S2)",
+    "logins.py": "not ported: the LOGINS reads (S7)",
+    "export_dashboard.py": "not ported (S1b)",
+    "build_app_folders.py": "not ported (S1b)",
+    "cheat_sheet.py": "not ported (S1b)",
+    "fetch_jd.py": "not ported (S1b)",
+    "appview.py": "not ported (S1b): the folders' view of 0.69.0",
+    "questions.py": "record: rows written back through expand_row and collapse_row (S2)",
+    "records.py": "Batch: the detail file a line's command may write, for its fingerprint (S2, st.files)",
+    "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
+    "views.py": "Records.job: the tracker's path in a message, no read",
+}
+DIRECT = re.compile(r"""[.]path[(]\s*["'](TRACKER|PIPELINE)["']""")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def outcome(call):
+    try:
+        return ("ok", call())
+    except BaseException as e:  # noqa: B902 (SystemExit too: a reader's exit line)
+        return ("raise", type(e).__name__, str(e))
+
+
+def q_load(path, default):  # questions.py load()
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def sessions_pipeline(env):  # sessions.py show, before the store
+    path = env.path("PIPELINE") if env.get("PIPELINE") else ""
+    return load(path) if path and os.path.isfile(path) else {}
+
+
+# reader: (its old tracker read, the store's; its old PIPELINE read, the store's)
+READERS = {
+    "views": (lambda e: views.read(e, "TRACKER", {"jobs": []}),
+              lambda e: jobstore.open(e, read="lenient", missing={"tracker": {"jobs": []}}).tracker(),
+              lambda e: views.read(e, "PIPELINE", {}) if e.get("PIPELINE") else {},
+              lambda e: jobstore.open(e, read="lenient", missing={"tracker": {"jobs": []}}).pipeline("all")),
+    "records": (lambda e: rl.load(e, "tracker")[0], lambda e: jobstore.open(e, read="record").tracker(),
+                lambda e: rl.load(e, "pipeline")[0] if e.get("PIPELINE") else {},
+                lambda e: jobstore.open(e, read="record").pipeline("all")),
+    "json": (lambda e: load(e.path("TRACKER")), lambda e: jobstore.open(e).tracker(),
+             sessions_pipeline, lambda e: jobstore.open(e).pipeline()),
+    "usage": (lambda e: el.load_json(e.path("TRACKER"), {}),
+              lambda e: jobstore.open(e, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE}).tracker(),
+              lambda e: el.load_json(e.path("PIPELINE"), {}),
+              lambda e: jobstore.open(e, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE}).pipeline()),
+    "recheck": (lambda e: el.load_json(e.path("TRACKER") if e.get("TRACKER") else "", {}),
+                lambda e: jobstore.open(e, missing={"tracker": {}}, unset={"tracker": {}}).tracker(),
+                lambda e: el.load_json(e.path("PIPELINE") if e.get("PIPELINE") else "", {}),
+                lambda e: jobstore.open(e, missing={"tracker": {}}, unset={"tracker": {}}).pipeline()),
+    "decide": (lambda e: el.load_json(e.path("TRACKER"), {}),
+               lambda e: jobstore.open(e, missing={"tracker": {}}).tracker(),
+               lambda e: el.load_json(e.path("PIPELINE"), {}) if e.get("PIPELINE") else {},
+               lambda e: jobstore.open(e).pipeline()),
+    "questions": (lambda e: q_load(e.path("TRACKER"), {}),
+                  lambda e: jobstore.open(e, missing={"tracker": {}}).tracker(),
+                  lambda e: q_load(e.path("PIPELINE"), {}) if e.get("PIPELINE") else {},
+                  lambda e: jobstore.open(e, missing={"tracker": {}}).pipeline()),
+}
+
+
+def same(env_file, fault):
+    """Every reader's old read and the store's give the same value or the same raise; fault names what went wrong."""
+    bad = []
+    for name, (old_t, new_t, old_p, new_p) in READERS.items():
+        for what, old, new in (("tracker", old_t, new_t), ("pipeline", old_p, new_p)):
+            one, two = outcome(lambda: old(jsenv.load(env_file))), outcome(lambda: new(jsenv.load(env_file)))
+            if one != two:
+                bad.append(f"{fault} {name} {what}: {one[:2]} != {two[:2]}")
+    return bad
+
+
+def equal(env_file):
+    """The store's form equals trackerlib's on the folder; nothing is written."""
+    env = jsenv.load(env_file)
+    path = env.path("TRACKER")
+    st = jobstore.open(env)
+    raw, bad = load(path), []
+    flat, pairs = tl.flat_jobs(raw), tl.companies(raw)
+    piped = load(env.path("PIPELINE"))
+    checks = {
+        "jobs": st.jobs() == flat and st.jobs("all") == flat,
+        "pairs": st.pairs() == pairs and st.pairs("all") == pairs,
+        "full": [st.full(r) for r in st.jobs()] == [tl.expand_row(path, r) for r in flat],
+        "pipeline": st.pipeline() == load(env.path("PIPELINE")) == st.pipeline("all"),
+        "expanded": st.tracker(expanded=True) == tl.expand(load(path), path),
+        "tracker": st.tracker() == raw,
+        "prep": [st.prep(r) for r in flat] == [r.get("prep") or {} for r in flat],
+        "has_prep": [st.has_prep(r) for r in flat] == [bool(r.get("prep")) for r in flat],
+        "title": [st.title(j) for _, j in pairs] == [j.get("title") or (j.get("prep") or {}).get("title", "")
+                                                      for _, j in pairs],
+        "job": all(st.job(r["id"]) == r for r in flat) and st.job("NO-SUCH-JOB") is None,
+        "known": [k["id"] for k in st.known()] == [r["id"] for r in flat] and flat
+                 and all(sorted(k) == sorted(jobstore.KNOWN) for k in st.known())
+                 and all((k["status"], k["url"], k["applied"], k["in_pipeline"], k["archived"])
+                         == (r.get("status", ""), r.get("url", ""), r.get("applied", ""), r["id"] in piped, False)
+                         for k, r in zip(st.known(), flat)),
+        "verdict": all(st.verdict(c.get("name")) == (c.get("verdict") if tl.is_company_shape(raw) else None)
+                       for c, _ in pairs),
+        "shape": (st.layout, st.note_key, st.company_shape) == ("old", tl.note_key(raw), tl.is_company_shape(raw)),
+        "records_dir": jobstore.records_dir(env) == os.path.dirname(path),
+        "reads": all(jobstore.open(env, read=r).jobs() == flat for r in jobstore.READS),
+    }
+    bad += [k for k, ok in checks.items() if not ok]
+    try:
+        jobstore.open(env).jobs("archived")
+        bad.append("an unknown scope is refused")
+    except ValueError:
+        pass
+    # A change to a row of the expanded tracker never reaches the store's own rows.
+    for _, row in tl.companies(st.tracker(expanded=True)):
+        row["status"] = "changed-by-the-test"
+    if st.jobs() != flat or st.tracker() != raw:
+        bad.append("the expanded tracker is a copy")
+    return bad
+
+
+# Each script's jobstore.open(...) arguments, in the file's order: a reader's read and defaults change on purpose only.
+RECORD = 'env, read="record"'
+OPENS = {
+    "career_view.py": [RECORD],
+    "check_setup.py": ["env"],
+    "collect_postings.py": ["ENV"] * 4,
+    "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', "env", RECORD,
+                    'env, missing={"tracker": {}}'],
+    "feedback.py": ["env"],
+    "questions.py": ['env, missing={"tracker": {}}'],
+    "records.py": [RECORD, 'self.env, read="record"'],
+    "reposts.py": ["env"],
+    "searches.py": ["env"] * 5,
+    "sessions.py": ["env"] * 2,
+    "tune.py": ["env"] * 2,
+    "usage.py": ['env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE}'] * 2,
+    "variants.py": ["env"],
+    "views.py": ['env, read="lenient", missing={"tracker": {"jobs": []}}'],
+    "workflow_args.py": ["env"],
+}
+OPEN_CALL = re.compile(r"jobstore[.]open[(]([^()]*)[)]")
+
+cmd = sys.argv[1]
+if cmd == "pipeline":  # s70.py pipeline <home>: PIPELINE with a stage, a step, a same_as and an ended entry
+    home = sys.argv[2]
+    ids = [r["id"] for r in tl.flat_jobs(load(os.path.join(home, "apply", "targets.json")))]
+    data = {ids[0]: {"stage": "approved", "steps": [{"name": "Call", "date": "2026-11-20"}]},
+            ids[1]: {"stage": "rejected", "date": "2026-11-21"}}
+    if len(ids) > 2:
+        data[ids[2]] = {"same_as": ids[0]}
+    with open(os.path.join(home, "apply", "pipeline.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    sys.exit(0)
+if cmd == "equal":  # s70.py equal <env file>
+    bad = equal(sys.argv[2])
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+if cmd == "defaults":  # s70.py defaults <home>: no PIPELINE file, no tracker, unset keys, broken files, a BOM
+    home = sys.argv[2]
+    env_file = os.path.join(home, "job-search.env")
+    with open(env_file, encoding="utf-8") as f:
+        text = f.read()
+
+    def env_with(tracker, pipeline):
+        lines = [x for x in text.splitlines() if not x.startswith(("TRACKER=", "PIPELINE="))]
+        lines += [f"TRACKER={tracker}"] if tracker else []
+        lines += [f"PIPELINE={pipeline}"] if pipeline else []
+        with open(env_file, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        return env_file
+
+    apply = os.path.join(home, "apply")
+    with open(os.path.join(apply, "broken.json"), "w", encoding="utf-8") as f:
+        f.write("{not json")
+    with open(os.path.join(apply, "pipeline.json"), "rb") as f:
+        raw = f.read()
+    with open(os.path.join(apply, "bom.json"), "wb") as f:
+        f.write(codecs.BOM_UTF8 + raw)
+    bad = []
+    for fault, t, p in (("as it is", "apply/targets.json", "apply/pipeline.json"),
+                        ("no PIPELINE file", "apply/targets.json", "apply/none.json"),
+                        ("PIPELINE unset", "apply/targets.json", ""),
+                        ("no tracker file", "apply/none.json", "apply/pipeline.json"),
+                        ("TRACKER unset", "", "apply/pipeline.json"),
+                        ("both unset", "", ""),
+                        ("broken tracker", "apply/broken.json", "apply/pipeline.json"),
+                        ("broken PIPELINE", "apply/targets.json", "apply/broken.json"),
+                        ("PIPELINE with a BOM", "apply/targets.json", "apply/bom.json")):
+        bad += same(env_with(t, p), fault)
+    # A lenient read with no default named raises the fault itself.
+    got = outcome(lambda: jobstore.open(jsenv.load(env_with("apply/none.json", "apply/pipeline.json")),
+                                        read="lenient").jobs())
+    if got[:2] != ("raise", "FileNotFoundError"):
+        bad.append(f"a lenient read with no default: {got[:2]}")
+    env_with("apply/targets.json", "apply/pipeline.json")
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+if cmd == "opens":  # s70.py opens: each script opens the store with its own read and defaults (OPENS)
+    scripts = os.environ["SCRIPTS"]
+    bad = []
+    for name in sorted(os.listdir(scripts)):
+        if name.endswith(".py") and name != "jobstore.py":
+            with open(os.path.join(scripts, name), encoding="utf-8") as f:
+                got = OPEN_CALL.findall(f.read())
+            if got != OPENS.get(name, []):
+                bad.append(f"{name}: {got} is not {OPENS.get(name, [])}")
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+if cmd == "direct":  # s70.py direct: env.path("TRACKER") or env.path("PIPELINE") only in ALLOWED
+    scripts = os.environ["SCRIPTS"]
+    bad = []
+    for name in sorted(os.listdir(scripts)):
+        if name.endswith(".py") and name not in ALLOWED:
+            with open(os.path.join(scripts, name), encoding="utf-8") as f:
+                if DIRECT.search(f.read()):
+                    bad.append(name)
+    print("reads TRACKER or PIPELINE itself, not through jobstore.py: " + ", ".join(bad) if bad else "")
+    sys.exit(1 if bad else 0)
+sys.exit(2)
+PYEOF
+s70() { "$PY" -I "$T/s70.py" "$@"; }
+mkhome "$T/h70o" old
+mkhome "$T/h70f" flat
+s70 pipeline "$T/h70o"
+s70 pipeline "$T/h70f"
+cp -R "$T/h70o" "$T/h70s"
+use "$T/h70s"
+track split --apply >"$T/h70s-split.out" 2>&1
+check "0.70.0 store: the split home is split (J1 and J2, which hold a prep, name their detail files)" \
+    dq "$H/apply/targets.json" '[j["id"] for c in R["companies"] for j in c["jobs"] if j.get("details")] == ["J1", "J2"]'
+for h70 in h70o h70f h70s; do
+    use "$T/$h70"
+    check "0.70.0 store ($h70): jobs, pairs, full, pipeline, the expanded tracker and known equal trackerlib's" \
+        s70 equal "$ENVF"
+    check "0.70.0 store ($h70): each reader's default for a missing, unset or broken tracker or PIPELINE is its own" \
+        s70 defaults "$H"
+done
+check '0.70.0 store: env.path("TRACKER") and env.path("PIPELINE") only in the listed scripts' s70 direct
+check "0.70.0 store: each script opens the store with its own read and defaults" s70 opens
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -107,6 +107,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import expand_company, flat_jobs  # noqa: E402
@@ -294,10 +295,10 @@ def record_excluded(env, excluded, jobs_of, rule_set):
     run writes nothing."""
     import subprocess
     import tempfile
-    from trackerlib import CAPS, ENDED_STATUS, note_key, shorten
-    tracker = recordlib.load(env, "tracker")[0]
-    note_field = note_key(tracker)
-    rows = {str(j.get("id")): j for j in flat_jobs(tracker)}
+    from trackerlib import CAPS, ENDED_STATUS, shorten
+    st = jobstore.open(env, read="record")
+    note_field = st.note_key
+    rows = {str(j.get("id")): j for j in st.jobs("all")}  # an ended job counts as "same", never "absent"
     lines, same, absent = [], 0, 0
     for v in excluded:
         whole = exclusion_note(v, rule_set)
@@ -313,7 +314,7 @@ def record_excluded(env, excluded, jobs_of, rule_set):
             else:
                 same += 1
     if lines:
-        fd, batch = tempfile.mkstemp(suffix=".tsv", prefix="excluded-", dir=os.path.dirname(env.path("TRACKER")))
+        fd, batch = tempfile.mkstemp(suffix=".tsv", prefix="excluded-", dir=jobstore.records_dir(env))
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("".join(lines))
         try:
@@ -410,9 +411,8 @@ elif cmd == "own":
     check = el.set_own(env, args[1], args[2], args[3], pairs(args[4:]).get("why", ""))
     print(args[1], args[2], "found", check.get("level", "direct"), "-> for the person", check["own_level"])
 elif cmd == "recheck-running":
-    tracker_path = env.path("TRACKER") if env.get("TRACKER") else ""
-    pipeline_path = env.path("PIPELINE") if env.get("PIPELINE") else ""
-    rows = el.recheck_running(env, flat_jobs(el.load_json(tracker_path, {})), el.load_json(pipeline_path, {}))
+    st = jobstore.open(env, missing={"tracker": {}}, unset={"tracker": {}})  # unset or missing: {}, as load_json
+    rows = el.recheck_running(env, st.jobs(), st.pipeline())
     print(json.dumps(rows, ensure_ascii=False, indent=1) if rows else "nothing moved: no running application needs the person")
 elif cmd == "alias":
     if len(args) != 3:
@@ -519,7 +519,7 @@ elif cmd == "decide":
     print(args[1], "->", args[2])
     # The decision is saved now, so recheck-running sees no move: the running applications are named here instead.
     if args[2] == "exclude":
-        pipeline = el.load_json(env.path("PIPELINE"), {}) if env.get("PIPELINE") else {}
+        pipeline = jobstore.open(env).pipeline()  # unset or missing: {}
         wanted = el.keys(args[1])
         for company, jobs_of in sorted(el.running(flat_jobs(tracker), pipeline).items(), key=lambda kv: kv[0] or ""):
             if el.keys(company or "") & wanted:
@@ -533,7 +533,7 @@ elif cmd == "limit":
     el.record(env, args[1], limit=int(args[2]), limit_days=days)
     print(args[1], "->", (f"at most {args[2]} applications" + (f" in {days} days" if days else ""))
           if int(args[2]) else "no limit")
-    reached = el.at_limit(env, flat_jobs(recordlib.load(env, "tracker")[0]))
+    reached = el.at_limit(env, jobstore.open(env, read="record").jobs("all"))  # an ended application counts too
     if el.limit_hit(args[1], reached):
         print("reached:", el.limit_hit(args[1], reached), "- its other roles are left out")
 elif cmd == "repair-clear":
@@ -557,7 +557,7 @@ elif cmd == "repair-clear":
         el.apply_repair(env, path, data, changed, base)
         print("written, with a backup beside it")
 elif cmd == "import-tracker":
-    tracker = el.load_json(env.path("TRACKER"), {})
+    tracker = jobstore.open(env, missing={"tracker": {}}).tracker()
     if "companies" not in tracker:
         sys.exit("import-tracker reads the older {companies: [...]} tracker, which this TRACKER is not")
     have = el.checks_file(env).get("employers", {})

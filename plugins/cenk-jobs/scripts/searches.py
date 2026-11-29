@@ -112,6 +112,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import flat_jobs, scope_of, terms, title_has  # noqa: E402
@@ -167,7 +168,7 @@ if args[0] == "rules":
              else "need is set: a searching row's terms only search" if "need" in have
              else "no need: every row's terms filter its titles"))
     sys.exit(0)
-PATH = env.path("SEARCHES") if env.get("SEARCHES") else env.path("TRACKER") + "/../searches.json"
+PATH = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
 PATH = os.path.normpath(PATH)
 today = datetime.date.fromisoformat(as_of) if as_of else datetime.date.today()
 
@@ -375,8 +376,7 @@ elif cmd == "import":
 elif cmd == "rates":
     # Real fits only (the funnel's high or normal grade), never a cheaper judge's: a row's rate is real fits per
     # posting the funnel screened. ASK_AFTER screened with no fit is a question for the person, never dropped alone.
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        jobs = flat_jobs(json.load(f))
+    jobs = jobstore.open(env).jobs("all")
     per = {}
     for j in jobs:
         sid = str(j.get("search") or "")
@@ -439,7 +439,7 @@ elif cmd == "due":
         how = f"gmail: {r['gmail']}" if r["alert"] else f"script: {r['source']}" if r.get("method") == "script" else "no alert"
         out.append(("", " ".join(str(x) for x in (r["id"], r["site"], "|", r["query"], "|", how, "| last",
                                                     r["last_checked"] or "never"))))
-    state = os.path.join(os.path.dirname(env.path("TRACKER")), "searches-due.json") if env.get("TRACKER") else ""
+    state = os.path.join(jobstore.records_dir(env), "searches-due.json") if env.get("TRACKER") else ""
     now = datetime.datetime.now()
     kept = None if every or not state else xd.seen_lines(env, today.isoformat(), state)
     known = set(kept or [])
@@ -555,8 +555,7 @@ elif cmd == "suggest":
     regions = regions if regions is not None else terms(env.get("REMOTE_REGIONS"))
     countries = list(dict.fromkeys(boards + [REGION_BOARDS.get(x.lower(), slug(x)) for x in regions if slug(x)]))
     since = (today - datetime.timedelta(days=days)).isoformat()
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        jobs = flat_jobs(json.load(f))
+    jobs = jobstore.open(env).jobs("all")
     first = lambda j: min((str(h.get("date", ""))[:10] for h in j.get("history") or []),  # noqa: E731
                           default=str(j.get("date") or ""))
     fits = [j for j in jobs if (j.get("prep") or {}).get("grade") in ("high", "normal") and first(j) >= since]
@@ -659,13 +658,12 @@ elif cmd == "fail":
 elif cmd == "sites" and "--add" in args:
     if not env.get("ROLE_TERMS"):
         sys.exit("a script search needs terms (a title must hold one): set ROLE_TERMS in job-search.env first")
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        tracker = json.load(f)
+    jobs = jobstore.open(env).jobs("all")
     have = {(r.get("source"), r.get("board", "").lower()) for r in rows}
     added, excluded = [], {}
     import employerlib as el
     rule_set = el.rules(env)
-    for j in flat_jobs(tracker):
+    for j in jobs:
         hit = board_of(j.get("apply_url") or j.get("url") or "") or board_of(j.get("url") or "")
         if not hit or (hit[0], hit[1].lower()) in have:
             continue
@@ -686,19 +684,15 @@ elif cmd == "sites" and "--add" in args:
     save(data)
     print("\n".join(added + [f"{len(added)} script searches added"]))
 elif cmd == "sites":
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        tracker = json.load(f)
     count = {}
-    for j in flat_jobs(tracker):
+    for j in jobstore.open(env).jobs("all"):
         host = host_of(j.get("url") or "")
         if host and not any(covers(r, host) for r in rows):
             count[host] = count.get(host, 0) + 1
     for host, n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])):
         print(host, "|", n, "job" if n == 1 else "jobs", "| no saved search")
 elif cmd == "seen":
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        tracker = json.load(f)
-    known = {key_of(u) for j in flat_jobs(tracker) for u in (j.get("url"), j.get("apply_url")) if u}
+    known = {key_of(u) for j in jobstore.open(env).jobs("all") for u in (j.get("url"), j.get("apply_url")) if u}
     links = args[1:]
     if links[:1] == ["--file"] and len(links) == 2:  # links from an email or a page come in a file, never through a shell
         with open(links[1], encoding="utf-8") as f:

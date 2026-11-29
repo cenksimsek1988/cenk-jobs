@@ -60,6 +60,7 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import collect_postings as cp  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import reposts  # noqa: E402
@@ -238,14 +239,13 @@ class Context:
         os.makedirs(self.texts_dir, exist_ok=True)
         self.remote, self.keys, self.excluded, self.known_of = {}, {}, {}, {}
         self.checks_problem = ""  # the first employer check that could not be read, named once
-        with open(env.path("TRACKER"), encoding="utf-8") as fh:
-            tracker = json.load(fh)
+        self.st = jobstore.open(env)
         self.by_link, self.by_job = {}, {}
-        for company, job in companies(tracker):
+        for company, job in self.st.pairs():
             name = job.get("company") or company.get("name", "")
             for u in job_urls(job):
                 self.by_link.setdefault(link_key(u), job)
-            title = job.get("title") or (job.get("prep") or {}).get("title", "")
+            title = self.st.title(job)
             for k in self.employer_keys(name):
                 self.by_job.setdefault((k, reposts.title_key(title)), job)
         self.rule_set = el.rules(env)
@@ -313,7 +313,7 @@ class Context:
             return ""
         if job.get("status") == "excluded":
             return "excluded"
-        prep = expand_row(self.env.path("TRACKER"), job).get("prep") or {}
+        prep = self.st.full(job).get("prep") or {}
         if prep.get("requirements") is not None or prep.get("gaps") is not None:
             return self.graded(prep)
         # Its own list, no group: excluded is answered above, and a failed job is no verdict on the posting.
@@ -699,8 +699,7 @@ def winner_cmd(env, n, name, apply):
                 fh.write(json.dumps({"type": "result", "agentId": f"tune{i}", "result": {"company": employer,
                                                                                          "jobs": fits}},
                                     ensure_ascii=False) + "\n")
-        with open(env.path("TRACKER"), encoding="utf-8") as fh:
-            company_shape = is_company_shape(json.load(fh))
+        company_shape = jobstore.open(env).company_shape  # a second read of the tracker, as before
         steps = [["add", "--file", path]]
         if company_shape:
             steps.append(["sync", journal, "--no-funnel"])  # no run of the funnel: no funnel row

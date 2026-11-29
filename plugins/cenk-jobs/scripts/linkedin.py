@@ -26,6 +26,7 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import collect_postings as cp  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import terms  # noqa: E402
 from variants import usage_rows  # noqa: E402
@@ -49,8 +50,7 @@ def address(row, start, words):
 
 
 def holds(env):
-    path = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(os.path.dirname(env.path("TRACKER")),
-                                                                          "searches.json")
+    path = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
     if not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as fh:

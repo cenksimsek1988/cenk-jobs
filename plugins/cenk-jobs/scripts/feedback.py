@@ -27,6 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import capped, companies, expand_row, known_pairs  # noqa: E402
 import cli  # noqa: E402
@@ -86,10 +87,8 @@ def write_log(env, rows):
 
 
 def tracker_jobs(env):
-    path = env.path("TRACKER")
-    with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
-    return {j["id"]: (c.get("name", ""), expand_row(path, j)) for c, j in companies(data) if j.get("id")}
+    st = jobstore.open(env)
+    return {j["id"]: (c.get("name", ""), st.full(j)) for c, j in st.pairs() if j.get("id")}
 
 
 def line_of(job_id, company, job, outcome, not_fit):
