@@ -6,6 +6,31 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.52.0] - 2026-11-29
+
+Lessons 189, 190 (fetch_jd), 197, 199, 200, 202 and 204 of the job search: the search.
+
+### Added
+
+- `fetch_jd.py <id> --text <file>`: saves a posting's text the session read in the person's Chrome, in the usual
+  form. A page no script reads (BambooHR, Zoho Recruit, Dover, Himalayas) prints "<id> chrome | <link> | ..." and
+  makes no call; so does any link that gave no text.
+- `reposts.py`: the same vacancy id of Greenhouse, Lever, Workable or Ashby in both links is a repost, whatever the
+  employer's spelling or the title. Example: `boards.greenhouse.io/acme/jobs/4567` and `?gh_jid=4567`.
+- `collect_postings.py`: one line on stderr per source as its first search starts, and a 429 is tried once more
+  after 20 s before it counts as a refusal.
+
+### Changed
+
+- Fit grade: a title whose technologies are all absent from the record is a hard gap (before: at least a
+  long-shot); a title with one held and one absent stays at least a long-shot. `track.py regrade` applies it to the
+  fits waiting to be sent. Example: "Senior Kafka Engineer" for a record without Kafka is a skip.
+- A found job no script found (added by hand, from a file, by an agent) is never left out by its place label: the
+  fit check reads where the posting itself hires, and takes `hires_in` from the posting's text only.
+- Search skill: no title-only weak skip on an ambiguous title; the posting is read first.
+- `variants.py funnel` reads the counts of a `--script` run, which now carry `fit_stops`, `quick_ran` and
+  `quick_stops`.
+
 ## [0.51.0] - 2026-11-29
 
 Lessons 190b, 191, 193, 198, 201 and 211 of the job search: records scripts.

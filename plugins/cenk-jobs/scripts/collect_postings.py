@@ -45,8 +45,10 @@ funnel, and passed as its text_file.
 A row's own place narrows the person's places, never widens them: a posting that is not remote must also be in one
 of PLACES (or the scope's any_mode_places). Example: a LinkedIn row "Berlin" with PLACES=Rome, Italy passes nothing
 from a Berlin office.
-Feeds, 3 s apart per source; 2 refusals (429) in a row hold the source (searches.py hold): a "HELD" line, for the
-session to tell the person at once in the chat and on the Questions page; its searches wait until release. New
+Feeds, 3 s apart per source; a 429 is tried once more after 20 s; 2 refusals (429) in a row hold the source
+(searches.py hold): a "HELD" line, for the session to tell the person at once in the chat and on the Questions page;
+its searches wait until release. While it runs, stderr gets one line per source as its first search starts
+("reading himalayas-search: 3 searches (2 of 5 sources)") and one per 429 wait. New
 sources: remoterocketship (board=<country slug>, a term is a title slug, optional tech=<stack>; the 20 newest per
 page, so daily), himalayas-search (board=<country>; up to 3 pages a term while a page holds postings from the
 window's start on; discovery only: apply_url is left empty with an apply_note, the fit check finds the employer's own
@@ -55,7 +57,9 @@ weworkremotely (board=<category>, else the whole feed; its region is the place),
 region and tag). Before the funnel, each posting's own page is read (LOCATION_CHECKS a run, default
 60; Ashby and Greenhouse from their APIs): one whose every place is outside the person's places, that must be based
 in another country, or works US hours is left out ("some overlap with US hours" is no reason; a list of places
-counts whole: "Remote - India / Europe" passes with Europe). A posting whose
+counts whole: "Remote - India / Europe" passes with Europe). A found job in the tracker that no
+script found (added by hand, from a file, by an agent) is never left out by its place label: the fit check reads
+where the posting itself hires. A posting whose
 employer and title are already in the tracker under another link is left out, unless that job closed or was skipped
 only by a setting's cut the person's settings no longer make (track.py reopen). A "team lead" title needs an
 engineering word. A job the last fit check could not read ("unread" in the tracker) gets its text saved (fetch_jd.py
@@ -160,6 +164,9 @@ DISCOVERY_ONLY = ("himalayas", "himalayas-search")  # the apply link is the empl
 # Every source but LinkedIn: 3 s between calls of one source; 2 refusals (429) in a row stop it for the run, its
 # searches stay due (19 Nov: Himalayas and Workable refused every call after ~100 at 1.2 s).
 SOURCE_GAP, SOURCE_REFUSALS = 3.0, 2
+# A 429 is tried once more after this many seconds, before it counts as a refusal (0.52.0; seen 24 Nov: two feeds
+# answered 429 once and their rows stayed due for a run).
+RETRY_WAIT = 20
 # A posting open to more than one country, or to a region: the Workable search keeps it (with remote work).
 WIDE = re.compile(r"(?i)\b(EU|EMEA|Europe|European Union|worldwide|anywhere)\b")
 # A place that says remote with a word of degree before it: read as plain "remote" (0.46.6). Example: "Full Remote".
@@ -492,10 +499,20 @@ def saved_status(base):
 
 
 def fetch(url):
-    try:
-        return get(url)
-    except urllib.error.HTTPError as problem:
-        raise Refused(problem.code) from problem
+    """get(), with an HTTP error as Refused; a 429 waits RETRY_WAIT seconds and is tried once more."""
+    for attempt in (1, 2):
+        try:
+            return get(url)
+        except urllib.error.HTTPError as problem:
+            if problem.code != 429 or attempt == 2:
+                raise Refused(problem.code) from problem
+            progress(f"{urllib.parse.urlparse(url).netloc} answered 429: once more in {RETRY_WAIT} s")
+            time.sleep(RETRY_WAIT)
+
+
+def progress(line):
+    """One line on stderr at once, while the run goes on: the results on stdout stay as they are."""
+    print(line, file=sys.stderr, flush=True)
 
 
 LAST_CALL = {}  # source -> the time of its last call (feeds only: a board is one call per run)
@@ -956,7 +973,16 @@ def main():
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
     rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
     found, read, refusals = [], [], {}
+    # A line per source as its first search starts (0.52.0; seen 24 Nov: 17 minutes with nothing printed).
+    per_source, started = {}, set()
     for row in rows:
+        per_source[row["source"]] = per_source.get(row["source"], 0) + 1
+    for row in rows:
+        if row["source"] not in started:
+            started.add(row["source"])
+            n = per_source[row["source"]]
+            progress(f"reading {row['source']}: {n} search{'es' if n > 1 else ''} "
+                     f"({len(started)} of {len(per_source)} sources)")
         if not (terms(row.get("query")) or role_terms):
             read.append(f"search {row['id']} {row['site']}: no terms and no ROLE_TERMS: skipped; it stays due")
             continue
@@ -1070,9 +1096,10 @@ def main():
         # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
         with open(ENV.path("TRACKER"), encoding="utf-8") as fh:
             index = reposts.Index(ENV, json.load(fh))
-        repeated = {p["id"]: index.repost_of(p["company"], p["title"]) for p in new + backlog}
+        repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
-        skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"]) for p in new + backlog if p["id"] not in left}
+        skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
+                   if p["id"] not in left}
         left.update({k: f"the same job as {v}, skipped for fit" for k, v in skipped.items() if v})
         # The same employer and title already in the tracker under another link (another source): never new again.
         tracked = tracked_keys()
@@ -1083,9 +1110,13 @@ def main():
                              if (k, tk) in tracked), "")
                 if twin and twin != p["id"]:
                     left[p["id"]] = f"the same job as {twin} (already in the tracker)"
-        # A posting carried from an earlier run passes the person's places too (seen: 19 of 263 outside them).
+        # A posting a script found, carried from an earlier run, passes the person's places too (seen: 19 of 263
+        # outside them): its place is the board's own data. A lead from another finder (by hand, a file, an agent)
+        # goes to the fit check, where the posting's own words decide, never its label (0.52.0; seen 24 Nov: a lead
+        # added as "Remote, <country>" was cut while the same employer's "Remote, European Union" postings passed).
         left.update({p["id"]: "outside your places: " + p["location"] for p in backlog
-                     if p["id"] not in left and p["location"] and not place_ok(p["location"], PLACES, regions)})
+                     if p["id"] not in left and p["location"] and p["found_by"].startswith("script:")
+                     and not place_ok(p["location"], PLACES, regions)})
         try:
             fit = choices.fit_settings(ENV)
             left.update(language_left([p for p in new + backlog if p["id"] not in left], fit))

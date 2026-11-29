@@ -8,6 +8,9 @@ of its own) and by the person's saved names (names.json aliases). The title matc
 order, punctuation and gender tags such as "(m/f/d)" do not count; seniority words do.
 Example: "Senior Software Engineer (m/f/d)" sent at "Acme (Parent)" makes "Software Engineer - Senior" at "Acme" a
 repost; "Staff Software Engineer" there is not one.
+The same vacancy id of a hiring system in both links (Greenhouse, Lever, Workable, Ashby: vacancy_id) is a repost
+whatever the employer's spelling or the title (0.52.0; seen 24 Nov: a repost on another board under a shorter
+employer name). Example: "boards.greenhouse.io/acme/jobs/4567" and "acme.example/careers?gh_jid=4567".
 A job counts as applied to when its tracker status is submitted or declined, or it has an applied date.
 collect_postings.py --out leaves reposts out of the funnel, and a posting whose employer and title match a job the
 funnel skipped for fit in the last 30 days (the fit cache); a skip by a setting's cut the person's settings no longer
@@ -25,13 +28,31 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import companies  # noqa: E402
+from trackerlib import companies, job_urls  # noqa: E402
 
 FIT_CACHE_DAYS = 30  # a fit skip this recent stands for the same employer and title found again
+# A hiring system's own id of a vacancy, wherever its link is shown: (system, pattern with the id as group 1).
+VACANCY = (
+    ("greenhouse", re.compile(r"(?i)greenhouse\.io/(?:embed/job_app\?(?:[^#]*&)?token=|[^/?#]+/jobs/)(\d{4,})")),
+    ("greenhouse", re.compile(r"(?i)[?&]gh_jid=(\d{4,})")),
+    ("lever", re.compile(r"(?i)\blever\.co/[^/?#]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")),
+    ("workable", re.compile(r"(?i)apply\.workable\.com/(?:[^/?#]+/)?j/([0-9a-z]{8,12})(?![0-9a-z])")),
+    ("ashby", re.compile(r"(?i)ashbyhq\.com/[^/?#]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")),
+)
 TAGS = re.compile(r"(?i)\(?\b[mfwdx]\s*/\s*[mfwdx](\s*/\s*[mfwdx])?\b\)?|\ball genders\b")
 # "stack" names nothing of the role: "Engineering Manager (Java/Kotlin Stack)" and "Engineering Manager (Java/Kotlin)"
 # are the same job under two links (0.46.7; seen 21 Nov).
 FILLER = {"and", "the", "of", "for", "in", "at", "a", "an", "to", "with", "stack"}
+
+
+def vacancy_id(url):
+    """The vacancy a link names, as "<system>:<id>", or "". Example: "https://jobs.lever.co/acme/<uuid>/apply" ->
+    "lever:<uuid>"; "https://acme.example/careers?gh_jid=4567" -> "greenhouse:4567"."""
+    for system, pattern in VACANCY:
+        m = pattern.search(str(url or ""))
+        if m:
+            return f"{system}:{m.group(1).lower()}"
+    return ""
 
 
 def title_key(title):
@@ -72,33 +93,47 @@ class Index:
         self.env = env
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.applied, self.fit_skipped = {}, {}
+        self.applied_vacancy, self.fit_skipped_vacancy = {}, {}  # vacancy_id -> job id
         since = (datetime.date.today() - datetime.timedelta(days=FIT_CACHE_DAYS)).isoformat()
         for company, job in companies(tracker):
             last = (job.get("history") or [{}])[-1]
             note = last.get("note") or last.get("outcome") or ""  # the older tracker shape keeps it in "outcome"
+            vacancies = {v for v in map(vacancy_id, job_urls(job)) if v}
             # A cut by a setting the person no longer has (choices.setting_cut) is no fit skip any more (0.46.0).
             if job.get("status") == "skipped" and str(note).startswith("fit:") \
                     and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env):
                 name = job.get("company") or company.get("name", "")
                 for k in employer_keys(env, name, self.employers):
                     self.fit_skipped.setdefault((k, title_key(job.get("title", ""))), job["id"])
+                for v in vacancies:
+                    self.fit_skipped_vacancy.setdefault(v, job["id"])
             if job.get("status") in ("submitted", "declined") or job.get("applied"):
                 name = job.get("company") or company.get("name", "")
                 tk = title_key(job.get("title") or (job.get("prep") or {}).get("title", ""))
                 for k in employer_keys(env, name, self.employers):
                     self.applied.setdefault((k, tk), job["id"])
+                for v in vacancies:
+                    self.applied_vacancy.setdefault(v, job["id"])
 
-    def fit_skip_of(self, company, title):
-        """The id of a job with this employer and title the funnel skipped for fit in the last FIT_CACHE_DAYS days,
-        or "": the same posting on another board or a new link is not screened again."""
+    def fit_skip_of(self, company, title, *links):
+        """The id of a job with this employer and title, or with the vacancy id of one of links, that the funnel
+        skipped for fit in the last FIT_CACHE_DAYS days, or "": the same posting on another board or a new link is
+        not screened again."""
+        for v in map(vacancy_id, links):
+            if v in self.fit_skipped_vacancy:
+                return self.fit_skipped_vacancy[v]
         tk = title_key(title)
         for k in employer_keys(self.env, company, self.employers):
             if (k, tk) in self.fit_skipped:
                 return self.fit_skipped[(k, tk)]
         return ""
 
-    def repost_of(self, company, title):
-        """The id of the job this posting repeats, or ""."""
+    def repost_of(self, company, title, *links):
+        """The id of the job this posting repeats, or "": the same vacancy id in one of links, else the same employer
+        and title."""
+        for v in map(vacancy_id, links):
+            if v in self.applied_vacancy:
+                return self.applied_vacancy[v]
         tk = title_key(title)
         for k in employer_keys(self.env, company, self.employers):
             if (k, tk) in self.applied:
@@ -124,7 +159,7 @@ def main():
         found = json.load(fh).get("companies", [])
     for c in found:
         for j in c.get("jobs", []):
-            of = index.repost_of(c.get("name", ""), j.get("title", ""))
+            of = index.repost_of(c.get("name", ""), j.get("title", ""), j.get("url"), j.get("apply_url"))
             if of:
                 print(" | ".join((j.get("id", ""), c.get("name", ""), j.get("title", ""), "repost of " + of)))
 

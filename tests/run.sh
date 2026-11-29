@@ -3890,9 +3890,10 @@ for j in json.load(open(sys.argv[2], encoding="utf-8"))["jobs"]:
     g, why = choices.grade(j)
     print(" | ".join([j["id"], g, why]))
 PYEOF
-check "grade 0.46.6: a stack the title names and the record lacks makes a long-shot; adjacent stays normal" sh -c '
-    grep -q "^T1 | long-shot | long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): C#/.NET; the title asks C#/.NET, not held$" "$1" &&
-    grep -q "^T2 | long-shot | " "$1" && grep -q "^T3 | normal | $" "$1" && grep -q "^T4 | weak | " "$1"' _ "$T/grade466-py.out"
+check "grade 0.52.0: a title whose only stack the record lacks is a hard gap; adjacent stays normal" sh -c '
+    grep -q "^T1 |  | a hard gap: the title asks C#/.NET, absent from the record$" "$1" &&
+    grep -q "^T2 |  | a hard gap: the title asks Rust, absent" "$1" && grep -q "^T3 | normal | $" "$1" &&
+    grep -q "^T4 |  | a hard gap: the title asks Go, absent" "$1"' _ "$T/grade466-py.out"
 if command -v node >/dev/null 2>&1; then
     cat >"$T/grade466.js" <<'EOF'
 const fs = require('fs')
@@ -3990,7 +3991,7 @@ check "collect --rows 0.46.6: a widening round reads only its own rows and names
 check "0.46.6 text: the search stop rule, the title stack in the fit prompt and the grade, reopen --weak" sh -c '
     grep -q "stops after 3 rounds in a row below the best round.s real fits" "$1/skills/search/SKILL.md" &&
     grep -q "is \"absent\", never \"adjacent\": example, C#/.NET in the title" "$1/workflows/screen-and-prepare.js" &&
-    grep -q "a Kafka role for a record without Kafka is a long-shot" "$1/references/choices.md" &&
+    grep -q "record without Kafka is a long-shot" "$1/references/choices.md" &&
     grep -q "^python -I track.py reopen \[--weak\]" "$1/scripts/track.py"' _ "$S/.."
 # --- 0.46.7: the catch-up's lessons on applying and records -------------------------------------------------------
 check "reposts 0.46.7: a title's Stack names nothing of the role: two links of one job match" "$PY" -I -c '
@@ -5172,6 +5173,189 @@ check "0.51.0 text: one source for years of experience, in the prep prompt, the 
     grep -q "form_answers.years_of_experience. line" "$1/skills/apply/SKILL.md" &&
     grep -q "form_answers.years_of_experience" "$1/references/filling.md" &&
     grep -q "^WEAK_PER_DAY=0$" "$1/templates/job-search.env.template"' _ "$S/.."
+# --- 0.52.0: search: reposts by vacancy id, title technologies, leads by hand, progress and a 429 retry, Chrome texts --
+mkhome "$T/h52" flat
+use "$T/h52"
+{ echo "ROLE_TERMS=engineer"; echo "PLACES=Rome"; echo "REMOTE_REGIONS=Italy, Europe"; } >>"$ENVF"
+"$PY" -I - "$H" "$T" <<'PYEOF'
+import json
+import os
+import sys
+
+home, tmp = sys.argv[1], sys.argv[2]
+def job(i, company, title, url, status, **more):
+    return dict({"id": i, "company": company, "title": title, "url": url, "status": status, "note": "x",
+                 "history": [{"date": "2026-11-20", "status": status, "note": "x"}]}, **more)
+
+jobs = [job("V1", "Acme Holding International", "Staff Engineer", "https://boards.greenhouse.io/acmeholding/jobs/4567890",
+            "submitted", applied="2026-11-20"),
+        # two leads with one place label: the first added by hand, the second found by a script
+        job("H1", "Eta Co", "Backend Engineer", "https://example.com/eta/1", "found", location="Remote, Germany"),
+        job("S1", "Sigma Co", "Backend Engineer", "https://example.com/sigma/1", "found", location="Remote, Germany",
+            found_by="script:greenhouse:sigma"),
+        job("B1", "Beta Co", "Engineer", "https://beta.bamboohr.com/careers/12", "found")]
+json.dump({"jobs": jobs}, open(f"{home}/apply/targets.json", "w", encoding="utf-8"))
+json.dump({"companies": [{"name": "Acme", "jobs": [
+    {"id": "P9", "title": "Engineer, Platform (Staff)", "url": "https://acme.example/careers?gh_jid=4567890"},
+    {"id": "P8", "title": "Data Engineer", "url": "https://acme.example/careers?gh_jid=1111111"}]}]},
+    open(f"{tmp}/r52-search.json", "w", encoding="utf-8"))
+os.makedirs(f"{tmp}/from52")
+json.dump({"jobs": []}, open(f"{tmp}/from52/greenhouse-acme.json", "w", encoding="utf-8"))
+long_title = [{"text": "Senior engineer level", "place": "title", "level": "hands_on"}]
+json.dump({"jobs": [
+    {"id": "X1", "action": "apply", "read": "full", "gaps": [],
+     "requirements": long_title + [{"text": "Kafka", "place": "title", "level": "absent"}]},
+    {"id": "X2", "action": "apply", "read": "full", "gaps": [],
+     "requirements": [{"text": "Java", "place": "title", "level": "hands_on"},
+                      {"text": "Kafka", "place": "title", "level": "absent"}]},
+    {"id": "X3", "action": "apply", "read": "full", "gaps": [],
+     "requirements": [{"text": "Engineering Manager role", "place": "title", "level": "absent"}]},
+    {"id": "X4", "action": "apply", "read": "full", "gaps": [],
+     "requirements": [{"text": "Sr. Kafka Engineer", "place": "title", "level": "absent"}]},
+    {"id": "X5", "action": "apply", "read": "full", "gaps": [],
+     "requirements": [{"text": "Payments", "place": "title", "level": "absent", "closest": "none"}]}]},
+    open(f"{tmp}/grade52.json", "w", encoding="utf-8"))
+json.dump({"employers": 5, "fit_ran": 4, "fit_stops": 3, "quick_ran": 2, "quick_stops": 1, "failed": [], "grades": {}},
+          open(f"{tmp}/counts52.json", "w", encoding="utf-8"))
+json.dump({"employers": 5, "fit_ran": 4, "failed": [], "grades": {}}, open(f"{tmp}/counts52-old.json", "w", encoding="utf-8"))
+open(f"{tmp}/text52.txt", "w", encoding="utf-8").write("We build payment systems in Java. " * 12)
+open(f"{tmp}/text52-short.txt", "w", encoding="utf-8").write("Engineer")
+PYEOF
+"$PY" -I "$S/reposts.py" "$T/r52-search.json" --env "$ENVF" >"$T/r52.out" 2>&1
+cat >"$T/t52a.py" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import reposts
+
+u = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+assert reposts.vacancy_id("https://job-boards.greenhouse.io/acme/jobs/4567890?gh_src=x") == "greenhouse:4567890"
+assert reposts.vacancy_id("https://boards.greenhouse.io/embed/job_app?for=acme&token=4567890") == "greenhouse:4567890"
+assert reposts.vacancy_id(f"https://jobs.lever.co/acme/{u}/apply") == "lever:" + u
+assert reposts.vacancy_id(f"https://jobs.ashbyhq.com/Acme/{u.upper()}") == "ashby:" + u
+assert reposts.vacancy_id("https://apply.workable.com/acme/j/1A2B3C4D5E/") == "workable:1a2b3c4d5e"
+assert reposts.vacancy_id("https://example.com/jobs/12") == "" and reposts.vacancy_id(None) == ""
+PYEOF
+check "reposts 0.52.0: the same vacancy id is a repost under another employer spelling and title; another id is not" sh -c '
+    grep -q "^P9 | Acme | Engineer, Platform (Staff) | repost of V1$" "$1" && ! grep -q "^P8" "$1" &&
+    "$2" -I "$3/t52a.py" "$4"' _ "$T/r52.out" "$PY" "$T" "$S"
+"$PY" -I - "$S" "$T/grade52.json" >"$T/grade52-py.out" <<'PYEOF'
+import json
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import choices
+
+for j in json.load(open(sys.argv[2], encoding="utf-8"))["jobs"]:
+    g, why = choices.grade(j)
+    print(" | ".join([j["id"], g, why]))
+PYEOF
+check "grade 0.52.0: no title technology held is a hard gap, however the title is split; one held beside it is not" sh -c '
+    grep -q "^X1 |  | a hard gap: the title asks Kafka, absent from the record$" "$1" &&
+    grep -q "^X2 | long-shot | long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): the title asks Kafka, not held$" "$1" &&
+    grep -q "^X4 |  | a hard gap: the title asks Sr. Kafka Engineer, absent from the record$" "$1"' _ "$T/grade52-py.out"
+check "grade 0.52.0: a title requirement about the role alone, or an industry domain, is no technology: a long-shot" sh -c '
+    grep -q "^X3 | long-shot | long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): the title asks Engineering Manager role, not held$" "$1" &&
+    grep -q "^X5 | long-shot | long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): the title asks Payments, not held$" "$1"' \
+    _ "$T/grade52-py.out"
+if command -v node >/dev/null 2>&1; then
+    cat >"$T/grade52.js" <<'EOF'
+const fs = require('fs')
+const src = fs.readFileSync(process.argv[2], 'utf8')
+const part = src.slice(src.indexOf('const SOFT = '), src.indexOf('const CHANNEL_NOTES'))
+const gradeOf = new Function('A', part + '; return gradeOf')({ applyFits: 'normal', longShots: 0 })
+for (const j of JSON.parse(fs.readFileSync(process.argv[3], 'utf8')).jobs) console.log([j.id, ...gradeOf(j)].join(' | '))
+EOF
+    node "$T/grade52.js" "$S/../workflows/screen-and-prepare.js" "$T/grade52.json" >"$T/grade52-js.out" 2>&1
+    check "grade 0.52.0: the workflow (JS) grades a title's technologies as choices.py does" \
+        diff --strip-trailing-cr "$T/grade52-py.out" "$T/grade52-js.out"
+else
+    echo "SKIP title technologies in JS: no node"
+fi
+cat >"$T/t52c.py" <<'PYEOF'
+import re
+import sys
+sys.path.insert(0, sys.argv[1])
+import choices
+
+src = open(sys.argv[2], encoding="utf-8").read()
+words = re.search("const ROLE_WORDS = '([a-z ]+)'", src).group(1).split(" ")
+assert set(words) == set(choices.ROLE_WORDS) and len(words) == len(set(words)), set(words) ^ set(choices.ROLE_WORDS)
+assert choices.title_technology({"text": "C#/.NET"}) == "c# net"
+assert choices.title_technology({"text": "Senior Software Engineer"}) == ""
+PYEOF
+check "grade 0.52.0: the workflow and choices.py hold one list of role words"     "$PY" -I "$T/t52c.py" "$S" "$S/../workflows/screen-and-prepare.js"
+searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
+"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/from52" --out "$T/c52-search.json" --add --env "$ENVF" >"$T/c52.out" 2>&1
+check "collect 0.52.0: a lead added by hand is not left out by its place label; a script's posting with that label is" sh -c '
+    grep -q "^left out: S1 | Sigma Co | Backend Engineer | outside your places: Remote, Germany$" "$1" &&
+    ! grep -q "^left out: H1 " "$1" &&
+    "$2" -I "$3/dq.py" "$4" "sorted(j[\"id\"] for c in R[\"companies\"] for j in c[\"jobs\"]) == [\"B1\", \"H1\"]"' \
+    _ "$T/c52.out" "$PY" "$T" "$T/c52-search.json"
+check "collect 0.52.0: a progress line per source as its first search starts" \
+    grep -q "^reading greenhouse: 1 search (1 of 1 sources)$" "$T/c52.out"
+cat >"$T/t52b.py" <<'PYEOF'
+import sys
+import urllib.error
+sys.path.insert(0, sys.argv[1])
+import collect_postings as cp
+
+cp.RETRY_WAIT, waits, calls = 7, [], []
+cp.time.sleep = waits.append
+
+
+def answer(*codes):
+    left = list(codes)
+
+    def get(url):
+        calls.append(url)
+        code = left.pop(0)
+        if code != 200:
+            raise urllib.error.HTTPError(url, code, "x", None, None)
+        return "page"
+    return get
+
+
+cp.get = answer(429, 200)
+assert cp.fetch("https://example.com/a") == "page" and waits == [7] and len(calls) == 2
+cp.get = answer(429, 429)
+try:
+    cp.fetch("https://example.com/b")
+    raise SystemExit("a second 429 must be a refusal")
+except cp.Refused as problem:
+    assert problem.code == 429 and len(calls) == 4 and waits == [7, 7]
+cp.get = answer(404)
+try:
+    cp.fetch("https://example.com/c")
+    raise SystemExit("a 404 must be a refusal")
+except cp.Refused as problem:
+    assert problem.code == 404 and len(calls) == 5 and waits == [7, 7]
+PYEOF
+check "collect 0.52.0: a 429 is tried once more after the wait; a second one, or a 404, is a refusal at once" \
+    "$PY" -I "$T/t52b.py" "$S"
+"$PY" -I "$S/fetch_jd.py" B1 --posting --env "$ENVF" >"$T/j52.out" 2>&1
+"$PY" -I "$S/fetch_jd.py" B1 --posting --text "$T/text52-short.txt" --env "$ENVF" >"$T/j52-short.out" 2>&1
+"$PY" -I "$S/fetch_jd.py" B1 --posting --text "$T/text52.txt" --env "$ENVF" >"$T/j52-text.out" 2>&1
+check "fetch_jd 0.52.0: a page no script reads prints a chrome line and makes no call; --text saves what Chrome read" sh -c '
+    grep -q "^B1 chrome | https://beta.bamboohr.com/careers/12 | read the posting there in Chrome (get_page_text), write its text to a file, then: fetch_jd.py B1 --posting --text <file>$" "$1" &&
+    ! grep -q "could not read" "$1" && grep -q "^B1 FAILED: only 8 characters found" "$2" &&
+    grep -q "^B1 saved [0-9]* chars -> postings$" "$3" &&
+    grep -q "^- \*\*Fetched:\*\* .* (read in the person.s Chrome)$" "$4/apply/postings/B1.md" &&
+    grep -q "^- \*\*Source:\*\* https://beta.bamboohr.com/careers/12$" "$4/apply/postings/B1.md" &&
+    ! grep -q "Posting data" "$4/apply/postings/B1.md"' _ "$T/j52.out" "$T/j52-short.out" "$T/j52-text.out" "$H"
+"$PY" -I "$S/variants.py" funnel "$T/counts52.json" --env "$ENVF" >"$T/v52.out" 2>&1
+"$PY" -I "$S/variants.py" funnel "$T/counts52-old.json" --env "$ENVF" >"$T/v52-old.out" 2>&1
+check "variants funnel 0.52.0: the counts of a --script run are logged; counts with no fit_stops are named" sh -c '
+    grep -q "^logged: fit 3 of 4 stopped, employer check 1 of 2$" "$1" &&
+    grep -q "older than 0.52.0 (no fit_stops)" "$2" &&
+    grep -q "\"step\": \"funnel\".*\"fit_runs\": 4, \"fit_stops\": 3, \"quick_runs\": 2, \"quick_stops\": 1" "$3/apply/usage-log.jsonl"' \
+    _ "$T/v52.out" "$T/v52-old.out" "$H"
+check "0.52.0 text: read before a title-only skip, hires_in from the posting's text, the script run's stop counts" sh -c '
+    grep -q "Never skip a found posting as a weak fit by its title alone" "$1/skills/search/SKILL.md" &&
+    grep -q "from the posting.s text only, never from the place label of its listing" "$1/workflows/screen-and-prepare.js" &&
+    grep -q "fit_stops: results.filter" "$1/workflows/screen-and-prepare.js" &&
+    grep -q "A title whose technologies are all absent from the record is a hard gap" "$1/references/choices.md" &&
+    for f in bamboohr dover himalayas zoho-recruit; do grep -q -e "--text" "$1/references/sites/$f.md" || exit 1; done' \
+    _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

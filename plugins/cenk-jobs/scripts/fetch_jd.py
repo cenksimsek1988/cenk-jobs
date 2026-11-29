@@ -1,6 +1,11 @@
 """Fetch the full text of job postings and save each as job-description.md in its application's folder.
 
 Usage: python -I fetch_jd.py [--env <job-search.env>] <job id> [<job id> ...] [--force] [--posting] [--start "<text>"] [--end "<text>"]
+       python -I fetch_jd.py [--env <job-search.env>] <job id> --text <file> [--force] [--posting]
+--text <file>: the posting's text as the session read it in the person's Chrome (`get_page_text`, written to a file):
+saved in the same form, for a page no script can read. Such a page prints "<job id> chrome | <link> | ..." instead of
+being read: BambooHR, Zoho Recruit and Dover (drawn by script), Himalayas (403), and any link that gave no text.
+Example: `fetch_jd.py J7 --posting --text C:/t/j7.txt` after "J7 chrome | https://acme.bamboohr.com/careers/12 | ...".
 --posting: a job not applied to yet (an unread posting): saved as <job id>.md in POSTINGS_DIR (default
 apply/postings), where the next run's fit check reads it (collect_postings.py passes it as the job's text_file).
 For each job: the posting link comes from the tracker (its "url", then its apply link); the text comes from the job
@@ -32,6 +37,14 @@ import jsenv  # noqa: E402
 from trackerlib import companies, expand_row  # noqa: E402
 
 MIN_TEXT = 300  # characters: less is a page's title or menu, never the posting
+# Hosts whose posting pages no script can read (0.52.0; seen 23 Nov): drawn by script, or behind a browser check.
+CHROME_ONLY = ("bamboohr.com", "zohorecruit.com", "zohorecruit.eu", "zohorecruit.in", "dover.com", "himalayas.app")
+
+
+def chrome_only(url):
+    """True for a link on one of CHROME_ONLY's hosts. Example: "https://acme.bamboohr.com/careers/12"."""
+    host = urllib.parse.urlparse(str(url or "")).netloc.lower()
+    return any(host == h or host.endswith("." + h) for h in CHROME_ONLY)
 
 
 class Text(HTMLParser):
@@ -219,15 +232,26 @@ def folders(root):
 
 def main(argv):
     args, options = list(argv), {}
-    for flag in ("--env", "--start", "--end"):
+    for flag in ("--env", "--start", "--end", "--text"):
         if flag in args:
             i = args.index(flag)
+            if i + 1 >= len(args):
+                sys.exit(f"{flag} takes a value")
             options[flag] = args[i + 1]
             del args[i:i + 2]
     force, posting = "--force" in args, "--posting" in args
     ids = [a for a in args if a not in ("--force", "--posting")]
     if not ids:
         sys.exit(__doc__)
+    read_text = None  # --text: the posting as the session read it in Chrome
+    if options.get("--text"):
+        if len(ids) != 1:
+            sys.exit("--text takes one job id: the file holds one posting's text")
+        try:
+            with open(options["--text"], encoding="utf-8") as fh:
+                read_text = fh.read()
+        except OSError as problem:
+            sys.exit(f"--text: {options['--text']} is not readable: {problem}")
     env = jsenv.load(options.get("--env"), __file__)
     with open(env.path("TRACKER"), encoding="utf-8") as fh:
         tracker = json.load(fh)
@@ -254,7 +278,18 @@ def main(argv):
         prep = job.get("prep") or {}
         links = [u for u in (job.get("url"), job.get("apply_url"), prep.get("apply_url")) if u]
         head = body = source = ""
-        for url in dict.fromkeys(links):
+        hint = (f"read the posting there in Chrome (get_page_text), write its text to a file, then: fetch_jd.py "
+                f"{job_id}{' --posting' if posting else ''} --text <file>")
+        if read_text is not None:
+            head, body, source, links = "", read_text, (links or ["no link in the tracker"])[0], []
+            fetched_how = "read in the person's Chrome"
+        else:
+            fetched_how = "the posting can change or close later"
+        if links and all(chrome_only(u) for u in links):
+            # No script reads these pages: no call is made, the session reads them in Chrome.
+            print(job_id, f"chrome | {links[0]} | {hint}")
+            continue
+        for url in dict.fromkeys(u for u in links if not chrome_only(u)):
             try:
                 got_head, got_body = fetch(url)
             except Exception as exc:  # noqa: BLE001 (any network or format error: try the next link)
@@ -266,18 +301,20 @@ def main(argv):
                 break
         if not body.strip():
             print(job_id, "FAILED: no link gave the posting text")
-            continue
-        if len(body.strip()) < MIN_TEXT:
+        elif len(body.strip()) < MIN_TEXT:
             print(job_id, f"FAILED: only {len(body.strip())} characters found, not saved: read the posting in the "
                           "browser")
+        if len(body.strip()) < MIN_TEXT:
+            if links:  # a page drawn by script, a refusal, a sign-in: Chrome reads it
+                print(job_id, f"chrome | {next((u for u in links if chrome_only(u)), links[0])} | {hint}")
             continue
         start, end = options.get("--start"), options.get("--end")
         body = body[body.find(start):] if start and start in body else body
         body = body[:body.find(end)] if end and end in body else body
         body = re.sub(r"\n{3,}", "\n\n", body).strip()
         text = (f"# Job description: {company} - {job.get('title') or prep.get('title') or ''}\n\n"
-                f"- **Source:** {source}\n- **Fetched:** {fetched} (the posting can change or close later)\n"
-                + (f"- **Posting data:** {head}\n" if not head.startswith("http") else "")
+                f"- **Source:** {source}\n- **Fetched:** {fetched} ({fetched_how})\n"
+                + (f"- **Posting data:** {head}\n" if head and not head.startswith("http") else "")
                 + f"\n{body}\n")
         with open(target, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)

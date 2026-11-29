@@ -10,7 +10,9 @@ python -I variants.py count [--days 7]   for each finished run at least <days> d
 python -I variants.py show               each variant's runs, good-fit jobs and the runs still to count
 python -I variants.py funnel <result>    log one run's funnel numbers from the workflow's result (JSON): how many
                                          employers each of the fit check and the cheap employer check ran on and
-                                         stopped (a "funnel" row in the usage log)
+                                         stopped (a "funnel" row in the usage log); the result is the list of
+                                         companies, or the counts a --script run returns ({employers, fit_ran,
+                                         fit_stops, quick_ran, quick_stops, ...})
 python -I variants.py order              "employer-first" or "fit-first" for this person: the check that stops the
                                          most employers per token runs first. Stops from the funnel rows, tokens per
                                          employer from this computer's transcripts (token_report.py); each starts
@@ -160,13 +162,24 @@ def main():
         with open(args[1], encoding="utf-8") as fh:
             result = json.load(fh)
         result = result.get("result", result) if isinstance(result, dict) else result
-        if not isinstance(result, list):
-            sys.exit("the workflow's result is a list of companies (or {\"result\": [...]})")
-        row = {"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "step": "funnel", "result": "ok",
-               "fit_runs": sum(1 for r in result if r.get("fit_ran")),
-               "fit_stops": sum(1 for r in result if r.get("fit_ran") and not r.get("fits")),
-               "quick_runs": sum(1 for r in result if r.get("quick_ran")),
-               "quick_stops": sum(1 for r in result if r.get("route") == "quick-excluded")}
+        now = datetime.datetime.now().replace(microsecond=0).isoformat()
+        if isinstance(result, dict) and isinstance(result.get("fit_ran"), int):
+            # The counts a --script run returns (0.52.0): its companies do not fit a notification.
+            if not isinstance(result.get("fit_stops"), int):
+                sys.exit("these counts come from a run script older than 0.52.0 (no fit_stops): its fit results are "
+                         "in the run's journal; track.py sync reads them")
+            row = {"time": now, "step": "funnel", "result": "ok", "fit_runs": result["fit_ran"],
+                   "fit_stops": result["fit_stops"], "quick_runs": int(result.get("quick_ran") or 0),
+                   "quick_stops": int(result.get("quick_stops") or 0)}
+        elif isinstance(result, list):
+            row = {"time": now, "step": "funnel", "result": "ok",
+                   "fit_runs": sum(1 for r in result if r.get("fit_ran")),
+                   "fit_stops": sum(1 for r in result if r.get("fit_ran") and not r.get("fits")),
+                   "quick_runs": sum(1 for r in result if r.get("quick_ran")),
+                   "quick_stops": sum(1 for r in result if r.get("route") == "quick-excluded")}
+        else:
+            sys.exit("the workflow's result is a list of companies (or {\"result\": [...]}), or the counts of a "
+                     "--script run")
         with open(log_path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row) + "\n")
         print(f"logged: fit {row['fit_stops']} of {row['fit_runs']} stopped, employer check {row['quick_stops']} "

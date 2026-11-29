@@ -25,8 +25,10 @@ week: not known yet."
    eligibility, a required language, a clearance, an other-language role, a posting that hires only in countries
    outside the person's places, a listing that is no job) skips the job; the kinds of soft gaps
    count: none high, one normal, two long-shot, three or more weak (a domain gap with no adjacent fact counts two,
-   and so does a framework or tool the job title names that the record shows no use of:
-   a Kafka role for a record without Kafka is a long-shot). Send high and normal, or only high. Each application less
+   and so does a framework or tool the job title names beside one the record holds: "Java Engineer (Kafka)" for a
+   record without Kafka is a long-shot). A title whose technologies are all absent from the record is a hard gap
+   (since 0.52.0; a requirement about the role or its level is no technology): "Senior Kafka Engineer" for that
+   record is a skip. Send high and normal, or only high. Each application less
    saves about 280k W. `APPLY_FITS=normal|high`, default normal.
    An other-language role, at every level: the job title names only main programming languages (Go, C#, Python,
    Rust, ...) or platforms (Android, iOS, Flutter, SAP, Salesforce, ServiceNow, Frontend) outside the person's

@@ -37,9 +37,10 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `linkedin.py`: plan (the due LinkedIn searches' addresses for Chrome), wait (8 to 20 s, random).
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
-- `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days.
+- `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days: the same
+  employer and title, or the same vacancy id of Greenhouse, Lever, Workable or Ashby in the link.
 - `fetch_jd.py`: a posting's full text as `job-description.md`; `--posting`: an unread posting's text for the next
-  fit check.
+  fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome.
 - `workflow_args.py`: the funnel's args (`--search`); `--screen "<name>" --out <dir>`: the full employer check before
   a first hiring step.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never

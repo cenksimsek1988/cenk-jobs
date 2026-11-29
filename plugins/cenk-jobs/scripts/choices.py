@@ -80,6 +80,24 @@ SUGGEST = {"pro": {"APPLY": "list", "LETTERS": "never", "SEARCH_DAYS": "Mon"}, "
 # The gap kinds that never skip a job (0.46.0); any other kind ("hard") does. One list: the workflow gets it as
 # args.fit.soft (workflow_args), so the two graders never drift.
 SOFT = ("missing_must_have", "pay_below", "seniority", "stack", "domain", "scope", "relocation")
+# Words of a title requirement that name the role or its level, or only join words: what is left of the text is
+# the technology it asks (title_technology). The workflow's twin: ROLE_WORDS in screen-and-prepare.js; the tests
+# compare the two lists.
+ROLE_WORDS = frozenset(
+    "engineer engineering developer development manager management lead leader leadership architect head director "
+    "senior sr staff principal junior jr mid level role scope seniority team vp chief officer consultant analyst "
+    "specialist scientist designer owner software technical tech technology it title "
+    "of the and for in at a an to with or".split())
+
+
+def title_technology(req):
+    """The technology a title requirement names, as its words without ROLE_WORDS, or "": a requirement about the
+    role or its level alone, or an industry-domain one (it carries "closest"), names none. Example: "Senior Kafka
+    Engineer" -> "kafka"; "Engineering Manager role" -> ""; "C#/.NET" -> "c# net"."""
+    if str(req.get("closest") or "").strip():
+        return ""
+    words = [w.strip(".") for w in re.findall("[a-z0-9+#.]+", str(req.get("text") or "").lower())]
+    return " ".join(w for w in words if w and w not in ROLE_WORDS)
 # The main programming languages (0.46.8), name: [pattern, flags ("i": any case)]. A role whose job title, or whose
 # must-haves, name only languages the person has not used at work is a hard gap at every level (other_language).
 # One list: the workflow gets it as args.fit.languages and Python compiles it with re.ASCII, so both graders match
@@ -387,7 +405,8 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
 
     A hard gap (place, work mode, eligibility, a required language, a security clearance, pay far under the rule, an
     other-language role: other_language, where the title alone suffices; a posting that hires only outside the
-    person's places: hires_elsewhere) is a skip with grade "". A
+    person's places: hires_elsewhere; a title whose every technology is absent from the record) is a skip with
+    grade "". A
     posting not read in full is "unread", a skip that waits for the next run's fit check with
     the posting text. Else the kinds of soft gaps decide (0.46.0; 19 Nov reply analysis: 72% of rejections had two
     or more gap groups, 31% of invitations): 0 high, 1 normal, 2 long-shot, 3 or more weak (gap_count). A long-shot
@@ -407,16 +426,25 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     other = other_language(job, settings) or hires_elsewhere(job, settings)
     if other:
         return "", "a hard gap: " + other
+    reqs = [r for r in job.get("requirements") or [] if isinstance(r, dict)]
+    title_asks = [r for r in reqs if r.get("place") == "title" and str(r.get("text") or "").strip()]
+    title_absent = [str(r["text"]).strip() for r in title_asks if r.get("level") == "absent"]
+    # No technology the job title names is held: a hard gap, as for a title of other languages (0.52.0; seen 24 Nov:
+    # a role whose title technology the record does not show was graded a long-shot and reached the batch). The
+    # words about the role or its level are no technology (title_technology), however the fit check splits the
+    # title: "Senior Kafka Engineer" with Kafka absent is a hard gap, as one requirement or as "Senior engineer"
+    # held and "Kafka" absent; "Java Engineer (Kafka)" with Java held is not.
+    techs = [r for r in title_asks if title_technology(r)]
+    tech_absent = [str(r["text"]).strip() for r in techs if r.get("level") == "absent"]
+    if tech_absent and len(tech_absent) == len(techs):
+        return "", "a hard gap: the title asks " + ", ".join(tech_absent) + ", absent from the record"
     if job.get("read", "full") != "full":
         return "unread", "unread: the posting text was not read; the next run checks it again"
     n = gap_count(gaps)
-    reqs = [r for r in job.get("requirements") or [] if isinstance(r, dict)]
     if isinstance(job.get("must_haves"), list) and not job["must_haves"] and not reqs and not n:
         n, what = 1, "no evidence: no must-haves read"  # a read posting with nothing checked is never high
-    # A stack the job title names that the record shows no use of counts as two kinds: at least a long-shot (0.46.6;
-    # seen 21 Nov: a C#/.NET role graded normal for a Java record).
-    title_absent = [str(r.get("text") or "").strip() for r in reqs
-                    if r.get("place") == "title" and r.get("level") == "absent" and str(r.get("text") or "").strip()]
+    # A title that names one thing held and another the record shows no use of: the absent one counts as two kinds,
+    # at least a long-shot (0.46.6; seen 21 Nov: a C#/.NET role graded normal for a Java record).
     if title_absent:
         n = max(n + 1, 2)
         what = "; ".join(x for x in (what, "the title asks " + ", ".join(title_absent) + ", not held") if x)

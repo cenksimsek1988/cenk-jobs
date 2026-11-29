@@ -90,6 +90,9 @@ tracker, and nothing is prepared or sent.
    changes by hand go in one `track.py set --file`), `variants.py funnel <the workflow's result>`, and `employer.py
    recheck-running` (RULES/employers.md, "Running applications").
 5. Record every finding as found (RULES.md, "Employer rules"). Postings that closed: `track.py set <id> closed`.
+   Never skip a found posting as a weak fit by its title alone when the title is ambiguous (a contract or a
+   remote-EU role under an off-target title): read the posting first (its `text_file`, else `fetch_jd.py <id>
+   --posting`), or leave it to the fit check. Seen 23 Nov: 5 of 45 title-only skips were wrong.
    A run that widens in rounds (new search rows each round): a round reads only its new rows (`collect_postings.py
    --rows <ids> --out ... --add`), and the widening stops after 3 rounds in a row below the best round's real fits
    (high and normal). Example: real fits 12, 5, 3, 2: stop after the fourth round.
