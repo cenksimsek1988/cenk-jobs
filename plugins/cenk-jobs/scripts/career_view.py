@@ -36,6 +36,18 @@ python -I career_view.py set <dotted key> <json value> [--old <json value>] [--n
                                                  value is another; the replaced value goes to career-history.jsonl
                                                  beside the record ({at, key, old}); prints "ok <key>". Example:
                                                  set form_answers.notice_period '"2 months"' --old '"1 month"'
+python -I career_view.py check                  counts only, never a value: values over 80 characters, values with a
+                                                 first-person word or a pair of quote marks, facts kept as one
+                                                 string, answer keys outside the vocabulary, experience items and
+                                                 bullets with no id. Example: check: 12 values over 80 characters, 3
+                                                 with first-person words, 40 facts as one string, 5 keys outside the
+                                                 vocabulary, 9 items with no id
+python -I career_view.py evidence --job <id> [--limit <n>]
+                                                 a record at schema 2: the bullets whose skills or domain tags meet the
+                                                 job's must-haves, gaps and requirements (its fit result in the
+                                                 tracker), most matches first, as [{id, text}]; --limit: at most n
+                                                 (default 10). A record at schema 1, or a job with no fit result: one
+                                                 line, exit 1
 python -I career_view.py cvs [--out <file>]     the CV versions for the workflow's cvs: [{variant, file, use}], only
                                                  those whose PDF exists in CVS_DIR (each missing one is named on
                                                  stderr: build it with build_cv.py)
@@ -79,6 +91,15 @@ a pattern over 100 characters.
 What a part leaves out: form, letter, review and a new part, and every part once the person's file exists, leave
 out each item whose status is "pending" and print a form answer as its answer and date only. With no such file
 screen, fit and facts print the record as stored.
+A record at schema 2 (meta.schema 2; templates/schemas/career.schema.json): the parts are the file's "schema 2" set
+(same shape as parts; the person's file may hold its own), with budgets (fit 10,000, form 8,000, letter 24,000,
+review 32,000, screen 8,000). Every part there leaves out pending items, prints the answers (answers.<key>) as
+form_answers, each {answer, date} with long when the record holds value and long, and never typed, question or
+history. form_answers.<key> stays a name for answers.<key>: get prints its text, answer prints it, set stores the
+new text (value, or long over 80 characters; a number keeps the unit; as_of today; a pending answer becomes settled)
+after --old is compared with the text; the history line's key is answers.<key>. Example: set
+form_answers.notice_period '"2 months"' --old '"1 month"'. Any other meta.schema: one line, exit 1. set meta.schema
+and set meta are refused at both schemas: "meta.schema is set by career_view.py migrate only".
 """
 import json
 import os
@@ -106,6 +127,7 @@ def option(name):
 
 
 env_arg, out, set_to, old_arg = option("--env"), option("--out"), option("--set"), option("--old")
+job_arg, limit_arg = option("--job"), option("--limit")
 new_key = "--new-key" in args
 args = [a for a in args if a != "--new-key"]
 if len(args) == 2 and args[0] == "pay":
@@ -136,6 +158,7 @@ if args and args[0] == "scope":
         sys.exit("scope alone prints the scope; scope --set <key>=<a,b> ... writes it")
     with open(path, encoding="utf-8") as f:
         record = json.load(f)
+    careerlib.schema_of(record)  # the scope is the same key in both shapes; another shape ends here
     pairs = [set_to] + args[1:] if set_to is not None else []
     prefs = record.setdefault("preferences", {})
     if pairs:
@@ -193,6 +216,7 @@ if args == ["cvs"]:
     sys.exit(0)
 if len(args) == 3 and args[0] == "set":
     # One value, written through recordlib (a moved base is refused, the change is logged by its key).
+    import copy
     import datetime
     import recordlib
 
@@ -208,10 +232,51 @@ if len(args) == 3 and args[0] == "set":
     same = lambda a, b: json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)  # noqa: E731 (1 is not true)
     if parts[0] in ("private", "contacts", "person"):
         sys.exit(f"{key}: the person's own facts are in their profile: profilelib.py set <key>")
+    if parts[0] == "meta" and (len(parts) == 1 or parts[1] == "schema"):
+        sys.exit("meta.schema is set by career_view.py migrate only")  # the record's shape: no hand edit
     env = jsenv.load(env_arg, __file__)
     record, base = recordlib.load(env, "career", None)
     if not isinstance(record, dict):
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record")
+    history = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), "career-history.jsonl")
+
+    def keep_old(old, name=key):
+        try:
+            with open(history, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps({"at": datetime.datetime.now().replace(microsecond=0).isoformat(), "key": name,
+                                    "old": old}, ensure_ascii=False) + "\n")
+        except OSError as problem:  # the record is written; say that its old value was not kept
+            print(f"career-history: cannot append to {history}: {problem}; the old value of {key} is not kept",
+                  file=sys.stderr)
+    if careerlib.schema_of(record) == 2 and parts[0] == "form_answers" and len(parts) == 2:
+        # form_answers.<key> names answers.<key> at schema 2: --old is compared with the answer's text.
+        had, text, stored = careerlib.stored_answer(record, parts[1])
+        value = parsed(args[2])
+        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+            sys.exit(f"{key}: an answer at schema 2 is a text or a number")
+        if not had and not new_key:
+            sys.exit(f"no such key: {key}: --new-key makes it")
+        if old_arg is not None and not had:
+            print(f"refused: {key} holds no value: --old has nothing to replace", file=sys.stderr)
+            sys.exit(3)
+        if old_arg is not None and not (same(text, parsed(old_arg)) or same(stored, parsed(old_arg))):
+            print(f"refused: {key} holds another value than --old\nstored: {json.dumps(text, ensure_ascii=False)}\n"
+                  f"--old:  {old_arg}", file=sys.stderr)
+            sys.exit(3)
+        # The text the answer reads once written (a number keeps its unit); a pending answer is never unchanged:
+        # it is stored as settled, as the command replaces the entry at schema 1.
+        trial = copy.deepcopy(record)
+        careerlib.put_answer(trial, parts[1], value)
+        pending = isinstance(stored, dict) and stored.get("status") == "pending"
+        if had and not pending and text == careerlib.stored_answer(trial, parts[1])[1]:
+            print(f"unchanged {key}")
+            sys.exit(0)
+        old = careerlib.put_answer(record, parts[1], value)
+        recordlib.save(env, "career", record, base, "career_view.py", ["answers"])
+        if had:
+            keep_old(old, f"answers.{parts[1]}")
+        print(f"ok {key}")
+        sys.exit(0)
     holder = record
     for part in parts[:-1]:
         if not isinstance(holder.get(part), dict):
@@ -236,14 +301,7 @@ if len(args) == 3 and args[0] == "set":
     holder[parts[-1]] = value
     recordlib.save(env, "career", record, base, "career_view.py", [parts[0]])
     if had:
-        history = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), "career-history.jsonl")
-        try:
-            with open(history, "a", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps({"at": datetime.datetime.now().replace(microsecond=0).isoformat(), "key": key,
-                                    "old": stored}, ensure_ascii=False) + "\n")
-        except OSError as problem:  # the record is written; say that its old value was not kept
-            print(f"career-history: cannot append to {history}: {problem}; the old value of {key} is not kept",
-                  file=sys.stderr)
+        keep_old(stored)
     print(f"ok {key}")
     sys.exit(0)
 if len(args) == 2 and args[0] in ("get", "answer"):
@@ -256,6 +314,20 @@ if len(args) == 2 and args[0] in ("get", "answer"):
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {problem}")
     if args[0] == "get" and args[1].split(".")[0] in ("private", "contacts", "person"):
         sys.exit(f"{args[1]}: the person's own facts are in their profile: profilelib.py get <key>")
+    if careerlib.schema_of(value) == 2 and (args[0] == "answer" or args[1].split(".")[0] == "form_answers"):
+        # form_answers names answers at schema 2: the answers' texts, as answer reads them.
+        given, names = careerlib.answers_given(value), args[1].split(".")
+        sys.stdout.reconfigure(errors="replace")
+        if args[0] == "answer" or len(names) == 2:
+            name = args[1] if args[0] == "answer" else names[1]
+            if name not in given:
+                sys.exit("not in the records" if args[0] == "answer" else f"no such key: {args[1]}")
+            print(given[name] if args[0] == "answer" else json.dumps(given[name], ensure_ascii=False))
+        elif len(names) == 1:
+            print(json.dumps(given, ensure_ascii=False))
+        else:
+            sys.exit(f"no such key: {args[1]}: at schema 2 an answer is answers.{names[1]}")
+        sys.exit(0)
     for part in (["form_answers", args[1]] if args[0] == "answer" else args[1].split(".")):
         if not isinstance(value, dict) or part not in value:
             sys.exit("not in the records" if args[0] == "answer" else f"no such key: {args[1]}")
@@ -266,6 +338,47 @@ if len(args) == 2 and args[0] in ("get", "answer"):
             sys.exit("not in the records")
     sys.stdout.reconfigure(errors="replace")
     print(value if isinstance(value, str) and args[0] == "answer" else json.dumps(value, ensure_ascii=False))
+    sys.exit(0)
+if args == ["check"]:
+    # Counts only (0.65.0): where the record keeps the person's wording, never the wording itself.
+    env = jsenv.load(env_arg, __file__)
+    record = careerlib.record(env)
+    try:
+        keys = careerlib.answer_keys(env)
+    except careerlib.PartsError as fault:
+        sys.exit(str(fault))
+    n = careerlib.counts(record, keys)
+    print(f"check: {n[0]} values over 80 characters, {n[1]} with first-person words, {n[2]} facts as one string, "
+          f"{n[3]} keys outside the vocabulary, {n[4]} items with no id")
+    sys.exit(0)
+if args == ["evidence"]:
+    # The bullets a letter or a form answer can cite for one job, by the tags of a record at schema 2.
+    from trackerlib import expand_row, flat_jobs
+    import recordlib
+    env = jsenv.load(env_arg, __file__)
+    if not job_arg:
+        sys.exit("evidence --job <id> [--limit <n>]")
+    record = careerlib.record(env)
+    if careerlib.schema_of(record) != 2:
+        sys.exit("evidence: the master record is at schema 1: its bullets have no tags (career_view.py migrate)")
+    try:
+        limit = int(limit_arg) if limit_arg is not None else 10
+    except ValueError:
+        sys.exit("evidence: --limit takes a number")
+    if limit < 1:
+        sys.exit("evidence: --limit takes a number above 0")
+    tracker = recordlib.load(env, "tracker")[0]
+    row = next((j for j in flat_jobs(tracker) if str(j.get("id")) == job_arg), None)
+    if row is None:
+        sys.exit(f"evidence: no job {job_arg} in the tracker")
+    prep = expand_row(env.path("TRACKER"), row).get("prep") or {}
+    if not isinstance(prep, dict) or not any(isinstance(prep.get(k), list) for k in ("must_haves", "gaps")):
+        sys.exit(f"evidence: {job_arg} has no fit result (must_haves, gaps) in the tracker")
+    listed = lambda name: prep.get(name) if isinstance(prep.get(name), list) else []  # noqa: E731 (no list: none)
+    words = [str(x) for x in listed("must_haves")]
+    words += [str(g.get("what", "")) for g in listed("gaps") if isinstance(g, dict)]
+    words += [str(r.get("text", "")) for r in listed("requirements") if isinstance(r, dict)]
+    print(json.dumps(careerlib.evidence(record, " ".join(words).lower(), limit), ensure_ascii=False))
     sys.exit(0)
 if len(args) != 1:
     sys.exit(cli.usage(__doc__, __file__))
@@ -288,12 +401,16 @@ if name == "sizes":
     for row in careerlib.sizes(env, parts, profile=profile):
         print(careerlib.size_line(*row))
     sys.exit(0)
-if name not in parts["parts"]:
+if name not in parts["parts"] and name not in parts["parts2"]:
     if not parts["file"]:
         sys.exit(cli.usage(__doc__, __file__))
     sys.exit(f"{parts['file']}: no part {name!r}: the parts are {', '.join(parts['parts'])}")
-view, note = careerlib.build(parts, name, careerlib.record(env),
-                             pl.load(env) if careerlib.needs_profile(parts["parts"][name]) else None)
+record = careerlib.record(env)
+part_set = careerlib.part_set_of(parts, record)
+if name not in part_set:  # a part of the other schema's set only
+    sys.exit(f"{parts['file'] or careerlib.DEFAULTS}: no part {name!r} for a record at schema "
+             f"{careerlib.schema_of(record)}: the parts are {', '.join(part_set)}")
+view, note = careerlib.build(parts, name, record, pl.load(env) if careerlib.needs_profile(part_set[name]) else None)
 if note:
     print(note, file=sys.stderr)
 text = careerlib.text_of(view)

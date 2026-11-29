@@ -20,7 +20,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   never handed to a screen-and-prepare agent or an applier. Anything they do not answer goes to the Questions page
   with the job that needs it (`questions.py add`, RULES.md "Questions for the person").
 - Years of experience, in total or of a skill: only the master record's `form_answers.years_of_experience` line
-  (example: "Java 9, Spring 7, total 12"); a skill it does not name is a question for the person, never a count.
+  (at schema 2 `answers.years_of_experience`; example: "Java 9, Spring 7, total 12"); a skill it does not name is
+  a question for the person, never a count.
 - A written answer (essay, motivation) is built only from the records; only a missing fact is asked. A number the
   person recalled with no record behind it never goes into one. An employer's AI rule (its posting, its form, its
   page on AI in hiring) is followed: Claude does only what it allows, and the job waits for the person, also when

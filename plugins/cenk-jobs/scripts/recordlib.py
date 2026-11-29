@@ -5,7 +5,8 @@ Kinds, their job-search.env key and the path when the key is unset:
   tracker TRACKER, pipeline PIPELINE, logins LOGINS, employer-checks EMPLOYER_CHECKS: required;
   questions QUESTIONS: apply/questions.json; sessions SESSIONS: apply/sessions.json (both under JOB_SEARCH_HOME);
   searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER;
-  career MASTER_RECORD: the master record (no schema of its own: a write names the top-level keys it changed).
+  career MASTER_RECORD: the master record (a write names the top-level keys it changed; at schema 2, meta.schema 2,
+  the parts it changed are checked against career.schema.json; at schema 1 nothing is).
 These are the paths each script used before recordlib, so an install with a key unset keeps its files. Each kind's shape and vocabularies are in templates/schemas/<kind>.schema.json, a JSON Schema read by the small
 check below (no jsonschema package); a vocabulary is listed there once, and a new value is added there first.
 
@@ -249,7 +250,11 @@ def diff(kind, old, new):
     """(faults in the changed parts, the ids of the rows that changed, were added or were removed)."""
     if kind == "career":  # the master record: its "rows" are its top-level keys; their names are logged, no value
         was, now = (old if isinstance(old, dict) else {}), (new if isinstance(new, dict) else {})
-        return [], sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
+        meta = now.get("meta")
+        # At schema 2 (0.65.0) the parts a write changed are checked against career.schema.json; schema 1 has none.
+        root = schema(kind) if isinstance(meta, dict) and meta.get("schema") == 2 else None
+        problems = [f"{where}: {message}" for where, message in changed(was, now, root, root, "career")] if root else []
+        return problems, sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
     before, after = rows(kind, old), rows(kind, new)
     ids = [i for i in before if i not in after]
     problems = []

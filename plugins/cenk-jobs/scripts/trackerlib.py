@@ -637,6 +637,8 @@ def scope_of(env):
             record = json.load(fh)
     except ValueError as problem:
         raise SystemExit(f"{path}: not readable JSON ({problem})")
+    import careerlib  # here: careerlib reads the profile, which a tracker script may never need
+    careerlib.schema_of(record)  # the scope is the same key in both shapes; another shape ends here, in one line
     prefs = record.get("preferences") if isinstance(record, dict) else None
     locations = prefs.get("locations") if isinstance(prefs, dict) else None
     # An older record keeps its locations as a list: no scope there.

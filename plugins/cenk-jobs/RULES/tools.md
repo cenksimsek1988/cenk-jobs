@@ -28,6 +28,9 @@ folder>/job-search.env"`.
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the
   lists that hold something; none: `no answers`).
+- `questions.py` at schema 2: `add fact` takes an answer key of `templates/answer-keys.json` or the person's
+  `answer-keys.json` (`--new-key` adds one); `answer` writes `answers.<key>`, `typed=` to `career-log.jsonl`.
+  Example: `questions.py add fact "Shift work?" key=shift_work --new-key`.
 - `logins.py`: login state: set, seen (the connectors that answered, in one write), sync, show (`--open`: the rows
   that need the person), remove (a wrong row; refused while a job waits on it).
 - `sessions.py`: the open sessions and the order to answer them: add (after a start), drop (after an archive),
@@ -93,6 +96,13 @@ folder>/job-search.env"`.
 - The parts file: `templates/career-parts.json` holds each part's paths, person keys, computed lines and budget;
   the person's `career-parts.json` beside the master record (or `CAREER_PARTS`) narrows them and drops keys
   (`career_view.py --help`). Example: `"paths": ["decisions[scope=employer]"]` in its part screen.
+- A master record at schema 2 (`meta.schema` 2, `templates/schemas/career.schema.json`): the parts are the
+  file's `"schema 2"` set, with budgets; `form_answers.<key>` names `answers.<key>` in get, answer and set. Example:
+  `career_view.py set form_answers.notice_period '"2 months"' --old '"1 month"'` writes `answers.notice_period`.
+- `career_view.py check`: counts only, never a value. Example: `check: 12 values over 80 characters, 3 with
+  first-person words, 40 facts as one string, 5 keys outside the vocabulary, 9 items with no id`.
+- `career_view.py evidence --job <id> --limit <n>`: at schema 2, the bullets whose tags meet the job's fit
+  result, as `[{id, text}]`. Example: `evidence --job J7 --limit 5`.
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file; with `--write-back` it writes `letter_txt` and `letter_pdf` into that job of the file

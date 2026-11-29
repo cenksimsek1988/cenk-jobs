@@ -35,9 +35,9 @@ waits on the person.
   correct the prepared answers with it. Example: the prep says 6 years of Java, a later answer says 8: fill 8 and
   update the prep.
 - Years of experience (in total or of a skill) have one source: the master record's
-  `form_answers.years_of_experience` line (example: "Java 9, Spring 7, total 12"), read for every form; never
-  counted from the dates per job. A skill it does not name goes to the Questions page (`questions.py add`, kind
-  fact, key `years_of_experience`), and its answer joins that line.
+  `form_answers.years_of_experience` line (at schema 2 `answers.years_of_experience`; example: "Java 9, Spring 7,
+  total 12"), read for every form; never counted from the dates per job. A skill it does not name goes to the
+  Questions page (`questions.py add`, kind fact, key `years_of_experience`), and its answer joins that line.
 - The person must be signed in to the site: sign-ins are asked in one round, after every application that needs
   nothing from the person (RULES.md, "Apply order"). Ask them to tick "Keep me signed in" or "Remember me" where
   the site offers it, and to keep Chrome's "clear cookies when you close all windows" off. A sign-in that expired

@@ -6,6 +6,66 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.65.0] - 2026-11-29
+
+The master record in two shapes. Commit 13 of the token refactor's plan, part one (finding F17): the readers of
+the master record take schema 1 (no `meta.schema`, or 1) and schema 2 (`meta.schema` 2), and its writers write
+the shape the record is in. Nothing sets `meta.schema`: `career_view.py migrate` does, in the next release. On a
+record at schema 1 the parts, `get`, `answer`, `set` and `questions.py` give what 0.63.0 gave; the collector's
+languages do not (see Changed).
+
+### Added
+
+- `careerlib.py`: one reading layer for both shapes: `schema_of`, `answers_given`, `answer_entries`,
+  `stored_answer`, `put_answer`, `bullets`, `never_claims`, `answer_keys`. An answer at schema 2 is
+  `answers.<key>`, `{value, unit, long, as_of, source}`; its text is the value with its unit, else `long`. Example:
+  `{"value": 2, "unit": "month"}` reads `2 months`, `{"value": 75000, "unit": "EUR"}` reads `75000 EUR`. A key of
+  schema 1 on a record at 2 (a migration step not run yet) is read where the new key is missing; a top-level
+  never-claim list and `rules.never_claim` are joined.
+- Any other `meta.schema` is one line and exit 1 (a refused line in `records.py apply`, a FAIL line in
+  `check_setup.py`) for `career_view.py`, `questions.py`, `records.py`, `check_setup.py`, `workflow_args.py`,
+  `move_to_profile.py`, `searches.py` and `collect_postings.py`. Example: `MASTER_RECORD is at schema 3: this
+  plugin reads 1 and 2; update the plugin`. `track.py sync`'s script check reports that the master record cannot
+  be read. A broken entry at schema 2 is one line too. Example: `MASTER_RECORD answers.notice_period: not the
+  shape of schema 2 (templates/schemas/career.schema.json)`.
+- `templates/schemas/career.schema.json`: schema 2 (answers, experience bullets with tags, skills, scope, facts,
+  rules, a structured pay rule); only `meta.schema` is required. `recordlib.py` checks the parts a write changes
+  against it on a record at 2, as for the other records.
+- `templates/answer-keys.json`: the answer keys with type, unit and aliases (notice_period, work_permit, relocation,
+  start_date, years_of_experience, heard_from, pay_expectation, languages); the person's own `answer-keys.json`
+  beside the master record is read after it.
+- `templates/career-parts.json`: a `"schema 2"` set of parts with budgets (fit 10,000 characters, form 8,000,
+  letter 24,000, review 32,000, screen 8,000, facts none), used for a record at 2; the person's parts file may hold
+  its own. A file without one: its parts apply at schema 2 as written, and `check_setup.py` says so in a WARN line.
+  A part at 2 prints the answers as `form_answers`, each `{answer, date}` with `long` when the record holds both,
+  and never `typed`, `question` or `history`.
+- `career_view.py check`: counts only, on either schema. Example: `check: 12 values over 80 characters, 3 with
+  first-person words, 40 facts as one string, 5 keys outside the vocabulary, 9 items with no id`.
+- `career_view.py evidence --job <id> --limit <n>`: at schema 2, the bullets whose skills or domain tags meet the
+  job's must-haves, gaps and requirements, most matches first, as `[{id, text}]`. A record at 1, or a job with no
+  fit result: one line, exit 1.
+
+### Changed
+
+- `career_view.py get`, `answer` and `set` at schema 2: `form_answers.<key>` names `answers.<key>`. `set
+  form_answers.notice_period '"2 months"' --old '"1 month"'` compares `--old` with the answer's text and stores the
+  new text (`value`, or `long` over 80 characters; a number keeps the unit; today as `as_of`); the replaced entry
+  goes to `career-history.jsonl` under `answers.<key>`.
+- `career_view.py set meta.schema` and `set meta` are refused at both schemas, and so is a hand-off's `fact
+  meta.schema=...` line: `meta.schema is set by career_view.py migrate only`.
+- `questions.py` at schema 2: `add fact` refuses a key outside the answer keys (`--new-key` adds it to the person's
+  `answer-keys.json`; an alias names its key) and says when the record already holds the answer; `answer` writes
+  `answers.<key>`, the replaced entry to `career-history.jsonl` and `typed=` to `career-log.jsonl` (`{at, key,
+  typed}`), never into the record.
+- `records.py apply`: a hand-off's `fact form_answers.<key>=...` line reads `answers.<key>` on a record at 2.
+- `collect_postings.py`, at both schemas: a posting's required language is now checked against the profile's
+  `person.languages` too, then the record's `languages`, so a posting can be kept or left out differently than at
+  0.63.0. A profile that cannot be read is one line on stderr. Example: `the profile's languages are not read
+  (ValueError): the master record's alone`.
+- `check_setup.py`: the career-part lines use the schema-2 budgets on a record at 2.
+- `RULES/tools.md`, `RULES/questions.md`, `skills/apply/SKILL.md`, `references/filling-session.md`: where an answer
+  is stored at schema 2.
+
 ## [0.64.0] - 2026-11-29
 
 The search prints counts and exceptions. Commit 12 of the token refactor's plan (finding F14). Every command,

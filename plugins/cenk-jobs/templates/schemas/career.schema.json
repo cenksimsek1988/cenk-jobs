@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MASTER_RECORD at schema 2: the person's master record",
+  "description": "Read and written through careerlib.py and recordlib.py; a record with no meta.schema is schema 1, which has no schema file. Only meta.schema is required; every other key is optional and a key outside this shape is kept.",
+  "type": "object",
+  "required": ["meta"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["schema"],
+      "properties": {"schema": {"enum": [2]}}
+    },
+    "answers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/answer"}},
+    "experience": {"type": "array", "items": {"$ref": "#/$defs/job"}},
+    "skills": {"type": ["array", "object"], "items": {"$ref": "#/$defs/skill"}},
+    "scope": {"type": "object"},
+    "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}},
+    "rules": {
+      "type": "object",
+      "properties": {"never_claim": {"type": "array", "items": {"$ref": "#/$defs/never"}}}
+    },
+    "preferences": {
+      "type": "object",
+      "properties": {
+        "pay": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "object",
+              "properties": {
+                "amount": {"type": "number"},
+                "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "a three-letter currency code"},
+                "per": {"enum": ["year", "month", "day", "hour"]},
+                "gross": {"type": "boolean"}
+              }
+            },
+            "floor_pct": {"type": "number"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "a date, YYYY-MM-DD"},
+    "answer": {
+      "type": "object",
+      "properties": {
+        "value": {"type": ["string", "number", "boolean"]},
+        "unit": {"type": "string"},
+        "long": {"type": "string"},
+        "as_of": {"$ref": "#/$defs/date"},
+        "source": {"type": "string"},
+        "status": {"type": "string"}
+      }
+    },
+    "job": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "employment": {"type": "string"},
+        "bullets": {"type": "array", "items": {"$ref": "#/$defs/bullet"}}
+      }
+    },
+    "bullet": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "text": {"type": "string"},
+        "skills": {"type": "array", "items": {"type": "string"}},
+        "domain": {"type": "array", "items": {"type": "string"}},
+        "scope": {"type": "string"},
+        "years": {"type": "array", "items": {"type": "integer"}}
+      }
+    },
+    "skill": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string"},
+        "level": {"type": "string"},
+        "last_used": {"type": "integer"},
+        "evidence": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string"},
+        "value": {"type": ["string", "number", "boolean"]},
+        "as_of": {"$ref": "#/$defs/date"},
+        "source": {"type": "string"}
+      }
+    },
+    "never": {
+      "type": "object",
+      "properties": {"key": {"type": "string"}, "text": {"type": "string"}}
+    }
+  }
+}

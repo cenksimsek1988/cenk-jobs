@@ -1,0 +1,15 @@
+{
+ "_about": "The answer keys of a master record at schema 2 (answers.<key>): each with its type, unit and aliases. The person's own keys go in answer-keys.json beside the master record (questions.py add fact --new-key), read after these. types: duration (value and unit), date (YYYY-MM-DD), yes_no, text, list, money (value, unit as currency and period). An alias is another name for the key: never a key of its own.",
+ "version": 1,
+ "keys": {
+  "notice_period": {"type": "duration", "unit": "month", "aliases": ["notice", "notice_period_months"]},
+  "work_permit": {"type": "text", "unit": null, "aliases": ["work_authorisation", "work_authorization",
+                                                            "right_to_work"]},
+  "relocation": {"type": "yes_no", "unit": null, "aliases": ["willing_to_relocate", "relocate"]},
+  "start_date": {"type": "date", "unit": null, "aliases": ["earliest_start", "available_from"]},
+  "years_of_experience": {"type": "text", "unit": "year", "aliases": ["experience_years", "years_experience"]},
+  "heard_from": {"type": "text", "unit": null, "aliases": ["referral_source", "how_did_you_hear"]},
+  "pay_expectation": {"type": "money", "unit": null, "aliases": ["salary_expectation", "expected_salary", "salary"]},
+  "languages": {"type": "list", "unit": null, "aliases": ["language_levels", "spoken_languages"]}
+ }
+}

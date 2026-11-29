@@ -536,12 +536,25 @@ class Batch:
         if key.split(".")[0] in PROFILE_KEYS:
             print(f"fact {key}: the profile holds it")
             return "applied"
+        if key == "meta" or key.split(".")[:2] == ["meta", "schema"]:
+            print(f"line {n}: refused: meta.schema is set by career_view.py migrate only")
+            return "refused"
         try:
             holder = rl.load(self.env, "career", None)[0]
         except (SystemExit, ValueError):
             holder = None
         if not isinstance(holder, dict):
             print(f"line {n}: refused: no readable master record (MASTER_RECORD)")
+            return "refused"
+        import careerlib
+        try:
+            names = key.split(".")
+            if careerlib.schema_of(holder) == 2 and names[0] == "form_answers" and len(names) == 2:
+                # At schema 2 form_answers.<key> names answers.<key>, as career_view.py set reads it.
+                held, _, entry = careerlib.stored_answer(holder, names[1])
+                holder = {"form_answers": {names[1]: entry}} if held else {}
+        except SystemExit as shape:
+            print(f"line {n}: refused: {shape}")
             return "refused"
         for part in key.split("."):
             if not isinstance(holder, dict) or part not in holder:

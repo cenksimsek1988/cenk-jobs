@@ -339,7 +339,7 @@ def rocketship_title_page(data):
     return "query" not in data or bool((data.get("query") or {}).get("jobsInput"))
 
 
-LANGUAGES = None  # the words of the person's languages, from the master record's "languages" (read once)
+LANGUAGES = None  # the words of the person's languages: the profile's, then the master record's (read once)
 LANGUAGE_LEFT = {}  # a required language the records do not list -> the postings it left out this run
 # A language's own name, accents dropped, read as its English one, so the record may spell it either way.
 NATIVE_NAMES = {"deutsch": "german", "turkce": "turkish", "espanol": "spanish", "castellano": "spanish",
@@ -356,18 +356,33 @@ def language_words(text):
 
 
 def known_languages():
-    """The words of the languages the master record lists (strings, or {"language": ...}); empty when it lists none."""
+    """The words of the person's languages (strings, or {"language": ...}): the profile's person.languages first,
+    then the master record's languages, in both of its shapes (0.65.0); empty when neither lists one."""
     global LANGUAGES
     if LANGUAGES is None:
+        import careerlib
+        import profilelib
         LANGUAGES = set()
         env = globals().get("ENV")  # set by main(); a test may call this without it
         path = env.path("MASTER_RECORD") if env is not None and env.get("MASTER_RECORD") else ""
         try:
+            profile = profilelib.load(env) if env is not None else {}
+            problem = "error" if profile.get("error") else ""  # cenk-base's error text may hold a value: not shown
+        except (Exception, SystemExit) as fault:  # noqa: BLE001 (a profile that cannot be read leaves the record's)
+            profile, problem = {}, type(fault).__name__
+        if problem:  # said once: LANGUAGES is read once a run
+            progress(f"the profile's languages are not read ({problem}): the master record's alone")
+        own = (profile.get("data") or {}).get("person") if not problem else None
+        items = own.get("languages") if isinstance(own, dict) and isinstance(own.get("languages"), list) else []
+        try:
             with open(path, encoding="utf-8") as fh:
-                items = (json.load(fh) or {}).get("languages") or []
+                record = json.load(fh) or {}
         except (OSError, ValueError, AttributeError):
-            items = []
-        for item in items if isinstance(items, list) else []:
+            record = {}
+        if isinstance(record, dict):
+            careerlib.schema_of(record)  # the same key in both shapes; another shape ends here, in one line
+            items = items + (record.get("languages") if isinstance(record.get("languages"), list) else [])
+        for item in items:
             name = item.get("language") or item.get("name") if isinstance(item, dict) else item
             if name:
                 LANGUAGES |= language_words(name)

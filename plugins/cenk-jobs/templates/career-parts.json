@@ -52,5 +52,56 @@
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
   }
+ },
+ "schema 2": {
+  "_about": "The parts for a master record at schema 2 (meta.schema 2): fixed field lists and budgets. The answers print as form_answers; no part prints typed, question or history.",
+  "screen": {
+   "budget": 8000,
+   "paths": ["preferences.employer_rules", "decisions"],
+   "person": [],
+   "extra": []
+  },
+  "fit": {
+   "budget": 10000,
+   "paths": ["profile", "employment_timeline", "education", "skills", "scope", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+   "person": ["languages", "location", "nationality", "work_authorisation"],
+   "extra": []
+  },
+  "facts": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope", "facts",
+             "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
+             "preferences.availability", "form_answers", "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  },
+  "form": {
+   "budget": 8000,
+   "paths": ["profile", "employment_timeline", "education", "skills", "scope", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["form_answers", "never_claim", "employment", "form_facts"]
+  },
+  "letter": {
+   "budget": 24000,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope",
+             "facts[]{key,value}", "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
+             "preferences.availability", "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  },
+  "review": {
+   "budget": 32000,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope",
+             "facts[]{key,value}", "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
+             "preferences.availability", "form_answers", "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  }
  }
 }

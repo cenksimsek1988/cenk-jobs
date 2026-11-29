@@ -91,6 +91,8 @@ def slug(text):
 
 
 master = read(master_path) or {}
+import careerlib  # noqa: E402
+careerlib.schema_of(master)  # the keys it moves are the same in both shapes; another shape ends here, in one line
 personal = read(personal_path)
 moves = []  # {key, value, source: (file label, [path parts]), confirm}
 by_hand = []  # lines

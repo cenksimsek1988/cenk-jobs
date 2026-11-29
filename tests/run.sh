@@ -10476,6 +10476,565 @@ check "0.64.0 sync: the funnel row once, the counts per grade, this journal's jo
 check "0.64.0 variants funnel after a sync: no second row, nothing rewritten; another run appends" \
     t64 funnel
 check "0.64.0 text: the search skill's new calls and kept rules, the tools rule, the scripts' help" t64 text
+
+# --- 0.65.0 (the plan's commit 13, part one): the career record in two shapes ---
+# h65a: a made-up record at schema 1; h65b: the same facts at schema 2, written by hand; h65c: records at schema 3.
+# Each home: every part, sizes, the setup check, get, answer, set, check, evidence, questions.py add and answer, the
+# collector's languages; the record is kept after every write command (n65-<name>.json) to see that nothing set
+# meta.schema. Made-up pay figures (61000, 75000) and answers: none may reach a line check or evidence prints.
+for h65 in h65a h65b h65c h65d h65e; do mkhome "$T/$h65" flat; done
+cat >"$T/f65.py" <<'PYEOF'
+import json
+import os
+import sys
+
+SUMMARY = "I built payment services for ten years at Acme and Beta Ltd, leading teams of up to five engineers."
+COMMON = {
+    "profile": {"headline": "Backend engineer", "summary": SUMMARY},
+    "employment_timeline": [{"employer": "Acme", "from": "2019-03", "to": "2024-06"}],
+    "education": [{"school": "Example University", "degree": "BSc Computer Science"}],
+    "certificates": [{"name": "Example Cloud Practitioner", "year": 2022}],
+    "languages": ["Italian"],
+    "cv_rules": [{"rule": "two pages", "date": "2026-11-01"}],
+    "private_extra": "kept as stored",
+}
+JOB = {"id": "acme", "employer": "Acme", "title": "Senior Engineer", "from": "2019-03", "to": "2024-06"}
+ONE = {"id": "acme-1", "text": "Led a team of five; ran hiring and the release plan."}
+TWO = {"id": "acme-2", "text": "Moved the payments service to Java 21."}
+THREE = {"id": "acme-3", "text": "Wrote the team's Go tooling."}
+RECORD1 = dict(COMMON, **{
+    "experience": [dict(JOB, achievements=[ONE, TWO, THREE])],
+    "skills": {"levels": {"Java": "expert"}},
+    "preferences": {"locations": {"places": ["Rome"]}, "work_modes": ["remote"],
+                    "pay": {"private": True, "rules": [{"city": "Rome", "min": 61000}]}},
+    "notes": ["contract.type: permanent (2026-11-06)"],
+    "form_answers": {
+        "notice_period": {"answer": "1 month", "date": "2026-11-05", "source": "chat",
+                          "question": "What is your notice period?", "typed": "typed-notice"},
+        "relocation": {"answer": "no", "date": "2026-11-06", "source": "chat"},
+        "visa": {"answer": "not needed", "date": "2026-11-07", "source": "chat", "status": "pending"}},
+    "never_claim": ["a PhD"],
+})
+RECORD2 = dict(COMMON, **{
+    "meta": {"schema": 2},
+    "experience": [dict(JOB, employment="employment.acme-2019", bullets=[
+        dict(ONE, skills=["leadership", "hiring"], domain=["payments"], scope="team:5", years=[2023, 2024]),
+        dict(TWO, skills=["java"], domain=[]), dict(THREE, skills=["go"])])],
+    "skills": [{"key": "java", "level": "hands_on", "last_used": 2024, "evidence": ["acme-2"]}],
+    "scope": {"largest_team": 5, "managers_reporting": False},
+    "facts": [{"key": "contract.type", "value": "permanent", "as_of": "2026-11-06", "source": "chat"}],
+    "rules": {"never_claim": [{"key": "phd", "text": "a PhD"}]},
+    "preferences": {"locations": {"places": ["Rome"]}, "work_modes": ["remote"],
+                    "pay": {"target": {"amount": 75000, "currency": "EUR", "per": "year", "gross": True},
+                            "floor_pct": 10}},
+    "answers": {
+        "notice_period": {"value": 1, "unit": "month", "as_of": "2026-11-05", "source": "chat"},
+        "relocation": {"value": "no", "long": "Open to moving inside Italy only.", "as_of": "2026-11-06",
+                       "source": "chat", "typed": "typed-relocation", "question": "Would you relocate?"},
+        "visa": {"value": "not needed", "as_of": "2026-11-07", "source": "chat", "status": "pending"}},
+})
+# The same at 2 with what check counts: a fact as one string, a key outside the vocabulary, an item with no id.
+LOOSE = dict(RECORD2, facts=RECORD2["facts"] + ["contract.hours: 40 (2026-11-06)"],
+             answers=dict(RECORD2["answers"], favourite_colour={"value": "blue", "as_of": "2026-11-06"}),
+             experience=RECORD2["experience"] + [{"employer": "Beta Ltd", "bullets": [{"text": "Built an API."}]}])
+PROFILE = {"person": {"name": "Jane Doe", "email": "jane@example.com", "languages": [{"language": "Deutsch"}],
+                      "location": "Rome, Italy"}}
+TRACKER = {"jobs": [
+    {"id": "E1", "company": "Acme", "title": "Engineering Lead", "url": "https://example.com/e1", "status": "pending",
+     "prep": {"must_haves": ["5 years of Java", "hiring experience"],
+              "gaps": [{"kind": "domain", "what": "no payments background named"}]}},
+    # A fit result whose gaps and requirements are no lists: they count as none.
+    {"id": "E2", "company": "Acme", "title": "Java Engineer", "url": "https://example.com/e2", "status": "pending",
+     "prep": {"must_haves": ["Java"], "gaps": "none", "requirements": {"text": "hiring"}}},
+    {"id": "F2", "company": "Beta Ltd", "title": "Analyst", "url": "https://example.com/f2", "status": "found"}]}
+LONG = "Yes, from the first of February; a later date is possible when the notice period at Acme runs longer."
+# Half migrated, at 2: one answer only in form_answers, achievements in one item, an empty bullets list beside
+# achievements in another, bullets in a third, and a top-level never-claim list beside rules.never_claim.
+HALF = dict(RECORD2, **{
+    "experience": [dict(JOB, achievements=[dict(ONE, skills=["hiring"])]),
+                   {"id": "beta", "employer": "Beta Ltd", "title": "Engineer", "bullets": [],
+                    "achievements": [dict(TWO, skills=["java"])]},
+                   {"id": "gamma", "employer": "Gamma Inc", "title": "Lead", "bullets": [dict(THREE, skills=["go"])]}],
+    "form_answers": {"relocation": {"answer": "no", "date": "2026-11-06", "source": "chat"}},
+    "answers": {"notice_period": {"value": 1, "unit": "month", "as_of": "2026-11-05", "source": "chat"}},
+    "never_claim": ["a PhD"], "rules": {"never_claim": [{"key": "msc", "text": "an MSc"}]}})
+# The person's parts file with no "schema 2" set: their fit leaves out the pay rule.
+OWN_PARTS = {"version": 1, "parts": {"fit": {"paths": ["profile", "skills", "preferences.locations"]}}}
+SHOE_Q = {"kind": "fact", "text": "Your shoe size?", "status": "open", "asked": "2026-11-01", "jobs": [],
+          "key": "shoe_size"}
+NOTICE_Q = {"kind": "fact", "text": "What is your notice period?", "status": "open", "asked": "2026-11-20",
+            "jobs": [], "key": "notice_period"}
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def main(mode, home=""):
+    record = f"{home}/career-records/career.json"
+    if mode in ("record1", "record2"):
+        write(record, RECORD1 if mode == "record1" else RECORD2)
+        write(f"{home}/profile/profile.json", PROFILE)
+        write(f"{home}/apply/targets.json", TRACKER)
+    elif mode == "loose":
+        write(record, LOOSE)
+    elif mode == "schema3":
+        write(record, dict(RECORD2, meta={"schema": 3}))
+        write(f"{home}/apply/targets.json", TRACKER)
+        write(f"{home}/apply/questions.json", {"questions": {"fact-notice-period": NOTICE_Q}})
+    elif mode == "half":  # plus a question asked before the vocabulary, and a profile that cannot be read
+        write(record, HALF)
+        write(f"{home}/apply/targets.json", TRACKER)
+        write(f"{home}/apply/questions.json", {"questions": {"fact-shoe-size": SHOE_Q}})
+        with open(f"{home}/profile/profile.json", "w", encoding="utf-8") as f:
+            f.write("{")
+    elif mode == "own-parts":
+        write(f"{home}/career-records/career-parts.json", OWN_PARTS)
+    elif mode == "broken":  # an answer at 2 that is no object
+        write(record, dict(RECORD2, answers={"notice_period": "1 month"}))
+    elif mode == "old1":  # the stored entry, as set --old takes it at schema 1
+        print(json.dumps(RECORD1["form_answers"]["notice_period"]))
+    elif mode == "long":
+        print(LONG)
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f65() { "$PY" -I "$T/f65.py" "$@"; }
+# run65 <name> <command ...>: stdout in n65-<name>.out; stderr, then the exit code, in n65-<name>.err.
+run65() { name65=$1; shift; "$@" >"$T/n65-$name65.out" 2>"$T/n65-$name65.err"; echo "exit=$?" >>"$T/n65-$name65.err"; }
+# snap65 <name>: the record as the last command left it.
+snap65() { cp "$H/career-records/career.json" "$T/n65-$1.json"; }
+c65() { "$PY" -I "$S/career_view.py" "$@" --env "$ENVF"; }
+s65() { "$PY" -I "$S/check_setup.py" "$@" --env "$ENVF"; }
+l65() {
+    "$PY" -I -c '
+import sys
+sys.stdout.reconfigure(errors="replace")
+sys.path.insert(0, sys.argv[1])
+import collect_postings as c, jsenv
+c.ENV = jsenv.load(sys.argv[2])
+print(" ".join(sorted(c.known_languages())))
+' "$S" "$ENVF"
+}
+LONG65=$(f65 long)
+for s65 in a b; do
+    use "$T/h65$s65"
+    f65 "record$([ "$s65" = a ] && echo 1 || echo 2)" "$H"
+    for p65 in screen fit facts form letter review; do run65 "$s65-$p65" c65 "$p65"; done
+    run65 "$s65-sizes" c65 sizes
+    run65 "$s65-setup" s65 --all
+    run65 "$s65-get" c65 get form_answers.notice_period
+    run65 "$s65-get-all" c65 get form_answers
+    run65 "$s65-answer" c65 answer notice_period
+    run65 "$s65-answer-pending" c65 answer visa
+    run65 "$s65-check" c65 check
+    run65 "$s65-evidence" c65 evidence --job E1
+    run65 "$s65-evidence1" c65 evidence --job E1 --limit 1
+    run65 "$s65-evidence-nofit" c65 evidence --job F2
+    run65 "$s65-evidence0" c65 evidence --job E1 --limit 0
+    run65 "$s65-evidence-e2" c65 evidence --job E2
+    run65 "$s65-languages" l65
+    run65 "$s65-set-wrong" c65 set form_answers.notice_period '"2 months"' --old '"3 months"'
+    snap65 "$s65-set-wrong"
+    if [ "$s65" = a ]; then old65=$(f65 old1); else old65='"1 month"'; fi
+    run65 "$s65-set" c65 set form_answers.notice_period '"2 months"' --old "$old65"
+    snap65 "$s65-set"
+    run65 "$s65-set-long" c65 set form_answers.relocation "\"$LONG65\""
+    snap65 "$s65-set-long"
+    run65 "$s65-answer-set" c65 answer notice_period
+    run65 "$s65-add-notice" questions add fact "What is your notice period?" key=notice_period
+    run65 "$s65-q-answer" questions answer fact-notice-period "3 months" "typed=three months"
+    snap65 "$s65-q-answer"
+    run65 "$s65-add-start" questions add fact "When can you start?" key=start_date
+    run65 "$s65-q-long" questions answer fact-start-date "$LONG65"
+    snap65 "$s65-q-long"
+    run65 "$s65-add-unknown" questions add fact "Your favourite colour?" key=favourite_colour
+    run65 "$s65-add-alias" questions add fact "Do you have the right to work?" key=right_to_work
+    run65 "$s65-add-visa" questions add fact "Do you need a visa?" key=visa
+    run65 "$s65-add-links" questions add fact "See https://a.example/1 and https://b.example/2" key=shift_work \
+        job=F1 --new-key
+    run65 "$s65-add-new" questions add fact "Your favourite colour?" key=favourite_colour --new-key
+    snap65 "$s65-add-new"
+    # A pending answer set to its own text is stored as settled; meta.schema and meta are never set.
+    run65 "$s65-set-pending" c65 set form_answers.visa '"not needed"'
+    run65 "$s65-answer-visa" c65 answer visa
+    snap65 "$s65-set-pending"
+    run65 "$s65-set-meta" c65 set meta.schema 3
+    run65 "$s65-set-meta-all" c65 set meta '{"schema": 1}'
+    mkdir -p "$H/handoffs"
+    printf '%s\n' 'fact meta.schema=3' >"$H/handoffs/meta65.md"
+    run65 "$s65-apply-meta" "$PY" -I "$S/records.py" apply "$H/handoffs/meta65.md" --session local_coord --env "$ENVF"
+    snap65 "$s65-meta"
+    [ -f "$H/career-records/answer-keys.json" ] && cp "$H/career-records/answer-keys.json" "$T/n65-$s65-keys.json"
+    [ -f "$H/career-records/career-history.jsonl" ] && cp "$H/career-records/career-history.jsonl" "$T/n65-$s65-history.jsonl"
+    [ -f "$H/career-records/career-log.jsonl" ] && cp "$H/career-records/career-log.jsonl" "$T/n65-$s65-log.jsonl"
+done
+use "$T/h65b"
+f65 loose "$H"
+run65 b-check-loose c65 check
+# h65d: a hand-off's fact lines on a record at 2 (records.py apply): form_answers.<key> names answers.<key>.
+use "$T/h65d"
+f65 record2 "$H"
+mkdir -p "$H/handoffs"
+printf '%s\n' 'fact form_answers.relocation=yes' 'fact form_answers.heard_from="a friend"' >"$H/handoffs/fact65.md"
+run65 d-apply "$PY" -I "$S/records.py" apply "$H/handoffs/fact65.md" --session local_coord --env "$ENVF"
+snap65 d-apply
+# The person's parts file with no "schema 2" set: their fit applies as written at 2 (no pay rule); a WARN line.
+f65 own-parts "$H"
+run65 d-fit c65 fit
+run65 d-setup s65 --all
+# h65e: a half-migrated record at 2, a question asked before the vocabulary, a profile that cannot be read.
+use "$T/h65e"
+f65 half "$H"
+for p65 in form letter review facts; do run65 "e-$p65" c65 "$p65"; done
+run65 e-answer c65 answer relocation
+run65 e-get c65 get form_answers.relocation
+run65 e-check c65 check
+run65 e-evidence c65 evidence --job E1
+run65 e-languages l65
+run65 e-q-shoe questions answer fact-shoe-size "42"
+snap65 e-q-shoe
+run65 e-check-shoe c65 check
+use "$T/h65c"
+f65 schema3 "$H"
+cp "$H/career-records/career.json" "$T/n65-c-before.json"
+for p65 in fit sizes check scope; do run65 "c-$p65" c65 "$p65"; done
+run65 c-get c65 get profile
+run65 c-answer c65 answer notice_period
+run65 c-set c65 set form_answers.notice_period '"2 months"'
+run65 c-evidence c65 evidence --job E1
+run65 c-add questions add fact "When can you start?" key=start_date
+run65 c-q-answer questions answer fact-notice-period "3 months"
+run65 c-setup s65
+run65 c-languages l65
+mkdir -p "$H/handoffs"
+printf '%s\n' 'fact form_answers.notice_period="2 months"' >"$H/handoffs/fact65.md"
+run65 c-apply "$PY" -I "$S/records.py" apply "$H/handoffs/fact65.md" --session local_coord --env "$ENVF"
+w65() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
+run65 c-args w65 --screen Acme --out "$T/r65w"
+run65 c-due searches due
+run65 c-move "$PY" -I "$S/move_to_profile.py" --env "$ENVF"
+snap65 c-after
+f65 broken "$H"
+for p65 in form sizes; do run65 "c-broken-$p65" c65 "$p65"; done
+run65 c-broken-answer c65 answer notice_period
+snap65 c-broken-before
+run65 c-broken-q questions answer fact-notice-period "3 months"
+snap65 c-broken-after
+run65 c-broken-setup s65
+cat >"$T/t65.py" <<'PYEOF'
+import datetime
+import json
+import os
+import sys
+
+part, tmp, scripts = sys.argv[1:4]
+sys.path.insert(0, tmp)
+sys.path.insert(0, scripts)
+import f65  # noqa: E402  (the made-up records)
+
+out = lambda name: open(f"{tmp}/n65-{name}.out", encoding="utf-8").read()  # noqa: E731
+err = lambda name: open(f"{tmp}/n65-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+view = lambda name: json.loads(out(name))  # noqa: E731
+rec = lambda name: json.load(open(f"{tmp}/n65-{name}.json", encoding="utf-8"))  # noqa: E731
+lines = lambda name: [json.loads(x) for x in open(f"{tmp}/n65-{name}", encoding="utf-8")]  # noqa: E731
+code = lambda name: err(name)[-1]  # noqa: E731
+TODAY = datetime.date.today().isoformat()
+SIX = ("screen", "fit", "facts", "form", "letter", "review")
+# Values none of check, evidence's refusals or a schema-3 line may print: pay figures, answers, the person's words.
+SECRET = ("61000", "75000", "1 month", "not needed", "Open to moving", "typed-", "three months", "blue", "I built")
+WRITES = ("set-wrong", "set", "set-long", "q-answer", "q-long", "add-new", "set-pending", "meta")
+BUDGETS = {"screen": 8000, "fit": 10000, "facts": None, "form": 8000, "letter": 24000, "review": 32000}
+
+
+def clean(name):
+    """One command's printed lines hold no value of SECRET."""
+    text = out(name) + "\n".join(err(name))
+    assert not any(v in text for v in SECRET), (name, text[:300])
+
+
+if part == "parts":
+    for s in "ab":
+        for name in SIX:
+            assert code(f"{s}-{name}") == "exit=0", (s, name, err(f"{s}-{name}"))
+    # The form part's answers are the same from both shapes; the review's too, by answer and date.
+    assert view("a-form")["form_answers"] == view("b-form")["form_answers"] == {"notice_period": "1 month",
+                                                                               "relocation": "no"}
+    for name in ("review",):
+        one, two = view(f"a-{name}")["form_answers"], view(f"b-{name}")["form_answers"]
+        assert {k: (v["answer"], v["date"]) for k, v in one.items()} == \
+            {k: (v["answer"], v["date"]) for k, v in two.items()}, (name, one, two)
+    # facts prints the record as stored at 1 (no parts file of the person's, as at 0.61.0): the texts of the
+    # settled answers are the ones the part at 2 prints.
+    one, two = view("a-facts")["form_answers"], view("b-facts")["form_answers"]
+    assert {k: v["answer"] for k, v in one.items() if v.get("status") != "pending"} == \
+        {k: v["answer"] for k, v in two.items()} == {"notice_period": "1 month", "relocation": "no"}, (one, two)
+    # At 2: {answer, date}, long beside them when the record holds value and long; no typed, question, history.
+    assert view("b-review")["form_answers"] == {"notice_period": {"answer": "1 month", "date": "2026-11-05"},
+        "relocation": {"answer": "no", "date": "2026-11-06", "long": "Open to moving inside Italy only."}}
+    for name in SIX:
+        text = out(f"b-{name}")
+        assert "typed-" not in text and "Would you relocate?" not in text and '"history"' not in text, name
+        assert "not needed" not in text, name  # the pending answer
+    # The parts at 2 name the bullets, the never-claim rules, the scope and the facts.
+    letter = view("b-letter")
+    # experience whole (G14): every key of an item and of its bullets, as stored.
+    assert letter["experience"] == f65.RECORD2["experience"] == view("b-review")["experience"], letter["experience"]
+    assert letter["never_claim"] == [{"key": "phd", "text": "a PhD"}] and letter["scope"] == f65.RECORD2["scope"]
+    assert letter["facts"] == [{"key": "contract.type", "value": "permanent"}], letter.get("facts")
+    assert view("a-letter")["never_claim"] == ["a PhD"]
+    assert view("b-fit")["skills"] == f65.RECORD2["skills"] and "form_answers" not in view("b-fit")
+elif part == "sizes":
+    for s in "ab":
+        got = out(f"{s}-sizes").splitlines()
+        assert [x.split(" ")[0] for x in got] == list(SIX), got
+        for x, name in zip(got, SIX):
+            budget = BUDGETS[name] if s == "b" else None
+            assert (f"(budget {budget:,}): ok" in x if budget else "budget" not in x), (s, x)
+        setup = [x for x in out(f"{s}-setup").splitlines() if " career part " in x]
+        assert len(setup) == 6, setup
+        for x, name in zip(setup, SIX):
+            budget = BUDGETS[name] if s == "b" else None
+            assert x.startswith(f"OK    career part {name} - ") and (
+                f", budget {budget:,}" in x if budget else "budget" not in x), (s, x)
+elif part == "getset":
+    one, two = f65.RECORD1, f65.RECORD2
+    assert json.loads(out("a-get")) == one["form_answers"]["notice_period"] and out("b-get") == '"1 month"\n'
+    assert json.loads(out("b-get-all")) == {"notice_period": "1 month", "relocation": "no"}
+    assert out("a-answer") == out("b-answer") == "1 month\n"
+    assert err("b-answer-pending") == ["not in the records", "exit=1"], err("b-answer-pending")
+    for s, record in (("a", one), ("b", two)):
+        # A wrong --old: refused, exit 3, the record as it was; the right one: written, once, with its history.
+        assert code(f"{s}-set-wrong") == "exit=3" and rec(f"{s}-set-wrong") == record, err(f"{s}-set-wrong")
+        assert out(f"{s}-set") == "ok form_answers.notice_period\n", (out(f"{s}-set"), err(f"{s}-set"))
+        assert out(f"{s}-answer-set") == "2 months\n", out(f"{s}-answer-set")
+        history, top = lines(f"{s}-history.jsonl"), "form_answers" if s == "a" else "answers"
+        assert [h["key"] for h in history[:2]] == [f"{top}.notice_period", f"{top}.relocation"], history
+        # meta.schema and meta are never set, by set or by a hand-off's fact line (G1).
+        for name in ("set-meta", "set-meta-all"):
+            assert out(f"{s}-{name}") == "" and err(f"{s}-{name}") == [
+                "meta.schema is set by career_view.py migrate only", "exit=1"], (s, name, err(f"{s}-{name}"))
+        assert "line 1: refused: meta.schema is set by career_view.py migrate only" in out(f"{s}-apply-meta"), \
+            out(f"{s}-apply-meta")
+        assert rec(f"{s}-meta") == rec(f"{s}-set-pending")
+        # A pending answer set to the same text: stored as settled, then answer prints it (G6).
+        assert out(f"{s}-set-pending") == "ok form_answers.visa\n" and out(f"{s}-answer-visa") == "not needed\n", \
+            (out(f"{s}-set-pending"), err(f"{s}-set-pending"), err(f"{s}-answer-visa"))
+    assert rec("b-set-pending")["answers"]["visa"] == {"value": "not needed", "as_of": TODAY, "source": "chat"}
+    assert rec("a-set")["form_answers"]["notice_period"] == "2 months"
+    assert rec("a-set-long")["form_answers"]["relocation"] == f65.LONG
+    assert lines("a-history.jsonl")[0]["old"] == one["form_answers"]["notice_period"]
+    # At 2 the set writes answers.<key> and keeps every other key of the record, and of the entry, as stored.
+    after = rec("b-set")
+    assert after["answers"]["notice_period"] == {"value": "2 months", "as_of": TODAY, "source": "chat"}, after
+    assert {k: v for k, v in after.items() if k != "answers"} == {k: v for k, v in two.items() if k != "answers"}
+    assert {k: v for k, v in after["answers"].items() if k != "notice_period"} == \
+        {k: v for k, v in two["answers"].items() if k != "notice_period"}
+    assert "form_answers" not in after
+    assert lines("b-history.jsonl")[0]["old"] == two["answers"]["notice_period"]
+    long = rec("b-set-long")["answers"]["relocation"]
+    assert long == {"long": f65.LONG, "as_of": TODAY, "source": "chat", "typed": "typed-relocation",
+                    "question": "Would you relocate?"}, long
+elif part == "questions":
+    # At 1: what 0.63.0 stored (answer, date, source, typed, history, question); the log file is not made.
+    a = rec("a-q-answer")["form_answers"]["notice_period"]
+    assert a == {"answer": "3 months", "date": TODAY, "source": "Questions page, read by Claude",
+                 "typed": "three months", "history": [{"answer": "2 months"}],
+                 "question": "What is your notice period?"}, a
+    assert rec("a-q-long")["form_answers"]["start_date"]["answer"] == f65.LONG
+    assert not os.path.exists(f"{tmp}/n65-a-log.jsonl")
+    assert code("a-add-unknown") == "exit=0" and code("a-add-alias") == "exit=0", (err("a-add-unknown"),)
+    assert not os.path.exists(f"{tmp}/n65-a-keys.json") and "already holds" not in out("a-add-notice")
+    # At 2: {value or long, as_of, source}; the replaced entry in the history, the typing only in the log.
+    b = rec("b-q-answer")["answers"]["notice_period"]
+    assert b == {"value": "3 months", "as_of": TODAY, "source": "Questions page, read by Claude"}, b
+    assert "three months" not in json.dumps(rec("b-q-answer")) and "form_answers" not in rec("b-q-answer")
+    log = lines("b-log.jsonl")
+    assert len(log) == 1 and set(log[0]) == {"at", "key", "typed"} and log[0]["key"] == "notice_period" \
+        and log[0]["typed"] == "three months", log
+    history = lines("b-history.jsonl")
+    assert history[2]["key"] == "answers.notice_period" and history[2]["old"]["value"] == "2 months", history
+    start = rec("b-q-long")["answers"]["start_date"]
+    assert start == {"long": f65.LONG, "as_of": TODAY, "source": "chat"}, start
+    assert {k: v for k, v in rec("b-q-long").items() if k != "answers"} == \
+        {k: v for k, v in f65.RECORD2.items() if k != "answers"}
+    # add fact: a key the record answers is said; an unknown key refused; an alias named; --new-key adds it.
+    assert "the master record already holds an answer for notice_period" in out("b-add-notice"), out("b-add-notice")
+    assert "1 month" not in out("b-add-notice") and "2 months" not in out("b-add-notice")
+    assert code("b-add-unknown") == "exit=1" and "--new-key adds it" in err("b-add-unknown")[0], err("b-add-unknown")
+    assert code("b-add-alias") == "exit=1" and "key=work_permit" in err("b-add-alias")[0], err("b-add-alias")
+    # visa is no alias of work_permit (G15): a key of its own, outside the vocabulary.
+    assert code("b-add-visa") == "exit=1" and "--new-key adds it" in err("b-add-visa")[0], err("b-add-visa")
+    # An add refused for another reason leaves no new key behind (G9).
+    assert code("b-add-links") == "exit=1" and "shift_work" not in json.dumps(json.load(open(
+        f"{tmp}/n65-b-keys.json", encoding="utf-8"))), err("b-add-links")
+    assert code("b-add-new") == "exit=0" and "answer key favourite_colour added" in out("b-add-new")
+    keys = json.load(open(f"{tmp}/n65-b-keys.json", encoding="utf-8"))
+    assert list(keys["keys"]) == ["favourite_colour"], keys
+    assert rec("b-add-new") == rec("b-q-long")  # adding a question writes nothing into the record
+elif part == "check":
+    # Counts on both, numbers only: the long first-person summary, the fact kept as one string, visa (an alias).
+    want = "check: 1 values over 80 characters, 1 with first-person words, {} facts as one string, {} keys " \
+           "outside the vocabulary, {} items with no id\n"
+    assert out("a-check") == want.format(1, 1, 0), out("a-check")
+    assert out("b-check") == want.format(0, 1, 0), out("b-check")
+    # favourite_colour is the person's own key by now (add fact --new-key): only visa is outside.
+    assert out("b-check-loose") == want.format(1, 1, 2), out("b-check-loose")
+    for name in ("a-check", "b-check", "b-check-loose"):
+        clean(name)
+        assert code(name) == "exit=0"
+elif part == "evidence":
+    assert view("b-evidence") == [{"id": "acme-1", "text": f65.ONE["text"]}, {"id": "acme-2", "text": f65.TWO["text"]}]
+    assert view("b-evidence1") == [{"id": "acme-1", "text": f65.ONE["text"]}]
+    assert err("b-evidence-nofit") == ["evidence: F2 has no fit result (must_haves, gaps) in the tracker", "exit=1"]
+    assert out("a-evidence") == "" and code("a-evidence") == "exit=1" and "schema 1" in err("a-evidence")[0]
+    for name in ("a-evidence", "b-evidence-nofit"):
+        clean(name)
+    # G10: --limit below 1 refused; gaps and requirements that are no lists count as none.
+    assert err("b-evidence0") == ["evidence: --limit takes a number above 0", "exit=1"], err("b-evidence0")
+    assert view("b-evidence-e2") == [{"id": "acme-2", "text": f65.TWO["text"]}], (out("b-evidence-e2"),
+                                                                                  err("b-evidence-e2"))
+elif part == "collect":
+    assert out("a-languages") == out("b-languages") == "german italian\n", (out("a-languages"), out("b-languages"))
+elif part == "schema3":
+    line = "MASTER_RECORD is at schema 3: this plugin reads 1 and 2; update the plugin"
+    for name in ("c-fit", "c-sizes", "c-check", "c-scope", "c-get", "c-answer", "c-set", "c-evidence", "c-add",
+                 "c-q-answer", "c-languages"):
+        assert out(name) == "" and err(name) == [line, "exit=1"], (name, out(name)[:200], err(name))
+    assert f"FAIL  Master record shape - {line}" in out("c-setup") and code("c-setup") == "exit=1", out("c-setup")
+    assert " career part " not in out("c-setup")
+    assert f"line 1: refused: {line}" in out("c-apply"), out("c-apply")
+    for name in ("c-args", "c-due", "c-move"):
+        assert err(name) == [line, "exit=1"], (name, out(name)[:200], err(name))
+    # searches.py due first says, on stdout, that it has no saved search: its own line, no value of the record.
+    assert out("c-args") == out("c-move") == "" and out("c-due").startswith("no saved search: "), out("c-due")
+    # A record at 2 whose answer is no object: one line naming its place, exit 1, no value, no traceback.
+    broken = "MASTER_RECORD answers.notice_period: not the shape of schema 2 (templates/schemas/career.schema.json)"
+    for name in ("c-broken-form", "c-broken-sizes", "c-broken-answer", "c-broken-q"):
+        assert out(name) == "" and err(name) == [broken, "exit=1"], (name, err(name))
+    assert rec("c-broken-before") == rec("c-broken-after")
+    # check_setup: the broken answer is a FAIL line, and the check goes on to its end (G5).
+    assert f"FAIL  Master record shape - {broken}" in out("c-broken-setup"), out("c-broken-setup")
+    assert " career part " not in out("c-broken-setup") and code("c-broken-setup") == "exit=1"
+    assert rec("c-before") == rec("c-after")
+elif part == "schemafile":
+    import recordlib
+    sch = recordlib.schema("career")
+    assert recordlib.faults(f65.RECORD2, sch, sch, "career") == []
+    assert recordlib.faults({"answers": {}}, sch, sch, "career") == [("career", "has no meta")]
+    bad = dict(f65.RECORD2, answers={"notice_period": {"value": 1, "as_of": "5 Nov"}})
+    assert [w for w, _ in recordlib.faults(bad, sch, sch, "career")] == ["career answers notice_period as_of"]
+    keys = json.load(open(f"{scripts}/../templates/answer-keys.json", encoding="utf-8"))["keys"]
+    for key in ("notice_period", "work_permit", "relocation", "start_date", "years_of_experience", "heard_from",
+                "pay_expectation", "languages"):
+        assert set(keys[key]) == {"type", "unit", "aliases"}, key
+elif part == "handoff":
+    # records.py apply: a fact line replaces answers.relocation; a key neither shape holds is named, not written.
+    after = rec("d-apply")
+    assert after["answers"]["relocation"]["value"] == "yes" and after["meta"] == {"schema": 2}, after["answers"]
+    assert "form_answers" not in after and "heard_from" not in after["answers"]
+    printed = out("d-apply")
+    assert "fact form_answers.relocation: replaced a value (the old one: career-history.jsonl)" in printed, printed
+    assert "fact form_answers.heard_from=" in printed and "no such key" in printed, printed
+elif part == "units":
+    import careerlib
+    two = {"meta": {"schema": 2}}
+    text = lambda **entry: careerlib.answer_text("k", entry)  # noqa: E731
+    # G2: the plural only for day, week, month, year, hour; a whole float without .0; a boolean as yes or no.
+    assert text(value=2, unit="month") == "2 months" and text(value=1, unit="month") == "1 month"
+    assert text(value=75000, unit="EUR") == "75000 EUR" and text(value=1.0, unit="month") == "1 month"
+    assert text(value=3, unit="week") == "3 weeks" and text(value=2.5, unit="year") == "2.5 years"
+    assert text(value=True) == "yes" and text(value=False) == "no" and text(long="Only in Italy.") == "Only in Italy."
+    # G7: a number keeps the unit; a text replaces value and unit.
+    rec2 = dict(two, answers={"n": {"value": 1, "unit": "month", "as_of": "2026-11-01", "source": "chat"}})
+    careerlib.put_answer(rec2, "n", 2)
+    assert careerlib.answers_given(rec2) == {"n": "2 months"}, rec2
+    careerlib.put_answer(rec2, "n", "3 months")
+    assert rec2["answers"]["n"] == {"value": "3 months", "as_of": TODAY, "source": "chat"}, rec2
+    # G3: a top-level never-claim list beside rules.never_claim: joined, the old items first; one that is no
+    # list leaves the rules list as rules_never_claim.
+    both = dict(two, never_claim=["a PhD"], rules={"never_claim": [{"key": "msc", "text": "an MSc"}]})
+    assert careerlib.never_claims(both) == {"never_claim": ["a PhD", {"key": "msc", "text": "an MSc"}]}
+    odd = dict(both, never_claim="a PhD")
+    assert careerlib.never_claims(odd) == {"never_claim": "a PhD",
+                                           "rules_never_claim": [{"key": "msc", "text": "an MSc"}]}
+    # G12: a meta.schema that is no number is named by its kind, never by its text.
+    try:
+        careerlib.schema_of({"meta": {"schema": "secret-shape"}})
+        raise AssertionError("no exit")
+    except SystemExit as said:
+        assert str(said) == ("MASTER_RECORD's meta.schema is a text, not 1 or 2: this plugin reads 1 and 2; update "
+                             "the plugin"), said
+    assert not hasattr(careerlib, "skills_of") and not hasattr(careerlib, "pay_of") \
+        and not hasattr(careerlib, "facts_of") and not hasattr(careerlib, "broken")
+elif part == "ownparts":
+    # G4: no "schema 2" set in the person's file: their fit applies at 2 as written, so no pay rule; a WARN line.
+    fit = view("d-fit")
+    places = {"locations": f65.RECORD2["preferences"]["locations"]}
+    assert fit["preferences"] == places and "75000" not in out("d-fit") and fit["skills"] == f65.RECORD2["skills"], fit
+    warn = [x for x in out("d-setup").splitlines() if x.startswith("WARN  career parts file - ")]
+    assert len(warn) == 1 and 'no "schema 2" set: its parts written for schema 1 apply to the record at schema 2: ' \
+        in warn[0], out("d-setup")
+    assert [x for x in out("d-setup").splitlines() if " career part fit " in x][0].startswith("OK ")
+    assert "WARN  career parts file" not in out("b-setup")
+elif part == "half":
+    # G11: a half-migrated record at 2 read without loss by every reader.
+    for name in ("form", "letter", "review", "facts"):
+        assert code(f"e-{name}") == "exit=0", (name, err(f"e-{name}"))
+    want = {"notice_period": "1 month", "relocation": "no"}
+    assert view("e-form")["form_answers"] == want, view("e-form")
+    assert {k: v["answer"] for k, v in view("e-review")["form_answers"].items()} == want
+    assert {k: v["answer"] for k, v in view("e-facts")["form_answers"].items()} == want
+    claims = ["a PhD", {"key": "msc", "text": "an MSc"}]
+    assert view("e-form")["never_claim"] == view("e-letter")["never_claim"] == claims, view("e-form")
+    assert view("e-letter")["experience"] == f65.HALF["experience"], view("e-letter")["experience"]
+    assert out("e-answer") == "no\n" and out("e-get") == '"no"\n', (out("e-answer"), out("e-get"))
+    assert out("e-check") == "check: 1 values over 80 characters, 1 with first-person words, 0 facts as one " \
+        "string, 0 keys outside the vocabulary, 0 items with no id\n", out("e-check")
+    assert view("e-evidence") == [{"id": "acme-1", "text": f65.ONE["text"]}, {"id": "acme-2", "text": f65.TWO["text"]}]
+    # G13: a profile that cannot be read is one line on stderr, no value; the record's languages alone.
+    assert out("e-languages") == "italian\n", out("e-languages")
+    said = [x for x in err("e-languages") if x.startswith("the profile's languages are not read (")]
+    assert len(said) == 1 and said[0].endswith("): the master record's alone"), err("e-languages")
+    # G15: an answer is never refused for its key; check counts it as outside the vocabulary.
+    assert rec("e-q-shoe")["answers"]["shoe_size"] == {"value": "42", "as_of": TODAY, "source": "chat"}
+    assert "0 facts as one string, 1 keys outside the vocabulary" in out("e-check-shoe"), out("e-check-shoe")
+elif part == "nometa":
+    # Nothing in the release sets meta.schema: the record at 1 has no meta after every write, the one at 2 is at 2.
+    for name in WRITES:
+        assert "meta" not in rec(f"a-{name}"), name
+        assert rec(f"b-{name}")["meta"] == {"schema": 2}, name
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t65() { "$PY" -I "$T/t65.py" "$1" "$T" "$S"; }
+check "careerlib 0.65.0: every part prints the same form answers from a record at 1 and at 2; none of typed" t65 parts
+check "career_view 0.65.0: sizes and check_setup.py use the schema-2 budgets at 2 only" t65 sizes
+check "career_view 0.65.0: get, answer and set form_answers.<key> on both; --old right and wrong; other keys kept" \
+    t65 getset
+check "questions 0.65.0: answer stores the 0.63.0 shape at 1, answers.<key> at 2; the typing only in the log" \
+    t65 questions
+check "career_view check 0.65.0: counts on both shapes, never a value" t65 check
+check "career_view evidence 0.65.0: bullets by tag, most matches first; a record at 1 and no fit result refused" \
+    t65 evidence
+check "collect 0.65.0: the languages from the profile first, then the record's, on both shapes" t65 collect
+check "0.65.0: meta.schema 3 (and a broken answer at 2) is one line and exit 1 for each script that reads it" \
+    t65 schema3
+check "0.65.0: career.schema.json accepts the made-up record at 2; answer-keys.json holds the plugin's keys" \
+    t65 schemafile
+check "records 0.65.0: a hand-off's fact form_answers.<key> line writes answers.<key> on a record at 2" t65 handoff
+check "careerlib 0.65.0: units and plurals, a number keeps its unit, both never-claim lists, a schema by kind" \
+    t65 units
+check "careerlib 0.65.0: a parts file with no schema-2 set applies as written at 2, with one WARN line" t65 ownparts
+check "0.65.0: a half-migrated record at 2 read without loss; an old question's key stored; a profile not read" \
+    t65 half
+check "0.65.0: no write command of the release sets meta.schema" t65 nometa
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

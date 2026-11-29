@@ -4,7 +4,10 @@ page (QUESTIONS_PAGE: an artifact with a small database), and each answer writte
 python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [personal=yes] [detail="..."] [placeholder="..."]
     a fact forms ask for; key: the form-answer key it becomes (example: notice_period), or a key in the person's
     profile (person.birth_date, person.phone). personal=yes: a private fact (health, family, identity), kept only in
-    the profile's private.<key>. The same key again adds the job to the same question.
+    the profile's private.<key>. The same key again adds the job to the same question. A master record at schema
+    2: a key outside the answer keys (templates/answer-keys.json, then answer-keys.json beside the record) is
+    refused, an alias names its key; --new-key adds the key to the person's answer-keys.json; a key the record
+    already answers is said in one line (career_view.py answer <key>), and the question is still added.
 python -I questions.py add job "<question>" job=<id> [job=<id> ...] [detail="..."] [options="yes:Yes,no:No"]
     writing only the person can do for one application (a motivation answer, an essay); with options, buttons
     instead of a reply box: the chosen label becomes each job's form answer, and "decline" (options
@@ -59,6 +62,11 @@ python -I questions.py answer <id> "<answer>"|--file <text file> [typed="<their 
     as its source. replace=yes: the profile holds another value and the person, shown both, chose this one.
     A profile answer is never written over another value (it is printed under "ask the person", the question stays
     open), nor without a profile (printed under "no profile"; the person chooses where it goes first).
+    A master record at schema 2: a fact's answer is answers.<key>, {value, as_of, source} (long instead of value
+    over 80 characters); the entry it replaces goes to career-history.jsonl and typed= to career-log.jsonl ({at,
+    key, typed}, appended), both beside the record, never into it. Example: answer fact-notice-period "2 months".
+    An answer is never refused for its key: one asked before the vocabulary existed is stored under its question's
+    key, and career_view.py check counts that key as outside the vocabulary.
 python -I questions.py note <id> "<text>"
     a new note on a question, to show how far its job got (example: "Submitted on 8 Nov; confirmation in Gmail.")
 Files: QUESTIONS (default apply/questions.json), MASTER_RECORD, TRACKER, PIPELINE, and the person's profile
@@ -78,6 +86,7 @@ sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
+import careerlib  # noqa: E402
 from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
@@ -117,6 +126,63 @@ def profile_key(q):
     if q["key"].startswith(PROFILE_SECTIONS):
         return q["key"]
     return f"private.{q['key']}" if q.get("personal") else None
+
+
+YES = ("yes", "true", "1")
+CAREER_LOG = "career-log.jsonl"  # beside the master record: the person's typing at schema 2, appended, never read
+
+
+def master_at_2():
+    """The master record when it is at schema 2, else None: no record, one that cannot be read, or schema 1 (add
+    reads nothing of it then, as before 0.65.0). Another schema ends the script in one line."""
+    try:
+        held = recordlib.load(env, "career", {})[0]
+    except (ValueError, SystemExit):
+        return None
+    return held if isinstance(held, dict) and careerlib.schema_of(held) == 2 else None
+
+
+def vocabulary_check(held, key, new_key):
+    """add fact on a record at schema 2: a key outside the answer keys is refused, an alias named by its key; with
+    --new-key, returns a function that adds it to the person's answer-keys.json, called once every refusal of add
+    has passed (right before the question is saved). Says when the record already holds an answer for it."""
+    try:
+        keys = careerlib.answer_keys(env)
+    except careerlib.PartsError as fault:
+        sys.exit(str(fault))
+    if key not in keys:
+        alias = careerlib.alias_of(keys, key)
+        if alias:
+            sys.exit(f"key={key} is another name for {alias}: add the fact with key={alias}")
+        if not new_key:
+            sys.exit(f"key={key} is no answer key (templates/answer-keys.json, or answer-keys.json beside the master "
+                     "record): pick one, or --new-key adds it")
+    if key in careerlib.answers_given(held):
+        print(f"the master record already holds an answer for {key}: career_view.py answer {key}")
+    if key in keys:
+        return None
+
+    def add_key():
+        own = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), careerlib.KEYS_OWN)
+        data = load(own, None) or {"_about": "The person's own answer keys (questions.py add fact --new-key), read "
+                                             "after templates/answer-keys.json.", "version": 1, "keys": {}}
+        data.setdefault("keys", {})[key] = {"type": "text", "unit": None, "aliases": []}
+        with open(own + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        os.replace(own + ".tmp", own)
+        print(f"answer key {key} added to {own}")
+    return add_key
+
+
+def append_lines(path, lines):
+    """Lines appended to a JSONL file beside the master record; a file that cannot be written is said, once."""
+    try:
+        with open(path, "a", encoding="utf-8", newline="\n") as f:
+            for line in lines:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError as problem:
+        print(f"{os.path.basename(path)}: cannot append to {path}: {problem}", file=sys.stderr)
 
 
 def load(path, default):
@@ -269,8 +335,8 @@ if args[0] == "add":
     if len(args) < 3 or args[1] not in KINDS:
         sys.exit(cli.usage(__doc__, __file__))
     kind, text = args[1], args[2]
-    one_job = "--one-job" in args[3:]
-    rest = [a for a in args[3:] if a != "--one-job"]
+    one_job, new_key = "--one-job" in args[3:], "--new-key" in args[3:]
+    rest = [a for a in args[3:] if a not in ("--one-job", "--new-key")]
     job_ids = [a.split("=", 1)[1] for a in rest if a.startswith("job=")]
     opts = pairs(a for a in rest if not a.startswith("job="))
     if job_ids:
@@ -283,6 +349,11 @@ if args[0] == "add":
                  "belong to that one job)")
     if kind == "fact" and not opts.get("key"):
         sys.exit("a fact needs key=<answer key>")
+    if kind == "fact" and not profile_key({"key": opts["key"], "personal": opts.get("personal") in YES}):
+        held = master_at_2()
+        add_key = vocabulary_check(held, opts["key"], new_key) if held is not None else None
+    else:
+        add_key = None
     if kind == "job" and not opts.get("job"):
         sys.exit("a job question needs job=<id>")
     if kind == "decision" and not (opts.get("employer") and opts.get("category")):
@@ -312,7 +383,7 @@ if args[0] == "add":
         if kind == "job":
             j = next((x for x in flat_jobs(load(env.path("TRACKER"), {})) if x["id"] == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
-        if opts.get("personal") in ("yes", "true", "1"):
+        if opts.get("personal") in YES:
             q["personal"] = True
     # A question about a job already sent or ended (example: withdraw from a sent application) is never closed by the
     # build for being moot: it stays open until the person answers it.
@@ -320,6 +391,8 @@ if args[0] == "add":
     if opts.get("keep") in ("yes", "true", "1") or \
             set(q.get("jobs", [])) & ended_jobs(load(env.path("TRACKER"), {}), pipeline)[1]:
         q["keep"] = True
+    if add_key:  # every refusal of add has passed: the new answer key, then the question
+        add_key()
     save_questions()
     print(qid, "->", ", ".join(q["jobs"]) or "no job")
     print(PAGES_BEHIND)
@@ -459,6 +532,11 @@ else:  # record, answer
     tracker, TBASE = recordlib.load(env, "tracker")
     jobs = raw_jobs(tracker)
     master, MBASE = recordlib.load(env, "career", {})
+    at_2 = careerlib.schema_of(master) == 2  # another schema ends here, before anything is written
+    if at_2:
+        careerlib.answer_entries(master)  # a broken stored answer ends here too, before any write (profile too)
+    beside = os.path.dirname(env.path("MASTER_RECORD"))
+    later = {"career-history.jsonl": [], CAREER_LOG: []}  # appended once the record holding them is written
     changed = {"tracker": False, "master": False}
     go_on, delete, discuss, read_first, ask_person, no_profile, act_on = [], [], [], [], [], [], []
     names = labels(tracker)
@@ -477,6 +555,10 @@ else:  # record, answer
         QBASE = bases[1 if changed["tracker"] else 0]
         MBASE = bases[-1] if changed["master"] else MBASE
         changed.update(tracker=False, master=False)
+        for name, lines in later.items():
+            if lines:
+                append_lines(os.path.join(beside, name), lines)
+                lines.clear()
 
     def to_profile(key, value, private):
         """Writes one answer into the profile by compare-and-set: (True, "") when it is there now, else (False, why):
@@ -575,6 +657,19 @@ else:  # record, answer
             note = ("Kept in your profile, private; used only in a form field that asks for it." if private
                     else f"Saved in your profile ({key}); forms take it from there. Waiting on it: "
                          f"{titles(q.get('jobs', []))}.")
+        elif q["kind"] == "fact" and at_2:
+            # Schema 2: answers.<key> as {value or long, as_of, source}; the replaced entry goes to
+            # career-history.jsonl, the person's own typing to career-log.jsonl, neither into the record.
+            old = careerlib.put_answer(master, q["key"], answer, source)
+            stamp = datetime.datetime.now().replace(microsecond=0).isoformat()
+            if old is not None:
+                later["career-history.jsonl"].append({"at": stamp, "key": f"answers.{q['key']}", "old": old})
+            if "typed" in entry:
+                later[CAREER_LOG].append({"at": stamp, "key": q["key"], "typed": entry["typed"]})
+            changed["master"] = True
+            go_on += q.get("jobs", [])
+            note = (f"Saved in your records: \"{answer[:80]}\". Forms take it from there; waiting on it: "
+                    f"{titles(q.get('jobs', []))}.")
         elif q["kind"] == "fact":
             store = master.setdefault("form_answers", {})
             old = store.get(q["key"])

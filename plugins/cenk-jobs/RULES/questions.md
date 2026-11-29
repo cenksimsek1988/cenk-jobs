@@ -45,8 +45,8 @@ What an application needs and the records do not answer is asked once, on the pe
   opens its question again.
 - `record` saves button answers at once; every typed answer comes under "read first", and Claude reads it. A plain
   answer: `questions.py answer <id> "<answer>" typed="<their words>"`, its spelling and grammar fixed, its meaning and
-  facts unchanged; the record keeps their words. A question or remark to Claude (example: "did we already send
-  this?"): a reply in the chat, or on the page with
+  facts unchanged; the record keeps their words (at schema 2 `career-log.jsonl` beside the record keeps them).
+  A question or remark to Claude (example: "did we already send this?"): a reply in the chat, or on the page with
   `questions.py note`; nothing is recorded and the question stays open. Then delete that answer on the page. A line
   marked `[private]` (health, family, identity) goes only to `questions.py answer`: never into a note, a handoff, a
   sub-session's brief or a report.
@@ -59,10 +59,10 @@ What an application needs and the records do not answer is asked once, on the pe
 - Every handled or dropped question gets a note saying what happened and stays on the page under Done until the
   first build after 7 days. When its
   job moves on, a new note: `questions.py note <id> "Submitted on 8 Nov; the confirmation is in Gmail."`.
-- Where answers go: a fact into the master record's `form_answers`; a `person.*` key and a private fact
-  (`private.<key>`) into the profile; a job's answer into that job's prepared answers; a decision through
-  `employer.py decide`; "Don't apply" makes the job `declined`; Allow on an excluded employer makes its jobs
-  `pending` again.
+- Where answers go: a fact into the master record's `form_answers` (at schema 2 its `answers`); a `person.*` key
+  and a private fact (`private.<key>`) into the profile; a job's answer into that job's prepared answers; a
+  decision through `employer.py decide`; "Don't apply" makes the job `declined`; Allow on an excluded employer
+  makes its jobs `pending` again.
 - A profile answer never goes over another value: `record` lists it under "ask the person" and the question stays
   open. Show the person both values (`profilelib.py get <key>`); their choice goes in with `questions.py answer <id>
   "<answer>" replace=yes`. With no profile it is listed under "no profile": ask where to create it first.
