@@ -46,6 +46,11 @@ site's notes in `sites/<site>.md`. The safety rules here are `RULES.md`'s, in sh
   JSON; `get_page_text` has no cap, so only on a short page. Never a screenshot (RULES.md, "Claude in Chrome"; in
   the main folder a hook denies one). `javascript_tool` output shaped like `key=value; ...` is blocked as cookie
   data: return JSON (`JSON.stringify({...})`).
+- A Radix select (a styled button over a hidden native `<select>`): set the native select's value with the
+  prototype's value setter, then dispatch a `change` event; some fields save only on blur, so move focus off it.
+  Example: `Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "IT")`.
+- A site that prefills answers saved from earlier forms (seen: LinkedIn Easy Apply years of a skill): check every
+  prefilled answer against the brief before Submit and type the brief's answer over a different one.
 - A form with rank or percentile picks and an evidence text: compare each pick with the numbers in the text and in
   the records, and say when a pick is above them. Read the hint under a count question before proposing the count.
   Example: "top 5%" picked while the evidence says 3 of 40.

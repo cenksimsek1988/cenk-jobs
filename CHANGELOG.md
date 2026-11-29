@@ -6,6 +6,30 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.50.4] - 2026-11-28
+
+Lessons 181, 183-188, 192, 196, 203 and 209-210 of the job search: what forms on five sites do, and one applier per
+site batch.
+
+### Added
+
+- `references/sites/zoho-recruit.md`: a silent Submit (sent only after "Success! Thank you"), French salutations, a
+  City typeahead that fills State and Country.
+- `references/sites/breezy.md`: the CV parser's garbled work rows, fixed before Submit.
+
+### Changed
+
+- Greenhouse: text typed with the keyboard (a script value can drop from React's state); the first keystroke's
+  autofill undone; a react-select picked by focus, keyboard filter, the focused option read, then a click in
+  `.select__menu`, never Enter; the form's own Submit is the last of two.
+- Himalayas: "Apply now" shows `himalayas.app/apply/<code>`, read after about 3 s; that route is the apply_url.
+- Dover: the Turnstile shows on some forms only; "Please complete the CAPTCHA verification" is the person's step.
+- `filling.md`: a Radix select set with the native value setter and a `change` event, saved on blur; a site's
+  prefilled answers from earlier forms checked against the brief.
+- apply: several forms on one site go to one applier, resumed with the next posting in its own tab. Seen 24 Nov: five
+  Easy Apply forms, one applier.
+- Mail: Gmail's search lags new mail by minutes: search again after a minute before calling a receipt missing.
+
 ## [0.50.3] - 2026-11-27
 
 Lessons 249 and 250 of the job search: LinkedIn is read in the person's signed-in Chrome, and a blocked source is

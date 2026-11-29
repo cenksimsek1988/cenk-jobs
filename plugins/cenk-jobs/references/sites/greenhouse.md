@@ -12,3 +12,10 @@ Read by the applier, and by a session that fills this site's form, with `../fill
   rows that are wrong.
 - Greenhouse, signed in: the candidate profile prefills a stored resume of unknown date and the name in capitals.
   Replace both on every Greenhouse form: upload the CV the plan chose, type the name as the records write it.
+- Type every text field with the keyboard (`computer` `type`): a value set by script can drop from React's state and
+  vanish at Submit. Autofill fires on the first keystroke: it doubles the name, attaches a stored CV and adds
+  education rows. Select the field's text before typing, remove the added rows, and upload the plan's CV again.
+- A react-select (a dropdown with a text input): focus its input by script, type the filter with the keyboard tool
+  (or press ArrowDown), read which option is focused, then click that option in `.select__menu`. Never typed text
+  plus Enter: a filter "5" can leave "0" focused. A value set by script does not open the list. Seen 24 Nov.
+- Some forms show two "Submit application" buttons: the form's own is the last one.

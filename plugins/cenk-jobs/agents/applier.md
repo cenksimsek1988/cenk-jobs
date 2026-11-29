@@ -11,8 +11,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/filling.md` first, then the site's notes 
 (`${CLAUDE_PLUGIN_ROOT}/references/sites/<site>.md`), and follow them. Your brief holds the rest: every answer, the
 files to upload, whether to send alone or ask first. The session that started you records the result and logs it.
 
-- One application, one tab: open your own with `tabs_create_mcp`; never touch another tab, and close only your own.
-  Close it when you return submitted, closed or failed; only a held `>>>` tab stays open.
+- One application at a time, in one tab: open your own with `tabs_create_mcp`; never touch another tab, and close
+  only your own. Close it when you return submitted, closed or failed; only a held `>>>` tab stays open. Resumed
+  with the next posting of the same site: navigate your own tab to it.
 - Never call `tabs_context_mcp` with `createIfEmpty`: it opens a new window and tab group, and the session's held
   tabs fall out of reach (seen 21 Nov).
 - Your brief's `filling:` line (LETTERS, EMAILED_CODES, OPTIONAL_FIELDS) sets how optional fields are filled

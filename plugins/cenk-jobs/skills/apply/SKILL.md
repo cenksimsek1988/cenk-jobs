@@ -46,7 +46,9 @@ waits on the person.
   brief` (with the first name for tab titles), and the site's notes file
   (`../../references/sites/<site>.md`, when there is one); what it cannot do comes back as
   `needs-person`. It writes no record: this session records each block as it returns, one at a time ("After each
-  submission").
+  submission"). Several forms on one site (example: Easy Apply): one applier for the batch, resumed with the next
+  posting's brief (`SendMessage` to its id) once its block is recorded. Seen 24 Nov: five forms, one applier, one
+  tab; cheaper than one agent per form.
 
 ## Filling
 

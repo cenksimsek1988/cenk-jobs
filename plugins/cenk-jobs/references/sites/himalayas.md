@@ -6,6 +6,7 @@ Read by the search session for a posting found on Himalayas (himalayas.app), and
 - A Himalayas page answers `fetch_jd.py` and WebFetch with 403; in the person's Chrome its Cloudflare check passes by
   itself after about 10 s. The search session reads the posting there and saves its text as `<job id>.md` in
   `POSTINGS_DIR`, for the fit check. Example: 11 posting texts saved this way on 21 Nov.
-- Its "Apply now" opens the employer's own form (seen: Dover, Zoho Recruit): that form's address is the job's
-  apply_url (`track.py set <id> <its current status> "apply link from Himalayas" apply_url=<address>`), never the
-  Himalayas page.
+- Its "Apply now" (signed in) shows a link `himalayas.app/apply/<code>` that redirects to the employer's own form
+  (seen: Lever, Zoho Recruit, Teamtailor, Dover, Workable, Rippling, Greenhouse, Breezy). Wait about 3 s after the
+  page loads before reading it. That route is the job's apply_url (`track.py set <id> <its current status> "apply
+  link from Himalayas" apply_url=<route>`), never the posting page.

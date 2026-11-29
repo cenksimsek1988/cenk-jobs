@@ -5026,6 +5026,17 @@ for _ in range(50):
     li.main()
 assert all(8 <= w <= 20 for w in waits) and len(set(waits)) > 40, waits
 ' "$S"
+# --- 0.50.4: forms on five sites; one applier per site batch ---------------------------------------------------------
+check "0.50.4 forms: the site notes, filling rules, the applier batch and Gmail's lag" sh -c '
+    grep -q "click that option in .\.select__menu." "$1/references/sites/greenhouse.md" &&
+    grep -q "the form.s own is the last one" "$1/references/sites/greenhouse.md" &&
+    grep -q "himalayas.app/apply/<code>" "$1/references/sites/himalayas.md" &&
+    grep -q "Please complete the CAPTCHA verification" "$1/references/sites/dover.md" &&
+    grep -q "Success! Thank you" "$1/references/sites/zoho-recruit.md" && grep -q "^- Draft: " "$1/references/sites/breezy.md" &&
+    grep -q "^- A Radix select" "$1/references/filling.md" && grep -q "prefilled answer against the brief" "$1/references/filling.md" &&
+    grep -q "one applier for the batch, resumed" "$1/skills/apply/SKILL.md" &&
+    grep -q "navigate your own tab to it" "$1/agents/applier.md" &&
+    grep -q "search lags new mail by minutes" "$1/RULES/hiring-steps.md"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
