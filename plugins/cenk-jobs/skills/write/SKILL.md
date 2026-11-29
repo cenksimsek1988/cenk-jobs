@@ -5,7 +5,7 @@ description: "Write one free text for an application with the person: the compan
 
 # Write: one free text, with the person
 
-Read `../../RULES.md` first: "Honesty and what Claude never does" holds the rules on drafts and AI that this skill
+Read `../../RULES.md` first, then `../../references/drafts.md`: the rules on drafts and AI that this skill
 follows. One text per run: an essay or a motivation answer on a form, or a letter the person writes themselves. It
 runs in its own session, on the main session's model (/cenk-jobs:coordinate, "Essays round"). It fills no form and
 sends nothing: the apply session fills the approved text, by `ASK_FIRST`.
@@ -18,13 +18,14 @@ nobody asked for.
    Backend Engineer: 'Why Acme?' (at most 1,000 characters)". The posting still open (`fetch_jd.py <id> --force`:
    the job's id, never a link; `--force` reads the live page where its folder keeps a copy); closed: say so and stop.
 2. The employer's AI rule, in one line, before anything else: read the posting, the form and the employer's own page
-   on AI in hiring (its careers site), and quote what they allow, or "none found". Claude does only that (RULES.md).
+   on AI in hiring (its careers site), and quote what they allow, or "none found". Claude does only that
+   (`../../references/drafts.md`, "An employer's AI rule").
    Example: "Acme's AI page says 'you may use AI to refine your own draft, not to write it': you write the first
    draft, I refine it." The form's Yes/No on the AI policy stays the person's.
 3. The company and the role in at most 6 lines: what it makes, its size, remote work and culture, the role's work,
    the hiring steps. Sources: the posting, the employer's records (`employer.py check "<name>"`) and at most 3 web
-   pages, each line with its source. Employee reviews only after the person's yes, looked up once (RULES.md,
-   "Employer rules").
+   pages, each line with its source. Employee reviews only after the person's yes, looked up once
+   (`../../RULES/employers.md`, "Employee reviews").
 4. The person's related background: `career_view.py letter --out <file>` (a file in the session's scratchpad),
    read once. From it: matching skills, experience, education and side activities, one line each in the posting's
    words; then the gaps against its must-haves, plainly. Example: "Gap: no Kubernetes in production (a must-have);
@@ -46,7 +47,8 @@ nobody asked for.
 - Every fact comes from that file (the letter part: what a letter may use, no claim marked pending) or from what
   the person says in this session. A claim no source supports stays out. Example: "they don't track online hours"
   becomes "fully remote since the start" when only that is sourced.
-- A number the person recalls with no record behind it never goes into the text (RULES.md).
+- A number the person recalls with no record behind it never goes into the text (`../../references/drafts.md`,
+  "draft_answers").
 - Never read the interview study notes here (RULES.md).
 - A new fact about the person goes into the profile at once (`profilelib.py set`, RULES.md "Keep learning about the
   person"); any other new fact is a `fact` line in the hand-off, for the master record.

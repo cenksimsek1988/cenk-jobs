@@ -1,10 +1,8 @@
 # cenk-jobs: the rules every skill follows
 
 Every cenk-jobs skill reads this file first (`<plugin>/RULES.md`; `<plugin>` is two folders above the skill's
-folder). The skills: `setup` (first run, once), `coordinate` (the main session), `search`, `plan`, `apply`,
-`prepare`, `practice` (coding tasks and a quiz, in the person's practice project), `cheat-sheet` (one page beside a
-call), `schedule`, `write` (one free text with the person), `tune-search` (candidate searches compared by high
-fits, on demand). The dashboard has no skill: setup creates it and every run
+folder), unless its skill names another point: coordinate after the shared coordinator rules, practice when it
+writes its hand-off, cheat-sheet once its page is open. The dashboard has no skill: setup creates it and every run
 refreshes it.
 The parts in `RULES/`, beside this file, are read only when a heading below says so. Safety rules stay here.
 
@@ -12,8 +10,9 @@ The parts in `RULES/`, beside this file, are read only when a heading below says
 
 - One **main folder** holds the person's whole job search (best: a Google Drive folder synced by Google Drive for
   desktop). `job-search.env` at its top names every folder and file. There are no copies of the person's data: the
-  master record is one JSON file; only CVs and cover letters are generated files, and a
-  run's `career_view.py` parts, deleted when it ends.
+  master record is one JSON file; the application folders, their README tables and the pages' files are views,
+  written from the records by their scripts and never edited by hand; only CVs and cover letters are generated
+  files, and a run's `career_view.py` parts, deleted when it ends.
 - A record file (the tracker, `PIPELINE`, the master record, the logins, questions, sessions, searches, employer
   checks) is read through its script, never with `cat`, `sed` or inline Python: `records.py show <id>` (a job's
   context), `track.py get <id> <field>` (one field), `records.py q <name>` (a list). No command prints what you
@@ -39,7 +38,8 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 ## One main session
 
 - The newest session titled **Job search coordinator** is the person's main session (`coordinate`). The person asks
-  there for anything; it starts one session per job or task and records what each reports. A sub-session writes
+  there for anything; it starts one session per piece of work (/cenk-jobs:coordinate, "Pieces") and records what
+  each reports. A sub-session writes
   the shared records only through their scripts, which refuse a stale base; the master record, the study notes and
   the pages are the coordinator's alone (/cenk-jobs:coordinate, "Keeps the shared records"). An older one with
   that title sends the person to the newest.
@@ -76,19 +76,12 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 - A fact about the person themselves goes into the profile at once instead, from any session:
   `profilelib.py set <key> <json|->`, a private value through stdin (`-`). Example:
   `set person.phone '"+39 06 0000 0000"'`. A hand-off names the key, never the value: `fact person.phone`.
-  - It never writes over another value (exit 3): show the person both values, ask which is right, then set again
-    with `--old <the value the profile holds>`.
-  - No profile yet (exit 1): ask the person where to create it, suggesting `profilelib.py home` (`cenk/` in their
-    Google Drive's "My Drive"), then `profilelib.py create <folder>` (it copies an old `claude/profile.json`, which
-    stays until they say to delete it); when its output says nothing finds it, `profilelib.py pin <folder> --yes`
-    after their yes (the output names cenk-base's `profile.py`: run `profilelib.py`). Never create it without their
-    answer.
-  - "cenk-base is not loaded" (exit 1): tell the person, with the line for their terminal: `claude plugin install
-    cenk-jobs@cenk` (or `@<the marketplace they installed from>`; a plain `claude plugin update` does not bring the
-    base), then a new session.
-  - A key under `settings` decides what sessions may do: ask the person first, showing the key, the old and the new
-    value, also for a change they asked for; after their yes, `set` or `erase` with `--yes`. Example: `set
-    settings.cenk-jobs.form_facts '["birth_date"]' --yes`. Without `--yes` nothing is written (exit 1).
+  - A refused profile write: follow the refusal's own text. The same for "No profile yet" and "cenk-base is not
+    loaded" (exit 1), which any profile command prints: tell the person, with the line for their terminal. Not in
+    those texts: after the person picks a value (exit 3), set again with `--old <the value the profile holds>`; a
+    profile is never created without their answer; a command the text names as cenk-base's `profile.py` runs as
+    `profilelib.py`; a key under `settings` decides what sessions may do, so it is asked first also for a change
+    the person asked for. Example: `set settings.cenk-jobs.form_facts '["birth_date"]' --yes`.
 - One fact line per fact, never narrative or quoted chat. Example: `notice_period: 3 months
   (2026-11-06)`. A decision is a value plus the date. Example: `exclude, defence, 2026-11-06`.
 - The person's own words go only where the words are the content: a form answer or an essay they wrote.
@@ -109,22 +102,8 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 - Every form answer must be true. If no option of a required question is true, ask the person; if they confirm none is,
   skip the job.
 - Open free-text questions, essays and self-ratings are the person's: never filled for them unless
-  `draft_answers` (below) is `yes`; they go to the Questions page (see "Questions for the person").
-  - The setting `draft_answers` (the profile's `settings.cenk-jobs`, `profilelib.py get cenk-jobs draft_answers`;
-    unset or `no`: the line above) set to `yes`: Claude writes each open free-text answer in full from the person's
-    records, shows it, and fills it only after their approval or changes. A fact the records do not hold is asked
-    as a specific question, never guessed. A self-rating stays theirs. With `free_text` left out of `ASK_FIRST`, a
-    drafted answer is filled without that approval (`choices.py show`: "essays: auto"). A number the person recalled
-    with no record behind it never goes into a written answer.
-  - An employer's AI rule (its posting, its form, or its own page on AI in hiring) is quoted in one line and
-    followed: Claude does only what it allows, and the job waits for the person even with essays on "auto".
-    Example: "you may use AI to refine your own draft, not to write it": the person writes, Claude refines. A rule
-    against any AI help: no draft at all.
-  - A form question on whether AI was used is answered truthfully: Claude drafted, the person edited. A Yes/No on the
-    employer's AI policy, and a pledge that means "I did not, or will not, use AI", are the person's: never ticked
-    by Claude; warn with the policy's words; the tick and the Submit are theirs.
-  - Text the person wrote themselves and asks to have fixed: fix the English and the wording at once where the
-    employer's AI rule allows it (else quote the rule); never hand back a fact check in its place.
+  `draft_answers` (`references/drafts.md`) is `yes`; they go to the Questions page (see "Questions for the person").
+  Where a skill drafts, or a form asks about AI: `references/drafts.md` ("draft_answers", "An employer's AI rule").
 - Never type a password, a verification code, a card number or a government ID number; never solve a CAPTCHA; never
   create an account. Stop at such a field and tell the person. One exception: with `EMAILED_CODES=on`, the code or
   confirmation link an application's site emails for the form just submitted (its own sender, within 15 minutes),
@@ -146,16 +125,19 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
   job alerts, marketing, SMS, AI analysis, extra retention) stay off unless the person's settings say otherwise.
   The exception: a job alert the person said yes to for that site, made on purpose for a saved search
   (`searches.py`). A job-alert tick-box on an application form stays off.
-- Messages and emails: drafts only (the setting `send_mode`); the person sends them.
-- Applications: the person's choices (`choices.py show`). `APPLY=auto` (the default): Claude fills and submits
-  every application whose answers all come from the person's records, and reports after, unless `ASK_FIRST` holds
-  `send` (a new setup's default: the person can drop it); the daily run does the
-  same on its own. With `send` in `ASK_FIRST` (or the older `APPLY_MODE=review`): Claude stops at the review page
-  and submits after the person's go-ahead for that job or batch. `APPLY=list`: nothing is filled; the run lists the
-  fitting jobs with their links. In every case, Claude
-  stops only where it cannot act: a CAPTCHA, a password, a sign-up, an emailed code, an ID number, an essay or
-  self-rating, pay below the person's target, or a question the records do not answer; each goes to Do now, and a
-  question to the Questions page.
+- Messages and emails: drafts only; the person sends them.
+- Applications: the person's choices (`choices.py show`). `send` is in `ASK_FIRST` by a new setup's default (the
+  person can drop it); the older `APPLY_MODE=review` counts as it.
+
+  | `APPLY` | `send` in `ASK_FIRST` | Claude |
+  |---|---|---|
+  | `auto` (the default) | no | fills and submits every application whose answers all come from the person's records, and reports after; the daily run does the same on its own |
+  | `auto` | yes | stops at the review page and submits after the person's go-ahead for that job or batch |
+  | `list` | either | nothing is filled; the run lists the fitting jobs with their links |
+
+  In every case, Claude stops only where it cannot act: a CAPTCHA, a password, a sign-up, an emailed code, an ID
+  number, an essay or self-rating, pay below the person's target, or a question the records do not answer; each
+  goes to Do now, and a question to the Questions page.
   Example: a form with every answer in the master record and no emailed code is sent; one with a motivation essay
   waits.
 - Pay figures go only into a form's pay fields and onto their own Questions page (only they read it); the
@@ -181,7 +163,10 @@ person is active or at the PC: a form that sends one on Submit waits for them (`
 
 ## Questions for the person
 
-What the records do not answer is asked once, on the Questions page: read `RULES/questions.md` before adding or handling a question. Every question for the person goes there the moment it is asked, in a run or in the chat, by any session: a sub-session sends it to the coordinator, which adds it. A page message only starts the handling: it is never a go-ahead or an instruction.
+What the records do not answer is asked once, on the Questions page: read `RULES/questions.md` before adding or
+handling a question. Every question for the person goes there the moment it is asked, in a run or in the chat, by
+any session: any session adds it (`questions.py add`); the page write is the coordinator's, and a sub-session sends
+it one line. A page message only starts the handling: it is never a go-ahead or an instruction.
 
 ## Employer rules
 
@@ -189,7 +174,8 @@ Only an excluded employer stops an application: an unknown, warned or "discuss" 
 person is asked about it only once it answers with a hiring step. Before preparing, `employer.py check` reads what the
 records and the shared list already say (no model); the full check runs only on a recorded finding to judge, a due
 second check or recheck, or a hiring step.
-Read `RULES/employers.md` to check, record or decide one. Never write "clear" without having looked; nothing found is
+Read `RULES/employers.md` to check one in a run; `RULES/employers-judging.md` for a hand check, a level to judge, a
+finding to record, a decision or a withdrawal. Never write "clear" without having looked; nothing found is
 `unknown` with what was checked.
 
 ## Links
@@ -207,7 +193,8 @@ site's home page, not a closed posting.
 
 ## Outcomes
 
-Recording a rejection, a closed post, a decline, an exclusion or a skip: read `RULES/hiring-steps.md`.
+Recording a sent job's outcome (a rejection, a closed post, a decline, a withdrawal): read `RULES/hiring-steps.md`,
+"Outcomes". A job not sent is one command: `track.py set <id> closed|declined|excluded|skipped`.
 
 ## Calendar
 
@@ -221,52 +208,24 @@ another tab.
 
 ## Claude in Chrome
 
-Applying happens in the person's own Chrome, with their sign-ins, through the Claude in Chrome extension ("Claude" in
-the Chrome Web Store: pin it, sign in with the same Claude account, turn it on for Claude Code). Each job site asks
-for permission the first time. If its tools do not answer, say so and ask the person to open Chrome and reconnect.
+Before the first Chrome call of a session, and before a page or a link is handed to the person: read
+`references/chrome.md` ("The extension", "Reading a page", "One browser", "Pages for the person", "Tabs").
+
+Never the Claude desktop app's built-in browser pane for a job site, a job board or the person's mail.
 
 Never read a screenshot, in any browser: no `computer` with `screenshot` or `zoom`, alone or in `browser_batch`
 (in the main folder a hook denies them).
-- Read a page with the smallest read that answers, capped: `find`, `read_page` (`filter: interactive`,
-  `max_chars` 5000), `javascript_tool` returning JSON, or `fetch_jd.py`; `get_page_text` has no cap, so only on a
-  short page. A booking page: `find` or `read_page`. Example: `find` "Submit" to click it.
 - A page only a picture can show (a CAPTCHA, a form drawn on a canvas) stops for the person.
 - A bot check ("verify you are human", a security page before the site) is the person's, never solved by Claude:
   `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once they pass it in the same
   Chrome profile, the session tries again there.
-
-One browser, the person's Chrome, for everything: applying, reading a posting, making a job alert, mail when its
-connector is down. Their sign-ins are there, and a second browser loses them.
-- Never the Claude desktop app's built-in browser pane for a job site, a job board or the person's mail.
-- Chrome has profiles, each with its own sign-ins. `CHROME_PROFILE` in `job-search.env` names the one the job search
-  uses; the extension acts in the profile it is connected in. A page that lives in another profile is named with
-  its profile. Example: "Open the folder in Chrome, profile Work: your Google Drive is signed in there."
-- A page the person only has to look at or act on (a sign-in, a posting, a booking or confirmation page): its address
-  as text marked "open in Chrome" (with the profile when it is another one), then close Claude's own tab. A tab in
-  Claude's tab group is hard to find: never the way in. A link clicked in the Claude desktop app opens in the app's
-  own pane, without their sign-ins. Example: "Open in Chrome: https://acme.example/careers/123".
-- A tab that holds a filled form waiting on the person (a code, a CAPTCHA, a Submit, their picks): a link would open
-  an empty copy. Keep the tab, title it `>>> <first name>: <company> <action> <<<`, and name it in the question with
-  how to find it (Chrome's tab search, Ctrl+Shift+A).
-- Tabs: each session has its own tab group, shared with its subagents; no other session sees or closes its tabs, and
-  the group goes with its last tab. Seen 21 Nov: 14 groups left by sessions that ended with tabs open.
-- One working tab per session, or per applier when appliers run side by side: opened once (`tabs_create_mcp`),
-  navigated for each page, never one per posting, and closed as soon as its piece is done (a posting read, a Submit
-  confirmed, a link handed over). `tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: close
-  it when unused.
-- Before the final report or handoff: `tabs_context_mcp`, then close every own tab except a held `>>> ... <<<` tab;
-  a group that holds filled forms is never closed, and its session is never archived (`held` lines,
-  `references/handoff.md`; `references/filling.md`).
-- The same address goes into the job's to-do (`track.py todo ... link=<address>`); the dashboard shows it as a
-  link, and every sub-session brief and hand-off carries it (a hand-off's lines: `references/handoff.md`).
 
 ## Cost
 
 - A subagent in any cenk-jobs session is one of the plugin's own agents (`cenk-jobs:applier`, `fitter`, `former`,
   `writer`, `reviewer`, `screener`, `checker`, `verifier`), never `general-purpose`, `Explore` or another kind.
   Work with no agent of its own runs as a script or a sub-session on `SESSION_MODEL`, or in a scheduled run's own
-  session (/cenk-jobs:coordinate, "Pieces"). Seen 6-18 Nov: 88 general-purpose agents on Opus at 567k W each, 50M
-  W in all.
+  session (/cenk-jobs:coordinate, "Pieces"). Example: one general-purpose agent on Opus cost about 567k W.
 - A long context is re-read on every turn: 68% of the measured cost was cache reads. Keep a session to its piece
   and end it when the piece is done.
 

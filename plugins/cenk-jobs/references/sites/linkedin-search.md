@@ -7,7 +7,7 @@ its logged-out pages answered 429 after about 46 calls, on every row).
 - `linkedin.py plan --dir <outDir>/linkedin`: one line per due LinkedIn row, `<row id> | <site> | <address> | <file>`.
   "LinkedIn is held": read nothing; the Questions page already asks the person.
 - One tab in Claude in Chrome, the person signed in. Per line: open the address, read the list with `get_page_text`
-  or `find` (never a screenshot), click each posting in the list and read its text in the detail view.
+  or `find` (`RULES.md`, "Claude in Chrome"), click each posting in the list and read its text in the detail view.
 - `linkedin.py wait` between two pages and between two postings' texts (8 to 20 s, random).
 - At most 10 search pages and 60 posting texts a run; then stop LinkedIn and say so in one line. Example: "LinkedIn:
   10 pages and 60 texts read; 3 searches stay due."

@@ -8,8 +8,9 @@ What an application needs and the records do not answer is asked once, on the pe
 (`QUESTIONS_PAGE`: an artifact with a small database), then written into the records, so it is never asked again.
 - Every question for the person goes on the page the moment it is asked, whoever asks it (the coordinator or a
   sub-session), in a run or in the chat: `questions.py add`, then `build`, then write the page, in the same turn. The
-  chat may ask it too; the page is where it lives, since a chat is compacted and the question lost. A sub-session
-  never writes `QUESTIONS`: it sends the question to the coordinator, which adds it. Example: "Withdraw from Acme
+  chat may ask it too; the page is where it lives, since a chat is compacted and the question lost. Any session
+  adds a question with `questions.py add`; `build` and the page write are the coordinator's, and a sub-session
+  sends it one line. Example: "Withdraw from Acme
   J7?" asked in chat is also `questions.py add job "Withdraw from Acme J7?" job=J7
   options="withdraw:Withdraw|keep:Keep it"`. The kinds:
   - `questions.py add fact "<question>" key=<answer key> job=<id>`: a fact forms ask for; `personal=yes` for

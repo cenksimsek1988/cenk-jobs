@@ -5,8 +5,9 @@ description: "Find and screen job postings: searches job boards and company site
 
 # Search: find and screen postings
 
-Read `../../RULES.md` first, and `../../RULES/employers.md` before step 3. This skill only searches: it writes postings and their screening results into the
-tracker, and nothing is prepared or sent.
+Read `../../RULES.md` first, and `../../RULES/employers.md` before step 3; a level to judge by hand:
+`../../RULES/employers-judging.md`. This skill only searches: it writes postings and their screening results into
+the tracker, and nothing is prepared or sent.
 
 ## Steps
 
@@ -60,8 +61,7 @@ tracker, and nothing is prepared or sent.
    - A site without an alert: newest first, and stop at the first posting older than the row's last check or already
      in the tracker. Example: last check 6 Nov; the list reaches a posting of 5 Nov: stop there.
    - A browser last, only for a search nothing else covers: one tab for the whole sweep, navigated per page, closed
-     at the end. Read each page with `find` or `read_page` (`max_chars` 5000); never a screenshot (RULES.md,
-     "Claude in Chrome").
+     at the end. Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
    After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`.
    A source an agent found that has no alert: check whether a script can read it (a public board API, a plain page);
    if so, add it as a script row (`searches.py add ... source=<kind> board=<name>`), so the script's share grows. A posting's date comes from the employer's board, since a job
@@ -79,8 +79,8 @@ tracker, and nothing is prepared or sent.
    checked: `employer_lookup.py --file <outDir>/search.json --record --out <outDir>/lookup.json` (free public data,
    about 6 seconds an employer, no model): "exclude" stops its jobs at once; "undecided" is passed with `quick:
    true` and `lookup` (its line, so the cheap check starts from what was found). Not excluded and
-   `has_environment` is false: look up its employee reviews once, after a posting fits (RULES.md, "Employer
-   rules").
+   `has_environment` is false: look up its employee reviews once, after a posting fits (RULES/employers.md,
+   "Employee reviews").
    `match` "possible" is "discuss" until Claude settles it: after the company register or the site's legal notice,
    `employer.py alias "<saved name>" "<name>"` (same employer) or `alias --not "<saved name>" "<name>"` (different);
    unsure: the job waits (`track.py set <id> needs-person`) and the page asks: `questions.py add general "Is <name>
@@ -98,7 +98,8 @@ tracker, and nothing is prepared or sent.
    per grade and this run's jobs only, `--all` every pending job), `variants.py funnel <the workflow's result>` (after
    that row it writes nothing: never a second row), and `employer.py recheck-running`
    (RULES/employers.md, "Running applications").
-5. Record every finding as found (RULES.md, "Employer rules"). Postings that closed: `track.py set <id> closed`.
+5. Record every finding as found (`../../RULES/employers-judging.md`, "Recording a finding"). Postings that
+   closed: `track.py set <id> closed`.
    Never skip a found posting as a weak fit by its title alone when the title is ambiguous (a contract or a
    remote-EU role under an off-target title): read the posting first (its `text_file`, else `fetch_jd.py <id>
    --posting`), or leave it to the fit check. Seen 23 Nov: 5 of 45 title-only skips were wrong.

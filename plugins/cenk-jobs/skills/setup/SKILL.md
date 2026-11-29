@@ -23,7 +23,7 @@ no."
 ## 2. Logins and connectors
 
 The connector calls of the setup check (RULES/run.md), and the person's LinkedIn signed in in Chrome. Help with each missing one, step
-by step. Read each page in Chrome with `find` or `read_page` (`max_chars` 5000); never take a screenshot.
+by step. Read each page in Chrome with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
 
 ## 3. The main folder
 

@@ -6,6 +6,70 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.73.0] - 2026-11-29
+
+Each rule in one place, read when its case starts. Commit 16 of the token refactor's plan (finding F11; the
+review's section 5). Text only: no script, template, agent or hook changes; no rule's meaning changes, except the
+contradictions below, each settled by the review's proposed owner.
+
+### Added
+
+- `RULES/employers-judging.md`: the categories and levels, the person's rules, the state lists and sanctions,
+  recording a finding, the withdrawal. Read for a hand check, a level to judge, a finding, a decision or a
+  withdrawal.
+- `references/drafts.md`: `draft_answers`, an employer's AI rule, a form's question on AI, text the person wrote,
+  a posting that closes while answers are drafted. Read by apply, write and plan where each drafts.
+- `references/chrome.md`: the extension, reading a page, one browser, pages for the person, tabs. Read before the
+  first Chrome call.
+- `references/coordinator-cases.md`: a refused lock and the scheduled takeover, a fresh coordinator, the lesson
+  route, a forwarded go-ahead, a hand-off's printed lines, the usage report. Each read at the line where its case
+  starts.
+
+### Changed
+
+- `RULES/employers.md` -> `RULES/employers-judging.md`: the categories, levels, own rules, actions, one list, state
+  categories, sanctions, records, recording a finding, the quick check, the withdrawal and a draft's recipient.
+  `RULES/employers.md` keeps the run part, each under its own heading: the lookup order, a possible match, what
+  stops an application, employee reviews, shared list updates, running applications.
+- `RULES.md` "Honesty and what Claude never does" -> `references/drafts.md`: the `draft_answers` setting, the AI
+  rule, AI questions, text the person wrote; the line on open free-text questions stays, with the pointer.
+- `RULES.md` "Claude in Chrome" -> `references/chrome.md`: the extension, reading a page, one browser, profiles,
+  pages for the person, held tabs, tabs and tab groups. The screenshot ban, the picture-only page, the bot check
+  and "Never the Claude desktop app's built-in browser pane ..." stay in `RULES.md`, word for word; the file is
+  read before the first Chrome call and before a page or a link is handed to the person.
+- `RULES.md` "Keep learning about the person": the profile's refusals in one line, "A refused profile write: follow
+  the refusal's own text.", with what the refusals' texts do not say.
+- `RULES.md` "Honesty and what Claude never does": `APPLY=auto`, `send` in `ASK_FIRST` and `APPLY=list` as a table
+  of three rows, then one line on where Claude always stops.
+- `RULES.md`: the list of skills at the top goes (the plugin's listing shows them); the dated lines go, each rule
+  kept as a fact line with an example. "Outcomes" sends to `RULES/hiring-steps.md` only for a sent job's outcome; a
+  job not sent is one `track.py set` command.
+- `skills/coordinate/SKILL.md` -> `references/coordinator-cases.md`: the scheduled takeover, a fresh coordinator,
+  the lesson route, the forwarded go-ahead, the hand-off's printed lines, the usage report. Repeats of cenk-base's
+  `coordinator.md` (a busy coordinator loses messages), of `RULES/run.md` (a to-do names its session by id; a
+  sub-session's jobs in the sessions record; a hiring step done; `tab` and `steps`) and of `RULES.md` (the profile
+  is any session's) go; dated lines go. 30,194 -> 24,436 bytes.
+- `skills/coordinate/SKILL.md` "Pieces" -> `references/drafts.md`: an essays round checks the posting is open.
+- `skills/cheat-sheet/SKILL.md`: the page opens before `RULES.md` is read; two rules stand in the skill: pay never
+  on the page (it was there), and a new line, "The sheet is the person's: a local file on their own screen, never
+  uploaded, shared or sent." (the skill sent nothing before; the line says so).
+- The screenshot rule stands in `RULES.md`, `agents/applier.md` and the hook only; the copies in the apply, search,
+  setup, coordinate and cheat-sheet skills, `filling-applier.md`, `install.md` and the Dover and LinkedIn search
+  notes become pointers.
+- `prepare` reads `RULES/hiring-steps.md` where its case starts: the Gmail step and a draft ("Mail"), a calendar
+  event, a sent job's outcome; the coordinate skill keeps "never starts one alone" beside the fresh coordinator's
+  pointer; `search`
+  and `write` point to `RULES/employers.md` "Employee reviews" and `RULES/employers-judging.md` "Recording a
+  finding".
+- Contradictions (the review's section 5): the coordinator starts one session per piece (RULES.md, coordinate; a
+  Plan row in "Pieces"); any session runs `questions.py add`, the page write stays the coordinator's
+  (`RULES/questions.md`, RULES.md); "Every employer is checked before anything is prepared" goes; the application
+  folders and page files are named views of the records; the name `send_mode` goes; RULES.md names the skills that
+  read it at another point (coordinate, practice, cheat-sheet); a run's session is no fresh coordinator of the
+  person's choice.
+- `tests/run.sh`: a section for this release; the existing text checks that read a moved sentence read its new
+  file.
+
 ## [0.72.0] - 2026-11-29
 
 The folder and page scripts read the tracker and PIPELINE through the store. Commit 15 of the token refactor's plan,

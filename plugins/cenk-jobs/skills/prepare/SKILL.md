@@ -5,8 +5,9 @@ description: "Prepare the hiring steps: reads invitations and tests in Gmail, bo
 
 # Prepare: hiring steps and interviews
 
-Read `../../RULES.md` first, then `../../RULES/hiring-steps.md` ("Mail", "Calendar", "Outcomes"). Prepare the nearest steps first; a far-off step's
-prep waits.
+Read `../../RULES.md` first; `../../RULES/hiring-steps.md` only where its case starts: the Gmail step (the done
+label) and a draft ("Mail"), a calendar event ("Calendar"), a sent job's outcome ("Outcomes"). Prepare the nearest
+steps first; a far-off step's prep waits.
 
 ## Mail and calendar
 

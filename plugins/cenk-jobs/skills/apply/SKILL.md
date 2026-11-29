@@ -7,7 +7,8 @@ description: "Apply to planned jobs in the person's Chrome: fills each form from
 
 Read `../../RULES.md` first: never an ID number, password, verification code or CAPTCHA; optional consents off;
 open free-text questions stay the person's. Read `../../RULES/urgent.md` and `../../RULES/questions.md` when a form
-waits on the person.
+waits on the person, and `../../references/drafts.md` before a drafted answer (`draft_answers` `yes`) or a form's
+question on AI.
 
 ## Before filling
 
@@ -69,8 +70,8 @@ waits on the person.
 
 The session's part is in `../../references/filling-session.md`: read it before the first brief. What an applier
 does on a page is in `../../references/filling-applier.md`, which the applier reads, not this session. A page the
-session reads itself (a posting, a confirmation): `find` or `read_page` (`filter: interactive`, `max_chars` 5000);
-never a screenshot.
+session reads itself (a posting, a confirmation): `find` or `read_page` (`filter: interactive`, `max_chars` 5000;
+RULES.md, "Claude in Chrome").
 
 ## Sending
 

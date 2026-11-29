@@ -3240,7 +3240,7 @@ check "0.44.3 text: the Dover note, board discovery by allowed_domains, the form
 # 0.44.4: tabs are closed before a report, the health check opens no tab group, and the apply order is one rule
 # that the run, apply, plan and urgent point to.
 check "0.44.4 text: tabs closed before a report, no createIfEmpty in the health check, the apply order and its pointers" sh -c '
-    grep -q "Before the final report or handoff" "$1/RULES.md" && grep -q "^## Apply order$" "$1/RULES.md" &&
+    grep -q "Before the final report or handoff" "$1/references/chrome.md" && grep -q "^## Apply order$" "$1/RULES.md" &&
     grep -q "without .createIfEmpty." "$1/RULES/run.md" && grep -q "Close your Chrome tabs before your final report" "$1/skills/coordinate/SKILL.md" &&
     grep -q "only a held .>>>. tab stays open" "$1/agents/applier.md" && grep -q "Apply order" "$1/skills/apply/SKILL.md" &&
     grep -q "apply order" "$1/skills/plan/SKILL.md" && grep -q "Apply order" "$1/RULES/urgent.md" &&
@@ -3248,8 +3248,8 @@ check "0.44.4 text: tabs closed before a report, no createIfEmpty in the health 
     ! grep -q "does its pieces as subagents" "$1/skills/schedule/SKILL.md"' _ "$S/.."
 check "0.46.1 text: a held form has its tab title, plain link and draft fact; its session is never archived; every site note has a Draft line" sh -c '
     grep -q "^- Every held form is named the same way" "$1/references/filling-session.md" &&
-    grep -q "its session is never archived" "$1/RULES.md" && grep -q "Never one with .tab=yes." "$1/skills/coordinate/SKILL.md" &&
-    grep -q "one .Held:. line per form left open" "$1/skills/coordinate/SKILL.md" && grep -q "Held:" "$1/skills/apply/SKILL.md" &&
+    grep -q "its session is never archived" "$1/references/chrome.md" && grep -q "Never one with .tab=yes." "$1/skills/coordinate/SKILL.md" &&
+    grep -q "one .Held:. line per form left open" "$1/references/coordinator-cases.md" && grep -q "Held:" "$1/skills/apply/SKILL.md" &&
     for f in "$1"/references/sites/*.md; do grep -q "^- Draft: " "$f" || exit 1; done' _ "$S/.."
 # --- 0.45.0: recordlib (a stale base refused, the changed rows checked, the change log), PIPELINE by command,
 # waits_on and a login row's origin as fields, records.py check -------------------------------------------------
@@ -4805,7 +4805,7 @@ check "tune winner 0.49.0: a dry run names the changes; --apply replaces the sea
     _ "$T/r490-dry.out" "$T/r490-win.out" "$PY" "$T" "$H" "$T/r490-clean.out"
 check "0.49.0 text: the skill, its tools line, the router, the coordinator's table and the env keys" sh -c '
     grep -q "^name: tune-search$" "$1/skills/tune-search/SKILL.md" && grep -q "tune.py winner <round> <candidate>" "$1/skills/tune-search/SKILL.md" &&
-    grep -q "^- .tune.py.: the tune-search run" "$1/RULES/tools.md" && grep -q "tune-search" "$1/RULES.md" &&
+    grep -q "^- .tune.py.: the tune-search run" "$1/RULES/tools.md" && grep -q "tune-search" "$1/RULES/tools.md" &&
     grep -q "/cenk-jobs:tune-search" "$1/skills/coordinate/SKILL.md" &&
     grep -q "^TUNE_TOKENS=35000000$" "$1/templates/job-search.env.template" && grep -q "^TUNE_CACHE=$" "$1/templates/job-search.env.template" &&
     grep -q "countsOnly" "$1/workflows/screen-and-prepare.js"' _ "$S/.."
@@ -4897,9 +4897,9 @@ check "0.49.2 rules: the task's prompt is one line, read each run; the takeover 
     grep -q "^- The prompt is that one line, nothing else" "$1/skills/schedule/SKILL.md" &&
     grep -q "Each run also reads the task.s prompt" "$1/skills/schedule/SKILL.md" &&
     grep -q "sessions.py lock <id> --wait 45" "$1/skills/schedule/SKILL.md" &&
-    grep -q "sessions.py lock <its id> --wait 45" "$1/skills/coordinate/SKILL.md" &&
-    grep -q "one .Draft:. line per email draft" "$1/skills/coordinate/SKILL.md" &&
-    grep -q "in:sent to:<recipient> after:<the draft.s date>" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "sessions.py lock <its id> --wait 45" "$1/references/coordinator-cases.md" &&
+    grep -q "one .Draft:. line per email draft" "$1/references/coordinator-cases.md" &&
+    grep -q "in:sent to:<recipient> after:<the draft.s date>" "$1/references/coordinator-cases.md" &&
     grep -q "^4. The scheduled task (/cenk-jobs:schedule)" "$1/RULES/run.md"' _ "$S/.."
 # --- 0.50.0: the quick-check flag; employer.py outgoing for the shared list ----------------------------------------
 cp -R "$T/old" "$T/q50"
@@ -4966,8 +4966,8 @@ check "outgoing --out 0.50.0: a bare file name is written in the current folder"
 # --- 0.50.2: a fresh coordinator on the person's yes; "setup check" ------------------------------------------------
 check "0.50.2 rules: the coordinator asks before a fresh one; a waiting one is named; no health check left" sh -c '
     grep -q "^- A fresh coordinator is the person.s choice" "$1/skills/coordinate/SKILL.md" &&
-    grep -q "never start one alone" "$1/skills/coordinate/SKILL.md" &&
-    grep -q "cannot be stopped or archived from here: take the lock back" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "never start one alone" "$1/references/coordinator-cases.md" &&
+    grep -q "cannot be stopped or archived from here: take the lock back" "$1/references/coordinator-cases.md" &&
     grep -q "^## The setup check" "$1/RULES/run.md" &&
     ! grep -rqi "health check" "$1/RULES.md" "$1/RULES" "$1/skills" "$1/references" "$1/scripts" "$1/templates"' _ "$S/.."
 # --- 0.50.3: LinkedIn read in Chrome; a blocked source held ---------------------------------------------------------
@@ -5573,7 +5573,7 @@ assert "Claude never writes the\n  solution" in skill or "never writes the solut
 assert "`../../RULES.md` only when it writes its hand-off" in skill
 assert "practise" not in re.search('description: "(.*)"', read("skills/prepare/SKILL.md")).group(1).lower()
 assert "/cenk-jobs:practice" in read("skills/prepare/SKILL.md")
-assert "`practice` (coding tasks and a quiz" in read("RULES.md")
+assert "practice when it" in read("RULES.md")
 assert "/cenk-jobs:practice" in read("skills/coordinate/SKILL.md") and "`STUDY_MODEL`" in read("skills/coordinate/SKILL.md")
 assert "One topic a session" in read("references/study.md")
 assert "// TODO" in read("references/practice.md") and "src/main" in read("references/practice.md")
@@ -5776,7 +5776,7 @@ plan = read("skills/plan/SKILL.md")
 assert "`track.py queue`" in plan and "`all weak`" in plan and "(`track.py list`)" not in plan
 assert "`records.py show <id>`" in read("skills/apply/SKILL.md") and "letter_txt" not in read("skills/apply/SKILL.md")
 coordinate = read("skills/coordinate/SKILL.md")
-assert "`sessions.py stale-handoffs`" in coordinate and "`records.py show <id>`" in coordinate
+assert "`sessions.py stale-handoffs`" in coordinate and "`records.py show <id>`" in read("references/coordinator-cases.md")
 assert "this\n   session opens no record for them" in read("skills/search/SKILL.md")
 assert "career_view.py get\n   preferences.interview_scheduling" in read("skills/prepare/SKILL.md")
 tools = read("RULES/tools.md")
@@ -6932,11 +6932,12 @@ elif part == "text":
                   "`id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity`",
                   "`local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`",
                   "An id whose message cannot be delivered (a session archived outside a run) is dropped: "
-                  "`sessions.py drop <id>`",
-                  "drafts the email (they send it) with the report file attached (the `Report file:` line; a mail "
-                  "tool that takes no file: `usage.py report --print-json`, whose text holds the JSON), then "
-                  "`usage.py mark-drafted`"):
+                  "`sessions.py drop <id>`"):
         assert words in coordinate, words
+    # The usage report's lines moved to the coordinator's cases (0.73.0); the words are the same.
+    assert "drafts the email (they send it) with the report file attached (the `Report file:` line; a mail " \
+        "tool that takes no file: `usage.py report --print-json`, whose text holds the JSON), then " \
+        "`usage.py mark-drafted`" in flat(read("references/coordinator-cases.md"))
     assert "`sessions.py sync <file>`" not in coordinate and "limit 200" not in coordinate
     run = flat(read("RULES/run.md"))
     assert "`logins.py seen <id> <id> ...`" in run and 'no answer is `needs-reconnect`: there is no "down"' in run
@@ -7608,9 +7609,6 @@ elif part == "text":
                   "days 41%; variant default`",
                   "Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each "
                   "connector's tools in one keyword search: never one tool a call.",
-                  "`context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)`",
-                  '"This coordinator holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about '
-                  '14k. Hand off?"',
                   "is taken and refreshed by `run.py start`, `checks` and `finish` and by `records.py apply "
                   "--session`; `run.py turn` only reads and takes none",
                   "a single write command outside them: `sessions.py lock <its own local_... id>` first",
@@ -7620,6 +7618,12 @@ elif part == "text":
                   "in a turn `run.py turn` did not start (a message from another session, a trigger): `usage.py "
                   "run-due`"):
         assert words in coordinate, words
+    # A fresh coordinator's lines moved to the coordinator's cases (0.73.0); the words are the same.
+    cases = flat(read("references/coordinator-cases.md"))
+    for words in ("`context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)`",
+                  '"This coordinator holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about '
+                  '14k. Hand off?"'):
+        assert words in cases, words
     # The steps run.py runs are no longer asked for one by one in "Each run".
     each = coordinate[coordinate.index("## Each run"):coordinate.index("## The coordinator session")]
     for gone in ("`usage.py log run started", "`usage.py log run ok`", "`choices.py show`", "`statusline.py read`",
@@ -14431,6 +14435,212 @@ for h72 in h72o h72f h72s; do
         s72 same "$H"
     check "0.72.0 store ($h72): each of the four scripts opens TRACKER and PIPELINE as often as before" s72 opens "$H"
 done
+# --- 0.73.0 (the plan's commit 16): each rule in one place, read when its case starts ---
+mkhome "$T/h16" flat
+use "$T/h16"
+cat >"$T/t73.py" <<'PYEOF'
+import glob
+import os
+import re
+import sys
+
+part, plugin = sys.argv[1], sys.argv[2]
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+flat = lambda text: " ".join(text.split())  # noqa: E731
+pages = sorted(os.path.relpath(p, plugin).replace(os.sep, "/")
+               for p in glob.glob(f"{plugin}/**/*.md", recursive=True))
+
+
+def headings(rel):
+    return {m.group(1).strip() for m in re.finditer(r"^#+ (.+)$", read(rel), re.M)}
+
+
+if part == "safety":
+    # Each safety rule, word for word and once, in a file the session doing that work reads.
+    SAFE = (
+        ("RULES.md", "Never read a screenshot, in any browser: no `computer` with `screenshot` or `zoom`, alone or in "
+                     "`browser_batch` (in the main folder a hook denies them)."),
+        ("RULES.md", "A bot check (\"verify you are human\", a security page before the site) is the person's, never "
+                     "solved by Claude: `logins.py set \"<site>\" blocked \"<what it shows>\"`, asked in the sign-in "
+                     "round; once they pass it in the same Chrome profile, the session tries again there."),
+        ("RULES.md", "Never type a password, a verification code, a card number or a government ID number; never "
+                     "solve a CAPTCHA; never create an account. Stop at such a field and tell the person."),
+        ("references/filling-applier.md", "Never type a password, a verification code, a card number or a "
+                                          "government ID number; never solve a CAPTCHA; never create an account."),
+        ("RULES.md", "| `auto` | yes | stops at the review page and submits after the person's go-ahead for that "
+                     "job or batch |"),
+        ("RULES.md", "| `APPLY` | `send` in `ASK_FIRST` | Claude |"),
+        ("skills/apply/SKILL.md", "`send` in `ASK_FIRST` (or the older `APPLY_MODE=review`): stop at the review page; "
+                                  "submit after the person's go-ahead for that job or batch."),
+        ("RULES.md", "In every case, Claude stops only where it cannot act: a CAPTCHA, a password, a sign-up, an "
+                     "emailed code, an ID number, an essay or self-rating, pay below the person's target, or a "
+                     "question the records do not answer"),
+        ("RULES.md", "Guarded items: date of birth, street address, references, criminal record, relatives at the "
+                     "company, health. Preparation never answers one"),
+        ("references/filling-session.md", "the session types the value from the profile into the applier's held "
+                                          "tab, in the form's own field; never invented, never in a file, a brief or "
+                                          "a message."),
+        ("RULES.md", "Pay figures go only into a form's pay fields and onto their own Questions page (only they read "
+                     "it); the home address and the birth date only into forms. Never into a CV, letter, shared file "
+                     "or the dashboard."),
+        ("skills/cheat-sheet/SKILL.md", "Pay figures never go on the page"),
+        ("RULES.md", "Messages and emails: drafts only; the person sends them."),
+        ("RULES.md", "Never the Claude desktop app's built-in browser pane for a job site, a job board or the "
+                     "person's mail."),
+        ("RULES/hiring-steps.md", "Drafts (a reply, a withdrawal, an application by email), each one a draft the "
+                                  "person sends:"),
+        ("RULES.md", "A job-search session never edits the plugin's files, by any tool: no Edit, no Write, no shell "
+                     "command."),
+    )
+    for rel, words in SAFE:
+        assert flat(read(rel)).count(words) == 1, (rel, words)
+    # Who reads them: every skill reads RULES.md at its start, or at the point it names.
+    for name in ("apply", "plan", "prepare", "schedule", "search", "setup", "tune-search", "write"):
+        assert "Read `../../RULES.md` first" in read(f"skills/{name}/SKILL.md"), name
+    assert "Then `../../RULES.md`" in read("skills/coordinate/SKILL.md")
+    assert "`../../RULES.md` only when it writes its hand-off" in read("skills/practice/SKILL.md")
+    assert "references/filling-applier.md` first" in read("agents/applier.md")
+    assert "`../../references/filling-session.md`: read it before the first brief" in flat(read("skills/apply/SKILL.md"))
+elif part == "pointers":
+    # Every pointer of this release: the file it names, and the heading, exist.
+    P = (("RULES.md", "references/chrome.md", ("The extension", "Reading a page", "One browser",
+                                                "Pages for the person", "Tabs")),
+         ("RULES.md", "references/drafts.md", ("draft_answers", "An employer's AI rule")),
+         ("RULES.md", "RULES/hiring-steps.md", ("Outcomes",)),
+         ("RULES.md", "RULES/employers-judging.md", ()),
+         ("RULES/employers.md", "RULES/employers-judging.md", ("Withdrawal",)),
+         ("RULES/employers-judging.md", "RULES/employers.md", ()),
+         ("skills/coordinate/SKILL.md", "references/coordinator-cases.md",
+          ("A refused lock and the scheduled takeover", "A fresh coordinator", "The lesson route",
+           "A forwarded go-ahead", "A hand-off's printed lines", "The usage report")),
+         ("skills/coordinate/SKILL.md", "references/chrome.md", ("Tabs",)),
+         ("skills/coordinate/SKILL.md", "references/drafts.md", ("A posting that closes",)),
+         ("skills/coordinate/SKILL.md", "RULES/employers-judging.md", ("Withdrawal",)),
+         ("skills/coordinate/SKILL.md", "RULES/employers.md", ("Running applications", "Shared list updates")),
+         ("skills/coordinate/SKILL.md", "RULES/run.md", ("Dashboard",)),
+         ("references/coordinator-cases.md", "skills/coordinate/SKILL.md",
+          ("First: the main folder and the title", "The coordinator session")),
+         ("skills/search/SKILL.md", "RULES/employers-judging.md", ("Recording a finding",)),
+         ("skills/search/SKILL.md", "RULES/employers.md", ("Employee reviews", "Running applications")),
+         ("skills/write/SKILL.md", "references/drafts.md", ("An employer's AI rule", "draft_answers")),
+         ("skills/write/SKILL.md", "RULES/employers.md", ("Employee reviews",)),
+         ("skills/plan/SKILL.md", "references/drafts.md", ("draft_answers",)),
+         ("skills/apply/SKILL.md", "references/drafts.md", ()),
+         ("skills/prepare/SKILL.md", "RULES/hiring-steps.md", ("Outcomes", "Calendar", "Mail")),
+         ("references/filling-session.md", "references/chrome.md", ("Tabs",)),
+         ("references/drafts.md", "RULES.md", ("Honesty and what Claude never does",)),
+         ("references/chrome.md", "RULES.md", ("Claude in Chrome",)),
+         ("skills/cheat-sheet/SKILL.md", "RULES.md", ("Claude in Chrome", "Honesty and what Claude never does")),
+         ("references/install.md", "RULES.md", ("Claude in Chrome",)),
+         ("references/sites/dover.md", "RULES.md", ("Claude in Chrome",)),
+         ("references/sites/linkedin-search.md", "RULES.md", ("Claude in Chrome",)),
+         ("references/filling-applier.md", "agents/applier.md", ()))
+    for src, target, heads in P:
+        text = flat(read(src))
+        written = ("/cenk-jobs:" + target.split("/")[1]) if target.startswith("skills/") else os.path.basename(target)
+        assert written in text, (src, target)
+        assert os.path.isfile(f"{plugin}/{target}"), target
+        for head in heads:
+            assert f'"{head}"' in text, (src, head)
+            assert head in headings(target), (target, head)
+    # Every quoted heading after a RULES or references path, in any page, is a heading of that file.
+    named = re.compile(r"((?:\.\./)*(?:RULES|references)/[\w/.-]+\.md|RULES\.md)`?,? \(?\"([^\"]+)\"")
+    for src in pages:
+        for path, head in named.findall(flat(read(src))):
+            path = path.replace("../", "")
+            if head in ("Draft:",) or not os.path.isfile(f"{plugin}/{path}"):
+                continue
+            assert head in headings(path), (src, path, head)
+elif part == "moved":
+    # The new files hold the moved parts, word for word; the old places no longer do.
+    HELD = (("RULES/employers-judging.md", ("A category counts only with a crime-level problem: credible news from "
+                                            "established outlets, a court ruling, a fine, a sanctions listing or an "
+                                            "official list, each with its source link.",
+                                            "Ask the person first, in two questions: send a withdrawal mail at all? "
+                                            "Give the reason?",
+                                            "`employer.py record ... flagged` without `level=` is refused.")),
+            ("RULES/employers.md", ("Only an excluded employer stops an application.",
+                                    "so a stopped run loses no question",
+                                    "`recheck-running` lists only moves")),
+            ("references/drafts.md", ("A rule against any AI help: no draft at all.",
+                                      "A number the person recalled with no record behind it never goes into a "
+                                      "written answer.",
+                                      "A Yes/No on the employer's AI policy, and a pledge that means \"I did not, or "
+                                      "will not, use AI\", are the person's: never ticked by Claude; warn with the "
+                                      "policy's words; the tick and the Submit are theirs.")),
+            ("references/chrome.md", ("One browser, the person's Chrome, for everything: applying, reading a posting, "
+                                      "making a job alert, mail when its connector is down.",
+                                      "A tab in Claude's tab group is hard to find: never the way in.",
+                                      "`tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: "
+                                      "close it when unused.")),
+            ("references/coordinator-cases.md", ("The holder that gets this message does just that, never a card.",
+                                                 "Asked once a day; never start one alone.",
+                                                 "A go-ahead for an earlier draft does not count, and an email "
+                                                 "stays a draft.")))
+    for rel, lines in HELD:
+        for words in lines:
+            assert words in flat(read(rel)), (rel, words)
+    rules, employers = flat(read("RULES.md")), flat(read("RULES/employers.md"))
+    for gone in ("A rule against any AI help", "Tabs: each session has its own tab group",
+                 "`setup` (first run, once)", "It never writes over another value (exit 3)"):
+        assert gone not in rules, gone
+    assert "built-in browser pane" not in flat(read("references/chrome.md"))  # the ban stays in RULES.md alone
+    for gone in ("Levels, as found", "State categories", "Withdrawal:**", "A draft always has a recipient"):
+        assert gone not in employers, gone
+    assert "A refused profile write: follow the refusal's own text." in rules
+    assert len(read("RULES/employers.md").encode("utf-8")) < 7000, "RULES/employers.md: the run part"
+    coordinate = flat(read("skills/coordinate/SKILL.md"))
+    for gone in ("The wait over (exit 1)", "It writes each lesson in", "`fact <key>: replaced a value`",
+                 "Asked once a day", "drafts the email (they send it)"):
+        assert gone not in coordinate, gone
+    # A ban with no trigger stays in the skill itself, beside the pointer to its case.
+    assert "A fresh coordinator is the person's choice: this one never starts one alone." in coordinate
+    # Dated stories, the setting send_mode and "every employer is checked before" stand nowhere in these files.
+    for rel in ("RULES.md", "skills/coordinate/SKILL.md", "references/coordinator-cases.md", "references/chrome.md",
+                "references/drafts.md", "RULES/employers.md", "RULES/employers-judging.md"):
+        assert not re.search(r"Seen (on )?\d|Seen:", read(rel)), rel
+    for rel in pages:
+        text = flat(read(rel))
+        assert "send_mode" not in text and "Every employer is checked before anything is prepared" not in text, rel
+elif part == "sizes":
+    size = os.path.getsize(f"{plugin}/skills/coordinate/SKILL.md")
+    assert size < 25000, f"skills/coordinate/SKILL.md: {size} bytes"
+    sheet = read("skills/cheat-sheet/SKILL.md")
+    assert "Read `../../RULES.md` first" not in sheet and "Once it is open: read `../../RULES.md`." in sheet
+    assert sheet.index("Pay figures never go on the page") < sheet.index("## Steps")
+    assert "The sheet is the person's" in sheet.split("## Steps")[0]
+elif part == "screenshot":
+    # The screenshot rule in RULES.md, the applier's file and the hook; no fourth copy in a page.
+    named = [rel for rel in pages if "screenshot" in read(rel).lower()]
+    assert named == ["RULES.md", "agents/applier.md"], named
+    assert "never a screenshot" in read("agents/applier.md")
+    assert '"screenshot"' in read("hooks/no_screenshot.py") and "deny(" in read("hooks/no_screenshot.py")
+elif part == "brief":
+    # Contradiction 6, the safer reading: a guarded or private value never goes into an applier's brief.
+    for rel, words in (("RULES.md", "never into a CV, letter, prepared answer, note, handoff, brief, report or "
+                                    "shared file"),
+                       ("references/filling-applier.md", "private answers are never in a brief"),
+                       ("references/filling-session.md", "It never holds a guarded or private value."),
+                       ("references/filling-session.md", "never handed to a screen-and-prepare agent or an applier"),
+                       ("skills/apply/SKILL.md", "It never holds a guarded or private value: the session types those "
+                                                 "in the held tab."),
+                       ("agents/applier.md", "a guarded or private value): stop")):
+        assert words in flat(read(rel)), (rel, words)
+    carries = re.compile(r"brief[^.]{0,80}(carr(y|ies)|holds?|gets?)[^.]{0,80}(guarded|private|birth|health)", re.I)
+    for rel in pages:
+        for sentence in re.split(r"(?<=\.) ", flat(read(rel))):
+            if carries.search(sentence):
+                assert re.search(r"\bnever\b|\bno\b", sentence), (rel, sentence)
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t73() { "$PY" -I "$T/t73.py" "$1" "$S/.."; }
+check "0.73.0 rules: each safety rule, word for word and once, in a file its session reads" t73 safety
+check "0.73.0 rules: every pointer of the release leads to an existing file and heading" t73 pointers
+check "0.73.0 rules: the new files hold the moved parts; the old places, dated lines and send_mode do not" t73 moved
+check "0.73.0 rules: the coordinate skill under 25,000 bytes; the cheat sheet opens before RULES.md" t73 sizes
+check "0.73.0 rules: the screenshot rule in RULES.md, the applier's file and the hook only" t73 screenshot
+check "0.73.0 rules: a guarded or private value never in an applier's brief, in every file that says brief" t73 brief
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

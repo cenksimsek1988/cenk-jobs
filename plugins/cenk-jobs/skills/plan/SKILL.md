@@ -27,7 +27,8 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
 4. Group by sign-in: one group per site or hiring system. A group needs the person signed in before it can start.
 5. List what only the person can do, per job, as to-do items in the tracker (`track.py todo <id> add <kind>
    "<text>" link=<form>`): sign-ins (`click`), answers and essays (`todo`). Open free-text questions are never
-   filled for them, unless their setting `draft_answers` is `yes` (RULES.md, "Honesty and what Claude never does").
+   filled for them, unless their setting `draft_answers` is `yes` (RULES.md, "Honesty and what Claude never does";
+   a drafted answer: `../../references/drafts.md`, "draft_answers").
 6. Propose today's batch: the groups the person can start now, high fits first, then normal, then long-shots up to
    `LONG_SHOTS_PER_DAY` a day, then weak fits up to `WEAK_PER_DAY` (0: listed with their score for the person, never
    in a batch), newest first in each (the order `track.py sync` prints); an unread posting waits for the next run's

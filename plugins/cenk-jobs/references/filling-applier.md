@@ -45,7 +45,7 @@ applier never needs it.
 
 - One read: `find`, or `read_page` with `filter: interactive` and `max_chars` 5000; or `javascript_tool` returning
   JSON cut at 5,000 characters (`JSON.stringify({text: document.body.innerText.slice(0, 5000)})`). `get_page_text`
-  has no cap: only on a short page. Never a screenshot. `javascript_tool` output shaped like `key=value; ...` is
+  has no cap: only on a short page (`agents/applier.md`). `javascript_tool` output shaped like `key=value; ...` is
   blocked as cookie data: return JSON.
 - One `browser_batch` with every fill of that page, in the form's order. Example: six `form_input` calls and two
   `computer` type calls in one batch, not eight round trips.

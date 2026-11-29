@@ -27,4 +27,4 @@ Read by /cenk-jobs:setup, step 1, and by a session whose setup check names a mis
   `check_setup.py` again.
 - The person signs in to Google Drive and Chrome themselves. The Claude in Chrome extension: open its Chrome Web
   Store page for them; they click "Add to Chrome", pin it and sign in with their Claude account. Read each page in
-  the browser with `find` or `read_page` (`max_chars` 5000); never a screenshot.
+  the browser with `find` or `read_page` (`max_chars` 5000; `RULES.md`, "Claude in Chrome").

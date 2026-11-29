@@ -5,10 +5,14 @@ description: "Show a hiring step's keyword sheet as one page beside the call: no
 
 # Cheat sheet: one page for the call
 
-Read `../../RULES.md` first. A step has two sheets, both written by `/cenk-jobs:prepare`: `cheat-sheet.md`, the study
+The page opens first; `../../RULES.md` is read once it is open (step 3). Two rules hold from the start:
+- Pay figures never go on the page (RULES.md, "Honesty and what Claude never does").
+- The sheet is the person's: a local file on their own screen, never uploaded, shared or sent.
+
+A step has two sheets, both written by `/cenk-jobs:prepare`: `cheat-sheet.md`, the study
 sheet read before the call, and `keywords.md`, the keyword sheet for the call (a few words per line). The page is
 built from `keywords.md`. This skill changes no record and sends nothing. It reads no web page: the page is a local
-file the script writes; to check it once open, `get_page_text`, never a screenshot.
+file the script writes; to check it once open, `get_page_text` (RULES.md, "Claude in Chrome").
 
 ## Steps
 
@@ -22,7 +26,7 @@ after it is open.
 3. Build and open it: `cheat_sheet.py <job id> [step=<n>] --open`. It writes `cheat-sheet-wide.html` in the step's
    folder and opens it in its own Chrome window, placed at the spot (`CHEAT_SHEET_SPOT`, default top) on a monitor
    other than the call's (`CALL_MONITOR`). Example: `cheat_sheet.py J1 --open`. Chrome not found: give the file's
-   path as text, marked "open in Chrome".
+   path as text, marked "open in Chrome". Once it is open: read `../../RULES.md`.
 4. Then, only what is not set yet, once each: which monitor holds the call (`cheat_sheet.py --monitors` lists them;
    the answer: `call=<n>`), and where the page sits (top or bottom half, left or right side, the top-right corner:
    `spot=<spot>`). Each answer is kept in `job-search.env` and reused; build again with it. Example: "The call is on
@@ -36,4 +40,3 @@ after it is open.
 - The top line: the step, the employer, the date, and the call link from the step's `link` in `PIPELINE`.
 - A heading in `keywords.md` starts a block, shown with a coloured heading band; every other line is one keyword
   line, large and high in contrast. Example: `## Numbers`, then `- 12 eng / 3 teams`.
-- Pay figures never go on the page (RULES.md, "Honesty and what Claude never does").
