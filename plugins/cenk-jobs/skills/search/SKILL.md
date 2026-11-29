@@ -86,7 +86,8 @@ tracker, and nothing is prepared or sent.
    sync`). Pass that file's content as the Workflow args. The funnel: the fit check and the cheap employer check
    (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
    employer check only for one with `screen: true`; then the form answers, the letter and the review.
-   Then `track.py sync <journal>` (a fit's skip becomes `skipped` with its reason, an apply `pending`; many single
+   Then `track.py sync <journal>` (a fit's skip becomes `skipped` with its reason, an apply `pending`; its `script
+   check` lines are reported only and change no job: the review agent reviewed each one; many single
    changes by hand go in one `track.py set --file`), `variants.py funnel <the workflow's result>`, and `employer.py
    recheck-running` (RULES/employers.md, "Running applications").
 5. Record every finding as found (RULES.md, "Employer rules"). Postings that closed: `track.py set <id> closed`.

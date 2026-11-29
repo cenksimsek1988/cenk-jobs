@@ -9204,6 +9204,759 @@ else
 fi
 check "0.62.0 text: the tools rule, the Greenhouse note, the scripts' help, the workflow's arguments, LETTERS" \
     t62 text
+# --- 0.63.0 (the plan's commit 11): the form step by key; its review by script ---
+# As built: the form step names its keys, the review agent reviews every prepared job as at 0.62.0, and track.py
+# sync only reports a script check. h63: a made-up record with form answers, six employers' found jobs and one run
+# (r63: the search file, the workflow's arguments, each employer's prepared file; the journal); h63b: the same
+# tracker and run against a record with other answers; h63c: against a master record that is no object. No pay
+# figure and no answer of the fixture may reach a printed line.
+for h63 in h63 h63b h63c; do mkhome "$T/$h63" flat; done
+cat >"$T/f63.py" <<'PYEOF'
+import json
+import os
+import sys
+
+# Made-up pay figures: PAY rounds up to TYPED; RANGE holds two amounts and is not read; MONTH is counted in thousands.
+PAY, TYPED, RANGE = "73200 EUR gross a year", 75000, "70-80k EUR a year"
+MONTH, MONTH_TYPED = "220000 TRY a month", 220000
+FIGURES = ("73200", "75000", "70000", "220000", "70-80k", "61000")
+# Answers of the record and of the prepared files: none may be in a printed line.
+VALUES = ("1 month", "2 months", "3 months", "not needed", "No relocation", "By email", "Fully remote", "EU citizen",
+          "Hybrid", "From home", "made-up answer")
+ANSWERS = {
+    "_about": "Answers the person gave for application forms.",
+    "notice_period": {"answer": "1 month", "date": "2026-11-05", "source": "chat"},
+    "relocation": "No relocation", "contact_channel": "By email", "team_size": 7,
+    "visa": {"answer": "not needed", "date": "2026-11-07", "status": "pending"},
+    "willing_to_relocate": "Yes", "work_mode": "Fully remote", "office_days": "Hybrid", "eu_work": "EU citizen"}
+RECORD = {
+    "profile": {"headline": "Backend engineer"}, "skills": ["Java"], "languages": ["English"],
+    "preferences": {"employer_rules": {"note": "made up"}, "locations": ["Rome"],
+                    "pay": {"private": True, "rules": [{"city": "Rome", "min": 61000}]}},
+    "decisions": [], "form_answers": ANSWERS, "cv_rules": [], "never_claim": ["a PhD"]}
+# The same record with other answers: what the script check finds differs, and nothing else may.
+OTHER = dict(RECORD, form_answers={"notice_period": "3 months", "relocation": "Anywhere in the EU"})
+NOTICE = {"question": "What is your notice period?", "answer": "1 month", "key": "notice_period"}
+MOVE = {"question": "Would you relocate?", "answer": "No relocation", "key": "relocation"}
+REACH = {"question": "Best email address or phone to reach you?", "answer": "By email", "key": "contact_channel"}
+YES = {"answer": "Yes", "key": "willing_to_relocate"}
+CERTIFY, VISA = "I certify the information above is complete and true", "Do you require visa sponsorship?"
+SPONSOR = {"question": VISA, "kind": "select", "options": ["Yes", "No"]}
+MODE = {"question": "Preferred work mode", "kind": "select", "options": ["Remote", "Hybrid", "On-site"]}
+REQS = [{"text": "Java", "place": "must", "level": "hands_on"}]
+GUARD, NO_KEY = "a guarded item ({}) is answered with a value", "an answer has no key"
+# A guarded item asked in other words, each with the item the script check names.
+WORDS = (("What is your age?", "date of birth"), ("How old are you?", "date of birth"),
+         ("Have you ever been arrested?", "criminal record"),
+         ("Do you agree to a background check?", "criminal record"),
+         ("Do you know anyone at Acme?", "relatives at the company"),
+         ("Are any of your friends employees of Acme?", "relatives at the company"),
+         ("Does anyone in your family work at Acme?", "relatives at the company"),
+         ("Do you have a friend who works for Acme?", "relatives at the company"),
+         ("Do you need any accommodations for the interview?", "health"),
+         ("What is your home address?", "street address"), ("Home location", "street address"))
+
+
+def fit(i, **more):
+    return dict({"id": i, "title": "Engineer " + i, "apply_url": "https://example.com/apply/" + i.lower(),
+                 "open": "yes", "action": "apply", "reason": "fits", "platform": "Greenhouse", "variant": "Backend",
+                 "salary": 0, "letter_field": "no", "questions": [], "must_haves": ["5 years of Java"],
+                 "hires_in": [], "read": "full", "requirements": REQS, "gaps": []}, **more)
+
+
+def prep(i, answers, **more):
+    return dict({"id": i, "title": "Engineer " + i, "apply_url": "https://example.com/apply/" + i.lower(),
+                 "action": "apply", "platform": "Greenhouse", "variant": "Backend", "salary": 0,
+                 "setup": "Rome, remote", "cv_pdf": "", "letter_pdf": "", "letter_txt": "", "answers": answers,
+                 "needs": [], "notes": "no letter field", "review": "due"}, **more)
+
+
+# Acme: every job reviewed by the review agent ("done"). Each with the fit result's job and what the script check
+# says of it: "" when it would pass.
+ACME = []
+
+
+def acme(i, answers, why, questions=None, **more):
+    ACME.append((prep(i, answers, review="done", **more), fit(i, questions=questions or []), why))
+
+
+acme("K1", [NOTICE, MOVE, REACH], "")  # every answer equals the record; "email address" is no street address
+acme("K2", [dict(NOTICE, answer="2 months")], "form_answers.notice_period differs from the record")
+acme("K3", [NOTICE, {"question": "Years of Java", "answer": "9"}], NO_KEY)
+acme("K4", [dict(MOVE, key="visa_sponsor")], "form_answers.visa_sponsor is not in the record")
+acme("K5", [{"question": "Do you need a visa?", "answer": "not needed", "key": "visa"}],
+     "form_answers.visa is not in the record")  # a pending answer of the record counts as none
+acme("K6", [dict(MOVE, question="Date of birth")], GUARD.format("date of birth"))  # by its question
+acme("K7", [{"question": "Size of the team you led", "answer": "7", "key": "team_size"}],
+     "form_answers.team_size cannot be compared (not a text)")
+acme("K8", [dict(NOTICE, answer=" 1  month ")], "")  # blanks apart
+acme("K9", [NOTICE], "the salary does not end in 0 or 5 (paylib)", salary=73200)
+acme("K10", [dict(NOTICE, key="form_answers.notice_period")], "", salary=TYPED)  # the job's pay_typed
+acme("K11", [NOTICE], "the salary cannot be checked (no pay figure of the job is read)", salary=TYPED)
+acme("K12", [NOTICE], "the salary is not the job's pay figure as typed (pay_typed)", salary=70000)
+acme("K13", [], "")  # no answer and no salary
+acme("K14", "none", "its answers cannot be read")
+acme("K15", [{"question": "Street address", "answer": "from the profile"}], NO_KEY)  # no value, and no key
+acme("K17", [NOTICE], "the salary cannot be checked (not a number)", salary=str(TYPED))
+acme("K18", [dict(MOVE, key="birth_date")], GUARD.format("date of birth"))  # by its key
+acme("K19", [NOTICE, MOVE], "", salary=MONTH_TYPED)  # a monthly figure counted in thousands
+acme("W0", [{"question": "Are you authorised to work for any employer in the EU?", "answer": "EU citizen",
+             "key": "eu_work"}], "")  # "work for" with no person beside it asks no relative
+for n63, (question63, item63) in enumerate(WORDS, 1):
+    acme(f"W{n63}", [dict(MOVE, question=question63)], GUARD.format(item63))
+# A pledge: marked by the fit check (P1), or by its first words where the fit check read no question (P2).
+acme("P1", [dict(YES, question="The information above is complete and true")], "a pledge is answered",
+     questions=[{"question": "The information above is complete and true", "kind": "pledge"}])
+acme("P2", [dict(YES, question="I confirm that I have read the privacy notice")], "a pledge is answered")
+# The input of the review: a pledge ticked, and a visa question answered from another question's key.
+acme("P3", [dict(YES, question=CERTIFY), dict(YES, question=VISA)], "a pledge is answered",
+     questions=[{"question": CERTIFY, "kind": "pledge"}, SPONSOR])
+# That visa answer alone equals the record under its key: the script finds nothing in a wrong answer.
+acme("P4", [dict(YES, question=VISA)], "", questions=[SPONSOR])
+# A select: an answer outside its options (with a key, without one), and one inside them, the question's case,
+# blanks and last mark apart.
+acme("S1", [{"question": "Preferred work mode", "answer": "Fully remote", "key": "work_mode"}],
+     "form_answers.work_mode is not one of its select's options", questions=[MODE])
+acme("S2", [{"question": "preferred  work mode?", "answer": "Hybrid", "key": "office_days"}], "", questions=[MODE])
+acme("S3", [{"question": "Preferred work mode", "answer": "From home"}],
+     "an answer is not one of its select's options", questions=[MODE])
+acme("L1", [NOTICE], "it has a letter, which no script reads", letter_pdf="C:/made-up/letters/L1.pdf",
+     letter_txt="C:/made-up/L1.txt")
+acme("D1", [NOTICE, {"question": "Why us?", "answer": "draft: A made-up answer."}],
+     "it has a draft answer, which no script reads")
+ACME_PAY = {"K1": MONTH, "K9": PAY, "K10": PAY, "K12": PAY, "K13": RANGE, "K19": MONTH}
+PLAIN = [{"question": "Notice period", "answer": "1 month"}]  # an answer of before 0.63.0: no key
+# name: (the fit result's jobs; the prepared file's jobs, its text when it is no JSON, or None when no form step ran;
+# whether a review agent answered after the form step).
+RUN = {
+    "Acme": ([job for _, job, _ in ACME], [job for job, _, _ in ACME], True),
+    # The review field as it may be left. B1: due, though the script finds nothing in it. B2: done. B3, B4, B5:
+    # anything but exactly "done". B6: none at all.
+    "Beta Ltd": ([fit(f"B{n}") for n in range(1, 7)],
+                 [prep("B1", [NOTICE]), prep("B2", [NOTICE], review="done"), prep("B3", [NOTICE], review="Done"),
+                  prep("B4", [NOTICE], review=""), prep("B5", [NOTICE], review=None),
+                  {k: v for k, v in prep("B6", [NOTICE]).items() if k != "review"}], True),
+    # A file and a journal of 0.62.0: no key; G1 done by the review agent, G2 left due.
+    "Gamma Inc": ([fit("G1"), fit("G2")], [prep("G1", PLAIN, review="done"), prep("G2", PLAIN)], True),
+    # A prepared file that is no JSON.
+    "Theta AG": ([fit("T1")], '{"company": "Theta AG", "jobs": [', True),
+    # A file of before 0.44.1: it holds the fit check's fields and no review, and never holds a job.
+    "Iota AG": ([fit("I1")], [dict(fit("I1"), answers=PLAIN, needs=[], notes="")], False),
+    # No form step (a list run): the fit result alone.
+    "Kappa AG": ([fit("Q1")], None, False),
+}
+# What the script check says, in the order sync checks: every apply job of every prepared file it can read.
+CHECK = ([(job["id"], why) for job, _, why in ACME] + [(f"B{n}", "") for n in range(1, 7)]
+         + [("G1", NO_KEY), ("G2", NO_KEY), ("I1", NO_KEY)])
+PENDING = [job["id"] for job, _, _ in ACME] + ["B2", "G1", "I1", "Q1"]  # a prep, status pending
+HELD = ["B1", "B3", "B4", "B5", "B6", "G2", "T1"]  # no prep, still found, marked unreviewed
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def found(i):
+    """A job as a search file names it, and as a tracker row once its status is added."""
+    return {"id": i, "title": "Engineer " + i, "url": "https://example.com/" + i.lower()}
+
+
+def journal(path, folder, run):
+    """The run's journal and each employer's prepared file, <folder>/<employer>-<n>.json."""
+    rows, n = [], 0
+
+    def agent(label, result):
+        nonlocal n
+        n += 1
+        rows.append({"type": "started", "agentId": f"a{n}", "label": label})
+        rows.append({"type": "result", "agentId": f"a{n}", "result": result})
+
+    for at, (name, (fits, jobs, reviewed)) in enumerate(run.items(), 1):
+        agent("prep-fit:" + name, {"company": name, "jobs": fits})
+        if jobs is not None:
+            file = f"{folder}/{name.split()[0].lower()}-{at}.json"
+            write(file, jobs if isinstance(jobs, str) else {"company": name, "jobs": jobs})
+            agent("prep-jobs:" + name, file)
+        if reviewed:
+            agent("review-jobs:" + name, {"file": "", "jobs_checked": len(fits), "fixes": [], "open_issues": []})
+    write(path, "".join(json.dumps(r) + "\n" for r in rows))
+
+
+def main(mode, home, tmp, *more):
+    if mode == "home":  # the tracker, and the master record: record (RECORD), other (OTHER) or none (no object)
+        kind = more[0]
+        write(f"{home}/career-records/career.json", {"record": RECORD, "other": OTHER, "none": "[]"}[kind])
+        write(f"{home}/apply/targets.json", {"companies": [
+            {"name": name, "verdict": "allow", "jobs": [dict(found(j["id"]), status="found", outcome="") for j in fits]}
+            for name, (fits, _, _) in RUN.items()]})
+        if kind == "record":  # the run's search file, and the next run's: a held job comes back, with a new employer
+            write(f"{tmp}/r63/search.json", {"companies": [
+                {"name": name, "jobs": [dict(found(j["id"]), **({"pay": ACME_PAY[j["id"]]} if j["id"] in ACME_PAY
+                                                               else {})) for j in fits]}
+                for name, (fits, _, _) in RUN.items()]})
+            write(f"{tmp}/r63n/search.json", {"companies": [{"name": "Beta Ltd", "jobs": [found("B1")]},
+                                                           {"name": "Lambda Ltd", "jobs": [found("M1")]}]})
+    elif mode == "run":
+        journal(f"{tmp}/j63.jsonl", f"{tmp}/r63", RUN)
+    elif mode == "letters":  # prepared files, a letter's body, and a program in Chrome's place
+        title = "Ing" + chr(233) + "nieur"  # an accent, which a rewrite must keep
+        jobs = [prep("L1", [NOTICE], title=title), prep("L2", [MOVE])]
+        for name in ("acme-1", "broken", "no-jobs"):
+            write(f"{tmp}/l63/{name}.json", {"company": "Acme", "jobs": jobs})
+        write(f"{tmp}/l63/one-line.json", json.dumps({"company": "Acme", "jobs": jobs}, ensure_ascii=False))
+        write(f"{tmp}/l63/body.txt", "Dear Acme team,\n\nA made-up letter.\n\nKind regards,\n")
+        # It prints the PDF; with BREAK63 set it then writes BREAK63_TEXT over that file, as another program might
+        # between the script's two reads of the prepared file.
+        write(f"{tmp}/chrome63.py", "\n".join((
+            "import os", "import sys",
+            "out = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--print-to-pdf='))",
+            "open(out, 'wb').write(b'%PDF-1.4 made up')",
+            "if os.environ.get('BREAK63'):",
+            "    open(os.environ['BREAK63'], 'w').write(os.environ.get('BREAK63_TEXT') or '{')", "")))
+        stub, run = os.path.normpath(f"{tmp}/chrome63.py"), os.path.normpath(sys.executable)
+        if os.name == "nt":
+            program = os.path.normpath(f"{tmp}/chrome63.cmd")
+            write(program, f'@"{run}" -I "{stub}" %*\r\n')
+        else:
+            program = f"{tmp}/chrome63.sh"
+            write(program, f'#!/bin/sh\nexec "{run}" -I "{stub}" "$@"\n')
+            os.chmod(program, 0o755)
+        with open(f"{home}/job-search.env", "a", encoding="utf-8", newline="\n") as f:
+            f.write(f"CHROME={program}\n")
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f63() { "$PY" -I "$T/f63.py" "$@"; }
+# run63 <name> <command ...>: the command's stdout in n63-<name>.out; its stderr, then its exit code, in
+# n63-<name>.err.
+run63() { name63=$1; shift; "$@" >"$T/n63-$name63.out" 2>"$T/n63-$name63.err"; echo "exit=$?" >>"$T/n63-$name63.err"; }
+w63() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
+l63() { "$PY" -I "$S/make_letter_pdf.py" "$@" --env "$ENVF"; }
+use "$T/h63"
+H63=$H
+f63 home "$H" "$T" record
+# The run: its arguments (each job's pay_typed beside its pay), each employer's prepared file, the journal; a copy of
+# the run's folder as it is before the sync; the sync; then the next run's arguments.
+run63 args w63 --search "$T/r63/search.json" --tag t63
+f63 run "$H" "$T"
+cp -R "$T/r63" "$T/r63-before"
+run63 sync track sync "$T/j63.jsonl"
+run63 args-next w63 --search "$T/r63n/search.json" --tag t63
+# The same tracker and run against a record with other answers, then against one that is no object.
+use "$T/h63b"
+f63 home "$H" "$T" other
+run63 sync-other track sync "$T/j63.jsonl"
+use "$T/h63c"
+f63 home "$H" "$T" none
+run63 sync-none track sync "$T/j63.jsonl"
+# make_letter_pdf.py --write-back, a program in Chrome's place printing the PDF.
+use "$H63"
+f63 letters "$H" "$T"
+L63="$T/l63"
+run63 letter-1 l63 --job-file "$L63/acme-1.json" --job L1 --body "$L63/body.txt" --out-dir "$L63/out" --write-back
+cp "$L63/acme-1.json" "$L63/after-1.json"
+run63 letter-2 l63 --job-file "$L63/acme-1.json" --job L1 --body "$L63/body.txt" --out-dir "$L63/out" --write-back
+cp "$L63/acme-1.json" "$L63/after-2.json"
+run63 letter-plain l63 --job-file "$L63/acme-1.json" --job L2 --body "$L63/body.txt" --out-dir "$L63/out2"
+run63 letter-typed l63 --company "Acme" --role "Engineer" --body "$L63/body.txt" --out-dir "$L63/out3"
+run63 letter-refused l63 --company "Acme" --role "Engineer" --body "$L63/body.txt" --out-dir "$L63/out4" --write-back
+run63 letter-nojob l63 --job-file "$L63/acme-1.json" --job NOPE --body "$L63/body.txt" --write-back
+run63 letter-line l63 --job-file "$L63/one-line.json" --job L2 --body "$L63/body.txt" --out-dir "$L63/out" --write-back
+# The prepared file stops being JSON, then stops being a prepared-jobs file, after the PDF is printed.
+BREAK63="$L63/broken.json"
+export BREAK63
+run63 letter-broken l63 --job-file "$L63/broken.json" --job L1 --body "$L63/body.txt" --out-dir "$L63/out5" --write-back
+BREAK63="$L63/no-jobs.json"
+BREAK63_TEXT="[]"
+export BREAK63 BREAK63_TEXT
+run63 letter-nojobs l63 --job-file "$L63/no-jobs.json" --job L1 --body "$L63/body.txt" --out-dir "$L63/out6" \
+    --write-back
+unset BREAK63 BREAK63_TEXT
+if command -v node >/dev/null 2>&1; then
+    # The workflow as it is, run with an agent that answers at once (as the 0.61.0 and 0.62.0 checks run it): which
+    # agents each case started, with what prompt and options. Its arguments are made up.
+    cat >"$T/p63.js" <<'EOF'
+const fs = require('fs')
+const [file, outFile] = process.argv.slice(2)
+const BASE = { person: 'Jane Doe', masterRecord: 'C:/made-up/career.json', searchFile: 'C:/made-up/run/search.json',
+  outDir: 'C:/made-up/run', scripts: 'C:/made-up/scripts', python: 'python', envFile: 'C:/made-up/job-search.env',
+  bodiesDir: 'C:/made-up/bodies', lettersDir: 'C:/made-up/letters', tag: 't63', letters: 'asked',
+  formRecord: 'C:/made-up/run/form.json', letterRecord: 'C:/made-up/run/letter.json',
+  reviewRecord: 'C:/made-up/run/review.json', cvs: [{ variant: 'Backend', file: 'C:/made-up/cv-backend.pdf', use: '' }],
+  companies: [{ name: 'Acme', jobs_file: 'C:/made-up/run/jobs/Acme.json' }] }
+const job = (id, more) => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id, open: 'yes',
+  action: 'apply', reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0, letter_field: 'no',
+  questions: [{ question: 'Notice period', kind: 'fact' }], must_haves: ['5 years of Java'], hires_in: [],
+  read: 'full', requirements: [{ text: 'Java', place: 'must', level: 'hands_on' }], gaps: [], ...more })
+const PLAIN = { company: 'Acme', jobs: [job('N1', {})] }
+const LETTER = { company: 'Acme', jobs: [job('N1', { letter_field: 'yes' })] }
+const ESSAY = { company: 'Acme', jobs: [job('N1', { questions: [{ question: 'Why us?', kind: 'free_text' }] })] }
+const FILE = 'C:/made-up/run/Acme-1.json'
+const wrote = (letters, drafts) => ({ file: FILE, letters, free_text: drafts, notes: '' })
+// reply: what the form step answers (null: its own prompt, as the checks of 0.61.0 and 0.62.0 answer); written: what
+// the writer answers (null: it failed). counted and marked: a count after the path and an employer's unreviewed
+// mark, which nothing reads.
+const CASES = {
+  plain: { fit: PLAIN, reply: FILE },
+  counted: { fit: PLAIN, reply: FILE + ' unkeyed: 0' },
+  echo: { fit: PLAIN, reply: null },
+  marked: { fit: PLAIN, args: { companies: [{ ...BASE.companies[0], unreviewed: true }] }, reply: FILE },
+  letter: { fit: LETTER, reply: FILE, written: wrote(1, 0) },
+  'letter-none': { fit: LETTER, reply: FILE, written: wrote(0, 0) },
+  'writer-failed': { fit: LETTER, reply: FILE, written: null },
+  draft: { fit: ESSAY, args: { draftAnswers: true }, reply: FILE, written: wrote(0, 1) },
+}
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (const item of items) {
+    let r = item
+    for (const stage of stages) r = await stage(r)
+    out.push(r)
+  }
+  return out
+}
+// The script has a top-level return: it runs as the body of an async function, its export line a plain const.
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const body = fs.readFileSync(file, 'utf8').replace('export const meta', 'const meta')
+const run = async c => {
+  const seen = { labels: [], prompts: {}, options: {} }
+  const agent = async (prompt, opts) => {
+    const kind = String(opts.label).split(':')[0]
+    const { label, phase, schema, ...options } = opts
+    seen.labels.push(label)
+    seen.prompts[kind] = prompt
+    seen.options[kind] = options
+    if (kind === 'prep-fit') return c.fit
+    if (kind === 'prep-jobs') return c.reply === null ? prompt : c.reply
+    if (kind === 'write-jobs') return c.written
+    return { file: FILE, jobs_checked: 1, fixes: [], open_issues: [] }
+  }
+  const script = new AsyncFunction('args', 'agent', 'pipeline', body)
+  seen.result = await script(JSON.parse(JSON.stringify({ ...BASE, ...(c.args || {}) })), agent, pipeline)
+  return seen
+}
+const main = async () => {
+  const out = {}
+  for (const [name, c] of Object.entries(CASES)) out[name] = await run(c)
+  fs.writeFileSync(outFile, JSON.stringify(out))
+}
+main().catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    node "$T/p63.js" "$S/../workflows/screen-and-prepare.js" "$T/n63-node.json" >"$T/n63-node.out" 2>&1
+    NODE63=yes
+else
+    NODE63=
+fi
+cat >"$T/t63.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import sys
+
+part, tmp, plugin = sys.argv[1:4]
+sys.path.insert(0, tmp)
+sys.path.insert(0, f"{plugin}/scripts")
+import f63  # noqa: E402  (the made-up record, run, pay figures and what the script check says of each job)
+
+out = lambda name: open(f"{tmp}/n63-{name}.out", encoding="utf-8").read()  # noqa: E731
+err = lambda name: open(f"{tmp}/n63-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+load = lambda path: json.load(open(path, encoding="utf-8"))  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+flat = lambda words: " ".join(words.split())  # noqa: E731
+slash = lambda words: words.replace(chr(92), "/")  # noqa: E731
+TODAY = datetime.date.today().isoformat()
+NOT_REVIEWED = "{}: not reviewed: held for the next run"  # 0.62.0's line for a job whose review is not done
+SUMMARY = "script check (reported only; the review agent decides): {} apply jobs, {} would pass, {} would not"
+SYNCS = {"sync": "h63", "sync-other": "h63b", "sync-none": "h63c"}
+NEVER = ("Never invent experience, numbers, skills or answers. Anything the record does not answer truthfully "
+         "goes into needs. Never answer an ID number. Guarded items: date of birth (birth_date), street address "
+         "(address), references, criminal record (criminal_record), relatives at the company (relatives), "
+         'health. One that form_facts names gets the answer "from the profile" and no value (the session that '
+         "fills the form types Jane Doe's own); every other one goes into needs.")
+# Step 5 of the workflow and the form step's return as 0.62.0 has them, to the letter.
+STEP_5 = ("  // 5. Review: Opus where a letter or a draft was written, else the plain review.\n"
+          "  async r => {\n"
+          "    if (!r.prepReply) return r\n"
+          "    const step = r.written && (r.written.letters || r.written.free_text || r.written.failed) ? 'review' "
+          ": 'review_plain'\n"
+          "    const review = await agent(reviewPrompt(r.c, !!(r.written && r.written.failed)), opts(step, "
+          "'review-jobs', r.c.name, 'Review', { schema: REVIEW_SCHEMA, agentType: 'cenk-jobs:reviewer' }))\n"
+          "    return { ...r, review }\n"
+          "  },\n"
+          ")\n")
+FORM_RETURN = "    return { ...r, prepReply: String(reply).slice(0, 300) }\n"
+
+
+def rows(home="h63"):
+    return {j["id"]: j for c in load(f"{tmp}/{home}/apply/targets.json")["companies"] for j in c["jobs"]}
+
+
+def held(job):
+    return job["status"] == "found" and "prep" not in job and job.get("unreviewed") == TODAY
+
+
+def attached(job):
+    return job["status"] == "pending" and "prep" in job and "unreviewed" not in job
+
+
+def block(name):
+    """(the script check's lines in a sync's output: the count, then one a job that would not pass; its other
+    lines)."""
+    said = out(name).splitlines()
+    at = next(i for i, x in enumerate(said) if x.startswith("script check (reported only"))
+    size = 1 + int(said[at].rsplit(", ", 1)[1].split()[0])
+    return said[at:at + size], said[:at] + said[at + size:]
+
+
+def private(text, name):
+    """No pay figure and no answer of the fixture in a printed text."""
+    assert not any(figure in text for figure in f63.FIGURES), name
+    assert not any(value in text for value in f63.VALUES), name
+
+
+def tree(folder):
+    """{a file's path under the folder: its bytes}."""
+    found = {}
+    for where, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(where, name)
+            found[slash(os.path.relpath(path, folder))] = open(path, "rb").read()
+    return found
+
+
+if part == "pay":
+    import paylib
+    cases = {"75000 EUR gross a year": (75000.0, "EUR", "year"), "75k EUR per year": (75000.0, "EUR", "year"),
+             "EUR 75,000 a year": (75000.0, "EUR", "year"), "75.000 EUR yearly": (75000.0, "EUR", "year"),
+             "450 EUR a day": (450.0, "EUR", "day"), "62.50 EUR an hour": (62.5, "EUR", "hour"),
+             chr(0x20AC) + "6,667 a month": (6667.0, "EUR", "month"), "USD 87920 annually": (87920.0, "USD", "year"),
+             f63.MONTH: (220000.0, "TRY", "month")}
+    for text, want in cases.items():
+        assert paylib.figure(text) == want, (text, paylib.figure(text))
+    # Not exactly one amount, one currency and one period: not read, nothing guessed.
+    for text in (f63.RANGE, "75000 EUR", "75000 a year", "$90000 a year", "75000 EUR a year plus VAT",
+                 "75000 EUR a year (13 salaries)", "0 EUR a year", "75 000 EUR a year", "1.234,50 EUR a month",
+                 "75000 EUR a year or 6250 EUR a month", "", None, 75000):
+        assert paylib.figure(text) is None and paylib.typed_of(text) is None, text
+    # The typed figure, in the figure's own currency and period; one already there stays.
+    typed = {f63.PAY: f63.TYPED, "75000 EUR gross a year": 75000, "6,667 EUR a month": 7000, "62.50 EUR an hour": 65,
+             f63.MONTH: f63.MONTH_TYPED, "USD 87920 annually": 90000}
+    for text, want in typed.items():
+        assert paylib.typed_of(text) == want and isinstance(paylib.typed_of(text), int), (text, paylib.typed_of(text))
+elif part == "args":
+    assert err("args") == err("args-next") == ["exit=0"], (err("args"), err("args-next"))
+    A = load(f"{tmp}/r63/args.json")
+    acme = next(c for c in A["companies"] if c["name"] == "Acme")
+    jobs = {j["id"]: j for j in load(acme["jobs_file"])["jobs"]}
+    # pay_typed right after pay: the figure rounded in its own currency and period; pay stays as it was.
+    for i, (pay, typed) in {"K9": (f63.PAY, f63.TYPED), "K19": (f63.MONTH, f63.MONTH_TYPED)}.items():
+        keys = list(jobs[i])
+        assert jobs[i]["pay"] == pay and jobs[i]["pay_typed"] == typed, jobs[i]
+        assert keys[keys.index("pay") + 1] == "pay_typed", keys
+    # A figure that is not read (a range) gets none; a job with no pay figure gets none.
+    assert jobs["K13"]["pay"] == f63.RANGE and "pay_typed" not in jobs["K13"], jobs["K13"]
+    assert "pay" not in jobs["K2"] and "pay_typed" not in jobs["K2"], jobs["K2"]
+    # One line counts the jobs whose figure was not read; no printed line and no argument holds a pay figure.
+    said = out("args").splitlines()
+    assert ("pay_typed not set for 1 job: the pay figure is not one amount, one currency and one period; the form "
+            "step rounds it with fx.py") in said, said
+    private(out("args") + "\n".join(err("args")), "workflow_args.py")
+    private(open(f"{tmp}/r63/args.json", encoding="utf-8").read(), "args.json")
+    # No argument of 0.62.0 is gone and none is new, before a sync and after one that held Beta Ltd's B1.
+    again = load(f"{tmp}/r63n/args.json")
+    assert rows()["B1"].get("unreviewed") == TODAY and [c["name"] for c in again["companies"]] == ["Beta Ltd",
+                                                                                                  "Lambda Ltd"]
+    known = {"name", "jobs_file", "text_files", "questions_files", "verdict", "ties", "screen", "screen_only", "known",
+             "own", "quick", "lookup", "applied_jobs", "recheck"}  # the keys of an employer's entry at 0.62.0
+    for args in (A, again):
+        assert all(set(c) <= known for c in args["companies"]), [sorted(c) for c in args["companies"]]
+elif part == "review":
+    assert err("sync") == ["exit=0"] and "Traceback" not in out("sync"), err("sync")
+    jobs, (_, said) = rows(), block("sync")
+    # 0.62.0's handling. A review agent's "done" gets its prep (every job of Acme, B2, G1); so does a job of a file
+    # of before 0.44.1 (I1) and of a fit result alone (Q1), neither with a review. Its "due" is held (B1, G2); so
+    # is a job the form step wrote no review for (B6) and every job of a file that is no JSON (T1).
+    for i in f63.PENDING:
+        assert attached(jobs[i]), (i, jobs[i])
+    assert jobs["B2"]["prep"]["review"] == jobs["G1"]["prep"]["review"] == "done"
+    assert "review" not in jobs["I1"]["prep"] and "review" not in jobs["Q1"]["prep"]
+    # 0.63.0's hardening: a review that is anything but exactly "done" is held too ("Done", "", null).
+    assert [f63.RUN["Beta Ltd"][1][n]["review"] for n in (2, 3, 4)] == ["Done", "", None]
+    for i in f63.HELD:
+        assert held(jobs[i]), (i, jobs[i])
+    assert [x for x in said if ": not reviewed: " in x] == [NOT_REVIEWED.format(i) for i in f63.HELD], said
+    queue = [x.split(" | ")[0] for x in said if " | apply | " in x]
+    assert sorted(queue) == sorted(f63.PENDING), queue
+elif part == "check":
+    lines, rest = block("sync")
+    # One count line, then one line a job that would not pass, in the order checked: the reason, with its key.
+    want = [f"{i}: {why}" for i, why in f63.CHECK if why]
+    assert len(f63.CHECK) == 48 and len(want) == 34, (len(f63.CHECK), len(want))
+    assert lines == [SUMMARY.format(48, 14, 34)] + want, lines
+    said = dict(f63.CHECK)
+    # Nothing found: every keyed answer equals the record (blanks apart, the key with or without form_answers.),
+    # the salary is 0 or the job's pay_typed, a select's answer is one of its options.
+    assert all(said[i] == "" for i in ("K1", "K8", "K10", "K13", "K19", "W0", "S2")), said
+    # A differing keyed answer, an unkeyed one, a key the record lacks or holds pending, no text to compare.
+    assert said["K2"] == "form_answers.notice_period differs from the record" and said["K3"] == f63.NO_KEY
+    assert said["K4"] == "form_answers.visa_sponsor is not in the record" and said["K5"].endswith("not in the record")
+    assert said["K7"] == "form_answers.team_size cannot be compared (not a text)"
+    # A pledge answered: marked by the fit check, or by its words. A select's answer outside its options.
+    assert said["P1"] == said["P2"] == "a pledge is answered"
+    assert said["S1"] == "form_answers.work_mode is not one of its select's options"
+    assert said["S3"] == "an answer is not one of its select's options"
+    # The input of the review is reported for its pledge. Its visa answer alone is not: it equals the record under
+    # the key it names, which is why the check only reports.
+    assert said["P3"] == "a pledge is answered" and said["P4"] == ""
+    assert f63.RUN["Acme"][1][[j["id"] for j in f63.RUN["Acme"][1]].index("P4")]["answers"][0]["key"] == \
+        "willing_to_relocate"
+    # Reported only. A job the check finds something in has its prep, as the review agent's "done" says; a job it
+    # finds nothing in is held, as the review agent's "due" says; no stored prep holds a mark of the check.
+    jobs = rows()
+    found = [i for i, why in f63.CHECK if why and i != "G2"]
+    assert len(found) == 33 and all(attached(jobs[i]) for i in found), found
+    assert said["B1"] == "" and held(jobs["B1"])
+    assert all(set(j.get("prep", {})) <= set(f63.fit("x")) | set(f63.prep("x", [])) | {"grade", "score"}
+               for j in jobs.values())
+    # No pay figure and no answer in any line of the three syncs.
+    for name in SYNCS:
+        private(out(name) + "\n".join(err(name)), name)
+elif part == "guarded":
+    said = dict(f63.CHECK)
+    lines, _ = block("sync")
+    # By its key, by the question's own words, and by each other wording; "work for" alone asks no relative.
+    assert said["K18"] == said["K6"] == f63.GUARD.format("date of birth")
+    assert len(f63.WORDS) == 11 and {item for _, item in f63.WORDS} == {
+        "date of birth", "criminal record", "relatives at the company", "health", "street address"}
+    for n, (question, item) in enumerate(f63.WORDS, 1):
+        assert f"W{n}: {f63.GUARD.format(item)}" in lines, (question, item)
+    assert said["W0"] == "" and not any(x.startswith("W0: ") for x in lines)
+    # The list is the one of the workflow's own sentence, each item with its profile key.
+    import profilelib
+    source = read("scripts/track.py")
+    block_ = source[source.index("GUARDED = {\n") + len("GUARDED = "):]
+    guarded = eval(block_[:block_.index("\n}\n") + 2])
+    sentence = re.search(r"Guarded items: (.*?)\. One that form_facts names", read("workflows/screen-and-prepare.js"))
+    named = [re.fullmatch(r"(.+?)(?: \((\w+)\))?", item).groups() for item in sentence.group(1).split(", ")]
+    assert [(key or label, label) for label, key in named] == [(k, v[0]) for k, v in guarded.items()], named
+    assert tuple(guarded) == profilelib.FORM_FACTS, tuple(guarded)
+    assert all(re.search("(?i)" + words, label) for label, words in guarded.values()), guarded
+elif part == "same":
+    for name in SYNCS:
+        assert err(name) == ["exit=0"] and "Traceback" not in out(name), (name, err(name))
+    blocks = {name: block(name) for name in SYNCS}
+    # The script check finds other things against another record, and everything against one it cannot read.
+    assert blocks["sync"][0][0] == SUMMARY.format(48, 14, 34)
+    assert blocks["sync-other"][0][0] == SUMMARY.format(48, 1, 47), blocks["sync-other"][0][0]
+    assert blocks["sync-none"][0] == [SUMMARY.format(48, 0, 48)] + [
+        f"{i}: the master record cannot be read" for i, _ in f63.CHECK], blocks["sync-none"][0][:3]
+    # Whatever it finds, the tracker is the same to the byte, every other line of the sync is the same, and the
+    # run's folder (the prepared files, the jobs files, the arguments) is as it was before the sync.
+    trackers = [open(f"{tmp}/{home}/apply/targets.json", "rb").read() for home in SYNCS.values()]
+    assert trackers[0] == trackers[1] == trackers[2] and len(trackers[0]) > 20000, len(trackers[0])
+    assert blocks["sync"][1] == blocks["sync-other"][1] == blocks["sync-none"][1], blocks["sync-other"][1][:5]
+    before, after = tree(f"{tmp}/r63-before"), tree(f"{tmp}/r63")
+    assert before == after and len(before) > 10 and "acme-1.json" in before and "jobs/Acme.json" in before, len(before)
+elif part == "agent":
+    assert os.path.isfile(f"{tmp}/n63-node.json"), open(f"{tmp}/n63-node.out", encoding="utf-8").read()[:800]
+    N = load(f"{tmp}/n63-node.json")
+    labels = lambda name: [x.split(":")[0] for x in N[name]["labels"]]  # noqa: E731
+    plain = {"model": "sonnet", "effort": "low", "agentType": "cenk-jobs:reviewer"}
+    # As at 0.62.0, the review agent starts for every employer whose form step named its file: the plain review
+    # where nothing was written (whatever the form step's reply says after the path, whatever the employer's
+    # entry holds), the review agent's own model where a letter or a draft was written or the writer failed.
+    for name in ("plain", "counted", "echo", "marked"):
+        assert labels(name) == ["prep-fit", "prep-jobs", "review-jobs"], (name, labels(name))
+        assert N[name]["options"]["review-jobs"] == plain, name
+    assert labels("letter-none") == ["prep-fit", "prep-jobs", "write-jobs", "review-jobs"], labels("letter-none")
+    assert N["letter-none"]["options"]["review-jobs"] == plain
+    for name in ("letter", "draft", "writer-failed"):
+        assert labels(name) == ["prep-fit", "prep-jobs", "write-jobs", "review-jobs"], (name, labels(name))
+        assert N[name]["options"]["review-jobs"] == {"agentType": "cenk-jobs:reviewer"}, name
+    assert len(N) == 8 and all(case["result"][0]["review"]["jobs_checked"] == 1 for case in N.values())
+    assert "THE WRITER FAILED for this employer" in N["writer-failed"]["prompts"]["review-jobs"]
+    assert "THE WRITER FAILED" not in N["letter"]["prompts"]["review-jobs"]
+    # The text of step 5 and of the form step's return is 0.62.0's, to the letter; nothing of a script standing in
+    # for the review agent is in the script.
+    script = read("workflows/screen-and-prepare.js")
+    assert STEP_5 in script and FORM_RETURN in script
+    for words in ("allKeyed", "r.keyed", "unreviewed", "unkeyed", "by: 'track.py sync'"):
+        assert words not in script, words
+elif part == "prompts":
+    N = load(f"{tmp}/n63-node.json")
+    form, write = N["plain"]["prompts"]["prep-jobs"], N["letter"]["prompts"]["write-jobs"]
+    drafts, review = N["draft"]["prompts"]["write-jobs"], N["letter"]["prompts"]["review-jobs"]
+    # The form step: each answer of a form answer's value names its key; pay_typed is the salary where the fit
+    # check's salary is the pay figure's amount, and fx.py runs for any other; its reply is the file's path.
+    for words in ('Each answer that is the value of form_answers.<key> word for word names that key as its key '
+                  '(example: {"question": "Notice period", "answer": "1 month", "key": "notice_period"}), and every '
+                  "other answer (from another part of the record, reworded, a part of a value, a select's option in "
+                  "other words) has no key.",
+                  "A job with pay_typed (beside its field pay in C:/made-up/run/jobs/Acme.json: its pay figure "
+                  "rounded up until its significant part ends in 0 or 5) whose salary from the fit check is that pay "
+                  "figure's amount and whose form asks pay in that pay figure's "
+                  'currency, or names none: its salary is pay_typed, with no "python" -I "C:/made-up/scripts/fx.py".',
+                  "Any other salary (it is not the pay figure's amount, the form's currency differs, or the job has "
+                  "no pay_typed) keeps its value from "
+                  'the fit check and becomes the figure the form gets: run "python" -I "C:/made-up/scripts/fx.py" '):
+        assert words in form, words
+    assert form.endswith("Write it with the Write tool (UTF-8), never with Python in the shell. Then reply with one "
+                         "line: the file path."), form[-200:]
+    assert "unkeyed" not in form
+    # The schema the form step writes by: an answer may name its key; question and answer are required, as before.
+    schema = form[form.index("exactly the fields of this schema: "):].split(": ", 1)[1].split("\nThe file: ")[0]
+    schema = json.loads(schema)
+    answer = schema["properties"]["jobs"]["items"]["properties"]["answers"]["items"]
+    assert answer["properties"]["key"] == {"type": "string"} and answer["required"] == ["question", "answer"], answer
+    assert schema["properties"]["jobs"]["items"]["properties"]["review"]["enum"] == ["due", "done"]
+    # No prompt asks to prove that the file parses; only the reviewer, who has the tool, is told to use Edit.
+    for name, prompt in (("form", form), ("write", write), ("drafts", drafts), ("review", review)):
+        assert "prove it parses" not in prompt and "json.load" not in prompt, name
+        assert ("Edit tool" in prompt) is (name == "review"), name
+        assert prompt.count(NEVER) == 1, name
+    agents = {name: read(f"agents/{name}.md") for name in ("former", "writer", "reviewer")}
+    tools = {name: re.search(r"(?m)^tools: (.*)$", text).group(1).split(", ") for name, text in agents.items()}
+    assert "Edit" not in tools["former"] and "Edit" not in tools["writer"] and "Edit" in tools["reviewer"], tools
+    # The letter's paths are written by the script, for the writer and for the reviewer.
+    for words in ('--out-dir "C:/made-up/letters/t63-<job id>" --write-back (the company and the role come from '
+                  "that file: never type them into the command); it prints the PDF path, or fails loudly if it "
+                  "could not write it, and writes both paths into that job's letter_txt and letter_pdf itself: "
+                  "never type them into the JSON. One such command at a time.",
+                  "Never change the JSON file yourself: the letter command writes the two paths, and nothing else "
+                  "in it is yours."):
+        assert words in write, words
+    assert "Put both paths" not in write and "Put both paths" not in drafts
+    assert ("Change the JSON file only for the free-text answers and a need this prompt names: read it again first "
+            "(a letter command changes it), then write it whole with the Write tool (UTF-8), never with Python in "
+            "the shell. Never change a job's action or review, its letter_txt or letter_pdf, answers you did not "
+            "write, or the needs you did not answer.") in drafts
+    for words in ('--out-dir "<the same out-dir>" --write-back (it writes letter_txt and letter_pdf into that job '
+                  "itself: never type them), and correct what else is wrong in the JSON with the Edit tool (UTF-8), "
+                  "never with Python in the shell.",
+                  '3. Once a job is checked (and fixed where needed), set its review to "done". A job you could not '
+                  'check keeps "due".'):
+        assert words in review, words
+elif part == "letter":
+    folder = f"{tmp}/l63"
+    before = [f63.prep("L1", [f63.NOTICE], title="Ing" + chr(233) + "nieur"), f63.prep("L2", [f63.MOVE])]
+    first, second = out("letter-1").splitlines(), out("letter-2").splitlines()
+    assert err("letter-1") == err("letter-2") == ["exit=0"], (err("letter-1"), err("letter-2"))
+    # The first run prints the PDF's path, as before, and says what it wrote; the PDF is there.
+    assert len(first) == 2 and os.path.samefile(os.path.dirname(first[0]), f"{folder}/out"), first
+    assert first[0].endswith("-Cover-Letter-Acme.pdf") and open(first[0], "rb").read().startswith(b"%PDF"), first
+    assert first[1] == "letter_txt and letter_pdf written into job L1 of acme-1.json", first
+    # Both paths in that job, with forward slashes; every other field and the other job as they were; the accent
+    # kept; the file is still JSON with its indent.
+    after = load(f"{folder}/after-1.json")
+    paths = {"letter_txt": slash(os.path.normpath(f"{folder}/body.txt")), "letter_pdf": slash(first[0])}
+    assert after == {"company": "Acme", "jobs": [dict(before[0], **paths), before[1]]}, after
+    text = open(f"{folder}/after-1.json", encoding="utf-8").read()
+    assert chr(92) not in text and "Ing" + chr(233) + "nieur" in text, text[:80]
+    assert text.splitlines()[1].startswith(' "'), text[:80]
+    # The second run writes nothing: the file is the same to the byte, and the script says so.
+    assert second == [first[0], "unchanged: job L1 of acme-1.json already holds both paths"], second
+    same = lambda a, b: open(f"{folder}/{a}", "rb").read() == open(f"{folder}/{b}", "rb").read()  # noqa: E731
+    assert same("after-1.json", "after-2.json") and not os.path.exists(f"{folder}/acme-1.json.tmp")
+    # The call forms of before: --job-file without --write-back prints the path and leaves the file alone; so does
+    # --company and --role, which --write-back never goes with; an unknown job writes nothing.
+    assert err("letter-plain") == ["exit=0"] and len(out("letter-plain").splitlines()) == 1, out("letter-plain")
+    assert same("after-2.json", "acme-1.json") and load(f"{folder}/acme-1.json")["jobs"][1] == before[1]
+    assert err("letter-typed") == ["exit=0"] and out("letter-typed").strip().endswith("-Cover-Letter-Acme.pdf")
+    assert err("letter-refused") == ["--write-back goes with --job-file <prepared json> --job <id>: it writes into "
+                                     "that file", "exit=1"], err("letter-refused")
+    assert out("letter-refused") == "" and not os.path.exists(f"{folder}/out4")
+    refused = err("letter-nojob")
+    assert out("letter-nojob") == "" and refused[-1] == "exit=1" and "no job 'NOPE'" in refused[0], refused
+    # A file in one line is written with an indent, and holds what it held plus the two paths.
+    line = load(f"{folder}/one-line.json")
+    assert err("letter-line") == ["exit=0"] and line["jobs"][0] == before[0], err("letter-line")
+    assert {k: v for k, v in line["jobs"][1].items() if not k.startswith("letter_")} == \
+        {k: v for k, v in before[1].items() if not k.startswith("letter_")} and line["jobs"][1]["letter_pdf"], line
+    # A file that is no JSON any more, or no prepared-jobs file any more, once the PDF is printed: the PDF's path,
+    # then one line and exit 1, no traceback; the file as the other program left it, no temporary file beside it.
+    for name, file, left, words in (
+            ("letter-broken", "broken.json", "{", ": not readable as JSON any more (JSONDecodeError): the PDF is "
+                                                  "written, letter_txt and letter_pdf are not written back"),
+            ("letter-nojobs", "no-jobs.json", "[]", ": not a prepared-jobs file any more: the PDF is written, "
+                                                    "letter_txt and letter_pdf are not written back")):
+        said, printed = err(name), out(name).splitlines()
+        assert len(said) == 2 and said[1] == "exit=1" and "Traceback" not in said[0], (name, said)
+        assert slash(said[0]).endswith(f"/l63/{file}{words}"), (name, said[0])
+        assert len(printed) == 1 and open(printed[0], "rb").read().startswith(b"%PDF"), (name, printed)
+        assert open(f"{folder}/{file}", encoding="utf-8").read() == left and not os.path.exists(
+            f"{folder}/{file}.tmp"), name
+elif part == "text":
+    tools = flat(read("RULES/tools.md"))
+    for words in ("sync (a screening run's journal; then a script check of the prepared answers, reported only: the "
+                  "keyed answers against the record, a pledge, a select's options, the guarded items, the salary. "
+                  "It changes no job. Example: `J7: form_answers.notice_period differs from the record`)",
+                  "Each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file",
+                  "Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a "
+                  "job whose review is not `done`. Its script check only reports: an answer that equals the record "
+                  "under its key may still answer another question.",
+                  "with `--write-back` it writes `letter_txt` and `letter_pdf` into that job of the file",
+                  "The funnel's form step runs it only where the salary is not the job's pay figure, the form's "
+                  "currency is not that figure's, or "
+                  "the job has no `pay_typed`."):
+        assert words in tools, words
+    search = flat(read("skills/search/SKILL.md"))
+    assert "then the form answers, the letter and the review. Then `track.py sync <journal>`" in search
+    assert "its `script check` lines are reported only and change no job: the review agent reviewed each one" in search
+    helped = flat(read("scripts/track.py"))
+    for words in ('then a script check of the prepared answers, reported only: one count line, and a line a job '
+                  'that would not pass. Example: "J7: form_answers.notice_period differs from the record"',
+                  'From 0.63.0 a review that is anything but exactly "done" is held the same way',
+                  "It changes no job's review, holds and releases nothing, writes no file and never changes the "
+                  "exit code: the review agent reviews every prepared job, as before.",
+                  "a keyed answer that equals the record is NOT proof that its key fits the question",
+                  "NOT proof that the key fits its question, which is why this check only reports."):
+        assert words in helped, words
+    for name, words in (("make_letter_pdf", "--job-file <file> --job <id> --write-back: also writes the body's path "
+                                            "and the PDF's into that job of the file"),
+                        ("make_letter_pdf", "a file that is no JSON any more once the PDF is built: one line and "
+                                            "exit 1, the paths not written"),
+                        ("workflow_args", "gets pay_typed beside it in that file"),
+                        ("paylib", "typed_of() rounds it in its own currency and period"),
+                        ("trackerlib", "A file that cannot be read or is no JSON is no result"),
+                        ("careerlib", "track.py sync compares a prepared answer with")):
+        assert words in flat(read(f"scripts/{name}.py")), (name, words)
+    assert "unreviewed" not in read("scripts/workflow_args.py")
+    script = read("workflows/screen-and-prepare.js")
+    assert "answers[].key (0.63.0)" in script and "prove it parses" not in script and "JSON_FILE" not in script
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t63() { "$PY" -I "$T/t63.py" "$1" "$T" "$S/.."; }
+check "paylib 0.63.0: a pay figure's text is read only with one amount, currency and period; typed in its own" \
+    t63 pay
+check "workflow_args 0.63.0: pay_typed beside pay; a figure not read is counted; no pay figure printed; no new key" \
+    t63 args
+check "sync 0.63.0: review as at 0.62.0 (done: a prep; due, none after a form step, no JSON: held); not done is held" \
+    t63 review
+check "sync 0.63.0: the script check's count and one line a job that would not pass; reported only; no value" \
+    t63 check
+check "sync 0.63.0: a guarded item by key, by its words and by other wordings; the list is the workflow's sentence" \
+    t63 guarded
+check "sync 0.63.0: whatever the script check finds, the tracker and the run's files are the same to the byte" \
+    t63 same
+if [ -n "$NODE63" ]; then
+    check "workflow 0.63.0: the review agent starts for every employer and on the same models, as at 0.62.0" \
+        t63 agent
+    check "workflow 0.63.0: the form prompt names keys and pay_typed; --write-back; no parse proof; same sentences" \
+        t63 prompts
+else
+    echo "SKIP workflow review agent and prompts 0.63.0: no node"
+fi
+check "make_letter_pdf 0.63.0: --write-back writes both paths once; a file broken meanwhile is one line, exit 1" \
+    t63 letter
+check "0.63.0 text: the tools rule, the search skill, the scripts' help, the workflow's arguments" t63 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

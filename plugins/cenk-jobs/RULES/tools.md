@@ -11,7 +11,10 @@ folder>/job-search.env"`.
   list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the fits not sent
   yet in the apply order's rounds), brief (`--out <dir>`: an applier's brief as a file), list (`--open`,
   `--count`, `--employer`), summary, replies, sync
-  (a screening run's journal), split (summary rows and detail files), reopen, regrade (the fits waiting to be
+  (a screening run's journal; then a script check of the prepared answers, reported only: the keyed answers
+  against the record, a pledge, a select's options, the guarded items, the salary. It changes no job. Example:
+  `J7: form_answers.notice_period differs from the record`),
+  split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);
   `PIPELINE`: step (add, done, cancel, set), outcome.
@@ -59,9 +62,13 @@ folder>/job-search.env"`.
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
   "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
 - `workflow_args.py`: the funnel's args (`--search`); `--screen "<name>" --out <dir>`: the full employer check before
-  a first hiring step.
+  a first hiring step. Each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file: the
+  figure as a form gets it. Example: `"pay": "73200 EUR gross a year", "pay_typed": 75000`.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
-  submits.
+  submits. Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a job
+  whose review is not `done`. Its script check only reports: an answer that equals the record under its key may
+  still answer another question. Example: `script check (reported only; the review agent decides): 6 apply jobs, 4
+  would pass, 2 would not`.
 - `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order. A
   variant's fit step may name the fit prompt's version, `v1` (the default) or `v2`. Example: `"fit": {"model":
   "sonnet", "prompt": "v2"}`.
@@ -78,7 +85,8 @@ folder>/job-search.env"`.
   (`career_view.py --help`). Example: `"paths": ["decisions[scope=employer]"]` in its part screen.
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
-  role from a prepared file.
+  role from a prepared file; with `--write-back` it writes `letter_txt` and `letter_pdf` into that job of the file
+  (a second run: `unchanged: job J7 of acme-1.json already holds both paths`).
 - `build_app_folders.py`: the application folders; never deletes what the person or Claude wrote.
 - `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
@@ -86,7 +94,9 @@ folder>/job-search.env"`.
   it came, or one line an event).
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call.
 - `fx.py`: a pay figure as typed into a form (`--per year|month|day|hour`): in another currency at the ECB's rate of
-  the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`).
+  the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`). The funnel's form step runs it
+  only where the salary is not the job's pay figure, the form's currency is not that figure's, or the job has
+  no `pay_typed`.
 
 ## Setup and cost
 

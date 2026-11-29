@@ -10,7 +10,7 @@ entries(tracker)     every job as (company name, the job's own dict), for script
 companies(tracker)   every job as (company dict, job dict); in the flat shape the company dict is {"name": ...}.
 needs_of(prep)       the open points only the person can answer ("needs", or an older "needs_<name>" list).
 as_result(value)     a workflow journal's result: JSON text, a Python dict's text, or the path of the JSON file an
-                     agent wrote; read alike by track.py sync and tune.py.
+                     agent wrote (result_file(value) gives that path); read alike by track.py sync and tune.py.
 waits_on_person(s)   True for statuses where the person must act: account-needed, needs-person, needs-captcha and
                      any other "needs-<word>" (an older tracker may name the person, e.g. "needs-jane").
 date_in(text)        the first "<day> <month>" in a note as YYYY-MM-DD, the year nearest to today (notes such as
@@ -141,11 +141,9 @@ def parse_value(value):
     return value
 
 
-def as_result(value):
-    """A journal's result as track.py sync and tune.py read it. A prep agent replies with the path of the JSON file it
-    wrote instead of the JSON itself: a whole line, quoted or not, or an absolute path after a word; a Git Bash path
-    counts as its Windows one. Example: "Wrote C:/run/acme-1.json", or "/c/run/acme-1.json"."""
-    value = parse_value(value)
+def result_file(value):
+    """The JSON file a prep agent's reply names, or "": a whole line, quoted or not, or an absolute path after a
+    word; a Git Bash path counts as its Windows one. Example: "Wrote C:/run/acme-1.json", or "/c/run/acme-1.json"."""
     if isinstance(value, str):
         for line in value.splitlines():
             line = line.strip().strip("\"'`").strip()
@@ -154,8 +152,22 @@ def as_result(value):
             for path in (line, *found):
                 for candidate in (path, re.sub(r"^/([A-Za-z])/", r"\1:/", path)):
                     if candidate.lower().endswith(".json") and os.path.isfile(candidate):
-                        with open(candidate, encoding="utf-8") as f:
-                            return json.load(f)
+                        return candidate
+    return ""
+
+
+def as_result(value):
+    """A journal's result as track.py sync and tune.py read it. A prep agent replies with the path of the JSON file it
+    wrote instead of the JSON itself (result_file): that file's content. A file that cannot be read or is no JSON is
+    no result: the reply stays a text, and track.py sync holds its jobs for the next run."""
+    value = parse_value(value)
+    path = result_file(value)
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return value
     return value
 
 

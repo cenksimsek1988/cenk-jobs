@@ -29,7 +29,11 @@
 //   python        how to run Python, e.g. "python" or "C:/.../python.exe" (run with -I)
 //   searchFile    the search results: {companies: [{name, jobs: [{id, title, url, apply_url, ...}]}]}
 //   companies[].jobs_file  that employer's postings alone (workflow_args.py writes one per employer): its fit check
-//                 reads only this; without it, the search file
+//                 reads only this; without it, the search file. A job's pay is the person's figure for its city
+//                 and pay_typed that figure as a form gets it (rounded by paylib.py); the form step keeps pay_typed
+//                 as the salary where the fit check's salary is that figure and the form asks pay in its
+//                 currency: the number fx.py gave before; any other salary, and a job without pay_typed (an
+//                 older call's), is rounded with fx.py, as before 0.63.0
 //   rulesFile     the person's full employer rules (workflow_args.py writes it): the agents read each category's
 //                 what, state, lists and levels there; employerRules then holds only what the script decides with
 //                 (label, action, indirect, custom, notes). workflow_args.py builds every arg of this list.
@@ -224,6 +228,9 @@ async function withOwn(c, final, only) {
 // grade, score, read, requirements, gaps) and every skipped job stay in its result, and track.py sync merges both by
 // job id, so no agent copies them. review: "due" until the reviewer has checked the job ("done"); sync holds a job
 // still "due" for the next run.
+// answers[].key (0.63.0): the key of form_answers an answer is, word for word; an answer from anything else has
+// none. track.py sync compares each keyed answer with the record and reports what differs; it decides nothing: a
+// key that equals the record does not prove that the key fits the question, so the reviewer reads every job.
 const PREP_SCHEMA = {
   type: 'object',
   properties: {
@@ -233,7 +240,7 @@ const PREP_SCHEMA = {
       action: { type: 'string', enum: ['apply', 'skip'] }, reason: { type: 'string' },
       platform: { type: 'string' }, variant: { type: 'string' }, salary: { type: 'integer' }, setup: { type: 'string' },
       cv_pdf: { type: 'string' }, letter_pdf: { type: 'string' }, letter_txt: { type: 'string' },
-      answers: { type: 'array', items: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' } }, required: ['question', 'answer'] } },
+      answers: { type: 'array', items: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' }, key: { type: 'string' } }, required: ['question', 'answer'] } },
       needs: { type: 'array', items: { type: 'string' } },
       notes: { type: 'string' }, review: { type: 'string', enum: ['due', 'done'] },
     }, required: ['id', 'title', 'apply_url', 'action', 'platform', 'variant', 'salary', 'setup', 'cv_pdf', 'letter_pdf', 'letter_txt', 'answers', 'needs', 'notes', 'review'] } },
@@ -241,8 +248,12 @@ const PREP_SCHEMA = {
   required: ['company', 'jobs'],
 }
 // The way every agent here writes and changes a JSON file: Python in the shell turns accented letters into others
-// (Git Bash on Windows), the Write and Edit tools never do.
-const JSON_FILE = file => `Write the file with the Write tool and change it with the Edit tool (UTF-8), never with Python in the shell. Then prove it parses: ${PY} -c "import json,sys; json.load(open(sys.argv[1], encoding='utf-8'))" "${file}"`
+// (Git Bash on Windows), the Write and Edit tools never do. The former and the writer have no Edit tool
+// (agents/former.md, agents/writer.md): they write the file whole. The reviewer has one and changes the file with it.
+// No agent proves that the file parses (0.63.0): make_letter_pdf.py, the review agent and track.py sync read it, and
+// sync holds every job of a file it cannot read for the next run.
+const JSON_WRITE = 'with the Write tool (UTF-8), never with Python in the shell'
+const JSON_EDIT = 'with the Edit tool (UTF-8), never with Python in the shell'
 const QUESTION = { type: 'object', properties: { question: { type: 'string' }, kind: { type: 'string', enum: ['fact', 'select', 'free_text', 'pledge'] }, options: { type: 'array', items: { type: 'string' } } }, required: ['question', 'kind'] }
 const FIT_SCHEMA = {
   type: 'object',
@@ -525,12 +536,12 @@ THE JOBS TO APPLY TO (from the fit check; its skipped jobs and its own fields st
 CV versions: ${(A.cvs || []).map(v => v.variant + ' = ' + v.file).join('; ')}.
 ${FORM_FACTS}
 FOR EACH OF THESE JOBS:
-1. setup: the city and mode, with the assumptions the pay rule needs. Keep its id, title, apply_url, platform and variant exactly as given: never change a CV file, and cv_pdf is the file the CV versions give for that variant. The salary keeps its value from the fit check and becomes the figure the form gets: run ${FX} <salary> <its currency> <the form's currency> --per <year|month|day|hour> and keep the number after "typed:" (rounded up until its significant part ends in 0 or 5; example: 87920 USD a year, typed 90000). Its currency and period are those of the job's pay figure (field pay of the job in ${c.jobs_file || A.searchFile}; example: "75000 EUR gross a year" is EUR, year), else the pay rule's in the record. A salary of 0 (the form asks no pay) stays 0, with no ${FX}. If ${FX} fails, keep the salary and add "fx: <its error>" to needs.
-2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; years of experience (in total or of a skill) only from form_answers.years_of_experience, the record's one line for them (example: "Java 9, Spring 7, total 12"), never counted again from the dates: a skill it does not name goes into needs as "years: <skill>"; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:". Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>".
+1. setup: the city and mode, with the assumptions the pay rule needs. Keep its id, title, apply_url, platform and variant exactly as given: never change a CV file, and cv_pdf is the file the CV versions give for that variant. A salary of 0 (the form asks no pay) stays 0, with no ${FX}. A job with pay_typed (beside its field pay in ${c.jobs_file || A.searchFile}: its pay figure rounded up until its significant part ends in 0 or 5) whose salary from the fit check is that pay figure's amount and whose form asks pay in that pay figure's currency, or names none: its salary is pay_typed, with no ${FX}. Any other salary (it is not the pay figure's amount, the form's currency differs, or the job has no pay_typed) keeps its value from the fit check and becomes the figure the form gets: run ${FX} <salary> <its currency> <the form's currency> --per <year|month|day|hour> and keep the number after "typed:" (rounded up the same way; example: 87920 USD a year, typed 90000). Its currency and period are those of the job's pay figure (field pay; example: "75000 EUR gross a year" is EUR, year), else the pay rule's in the record. If ${FX} fails, keep the salary and add "fx: <its error>" to needs.
+2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; years of experience (in total or of a skill) only from form_answers.years_of_experience, the record's one line for them (example: "Java 9, Spring 7, total 12"), never counted again from the dates: a skill it does not name goes into needs as "years: <skill>"; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:" (an expected pay in the salary's own currency and period is the salary itself, with no ${FX}). Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>". Each answer that is the value of form_answers.<key> word for word names that key as its key (example: {"question": "Notice period", "answer": "1 month", "key": "notice_period"}), and every other answer (from another part of the record, reworded, a part of a value, a select's option in other words) has no key.
 3. Leave the letter and the free text to the writer: letter_pdf and letter_txt ""; each question of kind free_text goes into needs word for word as "essay: <the question>"; notes say "no letter field" when the fit check found none. If the site needs a candidate account or a platform sign-in (not LinkedIn), say so in needs.
 platform = Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable, Personio, Teamtailor, HiBob, BambooHR, LinkedIn Easy Apply, LinkedIn to company site, Workday, SuccessFactors, a freelance platform's name, email, or the site's name.
 OUTPUT: do NOT put the result as JSON in your reply and do not call a StructuredOutput tool. Write ONLY these jobs, each with action "apply", review "due", letter_pdf "" and letter_txt "", as JSON with exactly the fields of this schema: ${JSON.stringify(PREP_SCHEMA)}
-The file: ${fileOf(c.name)} (forward slashes in every path you store). ${JSON_FILE(fileOf(c.name))}. Then reply with one line: the file path.`
+The file: ${fileOf(c.name)} (forward slashes in every path you store). Write it ${JSON_WRITE}. Then reply with one line: the file path.`
 
 // What the writer gets for each letter job, after its prompt (0.61.0): the posting's saved text file (workflow_args.py:
 // companies[].text_files) and the must-haves and gaps the fit check read, so no posting with a saved text is fetched.
@@ -548,10 +559,10 @@ const writePrompt = (c, letterIds) => `Write the cover letters${A.draftAnswers ?
 ${WRITE_FACTS}
 FOR EACH JOB WITH action "apply":
 1. ${LETTERS === 'never' ? `No cover letter (${WHO} chose none): letter_pdf and letter_txt stay ""; a form that requires one: "letter: required by the form" in needs. 
-` : `Cover letter, only for the jobs ${letterIds.length ? letterIds.join(', ') : '(none)'} (the fit check read a field on their forms that takes one: ${LETTERS === 'always' ? 'a cover-letter field or a file field, or it could not read their form (an open posting with an apply link, no Easy Apply)' : 'a cover-letter field'}, or they apply by email); none for the other jobs (the apply session writes one if the open form shows a field): 150-230 words, first person, plain and specific, no hype, for THIS posting (LETTER JOBS below: its saved text file, its must-haves and its gaps), true facts from the record only; in the posting's language when ${WHO} speaks it at C1 or better (languages in the record), otherwise in English. Write it with the Write tool as UTF-8 text to ${A.bodiesDir}/${A.tag}-<job id>.txt (paragraphs separated by a blank line, from the greeting to the sign-off line such as "Kind regards,", no signature), then run: ${LETTER} --job-file "${fileOf(c.name)}" --job "<job id>" --body "<that txt path>" --variant "<the CV variant>" --out-dir "${A.lettersDir}/${A.tag}-<job id>" (the company and the role come from that file: never type them into the command); it prints the PDF path, or fails loudly if it could not write it. Put both paths into letter_txt and letter_pdf.`}
+` : `Cover letter, only for the jobs ${letterIds.length ? letterIds.join(', ') : '(none)'} (the fit check read a field on their forms that takes one: ${LETTERS === 'always' ? 'a cover-letter field or a file field, or it could not read their form (an open posting with an apply link, no Easy Apply)' : 'a cover-letter field'}, or they apply by email); none for the other jobs (the apply session writes one if the open form shows a field): 150-230 words, first person, plain and specific, no hype, for THIS posting (LETTER JOBS below: its saved text file, its must-haves and its gaps), true facts from the record only; in the posting's language when ${WHO} speaks it at C1 or better (languages in the record), otherwise in English. Write it with the Write tool as UTF-8 text to ${A.bodiesDir}/${A.tag}-<job id>.txt (paragraphs separated by a blank line, from the greeting to the sign-off line such as "Kind regards,", no signature), then run: ${LETTER} --job-file "${fileOf(c.name)}" --job "<job id>" --body "<that txt path>" --variant "<the CV variant>" --out-dir "${A.lettersDir}/${A.tag}-<job id>" --write-back (the company and the role come from that file: never type them into the command); it prints the PDF path, or fails loudly if it could not write it, and writes both paths into that job's letter_txt and letter_pdf itself: never type them into the JSON. One such command at a time.`}
 ${A.draftAnswers ? `2. Free text: for each "essay: <question>" in needs, write the answer from the record (a fact it does not hold stays in needs as a question for ${WHO}), move it to answers with the question and ${ASK_FREE_TEXT ? `"draft: " before the answer, so ${WHO} approves it before filling` : `the answer as it is: ${WHO} chose to have it filled without asking`}. An employer's AI rule (the posting or the form) that does not allow a written draft: write none; the "essay: ..." stays in needs with the rule's words added, for ${WHO}. A pledge, or a Yes/No on the employer's AI policy, stays in needs.
 ` : `2. Free text stays ${WHO}'s: leave every "essay: ..." in needs.
-`}${JSON_FILE(fileOf(c.name))}. Never change a job's action or review, answers you did not write, or the needs you did not answer.
+`}${A.draftAnswers ? `Change the JSON file only for the free-text answers and a need this prompt names: read it again first (a letter command changes it), then write it whole ${JSON_WRITE}. Never change a job's action or review, its letter_txt or letter_pdf, answers you did not write, or the needs you did not answer.` : 'Never change the JSON file yourself: the letter command writes the two paths, and nothing else in it is yours.'}
 RETURN the schema: the file, how many letters and how many free-text drafts you wrote, and notes.`
 
 const reviewPrompt = (c, writerFailed) => `Review the prepared applications for "${c.name}" in ${fileOf(c.name)} before they are submitted for ${WHO}.
@@ -560,7 +571,7 @@ ${writerFailed ? `THE WRITER FAILED for this employer: no letter or draft was wr
 FOR EACH JOB WITH action "apply":
 1. Letter (read letter_txt; none when it is empty or notes say "no letter field"): only true facts from the record, nothing on a never-claim list or marked pending, no pay figure, 150-230 words, first person, plain and specific to this posting (WebFetch the posting if you need it), in the right language, and a real gap named plainly when the posting leans on it. The greeting addresses the right company; the role title is right.
 2. Answers and needs: nothing invented; each guarded item above is in needs, or answered "from the profile" with no value when form_facts names it; salary follows the pay rule for the role's city and mode and is the figure ${FX} prints after "typed:" (its significant part ends in 0 or 5; fix it with ${FX} <amount> <currency> <currency> --per <period>): it is at or above the pay rule's value by that rounding, never lowered back; the CV variant fits the role.
-FIX what is wrong: rewrite the body .txt with the Write tool and rebuild the PDF with ${LETTER} --job-file "${fileOf(c.name)}" --job "<job id>" --body "<txt path>" --variant "<the CV variant>" --out-dir "<the same out-dir>", and correct the JSON. ${JSON_FILE(fileOf(c.name))}. Do not change a job's action unless the posting is closed or clearly fails the rules (then set action "skip" with the reason).
+FIX what is wrong: rewrite the body .txt with the Write tool and rebuild the PDF with ${LETTER} --job-file "${fileOf(c.name)}" --job "<job id>" --body "<txt path>" --variant "<the CV variant>" --out-dir "<the same out-dir>" --write-back (it writes letter_txt and letter_pdf into that job itself: never type them), and correct what else is wrong in the JSON ${JSON_EDIT}. Do not change a job's action unless the posting is closed or clearly fails the rules (then set action "skip" with the reason).
 3. Once a job is checked (and fixed where needed), set its review to "done". A job you could not check keeps "due".
 No browser, no WebSearch. RETURN the schema: the file, how many jobs you checked, each fix as one line, and anything still open for ${WHO}.`
 

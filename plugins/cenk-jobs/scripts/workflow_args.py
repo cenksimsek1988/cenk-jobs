@@ -12,10 +12,13 @@
         person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json,
         form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
         and jobs/<employer>.json, one per employer with a unique name, which its entry names
-        (jobs_file) and its fit check reads. An entry also names each posting's saved text (text_files: {job id:
-        file}; none on a list run), which the writer reads for a letter, and each posting's saved form
-        (questions_files: {job id: file}, from the jobs' questions_file; none on a list run), which the fit prompt's
-        second version names beside the texts. No readable profile: the parts are
+        (jobs_file) and its fit check reads. A job with a pay figure (pay, from PAY_TABLE) gets pay_typed beside
+        it in that file: the figure rounded by paylib.py in its own currency and period, the salary the form step
+        types (example: pay "73200 EUR gross a year", pay_typed 75000); a figure paylib.figure does not read gets
+        none, and one line counts those jobs, with no figure. An entry also names each posting's saved text
+        (text_files: {job id: file}; none on a list run), which the writer reads for a letter, and each posting's
+        saved form (questions_files: {job id: file}, from the jobs' questions_file; none on a list run), which the
+        fit prompt's second version names beside the texts. No readable profile: the parts are
         written without the person's facts and stderr says so once, as career_view.py facts does. A part's file
         that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)".
         --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
@@ -46,6 +49,7 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
+import paylib  # noqa: E402
 from trackerlib import companies as tracker_jobs  # noqa: E402
 import cli  # noqa: E402
 
@@ -57,10 +61,30 @@ PARTS = ("screen", "facts", "fit", "form", "letter", "review")  # career_view.py
 SCREEN_AGE_DAYS = 90  # a full check before a hiring step older than this runs again (approved 20 Nov 2026)
 
 
-def jobs_files(out_dir, found):
+def with_typed(job, unread):
+    """The job with pay_typed right after its pay: the pay figure rounded by paylib in its own currency and period
+    (0.63.0). A figure paylib.figure does not read gets none, and its job's id joins unread; a pay_typed the search
+    file brought is never kept. Example: {"pay": "73200 EUR gross a year"} gets "pay_typed": 75000."""
+    if not isinstance(job, dict) or not ("pay" in job or "pay_typed" in job):
+        return job
+    typed = paylib.typed_of(job.get("pay")) if job.get("pay") else None
+    if job.get("pay") and typed is None:
+        unread.append(str(job.get("id", "")))
+    out = {}
+    for key, value in job.items():
+        if key != "pay_typed":
+            out[key] = value
+        if key == "pay" and typed is not None:
+            out["pay_typed"] = typed
+    return out
+
+
+def jobs_files(out_dir, found, unread=None):
     """One file per employer of the search file, <outDir>/jobs/<name>.json, each name unique whatever the case (a
-    clash adds -2, -3): {employer: path}. Each fit check reads only its own employer's postings.
+    clash adds -2, -3): {employer: path}. Each fit check reads only its own employer's postings; each job with a
+    pay figure holds its pay_typed (with_typed; unread takes the ids of the jobs whose figure was not read).
     Example: "Acme (Parent) GmbH" -> jobs/Acme-Parent-GmbH.json."""
+    unread = [] if unread is None else unread
     folder = os.path.join(out_dir, "jobs")
     os.makedirs(folder, exist_ok=True)
     taken, out = set(), {}
@@ -73,7 +97,9 @@ def jobs_files(out_dir, found):
         taken.add(name.lower())
         path = os.path.join(folder, name + ".json")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump({"name": c.get("name", ""), "jobs": c.get("jobs", [])}, fh, ensure_ascii=False, indent=1)
+            jobs = c.get("jobs", [])
+            jobs = [with_typed(j, unread) for j in jobs] if isinstance(jobs, list) else jobs
+            json.dump({"name": c.get("name", ""), "jobs": jobs}, fh, ensure_ascii=False, indent=1)
         out[c.get("name", "")] = path.replace(os.sep, "/")
     return out
 
@@ -174,7 +200,8 @@ def main():
                 applied.setdefault(k, []).append(job.get("title", ""))
 
     employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
-    files = jobs_files(out_dir, found)
+    no_typed = []
+    files = jobs_files(out_dir, found, no_typed)
     passed, known, left = [], {}, []
     for c in found:
         name = c.get("name", "")
@@ -261,6 +288,10 @@ def main():
         json.dump(result, fh, ensure_ascii=False, separators=(",", ":"))
     for line in left:
         print("left out: " + line)
+    if no_typed:
+        # The count and the reason only: a pay figure is private and is in no printed line.
+        print(f"pay_typed not set for {len(no_typed)} job{'s' if len(no_typed) != 1 else ''}: the pay figure is "
+              "not one amount, one currency and one period; the form step rounds it with fx.py")
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")
     if opts.get("--script"):
         with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8") as fh:

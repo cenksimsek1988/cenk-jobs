@@ -4,6 +4,11 @@ Usage: python -I make_letter_pdf.py [--env <job-search.env>] --company "Acme" --
            --body body.txt [--variant "<CV variant>" | --title "<headline>"] [--out-dir <folder>]
        --job-file <prepared-jobs json> --job <id> in place of --company and --role: both from that file (the
            workflow's agents use this, so no posting text is typed into a command)
+       --job-file <file> --job <id> --write-back: also writes the body's path and the PDF's into that job of the
+           file, as letter_txt and letter_pdf (forward slashes), so no agent changes the JSON for a letter; a second
+           line says so: "letter_txt and letter_pdf written into job <id> of <file>", or "unchanged: job <id> of
+           <file> already holds both paths" when a second run finds them there (the file is then not written); a
+           file that is no JSON any more once the PDF is built: one line and exit 1, the paths not written
 The body file holds the letter's paragraphs (UTF-8, blank line between paragraphs), from "Dear ..." to the sign-off
 line, without the signature block. Prints the absolute path of the PDF it wrote.
 The name, the name on top and the contact line come from the person's profile (profilelib.person: person.name, in
@@ -82,6 +87,45 @@ def variant_title(variant):
     raise SystemExit(f'No CV version matches --variant {variant!r} in {folder}')
 
 
+def write_back(path, job_id, paths):
+    """paths ({letter_txt, letter_pdf}) into the job job_id of the prepared-jobs file at path. True when the file was
+    written, False when the job already holds both. The file keeps its indent (1 when it is one line) and is read
+    again right before it is replaced: a change another command made meanwhile (a second letter of the same
+    employer) is never lost. A file that cannot be read any more, or is no prepared-jobs JSON any more (it was one
+    when the letter was built), ends the script in one line (exit 1): the PDF is written, the paths are not."""
+    for _ in range(5):
+        try:
+            with open(path, 'rb') as f:
+                raw = f.read()
+            prepared = json.loads(raw.decode('utf-8'))
+        except (OSError, ValueError) as problem:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
+            raise SystemExit(f'{path}: not readable as JSON any more ({type(problem).__name__}): the PDF is '
+                             'written, letter_txt and letter_pdf are not written back') from None
+        jobs = prepared.get('jobs') if isinstance(prepared, dict) else None
+        if not isinstance(jobs, list):
+            raise SystemExit(f'{path}: not a prepared-jobs file any more: the PDF is written, letter_txt and '
+                             'letter_pdf are not written back')
+        job = next((j for j in jobs if isinstance(j, dict) and str(j.get('id')) == job_id), None)
+        if job is None:
+            raise SystemExit(f'{path}: no job {job_id!r}: nothing written back')
+        if all(job.get(key) == value for key, value in paths.items()):
+            return False
+        job.update(paths)
+        lines = raw.decode('utf-8').splitlines()
+        indent = (len(lines[1]) - len(lines[1].lstrip(' '))) if len(lines) > 1 else 0
+        with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(prepared, f, ensure_ascii=False, indent=indent or 1)
+            f.write('\n')
+        with open(path, 'rb') as f:
+            moved = f.read() != raw
+        if moved:
+            os.remove(path + '.tmp')
+            continue
+        os.replace(path + '.tmp', path)
+        return True
+    raise SystemExit(f'{path}: changed five times while the letter paths were written: run the command again')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--company')
@@ -90,6 +134,8 @@ def main():
     # line could run as a command ("$(...)") or lose its accents (Git Bash on Windows).
     ap.add_argument('--job-file')
     ap.add_argument('--job')
+    # The letter's two paths into that job of the file (0.63.0): the writer and the reviewer no longer type them.
+    ap.add_argument('--write-back', action='store_true')
     ap.add_argument('--body', required=True)
     ap.add_argument('--env', default=None)  # read above, before the page is built
     # The headline under the name; match it to the CV variant sent with the letter.
@@ -109,6 +155,8 @@ def main():
         if job is None or not prepared.get('company') or not job.get('title'):
             raise SystemExit(f'{a.job_file}: no job {a.job!r} with a title, or no company name')
         a.company, a.role = prepared['company'], job['title']
+    elif a.write_back:
+        raise SystemExit('--write-back goes with --job-file <prepared json> --job <id>: it writes into that file')
     elif not (a.company and a.role):
         raise SystemExit('--company and --role, or --job-file and --job')
     title = a.title if a.title is not None else (variant_title(a.variant) if a.variant else ENV.get('LETTER_TITLE', ''))
@@ -142,6 +190,13 @@ def main():
         if hashlib.sha256(f.read()).digest() != hashlib.sha256(printed).digest():
             raise SystemExit('The PDF was not written to ' + out + ' (the file there is not the one just printed)')
     print(out)
+    if a.write_back:
+        slash = lambda p: p.replace(os.sep, '/')  # noqa: E731
+        wrote = write_back(from_home(a.job_file), a.job, {'letter_txt': slash(from_home(a.body)),
+                                                          'letter_pdf': slash(out)})
+        name = os.path.basename(a.job_file)
+        print(f'letter_txt and letter_pdf written into job {a.job} of {name}' if wrote
+              else f'unchanged: job {a.job} of {name} already holds both paths')
 
 
 if __name__ == '__main__':

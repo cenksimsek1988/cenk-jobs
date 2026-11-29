@@ -6,6 +6,58 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.63.0] - 2026-11-29
+
+The form step names its keys; a script check, reported only. Commit 11 of the token refactor's plan (finding F12),
+without its saving: the review agent reviews every prepared application, as before. A keyed answer that equals the
+record does not prove that its key fits the question, so `track.py sync` only reports what a script finds. The fit
+step, the fit prompts and every record's format are unchanged.
+
+### Added
+
+- `workflows/screen-and-prepare.js`, the form step: an answer that is the value of `form_answers.<key>` word for
+  word carries that key (`answers[].key` in the prepared file); any other answer has none. Example: `{"question":
+  "Notice period", "answer": "1 month", "key": "notice_period"}`. Its reply is the file's path, as before.
+- `workflow_args.py`: each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file, the
+  figure rounded by `paylib.py` in its own currency and period; `pay` stays. Example: `"pay": "73200 EUR gross a
+  year", "pay_typed": 75000`. A figure that is not one amount, one currency and one period gets none, and one line
+  counts those jobs. Example: `pay_typed not set for 1 job: the pay figure is not one amount, one currency and one
+  period; the form step rounds it with fx.py`. No pay figure is in a printed line or in `args.json`.
+- `paylib.py`: `figure(text)` reads a pay figure's text and `typed_of(text)` rounds it. Example: `6,667 EUR a
+  month` gives 7000; `70-80k EUR a year` is not read.
+- `make_letter_pdf.py --job-file <file> --job <id> --write-back`: writes `letter_txt` and `letter_pdf` into that job
+  of the file, with forward slashes, and says so in a second line. A second run changes nothing. Example:
+  `unchanged: job J7 of acme-1.json already holds both paths`. A file that is no JSON any more once the PDF is
+  built: one line and exit 1, the paths not written. Every call form of before works as before.
+- `track.py sync`, a script check of the prepared files' apply jobs, reported only. One count line. Example: `script
+  check (reported only; the review agent decides): 6 apply jobs, 4 would pass, 2 would not`. Then one line a job
+  that would not pass, with the key or the reason and never a value. Example: `J7: form_answers.notice_period
+  differs from the record`. It finds: a letter or a draft answer (no script reads one); a pledge answered (a
+  question the fit check marked `pledge`, or a statement that starts "I certify" and the like); a guarded item
+  answered with a value, by its key or by the question's words (date of birth, age, street address, references,
+  criminal record, an arrest, a background check, relatives or knowing anyone at the company, health,
+  accommodations); a select's answer that is not one of its options; an answer with no key, with a key the record
+  lacks (a pending answer counts as none) or holds as no text, or that differs from the record (blanks apart); a
+  salary that is neither 0 nor the job's own pay figure rounded by `paylib.py`. It changes no job's `review`,
+  holds and releases nothing, writes no file and never changes the exit code. "Would pass" is no review. Example: a
+  visa question answered "Yes" with the key `willing_to_relocate` equals the record and is wrong.
+
+### Changed
+
+- The form step: the salary is the job's `pay_typed`, with no `fx.py` call, where the fit check's salary is the pay
+  figure's amount and the form asks pay in that figure's currency: the number `fx.py` gave before. Any other salary
+  (another amount, another currency, a job with no `pay_typed`) is rounded with `fx.py`, as before. Example: a job of
+  a call that passes no jobs file is rounded with `fx.py`.
+- The write and review prompts build a letter with `--write-back` and no longer type its paths into the JSON.
+- No prompt asks an agent to prove that the prepared file parses. The form and write prompts no longer name the
+  Edit tool, which `agents/former.md` and `agents/writer.md` do not list; the review prompt keeps it
+  (`agents/reviewer.md` lists it).
+- `track.py sync` holds every job of a prepared file that is no JSON. Example: `T1: not reviewed: held for the next
+  run`. Before, such a file ended the sync with a traceback.
+- `track.py sync` holds an apply job whose `review` is anything but exactly `done`. Before, only `due` was held,
+  and `Done`, an empty text or `null` went on to a prep. A job with no `review` at all is decided as before: held
+  after a form step of the same run, prepared from a fit result alone or an older file.
+
 ## [0.62.0] - 2026-11-29
 
 Commit 10 of the token refactor's plan (finding F6; lessons 246, 247): the fit check reads a posting's saved form

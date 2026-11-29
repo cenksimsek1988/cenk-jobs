@@ -110,7 +110,12 @@ python -I track.py summary                                                counts
 python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
                                                                            step), rejected, closed, no reply
 python -I track.py sync <journal.jsonl> [...]                             merge screening and preparation results
-                                                                           into the tracker, print the queue
+                                                                           into the tracker, print the queue; then
+                                                                           a script check of the prepared answers,
+                                                                           reported only: one count line, and a
+                                                                           line a job that would not pass. Example:
+                                                                           "J7: form_answers.notice_period differs
+                                                                           from the record"
 python -I track.py split [--apply]                                        split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
@@ -154,9 +159,25 @@ whose result may be the path of the JSON file the agent wrote, then prep-fit:, t
 file was written because no job fitted). The two are merged by job id: the fit check's fields, with the file's
 over them (from 0.44.1 the file holds only the jobs to apply to). A prepared job whose review is still "due" is
 held like an unread posting: no prep, "found", marked unreviewed, so the next run prepares it again; so is an apply
-job the form step left out of its file, or every one when it wrote no readable file. An employer whose full check
-completed (a clean screen, or a second check after it) gets "screened": <today>, which workflow_args.py --screen
-reads.
+job the form step left out of its file, or every one when it wrote no readable file (a file that is no JSON too).
+From 0.63.0 a review that is anything but exactly "done" is held the same way ("Done", "" or null went on to a prep
+before). An employer whose full check completed (a clean screen, or a second check after it) gets "screened":
+<today>, which workflow_args.py --screen reads.
+The script check (0.63.0), reported only. After the tracker is saved, sync says what a script finds in each apply
+job of the prepared files: one count line, "script check (reported only; the review agent decides): 6 apply jobs, 4
+would pass, 2 would not", then one line a job that would not pass, with the key or the reason and never a value:
+"<id>: <why>". It changes no job's review, holds and releases nothing, writes no file and never changes the exit
+code: the review agent reviews every prepared job, as before. The whys: it has a letter or a draft answer, which no
+script reads; a pledge is answered (a question the fit check marked pledge, or a statement that starts "I certify"
+and the like); a guarded item (<item>) is answered with a value (date of birth, street address, references,
+criminal record, relatives at the company, health, by the key or by the question's words: age, arrest, a background
+check, knowing anyone at the company, accommodations and the like); form_answers.<key> is not one of its select's
+options; an answer has no key; form_answers.<key> is not in the record (a pending answer counts as none), cannot be
+compared (not a text) or differs from the record (blanks apart); the salary cannot be checked, does not end in 0
+or 5 (paylib) or is not the job's pay figure as typed (pay_typed: pay in the run's jobs/<employer>.json beside the
+prepared file); its answers or the master record cannot be read. "Would pass" is no review: a keyed answer that
+equals the record is NOT proof that its key fits the question. Example: a visa question answered "Yes" with the key
+willing_to_relocate equals the record and is wrong.
 Older runs, search-result files to merge and per-company decisions
 come from the "sync" part of the TRACKER_SETTINGS file (see templates/tracker-settings-example.json).
 """
@@ -179,7 +200,8 @@ from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, 
                         collapse, collapse_row,
                         companies, date_in, employer_link, entries, expand, expand_company, job_urls, login_of,
                         workday_host, expand_row, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
-                        note_key, pipeline_entry, split_tracker, waits_on_person, write_json)
+                        note_key, parse_value, pipeline_entry, result_file, split_tracker, waits_on_person,
+                        write_json)
 from trackerlib import PAGES_BEHIND  # noqa: E402
 import cli  # noqa: E402
 
@@ -326,15 +348,204 @@ def add_job(data, company, job):
 
 
 # --- sync ---------------------------------------------------------------------------------------------------------
+REPLIES = []  # each result of results() as the journal wrote it, at the same place: the script check reads a path there
+
+
 # A journal's result, read as trackerlib.as_result reads it (JSON text, a dict's text, or the path of a JSON file).
 def results(journals):
     done = []
+    del REPLIES[:]
     for journal in journals:
         with open(journal, encoding="utf-8") as f:
             rows = [json.loads(line) for line in f if line.strip()]
         labels = {r["agentId"]: r.get("label", "") for r in rows if r.get("type") == "started"}
         done += [(labels.get(r["agentId"], ""), as_result(r.get("result"))) for r in rows if r.get("type") == "result"]
+        REPLIES.extend(r.get("result") for r in rows if r.get("type") == "result")
     return done
+
+
+# --- sync: the script check of a prepared job (0.63.0), reported only ---------------------------------------------
+# What a script can compare in a prepared job: each keyed answer with the record, the guarded items, a pledge, a
+# select's options, the salary. It decides nothing. sync prints what it found and changes no job, no record and no
+# exit code: the review agent reviews every prepared job, as before 0.63.0. A keyed answer that equals the record is
+# NOT proof that the key fits its question, which is why this check only reports. Example: a pledge and a visa
+# question, both answered "Yes" with the key willing_to_relocate, equal the record and are both wrong.
+FROM_PROFILE = "from the profile"  # a guarded item's answer with no value: the session types the person's own
+# The guarded items of the workflow's own sentence (screen-and-prepare.js, NEVER_INVENT; the tests compare the two):
+# each profile key (profilelib.FORM_FACTS) with the sentence's words for it and the words a form asks it in.
+GUARDED = {
+    "birth_date": ("date of birth", r"date of birth|birth ?date|birthday|year of birth|\bdob\b|\bborn\b|\bage\b|"
+                                    r"how old"),
+    "address": ("street address", r"\bstreet\b|\baddress\b|\bpostcode\b|\bpostal code\b|\bzip\b|home location"),
+    "references": ("references", r"\breferences?\b|\breferees?\b"),
+    "criminal_record": ("criminal record", r"criminal|convict|felony|misdemeanou?r|\boffen[cs]es?\b|\barrest|"
+                                           r"background check"),
+    # "work at" or "work for" counts only beside a person it could be about: "authorised to work for any employer"
+    # asks no relative.
+    "relatives": ("relatives at the company", r"\brelatives?\b|\brelated to\b|family members?|know anyone|"
+                                              r"anyone you know|employees? of|\b(relative|family|friend|spouse|"
+                                              r"partner|anyone|someone|somebody)s?\b[^.?!]*\bwork(s|ed|ing)? "
+                                              r"(at|for)\b"),
+    "health": ("health", r"\bhealth\b|disabilit|\bmedical\b|\billness|\baccommodations?\b"),
+}
+NOT_A_STREET = re.compile(r"(?i)\b(e-?mail|web|website|ip|url|linkedin)\s+address\b")
+# A statement to tick, by its first words, for a form whose questions the fit check did not read.
+PLEDGE = re.compile(r"(?i)^\W*i,? (hereby )?(certify|confirm|declare|acknowledge|agree|attest|consent|understand|"
+                    r"authori[sz]e)\b")
+CHECK_DATA = {}  # what the check reads once a sync: the record's answers, each run's pay figures
+CHECKED, NOT_RUN = [], []  # (job id, "" when it would pass, else why not); the errors that stopped a check
+
+
+def check_data():
+    """The record's form answers ({key: answer}, None when the master record cannot be read) and the pay figures
+    found so far, read once a sync."""
+    if not CHECK_DATA:
+        import careerlib
+        try:
+            CHECK_DATA["answers"] = careerlib.answers_given(careerlib.record(env))
+        except (SystemExit, OSError, ValueError):
+            CHECK_DATA["answers"] = None
+        CHECK_DATA["pay"] = {}
+    return CHECK_DATA
+
+
+def prepared_path(done, name):
+    """The path of an employer's newest readable prepared file, as its form step's reply names it, or ""."""
+    at = max((i for i, (label, value) in enumerate(done) if label == "prep-jobs:" + name and isinstance(value, dict)),
+             default=-1)
+    return result_file(parse_value(REPLIES[at])) if 0 <= at < len(REPLIES) else ""
+
+
+def pay_of(prepared, company, job_id):
+    """The job's pay figure as (amount, currency, period), or None: read from the run's own jobs files beside the
+    prepared file (<outDir>/jobs/*.json, which workflow_args.py writes), never printed."""
+    import paylib
+    if not prepared:
+        return None
+    folder = os.path.join(os.path.dirname(os.path.abspath(prepared)), "jobs")
+    known = check_data()["pay"]
+    if folder not in known:
+        known[folder] = {}
+        for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            try:
+                with open(os.path.join(folder, file), encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            jobs = data.get("jobs") if isinstance(data, dict) else None
+            for j in jobs if isinstance(jobs, list) else []:
+                if isinstance(j, dict) and j.get("id") is not None and j.get("pay"):
+                    known[folder].setdefault((data.get("name"), str(j["id"])), j["pay"])
+    return paylib.figure(known[folder].get((company, str(job_id))))
+
+
+def guarded_item(key, question):
+    """The guarded item an answer is about, by its key or its question's words, or "". Example: "Date of birth"."""
+    if key in GUARDED:
+        return GUARDED[key][0]
+    asked = NOT_A_STREET.sub(" ", str(question or ""))
+    return next((label for label, words in GUARDED.values() if re.search("(?i)" + words, asked)), "")
+
+
+def asked_of(job, question):
+    """What the fit check read of a question of the form, {question, kind, options}, found by its words (case, blanks
+    and its last mark apart), or {} when it read none."""
+    plain = lambda text: re.sub(r"[\s*:?.!]+$", "", " ".join(str(text or "").lower().split()))  # noqa: E731
+    want = plain(question)
+    read = job.get("questions") if isinstance(job.get("questions"), list) else []
+    return next((q for q in read if isinstance(q, dict) and want and plain(q.get("question")) == want), {})
+
+
+def would_not_pass(job, answers, pay):
+    """"" when the script finds nothing against the prepared job, else the first thing it finds, naming a key and
+    never a value. It finds: a letter or a draft answer (it reads neither); an answer to a pledge (a question the fit
+    check marked pledge, or a statement that starts "I certify", "I confirm" and the like); a guarded item answered
+    with a value; a select's answer that is not one of its options; an answer with no key, with a key the record
+    lacks or holds as no text, or that differs from the record's answer (blanks apart); a salary that is neither 0
+    nor the job's own pay figure rounded by paylib (pay: its amount, currency and period, or None).
+    Finding nothing proves little: a keyed answer that equals the record may still answer another question than
+    its key's. So this is a report for the reader and for later numbers, never a review."""
+    import paylib
+    if answers is None:
+        return "the master record cannot be read"
+    if str(job.get("letter_pdf") or "").strip() or str(job.get("letter_txt") or "").strip():
+        return "it has a letter, which no script reads"
+    given = job.get("answers")
+    if not isinstance(given, list):
+        return "its answers cannot be read"
+    same = lambda text: " ".join(str(text).split())  # noqa: E731
+    for a in given:
+        if not isinstance(a, dict) or not isinstance(a.get("answer"), str):
+            return "an answer cannot be read"
+        if a["answer"].lstrip().lower().startswith("draft:"):
+            return "it has a draft answer, which no script reads"
+        key = a.get("key").strip() if isinstance(a.get("key"), str) else ""
+        key = key[len("form_answers."):] if key.startswith("form_answers.") else key
+        asked = asked_of(job, a.get("question"))
+        if asked.get("kind") == "pledge" or PLEDGE.search(str(a.get("question") or "")):
+            return "a pledge is answered"
+        item = guarded_item(key, a.get("question"))
+        if item and same(a["answer"]).lower() != FROM_PROFILE:
+            return f"a guarded item ({item}) is answered with a value"
+        options = asked.get("options") if asked.get("kind") == "select" else None
+        if isinstance(options, list) and options and same(a["answer"]) not in [same(o) for o in options]:
+            return (f"form_answers.{key}" if key else "an answer") + " is not one of its select's options"
+        if not key:
+            return "an answer has no key"
+        if key not in answers:
+            return f"form_answers.{key} is not in the record"
+        if not isinstance(answers[key], str):
+            return f"form_answers.{key} cannot be compared (not a text)"
+        if same(a["answer"]) != same(answers[key]):
+            return f"form_answers.{key} differs from the record"
+    salary = job.get("salary")
+    if isinstance(salary, bool) or not isinstance(salary, (int, float)):
+        return "the salary cannot be checked (not a number)"
+    if salary == 0:
+        return ""
+    if not pay:
+        return "the salary cannot be checked (no pay figure of the job is read)"
+    try:
+        rounded, typed = paylib.typed(salary, pay[1], pay[2]), paylib.typed(*pay)
+    except (ValueError, OverflowError):  # a number no figure can be (JSON's NaN or Infinity)
+        return "the salary cannot be checked (not a number)"
+    if rounded != salary:
+        return "the salary does not end in 0 or 5 (paylib)"
+    if typed != salary:
+        return "the salary is not the job's pay figure as typed (pay_typed)"
+    return ""
+
+
+def script_check(done, name, file_jobs, merged):
+    """What the script finds in each apply job of an employer's prepared file, added to CHECKED for sync to print.
+    It reads the jobs and changes nothing: no job's review, no record, no file. An error in it is one line of the
+    report (NOT_RUN), never the sync's."""
+    try:
+        data, prepared = check_data(), prepared_path(done, name)
+        for j in file_jobs if isinstance(file_jobs, list) else []:
+            if isinstance(j, dict) and j.get("action") == "apply":
+                job = merged.get(j.get("id"), j)
+                CHECKED.append((j.get("id"), would_not_pass(job, data["answers"], pay_of(prepared, name, j.get("id")))))
+    except Exception as problem:  # noqa: BLE001 - a report never stops the sync
+        NOT_RUN.append(type(problem).__name__)
+
+
+def report_check():
+    """The script check's lines: the count, then one line a job that would not pass. Example: "script check (reported
+    only; the review agent decides): 6 apply jobs, 4 would pass, 2 would not", then "J7: form_answers.notice_period
+    differs from the record"."""
+    try:
+        if CHECKED:
+            fails = [(job_id, why) for job_id, why in CHECKED if why]
+            print(f"script check (reported only; the review agent decides): {len(CHECKED)} apply "
+                  f"job{'s' if len(CHECKED) != 1 else ''}, {len(CHECKED) - len(fails)} would pass, {len(fails)} would "
+                  "not")
+            for job_id, why in fails:
+                print(f"{job_id}: {why}")
+        for name in NOT_RUN:
+            print(f"script check: not run ({name})")
+    except Exception:  # noqa: BLE001 - a report never stops the sync
+        pass
 
 
 def prep_of(done, names, name, preps):
@@ -343,16 +554,19 @@ def prep_of(done, names, name, preps):
     holds every job, with the fit check's fields, and the same merge gives the same result.
     An apply job with no review is due when the same run had a form step (one after the fit check in the journal):
     the step left it out, wrote no readable file, or wrote no review. Sync holds it for the next run. A run with no
-    form step (APPLY=list, or no job fitted) keeps the fit check's result, and an older file never holds a job."""
+    form step (APPLY=list, or no job fitted) keeps the fit check's result, and an older file never holds a job.
+    The file's apply jobs also go to script_check (0.63.0), which reads them for its report and changes nothing."""
     file_prep = newest(done, names, name, ["prep-jobs:"])
     fit_kinds = [p for p in preps if p != "prep-jobs:"]
     fit_prep = newest(done, names, name, fit_kinds)
     if not fit_prep:
+        script_check(done, name, (file_prep or {}).get("jobs", []), {})
         return file_prep
     file_jobs = (file_prep or {}).get("jobs", [])
     jobs = {j.get("id"): j for j in fit_prep.get("jobs", [])}
     for j in file_jobs:
         jobs[j.get("id")] = {**jobs.get(j.get("id"), {}), **j}
+    script_check(done, name, file_jobs, jobs)
     fit_at = last_at(done, name, fit_kinds)
     form_ran = fit_at >= 0 and any(label == "prep-jobs:" + name for label, _ in done[fit_at + 1:])
     older_file = any("requirements" in j or "score" in j or j.get("action") == "skip" for j in file_jobs)
@@ -542,6 +756,7 @@ def sync(journals):
             attach_prep(company, prep_of(done, names, name, preps))
     ready()
     save(collapse(data, PATH))  # rows with a detail file go back to summary rows and their files
+    report_check()  # printed only: the tracker is saved, and nothing of the check is in it
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
              for j in c["jobs"] if "prep" in j and j["status"] == "pending"]
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
@@ -596,9 +811,11 @@ def attach_prep(company, prep):
                 if prep_job.get("grade") == "unread" and job.get("status") == "found":
                     job["unread"] = today
                     continue
-                if prep_job.get("review") == "due" and prep_job.get("action") == "apply":
+                if "review" in prep_job and prep_job["review"] != "done" and prep_job.get("action") == "apply":
                     # The review step failed or was cut short: an unchecked letter or answer is never sent. A job not
-                    # moved on yet stays "found" with no prep, so the next run prepares it again.
+                    # moved on yet stays "found" with no prep, so the next run prepares it again. Only a review that
+                    # is exactly "done" goes on (0.63.0): before, only "due" was held, and "Done", "" or null went
+                    # on to a prep. A job with no review at all is prep_of's to decide, as before.
                     print(f"{job['id']}: not reviewed: held for the next run")
                     if job.get("status") == "found":
                         job["unreviewed"] = today

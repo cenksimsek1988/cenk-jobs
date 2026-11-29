@@ -171,6 +171,19 @@ def short_answers(answers):
                   if isinstance(entry, dict) and "answer" in entry else entry) for key, entry in answers.items()}
 
 
+def answers_given(data):
+    """{key: answer} of the master record's form answers, as the form part shows them and track.py sync compares a
+    prepared answer with: no pending answer, no key that starts with "_", no empty answer; an answer stored as
+    {answer, date, ...} is its answer. Example: {"notice_period": {"answer": "1 month", "date": "2026-11-05"}} ->
+    {"notice_period": "1 month"}."""
+    answers = settled(data.get("form_answers")) if isinstance(data, dict) else None
+    if not isinstance(answers, dict):
+        return {}
+    given = {key: entry.get("answer") if isinstance(entry, dict) and "answer" in entry else entry
+             for key, entry in answers.items() if not key.startswith("_")}
+    return {key: answer for key, answer in given.items() if answer not in ("", None)}
+
+
 def without(value, names, patterns):
     """`value` without the keys dropped by name or by pattern, at any depth. A pattern meets key names only."""
     if isinstance(value, dict):
@@ -325,9 +338,7 @@ def build(parts, name, data, profile=None):
     view = {"_about": f"The {name} part of the master record. Facts only.", **made(out)}
     for item in part["extra"]:
         if item == "form_answers" and isinstance(data.get("form_answers"), dict):
-            given = {key: entry.get("answer") if isinstance(entry, dict) and "answer" in entry else entry
-                     for key, entry in data["form_answers"].items() if not key.startswith("_")}
-            view["form_answers"] = {key: answer for key, answer in given.items() if answer not in ("", None)}
+            view["form_answers"] = answers_given(data)
         elif item == "never_claim":
             view.update({key: inner for key, inner in data.items() if NEVER.search(key)})
     note = ""
