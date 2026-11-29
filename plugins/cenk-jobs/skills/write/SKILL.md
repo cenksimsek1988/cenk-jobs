@@ -48,14 +48,14 @@ nobody asked for.
 - A number the person recalls with no record behind it never goes into the text (RULES.md).
 - Never read the interview study notes here (RULES.md).
 - A new fact about the person goes into the profile at once (`profilelib.py set`, RULES.md "Keep learning about the
-  person"); any other new fact is a fact line in the handoff, for the master record.
+  person"); any other new fact is a `fact` line in the hand-off, for the master record.
 
 ## End
 
-- An approved answer: its text alone in `handoffs/<short name>.answer.md` (UTF-8); the handoff names the job, the
-  question and that file. The coordinator records it with `questions.py answer <question id> --file <that file>`
-  (after `questions.py add job "<question>" job=<id>` when the Questions page never asked it).
+- An approved answer: its text alone in `handoffs/<short name>.answer.md` (UTF-8); a `note` line of the hand-off
+  names the job, the question and that file. The coordinator records it with `questions.py answer <question id>
+  --file <that file>` (after `questions.py add job "<question>" job=<id>` when the Questions page never asked it).
 - An approved letter: its body in `LETTER_BODIES_DIR` as `<job id>.txt` (paragraphs split by a blank line, from the
   greeting to the sign-off line); its PDF is built on the day it is sent (`make_letter_pdf.py`).
-- Then the handoff (/cenk-jobs:coordinate, "The handoff every sub-session ends with"), and say what was done:
-  the text approved or still open, and where it is.
+- Then the hand-off, by `../../references/handoff.md` (checked: `records.py apply <file> --check`), and say what
+  was done: the text approved or still open, and where it is.

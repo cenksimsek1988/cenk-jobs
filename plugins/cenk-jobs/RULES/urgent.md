@@ -16,7 +16,8 @@ its own rule, the last one below.
   a code, a CAPTCHA, a sign-in). Then the company, what to do and how long it stays valid. Example: "At your PC:
   Acme's form is filled; say I'm at my PC and Claude presses Submit, then type the emailed code."
 - A form that sends a one-time code on Submit waits, filled, for the last list of the apply order, and its Submit
-  for the person to be active or at the PC: `references/filling.md`. "I'm at my PC": /cenk-jobs:coordinate.
+  for the person to be active or at the PC: `references/filling.md`; in a hand-off it is a `held` line
+  (`references/handoff.md`). "I'm at my PC": /cenk-jobs:coordinate.
 - One notification per step, from the session that hit it (a sub-session sends its own; the coordinator does not
   repeat it). Never for what can wait, never twice for the same step.
 - The Urgent row: `track.py todo <id> add urgent "<what to do>" where=pc` (or `where=phone`); the coordinator

@@ -74,11 +74,12 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   Example: "This form has no login: if the tab closes, I refill it in about 5 minutes."
 - A held tab is found by its title, never by a link (a link opens a fresh, empty copy): tell the person to use
   Chrome's tab search (Ctrl+Shift+A) for `>>> <first name>: <company> <action> <<<`.
-- Every held form is named the same way in the question, its to-do and the handoff's `Held:` line: the tab title,
+- Every held form is named the same way in the question and its to-do, as a `Held:` line: the tab title,
   the plain link as text marked "open in Chrome" (for when the tab is gone), and the site's draft fact (its site
   note's "Draft:" line). Example: `Held: ">>> Jane: Acme review, Submit sends it <<<", https://acme.example/apply/12
-  (open in Chrome), the site keeps a draft: no`. A session holding one (`sessions.py` `tab=yes`) is never stopped,
-  ended or archived: its tab group would go with it.
+  (open in Chrome), the site keeps a draft: no`. The hand-off holds the same three as a `held` line (`handoff.md`).
+  A session holding one (`sessions.py` `tab=yes`) is never stopped, ended or archived: its tab group would go with
+  it.
 - A Submit click the browser tool refuses is the person's step: name it with its plain link and the draft fact
   (`Held:` above). Never another way: no Enter key, no script click, no `submit()`, no copy of the form in another
   tab.

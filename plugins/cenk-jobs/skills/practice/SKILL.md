@@ -44,7 +44,7 @@ no file outside the practice project and its hand-off.
 ## At each pause
 
 - One topic a session: at the pause the hand-off, and the next topic starts in a fresh session.
-- The hand-off holds the topics done, the next topics and `Weak answers:`, one line per weak answer with its file
-  (`../../references/study.md`, "Study notes"). Example: `- technical.md: 2026-11-27 Acme practice: heap, could
-  not say when it beats sorting -> study top-k`.
-- Then one short message to the coordinator, which writes the lines into the study notes.
+- The hand-off (`../../references/handoff.md`) holds the topics done and the next topics as `note` lines, and one
+  `weak` line per weak answer (`../../references/study.md`, "Study notes").
+  Example: `weak technical "2026-11-27 Acme practice: heap, could not say when it beats sorting -> study top-k"`.
+- Then one short message to the coordinator, whose `records.py apply` writes the lines into the study notes.

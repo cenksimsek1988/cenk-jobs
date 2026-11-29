@@ -17,7 +17,9 @@ folder>/job-search.env"`.
   `PIPELINE`: step (add, done, cancel, set), outcome.
 - `records.py`: show (a job's context in at most 8 lines), q (waiting, steps, outcomes, employer, logins, stale),
   check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer): each writes nothing; state
-  (the coordinator's hand-off from the records; `--write` saves it in `handoffs/`).
+  (the coordinator's hand-off from the records; `--write` saves it in `handoffs/`); apply (a file of writes, one
+  action a line, each run by its own command: a session's several writes, or a hand-off's lines,
+  `references/handoff.md`; `--check`: only the lines' shape; `--session`: the coordinator's lock).
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record.

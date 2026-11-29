@@ -41,3 +41,9 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
 
 The batch, by company and role: the CV, the letter, the sign-in it needs, and what waits on the person. Log it:
 `usage.py log plan ok "<n planned>"`.
+
+Its to-dos and the log line, where it has several, go in one file of lines: `records.py apply <file>`.
+Example: `todo J7 add click "sign in to Workday" link=<form>`.
+A sub-session then writes its hand-off by `../../references/handoff.md`, checks it
+(`records.py apply <file> --check`) and sends the coordinator one line.
+Example: `plan-2026-11-29: planned 6, asked 2; handoffs/plan-2026-11-29.md`.

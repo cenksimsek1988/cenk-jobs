@@ -57,3 +57,9 @@ coordinator to start one, with the step and the list of likely questions. Exampl
 The session ends with one line per step it handled, by company and role: the step and its date, what was booked,
 drafted or prepared, and what waits on the person. Example: "Acme, Staff Engineer: technical interview 18 Nov
 14:00, booked; prep notes ready. Waiting on you: send the reply draft." Log it: `usage.py log prep ok`.
+
+Its steps, outcomes and the log line, where it has several, go in one file of lines: `records.py apply <file>`.
+Example: `step J7 add name="technical interview" date=2026-12-03 link=<url> mail=<message id>`.
+A sub-session then writes its hand-off by `../../references/handoff.md` (a `draft` line per reply left as a draft,
+a `weak` line per weak answer), checks it (`records.py apply <file> --check`) and sends the coordinator one line.
+Example: `prep-acme-18nov: steps 1, drafts 1; handoffs/prep-acme-18nov.md`.

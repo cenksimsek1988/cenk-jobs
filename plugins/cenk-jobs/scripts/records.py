@@ -1,4 +1,4 @@
-"""The shared records, read: a job's context, a few named lists, and the check of every record file.
+"""The shared records: a job's context, a few named lists, a batch of writes, and the check of every record file.
 
 python -I records.py show <id> [<id> ...]
   what a session needs before it acts on a job, at most 8 lines a job: "<id> | <status> | <grade> | <employer> |
@@ -14,6 +14,67 @@ python -I records.py state [--write]
   the coordinator's hand-off from the records, at most 1,500 characters: what waits on the person (jobs by id), the
   next dated steps with employers, the open sessions; --write saves it as handoffs/job-search-coordinator.md in the
   main folder. Example line: "- J7 Acme: needs-person (essay)".
+python -I records.py apply <file|-> [--session <id>] [--check]
+  a batch of record writes, one action a line, quoted as in a shell (a backslash escapes: write a path with
+  forward slashes); an empty line is skipped; "-" reads the lines from stdin. Every line is checked first: its
+  action, its argument count, each job id (one tracker row), each status. A bad line is named and never stops the
+  others. Example: "line 4: refused: no job J99 in the tracker". Then each accepted line runs its own command, in
+  order; a STALE answer (exit 3) is run once more. What a line's command refuses is named the same way.
+  Last line: "applied 7, refused 1, unchanged 2". applied: written, or printed for the coordinator; unchanged: the
+  record already held what the line says. Before it: "pages behind" when a page row changed.
+  --check: only the checks, nothing written: "checked 9, refused 1"; exit 1 when a line is bad.
+  --session <id>: the coordinator's own id; its lock is refreshed once before the first write (sessions.py lock;
+  refused: its line, nothing written, exit 1). A sub-session passes none: a fact that would be written and a
+  weak line are the coordinator's, refused without it. Example: "line 3: refused: the master record: the
+  coordinator's, a hand-off line applied with --session".
+  Exit 0 when a line was applied or unchanged; 1 when every line was refused.
+  A file whose first line fits no action, by its first word or its argument count (an older prose hand-off, an
+  essay): "not a line file: read it by hand", exit 2, nothing changed; a first line that starts with an action is
+  named before it. Example: "line 1: refused: open <job id> <status>".
+  A file applied before, by the sha256 of its text in apply-ledger.jsonl beside the tracker ({sha, at, applied,
+  refused, unchanged}): "already applied 2026-11-29 21:05: nothing changed", exit 0. Lines from stdin are never in
+  the ledger, nor is a file whose lines were only printed (ask, open, note, done): it prints them again. A refused
+  line, once corrected, is applied alone from stdin: the corrected file would run its other lines again.
+  The actions, each with the arguments of the command it stands for:
+    set <id> <status> "<note>" [key=value ...]                       track.py set
+    wait <id> <status> "<what>" [link=<url>] [login=<site>]          track.py wait
+    todo <id> add <kind> "<text>" [key=value ...]                    track.py todo
+    todo <id> done <n>|all|kind=<kind>|session=<id>                  track.py todo
+    step <id> add|done|cancel|set ...                                track.py step
+    outcome <id> <kind> <date> [key=value ...]                       track.py outcome
+    login <site> <status> "<note>" [key=value ...]                   logins.py set
+    log <step> <result> ["<note>"] [variant=<name>] [session=<id>]   usage.py log
+    question <kind> "<text>" [key=value ...]                         questions.py add; its "<id> -> <jobs>" line
+                                                                     is printed
+    fact <key>=<value>                                               career_view.py set, when the master record
+                                                                     holds the key; else printed: "fact <key>=
+                                                                     <value>: no such key -> career_view.py set
+                                                                     <key> ... --new-key". A profile key (person.,
+                                                                     private., contacts.) takes no value and is
+                                                                     only printed: "fact person.phone: the profile
+                                                                     holds it"
+  The hand-off lines (references/handoff.md):
+    held <job id> "<tab title>" <link> draft=yes|no                  a to-do on the job: the title, the site's
+                                                                     draft fact, the link (none when a to-do of
+                                                                     the job names the title already); the row of
+                                                                     the session named like the file (handoffs/
+                                                                     <name>.md; else the --session row) gets
+                                                                     tab=yes; no such row: "held <job id>: no
+                                                                     session row -> sessions.py set <name> tab=yes"
+    draft <job id> thread=<thread id> reply|withdrawal|application   a to-do "Send the draft: <kind> (thread <id>)"
+    ask <job id> decision|essay|answer|account|code|other "<text>"   printed with the questions.py add line to run
+    weak technical|behavioural|roadmap "<line>"                      appended to technical.md, screening.md or
+                                                                     roadmap.md in INTERVIEW_LESSONS_DIR
+    open <job id> <status>                                           compared with the tracker; a difference is
+                                                                     printed: "open J7 needs-person: the tracker
+                                                                     says submitted"
+    note "<text>"                                                    printed
+    done sent=<n> held=<n> asked=<n> open=<n>                        printed
+  A held, draft or weak line the records already hold is unchanged, so an edited hand-off adds them once.
+  Also printed: "fact <key>: replaced a value (the old one: career-history.jsonl)" when a fact took the place of
+  another, and "line 3: dropped 2 to-do(s): ..." when a set removed the to-dos of a sent or ended job.
+  Never printed: a profile key's value, a pay figure (masked as on the dashboard, with the line's number), the
+  value of a fact whose key names pay. A refused line shows its fault, never its text.
 python -I records.py check [--env <job-search.env>]
   prints "check: <id>: ..." for each fault, then "check: <n> record faults"; exit 0. export_dashboard.py --check
   prints the same lines among its own. It reads every record file and writes none: safe on a copy of a folder.
@@ -43,15 +104,20 @@ the to-do lines).
 """
 import collections
 import datetime
+import hashlib
+import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
-from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ON_BOARD, flat_jobs, login_of, step_done,  # noqa: E402
+from trackerlib import (BOARD_NAME, DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
+                        PAY, STATUSES, TODO_KINDS, detail_file, flat_jobs, login_of, no_pay, step_done,
                         waits_on_person)
 import cli  # noqa: E402
 
@@ -255,6 +321,420 @@ def check(env, today=None, loaded=None):
             + steps(records["pipeline"], today) + employer(env, jobs, records["pipeline"]))
 
 
+# --- apply: a batch of record writes, one action a line -------------------------------------------------------------
+HERE = os.path.dirname(os.path.abspath(__file__))
+FORMS = {  # an action and its line, as a refusal shows it
+    "set": 'set <id> <status> "<note>" [key=value ...]',
+    "wait": 'wait <id> needs-person|needs-captcha|account-needed "<what>" [link=<url>] [login=<site>]',
+    "todo": 'todo <id> add <kind> "<text>" [key=value ...] | todo <id> done <n>|all|kind=<kind>|session=<id>',
+    "step": 'step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel <n> [<date>] | '
+            "step <id> set <n> key=value ...",
+    "outcome": "outcome <id> rejected|closed|declined|withdrawn <date> [key=value ...]",
+    "login": 'login <site> <status> "<note>" [key=value ...]',
+    "log": 'log <step> <result> ["<note>"] [variant=<name>] [session=<id>]',
+    "question": 'question fact|job|decision|general "<text>" [key=value ...]',
+    "fact": "fact <key>=<value>",
+    "held": 'held <job id> "<tab title>" <link> draft=yes|no',
+    "draft": "draft <job id> thread=<thread id> reply|withdrawal|application",
+    "ask": 'ask <job id> decision|essay|answer|account|code|other "<text>"',
+    "weak": 'weak technical|behavioural|roadmap "<line>"',
+    "open": "open <job id> <status>",
+    "note": 'note "<text>"',
+    "done": "done sent=<n> held=<n> asked=<n> open=<n>",
+}
+PRINTED = ("ask", "open", "note", "done")  # these lines write nothing: no lock is needed for them
+PROFILE_KEYS = ("person", "private", "contacts")  # the profile's own: a line names such a key, never its value
+PAY_KEY = re.compile(r"(?i)(^|[._])(pay|salary|rate|wage|compensation)([._]|$)")
+ASK_ADD = {  # an ask line's kind: the questions.py add line the coordinator runs ("..." stands for the text)
+    "decision": 'job "..." job={id} options="<value:Label|value:Label>"',
+    "essay": 'job "..." job={id}',
+    "answer": 'fact "..." key=<answer key> job={id}',
+    "account": 'general "..." job={id}',
+    "code": 'general "..." job={id}',
+    "other": 'general "..." job={id}',
+}
+DRAFT_KINDS = ("reply", "withdrawal", "application")
+WEAK_FILES = {"technical": "technical.md", "behavioural": "screening.md", "roadmap": "roadmap.md"}
+DONE_KEYS = ("sent", "held", "asked", "open")
+COORDINATORS = "{what}: the coordinator's, a hand-off line applied with --session"
+
+
+def line_fault(words, known):
+    """Why a line is refused, "" when its shape is right: the action, the argument count, each job id (one tracker
+    row), each status. known: {job id: its tracker rows}. What only the command can judge (a step's number, a key
+    it does not take) is that command's own refusal when the line runs."""
+    action, a = words[0], words[1:]
+    if action not in FORMS:
+        return f"no action {action!r}"
+    if "--env" in a:
+        return "--env is no argument of a line"
+    form = FORMS[action]
+
+    def job(job_id):
+        rows = known.get(job_id, 0)
+        return "" if rows == 1 else f"job {job_id} is on {rows} tracker rows" if rows else \
+            f"no job {job_id} in the tracker"
+
+    def status(word):
+        return "" if word in STATUSES else f"no status {word!r}"
+
+    def pairs(items, keys=None):
+        return all(key and eq and (keys is None or key in keys) for key, eq, _ in (i.partition("=") for i in items))
+
+    if action == "set":
+        return form if len(a) < 2 or not pairs(a[3:]) else job(a[0]) or status(a[1])
+    if action == "wait":
+        if len(a) < 3 or not a[2].strip() or not pairs(a[3:], ("link", "login")):
+            return form
+        return job(a[0]) or ("" if a[1] in rl.WAITING else f"no waiting status {a[1]!r}")
+    if action == "todo":
+        if not (len(a) >= 4 and a[1] == "add" and a[3].strip() and pairs(a[4:]) or len(a) == 3 and a[1] == "done"):
+            return form
+        return job(a[0]) or ("" if a[1] == "done" or a[2] in TODO_KINDS else f"no to-do kind {a[2]!r}")
+    if action == "step":
+        right = (len(a) >= 3 and a[1] == "add" and pairs(a[2:])
+                 or len(a) in (3, 4) and a[1] in ("done", "cancel") and a[2].isdigit()
+                 and all(ISO_DATE.fullmatch(day) for day in a[3:])
+                 or len(a) >= 4 and a[1] == "set" and a[2].isdigit() and pairs(a[3:]))
+        return job(a[0]) if right else form
+    if action == "outcome":
+        if len(a) < 3 or not ISO_DATE.fullmatch(a[2]) or not pairs(a[3:]):
+            return form
+        return job(a[0]) or ("" if a[1] in ENDED_STAGE + ("withdrawn",) else f"no outcome {a[1]!r}")
+    if action == "login":
+        if len(a) < 2 or not pairs(a[3:]):
+            return form
+        return "" if a[1] in rl.vocabulary("logins", "status") else f"no login status {a[1]!r}"
+    if action == "log":
+        return "" if len(a) >= 2 else form
+    if action == "question":
+        if len(a) < 2 or not a[1].strip():
+            return form
+        if a[0] not in rl.vocabulary("questions", "kind"):
+            return f"no question kind {a[0]!r}"
+        return next((job(i[4:]) for i in a[2:] if i.startswith("job=") and job(i[4:])), "")
+    if action == "fact":
+        key, eq, value = (a[0] if len(a) == 1 else "").partition("=")
+        if not key or "" in key.split("."):
+            return form
+        if key.split(".")[0] in PROFILE_KEYS:  # never echoed with its value
+            return f"fact {key}: a profile key takes no value here (profilelib.py set writes it)" if eq else ""
+        return "" if value.strip() else form
+    if action == "held":
+        if len(a) != 4 or not a[1].strip() or not re.match(r"https?://", a[2]) or a[3] not in ("draft=yes", "draft=no"):
+            return form
+        return job(a[0])
+    if action == "draft":
+        return job(a[0]) if len(a) == 3 and re.fullmatch(r"thread=\S+", a[1]) and a[2] in DRAFT_KINDS else form
+    if action == "ask":
+        return job(a[0]) if len(a) == 3 and a[1] in ASK_ADD and a[2].strip() else form
+    if action == "weak":
+        return "" if len(a) == 2 and a[0] in WEAK_FILES and a[1].strip() else form
+    if action == "open":
+        return form if len(a) != 2 else job(a[0]) or status(a[1])
+    if action == "note":
+        return "" if len(a) == 1 and a[0].strip() else form
+    given = dict(i.partition("=")[::2] for i in a)  # done
+    return "" if len(a) == 4 and sorted(given) == sorted(DONE_KEYS) and all(v.isdigit() for v in given.values()) \
+        else form
+
+
+def run_script(env, script, *more):
+    """One of the plugin's commands as a subprocess on this env file, so a line's write stays on the tested path.
+    A STALE answer (exit 3: another command wrote the file meanwhile) is run once more, on the new file. --env
+    comes first: every script takes the first one, so a line can name no other folder."""
+    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), "--env", env.file, *more]
+    how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    res = subprocess.run(cmd, **how)
+    if res.returncode == rl.STALE_EXIT:
+        res = subprocess.run(cmd, **how)
+    return res
+
+
+def said(res):
+    """The line of a failed command that says why: its first one, or a traceback's last; a pay figure masked."""
+    lines = [ln.strip() for ln in (res.stderr.strip() or res.stdout.strip()).splitlines() if ln.strip()]
+    if not lines:
+        return f"exit {res.returncode}"
+    return no_pay(lines[-1] if any(ln.startswith("Traceback") for ln in lines) else lines[0])[:200]
+
+
+def echoed(text, n):
+    """A line's own text as apply prints it: a pay figure masked, then the line that holds the whole."""
+    return no_pay(text) + (f" (line {n})" if PAY.search(text) else "")
+
+
+class Batch:
+    """The run of a file's accepted lines, each through its own command: applied, unchanged or refused."""
+
+    def __init__(self, env, name, session, jobs):
+        self.env, self.name, self.session = env, name, session
+        self.behind = False  # a command printed "pages behind" for a change it made
+        self.out = ""  # what the last command printed
+        self.printed = False  # the last line was only printed: no record took it
+        self.detail = {}  # job id: its detail file, for a split row
+        for job in jobs:
+            try:
+                self.detail[job["id"]] = detail_file(env.path("TRACKER"), job) if job.get(DETAILS) else ""
+            except SystemExit:  # a details value no split wrote: the command refuses it
+                continue
+
+    def marks(self, kinds, job_id):
+        """The fingerprints of the files a line's command may write: a line that moves none changed nothing."""
+        files = [self.detail.get(job_id, "")]
+        for kind in kinds:
+            try:
+                files.append(rl.path(self.env, kind))
+            except SystemExit:  # a key the env file lacks: the command says so
+                continue
+        return [rl.fingerprint(f) for f in files if f]
+
+    def command(self, n, script, args, kinds, job_id=""):
+        """Run one line's command. kinds: the record files it may write; None: it always writes (a log row)."""
+        before = self.marks(kinds, job_id) if kinds else None
+        res = run_script(self.env, script, *args)
+        self.out = res.stdout
+        if res.returncode:
+            print(f"line {n}: refused: {said(res)}")
+            return "refused"
+        changed = kinds is None or self.marks(kinds, job_id) != before
+        self.behind = self.behind or (changed and PAGES_BEHIND in res.stdout)
+        for said_line in res.stdout.splitlines():
+            if changed and said_line.startswith("dropped "):  # track.py set: the to-dos a sent or ended job lost
+                print(f"line {n}: {no_pay(said_line.strip())[:200]}")
+        return "applied" if changed else "unchanged"
+
+    def job(self, job_id):
+        """The job's row as the tracker holds it now; {} when it is gone since the check."""
+        try:
+            jobs = flat_jobs(rl.load(self.env, "tracker")[0])
+        except (SystemExit, ValueError, AttributeError, TypeError):
+            return {}
+        return next((j for j in jobs if j.get("id") == job_id), {})
+
+    def todos(self, job_id):
+        """The texts of the job's to-dos, as the tracker holds them now."""
+        return [str(t.get("text") or "") for t in self.job(job_id).get("todo") or [] if isinstance(t, dict)]
+
+    def session_row(self):
+        """The sessions-record row of the session whose hand-off this is: the one named like the file
+        (handoffs/<name>.md), else the one --session names; None when the record holds neither."""
+        try:
+            rows = rl.load(self.env, "sessions", {})[0].get("sessions") or []
+        except (SystemExit, ValueError, AttributeError):
+            rows = []
+        rows = [s for s in rows if isinstance(s, dict) and s.get("id")]
+        return next((s for s in rows if self.name and s.get("name") == self.name), None) \
+            or next((s for s in rows if self.session and s["id"] == self.session), None)
+
+    def fact(self, n, line, pair):
+        key, _, value = pair.partition("=")
+        self.printed = True  # until the line reaches its command
+        if key.split(".")[0] in PROFILE_KEYS:
+            print(f"fact {key}: the profile holds it")
+            return "applied"
+        try:
+            holder = rl.load(self.env, "career", None)[0]
+        except (SystemExit, ValueError):
+            holder = None
+        if not isinstance(holder, dict):
+            print(f"line {n}: refused: no readable master record (MASTER_RECORD)")
+            return "refused"
+        for part in key.split("."):
+            if not isinstance(holder, dict) or part not in holder:
+                shown = f"fact {key}=<line {n}>" if PAY_KEY.search(key) else echoed(line, n)
+                print(f"{shown}: no such key -> career_view.py set {key} ... --new-key")
+                return "applied"
+            holder = holder[part]
+        if not self.session:
+            print(f"line {n}: refused: {COORDINATORS.format(what='the master record')}")
+            return "refused"
+        self.printed = False
+        result = self.command(n, "career_view.py", ["set", key, value], ("career",))
+        if result == "applied" and holder not in (None, "", [], {}):
+            print(f"fact {key}: replaced a value (the old one: career-history.jsonl)")
+        return result
+
+    def held(self, n, job_id, title, link, draft):
+        text = f"{title.strip()} (the site keeps a draft: {draft.partition('=')[2]})"
+        row, result = self.session_row(), "unchanged"
+        # The session names a held form in a to-do of its own (references/filling-session.md): no second one.
+        named = lambda todo: title.strip() in todo and todo.startswith(("Held:", title.strip()))  # noqa: E731
+        if not any(named(known) for known in self.todos(job_id)):
+            more = [f"link={link}"] + ([f"session={row['id']}"] if row else [])
+            result = self.command(n, "track.py", ["todo", job_id, "add", "todo", text, *more], ("tracker",), job_id)
+            if result == "refused":
+                return result
+        if row is None:
+            print(f"held {job_id}: no session row -> sessions.py set {self.name or '<name>'} tab=yes")
+        elif not row.get("tab"):
+            res = run_script(self.env, "sessions.py", "set", row["id"], "tab=yes")
+            if res.returncode:
+                print(f"line {n}: sessions.py set {row.get('name') or row['id']} tab=yes failed: {said(res)}")
+            else:
+                result = "applied"
+        return result
+
+    def weak(self, n, which, text):
+        folder = self.env.path("INTERVIEW_LESSONS_DIR") if self.env.get("INTERVIEW_LESSONS_DIR") \
+            else os.path.join(self.env.home, "career-records", "interview-lessons")
+        entry = text.strip() if text.strip().startswith("- ") else "- " + text.strip()
+        try:
+            os.makedirs(folder, exist_ok=True)
+            for name in WEAK_FILES.values():  # a study session reads all three: a missing one is made empty
+                if not os.path.exists(os.path.join(folder, name)):
+                    open(os.path.join(folder, name), "w", encoding="utf-8").close()
+            file = os.path.join(folder, WEAK_FILES[which])
+            with open(file, encoding="utf-8-sig", newline="") as fh:
+                had = fh.read()
+            if entry in (ln.strip() for ln in had.splitlines()):
+                return "unchanged"
+            end = "\r\n" if "\r\n" in had else "\n"
+            with open(file, "a", encoding="utf-8", newline="") as fh:
+                fh.write(("" if not had or had.endswith("\n") else end) + entry + end)
+        except (OSError, UnicodeDecodeError) as problem:
+            print(f"line {n}: refused: {WEAK_FILES[which]}: {type(problem).__name__}")
+            return "refused"
+        return "applied"
+
+    def act(self, n, line, words):
+        """One accepted line: "applied", "unchanged" or "refused" (named, with its number)."""
+        action, a = words[0], words[1:]
+        self.printed = action in PRINTED
+        if action in ("set", "wait", "todo"):
+            return self.command(n, "track.py", words, ("tracker",), a[0])
+        if action in ("step", "outcome"):
+            return self.command(n, "track.py", words, ("pipeline",))
+        if action == "login":
+            return self.command(n, "logins.py", ["set", *a], ("logins",))
+        if action == "log":
+            return self.command(n, "usage.py", words, None)
+        if action == "question":
+            result = self.command(n, "questions.py", ["add", *a], ("questions",))
+            if result != "refused" and self.out.strip():
+                print("question:", self.out.strip().splitlines()[0])
+            return result
+        if action == "fact":
+            return self.fact(n, line, a[0])
+        if action == "held":
+            return self.held(n, *a)
+        if action == "draft":
+            text = f"Send the draft: {a[2]} (thread {a[1].partition('=')[2]})"
+            if text in self.todos(a[0]):
+                return "unchanged"
+            return self.command(n, "track.py", ["todo", a[0], "add", "todo", text], ("tracker",), a[0])
+        if action == "weak":
+            if not self.session:
+                print(f"line {n}: refused: {COORDINATORS.format(what='the study notes')}")
+                return "refused"
+            return self.weak(n, *a)
+        if action == "ask":
+            print(f"{echoed(line, n)} -> questions.py add {ASK_ADD[a[1]].format(id=a[0])}")
+        elif action == "open":
+            now = self.job(a[0]).get("status") or "no such job"
+            if now != a[1]:
+                print(f"open {a[0]} {a[1]}: the tracker says {now}")
+        elif action == "note":
+            print("note:", echoed(a[0], n))
+        else:
+            print(echoed(line, n))  # done
+        return "applied"
+
+
+def applied_at(ledger, sha):
+    """When a text with this sha256 was applied, from the ledger's rows; "" when it never was."""
+    try:
+        with open(ledger, encoding="utf-8") as fh:
+            rows = fh.read().splitlines()
+    except OSError:
+        return ""
+    for row in rows:
+        try:
+            entry = json.loads(row)
+        except ValueError:  # a broken row hides no other
+            continue
+        if isinstance(entry, dict) and entry.get("sha") == sha:
+            return str(entry.get("at") or "an earlier run")
+    return ""
+
+
+def apply_lines(env, source, session="", check_only=False):
+    """records.py apply (see the module doc); returns the exit code."""
+    try:
+        if source == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            with open(source, "rb") as fh:
+                raw = fh.read()
+        text = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    except OSError as problem:
+        sys.exit(f"apply: cannot read {source}: {problem}")
+    except UnicodeDecodeError:
+        sys.exit(f"apply: {source} is not UTF-8 text")
+    lines = [(n, ln.strip()) for n, ln in enumerate(text.split("\n"), 1) if ln.strip()]
+    import views
+    rec = views.Records(env)
+    known = collections.Counter(j["id"] for j in rec.jobs)
+    accepted, faults = [], []  # faults: (line number, what is wrong, True when the line fits no action)
+    for n, line in lines:
+        try:
+            words = shlex.split(line)
+        except ValueError as problem:  # a quote that never closes
+            faults.append((n, f"unreadable: {problem}", True))
+            continue
+        why = line_fault(words, known) if words else "no action"
+        if why:
+            faults.append((n, f"refused: {why}", not words or why == FORMS.get(words[0], why)))
+        else:
+            accepted.append((n, line, words))
+    if faults and faults[0][0] == lines[0][0] and faults[0][2]:
+        # Prose (an older hand-off, an essay): no line is run. A first line that starts with an action is named.
+        if lines[0][1].split()[0] in FORMS:
+            print(f"line {faults[0][0]}: {faults[0][1]}")
+        print("not a line file: read it by hand")
+        return 2
+    ledger = os.path.join(os.path.dirname(env.path("TRACKER")), "apply-ledger.jsonl")
+    sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if source != "-" and not check_only and applied_at(ledger, sha):
+        print(f"already applied {applied_at(ledger, sha).replace('T', ' ')[:16]}: nothing changed")
+        return 0
+    counts = collections.Counter(refused=len(faults))
+    for n, what, _ in faults:
+        print(f"line {n}: {what}")
+    if check_only:
+        print(f"checked {len(lines)}, refused {counts['refused']}")
+        return 1 if counts["refused"] else 0
+    if session and any(words[0] not in PRINTED for _, _, words in accepted):
+        res = run_script(env, "sessions.py", "lock", session)
+        notes = [ln for ln in res.stdout.splitlines() if ln.strip() and ln.strip() != f"lock: {session}"]
+        if notes:
+            print("\n".join(notes))  # a stale lock taken over, or the refusal
+        if res.returncode:
+            if not notes:
+                print(f"sessions.py lock {session}: {said(res)}")
+            return 1
+    name = "" if source == "-" else os.path.splitext(os.path.basename(source))[0]
+    batch = Batch(env, name, session, rec.jobs)
+    wrote = 0  # the lines a record took, or already held
+    for n, line, words in accepted:
+        result = batch.act(n, line, words)
+        counts[result] += 1
+        wrote += result != "refused" and not batch.printed
+    if batch.behind:
+        print(PAGES_BEHIND)
+    if source != "-" and wrote:
+        entry = dict(sha=sha, at=datetime.datetime.now().replace(microsecond=0).isoformat(),
+                     applied=counts["applied"], refused=counts["refused"], unchanged=counts["unchanged"])
+        try:
+            with open(ledger, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except OSError as problem:
+            print(f"apply-ledger.jsonl: {type(problem).__name__}: this file is not marked as applied")
+    print(f"applied {counts['applied']}, refused {counts['refused']}"
+          + (f", unchanged {counts['unchanged']}" if counts["unchanged"] else ""))
+    return 1 if counts["refused"] and not counts["applied"] + counts["unchanged"] else 0
+
+
 def main(argv):
     args, env_arg = argv[1:], None
     if "--env" in args:
@@ -286,6 +766,17 @@ def main(argv):
         else:
             print(text)
         return
+    if args[:1] == ["apply"]:
+        rest, session = args[1:], ""
+        check_only = "--check" in rest
+        rest = [a for a in rest if a != "--check"]
+        if "--session" in rest[:-1]:
+            i = rest.index("--session")
+            session = rest[i + 1]
+            del rest[i:i + 2]
+        if len(rest) != 1 or rest[0].startswith("--"):
+            sys.exit(cli.usage(__doc__, __file__))
+        sys.exit(apply_lines(jsenv.load(env_arg, __file__), rest[0], session, check_only))
     if args != ["check"]:
         sys.exit(cli.usage(__doc__, __file__))
     lines = check(jsenv.load(env_arg, __file__))

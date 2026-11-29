@@ -35,10 +35,10 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 2. A session active since the previous run's start (`usage.py last-run`; at the first check: every session): one
    message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short name>.md, then stop." A
    running session finishes first.
-3. Read every file in `handoffs/`, oldest first. Each fact goes into its record, as in "The handoff" below; each
-   open item into the job's to-dos (`track.py todo`) or the Questions page.
+3. Each file of `handoffs/*.md`, oldest first, never a subfolder or a `*.answer.md`: `records.py apply <file>
+   --session <own id>`, then its printed lines, as in "The handoff" below.
 4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
-   the person still uses, or one holding a form (`tab=yes`, a `Held:` line), stays and is named in Do now.
+   the person still uses, or one holding a form (`tab=yes`, a `held` line), stays and is named in Do now.
    Example: a prep session whose interview is tomorrow stays.
 5. Delete each recorded file: its facts are in the records now.
 6. One line: "Read 4 handoffs; ended 3 sessions; kept 'Prep Acme' until the interview on 12 Nov."
@@ -127,7 +127,9 @@ state from these rows.
   writes each lesson in `plugin-lessons.md`, a sub-session's too, then sends the new lines, each with its line
   number, in one message to the open session titled "Coordinator · workbench"; a line that holds for any plugin is
   marked general. None open (always so for a person who does not develop the plugin): the file keeps the lines.
-  Example: `Lessons 56 and 57 for cenk-jobs; 57 is general.`
+  Example: `Lessons 56 and 57 for cenk-jobs; 57 is general.` A run that cannot reach another session (a scheduled
+  run: its message comes back undelivered) ends each such line with `(not sent)`; the next coordinator opened in
+  the app sends those lines and removes the mark. Example: `grep -n "(not sent)" plugin-lessons.md` names them.
 - After every change that can move an employer's verdict (the person's rules, a decision, a sync, a shared-list
   update): `employer.py recheck-running`, and each employer it lists goes to the person (RULES/employers.md, "Running
   applications").
@@ -235,37 +237,42 @@ outside its own step folder or `apply/bodies` / `apply/letters` asks the coordin
 
 ## The handoff every sub-session ends with
 
-Written to `handoffs/<short name>.md` in the main folder (shared rules). One block per job, by company and role: status (`submitted`, `needs-person`, `account-needed`, `skipped`, `closed`,
-`failed`); what was sent (CV file, letter file); the fields answered on the form, by name only (their values are in the records); new facts the person stated (one fact
-line each; a fact about the person themselves is already in the profile: only its key, such as `person.phone`); hiring steps or deadlines seen (date, time, name, link); sign-ins seen; employee reviews looked up
-(employer, rating, number of reviews, complaint topics, source); a study or after-a-step session's `Weak answers:`
-lines (`references/study.md`); a `write` session's approved text: its job, question and file
-(`handoffs/<short name>.answer.md`); one `Held:` line per form left open in a tab
-(`../../references/filling-session.md`);
-one `Draft:` line per email draft left for the person to send, with its Gmail thread (`Draft: J7, reply to the
-recruiter at Acme, thread <id>`).
-Nothing else.
+Its lines: `../../references/handoff.md`. The session writes them to `handoffs/<short name>.md` in the main folder
+(shared rules) and checks them itself (`records.py apply <file> --check`).
 
-The coordinator records it: `track.py set`, `step` and `outcome`, `MASTER_RECORD`, `logins.py set` and `sync`, `employer.py
-record`, `environment` or `decide`, `usage.py log`, `build_app_folders.py`, calendar events, the `working` to-do
-removed, the session's state and title (`sessions.py set <name> state=done`), and both pages refreshed (above). Each
-`Weak answers:` line goes into its file in `INTERVIEW_LESSONS_DIR` (the folder and the three files created when
-missing), and `roadmap.md` is kept in order: what to study next first. An approved text: `questions.py answer
-<question id> --file handoffs/<short name>.answer.md` (after `questions.py add job "<question>" job=<id>` when the
-page never asked it), then that file is deleted with the handoff.
+The coordinator records each file with `records.py apply <file> --session <its own id>`: it refreshes the lock,
+writes what a line holds and prints the rest. Example: `applied 6, refused 0`. Then, by printed line:
 
-A hand-off's "not sent" or "waiting" is checked against its source before it is recorded: the person may have acted
-after it was written. A mail (a reply, a withdrawal, an application by email): Gmail, the `Draft:` line's thread
-(`get_thread`; without one, `search_threads` with `in:sent to:<recipient> after:<the draft's date>`); a message from
-the person after the draft means sent (RULES/hiring-steps.md, "Mail"). A form: the tracker (`records.py show <id>`). A
-hiring step: `PIPELINE`. Sent: recorded as sent, the employer's message labelled done, its to-do removed. Example: a
-hand-off says the reply to Acme is not sent, and its thread holds the person's reply of that afternoon: recorded as
-sent. Seen 23 Nov: a reply recorded as waiting was already in Sent.
+- `fact <key>: replaced a value`: say so to the person in one line, with both values (`career_view.py get <key>`,
+  the old one in `career-history.jsonl`); never a pay value.
+- `fact <key>=<value>: no such key`: `career_view.py set <key> <value> --new-key` when the master record should
+  hold it. `fact person.<key>`: nothing, the profile holds it.
+- `ask`: the printed `questions.py add` line, its text and its key or options filled in; then `build` and the
+  page (RULES/questions.md).
+- `open ...: the tracker says ...`, and every `draft` line: checked against its source, since the person may have
+  acted after the hand-off was written. A mail: the `draft` line's thread (`get_thread`); a message from the
+  person after the draft means sent (RULES/hiring-steps.md, "Mail"). A form: the tracker (`records.py show <id>`).
+  A hiring step: `PIPELINE`. Sent: recorded as sent, the employer's message labelled done, its to-do removed.
+  Example: the thread of `draft J7 thread=18c2f0a1b2c3 reply` holds the person's reply: sent, the to-do removed.
+- `note`: its fact into its record, by its script. Example: employee reviews looked up, `employer.py environment`.
+  An approved text: `questions.py answer <question id> --file handoffs/<short name>.answer.md` (after
+  `questions.py add job "<question>" job=<id>` when the page never asked it); that file is deleted with the
+  hand-off.
+- `line <n>: refused`: the corrected line alone, from stdin (`records.py apply - --session <its own id>`); never
+  the whole file again.
+- `not a line file` (exit 2): prose, read by hand: the older coordinator's state file, or a hand-off by the older
+  rules: one `Held:` line per form left open in a tab (its to-do; `sessions.py set <name> tab=yes`),
+  one `Draft:` line per email draft (its to-do; with no thread named, `search_threads` with
+  `in:sent to:<recipient> after:<the draft's date>`), `Weak answers:` lines (the study notes).
+- `already applied`: nothing is left to record.
+
+Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar events, the `working` to-do removed,
+`roadmap.md` in order (what to study next first), `sessions.py set <name> state=done`, both pages (above).
 
 ## Ending
 
 - A sub-session ends once its handoff is recorded: the coordinator archives it (`ARCHIVE_SESSIONS`: `yes` without
-  asking, empty when the person agrees). Never one with `tab=yes`: its `Held:` forms go to the person first, then
+  asking, empty when the person agrees). Never one with `tab=yes`: its held forms go to the person first, then
   `sessions.py set <name> tab=no` (`state=done` is refused before).
 - Every run ends with `records.py state --write`: `handoffs/job-search-coordinator.md` (the coordinator's hand-off,
   shared rules) from the records, at most 1,500 characters: what waits on the person, the next steps with employers,

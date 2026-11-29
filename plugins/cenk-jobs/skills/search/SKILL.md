@@ -111,3 +111,8 @@ running is shown with them, as information. Every fitting role at one employer i
 running application there never holds another back. Example: "Acme, Staff Engineer · running there: Engineer
 (interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
 Log it: `usage.py log search ok "<n found, n cleared>"`.
+
+The session's writes, where it has several, go in one file of lines: `records.py apply <file>`. Example: `set J9
+closed "the posting closed"`, then the log line. A sub-session then writes its hand-off by
+`../../references/handoff.md`, checks it (`records.py apply <file> --check`) and sends the coordinator one line.
+Example: `search-2026-11-29: found 14, cleared 5, asked 1; handoffs/search-2026-11-29.md`.

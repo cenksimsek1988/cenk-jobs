@@ -5915,6 +5915,393 @@ check "records state 0.57.0: the coordinator's hand-off from the records, under 
     ! grep -q "prep-old" "$1" && grep -q "^ok state -> .*/handoffs/job-search-coordinator.md (" "$2" &&
     grep -q "^Waits on the person (60; " "$3/handoffs/job-search-coordinator.md"' \
     _ "$T/s57.out" "$T/s57-write.out" "$H"
+# --- 0.58.0 (the plan's commit 3, part two): one batch write; hand-offs as lines ---
+# Two equal folders: h58b takes the lines through records.py apply, h58c the same commands one by one.
+mkhome "$T/h58b" flat
+mkhome "$T/h58c" flat
+cat >"$T/f58.py" <<'PYEOF'
+import json
+import sys
+
+
+def job(i, company, status, **more):
+    return dict({"id": i, "company": company, "title": f"Engineer {i}", "url": f"https://example.com/{i}",
+                 "status": status, "note": "x", "history": [{"date": "2026-11-20", "status": status, "note": "x"}]},
+                **more)
+
+
+for home in sys.argv[1:]:
+    jobs = [job("B1", "Acme Corp", "to-apply"), job("B2", "Acme Corp", "to-apply"), job("B3", "Beta Ltd", "to-apply"),
+            job("B4", "Gamma Inc", "submitted", applied="2026-11-20"),
+            job("B5", "Delta Co", "submitted", applied="2026-11-20"),
+            job("B6", "Eps Co", "to-apply", todo=[{"kind": "task", "text": "old task", "since": "2026-11-20"}]),
+            job("B7", "Zeta Co", "needs-person", waits_on={"kind": "person", "since": "2026-11-20"},
+                todo=[{"kind": "todo", "text": "answer the recruiter", "since": "2026-11-20"}]),
+            job("B8", "Eta Co", "to-apply"),
+            # Its session named the held form in a to-do of its own (references/filling-session.md).
+            job("B9", "Theta Co", "to-apply", todo=[{
+                "kind": "urgent", "since": "2026-11-20", "where": "pc",
+                "text": 'Held: ">>> Jane: Theta review, Submit sends it <<<", https://theta.example/apply/9'}])]
+    json.dump({"jobs": jobs}, open(f"{home}/apply/targets.json", "w", encoding="utf-8"))
+    json.dump({"B5": {"stage": "approved", "steps": [{"name": "screening call", "date": "2026-11-25"}]}},
+              open(f"{home}/apply/pipeline.json", "w", encoding="utf-8"))
+    json.dump({"synced": "", "order": [], "sessions": [
+        {"id": "local_a1", "name": "apply-acme", "title": "Apply Acme", "state": "ready"}]},
+        open(f"{home}/apply/sessions.json", "w", encoding="utf-8"))
+PYEOF
+"$PY" -I "$T/f58.py" "$T/h58b" "$T/h58c"
+# sum58.py <folder>: one sha256 over every file of the folder: two equal sums mean nothing was written.
+cat >"$T/sum58.py" <<'PYEOF'
+import hashlib
+import os
+import sys
+
+total = hashlib.sha256()
+for root, dirs, files in os.walk(sys.argv[1]):
+    dirs.sort()
+    for name in sorted(files):
+        path = os.path.join(root, name)
+        total.update(os.path.relpath(path, sys.argv[1]).replace(os.sep, "/").encode("utf-8"))
+        with open(path, "rb") as fh:
+            total.update(fh.read())
+print(total.hexdigest())
+PYEOF
+use "$T/h58b"
+apply58() { "$PY" -I "$S/records.py" apply "$@" --env "$ENVF"; }
+sum58() { "$PY" -I "$T/sum58.py" "$H" >"$T/a58-$1.out"; }
+mkdir -p "$H/handoffs"
+cat >"$H/handoffs/apply-acme.md" <<'EOF'
+set B1 submitted "sent with the backend CV" cv=CVs/backend.pdf letter=none
+wait B2 account-needed "create the Workday account" login="Workday Acme"
+todo B3 add task "write the essay" due=2026-12-05
+
+todo B6 done all
+step B4 add name="technical interview" date=2026-12-03 time=14:00
+step B5 done 1 2026-11-25
+step B5 add name="take-home" due=2026-12-10
+step B5 set 2 due=2026-12-12
+step B5 cancel 2 2026-12-01
+outcome B4 rejected 2026-12-04 reason="position filled"
+login "Workday Acme" needs-sign-up "no account yet"
+log apply ok "2 sent"
+question job "Why Acme?" job=B3
+fact form_answers.notice_period="2 months"
+fact form_answers.smoker=no
+fact person.phone
+held B8 ">>> Jane: Eta review, Submit sends it <<<" https://eta.example/apply/8 draft=no
+draft B7 thread=18c2f0a1b2c3 reply
+ask B7 essay "Why Zeta?"
+weak technical "2026-11-29 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing"
+open B7 needs-person
+open B1 to-apply
+note "the Eta form has no login"
+done sent=1 held=1 asked=1 open=2
+EOF
+sum58 sum0
+apply58 "$H/handoffs/apply-acme.md" --check >"$T/a58-check.out" 2>&1; echo "exit=$?" >>"$T/a58-check.out"
+sum58 sum1
+apply58 "$H/handoffs/apply-acme.md" --session local_coord >"$T/a58-apply.out" 2>&1
+echo "exit=$?" >>"$T/a58-apply.out"
+sum58 sum2
+apply58 "$H/handoffs/apply-acme.md" --session local_coord >"$T/a58-again.out" 2>&1
+echo "exit=$?" >>"$T/a58-again.out"
+sum58 sum3
+cp -r "$T/h58b" "$T/h58b1"  # the folder as the first file left it
+# The same writes, each by its own command, in the second folder.
+use "$T/h58c"
+{
+    track set B1 submitted "sent with the backend CV" cv=CVs/backend.pdf letter=none
+    track wait B2 account-needed "create the Workday account" login="Workday Acme"
+    track todo B3 add task "write the essay" due=2026-12-05
+    track todo B6 done all
+    track step B4 add name="technical interview" date=2026-12-03 time=14:00
+    track step B5 done 1 2026-11-25
+    track step B5 add name="take-home" due=2026-12-10
+    track step B5 set 2 due=2026-12-12
+    track step B5 cancel 2 2026-12-01
+    track outcome B4 rejected 2026-12-04 reason="position filled"
+    "$PY" -I "$S/logins.py" set "Workday Acme" needs-sign-up "no account yet" --env "$ENVF"
+    "$PY" -I "$S/usage.py" log apply ok "2 sent" --env "$ENVF"
+    questions add job "Why Acme?" job=B3
+    "$PY" -I "$S/career_view.py" set form_answers.notice_period "2 months" --env "$ENVF"
+    track todo B8 add todo ">>> Jane: Eta review, Submit sends it <<< (the site keeps a draft: no)" \
+        link=https://eta.example/apply/8 session=local_a1
+    "$PY" -I "$S/sessions.py" set local_a1 tab=yes --env "$ENVF"
+    track todo B7 add todo "Send the draft: reply (thread 18c2f0a1b2c3)"
+} >"$T/a58-direct.out" 2>&1
+use "$T/h58b"
+# Bad lines: checked first (nothing written), then applied (the right lines still run).
+cat >"$T/bad58.txt" <<'EOF'
+set B3 skipped "not a fit after all"
+set B99 submitted "no such job"
+set B2 sent "no such status"
+bogus B1 x
+todo B3 add chore "no such kind"
+note "an open quote
+step B5 done 9
+fact person.phone="+39 06 0000 0000"
+fact preferences.pay.day_rate=450
+set B3 to-apply "x" --env /elsewhere/job-search.env
+ask B7 answer "Is EUR 70-90k right?"
+outcome B5 declined 2026-12-04 offer="EUR 90,000"
+EOF
+apply58 "$T/bad58.txt" --check >"$T/a58-badcheck.out" 2>&1; echo "exit=$?" >>"$T/a58-badcheck.out"
+sum58 sum4
+apply58 "$T/bad58.txt" >"$T/a58-bad.out" 2>&1; echo "exit=$?" >>"$T/a58-bad.out"
+# Prose is never run: an older hand-off, the coordinator's state file, an essay that starts with an action word.
+cat >"$H/handoffs/old-prose.md" <<'EOF'
+# Handoff: apply-acme
+
+Acme, Staff Engineer: submitted with the backend CV.
+set B8 skipped "a line inside prose"
+EOF
+cat >"$H/handoffs/write-acme.answer.md" <<'EOF'
+open source has been my way of working for ten years.
+set B8 skipped "a line inside an essay"
+EOF
+"$PY" -I "$S/records.py" state --write --env "$ENVF" >/dev/null 2>&1
+sum58 sum5
+apply58 "$H/handoffs/old-prose.md" >"$T/a58-prose.out" 2>&1; echo "exit=$?" >>"$T/a58-prose.out"
+apply58 "$H/handoffs/old-prose.md" --check >"$T/a58-prosecheck.out" 2>&1; echo "exit=$?" >>"$T/a58-prosecheck.out"
+apply58 "$H/handoffs/job-search-coordinator.md" >"$T/a58-state.out" 2>&1; echo "exit=$?" >>"$T/a58-state.out"
+apply58 "$H/handoffs/write-acme.answer.md" >"$T/a58-essay.out" 2>&1; echo "exit=$?" >>"$T/a58-essay.out"
+sum58 sum6
+# An edited hand-off: what the records already hold is added once.
+cat >"$H/handoffs/prep-zeta.md" <<'EOF'
+held B8 ">>> Jane: Eta review, Submit sends it <<<" https://eta.example/apply/8 draft=no
+held B9 ">>> Jane: Theta review, Submit sends it <<<" https://theta.example/apply/9 draft=yes
+draft B7 thread=18c2f0a1b2c3 reply
+weak technical "2026-11-29 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing"
+weak behavioural "- 2026-11-29 Acme screening: notice period, answered late -> say it first"
+note "one more"
+done sent=0 held=1 asked=0 open=0
+EOF
+apply58 "$H/handoffs/prep-zeta.md" --session local_coord >"$T/a58-edited.out" 2>&1
+echo "exit=$?" >>"$T/a58-edited.out"
+# The lock, and lines from stdin.
+cat >"$T/lock58.txt" <<'EOF'
+todo B8 add todo "one more"
+EOF
+cat >"$T/locked58.txt" <<'EOF'
+todo B8 add todo "never written"
+note "never printed"
+EOF
+apply58 "$T/lock58.txt" --session local_coord >"$T/a58-lock.out" 2>&1; echo "exit=$?" >>"$T/a58-lock.out"
+apply58 "$T/locked58.txt" --session local_other >"$T/a58-locked.out" 2>&1; echo "exit=$?" >>"$T/a58-locked.out"
+apply58 - >"$T/a58-stdin.out" 2>&1 <<'EOF'
+note "from stdin"
+open B1 submitted
+EOF
+echo "exit=$?" >>"$T/a58-stdin.out"
+# Without --session: the coordinator's records are refused; a file that only printed prints again.
+cat >"$T/nosession58.txt" <<'EOF'
+fact form_answers.notice_period="3 months"
+weak roadmap "2026-11-29 study plan: system design first"
+fact form_answers.smoker=no
+note "kept"
+EOF
+apply58 "$T/nosession58.txt" >"$T/a58-nosession.out" 2>&1; echo "exit=$?" >>"$T/a58-nosession.out"
+apply58 "$T/nosession58.txt" >"$T/a58-nosession2.out" 2>&1; echo "exit=$?" >>"$T/a58-nosession2.out"
+# A held title that is only a part of another to-do's text still gets its own to-do.
+cat >"$T/held58.txt" <<'EOF'
+held B7 "recruiter" https://zeta.example/apply/7 draft=no
+EOF
+apply58 "$T/held58.txt" >"$T/a58-held.out" 2>&1; echo "exit=$?" >>"$T/a58-held.out"
+apply58 >"$T/a58-usage.out" 2>&1; echo "exit=$?" >>"$T/a58-usage.out"
+"$PY" -I "$S/records.py" --help apply >"$T/a58-help.out" 2>&1
+cat >"$T/t58b.py" <<'PYEOF'
+import json
+import sys
+
+part, tmp, b, c, plugin, first = sys.argv[1:7]
+out = lambda name: open(f"{tmp}/a58-{name}.out", encoding="utf-8", errors="replace").read()  # noqa: E731
+lines = lambda name: out(name).splitlines()  # noqa: E731
+load = lambda home, rel: json.load(open(f"{home}/{rel}", encoding="utf-8"))  # noqa: E731
+rows = lambda home, rel: [json.loads(x) for x in open(f"{home}/{rel}", encoding="utf-8") if x.strip()]  # noqa: E731
+job = lambda home, i: next(j for j in load(home, "apply/targets.json")["jobs"] if j["id"] == i)  # noqa: E731
+texts = lambda home, i: [t["text"] for t in job(home, i).get("todo") or []]  # noqa: E731
+notes = lambda home, name: open(f"{home}/career-records/interview-lessons/{name}",  # noqa: E731
+                                encoding="utf-8").read()
+HELD = ">>> Jane: Eta review, Submit sends it <<< (the site keeps a draft: no)"
+DRAFT = "Send the draft: reply (thread 18c2f0a1b2c3)"
+WEAK = "- 2026-11-29 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing"
+
+if part == "check":
+    assert lines("check") == ["checked 24, refused 0", "exit=0"], out("check")
+    assert out("sum0") == out("sum1")  # nothing written
+elif part == "same":
+    # Every record is what the same commands, run one by one, left in the second folder.
+    for rel in ("apply/targets.json", "apply/pipeline.json", "apply/questions.json", "career-records/career.json",
+                "apply/sessions.json"):
+        assert load(first, rel) == load(c, rel), rel
+    bare = lambda home: [{k: v for k, v in r.items() if k != "checked"}  # noqa: E731
+                         for r in load(home, "apply/logins.json")["logins"]]
+    assert bare(first) == bare(c) and bare(c)[0]["status"] == "needs-sign-up", bare(first)
+    logged = lambda home: [(r["step"], r["result"], r["note"])  # noqa: E731
+                           for r in rows(home, "apply/usage-log.jsonl") if "step" in r]
+    assert logged(first) == logged(c) == [("apply", "ok", "2 sent")], logged(first)
+    # The change log names the same scripts, files and rows: each write went through its own command.
+    changes = lambda home: [(r["script"], r["file"], r["ids"])  # noqa: E731
+                            for r in rows(home, "apply/changes.jsonl")]
+    assert changes(first) == changes(c) and len(changes(c)) == 16, changes(first)
+    assert {s for s, _, _ in changes(c)} == {"track.py", "logins.py", "questions.py", "career_view.py", "sessions.py"}
+    assert job(first, "B1")["status"] == "submitted" and job(first, "B1")["letter"] == "none"
+    assert job(first, "B2")["waits_on"]["login"] == "Workday Acme" and not texts(first, "B6")
+    assert texts(first, "B3") == ["write the essay"]
+    steps = load(first, "apply/pipeline.json")["B5"]["steps"]
+    assert (steps[0]["done"], steps[1]["due"], steps[1]["cancelled"]) == ("2026-11-25", "2026-12-12", "2026-12-01")
+    assert load(first, "apply/pipeline.json")["B4"]["stage"] == "rejected"
+    assert load(first, "career-records/career.json")["form_answers"]["notice_period"] == "2 months"
+    assert "error" not in out("direct").lower() and "usage:" not in out("direct"), out("direct")
+elif part == "handoff":
+    said = lines("apply")
+    assert said == [
+        "question: job-b3-why-acme -> B3",
+        "fact form_answers.notice_period: replaced a value (the old one: career-history.jsonl)",
+        "fact form_answers.smoker=no: no such key -> career_view.py set form_answers.smoker ... --new-key",
+        "fact person.phone: the profile holds it",
+        'ask B7 essay "Why Zeta?" -> questions.py add job "..." job=B7',
+        "open B1 to-apply: the tracker says submitted",
+        "note: the Eta form has no login",
+        "done sent=1 held=1 asked=1 open=2",
+        'pages behind: refresh both (RULES/run.md, "Dashboard")',
+        "applied 24, refused 0",
+        "exit=0"], said
+    held = job(first, "B8")["todo"]
+    assert [(t["kind"], t["text"], t["link"], t["session"]) for t in held] == [
+        ("todo", HELD, "https://eta.example/apply/8", "local_a1")], held
+    assert load(first, "apply/sessions.json")["sessions"][0]["tab"] is True
+    assert texts(first, "B7") == ["answer the recruiter", DRAFT], texts(first, "B7")
+    assert notes(first, "technical.md").splitlines() == [WEAK]
+    assert notes(first, "screening.md") == "" and notes(first, "roadmap.md") == ""  # made, empty
+elif part == "fact":
+    # A key the record lacks is printed with its command, never written; a profile key is only named.
+    record = load(b, "career-records/career.json")
+    assert "smoker" not in record["form_answers"] and "day_rate" not in record["preferences"]["pay"], record
+    assert "person" not in record and "+39" not in out("apply") + out("bad") + out("badcheck")
+    assert ("fact preferences.pay.day_rate=<line 9>: no such key -> career_view.py set preferences.pay.day_rate ... "
+            "--new-key") in lines("bad"), out("bad")
+    assert "450" not in out("bad") and "70-90k" not in out("bad")
+    history = rows(b, "career-records/career-history.jsonl")
+    assert [(h["key"], h["old"]) for h in history] == [("form_answers.notice_period", "1 month")], history
+elif part == "again":
+    assert lines("again")[0].startswith("already applied 20") and lines("again")[0].endswith(": nothing changed")
+    assert lines("again")[1:] == ["exit=0"], out("again")
+    assert out("sum2") == out("sum3") and out("sum1") != out("sum2")  # the first run wrote, the second nothing
+    ledger = rows(b, "apply/apply-ledger.jsonl")
+    assert (ledger[0]["applied"], ledger[0]["refused"], ledger[0]["unchanged"]) == (24, 0, 0), ledger[0]
+    assert len(ledger[0]["sha"]) == 64 and sorted(ledger[0]) == ["applied", "at", "refused", "sha", "unchanged"]
+elif part == "badcheck":
+    assert lines("badcheck") == [
+        "line 2: refused: no job B99 in the tracker",
+        "line 3: refused: no status 'sent'",
+        "line 4: refused: no action 'bogus'",
+        "line 5: refused: no to-do kind 'chore'",
+        "line 6: unreadable: No closing quotation",
+        "line 8: refused: fact person.phone: a profile key takes no value here (profilelib.py set writes it)",
+        "line 10: refused: --env is no argument of a line",
+        "checked 12, refused 7",
+        "exit=1"], out("badcheck")
+    assert out("sum3") == out("sum4")  # nothing written
+elif part == "bad":
+    said = lines("bad")
+    assert said[:7] == lines("badcheck")[:7], said
+    assert said[7] == "line 1: dropped 1 to-do(s): write the essay", said[7]  # what a set took off an ended job
+    assert said[8].startswith("line 7: refused: step done <n>: B5 has 2 step(s)"), said[8]  # its command's refusal
+    assert said[10] == ('ask B7 answer "Is [private] right?" (line 11) -> questions.py add fact "..." '
+                        "key=<answer key> job=B7"), said[10]
+    # A command's refusal that echoes its argument shows no pay figure.
+    assert said[11].startswith("line 12: refused: outcome declined takes ") and "[private]" in said[11], said[11]
+    assert "90,000" not in out("bad")
+    assert said[-2:] == ["applied 3, refused 9", "exit=0"], said
+    assert job(b, "B3")["status"] == "skipped" and job(b, "B2")["status"] == "account-needed"
+    assert "done" not in load(b, "apply/pipeline.json")["B5"]["steps"][1]
+elif part == "prose":
+    for name in ("prose", "prosecheck", "state"):
+        assert lines(name) == ["not a line file: read it by hand", "exit=2"], out(name)
+    assert lines("essay") == ["line 1: refused: open <job id> <status>", "not a line file: read it by hand",
+                              "exit=2"], out("essay")
+    assert out("sum5") == out("sum6") and job(b, "B8")["status"] == "to-apply"
+elif part == "edited":
+    assert lines("edited") == ["held B8: no session row -> sessions.py set prep-zeta tab=yes",
+                               "held B9: no session row -> sessions.py set prep-zeta tab=yes", "note: one more",
+                               "done sent=0 held=1 asked=0 open=0", "applied 3, refused 0, unchanged 4", "exit=0"]
+    assert texts(b, "B8").count(HELD) == 1 and texts(b, "B7").count(DRAFT) == 1
+    assert len(texts(b, "B9")) == 1  # the to-do its session wrote names the tab title: no second one
+    assert notes(b, "technical.md").splitlines() == [WEAK]
+    assert notes(b, "screening.md").splitlines() == [
+        "- 2026-11-29 Acme screening: notice period, answered late -> say it first"]
+elif part == "lock":
+    assert lines("lock")[-2:] == ["applied 1, refused 0", "exit=0"], out("lock")
+    assert json.load(open(f"{b}/.coordinator.lock", encoding="utf-8"))["id"] == "local_coord"
+    assert lines("locked")[0].startswith("another coordinator holds the lock: local_coord"), out("locked")
+    assert lines("locked")[1:] == ["exit=1"] and "never printed" not in out("locked")
+    assert "one more" in texts(b, "B8") and "never written" not in texts(b, "B8")
+    assert lines("stdin") == ["note: from stdin", "applied 2, refused 0", "exit=0"], out("stdin")
+    # The ledger: the four files that changed something; no check, no prose, no refused lock, no stdin.
+    counts = [(r["applied"], r["refused"], r["unchanged"]) for r in rows(b, "apply/apply-ledger.jsonl")]
+    assert counts == [(24, 0, 0), (3, 9, 0), (3, 0, 4), (1, 0, 0), (1, 0, 0)], counts
+elif part == "guard":
+    theirs = "the coordinator's, a hand-off line applied with --session"
+    assert lines("nosession") == [
+        f"line 1: refused: the master record: {theirs}",
+        f"line 2: refused: the study notes: {theirs}",
+        "fact form_answers.smoker=no: no such key -> career_view.py set form_answers.smoker ... --new-key",
+        "note: kept", "applied 2, refused 2", "exit=0"], out("nosession")
+    assert lines("nosession2") == lines("nosession")  # only printed: never in the ledger, so it prints again
+    assert load(b, "career-records/career.json")["form_answers"]["notice_period"] == "2 months"
+    assert notes(b, "roadmap.md") == ""
+    assert lines("held") == ["held B7: no session row -> sessions.py set held58 tab=yes",
+                             'pages behind: refresh both (RULES/run.md, "Dashboard")', "applied 1, refused 0",
+                             "exit=0"], out("held")
+    assert "recruiter (the site keeps a draft: no)" in texts(b, "B7") and "answer the recruiter" in texts(b, "B7")
+elif part == "text":
+    read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+    assert lines("usage")[0] == "usage: records.py apply <file|-> [--session <id>] [--check]", out("usage")
+    assert "exit=1" in lines("usage")
+    helped = out("help")
+    assert helped.startswith("python -I records.py apply <file|-> [--session <id>] [--check]")
+    handoff = read("references/handoff.md")
+    for line in ('held <job id> "<tab title>" <link> draft=yes|no',
+                 "draft <job id> thread=<thread id> reply|withdrawal|application",
+                 'ask <job id> decision|essay|answer|account|code|other "<text>"', "fact <key>=<value>",
+                 'weak technical|behavioural|roadmap "<line>"', "open <job id> <status>", 'note "<text>"',
+                 "done sent=<n> held=<n> asked=<n> open=<n>"):
+        assert f"- `{line}`: " in handoff and f"    {line} " in helped, line
+    assert "`records.py apply handoffs/<short name>.md --check`" in handoff
+    coordinate = read("skills/coordinate/SKILL.md")
+    assert "`records.py apply <file> --session <its own id>`" in coordinate
+    assert "One block per job, by company and role: status (`submitted`" not in coordinate
+    for skill in ("coordinate", "apply", "search", "plan", "prepare", "write", "practice"):
+        assert "../../references/handoff.md" in read(f"skills/{skill}/SKILL.md"), skill
+    for skill in ("apply", "search", "plan", "prepare"):
+        text = read(f"skills/{skill}/SKILL.md")
+        assert "`records.py apply <file>`" in text and "`records.py apply <file> --check`" in text, skill
+    assert "references/handoff.md" in read("RULES.md") and "references/handoff.md" in read("RULES/urgent.md")
+    assert "the shared records only through their scripts, which refuse a stale base" in read("RULES.md")
+    assert "Only it writes the" not in read("RULES.md") and "instead of writing records" not in read("RULES.md")
+    assert "apply (a file of writes" in read("RULES/tools.md")
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t58b() { "$PY" -I "$T/t58b.py" "$1" "$T" "$T/h58b" "$T/h58c" "$S/.." "$T/h58b1"; }
+check "records apply 0.58.0: --check on a right file says how many lines it checked and writes nothing" t58b check
+check "records apply 0.58.0: one of each action leaves each record as its own command does" t58b same
+check "records apply 0.58.0: hand-off lines: held and draft to-dos, tab=yes, the study note; the rest is printed" \
+    t58b handoff
+check "records apply 0.58.0: a fact for a key the record lacks is printed, not written; no profile or pay value" \
+    t58b fact
+check "records apply 0.58.0: the same file again changes nothing and says so" t58b again
+check "records apply 0.58.0: --check on bad lines names each with its number, exits 1 and writes nothing" t58b badcheck
+check "records apply 0.58.0: a refused line names its number and the rest still apply" t58b bad
+check "records apply 0.58.0: prose (an older hand-off, the state file, an essay) exits 2 and changes nothing" t58b prose
+check "records apply 0.58.0: an edited hand-off adds its held, draft and weak lines once" t58b edited
+check "records apply 0.58.0: --session takes the lock; another coordinator's lock: nothing written; stdin: no ledger" \
+    t58b lock
+check "records apply 0.58.0: no --session: a fact and a weak line refused; printed lines again; a held title whole" \
+    t58b guard
+check "0.58.0 text: the hand-off lines in references/handoff.md and the help; the skills and rules point to it" \
+    t58b text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

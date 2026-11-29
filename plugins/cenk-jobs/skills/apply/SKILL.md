@@ -95,6 +95,12 @@ never a screenshot.
 
 ## Report
 
-One block per job, by company and role: status (submitted, ready at review, needs-person and which field, closed,
-failed), the CV and letter sent, the fields answered by name (a value only from the master record's form
-answers; never a profile, private, guarded or pay value), the next step seen. Log it: `usage.py log apply ok "<n sent>"`.
+- The session's writes, where it has several, go in one file of lines: `records.py apply <file>` (`records.py
+  --help apply`). Example: `set J7 submitted "sent" cv=<path> letter=none`, then `log apply ok "2 sent"`.
+- A sub-session then writes its hand-off by `../../references/handoff.md` (a `held` line per form left in a tab,
+  an `ask` line per open question), checks it (`records.py apply <file> --check`) and sends the coordinator one
+  line. Example: `apply-acme: sent 2, held 1, asked 1; handoffs/apply-acme.md`.
+- A report to the person: one block per job, by company and role: status (submitted, ready at review,
+  needs-person and which field, closed, failed), the CV and letter sent, the fields answered by name (a value only
+  from the master record's form answers; never a profile, private, guarded or pay value), the next step seen.
+- Log it: `usage.py log apply ok "<n sent>"`.

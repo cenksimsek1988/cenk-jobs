@@ -14,10 +14,11 @@ study next, in order). Lines are facts with date and step. Example: `- 2026-11-1
 groups, answered weakly -> study rebalancing`.
 - A study session and an after-a-step session read the three files first; a weak point seen before is taught
   first. A missing file is empty.
-- Their handoff ends with `Weak answers:`, one line per weak answer, with its file. Example: `- technical.md:
-  2026-11-19 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing`.
-- The coordinator writes the lines in. The notes are for study only (RULES.md, "Honesty and what Claude never
-  does").
+- Their hand-off holds one `weak` line per weak answer (`handoff.md`), with its file's word: technical,
+  behavioural (`screening.md`) or roadmap.
+  Example: `weak technical "2026-11-19 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing"`.
+- The coordinator's `records.py apply` writes the lines in. The notes are for study only (RULES.md, "Honesty and
+  what Claude never does").
 
 ## Studying with the person
 
@@ -35,4 +36,4 @@ groups, answered weakly -> study rebalancing`.
 ## After a step
 
 Read the study notes first ("Study notes"). The person's account of it goes into the step's `feedback.md`, as fact
-lines; each question they answered weakly is a `Weak answers:` line of the handoff.
+lines; each question they answered weakly is a `weak` line of the hand-off.

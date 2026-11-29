@@ -39,11 +39,13 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 ## One main session
 
 - The newest session titled **Job search coordinator** is the person's main session (`coordinate`). The person asks
-  there for anything; it starts one session per job or task and records what each reports. Only it writes the
-  records. An older one with that title sends the person to the newest.
+  there for anything; it starts one session per job or task and records what each reports. A sub-session writes
+  the shared records only through their scripts, which refuse a stale base; the master record, the study notes and
+  the pages are the coordinator's alone (/cenk-jobs:coordinate, "Keeps the shared records"). An older one with
+  that title sends the person to the newest.
 - A skill started in another session while a coordinator exists says so in one line and sends the person there
   (a link to that session when the app gives one). A sub-session the coordinator started is the exception: its
-  brief names it, and it reports back instead of writing records.
+  brief names it, and it reports back by its hand-off (`references/handoff.md`).
 
 ## The plugin's own files
 
@@ -65,14 +67,15 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 
 - A new fact the person states (a form answer, a preference, a correction, a decision) goes into the master record
   at once: `career_view.py set <key> <value>` (`--old <value>` when it replaces one; `--new-key` for a key the
-  record lacks; a sub-session: one fact line in its handoff, for the coordinator), and Claude says so in one line.
+  record lacks; a sub-session: one `fact` line in its hand-off, `references/handoff.md`), and Claude says so in one
+  line.
   Example: `career_view.py set form_answers.notice_period '"2 months"' --old '"1 month"'`. Never leave a fact only
   in the chat; look it up before asking: `career_view.py answer <key>` (a form answer) or `career_view.py get
   <key>`. "not in the records": ask on the Questions page, never infer it, a yes/no
   fact too. Example: whether they hold a driving licence is never read off a board profile or a rate.
 - A fact about the person themselves goes into the profile at once instead, from any session:
   `profilelib.py set <key> <json|->`, a private value through stdin (`-`). Example:
-  `set person.phone '"+39 06 0000 0000"'`. A handoff names the key, never the value.
+  `set person.phone '"+39 06 0000 0000"'`. A hand-off names the key, never the value: `fact person.phone`.
   - It never writes over another value (exit 3): show the person both values, ask which is right, then set again
     with `--old <the value the profile holds>`.
   - No profile yet (exit 1): ask the person where to create it, suggesting `profilelib.py home` (`cenk/` in their
@@ -252,10 +255,10 @@ connector is down. Their sign-ins are there, and a second browser loses them.
   confirmed, a link handed over). `tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: close
   it when unused.
 - Before the final report or handoff: `tabs_context_mcp`, then close every own tab except a held `>>> ... <<<` tab;
-  a group that holds filled forms is never closed, and its session is never archived (`Held:` lines,
-  `references/filling.md`).
+  a group that holds filled forms is never closed, and its session is never archived (`held` lines,
+  `references/handoff.md`; `references/filling.md`).
 - The same address goes into the job's to-do (`track.py todo ... link=<address>`); the dashboard shows it as a
-  link, and every sub-session brief and handoff carries it.
+  link, and every sub-session brief and hand-off carries it (a hand-off's lines: `references/handoff.md`).
 
 ## Cost
 

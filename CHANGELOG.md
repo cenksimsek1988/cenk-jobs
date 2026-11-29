@@ -6,6 +6,45 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.58.0] - 2026-11-29
+
+Commit 3 of the token refactor's plan, part two (findings F7, F10, F13): a batch of record writes in one call, and
+a sub-session's hand-off as lines the coordinator applies.
+
+### Added
+
+- `records.py apply <file|-> [--session <id>] [--check]`: one action a line (`set`, `wait`, `todo`, `step`,
+  `outcome`, `login`, `log`, `question`, `fact`), each run by its own command, so every write keeps its checks and
+  the stale-base refusal. Every line is checked first; a bad line is named with its number and the others still
+  run. Example: `line 4: refused: no job J99 in the tracker`, then `applied 7, refused 1, unchanged 2`.
+  `--check` writes nothing and exits 1 on a bad line; `--session` refreshes the coordinator's lock once. Without
+  it a `fact` that would be written and a `weak` line are refused: the master record and the study notes are the
+  coordinator's. A pay figure is masked in every printed line, a command's refusal too.
+- The hand-off lines of `apply`: `held` and `draft` (a to-do on the job; `held` also sets the session's
+  `tab=yes`), `weak` (a line into the study notes), `fact` (written when the master record holds the key, else
+  printed with its command), `ask`, `open`, `note` and `done` (printed for the coordinator).
+- `apply` names what a line took away: `fact <key>: replaced a value (the old one: career-history.jsonl)`, and
+  `line 3: dropped 2 to-do(s): ...` when a `set` removed the to-dos of a sent or ended job.
+- `apply-ledger.jsonl` beside the tracker, the sha256 of each applied file: the same file again prints `already
+  applied <time>: nothing changed`. A file whose lines were only printed is not in it. A file in prose prints
+  `not a line file: read it by hand` and exits 2.
+- `references/handoff.md`: what a hand-off holds, one line an item, each with an example.
+
+### Changed
+
+- A sub-session's hand-off is a file of lines: the session checks it (`records.py apply <file> --check`), and the
+  coordinator records it in one call, then handles the printed `fact`, `ask` and `open` lines. A hand-off in prose
+  is still read by hand.
+- The Report sections of `apply`, `search`, `plan` and `prepare`: several writes in one `apply` file, the hand-off
+  by `references/handoff.md`, then one line to the coordinator. Example: `apply-acme: sent 2, held 1, asked 1;
+  handoffs/apply-acme.md`.
+- `write`, `practice`, `references/study.md`, `references/filling-session.md`, `RULES.md` and `RULES/urgent.md`
+  name the hand-off's lines (`fact`, `note`, `weak`, `held`) and point to `references/handoff.md`.
+- `RULES.md`, "One main session": a sub-session writes the shared records through their scripts and reports the
+  rest by its hand-off; the master record, the study notes and the pages stay the coordinator's alone.
+- `coordinate`: a lesson a run cannot send (a scheduled run reaches no other session) is marked `(not sent)` in
+  `plugin-lessons.md`; the next coordinator opened in the app sends it (lesson 215).
+
 ## [0.57.0] - 2026-11-29
 
 Commit 3 of the token refactor's plan, part one (findings F7, F10): one value of the master record written by a
