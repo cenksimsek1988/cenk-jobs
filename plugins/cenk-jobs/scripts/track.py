@@ -1091,7 +1091,8 @@ def rows_of(tracker):
 
 
 def split_tracker_files(data, apply):
-    base = os.path.dirname(PATH)
+    base = os.path.dirname(PATH) if st.layout == "old" else sys.exit(
+        "nothing to split: the records are in the new layout")
     taken = [os.path.relpath(os.path.join(root, name), base).replace(os.sep, "/")
              for root, _, names in os.walk(os.path.join(base, DETAILS)) for name in names]
     summary, files = split_tracker(data, taken)
@@ -1294,6 +1295,11 @@ if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "out
                                "signed-in"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
+# The new layout is read only (0.74.0): a command form that always writes says so first, alone; a dry run stays a read.
+if cmd in ("add", "set", "end", "sent", "wait", "step", "outcome", "role", "signed-in", "sync") \
+        or (cmd == "queue" and "--plan" in args) or (cmd == "todo" and args[2:3] in (["add"], ["done"])) \
+        or (cmd in ("split", "reopen", "regrade") and "--apply" in args):
+    jobstore.refuse_writes(env)
 SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
 PLAN_NOTE = "planned: today's batch"  # the history row of queue --plan (0.68.0)
 

@@ -19,8 +19,8 @@ What moves:
 Listed for a hand move with the person: experience rows (their true start and end belong in employment; experience
 keeps the CV's own wording and dates), a location of another shape, referees without agreed_on, MASTER_RECORD history
 entries about moved fields, and every text file in the main folder that repeats a profile value (with a PDF of the same
-name): rebuilding or deleting it is the person's call. Application folders, letters, CVs, the tracker and REDACT_FILE
-are never read.
+name): rebuilding or deleting it is the person's call. Application folders, letters, CVs, the tracker (with its
+details/; in the new layout jobs.json and prep/) and REDACT_FILE are never read.
 Statuses: add (the profile has no value), done (it holds the same), different (it holds another: never overwritten;
 show the person both values and ask), confirm (needs --confirm <key>), left (a second source for one key).
 Exit: 0 done, 1 refused (no profile, an unreadable file), 2 bad arguments, 3 a field holds another value in the
@@ -365,6 +365,10 @@ def skipped_paths():
             skip.add(os.path.normcase(env.path(key)))
     if env.get("TRACKER"):
         skip.add(os.path.normcase(os.path.join(os.path.dirname(env.path("TRACKER")), "details")))
+    import jobstore
+    if jobstore.layout_of(env) == "new":  # 0.74.0: jobs.json and prep/ hold what the tracker and details/ held
+        skip.add(os.path.normcase(jobstore.jobs_path(env)))
+        skip.add(os.path.normcase(os.path.join(os.path.dirname(jobstore.jobs_path(env)), "prep")))
     return skip
 
 

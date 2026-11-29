@@ -6,6 +6,74 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.74.0] - 2026-11-29
+
+The application records in a second layout, read only: `jobs.json` and `prep/<id>.json` beside the tracker. Commit
+15 of the token refactor's plan, stage S3. No folder is in it yet: only the tests make one. A folder in today's layout
+reads and writes as before; a tracker file that is itself named `jobs.json` (no `JOBS` key) is today's layout too.
+
+### Added
+
+- `scripts/newlayout.py`: the new files and their mapping to the form the scripts hold today: `to_form`,
+  `to_stored`, `read_jobs`, `read_prep`, `entry_of`, `process_of`, `form_tracker`, `form_pipeline`, and
+  `convert(old_store, target)`, which writes every job of an old-layout store as the new files into another folder.
+  It never writes into the folder it reads, deletes nothing, leaves a file holding the same bytes as it is (twice
+  equals once) and refuses, by name and before any write, a target file with other bytes and a key or row it has no
+  place for. A history row's note is `note` when stored and `outcome` in the form. Example: `{"jobs": 20, "prep":
+  11, "employers": 5, "entries": 9, "processes": 1, "not_carried": []}`.
+- `templates/schemas/jobs.schema.json` (`{version, employers, processes, jobs: {id: row}}`, the row's keys closed;
+  `processes`: PIPELINE's entries of no job, which a `same_as` may name) and `prep.schema.json` (`{version, id,
+  prep, job, _split}`). The vocabularies stay in `tracker.schema.json` and `pipeline.schema.json`: `recordlib` reads
+  a `$ref` into another kind's schema.
+- A `jobs.json` or prep file that is not this plugin's ends every read, in every read mode, with one line, exit 1.
+  Example: `apply/jobs.json is not this plugin's jobs file (version 1 with jobs): move it away`. So does a `JOBS`
+  naming the tracker itself.
+- `recordlib.py`: the kind `jobs` (`JOBS`, default `jobs.json` beside TRACKER; not in the env template).
+- `jobstore.py`: the switch (`layout_of(env)`: new when `jobs.json` exists; `open(env, layout="old")` reads the old
+  files although it exists) and the new side of every read: `tracker`, `jobs`, `pairs`, `full`, `prep`,
+  `has_prep`, `title`, `job`, `pipeline`, `known`, `verdict`, `files`, `base`, `layout`, `note_key`,
+  `company_shape`, and `held_prep` (both layouts: a summary row's prep from its detail or prep file). The form is a
+  `{companies}` tracker of split-style rows. Every job is live (no archive yet).
+- On the new layout every write of the store (`ready`, `put`, `add`, `save`, `save_tracker`, `save_pipeline`,
+  `plan`, and a writer's expanded tracker) ends with `the new layout is read only in this version`, exit 1, nothing
+  written. `jobstore.refuse_writes(env)` says it first, alone, before any print or write: in `track.py` (add, set,
+  end, sent, wait, step, outcome, role, signed-in, sync, `queue --plan`, `todo add|done`, `split`, `reopen` and
+  `regrade --apply`), `employer.py decide`, `questions.py record` and `answer`, `records.py apply` (after
+  `--check`), `tune.py winner --apply` and `collect_postings.py --add`. A dry run stays a read.
+- `records.py check` on the new layout: `shape` checks `jobs.json` (its top level and its rows) in place of the
+  tracker and PIPELINE; `prep` names a prep file that no longer matches its row's `prep_hash`, is missing or cannot
+  be read. Example: `check: prep: 1 prep file(s) not matching the row's prep_hash: A2 -> a hand edit: put the file
+  back`.
+
+### Changed
+
+- `check_setup.py`: on the new layout the Tracker and Hiring stages lines read `jobs.json`, and no "Tracker in one
+  file" warning.
+- `track.py split` (the dry run) on the new layout: `nothing to split: the records are in the new layout`, exit 1.
+- "no job J7 in <file>" (`jobstore` find, `views.py`) names `jobs.json` on the new layout.
+- Readers of a flat row's prep read a summary row's through `st.held_prep` (an unsplit row's own, as before):
+  `searches.py rates` and `suggest`, `records.py check` (`sent`: a split row naming no cv is checked now, no longer
+  left out), `collect_postings.py`'s backlog. Example: on a split tracker `searches.py rates` counts the fits it
+  counts on the unsplit one. A detail or prep file that is missing or broken counts as no prep in `rates`,
+  `suggest` and the backlog, as such a row did before, and leaves the row out of `sent`: none of them stops on it.
+- `move_to_profile.py`: on the new layout its scan for repeated profile values skips `jobs.json` and `prep/`, as it
+  skips the tracker and `details/`.
+- `records.py check` on the old layout reads no `jobs.json` (a folder of that name changed nothing).
+- `.gitignore`: `jobs.json`.
+- `tests/run.sh`: h15, a made-up `{companies}` home with a job in every status and every row key, and its twin made
+  by `convert`: `to_stored(to_form(row)) == row` (history notes of each kind); `st.full` and the store's reads equal;
+  convert's refusals; the read equivalence run (`eq.py`: 43 commands and 4 file steps, each line with both exits and
+  the prep files the twin's command opened; a pass needs the old home's exit 0 with output, or its written exit, and
+  no stderr; the ones that cannot be equal listed with their exact difference); the writes refused with the one line
+  alone, no file changed; `jobs.json` and prep files of another shape; a hand-edited row key and prep file named by
+  `records.py check`; a split home's `searches.py rates`; a small twin of a `{jobs}` home.
+
+### Not yet
+
+- `logins.py sync` and `remove` read the tracker themselves: on the new layout they end with a traceback, nothing
+  written (`tests/run.sh` lists it). Stage S7 ports them to the store. Writes on the new layout: stage S4; the
+  archive: S5; the employers' verdicts in EMPLOYER_CHECKS: S6.
+
 ## [0.73.0] - 2026-11-29
 
 Each rule in one place, read when its case starts. Commit 16 of the token refactor's plan (finding F11; the

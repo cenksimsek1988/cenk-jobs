@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "prep/<id>.json: one job's prepared part in the new layout (0.74.0)",
+  "description": "In the prep folder beside jobs.json; the job's row names it by prep_hash (the first 12 hex of the sha256 of this file's bytes; records.py check, id prep, names a file that no longer matches). Read by jobstore.py through newlayout.py: st.full(row) is trackerlib.join_job of the row with this file. Top keys closed; prep and job open. Example: {\"version\": 1, \"id\": \"J7\", \"prep\": {\"grade\": \"high\", \"answers\": [{\"question\": \"Notice period\", \"answer\": \"1 month\"}]}, \"job\": {\"setup\": \"remote\", \"salary_note\": \"made up\"}, \"_split\": {\"same_as_row\": {\"title\": \"title\"}}}.",
+  "type": "object",
+  "required": ["version", "id"],
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "id": {"type": "string"},
+    "prep": {"description": "the prepared job (the tracker's prep) without the keys _split.same_as_row names"},
+    "job": {"type": "object", "description": "the job's keys with no place in its row, as they were: earlier, setup, pay targets, pay_posted, salary_note, eligibility, employment, skills, fit, why, key, open, deadline, also_listed, login, account_needed, work_mode, source, a note or posted beside the row's, any other"},
+    "_split": {
+      "type": "object",
+      "description": "what trackerlib.join_job needs beside the row's own: same_as_row (prep keys taken from the row), added (the row's resolved keys the job did not hold itself)",
+      "properties": {
+        "same_as_row": {"type": "object"},
+        "added": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

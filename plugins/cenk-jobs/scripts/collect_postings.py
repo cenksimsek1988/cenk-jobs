@@ -1034,6 +1034,8 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     ENV = jsenv.load(opts.get("--env"), __file__)
+    if add:
+        jobstore.refuse_writes(ENV)  # the new layout (0.74.0): before the --out file and each track.py add
     try:
         run_start = window_start(opts.get("--since"), usage_rows(ENV)[1])
     except ValueError:
@@ -1166,16 +1168,17 @@ def main():
             sys.exit(f"MAX_NEW_PER_RUN is a number or unlimited: got {raw!r}")
         cap = None if raw == "unlimited" else int(raw)
         rows_by_id = {r["id"]: r for r in saved_rows(ENV)}
+        held = jobstore.open(ENV)  # a summary row's prep is in its detail or prep file (0.74.0: held_prep)
         backlog = [dict(id=j["id"], title=j.get("title", ""), company=j.get("company", ""), url=j.get("url", ""),
                         location=j.get("location", ""), date=j.get("date", ""), found_by=j.get("found_by", ""),
                         search=j.get("search", ""), unread=j.get("unread", ""))
-                   for j in jobstore.open(ENV).jobs()
+                   for j in held.jobs()
                    # Any finder (0.47.0; before, only "script:" ones: a job added by track.py add --file or
                    # by hand reached no run). track.py reopen: from its "reopened" day on (--per-day paces
                    # them); the field stays on the row, so a reopened job left found and unprepared comes back
                    if j.get("status") == "found"
                    and (not j.get("reopened") or str(j["reopened"]) <= datetime.date.today().isoformat())
-                   and not j.get("prep") and j["id"] not in {p["id"] for p in new}]
+                   and not held.held_prep(j, True) and j["id"] not in {p["id"] for p in new}]
         for p in backlog:
             row = rows_by_id.get(int(p["search"])) if str(p["search"]).isdigit() else None
             p["rank"] = rank(row) if row else (2 if p["found_by"].startswith("script:linkedin") else 0)

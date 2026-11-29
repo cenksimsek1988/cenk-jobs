@@ -89,7 +89,8 @@ and counts the rest, so a large tracker gives a few lines:
             (templates/schemas/<kind>.schema.json), a PIPELINE key no reader knows. Example: "shape: tracker J7
             status: 'needs-jane' is not one of found, ..."
   sent      a submitted job with no applied date, or naming no CV (the redesign's rule: a sent job names both). A
-            split row's CV is in its detail file, which this check does not open: split rows are left out of it.
+            summary row (a split tracker, the new layout) that names no cv is looked up in its detail or prep file
+            (0.74.0; before, split rows were left out of it).
   waits     a waiting job with no waits_on; a needs-* job with no to-do, open question or live session; an
             account-needed job with no site named; a wait or sign-in to-do naming a job board while the application
             is on the employer's own site (a board is the login only for its own form: Easy Apply, Indeed Apply).
@@ -101,6 +102,9 @@ and counts the rest, so a large tracker gives a few lines:
             take-home given on Monday and due Friday is not late on Tuesday); an older step whose done is only the
             word in its how. An ended process is left out: its past steps are history.
   employer  a job not sent yet of an employer the records exclude.
+  prep      the new layout (0.74.0): a prep file whose bytes no longer give its row's prep_hash, or a row naming one
+            that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7". There shape
+            checks jobs.json's rows (templates/schemas/jobs.schema.json) in place of the tracker and PIPELINE.
 A line ends with the command that fixes it, where one does. Not here, by design: "pages behind" (export_dashboard.py
 and questions.py compare what each page shows, so a write that changes no page row asks for no upload), and the
 export's lines that read its merged logins or the page's rows (a sign-in with no LOGINS row, two rows for one site,
@@ -138,12 +142,19 @@ def listed(items, sep=", "):
     return sep.join(items[:SHOWN]) + (f" and {len(items) - SHOWN} more" if len(items) > SHOWN else "")
 
 
-def load_all(env, loaded=None):
-    """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing."""
+def record_store(env):
+    return jobstore.open(env, read="record")  # the tracker: TRACKER must be set; PIPELINE unset: {}
+
+
+def load_all(env, loaded=None, st=None):
+    """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing. st: the store to
+    read the tracker through (check passes its own, which sent() asks for a summary row's prep)."""
     out = dict(loaded or {})
-    st = jobstore.open(env, read="record")  # the tracker: TRACKER must be set; PIPELINE unset: {}
+    st = st or record_store(env)
     for kind, (key, default) in rl.KINDS.items():
         if kind in ("changes", "career") or kind in out:  # the log and the master record have no row schema
+            continue
+        if kind == "jobs" and st.layout != "new":  # the old layout: no jobs.json is read (a folder of that name)
             continue
         out[kind] = st.tracker() if kind == "tracker" else st.pipeline("all") if kind == "pipeline" \
             else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
@@ -155,8 +166,13 @@ def shape(records):
     groups = collections.defaultdict(list)
     for kind, data in records.items():
         sch = rl.schema(kind)
-        for rid, row in rl.rows(kind, data).items():
-            node = sch["$defs"]["company" if kind == "tracker" and rid.startswith("company:") else rl.ROW_DEF[kind]]
+        checked = [(rid, row, False) for rid, row in rl.rows(kind, data).items()]
+        if kind == "jobs" and data:  # jobs.json's own top level too (its rows below, once); a job may be named "top"
+            checked.insert(0, ("top", data, True))
+        for rid, row, top in checked:
+            node = sch["$defs"]["company" if kind == "tracker" and rid.startswith("company:") else rl.ROW_DEF[kind]] \
+                if not top else dict({k: v for k, v in sch.items() if k != "$defs"},
+                                     properties=dict(sch["properties"], jobs={"type": "object"}))
             for where, message in rl.faults(row, node, sch, ""):
                 where = where.strip()
                 value = re.search(r"'([^']*)'", message)
@@ -177,12 +193,18 @@ def shape(records):
     return out
 
 
-def sent(jobs):
+def sent(jobs, st):
     out = []
     submitted = [j for j in jobs if j.get("status") == "submitted"]
     no_date = [j["id"] for j in submitted if not j.get("applied")]
-    no_cv = [j["id"] for j in submitted if not j.get("details")  # a split row: its CV is in the detail file
-             and not (j.get("cv") or (j.get("prep") or {}).get("cv_pdf"))]
+    # A summary row's prep (cv_pdf) is in its detail or prep file: read only for a row that names no CV (0.74.0). A
+    # detail file that is missing or broken leaves the row out, as split rows were before; the export says so itself.
+    def held_cv(job):
+        try:
+            return st.held_prep(job).get("cv_pdf")
+        except jobstore.UNREADABLE:
+            return "unread"
+    no_cv = [j["id"] for j in submitted if not (j.get("cv") or held_cv(j))]
     if no_date:
         out.append(f"sent: {len(no_date)} submitted with no applied date: {listed(no_date)} -> track.py set <id> "
                    "submitted \"\" applied=<date>")
@@ -320,13 +342,50 @@ def employer(env, jobs, pipeline):
     return out
 
 
+def prep(env, data):
+    """The new layout's prep files (0.74.0): a row naming one that does not exist, or one whose bytes no longer give
+    the row's prep_hash (changed by hand, or a write cut short)."""
+    import newlayout as nl
+    folder = os.path.dirname(jobstore.jobs_path(env))
+    changed, missing, unread = [], [], []
+    for job_id, row in sorted(rl.rows("jobs", data).items()):
+        want = row.get("prep_hash") if isinstance(row, dict) else None
+        if not want:
+            continue
+        try:
+            with open(nl.prep_path(folder, job_id), "rb") as fh:
+                got = nl.digest(fh.read())
+        except FileNotFoundError:
+            missing.append(job_id)
+            continue
+        except OSError as problem:
+            unread.append(f"{job_id} ({type(problem).__name__})")
+            continue
+        if got != want:
+            changed.append(job_id)
+    out = []
+    if changed:
+        out.append(f"prep: {len(changed)} prep file(s) not matching the row's prep_hash: {listed(changed)} -> "
+                   "a hand edit: put the file back")
+    if missing:
+        out.append(f"prep: {len(missing)} row(s) naming a prep file that does not exist: {listed(missing)}")
+    if unread:
+        out.append(f"prep: {len(unread)} prep file(s) not readable: {listed(unread)}")
+    return out
+
+
 def check(env, today=None, loaded=None):
     """The fault lines, each "<id>: ...". loaded: {kind: data} already read by the caller."""
     today = today or datetime.date.today().isoformat()
-    records = load_all(env, loaded)
+    st = record_store(env)
+    records = load_all(env, loaded, st)
     jobs = flat_jobs(records["tracker"])
-    return (shape(records) + sent(jobs) + waits(jobs, records) + links(jobs, records) + dupes(jobs, records)
-            + steps(records["pipeline"], today) + employer(env, jobs, records["pipeline"]))
+    # The new layout: its files are jobs.json and the prep files; the tracker and PIPELINE are the form made of them.
+    new = st.layout == "new"
+    files = {k: v for k, v in records.items() if not (new and k in ("tracker", "pipeline"))}
+    return (shape(files) + (prep(env, records["jobs"]) if new else []) + sent(jobs, st) + waits(jobs, records)
+            + links(jobs, records) + dupes(jobs, records) + steps(records["pipeline"], today)
+            + employer(env, jobs, records["pipeline"]))
 
 
 # --- apply: a batch of record writes, one action a line -------------------------------------------------------------
@@ -740,6 +799,7 @@ def apply_lines(env, source, session="", check_only=False):
     if check_only:
         print(f"checked {len(lines)}, refused {counts['refused']}")
         return 1 if counts["refused"] else 0
+    jobstore.refuse_writes(env)  # the new layout (0.74.0): one line, before a lock, a line's command or the ledger
     if session and any(words[0] not in PRINTED for _, _, words in accepted):
         res = run_script(env, "sessions.py", "lock", session)
         notes = [ln for ln in res.stdout.splitlines() if ln.strip() and ln.strip() != f"lock: {session}"]

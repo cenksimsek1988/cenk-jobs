@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "jobs.json: the application records in the new layout (0.74.0), {version, employers, processes, jobs: {id: row}}",
+  "description": "Beside TRACKER (the records folder); its presence puts the folder in the new layout. Read by jobstore.py through newlayout.py (scripts get today's form: a {companies} tracker of split-style rows and the PIPELINE dict), checked by records.py check (shape). A row's keys are closed; a to-do's and a history row's stay open. The job's keys with no place here are in its prep file (prep.schema.json). employers holds each company's own keys (verdict, hits, ties, ...) until stage S6 moves them to EMPLOYER_CHECKS. The vocabularies are the tracker's and PIPELINE's, named there once. Example row: {\"employer\": \"Acme\", \"title\": \"Senior Engineer\", \"own\": {\"title\": \"Engineer\"}, \"url\": \"https://example.com/j7\", \"status\": \"submitted\", \"applied\": \"2026-11-20\", \"cv\": \"Backend Lead\", \"note\": \"sent\", \"process\": {\"steps\": [{\"n\": 1, \"name\": \"Call\", \"date\": \"2026-11-25\"}]}, \"prep_hash\": \"3f2a9c0d1e4b\"}.",
+  "type": "object",
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "_about": {"type": "string"},
+    "employers": {"type": "object", "additionalProperties": {"type": "object"},
+                  "description": "a company's own keys by its name, in the tracker's order (no name, no jobs)"},
+    "processes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/held"},
+                  "description": "PIPELINE's entries of no job, by their id: a job's process_of may name one"},
+    "jobs": {"type": "object", "additionalProperties": {"$ref": "#/$defs/job"}}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "status": {"$ref": "tracker.schema.json#/$defs/status"},
+    "reason": {"$ref": "tracker.schema.json#/$defs/reason"},
+    "platform_key": {"$ref": "tracker.schema.json#/$defs/platform_key"},
+    "mode_key": {"$ref": "tracker.schema.json#/$defs/mode_key"},
+    "waits_kind": {"$ref": "tracker.schema.json#/$defs/waits_kind"},
+    "todo_kind": {"$ref": "tracker.schema.json#/$defs/todo_kind"},
+    "date": {"$ref": "tracker.schema.json#/$defs/date"},
+    "day": {"$ref": "pipeline.schema.json#/$defs/day"},
+    "why": {"$ref": "pipeline.schema.json#/$defs/why"},
+    "job": {
+      "type": "object",
+      "required": ["employer"],
+      "properties": {
+        "employer": {"type": "string", "description": "the company's name (a {jobs} row's company)"},
+        "company": {"type": "string", "description": "a {companies} job's own company key, beside its employer"},
+        "title": {"type": "string", "description": "the resolved title: the prepared one first, as flat_jobs reads it"},
+        "own": {"$ref": "#/$defs/own"},
+        "url": {"type": "string"},
+        "apply_url": {"type": "string"},
+        "prep_apply_url": {"type": "string"},
+        "other_urls": {"type": "array"},
+        "location": {},
+        "country": {},
+        "mode": {"description": "the free work mode (the form's mode)"},
+        "mode_key": {"$ref": "#/$defs/mode_key"},
+        "posted": {"description": "the form's date"},
+        "found": {"$ref": "#/$defs/found"},
+        "status": {"$ref": "#/$defs/status"},
+        "waits_on": {"$ref": "#/$defs/waits_on"},
+        "login": {"type": "string", "description": "older rows: the site a wait named, before waits_on"},
+        "method": {},
+        "platform": {},
+        "platform_key": {"$ref": "#/$defs/platform_key"},
+        "variant": {},
+        "cv": {},
+        "cv_variant": {"type": "string"},
+        "letter": {},
+        "grade": {},
+        "applied": {"type": "string", "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+                    "description": "a date, YYYY-MM-DD, or empty"},
+        "acknowledged": {},
+        "repeat_of": {"type": "string"},
+        "process_of": {"type": "string", "description": "PIPELINE's same_as: the job whose process this one shares"},
+        "process": {"$ref": "#/$defs/process"},
+        "todo": {"type": "array", "items": {"$ref": "#/$defs/todo"}},
+        "needs": {},
+        "reason": {"$ref": "#/$defs/reason"},
+        "reason_detail": {"type": "string", "pattern": "^.{0,60}$", "description": "at most 60 characters"},
+        "unread": {},
+        "unreviewed": {},
+        "reopened": {},
+        "prep_hash": {"type": "string", "pattern": "^[0-9a-f]{12}$",
+                      "description": "the first 12 hex of the sha256 of prep/<id>.json's bytes"},
+        "folder": {"type": "string"},
+        "note": {"description": "the form's outcome (the note)"},
+        "history": {"type": "array"}
+      },
+      "additionalProperties": false
+    },
+    "held": {
+      "type": "object",
+      "properties": {"process": {"$ref": "#/$defs/process"}, "process_of": {"type": "string"}},
+      "additionalProperties": false
+    },
+    "own": {
+      "type": "object",
+      "description": "the job's own title, apply_url, platform or needs where it differs from the resolved one",
+      "properties": {"title": {}, "apply_url": {}, "platform": {}, "needs": {}},
+      "additionalProperties": false
+    },
+    "found": {
+      "type": "object",
+      "properties": {"date": {}, "by": {}, "search": {}},
+      "additionalProperties": false
+    },
+    "waits_on": {
+      "type": "object",
+      "required": ["kind", "since"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/waits_kind"},
+        "login": {"type": "string", "description": "the login's name as stored today (site ids: stage S7)"},
+        "since": {"$ref": "#/$defs/date"}
+      },
+      "additionalProperties": false
+    },
+    "todo": {
+      "type": "object",
+      "properties": {
+        "kind": {"$ref": "#/$defs/todo_kind"},
+        "text": {"type": "string"},
+        "since": {"$ref": "#/$defs/date"},
+        "due": {"$ref": "#/$defs/date"},
+        "where": {"enum": ["pc", "phone"]},
+        "link": {"type": "string"},
+        "login": {"type": "string"},
+        "session": {"type": "string"}
+      }
+    },
+    "process": {
+      "type": "object",
+      "description": "the PIPELINE entry: the stage is derived (outcome.kind; else approved with steps or approved); stage holds one the derivation would not give back: pending written out, or \"\" for steps with no stage",
+      "properties": {
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+        "outcome": {"$ref": "#/$defs/outcome"},
+        "reminder": {"type": "string"},
+        "history": {"type": "array"},
+        "approved": {"type": "boolean"},
+        "stage": {"enum": ["pending", ""]}
+      },
+      "additionalProperties": false
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["rejected", "closed", "declined"]},
+        "date": {"$ref": "#/$defs/day"},
+        "reason": {"type": "string"},
+        "mail": {"type": "string"},
+        "why": {"$ref": "#/$defs/why"},
+        "category": {"type": "string"},
+        "by": {"type": "string"},
+        "rejected": {"type": "object", "description": "older rows: {date, reason} of a rejection, as it was"}
+      },
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "required": ["n"],
+      "properties": {
+        "n": {"type": "integer", "description": "the step's position, 1, 2, ..."},
+        "name": {"type": "string"},
+        "date": {"$ref": "#/$defs/day"},
+        "time": {"type": "string"},
+        "due": {"$ref": "#/$defs/day"},
+        "done": {"$ref": "#/$defs/date"},
+        "cancelled": {"$ref": "#/$defs/date"},
+        "proposed": {"type": "boolean"},
+        "how": {"type": "string"},
+        "with": {"type": "string"},
+        "link": {"type": "string"},
+        "mail": {"type": "string"},
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

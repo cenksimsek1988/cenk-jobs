@@ -376,13 +376,14 @@ elif cmd == "import":
 elif cmd == "rates":
     # Real fits only (the funnel's high or normal grade), never a cheaper judge's: a row's rate is real fits per
     # posting the funnel screened. ASK_AFTER screened with no fit is a question for the person, never dropped alone.
-    jobs = jobstore.open(env).jobs("all")
+    st = jobstore.open(env)
+    jobs = st.jobs("all")
     per = {}
     for j in jobs:
         sid = str(j.get("search") or "")
         if not sid:
             continue
-        p = j.get("prep") or {}
+        p = st.held_prep(j, True)  # a summary row's prep from its detail or prep file (0.74.0); an unsplit row's own
         c = per.setdefault(sid, {"found": 0, "screened": 0, "fits": 0})
         c["found"] += 1
         if p:
@@ -555,10 +556,13 @@ elif cmd == "suggest":
     regions = regions if regions is not None else terms(env.get("REMOTE_REGIONS"))
     countries = list(dict.fromkeys(boards + [REGION_BOARDS.get(x.lower(), slug(x)) for x in regions if slug(x)]))
     since = (today - datetime.timedelta(days=days)).isoformat()
-    jobs = jobstore.open(env).jobs("all")
-    first = lambda j: min((str(h.get("date", ""))[:10] for h in j.get("history") or []),  # noqa: E731
-                          default=str(j.get("date") or ""))
-    fits = [j for j in jobs if (j.get("prep") or {}).get("grade") in ("high", "normal") and first(j) >= since]
+    st = jobstore.open(env)
+    jobs = st.jobs("all")
+    first = lambda j: min((str(h.get("date", ""))[:10] for h in j.get("history") or []  # noqa: E731
+                           if isinstance(h, dict)), default=str(j.get("date") or ""))
+    # A summary row's prep is in its detail or prep file (0.74.0: st.held_prep; an unsplit row's own as before).
+    # The date first: a detail file is opened only for a job inside the window.
+    fits = [j for j in jobs if first(j) >= since and st.held_prep(j, True).get("grade") in ("high", "normal")]
     known, words = {}, {}  # a title's page -> the rows that search it, and the title as a row spells it
     for r in rr:
         for t in terms(r.get("query")):

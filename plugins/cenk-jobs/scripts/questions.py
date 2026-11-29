@@ -521,6 +521,7 @@ elif args[0] == "build":
 else:  # record, answer
     if len(args) < (3 if args[0] == "answer" else 2):
         sys.exit(cli.usage(__doc__, __file__))
+    jobstore.refuse_writes(env)  # the new layout (0.74.0): before the profile, QUESTIONS or the master record
     typed, replace = "", False
     if args[0] == "answer":
         text, more = args[2], args[3:]

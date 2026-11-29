@@ -503,6 +503,7 @@ elif cmd == "decide":
     category = args[3] if len(args) > 3 else None
     if category and category not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
+    jobstore.refuse_writes(env)  # the new layout (0.74.0): before EMPLOYER_CHECKS, which decide writes first
     el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
     # An older {companies: [...]} tracker keeps a verdict per company: the person's decision replaces it there. A decision
     # on one category: "exclude" still excludes the employer; "allow" replaces only a "discuss", since another category

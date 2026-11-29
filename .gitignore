@@ -4,6 +4,7 @@ job-search.env
 career.json
 targets.json
 pipeline.json
+jobs.json
 logins.json
 tracker-settings.json
 employer-checks.json

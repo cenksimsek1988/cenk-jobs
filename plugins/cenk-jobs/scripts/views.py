@@ -52,7 +52,8 @@ class Records:
 
     def job(self, job_id):
         if job_id not in self.by_id:
-            sys.exit(f"no job {job_id} in {self.env.path('TRACKER')}")
+            sys.exit(f"no job {job_id} in "
+                     f"{self.env.path('TRACKER') if self.st.layout == 'old' else jobstore.jobs_path(self.env)}")
         return self.by_id[job_id]
 
     def full(self, job):

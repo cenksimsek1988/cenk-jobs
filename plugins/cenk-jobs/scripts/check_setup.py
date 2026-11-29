@@ -321,15 +321,16 @@ for name in versions:
     elif os.path.getmtime(pdf) < os.path.getmtime(os.path.join(vdir, name)):
         report("WARN", f"PDF older than {name}", "rebuild with build_cv.py")
 
-tracker = load_json(env.path("TRACKER"), "Tracker")
+NEW_LAYOUT = jobstore.layout_of(env) == "new"  # 0.74.0: jobs.json holds the tracker's and PIPELINE's rows
+tracker = load_json(jobstore.jobs_path(env) if NEW_LAYOUT else env.path("TRACKER"), "Tracker")
 # One file of several megabytes is rewritten whole at every change: the split keeps one small row per job.
-if isinstance(tracker, dict) and os.path.getsize(env.path("TRACKER")) > 1_000_000 and not any(
+if not NEW_LAYOUT and isinstance(tracker, dict) and os.path.getsize(env.path("TRACKER")) > 1_000_000 and not any(
         isinstance(j, dict) and j.get("details")
         for j in (tracker.get("jobs") or [j for c in tracker.get("companies") or [] for j in c.get("jobs") or []])):
     report("WARN", "Tracker in one file",
            f"{os.path.getsize(env.path('TRACKER')) // 1000} KB, rewritten at every change: track.py split (a dry "
            "run: counts and bytes), then track.py split --apply with the person's yes")
-load_json(env.path("PIPELINE"), "Hiring stages")
+load_json(jobstore.jobs_path(env) if NEW_LAYOUT else env.path("PIPELINE"), "Hiring stages")
 if env.get("LOGINS"):
     logins = load_json(env.path("LOGINS"), "Logins (connectors and job-site sign-ins)")
     if logins is not None:

@@ -6,7 +6,8 @@ Kinds, their job-search.env key and the path when the key is unset:
   questions QUESTIONS: apply/questions.json; sessions SESSIONS: apply/sessions.json (both under JOB_SEARCH_HOME);
   searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER;
   career MASTER_RECORD: the master record (a write names the top-level keys it changed; at schema 2, meta.schema 2,
-  the parts it changed are checked against career.schema.json; at schema 1 nothing is).
+  the parts it changed are checked against career.schema.json; at schema 1 nothing is);
+  jobs JOBS: jobs.json beside TRACKER, the new layout's rows (0.74.0, newlayout.py; no env template line).
 These are the paths each script used before recordlib, so an install with a key unset keeps its files. Each kind's shape and vocabularies are in templates/schemas/<kind>.schema.json, a JSON Schema read by the small
 check below (no jsonschema package); a vocabulary is listed there once, and a new value is added there first.
 
@@ -50,12 +51,13 @@ KINDS = {
     "searches": ("SEARCHES", "@tracker/searches.json"),
     "changes": ("CHANGES_LOG", "@tracker/changes.jsonl"),
     "career": ("MASTER_RECORD", None),
+    "jobs": ("JOBS", "@tracker/jobs.json"),
 }
 # Where a kind keeps its rows: (key, the row's id key; None = an object keyed by id), and the row's schema.
 ROWS = {"logins": ("logins", "id"), "sessions": ("sessions", "id"), "searches": ("searches", "id"),
-        "questions": ("questions", None), "employer-checks": ("employers", None)}
+        "questions": ("questions", None), "employer-checks": ("employers", None), "jobs": ("jobs", None)}
 ROW_DEF = {"tracker": "job", "pipeline": "entry", "logins": "login", "questions": "question", "sessions": "session",
-           "searches": "search", "employer-checks": "employer"}
+           "searches": "search", "employer-checks": "employer", "jobs": "job"}
 STALE_EXIT = 3
 LOGGED_IDS = 50
 _MISSING = object()
@@ -272,7 +274,7 @@ def diff(kind, old, new):
 
 def rules(kind, rid, was, row):
     """The checks one schema cannot say, on a changed job: submitted needs applied; waiting needs waits_on."""
-    if kind != "tracker" or rid.startswith("company:") or not isinstance(row, dict):
+    if kind not in ("tracker", "jobs") or rid.startswith("company:") or not isinstance(row, dict):
         return []
     status = row.get("status")
     if status == (was.get("status") if isinstance(was, dict) else None):
@@ -318,9 +320,12 @@ def _is(value, name):
 
 
 def _deref(node, root):
+    """The node a $ref names: "#/$defs/x" in root; "<kind>.schema.json#/$defs/x" in another kind's schema (0.74.0:
+    jobs.schema.json takes the tracker's vocabularies so each is listed once; such a node holds no $ref of its own)."""
     while isinstance(node, dict) and "$ref" in node:
-        target = root
-        for part in node["$ref"].lstrip("#/").split("/"):
+        file, _, fragment = node["$ref"].partition("#")
+        target = schema(file[:-len(".schema.json")]) if file else root
+        for part in fragment.lstrip("/").split("/"):
             target = target[part]
         node = target
     return node
