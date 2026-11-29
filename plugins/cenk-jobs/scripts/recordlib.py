@@ -4,7 +4,8 @@ every write is logged.
 Kinds, their job-search.env key and the path when the key is unset:
   tracker TRACKER, pipeline PIPELINE, logins LOGINS, employer-checks EMPLOYER_CHECKS: required;
   questions QUESTIONS: apply/questions.json; sessions SESSIONS: apply/sessions.json (both under JOB_SEARCH_HOME);
-  searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER.
+  searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER;
+  career MASTER_RECORD: the master record (no schema of its own: a write names the top-level keys it changed).
 These are the paths each script used before recordlib, so an install with a key unset keeps its files. Each kind's shape and vocabularies are in templates/schemas/<kind>.schema.json, a JSON Schema read by the small
 check below (no jsonschema package); a vocabulary is listed there once, and a new value is added there first.
 
@@ -47,6 +48,7 @@ KINDS = {
     "employer-checks": ("EMPLOYER_CHECKS", None),
     "searches": ("SEARCHES", "@tracker/searches.json"),
     "changes": ("CHANGES_LOG", "@tracker/changes.jsonl"),
+    "career": ("MASTER_RECORD", None),
 }
 # Where a kind keeps its rows: (key, the row's id key; None = an object keyed by id), and the row's schema.
 ROWS = {"logins": ("logins", "id"), "sessions": ("sessions", "id"), "searches": ("searches", "id"),
@@ -245,6 +247,9 @@ def rows(kind, data):
 
 def diff(kind, old, new):
     """(faults in the changed parts, the ids of the rows that changed, were added or were removed)."""
+    if kind == "career":  # the master record: its "rows" are its top-level keys; their names are logged, no value
+        was, now = (old if isinstance(old, dict) else {}), (new if isinstance(new, dict) else {})
+        return [], sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
     before, after = rows(kind, old), rows(kind, new)
     ids = [i for i in before if i not in after]
     problems = []

@@ -5840,6 +5840,81 @@ assert "Every form is filled by a `cenk-jobs:applier`, a single one too" in read
 PYEOF
 check "0.56.0 text: every form by an applier; a page in three calls; the session's and the applier's filling rules" \
     "$PY" -I "$T/t58.py" "$S/.."
+# --- 0.57.0 (the plan's commit 3, part one): one value of the master record written; the state from the records -----
+mkhome "$T/h57" flat
+use "$T/h57"
+career() { "$PY" -I "$S/career_view.py" "$@" --env "$ENVF"; }
+career set form_answers.notice_period '"2 months"' --old '"3 months"' >"$T/k57-wrong.out" 2>&1; echo "exit=$?" >>"$T/k57-wrong.out"
+cp "$H/career-records/career.json" "$T/k57-before.json"
+career set form_answers.smoker no >"$T/k57-nokey.out" 2>&1; echo "exit=$?" >>"$T/k57-nokey.out"
+career set person.phone '"x"' >"$T/k57-person.out" 2>&1; echo "exit=$?" >>"$T/k57-person.out"
+career set form_answers..x yes --new-key >"$T/k57-emptypart.out" 2>&1; echo "exit=$?" >>"$T/k57-emptypart.out"
+career set form_answers.brand_new yes --new-key --old no >"$T/k57-oldmissing.out" 2>&1; echo "exit=$?" >>"$T/k57-oldmissing.out"
+cmp -s "$H/career-records/career.json" "$T/k57-before.json"; echo "same=$?" >"$T/k57-same.out"
+career set form_answers.notice_period '"2 months"' --old '"1 month"' >"$T/k57-set.out" 2>&1
+career set form_answers.notice_period '"2 months"' >"$T/k57-again.out" 2>&1
+career set form_answers.driving_licence yes --new-key >"$T/k57-new.out" 2>&1
+career answer notice_period >"$T/k57-answer.out" 2>&1
+cat >"$T/t57.py" <<'PYEOF'
+import json
+import sys
+
+home, tmp = sys.argv[1], sys.argv[2]
+out = lambda name: open(f"{tmp}/k57-{name}.out", encoding="utf-8").read()  # noqa: E731
+assert "refused: form_answers.notice_period holds another value than --old" in out("wrong") and "exit=3" in out("wrong")
+assert "no such key: form_answers.smoker: --new-key makes it" in out("nokey") and "exit=1" in out("nokey")
+assert "the person's own facts are in their profile" in out("person") and "exit=1" in out("person")
+assert "is no key" in out("emptypart") and "exit=1" in out("emptypart")
+assert "holds no value: --old has nothing to replace" in out("oldmissing") and "exit=3" in out("oldmissing")
+assert out("same").strip() == "same=0"  # no refused call changed the file
+assert out("set").strip() == "ok form_answers.notice_period"
+assert out("again").strip() == "unchanged form_answers.notice_period"
+assert out("new").strip() == "ok form_answers.driving_licence" and out("answer").strip() == "2 months"
+record = json.load(open(f"{home}/career-records/career.json", encoding="utf-8"))
+assert record["form_answers"] == {"notice_period": "2 months", "driving_licence": "yes"}, record["form_answers"]
+assert record["never_claim"] == ["a PhD"]  # every other key as it was
+history = [json.loads(x) for x in open(f"{home}/career-records/career-history.jsonl", encoding="utf-8")]
+assert [(h["key"], h["old"]) for h in history] == [("form_answers.notice_period", "1 month")], history
+# The change log names the file and the top-level key, never a value.
+log = [json.loads(x) for x in open(f"{home}/apply/changes.jsonl", encoding="utf-8")]
+career = [x for x in log if x["file"].endswith("career.json")]
+assert len(career) == 2 and all(x["ids"] == ["form_answers"] and x["script"] == "career_view.py" for x in career), log
+assert "2 months" not in open(f"{home}/apply/changes.jsonl", encoding="utf-8").read()
+PYEOF
+check "career_view set 0.57.0: one value written; a wrong --old exits 3; a new key needs --new-key; the old value kept" \
+    "$PY" -I "$T/t57.py" "$H" "$T"
+"$PY" -I - "$H" <<'PYEOF'
+import json
+import sys
+
+home = sys.argv[1]
+jobs = [{"id": f"W{n:02d}", "company": f"Employer number {n} Holding", "title": "Engineer", "url": f"https://example.com/{n}",
+         "status": "needs-person", "note": "x", "waits_on": {"kind": "person", "since": "2026-11-20"},
+         "history": [{"date": "2026-11-20", "status": "needs-person", "note": "x"}]} for n in range(60)]
+jobs.append({"id": "S1", "company": "Zeta Co", "title": "Engineer", "url": "https://example.com/s1", "status": "submitted",
+             "note": "sent", "applied": "2026-11-10", "history": []})
+json.dump({"jobs": jobs}, open(f"{home}/apply/targets.json", "w", encoding="utf-8"))
+json.dump({"S1": {"stage": "approved", "steps": [{"name": "technical interview", "date": "2099-01-05", "time": "14:00"}]}},
+          open(f"{home}/apply/pipeline.json", "w", encoding="utf-8"))
+json.dump({"synced": "", "order": [], "sessions": [
+    {"id": "local_a1", "name": "apply-acme", "title": "Apply · Acme", "state": "you", "waits": "your yes to send 2 forms"},
+    {"id": "local_b2", "name": "prep-old", "title": "Done · prep", "state": "done"}]},
+    open(f"{home}/apply/sessions.json", "w", encoding="utf-8"))
+PYEOF
+"$PY" -I "$S/records.py" state --env "$ENVF" >"$T/s57.out" 2>&1
+"$PY" -I "$S/records.py" check --env "$ENVF" >"$T/s57-check.out" 2>&1; echo "exit=$?" >>"$T/s57-check.out"
+check "records check 0.57.0: the master record, now a recordlib kind, is no record the check reads" sh -c '
+    grep -q "^check: [0-9]* record faults$" "$1" && grep -q "^exit=0$" "$1" && ! grep -q "Traceback" "$1"' _ "$T/s57-check.out"
+"$PY" -I "$S/records.py" state --write --env "$ENVF" >"$T/s57-write.out" 2>&1
+check "records state 0.57.0: the coordinator's hand-off from the records, under 1,500 characters; --write saves it" sh -c '
+    [ "$(tr -d "\r" <"$1" | wc -c)" -le 1501 ] && [ "$(tr -d "\r" <"$1" | wc -c)" -ge 1300 ] &&
+    grep -q "^# Job search coordinator: state from the records, " "$1" &&
+    grep -q "^Waits on the person (60; records.py q waiting):$" "$1" && grep -q "^- W00 Employer number 0 Holding: needs-person (person)$" "$1" &&
+    grep -q "^- +[0-9]* more$" "$1" && grep -q "^- 2099-01-05 14:00 S1 Zeta Co: technical interview$" "$1" &&
+    grep -q "^Open sessions (1; sessions.py show):$" "$1" && grep -q "^- apply-acme: you, your yes to send 2 forms$" "$1" &&
+    ! grep -q "prep-old" "$1" && grep -q "^ok state -> .*/handoffs/job-search-coordinator.md (" "$2" &&
+    grep -q "^Waits on the person (60; " "$3/handoffs/job-search-coordinator.md"' \
+    _ "$T/s57.out" "$T/s57-write.out" "$H"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

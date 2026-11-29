@@ -16,7 +16,8 @@ folder>/job-search.env"`.
   role (the role the person is really in, as the title; the posting's fit into history);
   `PIPELINE`: step (add, done, cancel, set), outcome.
 - `records.py`: show (a job's context in at most 8 lines), q (waiting, steps, outcomes, employer, logins, stale),
-  check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer); writes nothing.
+  check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer): each writes nothing; state
+  (the coordinator's hand-off from the records; `--write` saves it in `handoffs/`).
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record.
@@ -55,9 +56,9 @@ folder>/job-search.env"`.
 
 ## Documents and pages
 
-- `career_view.py`: one part of the master record (screen, facts, fit), one key (get) or one form answer
-  (answer: "not in the records" when the person gave none), the CV list (cvs), the pay table (pay), the search
-  scope (scope, `--set`).
+- `career_view.py`: one part of the master record (screen, facts, fit), one key (get; set writes it, the old
+  value kept in `career-history.jsonl`) or one form answer (answer: "not in the records" when the person gave
+  none), the CV list (cvs), the pay table (pay), the search scope (scope, `--set`).
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file.

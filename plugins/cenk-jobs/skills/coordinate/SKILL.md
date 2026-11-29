@@ -181,9 +181,10 @@ state from these rows.
   tokens since 22 Nov: hand off to a fresh one?" Asked once a day; never start one alone. Seen 24 Nov: one started
   after a one-line answer; the person keeps a coordinator until they open a new one. Seen 6-18 Nov: one coordinator
   ran 12 days, its context up to 966k, and cost 241M W, half of all.
-- On the person's yes: write `handoffs/job-search-coordinator.md`, `sessions.py unlock`, start a fresh session in the
-  main folder whose brief holds the person's request, so it runs at once ("Run /cenk-jobs:coordinate. The person
-  asked: <their request, in a few words>."), tell the person in one line to go on there, with its link, and do
+- On the person's yes: `records.py state --write` (the hand-off, from the records), `sessions.py unlock`, start a
+  fresh session in the main folder whose brief holds the person's request, so it runs at once ("Run
+  /cenk-jobs:coordinate. The person asked: <their request, in a few words>."), tell the person in one line to go on
+  there, with its link, and do
   nothing more here.
 - A coordinator this one started that waits at a prompt cannot be stopped or archived from here: take the lock back
   (`sessions.py lock <own id>`), name that session to the person with its link to close, and go on as the
@@ -266,9 +267,10 @@ sent. Seen 23 Nov: a reply recorded as waiting was already in Sent.
 - A sub-session ends once its handoff is recorded: the coordinator archives it (`ARCHIVE_SESSIONS`: `yes` without
   asking, empty when the person agrees). Never one with `tab=yes`: its `Held:` forms go to the person first, then
   `sessions.py set <name> tab=no` (`state=done` is refused before).
-- Every run ends with `handoffs/job-search-coordinator.md` (the coordinator's hand-off, shared rules): what is open,
-  what waits on the person, what is next, and every open sub-session. An older `handoffs/coordinator.md` is read
-  once by the next handoff check, like any other file there.
+- Every run ends with `records.py state --write`: `handoffs/job-search-coordinator.md` (the coordinator's hand-off,
+  shared rules) from the records, at most 1,500 characters: what waits on the person, the next steps with employers,
+  every open sub-session. A line is added by hand only for what no record holds. An older `handoffs/coordinator.md`
+  is read once by the next handoff check, like any other file there.
 - The run ends with a short report: what was sent, what waits on the person (Do now, and how many questions are
   open on the Questions page), what is planned next, and the two links (`DASHBOARD_URL`, `QUESTIONS_PAGE`), so the
   person never has to look for them.

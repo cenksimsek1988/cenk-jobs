@@ -113,6 +113,50 @@ class Records:
         return str(self._folders.get(job_id, "")).replace("\\", "/")
 
 
+def state(rec, limit=1500):
+    """The coordinator's hand-off, from the records alone, at most `limit` characters: what waits on the person, the
+    next dated steps with employers, the open sessions. A list that does not fit ends with its count and the command
+    that prints all of it."""
+    waiting = q(rec, "waiting")
+    steps = q(rec, "steps")
+    import recordlib
+    try:
+        with open(recordlib.path(rec.env, "sessions"), encoding="utf-8") as fh:
+            held = json.load(fh)
+        sessions = [s for s in (held.get("sessions") if isinstance(held, dict) else None) or []
+                    if isinstance(s, dict) and s.get("state") != "done"]
+    except (OSError, ValueError):
+        sessions = []
+    parts = [(f"Waits on the person ({len(waiting)}; records.py q waiting):",
+              [(lambda c: f"- {c[0]} {c[4]}: {c[1]} ({c[2] if c[2] != '-' else c[3]})")(row.split("\t"))
+               for row in waiting]),
+             (f"Next steps with employers ({len(steps)}; records.py q steps):",
+              [(lambda c: f"- {c[0]}{'' if c[1] == '-' else ' ' + c[1]} {c[2]} {c[3]}: {c[4]}")(row.split("\t"))
+               for row in steps]),
+             (f"Open sessions ({len(sessions)}; sessions.py show):",
+              [f"- {s.get('name') or s.get('id')}: {s.get('state') or 'ready'}"
+               + (f", {cut(s.get('waits'), 60)}" if s.get("waits") else "") for s in sessions])]
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [f"# Job search coordinator: state from the records, {stamp}"]
+    # Each list gets a share of the room; what a short list leaves goes to the longer ones.
+    left = limit - len(lines[0]) - 1 - sum(len(head) + 1 for head, _ in parts) - 16 * len(parts)
+    need = [sum(len(r) + 1 for r in rows) for _, rows in parts]
+    room = [0] * len(parts)
+    for n, i in enumerate(sorted(range(len(parts)), key=lambda i: need[i])):
+        room[i] = min(need[i], left // (len(parts) - n))
+        left -= room[i]
+    for (head, rows), fits in zip(parts, room):
+        lines.append(head)
+        used = 0
+        for n, row in enumerate(rows):
+            if used + len(row) + 1 > fits:  # 16 characters a list are kept free for this line
+                lines.append(f"- +{len(rows) - n} more")
+                break
+            lines.append(row)
+            used += len(row) + 1
+    return "\n".join(lines)
+
+
 def summary(job):
     """The row without its detail (prep, history, earlier), whatever the tracker's shape."""
     return {k: v for k, v in job.items() if k not in JOB_DETAIL_KEYS}

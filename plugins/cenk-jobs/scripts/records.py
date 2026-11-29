@@ -10,6 +10,10 @@ python -I records.py q waiting | steps | outcomes | employer "<name>" | logins |
   status, kind, site, employer, title), steps (the coming hiring steps by date), outcomes (the processes ended in
   the last 14 days), employer (that employer's jobs, then its verdict), logins (the rows that need the person),
   stale (open jobs with no dated change for 7 days).
+python -I records.py state [--write]
+  the coordinator's hand-off from the records, at most 1,500 characters: what waits on the person (jobs by id), the
+  next dated steps with employers, the open sessions; --write saves it as handoffs/job-search-coordinator.md in the
+  main folder. Example line: "- J7 Acme: needs-person (essay)".
 python -I records.py check [--env <job-search.env>]
   prints "check: <id>: ..." for each fault, then "check: <n> record faults"; exit 0. export_dashboard.py --check
   prints the same lines among its own. It reads every record file and writes none: safe on a copy of a folder.
@@ -66,7 +70,7 @@ def load_all(env, loaded=None):
     """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing."""
     out = dict(loaded or {})
     for kind, (key, default) in rl.KINDS.items():
-        if kind == "changes" or kind in out:
+        if kind in ("changes", "career") or kind in out:  # the log and the master record have no row schema
             continue
         out[kind] = rl.load(env, kind)[0] if env.get(key) or default is not None or kind == "tracker" else {}
     return out
@@ -268,6 +272,19 @@ def main(argv):
         rows = views.q(views.Records(jsenv.load(env_arg, __file__)), args[1], args[2] if len(args) == 3 else "")
         counted = len(rows) - (args[1] == "employer")  # an employer's last row is its verdict, not a job
         print("\n".join(rows[:views.LIMIT] + [f"{counted} {args[1]}"]))
+        return
+    if args[:1] == ["state"] and args[1:] in ([], ["--write"]):
+        import views
+        env = jsenv.load(env_arg, __file__)
+        text = views.state(views.Records(env))
+        if args[1:]:
+            target = os.path.join(env.home, "handoffs", "job-search-coordinator.md")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text + "\n")
+            print(f"ok state -> {target.replace(chr(92), '/')} ({len(text)} characters)")
+        else:
+            print(text)
         return
     if args != ["check"]:
         sys.exit(cli.usage(__doc__, __file__))

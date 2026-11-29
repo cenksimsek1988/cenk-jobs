@@ -6,6 +6,29 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.57.0] - 2026-11-29
+
+Commit 3 of the token refactor's plan, part one (findings F7, F10): one value of the master record written by a
+command, and the coordinator's hand-off from the records. Part two is the batch write (`records.py apply`).
+
+### Added
+
+- `career_view.py set <dotted key> <json value> [--old <json value>] [--new-key]`: one value of the master record;
+  the key must exist unless `--new-key`; a wrong `--old` is refused (exit 3). The replaced value goes to
+  `career-history.jsonl` beside the record. Example: `career_view.py set form_answers.notice_period '"2 months"'
+  --old '"1 month"'` prints `ok form_answers.notice_period`.
+- `records.py state [--write]`: the coordinator's hand-off from the records, at most 1,500 characters (what waits
+  on the person, the next steps with employers, the open sessions); `--write` saves it as
+  `handoffs/job-search-coordinator.md`.
+
+### Changed
+
+- The master record is written through `recordlib` (kind `career`): a write on a moved base is refused, and the
+  change log names the top-level key that changed, never a value. `questions.py record` writes the tracker, the
+  questions and the master record together, every base checked before the first write.
+- The coordinator ends a run with `records.py state --write` instead of writing its hand-off by hand, and writes a
+  new fact with `career_view.py set`.
+
 ## [0.56.0] - 2026-11-29
 
 Commit 5 of the token refactor's plan (findings F8, F20), built ahead of commits 3 and 4 because it depends on

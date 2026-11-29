@@ -17,6 +17,12 @@ python -I career_view.py get <dotted key>        that value of the master record
 python -I career_view.py answer <key>            the answer the person gave for forms (form_answers.<key>); exit 1 and
                                                  "not in the records" when they gave none: ask, never infer.
                                                  Example: answer notice_period -> 1 month
+python -I career_view.py set <dotted key> <json value> [--old <json value>] [--new-key]
+                                                 write one value of the master record; the key must exist unless
+                                                 --new-key; --old: refused (exit 3, both printed) when the stored
+                                                 value is another; the replaced value goes to career-history.jsonl
+                                                 beside the record ({at, key, old}); prints "ok <key>". Example:
+                                                 set form_answers.notice_period '"2 months"' --old '"1 month"'
 python -I career_view.py cvs [--out <file>]     the CV versions for the workflow's cvs: [{variant, file, use}], only
                                                  those whose PDF exists in CVS_DIR (each missing one is named on
                                                  stderr: build it with build_cv.py)
@@ -69,7 +75,9 @@ def option(name):
     return value
 
 
-env_arg, out, set_to = option("--env"), option("--out"), option("--set")
+env_arg, out, set_to, old_arg = option("--env"), option("--out"), option("--set"), option("--old")
+new_key = "--new-key" in args
+args = [a for a in args if a != "--new-key"]
 if len(args) == 2 and args[0] == "pay":
     # One city's pay figure from PAY_TABLE; --set adds or changes it (worked out once from the pay rule).
     from trackerlib import pay_table
@@ -152,6 +160,61 @@ if args == ["cvs"]:
         print(out, len(text.encode("utf-8")), "bytes")
     else:
         print(text)
+    sys.exit(0)
+if len(args) == 3 and args[0] == "set":
+    # One value, written through recordlib (a moved base is refused, the change is logged by its key).
+    import datetime
+    import recordlib
+
+    def parsed(text):
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text  # a bare word or sentence is that text
+
+    key, parts = args[1], args[1].split(".")
+    if "" in parts:
+        sys.exit(f"{key!r} is no key: names joined by dots (example: form_answers.notice_period)")
+    same = lambda a, b: json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)  # noqa: E731 (1 is not true)
+    if parts[0] in ("private", "contacts", "person"):
+        sys.exit(f"{key}: the person's own facts are in their profile: profilelib.py set <key>")
+    env = jsenv.load(env_arg, __file__)
+    record, base = recordlib.load(env, "career", None)
+    if not isinstance(record, dict):
+        sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record")
+    holder = record
+    for part in parts[:-1]:
+        if not isinstance(holder.get(part), dict):
+            if not new_key or part in holder:
+                sys.exit(f"no such key: {key}" + ("" if part in holder else ": --new-key makes it"))
+            holder[part] = {}
+        holder = holder[part]
+    if parts[-1] not in holder and not new_key:
+        sys.exit(f"no such key: {key}: --new-key makes it")
+    value, had = parsed(args[2]), parts[-1] in holder
+    stored = holder.get(parts[-1])
+    if old_arg is not None and not had:
+        print(f"refused: {key} holds no value: --old has nothing to replace", file=sys.stderr)
+        sys.exit(3)
+    if old_arg is not None and not same(stored, parsed(old_arg)):
+        print(f"refused: {key} holds another value than --old\nstored: {json.dumps(stored, ensure_ascii=False)}\n"
+              f"--old:  {old_arg}", file=sys.stderr)
+        sys.exit(3)
+    if had and same(stored, value):
+        print(f"unchanged {key}")
+        sys.exit(0)
+    holder[parts[-1]] = value
+    recordlib.save(env, "career", record, base, "career_view.py", [parts[0]])
+    if had:
+        history = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), "career-history.jsonl")
+        try:
+            with open(history, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps({"at": datetime.datetime.now().replace(microsecond=0).isoformat(), "key": key,
+                                    "old": stored}, ensure_ascii=False) + "\n")
+        except OSError as problem:  # the record is written; say that its old value was not kept
+            print(f"career-history: cannot append to {history}: {problem}; the old value of {key} is not kept",
+                  file=sys.stderr)
+    print(f"ok {key}")
     sys.exit(0)
 if len(args) == 2 and args[0] in ("get", "answer"):
     # One fact, one call (0.55.0): no view of 30 to 90 KB is read for a single key.

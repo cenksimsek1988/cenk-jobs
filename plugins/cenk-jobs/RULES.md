@@ -64,9 +64,11 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 ## Keep learning about the person
 
 - A new fact the person states (a form answer, a preference, a correction, a decision) goes into the master record
-  at once, dated (a sub-session: one fact line in its handoff, for the coordinator), and Claude says so in one
-  line. Never leave a fact only in the chat; look it up before asking: `career_view.py answer <key>` (a form
-  answer) or `career_view.py get <key>`. "not in the records": ask on the Questions page, never infer it, a yes/no
+  at once: `career_view.py set <key> <value>` (`--old <value>` when it replaces one; `--new-key` for a key the
+  record lacks; a sub-session: one fact line in its handoff, for the coordinator), and Claude says so in one line.
+  Example: `career_view.py set form_answers.notice_period '"2 months"' --old '"1 month"'`. Never leave a fact only
+  in the chat; look it up before asking: `career_view.py answer <key>` (a form answer) or `career_view.py get
+  <key>`. "not in the records": ask on the Questions page, never infer it, a yes/no
   fact too. Example: whether they hold a driving licence is never read off a board profile or a rate.
 - A fact about the person themselves goes into the profile at once instead, from any session:
   `profilelib.py set <key> <json|->`, a private value through stdin (`-`). Example:

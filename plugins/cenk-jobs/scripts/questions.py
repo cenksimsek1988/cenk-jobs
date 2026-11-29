@@ -76,7 +76,7 @@ sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape, json_indent  # noqa: E402
+from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
@@ -128,15 +128,6 @@ def save_questions():
     """QUESTIONS through recordlib: refused (STALE, exit 3) when another command changed it since it was read."""
     global QBASE
     QBASE = recordlib.save(env, "questions", data, QBASE, "questions.py")
-
-
-def save(path, data):
-    """The master record (not one of recordlib's files): keep the file's own indent and line endings."""
-    crlf = os.path.exists(path) and b"\r\n" in open(path, "rb").read(4096)
-    text = json.dumps(data, ensure_ascii=False, indent=json_indent(path) if os.path.exists(path) else 2) + "\n"
-    with open(path + ".tmp", "wb") as f:
-        f.write((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
-    os.replace(path + ".tmp", path)
 
 
 def slug(text):
@@ -465,7 +456,7 @@ else:  # record, answer
     tracker_path = env.path("TRACKER")
     tracker, TBASE = recordlib.load(env, "tracker")
     jobs = raw_jobs(tracker)
-    master = load(env.path("MASTER_RECORD"), {})
+    master, MBASE = recordlib.load(env, "career", {})
     changed = {"tracker": False, "master": False}
     go_on, delete, discuss, read_first, ask_person, no_profile, act_on = [], [], [], [], [], [], []
     names = labels(tracker)
@@ -475,13 +466,14 @@ else:  # record, answer
 
     def flush():
         """Write what this run changed so far: before a script rewrites the tracker, before stopping, at the end.
-        The tracker and QUESTIONS go together (both bases checked before either is written), then the master record."""
-        global TBASE, QBASE
-        writes = ([("tracker", tracker, TBASE, ())] if changed["tracker"] else []) + [("questions", data, QBASE, ())]
+        The tracker, QUESTIONS and the master record go together: every base is checked before the first write."""
+        global TBASE, QBASE, MBASE
+        writes = ([("tracker", tracker, TBASE, ())] if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
+            + ([("career", master, MBASE, ())] if changed["master"] else [])
         bases = recordlib.save_many(env, writes, "questions.py")
-        TBASE, QBASE = (bases[0] if changed["tracker"] else TBASE), bases[-1]
-        if changed["master"]:
-            save(env.path("MASTER_RECORD"), master)
+        TBASE = bases[0] if changed["tracker"] else TBASE
+        QBASE = bases[1 if changed["tracker"] else 0]
+        MBASE = bases[-1] if changed["master"] else MBASE
         changed.update(tracker=False, master=False)
 
     def to_profile(key, value, private):
