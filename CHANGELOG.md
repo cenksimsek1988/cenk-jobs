@@ -6,6 +6,53 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.64.0] - 2026-11-29
+
+The search prints counts and exceptions. Commit 12 of the token refactor's plan (finding F14). Every command,
+option and workflow argument of before keeps working; each shorter default names the option that prints the rest.
+
+### Added
+
+- `employer.py check --file <search.json> --brief`: the search file's employers, each by `check`'s own view; one
+  line for each that is exclude, a possible match or due a recheck, then one counts line. Example: `checked 25: 1
+  exclude, 1 possible, 2 recheck, 9 never checked`. `--record`: each excluded employer's jobs of the file become
+  `excluded` with the note `employer excluded: <category>`, by `track.py set --file`, and one line counts them; a
+  job already so, sent or ended is left, so a second run writes nothing. Without `--record` nothing is written.
+- `track.py sync` logs the run's funnel row, once a journal, with the journal's path, counted as the workflow counts
+  them: fit checks and fit stops by employer (after the person's cut, as the workflow's `fits`), cheap checks
+  started and those whose result excludes the employer (the workflow's `decide` on the cheap check's result). A
+  journal with no fit or cheap check logs none; `--no-funnel` logs none (`tune.py winner --apply` passes it).
+  Example: `funnel row logged: fit 3 of 5 stopped, employer check 1 of 2`.
+- `track.py sync` prints one count line per grade. Example: `this run: 9 jobs fit-checked at 4 employers: 2 high, 1
+  normal, 6 skip`.
+- `workflows/screen-and-prepare.js`: every return holds `employers`, `fit_ran`, `quick_ran`, `fit_stops`,
+  `quick_stops`, `failed` and `grades`: a run script's as before, the list of employers as its last item, marked
+  `counts: true`.
+- `collect_postings.py --list`: the per-posting lines of before.
+- `searches.py due --all`: every line, nothing kept.
+
+### Changed
+
+- `skills/search`: step 3 is `employer.py check --file <outDir>/search.json --brief --record`, the lookup writes
+  `--out <outDir>/lookup.json`; step 4 runs the funnel by its run script (`workflow_args.py --search ... --lookup
+  ... --script <outDir>/run.js`, then the Workflow tool with `scriptPath`); the report is the counts and the
+  exceptions (an excluded employer, a possible match, a held source) and the jobs to apply to.
+- `collect_postings.py` prints counts by default: per source the searches read and the new postings, per reason the
+  postings left out. Example: `left out 14: 9 title rule, 3 seen before, 2 other language`. Kept whole: `HELD`, a
+  search or page not read, the other-language filter's notice, no Remote Rocketship page, every text to save from
+  Chrome. `--out` writes the same file.
+- `searches.py due`: a `held:` or `outside the scope:` line is whole at the day's first `due` and when new or
+  changed; later the same day one counts line. Example: `held 1, outside the scope 2: searches.py due --all`. The
+  lines are kept in `searches-due.json` beside the tracker, by `export_dashboard.py`'s `seen_lines` and
+  `keep_seen` (a `path` argument added); `due --all` and `due --json` write nothing. The due rows and `due --json`
+  are unchanged.
+- `track.py sync` lists the queue's jobs of its own journals only, then one line counts the others. Example: `3
+  pending jobs of earlier runs not listed: track.py sync <journal> --all, or track.py queue`. `--all`: every line.
+- `variants.py funnel` after a sync that logged the same run (the newest funnel row, written by sync today, with
+  the result's `fit_runs` and `quick_runs`): no second row, nothing written, one line. Example: `track.py sync
+  logged this run's funnel row (journal.jsonl): no second row`. Anything else appends a full row, as before. The
+  usage log is only appended to. A list result's counts item is no employer.
+
 ## [0.63.0] - 2026-11-29
 
 The form step names its keys; a script check, reported only. Commit 11 of the token refactor's plan (finding F12),

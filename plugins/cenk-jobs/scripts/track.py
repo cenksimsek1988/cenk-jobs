@@ -115,7 +115,16 @@ python -I track.py sync <journal.jsonl> [...]                             merge 
                                                                            reported only: one count line, and a
                                                                            line a job that would not pass. Example:
                                                                            "J7: form_answers.notice_period differs
-                                                                           from the record"
+                                                                           from the record". From 0.64.0 it logs the
+                                                                           run's funnel row (once a journal, all
+                                                                           four counts, as the workflow counts),
+                                                                           prints one count line per grade ("this
+                                                                           run: 9 jobs fit-checked at 4 employers: 2
+                                                                           high, 5 skip") and the queue's lines of
+                                                                           these journals' jobs only, with one line
+                                                                           counting the others; --all: every pending
+                                                                           job's line; --no-funnel: no row (a tune
+                                                                           run)
 python -I track.py split [--apply]                                        split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
@@ -349,16 +358,19 @@ def add_job(data, company, job):
 
 # --- sync ---------------------------------------------------------------------------------------------------------
 REPLIES = []  # each result of results() as the journal wrote it, at the same place: the script check reads a path there
+STARTED = []  # every agent's label as the journals started it, a failed one too (the funnel row counts them)
 
 
 # A journal's result, read as trackerlib.as_result reads it (JSON text, a dict's text, or the path of a JSON file).
 def results(journals):
     done = []
     del REPLIES[:]
+    del STARTED[:]
     for journal in journals:
         with open(journal, encoding="utf-8") as f:
             rows = [json.loads(line) for line in f if line.strip()]
         labels = {r["agentId"]: r.get("label", "") for r in rows if r.get("type") == "started"}
+        STARTED.extend(labels.values())
         done += [(labels.get(r["agentId"], ""), as_result(r.get("result"))) for r in rows if r.get("type") == "result"]
         REPLIES.extend(r.get("result") for r in rows if r.get("type") == "result")
     return done
@@ -627,7 +639,99 @@ def ties_key(result):
     return next((k for k in result if k.startswith("ties")), "ties")
 
 
+def raw_grade(job, level, settings, long_shots, weak):
+    """The grade before the person's cut, as the workflow counts it (screen-and-prepare.js rawGrade): high, normal,
+    long-shot, weak, unread, hard, or skip for a job not to apply to."""
+    gaps = job.get("gaps") if isinstance(job.get("gaps"), list) else []
+    soft = (settings or choices.FIT_DEFAULTS).get("soft") or choices.SOFT
+    if any(isinstance(g, dict) and g.get("kind") not in soft for g in gaps):
+        return "hard"
+    if job.get("action") != "apply":
+        return "skip"
+    g, why = choices.grade(job, level, settings, long_shots, weak)
+    return "hard" if why.startswith("a hard gap") else (g or "skip")
+
+
+def quick_excluded(result, rule_set):
+    """True when a cheap check's result stops its employer as the workflow decides it (screen-and-prepare.js,
+    decide(), route quick-excluded): the agent's verdict exclude, or a flagged check with its source whose level
+    ("direct" takes the category's action, any other its indirect setting) acts exclude. An undecided level or
+    own_level "none" counts nothing; a setting the rules do not know is discuss. The person's decisions do not
+    count, as in the workflow: an employer with one gets no cheap check."""
+    if not isinstance(result, dict):
+        return False
+    if (result.get("agentVerdict") or result.get("verdict")) == "exclude":
+        return True
+    for k in result.get("checks") or []:
+        if not isinstance(k, dict) or k.get("status") != "flagged" or not k.get("source_url"):
+            continue
+        s = (rule_set.get("categories") or {}).get(k.get("category")) or {}
+        level = k.get("own_level") if k.get("own_level") in el.OWN_LEVELS else k.get("level")
+        # An indirect setting is discuss, warn or allow (another value: discuss): only a direct level excludes.
+        if level == "direct" and s.get("action") == "exclude":
+            return True
+    return False
+
+
+def run_counts(done):
+    """What this sync's journals tell of the run (0.64.0), counted as the workflow counts them: the jobs their
+    results name; the fit checks by employer (fit_runs) and fit_stops, those whose fit result holds no job to
+    apply to once graded (the workflow's r.fits: its jobs graded by gradeOf, the person's cut included, which
+    choices.graded does the same way); the cheap checks started (quick_runs, a failed one too) and quick_stops,
+    those whose result stops the employer (quick_excluded); a count per raw grade."""
+    level, settings = choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env)
+    long_shots, weak = choices.per_day(env)
+    ids, fits = set(), {}
+    for label, value in done:
+        if isinstance(value, dict) and isinstance(value.get("jobs"), list):
+            ids |= {str(j.get("id")) for j in value["jobs"] if isinstance(j, dict) and j.get("id") is not None}
+            if label.startswith("prep-fit:"):
+                fits[label[len("prep-fit:"):]] = [j for j in value["jobs"] if isinstance(j, dict)]
+    grades = {}
+    stops = 0
+    for jobs in fits.values():
+        if not any(choices.graded(j, level, settings, long_shots, weak).get("action") == "apply" for j in jobs):
+            stops += 1
+        for j in jobs:
+            g = raw_grade(j, level, settings, long_shots, weak)
+            grades[g] = grades.get(g, 0) + 1
+    quick = {x[len("excl-quick:"):] for x in STARTED if x.startswith("excl-quick:")}
+    rule_set = el.rules(env)
+    quick_results = {label[len("excl-quick:"):]: value for label, value in done if label.startswith("excl-quick:")}
+    quick_stops = sum(1 for value in quick_results.values() if quick_excluded(value, rule_set))
+    return {"ids": ids, "fit_runs": len(fits), "fit_stops": stops, "quick_runs": len(quick),
+            "quick_stops": quick_stops, "grades": grades}
+
+
+GRADE_ORDER = ("high", "normal", "long-shot", "weak", "unread", "hard", "skip")
+
+
+def log_funnel(journals, counts):
+    """The run's funnel row in the usage log, once per journal (0.64.0), as variants.py funnel writes it, with the
+    journal's path: the whole row, so variants.py funnel <result> of the same run adds nothing. The log is only
+    appended to. A journal with no fit or cheap check (an employer check alone, a tune run's) logs none."""
+    import variants
+    if not (counts["fit_runs"] or counts["quick_runs"]):
+        return
+    journal = " ".join(os.path.abspath(j).replace(os.sep, "/") for j in journals)
+    log_path, rows = variants.usage_rows(env)
+    if any(r.get("step") == "funnel" and r.get("journal") == journal for r in rows):
+        print(f"funnel row: logged for {os.path.basename(journals[0])} already: no second row")
+        return
+    row = {"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "step": "funnel", "result": "ok",
+           "fit_runs": counts["fit_runs"], "fit_stops": counts["fit_stops"], "quick_runs": counts["quick_runs"],
+           "quick_stops": counts["quick_stops"], "journal": journal, "by": "track.py sync"}
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(row) + "\n")
+    print(f"funnel row logged: fit {row['fit_stops']} of {row['fit_runs']} stopped, employer check "
+          f"{row['quick_stops']} of {row['quick_runs']}")
+
+
 def sync(journals):
+    every = "--all" in journals  # every pending job's line, as before 0.64.0
+    no_funnel = "--no-funnel" in journals  # tune.py winner: its fit results are no run of the funnel
+    journals = [j for j in journals if j not in ("--all", "--no-funnel")]
     rules = load_settings(env).get("sync", {})
     labels = rules.get("labels", {})
     # The plugin's labels (the ones workflows/screen-and-prepare.js gives its agents) always count, first: the judge's
@@ -757,13 +861,22 @@ def sync(journals):
     ready()
     save(collapse(data, PATH))  # rows with a detail file go back to summary rows and their files
     report_check()  # printed only: the tracker is saved, and nothing of the check is in it
+    counts = run_counts(done)
+    if not no_funnel:
+        log_funnel(journals, counts)
+    if counts["grades"]:
+        g = counts["grades"]
+        print(f"this run: {sum(g.values())} jobs fit-checked at {counts['fit_runs']} employers: "
+              + ", ".join(f"{g[k]} {k}" for k in GRADE_ORDER if g.get(k)))
+    mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
              for j in c["jobs"] if "prep" in j and j["status"] == "pending"]
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
     reached = el.at_limit(env, flat_jobs(data)) if env.get("EMPLOYER_CHECKS") else {}
     over = [q for q in queue if el.limit_hit(q[0], reached)]
     for name, j in over:
-        print(f"held: {j['id']} | {name} | {el.limit_hit(name, reached)}")
+        if mine(j):
+            print(f"held: {j['id']} | {name} | {el.limit_hit(name, reached)}")
     queue = [q for q in queue if q not in over]
     # The best grades first; inside a grade a job without a scope gap before one with it (a staff, head or director
     # role after a lead or EM role: no positive reply from those in the 19 Nov analysis), then the newest.
@@ -780,13 +893,19 @@ def sync(journals):
         if held:
             print(f"{g} fits waiting for a later day ({key}): {len(held)}")
     for name, j in queue:
+        if not mine(j):
+            continue
         p = j["prep"]
         print(j["id"], "|", name, "|", j["title"][:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
               p.get("platform"), "|", "needs:" + str(len(needs_of(p))), "|", (p.get("apply_url") or "")[:100])
-    counts = {}
+    others = sum(1 for _, j in queue + over if not mine(j))
+    if others:
+        print(f"{others} pending job{'s' if others != 1 else ''} of earlier runs not listed: track.py sync <journal> "
+              "--all, or track.py queue")
+    verdicts = {}
     for c in data["companies"]:
-        counts[c.get("verdict", "pending")] = counts.get(c.get("verdict", "pending"), 0) + 1
-    print("verdicts:", counts, "| queue:", len(queue))
+        verdicts[c.get("verdict", "pending")] = verdicts.get(c.get("verdict", "pending"), 0) + 1
+    print("verdicts:", verdicts, "| queue:", len(queue))
 
 
 def grade_room(data, g):

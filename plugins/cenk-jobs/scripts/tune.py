@@ -702,7 +702,7 @@ def winner_cmd(env, n, name, apply):
             company_shape = is_company_shape(json.load(fh))
         steps = [["add", "--file", path]]
         if company_shape:
-            steps.append(["sync", journal])
+            steps.append(["sync", journal, "--no-funnel"])  # no run of the funnel: no funnel row
         else:
             print(f"their fit results stay in {journal.replace(os.sep, '/')}: a flat tracker takes no sync")
         for cmd in steps:

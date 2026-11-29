@@ -11,6 +11,15 @@ python -I employer.py check "<name>" ["<name>" ...] [--full]
                                                         recheck: categories whose second check against the person's
                                                         own rules (their notes) is due; "allow" is "discuss" until
                                                         it is done
+python -I employer.py check --file <search.json> --brief [--record]
+                                                        the employers of a search file (collect_postings.py --out),
+                                                        each by check's own view: one line for each that is exclude,
+                                                        a possible match or due a recheck, then one counts line.
+                                                        Example: "checked 25: 1 exclude, 1 possible, 2 recheck, 9
+                                                        never checked". --record: each excluded employer's jobs of
+                                                        the file become excluded ("employer excluded: <category>",
+                                                        track.py set --file), one line says how many; a job already
+                                                        so, sent or ended is left; without it nothing is written
 python -I employer.py own "<name>" <category> <direct|indirect|none> [why="..."]
                                                         the second check of a finding under the person's own rules
                                                         (their notes): the level for them and the rule it meets,
@@ -123,6 +132,17 @@ person_flag = "--person" in args
 args = [a for a in args if a != "--person"]
 quick_flag = "--quick" in args
 args = [a for a in args if a != "--quick"]
+brief_flag = "--brief" in args
+args = [a for a in args if a != "--brief"]
+record_flag = "--record" in args
+args = [a for a in args if a != "--record"]
+search_file = None
+if "--file" in args:
+    i = args.index("--file")
+    if i + 1 >= len(args):
+        sys.exit("--file takes a search file: employer.py check --file <search.json> --brief [--record]")
+    search_file = args[i + 1]
+    del args[i:i + 2]
 IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
                                "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
@@ -224,6 +244,88 @@ def masker(person_env, what):
     return unnamed
 
 
+def brief(views):
+    """check --brief: one line for each employer that is exclude, a possible match or due a recheck, then the counts.
+    Every verdict is check_view's, as check prints it. Returns the excluded views. Example: "Acme Defence | exclude |
+    exclude: Defence (direct): ..." and "checked 25: 1 exclude, 1 possible, 2 recheck, 9 never checked"."""
+    excluded, counts = [], {"exclude": 0, "possible": 0, "recheck": 0}
+    plain = lambda text: str(text).replace(" | ", " / ")  # noqa: E731
+    for v in views:
+        if v["verdict"] == "exclude":
+            excluded.append(v)
+            counts["exclude"] += 1
+            print(f"{plain(v['name'])} | exclude | " + plain("; ".join(v["reasons"]))[:200])
+            continue
+        kinds, why = [], []
+        if v["possible"]:
+            kinds.append("possible")
+            why.append("may be " + ", ".join(f"{p['name']} ({p['verdict'] or 'no verdict'})" for p in v["possible"])
+                       + ": employer.py alias or alias --not")
+        if v["recheck"]:
+            kinds.append("recheck")
+            why.append("second check due: " + ", ".join(v["recheck"]))
+        for k in kinds:
+            counts[k] += 1
+        if kinds:
+            print(f"{plain(v['name'])} | {', '.join(kinds)} | " + plain("; ".join(why))[:240])
+    never = sum(1 for v in views if v["never_checked"])
+    print(f"checked {len(views)}: {counts['exclude']} exclude, {counts['possible']} possible, {counts['recheck']} "
+          f"recheck, {never} never checked")
+    return excluded
+
+
+def exclusion_note(view, rule_set):
+    """The note of a job whose employer is excluded: "employer excluded: " and the excluding categories' labels, or
+    the category of the person's decision. Example: "employer excluded: Defence"."""
+    labels = [r.split(": ", 1)[1].split(" (")[0] for r in view["reasons"] if r.startswith("exclude: ")]
+    for r in view["reasons"]:
+        decided = re.fullmatch(r"the person decided exclude on \S+(?: \(([^)]+)\))?", r)
+        if decided and not labels:
+            cat = decided.group(1) or ""
+            labels = [(rule_set["categories"].get(cat) or {}).get("label") or cat or "your decision"]
+    return "employer excluded: " + (", ".join(dict.fromkeys(labels)) or "the employer rules")
+
+
+def record_excluded(env, excluded, jobs_of, rule_set):
+    """check --brief --record: each excluded employer's jobs of the search file become "excluded" with the note
+    exclusion_note gives, by track.py set --file (one tracker write; the command the skill's step used by hand). A
+    job already excluded with that note, sent, or ended is left as it is, so a second run writes nothing."""
+    import subprocess
+    import tempfile
+    from trackerlib import ENDED_STATUS, note_key
+    tracker = recordlib.load(env, "tracker")[0]
+    note_field = note_key(tracker)
+    rows = {str(j.get("id")): j for j in flat_jobs(tracker)}
+    lines, same, absent = [], 0, 0
+    for v in excluded:
+        note = exclusion_note(v, rule_set)
+        for job_id in jobs_of.get(v["name"], []):
+            row = rows.get(job_id)
+            if row is None:
+                absent += 1
+            elif row.get("status") == "excluded" and row.get(note_field, "") == note:
+                same += 1
+            elif row.get("status") not in ("submitted",) + ENDED_STATUS:
+                lines.append(f"{job_id}\texcluded\t{note}\n")
+            else:
+                same += 1
+    if lines:
+        fd, batch = tempfile.mkstemp(suffix=".tsv", prefix="excluded-", dir=os.path.dirname(env.path("TRACKER")))
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("".join(lines))
+        try:
+            res = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                     "track.py"), "set", "--file", batch,
+                                  "--env", env.file], capture_output=True, text=True, encoding="utf-8")
+        finally:
+            os.remove(batch)
+        if res.returncode:
+            sys.exit(f"track.py set --file failed: {res.stderr.strip()[-300:]}")
+    print(f"recorded excluded: {len(lines)} job{'s' if len(lines) != 1 else ''} of {len(excluded)} employer"
+          f"{'s' if len(excluded) != 1 else ''} (track.py set --file); {same} already so or sent or ended"
+          + (f"; {absent} not in the tracker" if absent else ""))
+
+
 if cmd == "merge":
     rest = [a for a in args[1:] if not a.startswith("--")]
     into = el.BLACKLIST
@@ -247,8 +349,31 @@ env = jsenv.load(env_arg, __file__)
 if cmd == "check":
     rule_set = el.rules(env)
     employers = el.checks_file(env).get("employers", {})  # the summary, read once for every name
-    out = [el.check_view(env, name, rule_set, full_flag, employers) for name in args[1:]]
-    print(json.dumps(out, ensure_ascii=False, indent=1))
+    names, jobs_of = list(args[1:]), {}
+    if search_file:
+        try:
+            with open(search_file, encoding="utf-8") as fh:
+                found = json.load(fh).get("companies", [])
+        except (OSError, ValueError, AttributeError) as problem:
+            sys.exit(f"--file: {search_file} is not a search file ({type(problem).__name__})")
+        for c in found:
+            name = str(c.get("name") or "").strip()
+            if name:
+                jobs_of.setdefault(name, []).extend(str(j.get("id")) for j in c.get("jobs") or []
+                                                    if isinstance(j, dict) and j.get("id"))
+        names += [n for n in jobs_of if n not in names]
+    names = list(dict.fromkeys(names))
+    if record_flag and not (brief_flag and search_file):
+        sys.exit("--record goes with --file and --brief: employer.py check --file <search.json> --brief --record")
+    views_ = [el.check_view(env, name, rule_set, full_flag, employers) for name in names]
+    if not brief_flag:
+        print(json.dumps(views_, ensure_ascii=False, indent=1))
+        sys.exit(0)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # an employer's name the console cannot print
+    excluded = brief(views_)
+    if record_flag:
+        record_excluded(env, excluded, jobs_of, rule_set)
 elif cmd == "rules":
     print(json.dumps(el.rules(env), ensure_ascii=False, indent=1))
 elif cmd == "shared-update":

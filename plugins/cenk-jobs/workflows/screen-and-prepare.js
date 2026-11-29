@@ -82,7 +82,8 @@
 //   known         optional {name: result of `employer.py check`} - what the shared blacklist and the person's own
 //                 checks already say, so the agents confirm or update it instead of starting from nothing
 //   countsOnly    optional: return the counts only (employers, fit_ran, failed names, grades); each result stays in
-//                 the journal (workflow_args.py --script writes it, for tune-search)
+//                 the journal (workflow_args.py --script writes it, for tune-search and the daily search); without
+//                 it the list of employers, the same counts its last item (counts: true)
 // Each stage's model and short tool list are in agents/<name>.md: a default subagent starts at 66k context, these at 15k.
 // Agent labels (read back by track.py sync): prep-fit:, excl-quick:, excl-screen:, excl-verify:, excl-judge:, excl-own:, prep-jobs:,
 // write-jobs:, review-jobs:. prep-jobs: and write-jobs: work on the same prepared-jobs file; prep-fit: is the fit
@@ -679,9 +680,13 @@ const results = await pipeline(
     return { ...r, review }
   },
 )
-// A run script with its args written in (workflow_args.py --script, for tune-search): the counts only, since the
-// results of hundreds of employers do not fit its notification; each fit result is in the run's journal (0.49.0).
-if (A.countsOnly) {
+// The run's counts (0.64.0: in every return): employers, fit_ran, quick_ran, fit_stops, quick_stops, failed (the
+// names of the employers no fit check and no cheap exclusion settled) and grades (a count per raw grade, "skip" for
+// a job not to apply to). A run script with its args written in (workflow_args.py --script, for tune-search and
+// the daily search) returns these only, since the results of hundreds of employers do not fit its notification;
+// each fit result is in the run's journal (0.49.0). Any other call returns the list of employers as before, with
+// these counts as its last item, marked counts: true (variants.py funnel reads either).
+const COUNTS = (() => {
   const grades = {}
   for (const r of results.filter(Boolean)) for (const j of (r.fit && r.fit.jobs) || []) grades[j.raw_grade || 'skip'] = (grades[j.raw_grade || 'skip'] || 0) + 1
   return { employers: A.companies.length, fit_ran: results.filter(r => r && r.fit).length,
@@ -689,8 +694,9 @@ if (A.countsOnly) {
     quick_ran: results.filter(r => r && r.c.quick && (r.quick || r.route === 'quick-excluded')).length,
     quick_stops: results.filter(r => r && r.route === 'quick-excluded').length,
     failed: A.companies.filter((c, i) => !(results[i] && (results[i].fit || results[i].route === 'quick-excluded'))).map(c => c.name), grades }
-}
-return results.filter(Boolean).map(r => ({
+})()
+if (A.countsOnly) return COUNTS
+return [...results.filter(Boolean).map(r => ({
   name: r.c.name, route: r.route,
   verdict: r.final ? r.final.verdict : 'unknown',
   fits: r.fits || 0,
@@ -706,4 +712,4 @@ return results.filter(Boolean).map(r => ({
   file: r.prepReply ? fileOf(r.c.name) : null,
   written: r.written || null,
   review: r.review || null,
-}))
+})), { counts: true, ...COUNTS }]

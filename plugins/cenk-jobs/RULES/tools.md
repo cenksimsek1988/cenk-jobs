@@ -13,7 +13,8 @@ folder>/job-search.env"`.
   `--count`, `--employer`), summary, replies, sync
   (a screening run's journal; then a script check of the prepared answers, reported only: the keyed answers
   against the record, a pledge, a select's options, the guarded items, the salary. It changes no job. Example:
-  `J7: form_answers.notice_period differs from the record`),
+  `J7: form_answers.notice_period differs from the record`), which also logs the run's funnel row once a journal
+  and prints the counts per grade and these journals' jobs only (`--all`: every pending job; `--no-funnel`: no row),
   split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);
@@ -33,12 +34,17 @@ folder>/job-search.env"`.
   sync (the app's list as JSON or as lines, a line's fifth field the last activity; `-`: lines from stdin;
   `--partial`: a list of some sessions), stale-handoffs (the sessions to ask for a hand-off; a row with no name
   is named with its `add` line), set, order, show, lock, unlock.
-- `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
-  recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the employer's stated application
-  limit), split, repair-clear, import-tracker, merge.
-- `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
-  scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once), hold and
-  release (a blocked source, until the person fixes it or says skip).
+- `employer.py`: employer checks: check (`--full`; `--file <search.json> --brief`: a line for each exclude,
+  possible match or due recheck, then the counts, and with `--record` the excluded employers' jobs recorded
+  excluded. Example: `checked 25: 1 exclude, 1 possible, 2 recheck, 9 never checked`), own, record, environment,
+  decide, alias (`--not`), rules, recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the
+  employer's stated application limit), split, repair-clear, import-tracker, merge.
+- `searches.py`: saved searches: add, list, due (a `held:` or `outside the scope:` line whole once a day and when
+  new, later one counts line; it keeps the day's held and outside-the-scope lines in `searches-due.json` beside
+  the tracker; `due --all`: every line, and `due --all` and `due --json` write nothing), done, fail, sites
+  (`--add`), seen, rates, import, every, discover, scope-ok, query, suggest, rules (the title rules, checked;
+  `--write` puts the default in place once), hold and release (a blocked source, until the person fixes it or says
+  skip).
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.
@@ -50,7 +56,9 @@ folder>/job-search.env"`.
 ## Search and the funnel
 
 - `collect_postings.py`: new postings from every due script search, without a model (`--out`, `--add`,
-  `--linkedin`: the LinkedIn pages saved from Chrome).
+  `--linkedin`: the LinkedIn pages saved from Chrome). It prints counts by source and by reason left out, and
+  every line to act on; `--list`: a line per posting too. Example: `left out 14: 9 title rule, 3 seen before, 2
+  other language`.
 - `linkedin.py`: plan (the due LinkedIn searches' addresses for Chrome), wait (8 to 20 s, random).
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
@@ -61,7 +69,8 @@ folder>/job-search.env"`.
   `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
   "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
-- `workflow_args.py`: the funnel's args (`--search`); `--screen "<name>" --out <dir>`: the full employer check before
+- `workflow_args.py`: the funnel's args (`--search`; `--script <run.js>`: the run script for the Workflow tool's
+  `scriptPath`, with `--lookup` too); `--screen "<name>" --out <dir>`: the full employer check before
   a first hiring step. Each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file: the
   figure as a form gets it. Example: `"pay": "73200 EUR gross a year", "pay_typed": 75000`.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
@@ -69,7 +78,8 @@ folder>/job-search.env"`.
   whose review is not `done`. Its script check only reports: an answer that equals the record under its key may
   still answer another question. Example: `script check (reported only; the review agent decides): 6 apply jobs, 4
   would pass, 2 would not`.
-- `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order. A
+- `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order;
+  `funnel` writes nothing after the row `track.py sync` logged for the same run: never a second row. A
   variant's fit step may name the fit prompt's version, `v1` (the default) or `v2`. Example: `"fit": {"model":
   "sonnet", "prompt": "v2"}`.
 - `choices.py`: the person's cost choices: show, set, workflow, suggest, grade, fit (`--set work_languages=`).

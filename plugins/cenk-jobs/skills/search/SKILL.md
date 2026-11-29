@@ -16,10 +16,11 @@ tracker, and nothing is prepared or sent.
    `../../references/sites/linkedin-search.md` says (at most 10 pages and 60 texts). Then `collect_postings.py
    --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last finished run;
    the search file holds at most `MAX_NEW_PER_RUN` postings, the rest wait for the next run; a repost of a role
-   already applied to or declined is left out and recorded `skipped`, `reposts.py`): every due search a script can read (method
-   `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome) without a model, in the order and
-   with the filters its docstring gives; it adds the new postings to the tracker with `found_by` and the row's
-   `search` id.
+   already applied to or declined is left out and recorded `skipped`, `reposts.py`; it prints counts by source and
+   by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
+   read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
+   without a model, in the order and with the filters its docstring gives; it adds the new postings to the tracker
+   with `found_by` and the row's `search` id.
    - Remote Rocketship, one row per country: `searches.py add "Remote Rocketship Italy" "<titles>"
      source=remoterocketship board=italy` (a title becomes its page, `tech=Java` adds a stack filter), read daily.
      Himalayas (`himalayas-search board=Italy`, up to 3 pages a term) finds postings only: the funnel applies on the
@@ -41,8 +42,9 @@ tracker, and nothing is prepared or sent.
    - Its lines for the session: "outside the scope" (from `searches.py due`): one question each on the Questions
      page, `questions.py add general "Turn off the saved search <site> (<place>)? It is outside your search scope."
      options="off:Turn it off|keep:Keep it"`; the answer runs `searches.py every <id> off` or `searches.py scope-ok
-     <id>`. "no Remote Rocketship page": `searches.py query <id> "<the other titles>"`. "no text saved": read that
-     posting in Chrome and save its text as the file the line names (`../../references/sites/dover.md`).
+     <id>`. A later `due` of the same day counts the lines it printed whole before (`searches.py due --all`
+     prints them). "no Remote Rocketship page": `searches.py query <id> "<the other titles>"`. "no text saved":
+     read that posting in Chrome and save its text as the file the line names (`../../references/sites/dover.md`).
 
    Then `searches.py due` for the rest (method `agent`): a run reads only these, never every
    site again. With none saved it says so: create them first ("Saved searches"). For each, the cheapest source that
@@ -65,31 +67,37 @@ tracker, and nothing is prepared or sent.
    if so, add it as a script row (`searches.py add ... source=<kind> board=<name>`), so the script's share grows. A posting's date comes from the employer's board, since a job
    board's card dated this week is often a repost: `first_published` (Greenhouse), `publishedAt` (Ashby),
    `createdAt` (Lever).
-3. Look up each employer without a model: `employer.py check "<name>" ...`. "exclude": record the job as `excluded`
-   with its category; nothing else stops. An employer it calls "unknown, never checked" goes on, and the run report
+3. Look up the search file's employers without a model: `employer.py check --file <outDir>/search.json --brief
+   --record`: one line for each employer that is exclude, a possible match or due a recheck, then the counts
+   (`checked 25: 1 exclude, 1 possible, 2 recheck, 9 never checked`); `employer.py check "<name>" ...` for one
+   employer. "exclude": the job is recorded `excluded` with its category (`--record` does it: "recorded excluded:
+   <n> jobs"); nothing else stops. An employer it calls "unknown, never checked" goes on, and the run report
    counts such employers. A `recheck` list (a second check against the person's own rules is due)
    sends it to step 4 with `screen: true`, `known` and `own` (those categories); so does a recorded finding still to
    judge. Unknown, warn and "discuss" go to step 4 without a screen: the funnel checks fit first, and the person is
    asked about a "discuss" employer only once it answers (RULES/employers.md). Then, for every employer never
-   checked: `employer_lookup.py --file <outDir>/search.json --record` (free public data, about 6 seconds an employer,
-   no model): "exclude" stops its jobs at once; "undecided" is passed with `quick: true` and `lookup` (its line,
-   so the cheap check starts from what was found). Not excluded and `has_environment` is false: look up its employee reviews once, after a posting fits
-   (RULES.md, "Employer rules").
+   checked: `employer_lookup.py --file <outDir>/search.json --record --out <outDir>/lookup.json` (free public data,
+   about 6 seconds an employer, no model): "exclude" stops its jobs at once; "undecided" is passed with `quick:
+   true` and `lookup` (its line, so the cheap check starts from what was found). Not excluded and
+   `has_environment` is false: look up its employee reviews once, after a posting fits (RULES.md, "Employer
+   rules").
    `match` "possible" is "discuss" until Claude settles it: after the company register or the site's legal notice,
    `employer.py alias "<saved name>" "<name>"` (same employer) or `alias --not "<saved name>" "<name>"` (different);
    unsure: the job waits (`track.py set <id> needs-person`) and the page asks: `questions.py add general "Is <name>
    the same employer as <saved name>?" job=<id> options="same:Same|other:Different"`; its answer is `alias` or
    `alias --not`. Example: "Examplia" against the saved "Examplia Internet GmbH".
-4. The funnel, `workflows/screen-and-prepare.js` (Workflow tool), with the args `workflow_args.py --search
-   <outDir>/search.json --lookup <the lookup's --out file>` builds in `<outDir>/args.json` (about 8 KB; it leaves out
-   each excluded employer and names it; one jobs file per employer; the record parts, deleted after `track.py
-   sync`). Pass that file's content as the Workflow args. The funnel: the fit check and the cheap employer check
-   (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
-   employer check only for one with `screen: true`; then the form answers, the letter and the review.
-   Then `track.py sync <journal>` (a fit's skip becomes `skipped` with its reason, an apply `pending`; its `script
-   check` lines are reported only and change no job: the review agent reviewed each one; many single
-   changes by hand go in one `track.py set --file`), `variants.py funnel <the workflow's result>`, and `employer.py
-   recheck-running` (RULES/employers.md, "Running applications").
+4. The funnel, `workflows/screen-and-prepare.js`, by its run script: `workflow_args.py --search
+   <outDir>/search.json --lookup <outDir>/lookup.json --script <outDir>/run.js`, then the Workflow tool with
+   `scriptPath` `<outDir>/run.js` (the args written in; it leaves out each excluded employer and names it; one jobs
+   file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). The funnel: the
+   fit check and the cheap employer check (for a company with `quick: true`, from its lookup line) in the order
+   `variants.py order` gives; the full employer check only for one with `screen: true`; then the form answers, the
+   letter and the review. Then `track.py sync <journal>` (a fit's skip becomes `skipped` with its reason, an apply
+   `pending`; its `script check` lines are reported only and change no job: the review agent reviewed each one;
+   many single changes by hand go in one `track.py set --file`; it logs the run's funnel row and prints the counts
+   per grade and this run's jobs only, `--all` every pending job), `variants.py funnel <the workflow's result>` (after
+   that row it writes nothing: never a second row), and `employer.py recheck-running`
+   (RULES/employers.md, "Running applications").
 5. Record every finding as found (RULES.md, "Employer rules"). Postings that closed: `track.py set <id> closed`.
    Never skip a found posting as a weak fit by its title alone when the title is ambiguous (a contract or a
    remote-EU role under an off-target title): read the posting first (its `text_file`, else `fetch_jd.py <id>
@@ -106,11 +114,13 @@ None saved, a site with no alert decision yet, or the rows to tune: `../../refer
 
 ## Report
 
-One row per posting, by company and role: where, open or closed, the verdict (apply / ask / excluded / skipped)
-with its reason, the fit, and the account it needs. A posting at an employer where the person has applications
-running is shown with them, as information. Every fitting role at one employer is proposed at the same time: a
-running application there never holds another back. Example: "Acme, Staff Engineer · running there: Engineer
-(interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
+The counts and the exceptions, never a row per posting: the collector's counts, the employer check's counts and
+the sync's counts per grade; each exception on its own line: an excluded employer, a possible match, a held
+source; then each job to apply to, by company and role, with its fit and the account it needs. Example: "found 14:
+5 to apply, 7 skipped, 2 excluded; excluded: Acme Defence (defence)". A posting at an employer where the person has
+applications running is shown with them, as information. Every fitting role at one employer is proposed at the
+same time: a running application there never holds another back. Example: "Acme, Staff Engineer · running there:
+Engineer (interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
 Log it: `usage.py log search ok "<n found, n cleared>"`.
 
 The session's writes, where it has several, go in one file of lines: `records.py apply <file>`. Example: `set J9

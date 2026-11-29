@@ -1114,12 +1114,13 @@ def seen_path(env):
     return os.path.join(os.path.dirname(env.path("TRACKER")), "dashboard-checks.json")
 
 
-def seen_lines(env, today):
+def seen_lines(env, today, path=None):
     """The lines --check kept earlier today, or None: no file, one that cannot be read or is not {"at", "lines"},
     or one kept on another day. With None every line is new and the file is written again, so a fault nobody fixed
-    is printed once a day, never kept out of sight for ever."""
+    is printed once a day, never kept out of sight for ever. path: another file of the same shape (searches.py due
+    keeps its held and outside-the-scope lines in searches-due.json, 0.64.0); default seen_path(env)."""
     try:
-        with open(seen_path(env), encoding="utf-8") as fh:
+        with open(path or seen_path(env), encoding="utf-8") as fh:
             kept = json.load(fh)
         lines = kept.get("lines")
         if str(kept.get("at") or "")[:10] != today or not isinstance(lines, list):
@@ -1129,17 +1130,19 @@ def seen_lines(env, today):
     return [x for x in lines if isinstance(x, str)]
 
 
-def keep_seen(env, now, lines, kept):
+def keep_seen(env, now, lines, kept, path=None):
     """Write the lines of this --check, unless they are the ones kept today already (kept: seen_lines' answer).
-    Returns "" or, for a write that failed, the error's name: the check is done either way, and never ends on it."""
+    Returns "" or, for a write that failed, the error's name: the check is done either way, and never ends on it.
+    path: as seen_lines'."""
     if kept is not None and lines == kept:
         return ""
-    tmp = seen_path(env) + ".tmp"
+    path = path or seen_path(env)
+    tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"at": now.replace(microsecond=0).isoformat(), "lines": lines}, fh, ensure_ascii=False,
                       indent=1)
-        os.replace(tmp, seen_path(env))
+        os.replace(tmp, path)
     except OSError as e:
         try:
             os.remove(tmp)

@@ -13,7 +13,10 @@ python -I variants.py funnel <result>    log one run's funnel numbers from the w
                                          employers each of the fit check and the cheap employer check ran on and
                                          stopped (a "funnel" row in the usage log); the result is the list of
                                          companies, or the counts a --script run returns ({employers, fit_ran,
-                                         fit_stops, quick_ran, quick_stops, ...})
+                                         fit_stops, quick_ran, quick_stops, ...}). After track.py sync logged the
+                                         same run's row (the newest funnel row, of today, with the result's
+                                         fit_runs and quick_runs) it adds no second row, writes nothing and says
+                                         so; anything else appends a full row
 python -I variants.py order              "employer-first" or "fit-first" for this person: the check that stops the
                                          most employers per token runs first. Stops from the funnel rows, tokens per
                                          employer from this computer's transcripts (token_report.py); each starts
@@ -151,6 +154,19 @@ def order(env, rows):
     return f"{first} (stops per M W: {', '.join(parts)})"
 
 
+def logged_by_sync(rows, row):
+    """True when track.py sync logged this run's funnel row already (0.64.0): the newest funnel row of the log is one
+    sync wrote (it names its journal), of today, with the result's fit_runs and quick_runs. Prints one line; writes
+    nothing: the log is only appended to, and sync's row holds all four counts. Example: "track.py sync logged this
+    run's funnel row (journal.jsonl): no second row"."""
+    last = next((r for r in reversed(rows) if r.get("step") == "funnel"), None)
+    if not (last and last.get("journal") and str(last.get("time", ""))[:10] == row["time"][:10]
+            and all(last.get(k) == row[k] for k in ("fit_runs", "quick_runs"))):
+        return False
+    print(f"track.py sync logged this run's funnel row ({os.path.basename(str(last['journal']))}): no second row")
+    return True
+
+
 def main():
     args = sys.argv[1:]
     env_arg = None
@@ -181,6 +197,8 @@ def main():
                    "fit_stops": result["fit_stops"], "quick_runs": int(result.get("quick_ran") or 0),
                    "quick_stops": int(result.get("quick_stops") or 0)}
         elif isinstance(result, list):
+            # 0.64.0: the list ends with the run's counts (counts: true), which is no employer.
+            result = [r for r in result if not (isinstance(r, dict) and r.get("counts") is True)]
             row = {"time": now, "step": "funnel", "result": "ok",
                    "fit_runs": sum(1 for r in result if r.get("fit_ran")),
                    "fit_stops": sum(1 for r in result if r.get("fit_ran") and not r.get("fits")),
@@ -189,6 +207,8 @@ def main():
         else:
             sys.exit("the workflow's result is a list of companies (or {\"result\": [...]}), or the counts of a "
                      "--script run")
+        if logged_by_sync(rows, row):
+            return
         with open(log_path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row) + "\n")
         print(f"logged: fit {row['fit_stops']} of {row['fit_runs']} stopped, employer check {row['quick_stops']} "

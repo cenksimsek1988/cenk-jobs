@@ -28,6 +28,9 @@
         the fit check's model for this run; --script: also the run script, the workflow's own text with these args
         written in and a counts-only return, for the Workflow tool's scriptPath (0.49.0, tune-search: the args of
         hundreds of employers are too long to type into the call, and a workflow script reads no file).
+    workflow_args.py --search <file> [--lookup <file>] --script <run.js>
+        the daily search's run (0.64.0): --script without --list, with the lookup's verdicts, as above; the
+        Workflow tool runs <run.js> by scriptPath. args.json is written as before, for a call that passes it.
 
 Per employer of the search file it runs employer.py check's view: "exclude" leaves it out; a second check due passes
 it with screen, known and own (those categories); its verdict and ties go with it. The rest comes from the scripts the

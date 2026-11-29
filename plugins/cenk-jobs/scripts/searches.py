@@ -36,11 +36,19 @@ python -I searches.py rates                                                     
                                                                                  screened and no real fit, to ask the
                                                                                  person about
 python -I searches.py list                                                       one line per search
-python -I searches.py due [--json]                                               the searches due today; with none
+python -I searches.py due [--json] [--all]                                       the searches due today; with none
                                                                                  saved, one line that says so; --json:
                                                                                  the due rows as one JSON list. A
                                                                                  script row outside the scope (below)
                                                                                  is left out: "outside the scope: ..."
+                                                                                 A "held:" or "outside the scope:"
+                                                                                 line is whole at the day's first due
+                                                                                 and when new or changed; later the
+                                                                                 same day one counts line: "held 1,
+                                                                                 outside the scope 2: searches.py due
+                                                                                 --all" (kept in searches-due.json
+                                                                                 beside the tracker); --all: every
+                                                                                 line, nothing kept
 python -I searches.py scope-ok <id>                                              keep a row outside the scope: the
                                                                                  person said so
 python -I searches.py query <id> "<terms>"                                       a row's terms, replaced; example: a
@@ -407,21 +415,45 @@ elif cmd == "due" and "--json" in args:
     print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r) and r.get("source") not in holds],
                      ensure_ascii=False))
 elif cmd == "due":
+    # 0.64.0: a "held:" or "outside the scope:" line is printed whole at the day's first due, and at a later one only
+    # when it is new or changed; the others are one counts line. The lines of the last due are kept as
+    # export_dashboard.py --check keeps its own (seen_lines, keep_seen), in searches-due.json beside the tracker.
+    # --all: every line, and nothing kept.
+    import export_dashboard as xd
+    every = "--all" in args
     if not rows:
         print("no saved search: add one per site and query (searches.py add; searches.py sites lists the tracker's sites)")
     outside = scope_check()
+    out = []  # (kind, line): "held", "outside" or "" for a due row's line
     for source, h in sorted(holds.items()):
-        print(f"held: {source} since {h.get('since', '?')}: {h.get('cause', '?')}: its searches wait for the person's fix or skip "
-              f"(searches.py release {source})")
+        out.append(("held", f"held: {source} since {h.get('since', '?')}: {h.get('cause', '?')}: its searches wait for "
+                            f"the person's fix or skip (searches.py release {source})"))
     for r in filter(is_due, rows):
         if r.get("source") in holds:
             continue
         if outside(r):
-            print(f"outside the scope: {r['id']} {r['site']} ({r.get('place', '')}): ask the person to turn it off "
-                  f"(searches.py every {r['id']} off) or keep it (searches.py scope-ok {r['id']})")
+            out.append(("outside", f"outside the scope: {r['id']} {r['site']} ({r.get('place', '')}): ask the person "
+                                   f"to turn it off (searches.py every {r['id']} off) or keep it (searches.py scope-ok "
+                                   f"{r['id']})"))
             continue
         how = f"gmail: {r['gmail']}" if r["alert"] else f"script: {r['source']}" if r.get("method") == "script" else "no alert"
-        print(r["id"], r["site"], "|", r["query"], "|", how, "| last", r["last_checked"] or "never")
+        out.append(("", " ".join(str(x) for x in (r["id"], r["site"], "|", r["query"], "|", how, "| last",
+                                                    r["last_checked"] or "never"))))
+    state = os.path.join(os.path.dirname(env.path("TRACKER")), "searches-due.json") if env.get("TRACKER") else ""
+    now = datetime.datetime.now()
+    kept = None if every or not state else xd.seen_lines(env, today.isoformat(), state)
+    known = set(kept or [])
+    quiet = {"held": 0, "outside": 0}
+    for kind, line in out:
+        if kind and line in known:
+            quiet[kind] += 1
+        else:
+            print(line)
+    if any(quiet.values()):
+        print(", ".join(f"{label} {quiet[kind]}" for kind, label in (("held", "held"), ("outside", "outside the scope"))
+                        if quiet[kind]) + ": searches.py due --all")
+    if state and not every:
+        xd.keep_seen(env, now, [line for kind, line in out if kind], kept, state)
 elif cmd == "every":
     # every <id|source> <days|off>: how often a row is read; by source, every row of it (example: every greenhouse 7).
     # off: never due again, kept for its history; a number turns it back on.

@@ -2,8 +2,13 @@
 board's public API or the LinkedIn pages a session saved from Chrome, filtered by its terms and places, minus what the tracker already has.
 
 python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file>] [--add] [--linkedin <dir>]
-                             [--from <dir>] [--rows <ids>]
-    prints one line per new posting: company | title | place | date | link | found_by, then one line per search read.
+                             [--from <dir>] [--rows <ids>] [--list]
+    prints counts (0.64.0): per source the searches read and the new postings ("by source: greenhouse 2 searches
+    read, 5 new"), and per reason the postings left out ("left out 14: 9 title rule, 3 seen before, 2 other
+    language"); every line that asks the session to act stays whole: HELD, a search or page not read, the
+    other-language filter's notice, no Remote Rocketship page, a LinkedIn or other text to save from Chrome.
+    --list: also one line per new posting: company | title | place | date | link | found_by, one per posting left
+    out ("left out: <id> | ..."), and one per search read, as before 0.64.0.
     --rows <id,id>: only these due searches (a widening round's new rows); a listed one not due is named, not read.
     --since: where the window starts for a search never read; default the start of the last finished run in the
     usage log, else 7 days back. A search read before starts at its own last read. Postings dated before the start are left out.
@@ -521,6 +526,28 @@ def fetch(url):
             time.sleep(RETRY_WAIT)
 
 
+TITLE_LEFT = [0]  # postings the title rules left out this run (the left-out counts line)
+
+
+def left_kind(why):
+    """The reason a posting is left out, as the left-out counts line names it. Example: "repost of J7" -> "repost"."""
+    rules = (("repost of ", "repost"), ("skipped for fit", "skipped for fit before"),
+             ("(already in the tracker)", "seen before"), ("(found twice this run)", "found twice"),
+             ("other-language role", "other language"), ("applications sent (its limit)", "employer's limit"),
+             ("outside your places", "location"), ("location", "location"), ("hires only in", "location"),
+             ("works ", "location"))
+    return next((kind for words, kind in rules if words in why or why.startswith(words)), "other")
+
+
+def left_counts(left, title_left, seen_before):
+    """{reason: n} for the left-out counts line, the title rules and the links seen before first."""
+    out = {"title rule": title_left, "seen before": seen_before}
+    for why in left.values():
+        kind = left_kind(why)
+        out[kind] = out.get(kind, 0) + 1
+    return out
+
+
 def progress(line):
     """One line on stderr at once, while the run goes on: the results on stdout stay as they are."""
     print(line, file=sys.stderr, flush=True)
@@ -967,7 +994,8 @@ def main():
             opts[flag] = args[i + 1]
             del args[i:i + 2]
     add = "--add" in args
-    if [a for a in args if a != "--add"]:
+    listing = "--list" in args  # every posting's line, as before 0.64.0; the default prints counts
+    if [a for a in args if a not in ("--add", "--list")]:
         sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -1060,8 +1088,9 @@ def main():
             else:
                 kept.append((t, c, place, d, u))
         if dropped:
-            read.append(f"search {row['id']} {row['site']}: title rules left out "
-                        + ", ".join(f"{n} ({why})" for why, n in sorted(dropped.items())))
+            TITLE_LEFT[0] += sum(dropped.values())
+            read.append(("title rules", f"search {row['id']} {row['site']}: title rules left out "
+                         + ", ".join(f"{n} ({why})" for why, n in sorted(dropped.items()))))
         by = found_by(row)
         # A board's postings carry the employer's name as the search row names it, never the board's slug.
         found += [dict(title=t, company=employer_of(row, c), location=p, date=d, url=u, found_by=by, search=row["id"],
@@ -1082,7 +1111,7 @@ def main():
             seen.add(p["url"])
             p["id"] = "P" + hashlib.sha1(p["url"].encode("utf-8")).hexdigest()[:8]
             new.append(p)
-    for p in new:
+    for p in new if listing else []:
         print(" | ".join((p["company"], p["title"], p["location"], p["date"] or "-", p["url"], p["found_by"])))
     left = {}  # posting id -> why it is left out of the funnel; recorded "skipped" with --add
     # The same job from two sources in one run (the same employer and title): one screen, not two.
@@ -1154,7 +1183,7 @@ def main():
         if reached:
             left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
                          if p["id"] not in left and el.limit_hit(p["company"], reached)})
-        for p in new + backlog:
+        for p in new + backlog if listing else []:
             if p["id"] in left:
                 print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
         fresh = [p for p in new if p["id"] not in left]
@@ -1187,14 +1216,16 @@ def main():
                     continue
                 if not REMOTE_WORDS.search(html.unescape(re.sub(r"<[^>]+>", " ", text))):
                     left[p["id"]] = "location: its text says nothing of remote work (LinkedIn remote search)"
-                    print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
+                    if listing:
+                        print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
                     continue
             elif checks > 0 and not p["found_by"].startswith("script:linkedin"):
                 checks -= 1  # the posting's own page, before any token is spent on it (19 Nov: 32 of 40 out)
                 why = location_out(p, opts.get("--from"), regions)
                 if why:
                     left[p["id"]] = why
-                    print(f"left out: {p['id']} | {p['company']} | {p['title']} | {why}")
+                    if listing:
+                        print(f"left out: {p['id']} | {p['company']} | {p['title']} | {why}")
                     continue
             chosen.append(p)
         if unread:
@@ -1276,17 +1307,34 @@ def main():
         finally:
             os.remove(batch)
     # Marked read only now: a search whose postings failed to be written stays due, so none is lost to its date.
+    sources = {}
     for item in read:
         if isinstance(item, str):
             print(item)
             continue
+        if item[0] == "title rules":  # counted in the left-out line; the search's own line with --list
+            if listing:
+                print(item[1])
+            continue
         row, n, by = item
-        run("searches.py", "done", str(row["id"]), f"found={sum(1 for p in new if p['search'] == row['id'])}")
-        print(f"search {row['id']} {row['site']}: {n} matching, read")
+        new_here = sum(1 for p in new if p['search'] == row['id'])
+        run("searches.py", "done", str(row["id"]), f"found={new_here}")
+        searched, got = sources.get(row["source"], (0, 0))
+        sources[row["source"]] = (searched + 1, got + new_here)
+        if listing:
+            print(f"search {row['id']} {row['site']}: {n} matching, read")
+    if sources:
+        print("by source: " + "; ".join(f"{k} {a} search{'es' if a != 1 else ''} read, {b} new"
+                                        for k, (a, b) in sources.items()))
+    out_counts = left_counts(left, TITLE_LEFT[0], len({p["url"] for p in found} - new_urls))
+    if sum(out_counts.values()):
+        print(f"left out {sum(out_counts.values())}: " + ", ".join(f"{n} {k}" for k, n in out_counts.items() if n)
+              + ("" if listing else " (--list: every posting's line)"))
     if LANGUAGE_LEFT:
         print("Remote Rocketship postings left out for a required language the records do not list: "
               + ", ".join(f"{k} {v}" for k, v in sorted(LANGUAGE_LEFT.items())))
-    print(f"{len(new)} new postings from {sum(1 for x in read if not isinstance(x, str))} searches read by script"
+    searches_read = sum(1 for x in read if isinstance(x, tuple) and len(x) == 3)
+    print(f"{len(new)} new postings from {searches_read} searches read by script"
           + (", added to the tracker" if add and new else "") + f"; window from {run_start:%Y-%m-%d %H:%M}")
 
 

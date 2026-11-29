@@ -1864,7 +1864,7 @@ cat >"$T/cp-src/greenhouse-acme.json" <<'EOF'
 ]}
 EOF
 echo "REMOTE_REGIONS=EU, Europe" >>"$ENVF"
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/cp-src" --out "$T/cp-search.json" --add --env "$ENVF" >"$T/cp.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/cp-src" --out "$T/cp-search.json" --add --env "$ENVF" >"$T/cp.out" 2>&1
 check "collect_postings: the title and place filters, remote kept, the tracker's link dropped; a board's first read whole" sh -c '
     grep -q "^Acme | Senior Engineer | Rome, Italy | 2026-11-12 | https://boards.example.com/acme/jobs/1 | script:greenhouse:acme$" "$1" &&
     grep -q "| Platform Engineer | Remote |" "$1" && grep -q "| Cloud Engineer | Remote, EU |" "$1" &&
@@ -1898,7 +1898,7 @@ echo 429 >"$T/cp-src/linkedin-search.status"
 searches add LinkedIn "developer" source=linkedin place="Milan" >/dev/null 2>&1
 searches add LinkedIn "developer" source=linkedin place="Turin" >/dev/null 2>&1
 echo "MAX_NEW_PER_RUN=1" >>"$ENVF"
-"$PY" -I "$S/collect_postings.py" --from "$T/cp-src" --out "$T/cp2.json" --env "$ENVF" >"$T/cp2.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --from "$T/cp-src" --out "$T/cp2.json" --env "$ENVF" >"$T/cp2.out" 2>&1
 check "collect_postings: the window starts at the last finished run's start" grep -q "window from 2026-11-12 19:00$" "$T/cp2.out"
 check "collect_postings 0.50.3: 2 refusals in a row hold the source; due names it and leaves its rows out" sh -c '
     grep -q "^HELD linkedin: 2 refusals in a row (HTTP 429), " "$1" &&
@@ -1916,14 +1916,14 @@ rm -f "$T/cp-src/linkedin-search.status"
 check "collect_postings --out: at most MAX_NEW_PER_RUN jobs; the tracker's unprepared finds wait" sh -c '
     grep -q "^1 postings for this run.s funnel (MAX_NEW_PER_RUN=1); 5 wait for the next run$" "$1" &&
     "$2" -I "$3/dq.py" "$4" "sum(len(c[\"jobs\"]) for c in R[\"companies\"]) == 1"' _ "$T/cp2.out" "$PY" "$T" "$T/cp2.json"
-"$PY" -I "$S/collect_postings.py" --from "$T/cp-src" --env "$ENVF" >/dev/null 2>&1
+"$PY" -I "$S/collect_postings.py" --list --from "$T/cp-src" --env "$ENVF" >/dev/null 2>&1
 searches list >"$T/cp-list.out" 2>&1
 check "searches fail: a board that answers 404 twice is gone, not due, and listed so" sh -c '
     grep -q "Gone board .* gone since" "$1" && ! "$2" -I "$3/searches.py" due --env "$4" | grep -q "Gone board"' \
     _ "$T/cp-list.out" "$PY" "$S" "$ENVF"
 searches add "Examplia (ashby)" "engineer" source=ashby board=examplia >/dev/null 2>&1
 echo '{"jobs": [{"title": "Backend Engineer", "location": "Remote", "jobUrl": "https://jobs.example.com/examplia/9", "publishedAt": "2026-11-16T08:00:00Z"}]}' >"$T/cp-src/ashby-examplia.json"
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/cp-src" --env "$ENVF" >"$T/cp-ashby.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/cp-src" --env "$ENVF" >"$T/cp-ashby.out" 2>&1
 check "collect_postings: a site named \"<employer> (ashby)\" gives the employer without the board" \
     grep -q "^Examplia | Backend Engineer | Remote | " "$T/cp-ashby.out"
 check "searches add: a script search without terms is refused when ROLE_TERMS is not set" sh -c '
@@ -2299,7 +2299,7 @@ echo "ROLE_TERMS=engineer, architect" >>"$ENVF"
 searches add "Acme" "" source=greenhouse board=acme employer=Acme >/dev/null 2>&1
 searches add remoteok "engineer, architect" source=remoteok mode=remote >/dev/null 2>&1
 searches add "LinkedIn Italy" "staff engineer java, principal architect" source=linkedin place=Italy mode=remote >/dev/null 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/s38-src" --out "$T/s38-search.json" --add --env "$ENVF" >"$T/s38.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/s38-src" --out "$T/s38-search.json" --add --env "$ENVF" >"$T/s38.out" 2>&1
 check "0.38 collect: title rules leave titles out before any text; a feed posting outside the scope's regions never comes" sh -c '
     grep -q "^search 1 Acme: title rules left out 1 (a word you drop), 1 (level too low)$" "$1" && ! grep -q "Gamma" "$1"' _ "$T/s38.out"
 check "0.38 collect: one job on a board and a feed is screened once (the board kept); a fit skip of 30 days stands" sh -c '
@@ -2519,7 +2519,7 @@ searches add "Remote Rocketship Italy" "java engineer, principal engineer" sourc
 searches add "Workable search" "team lead" source=workable-search >/dev/null 2>&1
 searches add "Himalayas Italy" "java engineer" source=himalayas-search board=Italy >/dev/null 2>&1
 for n in 1 2 3; do searches add "Jobicy $n" "java engineer" source=jobicy >/dev/null 2>&1; done
-"$PY" -I "$S/collect_postings.py" --from "$T/s41-src" --out "$T/s41-search.json" --add --env "$ENVF" >"$T/s41.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --from "$T/s41-src" --out "$T/s41-search.json" --add --env "$ENVF" >"$T/s41.out" 2>&1
 check "Remote Rocketship: postings from __NEXT_DATA__, entry-level left out; the posting's own page decides its location" sh -c '
     grep -q "^Acme | Staff Java Engineer | Remote, Italy |" "$1" && ! grep -q "Junio" "$1" &&
     grep -q "| Kappa | Principal Engineer | location on its own page: Poland$" "$1" &&
@@ -3127,7 +3127,7 @@ for j in data["jobs"]:
         j["unread"] = "2026-11-19"
 json.dump(data, open(sys.argv[1], "w", encoding="utf-8"))
 PYEOF
-"$PY" -I "$S/collect_postings.py" --from "$T/rr443" --out "$T/rr443.json" --env "$ENVF" >"$T/rr443.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --from "$T/rr443" --out "$T/rr443.json" --env "$ENVF" >"$T/rr443.out" 2>&1
 check "collect 0.44.3: a Remote Rocketship title with no page is skipped and named; only a row with none fails" sh -c '
     grep -q "^no Remote Rocketship page: https://www.remoterocketship.com/country/spain/jobs/staff: drop that title or stack from search 4 " "$1" &&
     "$2" -I "$3/dq.py" "$4" "[(r[\"site\"], r.get(\"fails\", 0)) for r in R[\"searches\"] if r.get(\"source\") == \"remoterocketship\"] == [(\"Remote Rocketship Spain\", 0), (\"Remote Rocketship Gone\", 1)]"' \
@@ -3583,14 +3583,14 @@ if sys.argv[2] == "again":
 json.dump({"jobs": jobs}, open(sys.argv[1], "w", encoding="utf-8"))
 PYEOF
 "$PY" -I "$T/mk46b.py" "$T/r46b-src/greenhouse-acme.json" first
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r46b-src" --out "$T/r46b.json" --add --env "$ENVF" >"$T/r46b.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r46b-src" --out "$T/r46b.json" --add --env "$ENVF" >"$T/r46b.out" 2>&1
 check "collect 0.46.0: a board's first read takes its older postings; a region-only place passes; the list's text is the text_file" sh -c '
     grep -q "^Acme | Senior Engineer | Rome, Italy | 2026-10-20 | " "$1" && grep -q "^Acme | Platform Engineer | EMEA | " "$1" &&
     grep -q "^1 posting texts saved for the fit check (boards. lists, LinkedIn pages from Chrome)$" "$1" &&
     "$2" -I "$3/dq.py" "$4" "sorted((j[\"title\"], bool(j.get(\"text_file\"))) for c in R[\"companies\"] for j in c[\"jobs\"]) == [(\"Analyst\", False), (\"Platform Engineer\", False), (\"Senior Engineer\", True)]" &&
     grep -q "Lead the payments platform team in Rome." "$5"/apply/postings/P*.md' _ "$T/r46b.out" "$PY" "$T" "$T/r46b.json" "$H"
 "$PY" -I "$T/mk46b.py" "$T/r46b-src/greenhouse-acme.json" again
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r46b-src" --env "$ENVF" >"$T/r46b2.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r46b-src" --env "$ENVF" >"$T/r46b2.out" 2>&1
 check "collect 0.46.0: a board read before keeps its window: an older posting stays out" sh -c '
     ! grep -q "Old Engineer" "$1" && grep -q "^0 new postings from 1 searches read by script" "$1"' _ "$T/r46b2.out"
 mkhome "$T/r46" flat
@@ -3665,7 +3665,7 @@ check "track reopen --apply --per-day 0.46.0: back to found with the old fit res
     "$("$PY" -I -c 'import datetime; print(datetime.date.today() + datetime.timedelta(days=1))')" \
     "$("$PY" -I -c 'import datetime; print(datetime.date.today())')"
 mkdir -p "$T/r46-src"
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r46-src" --out "$T/r46.json" --env "$ENVF" >"$T/r46-collect.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r46-src" --out "$T/r46.json" --env "$ENVF" >"$T/r46-collect.out" 2>&1
 check "collect 0.46.0: a reopened job joins the funnel on its reopened day, whoever found it (0.47.0: any found job too)" sh -c '
     "$1" -I "$2/dq.py" "$3" "sorted(j[\"id\"] for c in R[\"companies\"] for j in c[\"jobs\"]) == [\"K1\", \"K7\"]"' _ "$PY" "$T" "$T/r46.json"
 check "workflow 0.50.3: the fit check never fetches a LinkedIn job; no script names the guest pages" sh -c '
@@ -3724,7 +3724,7 @@ with open(tracker, "w", encoding="utf-8") as f:
     json.dump({"jobs": [fit("R1", "Senior Platform Lead (Remote)"), fit("R2", 'Lead "Core" Engineer, Data')]}, f)
 PYEOF
 searches add "Remote Rocketship Europe" "tech lead, engineering manager" source=remoterocketship board=europe >/dev/null 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r462-src" --out "$T/r462.json" --env "$ENVF" >"$T/r462.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r462-src" --out "$T/r462.json" --env "$ENVF" >"$T/r462.out" 2>&1
 check "collect 0.46.2: a Remote Rocketship title it does not know gives the generic list: skipped like a 404, never read" sh -c '
     grep -q "^no Remote Rocketship page for that title: https://www.remoterocketship.com/country/europe/jobs/tech-lead gave the generic list" "$1" &&
     "$2" -I "$3/dq.py" "$4" "[j[\"title\"] for c in R[\"companies\"] for j in c[\"jobs\"]] == [\"Engineering Manager\"]"' \
@@ -3986,7 +3986,7 @@ for board in ("europe", "portugal"):
         f.write('<html><script id="__NEXT_DATA__" type="application/json">' + json.dumps(data) + "</script></html>")
 PYEOF
 SECOND=$("$PY" -I -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(max(r["id"] for r in d["searches"]))' "$H/apply/searches.json")
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r466-src" --rows "$SECOND,999" --env "$ENVF" >"$T/r466-rows.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r466-src" --rows "$SECOND,999" --env "$ENVF" >"$T/r466-rows.out" 2>&1
 check "collect --rows 0.46.6: a widening round reads only its own rows and names a listed one that is not due" sh -c '
     grep -q "^search $2 Remote Rocketship Portugal: " "$1" && ! grep -q "^search [0-9]* Remote Rocketship Europe" "$1" &&
     grep -q "^--rows: not due, not read: 999" "$1"' _ "$T/r466-rows.out" "$SECOND"
@@ -4361,7 +4361,7 @@ check "track add --file 0.47.0: new jobs are found with their fields; a known id
     _ "$T/r470-add.out" "$T/r470-add2.out" "$PY" "$T" "$H/apply/targets.json"
 searches add "Beta careers" "analyst" alert=no >/dev/null 2>&1
 mkdir -p "$T/r470-src"
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r470-src" --out "$T/r470-search.json" --env "$ENVF" \
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r470-src" --out "$T/r470-search.json" --env "$ENVF" \
     >"$T/r470-collect.out" 2>&1
 check "collect 0.47.0: a found job never prepared joins the funnel whoever found it; a discovery source's keeps its note" sh -c '
     "$1" -I "$2/dq.py" "$3" "sorted(j[\"id\"] for c in R[\"companies\"] for j in c[\"jobs\"]) == sorted([\"E1\", \"J3\", \"P0000001\", \"P0000003\", \"P0000004\", \"P0000005\", \"P\" + __import__(\"hashlib\").sha1(b\"https://example.com/z1\").hexdigest()[:8]])" &&
@@ -4592,11 +4592,11 @@ PYEOF
 searches add "Acme jobs" "engineer" source=ashby board=acme >/dev/null 2>&1
 searches add "LinkedIn Rome" "java" source=linkedin place=Rome >/dev/null 2>&1
 searches add "WWR" "" source=weworkremotely >/dev/null 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r480-src" --env "$ENVF" >"$T/r480-a.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r480-src" --env "$ENVF" >"$T/r480-a.out" 2>&1
 "$PY" -I "$S/searches.py" rules --env "$ENVF" >"$T/r480-rules0.out" 2>&1; echo "exit $?" >>"$T/r480-rules0.out"
 "$PY" -I "$S/searches.py" rules --write --env "$ENVF" >"$T/r480-rules1.out" 2>&1
 "$PY" -I "$S/searches.py" rules --write --env "$ENVF" >"$T/r480-rules2.out" 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r480-src" --env "$ENVF" >"$T/r480-b.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r480-src" --env "$ENVF" >"$T/r480-b.out" 2>&1
 check "collect 0.48.0: a board posting passes by its second place; WWR is read; without rules a LinkedIn row's term filters" sh -c '
     grep -q "^Acme | Platform Engineer | Rome, Italy | 2026-11-20 | https://jobs.example.com/acme/1 | script:ashby:acme$" "$1" &&
     ! grep -q "Data Engineer" "$1" &&
@@ -4618,8 +4618,8 @@ check "searches rules 0.48.0: a rule that is no regular expression is named, and
 cp "$S/../templates/search-rules-example.json" "$H/apply/search-rules.json"
 { cat "$ENVF"; echo "ROW_TERMS=filter"; } >"$H/filter.env"
 { cat "$ENVF"; echo "ROW_TERMS=sometimes"; } >"$H/bad-terms.env"
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r480-src" --env "$H/filter.env" >"$T/r480-c.out" 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r480-src" --env "$H/bad-terms.env" >"$T/r480-d.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r480-src" --env "$H/filter.env" >"$T/r480-c.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r480-src" --env "$H/bad-terms.env" >"$T/r480-d.out" 2>&1
 echo "exit $?" >>"$T/r480-d.out"
 "$PY" -I "$S/searches.py" rules --env "$H/filter.env" >"$T/r480-rules4.out" 2>&1
 check "collect 0.48.0: ROW_TERMS=filter keeps a row's terms as its title filter; another value is refused" sh -c '
@@ -4992,7 +4992,7 @@ json.dump({"postings": [post(4700000002, "Platform Engineer", "Milan, Lombardy, 
 open(os.path.join(sys.argv[1], "3.json"), "w", encoding="utf-8").write('{"postings": [{"title": "cut off')
 open(os.path.join(sys.argv[1], "4.json"), "w", encoding="utf-8").write('[]')
 PYEOF
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --linkedin "$T/l53-li" --out "$T/l53-search.json" --add --env "$ENVF" >"$T/l53.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --linkedin "$T/l53-li" --out "$T/l53-search.json" --add --env "$ENVF" >"$T/l53.out" 2>&1
 check "collect 0.50.3: the saved pages are read, links kept as /jobs/view/<number>/; a row without its page stays due" sh -c '
     grep -q "^Acme | Backend Engineer | Rome, Lazio, Italy | 2026-11-26 | https://www.linkedin.com/jobs/view/4700000001/ | script:linkedin:search$" "$1" &&
     grep -q "^search 2 LinkedIn 2: not read (not read in Chrome (linkedin.py plan; " "$1" &&
@@ -5287,7 +5287,7 @@ assert choices.title_technology({"text": "Senior Software Engineer"}) == ""
 PYEOF
 check "grade 0.52.0: the workflow and choices.py hold one list of role words"     "$PY" -I "$T/t52c.py" "$S" "$S/../workflows/screen-and-prepare.js"
 searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
-"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/from52" --out "$T/c52-search.json" --add --env "$ENVF" >"$T/c52.out" 2>&1
+"$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/from52" --out "$T/c52-search.json" --add --env "$ENVF" >"$T/c52.out" 2>&1
 check "collect 0.52.0: a lead added by hand is not left out by its place label; a script's posting with that label is" sh -c '
     grep -q "^left out: S1 | Sigma Co | Backend Engineer | outside your places: Remote, Germany$" "$1" &&
     ! grep -q "^left out: H1 " "$1" &&
@@ -8519,7 +8519,7 @@ f62() { "$PY" -I "$T/f62.py" "$@"; }
 # run62 <name> <command ...>: the command's stdout in n62-<name>.out; its stderr, then its exit code, in
 # n62-<name>.err.
 run62() { name62=$1; shift; "$@" >"$T/n62-$name62.out" 2>"$T/n62-$name62.err"; echo "exit=$?" >>"$T/n62-$name62.err"; }
-c62() { "$PY" -I "$S/collect_postings.py" "$@" --env "$ENVF"; }
+c62() { "$PY" -I "$S/collect_postings.py" --list "$@" --env "$ENVF"; }
 v62() { "$PY" -I "$S/variants.py" "$@" --env "$ENVF"; }
 w62() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
 use "$T/h62"
@@ -9957,6 +9957,525 @@ fi
 check "make_letter_pdf 0.63.0: --write-back writes both paths once; a file broken meanwhile is one line, exit 1" \
     t63 letter
 check "0.63.0 text: the tools rule, the search skill, the scripts' help, the workflow's arguments" t63 text
+# --- 0.64.0 (the plan's commit 12): the search prints counts and exceptions ---
+# h64e: a search file of three made-up employers (one excluded by the person's decision, one a possible match of a
+# saved employer, one never checked) for employer.py check --brief and workflow_args.py --script; h64c and h64l: the
+# collector on a made-up Greenhouse board and two refused Lever boards (--from), then searches.py due; h64s, h64n,
+# h64o: one run's journal for track.py sync, then variants.py funnel with the counts, with nothing, with the list.
+for h64 in h64e h64c; do mkhome "$T/$h64" flat; done
+for h64 in h64s; do mkhome "$T/$h64" old; done
+cat >"$T/f64.py" <<'PYEOF'
+import json
+import os
+import sys
+
+link = lambda n: f"https://boards.greenhouse.io/acme/jobs/{n}"  # noqa: E731
+REQS = [{"text": "Java", "place": "must", "level": "hands_on"}]
+
+
+def fit_job(i, **more):
+    return dict({"id": i, "title": "Engineer " + i, "apply_url": "https://example.com/" + i.lower(), "open": "yes",
+                 "action": "apply", "reason": "fits", "platform": "Greenhouse", "variant": "Backend", "salary": 0,
+                 "letter_field": "no", "questions": [], "must_haves": ["Java"], "hires_in": [], "read": "full",
+                 "requirements": REQS, "gaps": []}, **more)
+
+
+HARD = [{"kind": "hard", "what": "on-site in Oslo"}]
+# The run: Epsilon Co's E1 fits (high); Gamma Inc's J3 is a hard gap, so its fit check stops it; Gamma Inc's cheap
+# check started and returned nothing.
+FITS = {"Epsilon Co": [fit_job("E1")],
+        "Gamma Inc": [fit_job("J3", action="skip", reason="on-site in Oslo", gaps=HARD)]}
+COUNTS = {"employers": 2, "fit_ran": 2, "fit_stops": 1, "quick_ran": 1, "quick_stops": 0, "failed": [],
+          "grades": {"high": 1, "hard": 1}}
+# A long-shot to apply to (two soft gap kinds), cut by LONG_SHOTS_PER_DAY=0; a cheap check that finds a direct
+# defence tie, which the rules of that run exclude.
+LONG_SHOT = fit_job("D1", gaps=[{"kind": "stack", "what": "Go"}, {"kind": "scope", "what": "staff role"}])
+QUICK_EXCLUDE = {"verdict": "allow", "hits": [], "ties": [], "notes": "", "checks": [
+    {"category": "defence", "status": "flagged", "level": "direct", "fact": "made up",
+     "source_url": "https://example.com/d"}]}
+LISTED = [{"name": "Epsilon Co", "route": "not-screened", "fits": 1, "fit_ran": True, "quick_ran": False},
+          {"name": "Gamma Inc", "route": "no-fit", "fits": 0, "fit_ran": True, "quick_ran": True},
+          dict(COUNTS, counts=True)]
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def main(mode, home, *more):
+    if mode == "employers":
+        write(f"{home}/apply/employer-checks.json", {"_about": "made up", "employers": {
+            "Acme Defence Systems": {"checks": {}, "verdict": "exclude", "verdict_date": "2026-11-01",
+                                     "decisions": [{"date": "2026-11-02", "verdict": "exclude",
+                                                    "category": "defence"}]},
+            "Acme Arms Ltd": {"checks": {}, "verdict": "exclude", "verdict_date": "2026-11-01",
+                              "decisions": [{"date": "2026-11-02", "verdict": "exclude",
+                                             "category": "defence-industry"}]},
+            "Examplia Internet GmbH": {"checks": {}, "verdict": "allow", "verdict_date": "2026-11-01"}}})
+        write(f"{home}/apply/targets.json", {"jobs": [
+            {"id": "X1", "company": "Acme Defence Systems", "title": "Engineer", "url": "https://example.com/x1",
+             "status": "found", "note": ""},
+            {"id": "X2", "company": "Acme Defence Systems", "title": "Lead", "url": "https://example.com/x2",
+             "status": "submitted", "note": "sent", "applied": "2026-11-20"},
+            {"id": "X5", "company": "Acme Arms Ltd", "title": "Engineer", "url": "https://example.com/x5",
+             "status": "found", "note": ""},
+            {"id": "X3", "company": "Examplia", "title": "Engineer", "url": "https://example.com/x3",
+             "status": "found", "note": ""},
+            {"id": "X4", "company": "Zetaxample Labs", "title": "Engineer", "url": "https://example.com/x4",
+             "status": "found", "note": ""}]})
+        job = lambda i, name: {"id": i, "title": "Engineer", "url": f"https://example.com/{i.lower()}",  # noqa: E731
+                               "location": "Rome, Italy", "date": "2026-11-28", "found_by": "script:greenhouse:acme",
+                               "apply_url": f"https://example.com/{i.lower()}"}
+        write(more[0], {"companies": [
+            {"name": "Acme Defence Systems", "jobs": [job("X1", ""), job("X2", ""), job("X9", "")]},
+            {"name": "Acme Arms Ltd", "jobs": [job("X5", "")]},
+            {"name": "Examplia", "jobs": [job("X3", "")]}, {"name": "Zetaxample Labs", "jobs": [job("X4", "")]}]})
+        write(more[1], {"Zetaxample Labs": {"verdict": "undecided", "why": "no single Wikidata item matches the name"}})
+    elif mode == "board":  # one Greenhouse board; two Lever boards that answer 429
+        src = more[0]
+        posting = lambda n, title, place: {  # noqa: E731
+            "title": title, "location": {"name": place}, "absolute_url": link(n),
+            "first_published": "2026-11-27T08:00:00Z", "content": "&lt;p&gt;Build things.&lt;/p&gt;"}
+        write(f"{src}/greenhouse-acme.json", {"jobs": [
+            posting(101, "Backend Engineer", "Rome, Italy"), posting(102, "Sales Engineer", "Rome, Italy"),
+            posting(103, "Platform Engineer", "Rome, Italy"), posting(104, "Data Engineer", "Rome, Italy")]})
+        for board in ("beta", "gamma"):
+            write(f"{src}/lever-{board}.status", "429")
+        write(f"{home}/apply/search-rules.json", {"no": "sales"})
+    elif mode == "sync":  # the run's journal; Gamma Inc's cheap check started and returned nothing
+        tmp = more[0]
+        rows = []
+        for n, (name, jobs) in enumerate(FITS.items()):
+            rows += [{"type": "started", "agentId": f"f{n}", "label": "prep-fit:" + name},
+                     {"type": "result", "agentId": f"f{n}", "result": {"company": name, "jobs": jobs}}]
+        rows.append({"type": "started", "agentId": "q1", "label": "excl-quick:Gamma Inc"})
+        write(f"{tmp}/j64.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+        write(f"{tmp}/counts64.json", COUNTS)
+        write(f"{tmp}/list64.json", LISTED)
+    elif mode == "exact":  # one run as the workflow stub runs it (p64.js, case exact): a fit cut, a cheap exclusion
+        tmp = more[0]
+        data = json.load(open(f"{home}/apply/targets.json", encoding="utf-8"))
+        data["companies"] += [{"name": n, "verdict": "", "jobs": [{"id": i, "title": "Engineer", "status": "found",
+                                                                    "url": f"https://example.com/{i.lower()}",
+                                                                    "outcome": ""}]}
+                              for n, i in (("Delta Co", "D1"), ("Omega Co", "O9"))]
+        write(f"{home}/apply/targets.json", data)
+        write(f"{home}/apply/employer-rules.json", {"categories": {"defence": {"action": "exclude"}}})
+        rows = [{"type": "started", "agentId": "d1", "label": "prep-fit:Delta Co"},
+                {"type": "result", "agentId": "d1", "result": {"company": "Delta Co", "jobs": [LONG_SHOT]}},
+                {"type": "started", "agentId": "o1", "label": "excl-quick:Omega Co"},
+                {"type": "result", "agentId": "o1", "result": QUICK_EXCLUDE}]
+        write(f"{tmp}/jx64.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+    elif mode == "runs":  # run A: two cheap checks, one excluding; run B: an employer check alone, and its 0/0
+        tmp = more[0]
+        rows = [{"type": "started", "agentId": "a1", "label": "excl-quick:Acme Corp"},
+                {"type": "result", "agentId": "a1", "result": dict(QUICK_EXCLUDE, verdict="exclude")},
+                {"type": "started", "agentId": "a2", "label": "excl-quick:Gamma Inc"},
+                {"type": "result", "agentId": "a2", "result": {"verdict": "allow", "hits": [], "ties": [],
+                                                               "checks": [], "notes": ""}}]
+        write(f"{tmp}/ja64.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+        rows = [{"type": "started", "agentId": "b1", "label": "excl-screen:Epsilon Co"},
+                {"type": "result", "agentId": "b1", "result": {"verdict": "allow", "hits": [], "ties": [],
+                                                               "checks": [], "notes": ""}}]
+        write(f"{tmp}/jb64.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+        write(f"{tmp}/countsb64.json", dict(COUNTS, employers=1, fit_ran=0, fit_stops=0, quick_ran=0, quick_stops=0,
+                                            grades={}))
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f64() { "$PY" -I "$T/f64.py" "$@"; }
+# run64 <name> <command ...>: the command's stdout in n64-<name>.out; its stderr, then its exit code, in n64-<name>.err.
+run64() { name64=$1; shift; "$@" >"$T/n64-$name64.out" 2>"$T/n64-$name64.err"; echo "exit=$?" >>"$T/n64-$name64.err"; }
+c64() { "$PY" -I "$S/collect_postings.py" "$@" --env "$ENVF"; }
+v64() { "$PY" -I "$S/variants.py" "$@" --env "$ENVF"; }
+w64() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
+# The employer check of a search file: brief alone, then with --record twice; the run script with the lookup.
+use "$T/h64e"
+mkdir -p "$T/r64"
+f64 employers "$H" "$T/r64/search.json" "$T/r64/lookup.json"
+cp "$H/apply/targets.json" "$T/t64-before.json"
+run64 brief employer check --file "$T/r64/search.json" --brief
+cp "$H/apply/targets.json" "$T/t64-brief.json"
+run64 record employer check --file "$T/r64/search.json" --brief --record
+cp "$H/apply/targets.json" "$T/t64-record.json"
+run64 record2 employer check --file "$T/r64/search.json" --brief --record
+run64 one employer check "Examplia"
+run64 lonely employer check "Examplia" --record
+run64 script w64 --search "$T/r64/search.json" --lookup "$T/r64/lookup.json" --script "$T/r64/run.js"
+# The collector: the same folder twice, read by default and with --list.
+use "$T/h64c"
+searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
+searches add "Beta jobs" "engineer" source=lever board=beta >/dev/null 2>&1
+searches add "Gamma jobs" "engineer" source=lever board=gamma >/dev/null 2>&1
+track add S1 "Acme" "Platform Engineer" "https://boards.greenhouse.io/acme/jobs/103" >/dev/null 2>&1
+f64 board "$H" "$T/r64-src"
+cp -R "$T/h64c" "$T/h64l"
+mkdir -p "$T/r64c" "$T/r64l"
+run64 collect c64 --since 2026-11-01 --from "$T/r64-src" --out "$T/r64c/search.json" --add
+use "$T/h64l"
+run64 collect-list c64 --since 2026-11-01 --from "$T/r64-src" --out "$T/r64l/search.json" --add --list
+# searches.py due: the day's first call whole, then counts; --all; a new hold whole at once.
+use "$T/h64c"
+"$PY" -I "$S/career_view.py" scope --set any_mode_places=Springfield --env "$ENVF" >/dev/null 2>&1
+searches add "LinkedIn Berlin" "engineer" source=linkedin place=Berlin mode=any >/dev/null 2>&1
+run64 due1 searches due
+run64 due2 searches due
+cp "$H/apply/searches-due.json" "$T/sd64-before.json"
+run64 due-all searches due --all
+cp "$H/apply/searches-due.json" "$T/sd64-all.json"
+run64 due3 searches due
+searches hold remotive "a made-up refusal, 2026-11-29" >/dev/null 2>&1
+run64 due4 searches due
+cp "$H/apply/searches-due.json" "$T/sd64-4.json"
+run64 due-json searches due --json
+cp "$H/apply/searches-due.json" "$T/sd64-json.json"
+# track.py sync logs the run's funnel row once; variants.py funnel then completes it (counts, or the list).
+use "$T/h64s"
+f64 sync "$H" "$T"
+cp -R "$T/h64s" "$T/h64n"
+cp -R "$T/h64s" "$T/h64o"
+run64 sync track sync "$T/j64.jsonl"
+run64 sync-again track sync "$T/j64.jsonl"
+cp "$H/apply/usage-log.jsonl" "$T/u64-before.jsonl"
+run64 funnel v64 funnel "$T/counts64.json"
+cp "$H/apply/usage-log.jsonl" "$T/u64-once.jsonl"
+run64 funnel-again v64 funnel "$T/counts64.json"
+cp "$H/apply/usage-log.jsonl" "$T/u64-twice.jsonl"
+run64 sync-all track sync "$T/j64.jsonl" --all
+use "$T/h64n"
+run64 sync-none track sync "$T/j64.jsonl" --no-funnel
+run64 funnel-none v64 funnel "$T/counts64.json"
+use "$T/h64o"
+run64 sync-old track sync "$T/j64.jsonl"
+run64 funnel-list v64 funnel "$T/list64.json"
+# The same run as the workflow stub's case exact: sync's counts are the workflow's.
+mkhome "$T/h64x" old
+use "$T/h64x"
+echo "EMPLOYER_RULES=apply/employer-rules.json" >>"$ENVF"
+for k64 in APPLY_FITS=high LONG_SHOTS_PER_DAY=0 WEAK_PER_DAY=0; do
+    "$PY" -I "$S/choices.py" set "$k64" --env "$ENVF" >/dev/null 2>&1
+done
+f64 exact "$H" "$T"
+run64 sync-exact track sync "$T/jx64.jsonl"
+# Run A's sync row of today (no fit, two cheap checks), then run B: an employer check alone, whose counts are 0/0.
+mkhome "$T/h64a" old
+use "$T/h64a"
+f64 runs "$H" "$T"
+run64 sync-a track sync "$T/ja64.jsonl"
+run64 sync-b track sync "$T/jb64.jsonl"
+cp "$H/apply/usage-log.jsonl" "$T/u64a-before.jsonl"
+run64 funnel-b v64 funnel "$T/countsb64.json"
+if command -v node >/dev/null 2>&1; then
+    # The workflow as it is and the run script workflow_args.py wrote, run with an agent that answers at once (as
+    # the 0.61.0 and 0.62.0 checks run it): what each returns.
+    cat >"$T/p64.js" <<'EOF'
+const fs = require('fs')
+const [file, runFile, outFile] = process.argv.slice(2)
+const BASE = { masterRecord: 'C:/made-up/career.json', searchFile: 'C:/made-up/run/search.json',
+  outDir: 'C:/made-up/run', scripts: 'C:/made-up/scripts', python: 'python', envFile: 'C:/made-up/job-search.env',
+  bodiesDir: 'C:/made-up/bodies', lettersDir: 'C:/made-up/letters', tag: 't64', person: 'Jane Doe',
+  order: 'employer-first',
+  companies: [{ name: 'Acme' }, { name: 'Beta Ltd' }, { name: 'Gamma Inc', quick: true, lookup: 'made up' }] }
+const REQS = [{ text: 'Java', place: 'must', level: 'hands_on' }]
+const job = (id, more) => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id, open: 'yes',
+  action: 'apply', reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0, letter_field: 'no',
+  questions: [], must_haves: ['Java'], hires_in: [], read: 'full', requirements: REQS, gaps: [], ...more })
+// Acme: one high fit; Beta Ltd: a hard gap only (a fit stop); Gamma Inc: no fit answer (failed).
+const FITS = { Acme: [job('A1', {})],
+  'Beta Ltd': [job('B1', { action: 'skip', gaps: [{ kind: 'hard', what: 'Oslo' }] })],
+  'Delta Co': [job('D1', { gaps: [{ kind: 'stack', what: 'Go' }, { kind: 'scope', what: 'staff role' }] })] }
+// Case exact: the run of fixture f64.py exact (LONG_SHOT, QUICK_EXCLUDE) with that home's settings: APPLY_FITS=high,
+// LONG_SHOTS_PER_DAY=0, WEAK_PER_DAY=0, defence direct excludes.
+const QUICK_EXCLUDE = { verdict: 'allow', hits: [], ties: [], notes: '', checks: [{ category: 'defence',
+  status: 'flagged', level: 'direct', fact: 'made up', source_url: 'https://example.com/d' }] }
+const EXACT = { ...BASE, applyFits: 'high', longShots: 0, weak: 0, countsOnly: true,
+  employerRules: { categories: { defence: { action: 'exclude' } } },
+  companies: [{ name: 'Delta Co' }, { name: 'Omega Co', quick: true, lookup: 'made up' }] }
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (const item of items) {
+    let r = item
+    for (const stage of stages) r = await stage(r)
+    out.push(r)
+  }
+  return out
+}
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const run = async (path, args) => {
+  const body = fs.readFileSync(path, 'utf8').replace('export const meta', 'const meta')
+  const agent = async (prompt, opts) => {
+    const [kind, employer] = String(opts.label).split(':')
+    if (kind === 'prep-fit') return FITS[employer] ? { company: employer, jobs: FITS[employer] } : null
+    if (kind === 'excl-quick') return employer === 'Omega Co' ? QUICK_EXCLUDE : null
+    if (kind === 'prep-jobs') return prompt
+    if (kind === 'write-jobs') return { file: '', letters: 0, free_text: 0, notes: '' }
+    return { file: '', jobs_checked: 1, fixes: [], open_issues: [] }
+  }
+  return new AsyncFunction('args', 'agent', 'pipeline', body)(JSON.parse(JSON.stringify(args)), agent, pipeline)
+}
+const main = async () => {
+  const out = { list: await run(file, BASE), counts: await run(file, { ...BASE, countsOnly: true }),
+    script: await run(runFile, {}), exact: await run(file, EXACT) }
+  fs.writeFileSync(outFile, JSON.stringify(out))
+}
+main().catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    node "$T/p64.js" "$S/../workflows/screen-and-prepare.js" "$T/r64/run.js" "$T/n64-node.json" >"$T/n64-node.out" 2>&1
+    NODE64=yes
+else
+    NODE64=
+fi
+cat >"$T/t64.py" <<'PYEOF'
+import json
+import os
+import sys
+
+part, tmp, plugin = sys.argv[1:4]
+sys.path.insert(0, tmp)
+import f64  # noqa: E402  (the made-up run)
+
+out = lambda name: open(f"{tmp}/n64-{name}.out", encoding="utf-8").read()  # noqa: E731
+lines = lambda name: out(name).splitlines()  # noqa: E731
+err = lambda name: open(f"{tmp}/n64-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+load = lambda path: json.load(open(path, encoding="utf-8"))  # noqa: E731
+raw = lambda path: open(path, "rb").read()  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+flat = lambda words: " ".join(words.split())  # noqa: E731
+KEYS = {"employers", "fit_ran", "quick_ran", "fit_stops", "quick_stops", "failed", "grades"}
+
+
+def funnel_rows(home):
+    path = f"{tmp}/{home}/apply/usage-log.jsonl"
+    rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()] if os.path.isfile(path) else []
+    return [r for r in rows if r.get("step") == "funnel"]
+
+
+def job(path, i):
+    data = load(path)
+    return next(j for j in data.get("jobs") or [j for c in data.get("companies", []) for j in c["jobs"]]
+                if j["id"] == i)
+
+
+if part == "brief":
+    assert err("brief") == ["exit=0"], err("brief")
+    said = lines("brief")
+    # One line for the excluded employer and one for the possible match, then the counts; nothing for the others.
+    assert said[0] == "Acme Defence Systems | exclude | the person decided exclude on 2026-11-02 (defence)", said
+    assert said[1] == "Acme Arms Ltd | exclude | the person decided exclude on 2026-11-02 (defence-industry)", said
+    assert said[2] == ("Examplia | possible | may be Examplia Internet GmbH (allow): employer.py alias or alias "
+                       "--not"), said
+    assert said[3:] == ["checked 4: 2 exclude, 1 possible, 0 recheck, 1 never checked"], said
+    assert not any("Zetaxample" in x for x in said), said
+    # Without --record nothing is written.
+    assert raw(f"{tmp}/t64-before.json") == raw(f"{tmp}/t64-brief.json")
+    # The verdicts are check's own: the same view as check "<name>" prints, which is unchanged.
+    assert err("one") == ["exit=0"] and json.loads(out("one"))[0]["match"] == "possible", out("one")[:200]
+    assert "goes with --file and --brief" in out("lonely") + "\n".join(err("lonely")), err("lonely")
+elif part == "record":
+    assert err("record") == err("record2") == ["exit=0"], (err("record"), err("record2"))
+    first, again = lines("record"), lines("record2")
+    assert first[:4] == lines("brief") and again[:4] == lines("brief"), (first, again)
+    assert first[4:] == ["recorded excluded: 2 jobs of 2 employers (track.py set --file); 1 already so or sent or "
+                         "ended; 1 not in the tracker"], first
+    assert again[4:] == ["recorded excluded: 0 jobs of 2 employers (track.py set --file); 3 already so or sent or "
+                         "ended; 1 not in the tracker"], again
+    x1 = job(f"{tmp}/t64-record.json", "X1")
+    assert (x1["status"], x1["note"]) == ("excluded", "employer excluded: Defence industry"), x1
+    # A decision's category key with a hyphen names itself (no label in the rules), never "the employer rules".
+    x5 = job(f"{tmp}/t64-record.json", "X5")
+    assert (x5["status"], x5["note"]) == ("excluded", "employer excluded: defence-industry"), x5
+    # A sent job and the other employers' jobs stay as they were; twice with --record writes once.
+    assert job(f"{tmp}/t64-record.json", "X2")["status"] == "submitted"
+    assert [job(f"{tmp}/t64-record.json", i)["status"] for i in ("X3", "X4")] == ["found", "found"]
+    assert raw(f"{tmp}/t64-record.json") == raw(f"{tmp}/h64e/apply/targets.json")
+    assert [h["status"] for h in x1.get("history", [])].count("excluded") == 1, x1
+elif part == "script":
+    assert err("script")[-1] == "exit=0", err("script")
+    said = lines("script")
+    assert any(x.startswith("left out: Acme Defence Systems | exclude | ") for x in said), said
+    assert any(x.startswith("left out: Acme Arms Ltd | exclude | ") for x in said), said
+    assert any("run.js: the run script, " in x for x in said), said
+    text = open(f"{tmp}/r64/run.js", encoding="utf-8").read()
+    head = next(x for x in text.splitlines() if x.startswith("const A = {"))
+    args = json.loads(head[len("const A = "):])
+    assert args["countsOnly"] is True and args.get("apply") != "list", args.get("apply")
+    by = {c["name"]: c for c in args["companies"]}
+    assert sorted(by) == ["Examplia", "Zetaxample Labs"], sorted(by)
+    assert by["Zetaxample Labs"]["quick"] is True and by["Zetaxample Labs"]["lookup"].startswith("no single"), by
+    # The old form still works: args.json beside it holds the same args.
+    old = load(f"{tmp}/r64/args.json")
+    assert [c["name"] for c in old["companies"]] == [c["name"] for c in args["companies"]]
+    assert "countsOnly" not in old
+elif part == "node":
+    N = load(f"{tmp}/n64-node.json")
+    listed, counts, script = N["list"], N["counts"], N["script"]
+    want = {"employers": 3, "fit_ran": 2, "fit_stops": 1, "quick_ran": 1, "quick_stops": 0, "failed": ["Gamma Inc"],
+            "grades": {"high": 1, "hard": 1}}
+    # The list as before, the counts its last item; a run script's counts alone; the seven keys in each.
+    assert [r["name"] for r in listed[:-1]] == ["Acme", "Beta Ltd", "Gamma Inc"], listed
+    assert listed[-1] == dict(want, counts=True), listed[-1]
+    assert all(k in r for r in listed[:-1] for k in ("name", "route", "fits", "fit_ran", "quick_ran", "grades"))
+    assert counts == want and set(counts) == KEYS, counts
+    assert set(script) == KEYS and script["employers"] == 2, script
+    # The run sync reads from its journal (f64.py exact): the workflow's counts, a fit cut and a cheap exclusion.
+    assert N["exact"] == {"employers": 2, "fit_ran": 1, "fit_stops": 1, "quick_ran": 1, "quick_stops": 1,
+                          "failed": [], "grades": {"long-shot": 1}}, N["exact"]
+    assert err("sync-exact") == ["exit=0"], err("sync-exact")
+    row = funnel_rows("h64x")
+    assert len(row) == 1 and [row[0][k] for k in ("fit_runs", "fit_stops", "quick_runs", "quick_stops")] == [
+        N["exact"][k] for k in ("fit_ran", "fit_stops", "quick_ran", "quick_stops")], (row, N["exact"])
+elif part == "collect":
+    assert err("collect")[-1] == err("collect-list")[-1] == "exit=0", (err("collect"), err("collect-list"))
+    short, full = lines("collect"), lines("collect-list")
+    # No per-posting line by default: no posting's own line, no "left out:" line, no search's "matching" line.
+    assert not any(" | https://boards.greenhouse.io/" in x for x in short), short
+    assert not any(x.startswith("left out: ") for x in short) and not any("matching, read" in x for x in short)
+    assert not any("title rules left out" in x for x in short), short
+    assert "by source: greenhouse 1 search read, 2 new" in short, short
+    assert "left out 2: 1 title rule, 1 seen before (--list: every posting's line)" in short, short
+    # --list has them.
+    assert sum(1 for x in full if " | https://boards.greenhouse.io/acme/jobs/" in x) == 2, full
+    assert any(x.startswith("search 1 Acme jobs: title rules left out 1 (a word you drop)") for x in full), full
+    assert any(x == "search 1 Acme jobs: 3 matching, read" for x in full), full
+    assert "left out 2: 1 title rule, 1 seen before" in full, full
+    # Every line that asks the session to act is in both, word for word.
+    act = [x for x in full if x.startswith("HELD ") or " not read (" in x]
+    assert len(act) == 3 and any(x.startswith("HELD lever: 2 refusals in a row (HTTP 429), ") for x in act), act
+    assert all(x in short for x in act), (act, short)
+    # The files it writes are the same.
+    ids = lambda path: [(c["name"], [j["id"] for j in c["jobs"]]) for c in load(path)["companies"]]  # noqa: E731
+    assert ids(f"{tmp}/r64c/search.json") == ids(f"{tmp}/r64l/search.json"), ids(f"{tmp}/r64c/search.json")
+    # The two new postings, and S1 and F2, the tracker's found jobs of earlier runs, which join the funnel as before.
+    funnel = [j["id"] for c in load(f"{tmp}/r64c/search.json")["companies"] for j in c["jobs"]]
+    assert len(funnel) == 4 and {"S1", "F2"} <= set(funnel), funnel
+elif part == "due":
+    assert all(err(n) == ["exit=0"] for n in ("due1", "due2", "due-all", "due3", "due4")), err("due4")
+    first, second, every, third, fourth = (lines(n) for n in ("due1", "due2", "due-all", "due3", "due4"))
+    held = [x for x in first if x.startswith("held: lever since ")]
+    outside = [x for x in first if x.startswith("outside the scope: ")]
+    assert len(held) == 1 and len(outside) == 1 and outside[0].startswith("outside the scope: 4 LinkedIn Berlin"), first
+    rows = [x for x in first if x not in held + outside]
+    # The day's next call: the due rows as before, one counts line for the lines already printed whole.
+    assert second == rows + ["held 1, outside the scope 1: searches.py due --all"], second
+    assert every == first and third == second, (every, third)
+    # A new hold is printed whole at once; the old lines stay counted.
+    new = [x for x in fourth if x.startswith("held: remotive since ")]
+    assert len(new) == 1 and fourth[-1] == "held 1, outside the scope 1: searches.py due --all", fourth
+    assert not any(x.startswith("held: lever") for x in fourth), fourth
+    state = load(f"{tmp}/h64c/apply/searches-due.json")
+    assert sorted(state["lines"]) == sorted(held + outside + new), state
+    assert isinstance(json.loads(out("due-json")), list)
+    # due --all and due --json write nothing.
+    assert raw(f"{tmp}/sd64-before.json") == raw(f"{tmp}/sd64-all.json")
+    assert raw(f"{tmp}/sd64-4.json") == raw(f"{tmp}/sd64-json.json")
+elif part == "sync":
+    assert err("sync") == err("sync-again") == ["exit=0"], (err("sync"), err("sync-again"))
+    said = lines("sync")
+    # The funnel row from the journal, all four counts: Gamma Inc's cheap check started and returned nothing.
+    assert "funnel row logged: fit 1 of 2 stopped, employer check 0 of 1" in said, said
+    assert "this run: 2 jobs fit-checked at 2 employers: 1 high, 1 hard" in said, said
+    # This journal's jobs only: E1, never J1 of an earlier run, which one line counts.
+    queue = [x.split(" | ")[0] for x in said if x.count(" | ") >= 7]
+    assert queue == ["E1"], said
+    assert "1 pending job of earlier runs not listed: track.py sync <journal> --all, or track.py queue" in said
+    assert "funnel row: logged for j64.jsonl already: no second row" in lines("sync-again"), lines("sync-again")
+    queue = [x.split(" | ")[0] for x in lines("sync-all") if x.count(" | ") >= 7]
+    assert sorted(queue) == ["E1", "J1"], lines("sync-all")
+    rows = funnel_rows("h64s")
+    assert len(rows) == 1, rows
+    assert rows[0]["journal"].endswith("/j64.jsonl") and rows[0]["by"] == "track.py sync", rows
+elif part == "funnel":
+    assert err("funnel") == err("funnel-again") == ["exit=0"], err("funnel")
+    same = ["track.py sync logged this run's funnel row (j64.jsonl): no second row"]
+    assert lines("funnel") == lines("funnel-again") == same, (lines("funnel"), lines("funnel-again"))
+    # The log is only appended to: the funnel after the sync writes nothing, twice.
+    assert raw(f"{tmp}/u64-before.jsonl") == raw(f"{tmp}/u64-once.jsonl") == raw(f"{tmp}/u64-twice.jsonl")
+    rows = funnel_rows("h64s")
+    assert len(rows) == 1 and [rows[0][k] for k in ("fit_runs", "fit_stops", "quick_runs", "quick_stops")] == [
+        2, 1, 1, 0], rows
+    # An older session's list result: the counts item is no employer; the same run, so no second row.
+    assert lines("funnel-list") == lines("funnel"), lines("funnel-list")
+    assert len(funnel_rows("h64o")) == 1 and funnel_rows("h64o")[0]["quick_stops"] == 0
+    # --no-funnel: no row from the sync, so the funnel logs its own as before.
+    assert not any("funnel row" in x for x in lines("sync-none")), lines("sync-none")
+    assert lines("funnel-none") == ["logged: fit 1 of 2 stopped, employer check 0 of 1"], lines("funnel-none")
+    assert len(funnel_rows("h64n")) == 1 and "journal" not in funnel_rows("h64n")[0]
+    # Run A's sync row (0 fits, 2 cheap checks, 1 stop), run B logs none and its result is 0/0: not the same run, so a
+    # full row is appended and A's line stays byte for byte.
+    assert "funnel row logged: fit 0 of 0 stopped, employer check 1 of 2" in lines("sync-a"), lines("sync-a")
+    assert not any("funnel row" in x for x in lines("sync-b")), lines("sync-b")
+    assert lines("funnel-b") == ["logged: fit 0 of 0 stopped, employer check 0 of 0"], lines("funnel-b")
+    before, after = raw(f"{tmp}/u64a-before.jsonl"), raw(f"{tmp}/h64a/apply/usage-log.jsonl")
+    assert after.startswith(before) and after[len(before):].count(b"{") == 1, after[len(before):]
+    rows = funnel_rows("h64a")
+    assert len(rows) == 2 and rows[0]["journal"].endswith("/ja64.jsonl") and "journal" not in rows[1], rows
+elif part == "text":
+    search = flat(read("skills/search/SKILL.md"))
+    for words in ("`employer.py check --file <outDir>/search.json --brief --record`",
+                  "`checked 25: 1 exclude, 1 possible, 2 recheck, 9 never checked`",
+                  "`employer.py check \"<name>\" ...` for one employer",
+                  "`employer_lookup.py --file <outDir>/search.json --record --out <outDir>/lookup.json`",
+                  "`workflow_args.py --search <outDir>/search.json --lookup <outDir>/lookup.json --script "
+                  "<outDir>/run.js`, then the Workflow tool with `scriptPath`",
+                  "`variants.py funnel <the workflow's result>` (after that row it writes nothing",
+                  # The rules of steps 3 and 4, kept.
+                  "\"exclude\": the job is recorded `excluded` with its category",
+                  "An employer it calls \"unknown, never checked\" goes on, and the run report counts such employers.",
+                  "A `recheck` list (a second check against the person's own rules is due) sends it to step 4 with "
+                  "`screen: true`, `known` and `own`",
+                  "the person is asked about a \"discuss\" employer only once it answers",
+                  "`match` \"possible\" is \"discuss\" until Claude settles it",
+                  "then the form answers, the letter and the review. Then `track.py sync <journal>`",
+                  # The report: counts and exceptions, and its rules.
+                  "an excluded employer, a possible match, a held source",
+                  "A posting at an employer where the person has applications running is shown with them",
+                  "Every fitting role at one employer is proposed at the same time",
+                  "Log it: `usage.py log search ok \"<n found, n cleared>\"`",
+                  "`records.py apply <file> --check`", "6. `build_app_folders.py` and the dashboard refresh.",
+                  "`searches.py due --all`", "`--list` adds a line per posting"):
+        assert words in search, words
+    assert "One row per posting" not in search and "Pass that file's content" not in search
+    tools = flat(read("RULES/tools.md"))
+    for words in ("`--file <search.json> --brief`", "`--list`: a line per posting too",
+                  "due (a `held:` or `outside the scope:` line whole once a day", "`--no-funnel`: no row",
+                  "`--script <run.js>`: the run script for the Workflow tool's `scriptPath`, with `--lookup` too",
+                  "`funnel` writes nothing after the row `track.py sync` logged for the same run",
+                  "it keeps the day's held and outside-the-scope lines in `searches-due.json` beside the tracker",
+                  "`due --all` and `due --json` write nothing"):
+        assert words in tools, words
+    for name, words in (("employer", "check --file <search.json> --brief [--record]"),
+                        ("collect_postings", "--list: also one line per new posting"),
+                        ("searches", "due [--json] [--all]"), ("track", "--no-funnel: no row"),
+                        ("variants", "it adds no second row"), ("workflow_args", "--script without --list"),
+                        ("export_dashboard", "keeps its held and outside-the-scope lines in searches-due.json")):
+        assert words in flat(read(f"scripts/{name}.py")), (name, words)
+    assert '"--no-funnel"' in read("scripts/tune.py")
+    assert "counts: true" in read("workflows/screen-and-prepare.js")
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t64() { "$PY" -I "$T/t64.py" "$1" "$T" "$S/.."; }
+check "0.64.0 employer check --brief: the exceptions and the counts, check's own verdicts; nothing written" t64 brief
+check "0.64.0 employer check --brief --record: the excluded employer's job excluded once; a sent job left" t64 record
+check "0.64.0 workflow_args --script with --lookup: the run script without --list; args.json as before" t64 script
+if [ -n "$NODE64" ]; then
+    check "0.64.0 workflow: every return holds the seven counts; the list as before, the counts its last item" t64 node
+else
+    echo "SKIP 0.64.0 workflow: the returned counts (no node)"
+fi
+check "0.64.0 collect: counts by source and reason by default, the posting lines with --list, action lines kept" \
+    t64 collect
+check "0.64.0 searches due: held and outside lines whole once a day, then counts; --all; a new hold at once" t64 due
+check "0.64.0 sync: the funnel row once, the counts per grade, this journal's jobs only; --all every job" t64 sync
+check "0.64.0 variants funnel after a sync: no second row, nothing rewritten; another run appends" \
+    t64 funnel
+check "0.64.0 text: the search skill's new calls and kept rules, the tools rule, the scripts' help" t64 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
