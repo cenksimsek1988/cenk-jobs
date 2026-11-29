@@ -328,7 +328,10 @@ use "$T/build-split"
 track split --apply >/dev/null 2>&1
 "$PY" -I "$S/build_app_folders.py" --env "$ENVF" >"$T/build2.out" 2>&1
 check "build_app_folders: runs on both" sh -c 'grep -q "applications" "$1" && grep -q "applications" "$2"' _ "$T/build1.out" "$T/build2.out"
-check "build_app_folders: every file is the same on the split tracker" sh -c 'diff -r "$1/job-applications" "$2/job-applications" && [ -f "$1/job-applications/not-applied/README.md" ]' _ "$T/build-flat" "$T/build-split"
+# 0.69.0: index.json differs in its "built" time alone (the fingerprints read the rows merged back).
+check "build_app_folders: every file is the same on the split tracker" sh -c 'diff -r -x index.json "$1/job-applications" "$2/job-applications" && [ -f "$1/job-applications/not-applied/README.md" ] &&
+    grep -v "^ \"built\": " "$1/job-applications/index.json" >"$1/index-nb.json" && grep -v "^ \"built\": " "$2/job-applications/index.json" >"$2/index-nb.json" &&
+    cmp -s "$1/index-nb.json" "$2/index-nb.json"' _ "$T/build-flat" "$T/build-split"
 
 # --- employer decisions on the older tracker -----------------------------------------------------------------------------
 cp -R "$T/old" "$T/decide"
@@ -1488,6 +1491,8 @@ cp "$T/logins.bak" "$H/apply/logins.json"
 rm -f "$H/apply/usage-log.jsonl"
 # The cross-check: one line per mismatch between the records and the page; it changes nothing and never fails a run.
 files_of() { find "$1" -type f | sort | cksum; }
+# 0.69.0: the folder lines (a second folder, PIPELINE and a folder) are the old road's: without the build's index.
+rm -f "$H/job-applications/index.json"
 BEFORE=$(files_of "$H")
 export_dash --check --all >"$T/check1.out" 2>&1
 check "export --check: exits 0 and writes no file" sh -c '[ "$1" = 0 ] && [ "$2" = "$3" ]' _ "$?" "$BEFORE" "$(files_of "$H")"
@@ -1692,6 +1697,7 @@ def patch(name, change):
         json.dump(data, f, ensure_ascii=False, indent=2)
 patch("pipeline.json", lambda p: p["D1"]["steps"].append({"date": "2030-01-01", "name": "Final talk", "with": "the team"}))
 patch("sessions.json", lambda s: s.update(synced=(datetime.datetime.now() - datetime.timedelta(days=3)).replace(microsecond=0).isoformat()))' "$H"
+rm -f "$H/job-applications/index.json"  # 0.69.0: a folder that lags PIPELINE is a line on the old road only
 export_dash --check --all >"$T/check2.out" 2>&1
 check "check: a session whose date is past" has "session study-acme: its date $(day -2) is past -> sessions.py set study-acme state=done" check2.out
 check "check: a session whose jobs are all sent or ended" has "session answers-zeta: its jobs are all sent or ended" check2.out
@@ -11957,7 +11963,8 @@ def groups():
     old_open = {"needs-person": "waiting on you", "needs-captcha": "waiting on you (captcha)",
                 "account-needed": "needs your account on the site", "to-apply": "ready to send",
                 "pending": "not prepared yet", "found": "not prepared yet"}
-    folders = real("build_app_folders.py", ["OPEN", "open_label"], is_open=tl.is_open,
+    # build_app_folders.py's labels, in appview.py since 0.69.0
+    folders = real("appview.py", ["OPEN", "open_label"], is_open=tl.is_open,
                    waits_on_person=tl.waits_on_person)
     assert folders["OPEN"] == old_open
     done_old = ("submitted", "excluded", "skipped", "closed", "declined", "failed")
@@ -12153,6 +12160,9 @@ def main(mode, *more):
         files = lambda d: {os.path.relpath(os.path.join(r, n), d): open(os.path.join(r, n), "rb").read()  # noqa: E731
                            for r, _, names in os.walk(d) for n in names}
         a, b = files(more[0]), files(more[1])
+        for d in (a, b):  # 0.69.0: the index's fingerprints read the records, which differ here: its folders only
+            if "index.json" in d:
+                d["index.json"] = sorted((k, v["folder"]) for k, v in json.loads(d["index.json"])["jobs"].items())
         assert a and a == b, (sorted(set(a) ^ set(b)), [k for k in a if a.get(k) != b.get(k)][:5])
     elif mode == "report":  # f67.py report <a.json> <b.json>: usage.py's report counts the same
         a, b = load(more[0]), load(more[1])
@@ -13175,6 +13185,487 @@ f68 journal "$H"
 track sync "$H/apply/j68.jsonl" >"$T/e68-sync.out" 2>&1
 check "0.68.0 sync: its skip sentence over the cap is shortened at a word's end; the prep keeps the whole reason" \
     f68 synced "$H/apply/targets.json" "$T/e68-sync.out"
+
+# --- 0.69.0 (the plan's commit 14, part three): the folders are a view; the pages read the records ---
+# h69: a made-up search (A1 moves forward, A2 shares its process, B1 rejected, C1 declined, P1 sent at plain pending,
+# L1 closed, M1 with due, cancelled and proposed steps, D1 waits on the person, E1 on a site, F1 found, Q1 at an
+# employer the person decides on, X1 excluded: no folder; a REDACT_FILE rule and a cv_names phrase), built again
+# and again; h69e: its first build, for the equality of the export's three roads; h69o: the older tracker shape,
+# split, the same; h69r: the readers, a job added after the build, a broken index; h69l: folders that lag the
+# records; h69v, h69w: a records' view that fails; h69c: the code's fingerprint; h69s: a sent job's moved files, a
+# stale folder's prep.md, an index that cannot be written; h69d: one id on two rows.
+cat >"$T/f69.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import re
+import sys
+
+mode, more = sys.argv[1], sys.argv[2:]
+day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()  # noqa: E731
+FILES = ("index.json", "applications.json", "steps.json", "actions.json", "logins.json", "excluded.json",
+         "sessions.json")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        if isinstance(data, str):
+            f.write(data)
+        else:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def job(i, company, title, status, **more):
+    return dict({"id": i, "company": company, "title": title, "url": f"https://example.com/{i.lower()}",
+                 "status": status, "note": f"made up {i}"}, **more)
+
+
+def snap(folder):
+    out = {}
+    for root, _, names in os.walk(folder):
+        for n in names:
+            p = os.path.join(root, n)
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, folder).replace(os.sep, "/")] = [hashlib.sha256(f.read()).hexdigest(),
+                                                                         os.stat(p).st_mtime_ns]
+    return out
+
+
+# The export time, the one row that differs between two exports of the same records.
+GENERATED = re.compile(rb'("key": "meta:generated",\s*"group": "meta",\s*"label": ")[^"]*"')
+
+if mode == "home":  # f69.py home <home>: the made-up search, its CV, letter, redaction rules and settings
+    home = more[0]
+    write(f"{home}/CVs/Jane-Doe-CV-Backend.pdf", "made-up CV")
+    write(f"{home}/apply/letters/Jane-Doe-Cover-Letter-Acme.pdf", "made-up letter")
+    write(f"{home}/apply/redact.txt", "# made up\nExample Street => [address]\n")
+    write(f"{home}/apply/settings.json", {"cv_names": [["the backend CV", "Jane-Doe-CV-Backend.pdf"]]})
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("REDACT_FILE=apply/redact.txt\nTRACKER_SETTINGS=apply/settings.json\n")
+    reason = "fits: Java and Kafka; the posting pays EUR 80,000 a year\n\nSecond paragraph.\n\nThird paragraph."
+    jobs = [job("A1", "Acme Corp", "Engineer", "submitted", applied=day(-5), location="Rome", mode="hybrid",
+                cv="CVs/Jane-Doe-CV-Backend.pdf", letter="apply/letters/Jane-Doe-Cover-Letter-Acme.pdf",
+                platform="Greenhouse", apply_url="https://example.com/apply/a1", fit="strong", reason=reason),
+            job("A2", "Acme Corp", "Staff Engineer", "submitted", applied=day(-5)),
+            job("B1", "Beta Ltd", "Analyst", "submitted", applied=day(-9), setup="Milan; on-site ~ EUR 70k"),
+            job("C1", "Gamma Inc", "Designer", "submitted", applied=day(-9)),
+            job("P1", "Iota Srl", "Developer", "submitted", applied=day(-4), note="sent with the backend CV"),
+            job("L1", "Lambda Co", "Engineer - EUR 500 a day", "submitted", applied=day(-12)),
+            job("M1", "Mu GmbH", "Platform Engineer", "submitted", applied=day(-6)),
+            job("D1", "Delta GmbH", "Tester", "needs-person", setup="Rome; hybrid (two days)",
+                todo=[{"kind": "todo", "text": "a phone number", "since": day(-1)}]),
+            job("E1", "Epsilon Co", "Developer", "account-needed", platform="Workday",
+                location="1 Example Street, Rome"),
+            job("F1", "Zeta Works", "Architect", "found"),
+            job("Q1", "Omicron Ltd", "Engineer", "found", verdict="discuss"),
+            job("X1", "Eta Labs", "Lead", "excluded")]
+    pipeline = {"A1": {"stage": "approved", "reminder": day(3), "steps": [
+                    {"date": day(-3), "name": "Take-home task", "with": "the team", "done": day(-2)},
+                    {"date": day(5), "time": "10:00", "name": "Online test", "with": "the recruiter",
+                     "link": "https://example.com/test", "mail": "https://mail.example.com/1"}]},
+                "A2": {"same_as": "A1"},
+                "B1": {"stage": "rejected", "date": day(-2), "reason": "made up"},
+                "C1": {"stage": "declined", "date": day(-1), "why": "pay", "reason": "made up"},
+                "P1": {"stage": "pending"},
+                "L1": {"stage": "closed", "date": day(-3), "reason": "the role was put on hold"},
+                "M1": {"stage": "approved", "steps": [
+                    {"date": day(2), "due": day(4), "name": "Coding test", "with": "the recruiter"},
+                    {"date": day(3), "name": "Team call", "with": "the team", "cancelled": True},
+                    {"date": day(8), "name": "Final talk", "with": "the CTO", "proposed": True}]}}
+    write(f"{home}/apply/targets.json", {"jobs": jobs})
+    write(f"{home}/apply/pipeline.json", pipeline)
+elif mode == "oldpipe":  # f69.py oldpipe <home>: the older shape's J1 moves forward, with one step
+    write(f"{more[0]}/apply/pipeline.json", {"J1": {"stage": "approved", "steps": [
+        {"date": day(4), "name": "Interview", "with": "the team"}]}})
+elif mode == "note":  # f69.py note <home> <id> <text>: one row's note changes, nothing else
+    t = load(f"{more[0]}/apply/targets.json")
+    next(j for j in t["jobs"] if j["id"] == more[1])["note"] = more[2]
+    write(f"{more[0]}/apply/targets.json", t)
+elif mode == "send":  # f69.py send <home> <id>: an open job is sent today
+    t = load(f"{more[0]}/apply/targets.json")
+    next(j for j in t["jobs"] if j["id"] == more[1]).update(status="submitted", applied=day(0))
+    write(f"{more[0]}/apply/targets.json", t)
+elif mode == "add":  # f69.py add <home>: a job found after the build
+    t = load(f"{more[0]}/apply/targets.json")
+    t["jobs"].append(job("G1", "Kappa Ltd", "Engineer", "found"))
+    write(f"{more[0]}/apply/targets.json", t)
+elif mode == "dup":  # f69.py dup <home>: one id on two rows, both sent, with other titles
+    write(f"{more[0]}/apply/targets.json", {"jobs": [
+        job("J1", "Acme Corp", "Engineer", "submitted", applied=day(-3)),
+        job("J1", "Acme Corp", "Other Engineer", "submitted", applied=day(-2), note="the second row"),
+        job("J2", "Beta Ltd", "Analyst", "found")]})
+    write(f"{more[0]}/apply/pipeline.json", {"J1": {"stage": "approved", "steps": [
+        {"date": day(4), "name": "Interview", "with": "the team"}]}})
+elif mode == "noname":  # f69.py noname <home>: the older tracker's first company row loses its name
+    t = load(f"{more[0]}/apply/targets.json")
+    del t["companies"][0]["name"]
+    write(f"{more[0]}/apply/targets.json", t)
+elif mode == "lag":  # f69.py lag <home>: PIPELINE gets a step no folder lists; an ended job's not-applied folder
+    p = load(f"{more[0]}/apply/pipeline.json")
+    p["A1"]["steps"].append({"date": day(9), "name": "Final talk", "with": "the team"})
+    write(f"{more[0]}/apply/pipeline.json", p)
+    write(f"{more[0]}/job-applications/not-applied/Eta Labs - Lead/overview.md",
+          "# Eta Labs - Lead\n\n- **Job id:** X1\n")
+elif mode == "stale":  # f69.py stale <apps dir>: two stale not-applied folders, the old build's files and a session's
+    base = f"{more[0]}/not-applied"
+    for name, files in (("Gone One - Engineer", {"role.md": "# Role: Engineer\n", "prep.md": "# Prep: Gone One\n"}),
+                        ("Gone Two - Engineer", {"prep.md": "# Notes for the call\n"})):
+        write(f"{base}/{name}/overview.md", f"# {name}\n\n- **Job id:** GONE{len(files)}\n")
+        write(f"{base}/{name}/company.md", "# Company: Gone\n")
+        for n, text in files.items():
+            write(f"{base}/{name}/{n}", text)
+elif mode == "folder":  # f69.py folder <apps dir> <id>: the job's folder by the index
+    print(os.path.join(more[0], load(f"{more[0]}/index.json")["jobs"][more[1]]["folder"]))
+elif mode == "index":  # f69.py index <apps dir> <ids>: every job named, its folder there, a fingerprint
+    idx = load(f"{more[0]}/index.json")
+    jobs = idx["jobs"]
+    assert idx["version"] == 1 and idx["built"][:10] == day(0), idx
+    assert sorted(jobs) == sorted(more[1].split(",")), sorted(jobs)
+    for jid, v in jobs.items():
+        assert v["folder"].split("/")[0] in ("pending", "approved", "rejected", "closed", "declined",
+                                             "not-applied"), v
+        assert os.path.isfile(os.path.join(more[0], v["folder"], "overview.md")), v
+        assert len(v["fingerprint"]) == 64 and int(v["fingerprint"], 16) >= 0, v
+    assert jobs["A1"]["folder"].startswith("approved/") and jobs["A2"]["folder"].startswith("approved/")
+    assert jobs["B1"]["folder"].startswith("rejected/") and jobs["D1"]["folder"].startswith("not-applied/")
+    assert jobs["P1"]["folder"].startswith("pending/") and jobs["L1"]["folder"].startswith("closed/")
+elif mode == "snap":  # f69.py snap <dir> <out>: every file's sha256 and time
+    write(more[1], snap(more[0]))
+elif mode == "same":  # f69.py same <a> <b> [<part> ...]: the same files, bytes and times, but paths with a part
+    drop = lambda s: {k: v for k, v in s.items() if not any(p in k for p in more[2:])}  # noqa: E731
+    a, b = drop(load(more[0])), drop(load(more[1]))
+    assert len(a) > 10 and a == b, (sorted(set(a) ^ set(b)), [k for k in a if a[k] != b.get(k)])
+elif mode == "equal":  # f69.py equal <dir> ...: the export's seven files, byte for byte, the export time apart
+    def raw(d, name):
+        with open(os.path.join(d, name), "rb") as f:
+            data = f.read()
+        return GENERATED.sub(rb'\1<time>"', data) if name == "index.json" else data
+    assert GENERATED.search(raw(more[0], "index.json")) and b"<time>" in raw(more[0], "index.json")
+    for name in FILES:
+        first = raw(more[0], name)
+        for d in more[1:]:
+            assert raw(d, name) == first, (name, d)
+    apps = load(os.path.join(more[0], "applications.json"))
+    assert len(apps) >= 3 and load(os.path.join(more[0], "steps.json")), apps
+elif mode == "rich":  # f69.py rich <export dir>: the fixture's cases are on the page
+    apps = {a["id"]: a for a in load(f"{more[0]}/applications.json")}
+    steps = {s["key"]: s for s in load(f"{more[0]}/steps.json")}
+    assert apps["P1"]["stage"] == "Waiting for reply" and apps["P1"]["cv"] == "Backend", apps["P1"]
+    assert apps["L1"]["stage"] == "Closed" and "[private]" in apps["L1"]["role"], apps["L1"]
+    assert apps["E1"]["where"] == "1 [address], Rome" and "Q1" in apps, apps["E1"]
+    assert steps["M1#1"]["due"] == day(4) and steps["M1#2"]["state"] == "cancelled", steps
+    assert steps["M1#3"]["state"] == "proposed", steps["M1#3"]
+    assert not any("Example Street" in json.dumps(load(f"{more[0]}/{n}")) for n in FILES)
+elif mode == "lines":  # f69.py lines <with index> <without>: each road's own lines about the folders
+    lagging = ("check: duplicate folders: ", "check: stale folders: ", "check: folder stage: ")
+    lag = lambda x: x.startswith(lagging) or " in its folder -> build_app_folders.py" in x  # noqa: E731
+    own = lambda x: x.startswith("check: folders not in the index: ") or " jobs changed since " in x  # noqa: E731
+    read = lambda p: [x for x in open(p, encoding="utf-8").read().splitlines()  # noqa: E731
+                      if x.startswith("check: ") and not x.endswith(" mismatches")]
+    with_index, without = read(more[0]), read(more[1])
+    assert not any(lag(x) for x in with_index), with_index
+    want = {"check: duplicate folders: 1 (the second is not counted): B1 in rejected and pending",
+            "check: stale folders: 1 (not counted; the job is sent or ended): X1 in not-applied (excluded)",
+            "check: folder stage: C1 is in pending/, the records say declined -> build_app_folders.py",
+            "check: A1: 3 steps in PIPELINE, 2 in its folder -> build_app_folders.py"}
+    assert want <= set(without), sorted(set(without) - set(with_index))
+    mine = [x for x in with_index if own(x)]
+    assert mine[0] == "check: 1 jobs changed since the last build of the folders -> build_app_folders.py", mine
+    assert len(mine) == 2 and mine[1].startswith("check: folders not in the index: 3 (not on the page): pending/") \
+        and mine[1].endswith(", not-applied/Eta Labs - Lead -> build_app_folders.py, or move them"), mine
+    assert not any(own(x) for x in without), without
+    assert [x for x in without if not lag(x)] == [x for x in with_index if not own(x)], (with_index, without)
+else:
+    sys.exit(f"f69.py: unknown mode {mode}")
+PYEOF
+f69() { "$PY" -I "$T/f69.py" "$@"; }
+b69() { "$PY" -I "$S/build_app_folders.py" --env "$ENVF"; }
+x69() { "$PY" -I "$S/export_dashboard.py" "$@" --env "$ENVF"; }
+cs69() { "$PY" -I "$S/cheat_sheet.py" "$@" --env "$ENVF"; }
+jd69() { "$PY" -I "$S/fetch_jd.py" "$@" --env "$ENVF"; }
+STAGES69="pending approved rejected closed declined not-applied"
+IDS69=A1,A2,B1,C1,P1,L1,M1,D1,E1,F1,Q1
+mkdir -p "$T/r69"
+echo "The posting's text as read in the browser: $PAD" >"$T/r69/posting.txt"
+mkhome "$T/h69" flat
+use "$T/h69"
+f69 home "$H"
+APPS="$H/job-applications"
+b69 >"$T/r69/b1.out" 2>&1
+check "0.69.0 index: every job with a folder, its folder (overview there) and a fingerprint; an excluded one none" \
+    f69 index "$APPS" "$IDS69"
+check "0.69.0 build: today's line, then the count of what it wrote and left alone" sh -c '
+    grep -q "^7 applications: {" "$1" && grep -q "^11 applications: 11 written, 0 unchanged$" "$1"' _ "$T/r69/b1.out"
+check "0.69.0 build: role.md and the application-level prep.md are no longer written" sh -c '
+    [ -z "$(find "$1" -name role.md -o -name prep.md)" ] && ! grep -rq "\[role\]\|\[prep\](<prep.md>)" "$1"' _ "$APPS"
+A1DIR=$(f69 folder "$APPS" A1)
+check "0.69.0 overview: the fit check (role.md showed it), each line pay-masked, its paragraphs kept; no file holds the figure" sh -c '
+    grep -q "^## Fit check$" "$1/overview.md" && grep -q "^- \*\*Fit:\*\* strong$" "$1/overview.md" &&
+    grep -q "^fits: Java and Kafka; the posting pays \[private\]$" "$1/overview.md" &&
+    grep -A4 "^fits: Java" "$1/overview.md" | tr "\n" "|" | grep -q "^fits: [^|]*||Second paragraph.||Third paragraph.|" &&
+    ! grep -rq "80,000\|70k\|Example Street" "$2"' _ "$A1DIR" "$APPS"
+cp -R "$H" "$T/h69e"
+cp -R "$H" "$T/h69l"
+cp -R "$H" "$T/h69r"
+cp -R "$H" "$T/h69v"
+# -p: the copies keep the files' times, which the fingerprint holds for the CV and letter a folder copies.
+cp -Rp "$H" "$T/h69c"
+cp -Rp "$H" "$T/h69s"
+# Files the person and a session wrote, and the two 0.67.0 wrote: every build leaves them as they are.
+STEP69=$(ls -d "$A1DIR"/01\ * | head -n 1)
+echo "my own notes" >"$A1DIR/notes.md"
+echo "a session's notes for the step" >"$STEP69/prep.md"
+echo "# Role: as 0.67.0 wrote it" >"$A1DIR/role.md"
+echo "# Prep: as 0.67.0 wrote it" >"$A1DIR/prep.md"
+mkdir -p "$T/r69/kept"
+cp "$A1DIR/notes.md" "$A1DIR/role.md" "$A1DIR/prep.md" "$T/r69/kept/"
+cp "$STEP69/prep.md" "$T/r69/kept/step-prep.md"
+kept69() {
+    cmp -s "$1/notes.md" "$2/notes.md" && cmp -s "$1/role.md" "$2/role.md" && cmp -s "$1/prep.md" "$2/prep.md" &&
+        cmp -s "$3/prep.md" "$2/step-prep.md"
+}
+b69 >"$T/r69/b2.out" 2>&1
+check "0.69.0 build: a folder with a new file in it is built again, alone; the person's files stay" sh -c '
+    grep -q "^11 applications: 1 written, 10 unchanged$" "$1"' _ "$T/r69/b2.out"
+check "0.69.0 build: the person's notes, a step folder's prep.md and the old role.md and prep.md are kept" \
+    kept69 "$A1DIR" "$T/r69/kept" "$STEP69"
+f69 snap "$APPS" "$T/r69/snap2.json"
+b69 >"$T/r69/b3.out" 2>&1
+f69 snap "$APPS" "$T/r69/snap3.json"
+check "0.69.0 build: a second build writes no file, the index too (bytes and times), and says so" sh -c '
+    grep -q "^11 applications: 0 written, 11 unchanged$" "$1" &&
+    "$2" -I "$3/f69.py" same "$3/r69/snap2.json" "$3/r69/snap3.json"' _ "$T/r69/b3.out" "$PY" "$T"
+# An unchanged job's files are not opened: a line added to its overview by hand stays until its records change.
+B1DIR=$(f69 folder "$APPS" B1)
+C1DIR=$(f69 folder "$APPS" C1)
+echo "a line added by hand" >>"$B1DIR/overview.md"
+b69 >/dev/null 2>&1
+check "0.69.0 build: an unchanged job's generated file is neither read nor written" \
+    grep -q "^a line added by hand$" "$B1DIR/overview.md"
+f69 snap "$APPS" "$T/r69/snap4.json"
+f69 note "$H" D1 "the phone number is still missing"
+b69 >"$T/r69/b5.out" 2>&1
+f69 snap "$APPS" "$T/r69/snap5.json"
+D1NAME=$(basename "$(f69 folder "$APPS" D1)")
+check "0.69.0 build: one changed row builds that job alone; every other job's files keep their bytes and times" sh -c '
+    grep -q "^11 applications: 1 written, 10 unchanged$" "$1" &&
+    grep -q "^the phone number is still missing$" "$2/not-applied/$4/overview.md" &&
+    "$3" -I "$5/f69.py" same "$5/r69/snap4.json" "$5/r69/snap5.json" "$4/" README.md index.json' \
+    _ "$T/r69/b5.out" "$APPS" "$PY" "$D1NAME" "$T"
+rm -rf "$B1DIR"
+mv "$C1DIR" "$APPS/pending/"
+b69 >"$T/r69/b6.out" 2>&1
+check "0.69.0 build: a folder deleted by hand, and one moved by hand, are built again" sh -c '
+    grep -q "^11 applications: 2 written, 9 unchanged$" "$1" && [ -f "$2/overview.md" ] &&
+    ! grep -q "a line added by hand" "$2/overview.md" && [ -f "$3/overview.md" ] &&
+    [ ! -d "$4/pending/$(basename "$3")" ]' _ "$T/r69/b6.out" "$B1DIR" "$C1DIR" "$APPS"
+check "0.69.0 build: after every build the person's files are as they were" kept69 "$A1DIR" "$T/r69/kept" "$STEP69"
+# The code that writes the text is in the fingerprint: a changed byte in one of the three files builds every job.
+cp -R "$S/.." "$T/p69c"
+use "$T/h69c"
+"$PY" -I "$T/p69c/scripts/build_app_folders.py" --env "$ENVF" >"$T/r69/c1.out" 2>&1
+echo "" >>"$T/p69c/scripts/appview.py"
+"$PY" -I "$T/p69c/scripts/build_app_folders.py" --env "$ENVF" >"$T/r69/c2.out" 2>&1
+check "0.69.0 build: a changed byte in appview.py builds every job again; the same code builds none" sh -c '
+    grep -q "^11 applications: 0 written, 11 unchanged$" "$1" && grep -q "^11 applications: 11 written, 0 unchanged$" "$2"' \
+    _ "$T/r69/c1.out" "$T/r69/c2.out"
+# --check writes nothing on the index road but its kept lines; --check --all nothing at all.
+use "$T/h69e"
+f69 snap "$H" "$T/r69/k0.json"
+x69 --check --all >/dev/null 2>&1
+f69 snap "$H" "$T/r69/k1.json"
+x69 --check >/dev/null 2>&1
+f69 snap "$H" "$T/r69/k2.json"
+check "0.69.0 export --check on the index road: no file but its kept lines; --all none" sh -c '
+    "$1" -I "$2/f69.py" same "$2/r69/k0.json" "$2/r69/k1.json" && "$1" -I "$2/f69.py" same "$2/r69/k0.json" "$2/r69/k2.json" dashboard-checks.json &&
+    [ -f "$3/apply/dashboard-checks.json" ]' _ "$PY" "$T" "$H"
+rm -f "$H/apply/dashboard-checks.json"
+# The proof: the export's files are the same, byte for byte, with the index, without it and with the job folders gone.
+eq69() {
+    x69 "$T/r69/$1-index" >"$T/r69/$1-index.out" 2>&1
+    mv "$H/job-applications/index.json" "$T/r69/$1-index.json"
+    x69 "$T/r69/$1-folders" >"$T/r69/$1-folders.out" 2>&1
+    mv "$T/r69/$1-index.json" "$H/job-applications/index.json"
+    for d in $STAGES69; do rm -rf "$H/job-applications/$d"; done
+    x69 "$T/r69/$1-gone" >"$T/r69/$1-gone.out" 2>&1
+}
+eq69 e
+check "0.69.0 export: the seven files are byte for byte the same with the index, without it and with the folders gone" \
+    f69 equal "$T/r69/e-index" "$T/r69/e-folders" "$T/r69/e-gone"
+check "0.69.0 export: the fixture's cases are on the page (plain pending, closed, due, cancelled, proposed, redacted, cv_names)" \
+    f69 rich "$T/r69/e-index"
+check "0.69.0 export: on the index road no folder line; with the folders gone one line counts the jobs" sh -c '
+    ! grep -q "folder\|index.json is not readable\|records. view" "$1" && grep -q "^check: [0-9]* mismatches$" "$1" &&
+    grep -q "^check: 11 jobs changed since the last build of the folders -> build_app_folders.py$" "$2" &&
+    ! grep -q "folders not in the index" "$2"' _ "$T/r69/e-index.out" "$T/r69/e-gone.out"
+mkhome "$T/h69o" old
+use "$T/h69o"
+track set J1 submitted "sent in the test" >/dev/null 2>&1
+track split --apply >/dev/null 2>&1
+f69 oldpipe "$H"
+b69 >/dev/null 2>&1
+cp -R "$H" "$T/h69w"
+eq69 o
+check "0.69.0 export: the same three ways on the older tracker shape, split" \
+    f69 equal "$T/r69/o-index" "$T/r69/o-folders" "$T/r69/o-gone"
+# One id on two rows: one row on the page, the first, on both roads.
+mkhome "$T/h69d" flat
+use "$T/h69d"
+f69 dup "$H"
+b69 >/dev/null 2>&1
+x69 "$T/r69/d-index" >/dev/null 2>&1
+mv "$H/job-applications/index.json" "$T/r69/d-index.json"
+x69 "$T/r69/d-folders" >/dev/null 2>&1
+check "0.69.0 export: one id on two rows is one row, the first, the same on both roads" sh -c '
+    cmp -s "$1/d-index/applications.json" "$1/d-folders/applications.json" && cmp -s "$1/d-index/steps.json" "$1/d-folders/steps.json" &&
+    "$2" -I "$1/../dq.py" "$1/d-index/applications.json" "[a[\"id\"] for a in R].count(\"J1\") == 1 and K[\"J1\"][\"role\"] == \"Engineer\""' \
+    _ "$T/r69" "$PY"
+# A records' view that fails is one line, and the old road's files: the export never stops where it used to work.
+v69() {
+    x69 "$T/r69/v-$1-i" >"$T/r69/v-$1-i.out" 2>&1
+    echo "exit=$?" >>"$T/r69/v-$1-i.out"
+    mv "$H/job-applications/index.json" "$T/r69/v-$1.json"
+    x69 "$T/r69/v-$1-f" >"$T/r69/v-$1-f.out" 2>&1
+    echo "exit=$?" >>"$T/r69/v-$1-f.out"
+    mv "$T/r69/v-$1.json" "$H/job-applications/index.json"
+}
+vok69() {
+    grep -q "^exit=0$" "$T/r69/v-$1-i.out" && grep -q "^exit=0$" "$T/r69/v-$1-f.out" &&
+        grep -q "^check: the records' view failed ($2): the folders are read instead$" "$T/r69/v-$1-i.out" &&
+        f69 equal "$T/r69/v-$1-i" "$T/r69/v-$1-f"
+}
+for v in gone regex nosettings badsettings; do cp -R "$T/h69v" "$T/h69v-$v"; done
+use "$T/h69v-gone"
+rm "$H/apply/redact.txt"
+v69 gone
+use "$T/h69v-regex"
+echo "([ => x" >>"$H/apply/redact.txt"
+v69 regex
+use "$T/h69v-nosettings"
+rm "$H/apply/settings.json"
+v69 nosettings
+use "$T/h69v-badsettings"
+echo "{" >"$H/apply/settings.json"
+v69 badsettings
+for v in nodetail halfdetail noname; do cp -R "$T/h69w" "$T/h69w-$v"; done
+use "$T/h69w-nodetail"
+rm "$H/apply/details/jobs/J1.json"
+v69 nodetail
+use "$T/h69w-halfdetail"
+printf '{"prep": {"title": "Sen' >"$H/apply/details/jobs/J1.json"
+v69 halfdetail
+use "$T/h69w-noname"
+f69 noname "$H"
+v69 noname
+vboth69() { vok69 "$1" "$2" && vok69 "$3" "$4"; }
+check "0.69.0 records' view: a REDACT_FILE that names no file, or holds no regular expression: one line, the old road" \
+    vboth69 gone SystemExit regex "[A-Za-z]*[Ee]rror"
+check "0.69.0 records' view: a TRACKER_SETTINGS missing, or no JSON: one line, the old road" \
+    vboth69 nosettings SystemExit badsettings JSONDecodeError
+check "0.69.0 records' view: a split tracker's detail file missing, or half written: one line, the old road" \
+    vboth69 nodetail SystemExit halfdetail JSONDecodeError
+check "0.69.0 records' view: a company row without a name: one line, the old road" vok69 noname KeyError
+# The readers: the cheat sheet and fetch_jd find a job's folder by the index, and without it by its overview.md.
+use "$T/h69r"
+RA1=$(f69 folder "$H/job-applications" A1)
+printf '# Numbers\n- 12 engineers\n' >"$(ls -d "$RA1"/02\ * | head -n 1)/keywords.md"
+cs69 A1 >"$T/r69/cs1.out" 2>&1
+rm "$RA1/overview.md"
+cs69 A1 >"$T/r69/cs2.out" 2>&1
+jd69 A1 --text "$T/r69/posting.txt" >"$T/r69/jd1.out" 2>&1
+check "0.69.0 readers: with the index, the cheat sheet and fetch_jd find the folder, even with no overview.md" sh -c '
+    grep -q "cheat-sheet-wide.html$" "$1" && grep -q "cheat-sheet-wide.html$" "$2" && grep -q "^A1 saved " "$3" &&
+    [ -f "$4/job-description.md" ]' _ "$T/r69/cs1.out" "$T/r69/cs2.out" "$T/r69/jd1.out" "$RA1"
+mv "$H/job-applications/index.json" "$T/r69/r-index.json"
+cs69 A1 >"$T/r69/cs3.out" 2>&1
+jd69 A1 --text "$T/r69/posting.txt" --force >"$T/r69/jd2.out" 2>&1
+jd69 B1 --text "$T/r69/posting.txt" >"$T/r69/jd3.out" 2>&1
+check "0.69.0 readers: without the index they read the overviews, as before" sh -c '
+    grep -q "(build_app_folders.py creates the folder)" "$1" && grep -q "^A1 NO FOLDER" "$2" && grep -q "^B1 saved " "$3" &&
+    [ -f "$4/job-description.md" ]' _ "$T/r69/cs3.out" "$T/r69/jd2.out" "$T/r69/jd3.out" \
+    "$(ls -d "$H"/job-applications/rejected/* | head -n 1)"
+# A broken index is no index, with one line that says so; the next build writes it again.
+printf '{"version": 1, "jobs": {"A1": {"fol' >"$H/job-applications/index.json"
+x69 --check --all >"$T/r69/broken-check.out" 2>&1
+jd69 B1 --text "$T/r69/posting.txt" --force >"$T/r69/broken-jd.out" 2>&1
+cs69 A1 >"$T/r69/broken-cs.out" 2>&1
+b69 >"$T/r69/broken-build.out" 2>&1
+check "0.69.0 broken index: the export, fetch_jd and the cheat sheet say so and read the folders; the build writes it" sh -c '
+    grep -q "^check: the folders. index.json is not readable (JSONDecodeError): the folders are read instead -> build_app_folders.py$" "$1" &&
+    grep -q "index.json is not readable (JSONDecodeError)" "$2" && grep -q "^B1 saved " "$2" &&
+    grep -q "index.json is not readable (JSONDecodeError)" "$4" && grep -q "(build_app_folders.py creates the folder)" "$4" &&
+    grep -q "^index.json: not readable (JSONDecodeError): every folder is built again$" "$3" &&
+    grep -q "^11 applications: 11 written, 0 unchanged$" "$3"' \
+    _ "$T/r69/broken-check.out" "$T/r69/broken-jd.out" "$T/r69/broken-build.out" "$T/r69/broken-cs.out"
+check "0.69.0 broken index: written whole again" f69 index "$H/job-applications" "$IDS69"
+# A job added after the build: read from the records alone, with no folder until the next build.
+f69 add "$H"
+x69 "$T/r69/added" >"$T/r69/added.out" 2>&1
+jd69 G1 --text "$T/r69/posting.txt" >"$T/r69/added-jd.out" 2>&1
+b69 >"$T/r69/added-build.out" 2>&1
+check "0.69.0 added job: on the page with no folder, counted as changed, no folder for fetch_jd; the next build gives one" sh -c '
+    "$1" -I "$2/dq.py" "$2/r69/added/applications.json" "K[\"G1\"][\"folder\"] == \"\" and K[\"G1\"][\"stage\"] == \"Not sent\" and K[\"A1\"][\"folder\"] != \"\"" &&
+    grep -q "^check: 1 jobs changed since the last build of the folders" "$3" &&
+    grep -q "^G1 NO FOLDER (run build_app_folders.py first)$" "$4" && grep -q "^12 applications: 1 written, 11 unchanged$" "$5"' \
+    _ "$PY" "$T" "$T/r69/added.out" "$T/r69/added-jd.out" "$T/r69/added-build.out"
+# An index of another version is no index: the folders are read, and the next build writes version 1.
+echo '{"version": 2, "built": "2030-01-01T00:00:00", "jobs": {}}' >"$H/job-applications/index.json"
+x69 --check --all >"$T/r69/v2-check.out" 2>&1
+jd69 B1 --text "$T/r69/posting.txt" --force >"$T/r69/v2-jd.out" 2>&1
+b69 >/dev/null 2>&1
+check "0.69.0 index version 2: read as no index, with its line; the next build writes version 1" sh -c '
+    grep -q "^check: the folders. index.json is not readable (not an index of version 1)" "$1" && grep -q "^B1 saved " "$2" &&
+    "$3" -I "$4/f69.py" index "$5/job-applications" "$6"' _ "$T/r69/v2-check.out" "$T/r69/v2-jd.out" "$PY" "$T" "$H" "$IDS69,G1"
+# Folders that lag the records: the four old lines on the old road only, two lines of names on the index road.
+use "$T/h69l"
+f69 lag "$H"
+cp -R "$(f69 folder "$H/job-applications" B1)" "$H/job-applications/pending/"
+mv "$(f69 folder "$H/job-applications" C1)" "$H/job-applications/pending/"
+x69 --check --all >"$T/r69/lag-index.out" 2>&1
+mv "$H/job-applications/index.json" "$T/r69/l-index.json"
+x69 --check --all >"$T/r69/lag-folders.out" 2>&1
+check "0.69.0 check lines: a lagging folder's four kinds without the index only; with it a count and the folders it lacks" \
+    f69 lines "$T/r69/lag-index.out" "$T/r69/lag-folders.out"
+# A sent job's files move into its new folder after the build wrote it: the next build rewrites that job once.
+use "$T/h69s"
+SD1=$(f69 folder "$H/job-applications" D1)
+echo "the posting, saved" >"$SD1/job-description.md"
+echo "my notes on Delta" >"$SD1/notes.md"
+f69 send "$H" D1
+b69 >"$T/r69/s1.out" 2>&1
+NEWD1=$(f69 folder "$H/job-applications" D1)
+grep -c "job description" "$NEWD1/overview.md" >"$T/r69/s1.links" 2>&1
+b69 >"$T/r69/s2.out" 2>&1
+b69 >"$T/r69/s3.out" 2>&1
+check "0.69.0 build: files moved in after a job's files were written rebuild it once, then it links them; then none" sh -c '
+    grep -q "^11 applications: 1 written, 10 unchanged$" "$1" && [ "$(cat "$4")" = 0 ] && [ -f "$5/notes.md" ] &&
+    [ ! -d "$6" ] && grep -q "^11 applications: 1 written, 10 unchanged$" "$2" &&
+    grep -q "\[job description\](<job-description.md>)" "$5/overview.md" && grep -q "^11 applications: 0 written, 11 unchanged$" "$3"' \
+    _ "$T/r69/s1.out" "$T/r69/s2.out" "$T/r69/s3.out" "$T/r69/s1.links" "$NEWD1" "$SD1"
+# A stale not-applied folder: the old build's role.md and prep.md go with it; a session's prep.md keeps it.
+f69 stale "$H/job-applications"
+b69 >"$T/r69/s4.out" 2>&1
+check "0.69.0 build: a stale folder with a session's prep.md stays; one with the old build's role.md and prep.md goes" sh -c '
+    grep -q "^not-applied folders of jobs no longer open: 1 removed (only rewritable files in them); kept, as they hold other files: Gone Two - Engineer$" "$1" &&
+    [ ! -d "$2/Gone One - Engineer" ] && [ "$(cat "$2/Gone Two - Engineer/prep.md")" = "# Notes for the call" ]' \
+    _ "$T/r69/s4.out" "$H/job-applications/not-applied"
+# An index that cannot be written is one line; the counts still print and no temporary file is left.
+rm -f "$H/job-applications/index.json"
+mkdir "$H/job-applications/index.json"
+b69 >"$T/r69/s5.out" 2>&1
+echo "exit=$?" >>"$T/r69/s5.out"
+check "0.69.0 build: an index that cannot be written is one line; the counts print; no index.json.tmp" sh -c '
+    grep -q "^index.json: not written ([A-Za-z]*Error): the next build writes it$" "$1" && grep -q "^exit=0$" "$1" &&
+    grep -q "^8 applications: {" "$1" && grep -q "^11 applications: 11 written, 0 unchanged$" "$1" &&
+    [ ! -e "$2/index.json.tmp" ]' _ "$T/r69/s5.out" "$H/job-applications"
+rmdir "$H/job-applications/index.json"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

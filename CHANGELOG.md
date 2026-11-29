@@ -6,6 +6,59 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.69.0] - 2026-11-29
+
+The application folders are a view of the records; the pages read the records. Commit 14 of the token refactor's
+plan, part three (finding F16). The export's seven files are byte for byte the same with the index, without it and
+with the job folders gone (the export time apart; tested on two made-up searches, both tracker shapes).
+
+### Added
+
+- `build_app_folders.py` writes `APPLICATIONS_DIR/index.json`, whole at the end of a build (a temporary file, then
+  a replace): `{"version": 1, "built", "jobs": {<id>: {"folder", "fingerprint"}}}`. The fingerprint covers the
+  job's row and detail, its PIPELINE entry (and the one it shares), its company's row and detail and employee
+  reviews, its folder's name and file names, the stats of the CV and letter it copies, and the build's settings.
+  Example: `{"J1": {"folder": "pending/2026-11-20 Acme - Engineer", "fingerprint": "9f86d0..."}}`.
+- A job whose fingerprint is the index's, with its folder there, is left alone: no file of it is opened or
+  written. One more printed line. Example: `212 applications: 9 written, 203 unchanged`.
+- `appview.py`: a job's folder from the records (which jobs have one, the stage, the overview's head and step
+  lines) and the index's reading; the folder labels (`OPEN`, `open_label`) moved here from `build_app_folders.py`.
+- `overview.md`: a `## Fit check` section, the fit and its reason, which `role.md` showed, pay figures masked line
+  by line (a reason of three paragraphs stays three).
+
+### Changed
+
+- `export_dashboard.py`, `cheat_sheet.py` and `fetch_jd.py` take a job's stage, steps and folder from TRACKER,
+  PIPELINE and the index, never from an `overview.md`. With no index (a tree 0.67.0 built) each reads the folders
+  as before. A job the index does not name is read from the records alone and has no folder until the next build.
+  Example: `"folder": ""` on the page; `G1 NO FOLDER (run build_app_folders.py first)`.
+- The lines of a folder that lags the records print only without an index: `duplicate folders`, `stale folders`,
+  `folder stage`, `<n> steps in PIPELINE, <m> in its folder`. Every other `check:` line is unchanged.
+- A broken or half-written index counts as none, with one line: the export's `check: the folders' index.json is
+  not readable (JSONDecodeError): ...`, the build's `index.json: not readable (JSONDecodeError): every folder is
+  built again`; the next build writes it again.
+- With the index, two lines in their place, from folder names alone: `check: <n> jobs changed since the last build
+  of the folders -> build_app_folders.py` and `check: folders not in the index: <n> (not on the page): <8 names at
+  most> -> build_app_folders.py, or move them`. A folder with no job id, and a second folder of one job, are on the
+  page only without an index.
+- A records' view that fails on the index road (a `REDACT_FILE` that names no file or holds no regular expression,
+  a `TRACKER_SETTINGS` missing or no JSON, a detail file missing or half written, a company row without a name) is
+  one line, `check: the records' view failed (<error>): the folders are read instead`; the export goes on, exit 0.
+- The fingerprint holds the sha256 of `build_app_folders.py`, `appview.py` and `trackerlib.py`: a release that
+  changes them builds every folder once.
+- One id on two tracker rows: the first row's folder and page row, on both roads.
+- `role.md` and `prep.md` in a stale not-applied folder count as the build's only with its heading (`# Role: `,
+  `# Prep: `); another is a session's own file and keeps the folder.
+- An index that cannot be written (Windows refuses the replace while a reader holds it): `index.json: not written
+  (PermissionError): the next build writes it`; no temporary file is left.
+- A moved or deleted job folder is built again at the next build; so is one a file was moved into after its build.
+- An unchanged job's generated file edited by hand stays until its records change.
+
+### Removed
+
+- `role.md` and the application-level `prep.md` are no longer written: nothing read them, and `prep.md` held the
+  whole letter and the pay figure. Existing files stay; a step folder's `prep.md` is never touched.
+
 ## [0.68.0] - 2026-11-29
 
 One command an event, a writer for `to-apply`, caps on free text. Commit 14 of the token refactor's plan, part two.

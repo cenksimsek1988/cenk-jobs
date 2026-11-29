@@ -77,7 +77,8 @@ folder>/job-search.env"`.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
 - `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days: the same
   employer and title, or the same vacancy id of Greenhouse, Lever, Workable or Ashby in the link.
-- `fetch_jd.py`: a posting's full text as `job-description.md`; `--posting`: an unread posting's text for the next
+- `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
+  `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome.
   `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
@@ -120,12 +121,17 @@ folder>/job-search.env"`.
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file; with `--write-back` it writes `letter_txt` and `letter_pdf` into that job of the file
   (a second run: `unchanged: job J7 of acme-1.json already holds both paths`).
-- `build_app_folders.py`: the application folders; never deletes what the person or Claude wrote.
+- `build_app_folders.py`: the application folders; never deletes what the person or Claude wrote. It writes
+  `index.json` there (each job's folder and a fingerprint of its records and its folder's file names) and leaves
+  a job whose fingerprint did not change alone; `overview.md` holds the fit check. Example: `212 applications: 9
+  written, 203 unchanged`. `role.md` and the application-level `prep.md` are no longer written; old ones stay.
 - `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
   line every time; `--check --all`: every one; `--uploaded`; `--calendar <file>`: the calendar tool's answer as
-  it came, or one line an event).
-- `cheat_sheet.py`: a step's `keywords.md` as one page beside the call.
+  it came, or one line an event). It reads the records and the folders' `index.json`; with no index, the
+  folders' `overview.md` as before. Example: a job added since the last build is a row with no folder.
+- `cheat_sheet.py`: a step's `keywords.md` as one page beside the call; the step's folder by `index.json`, else
+  by the `overview.md` that names the job. Example: `cheat_sheet.py J1` after an overview was deleted by hand.
 - `fx.py`: a pay figure as typed into a form (`--per year|month|day|hour`): in another currency at the ECB's rate of
   the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`). The funnel's form step runs it
   only where the salary is not the job's pay figure, the form's currency is not that figure's, or the job has
@@ -150,7 +156,8 @@ folder>/job-search.env"`.
   agent` (requests, start and largest context, characters read and typed, per tool and per script name), `--json`,
   `--compare <older json>`. Numbers and tool and script names only.
 - `jsenv.py`, `trackerlib.py`, `employerlib.py`, `careerlib.py` (the master record's parts), `views.py` (the
-  narrow reads), `cli.py` (usage lines): shared code.
+  narrow reads), `appview.py` (a job's folder from the records, and the folders' `index.json`), `cli.py` (usage
+  lines): shared code.
 
 Older records: the scripts also read a tracker kept before the plugin (`{companies: [...]}`). Optional keys:
 `TRACKER_SETTINGS`, `REDACT_FILE` (private text replaced in every application file; keep it outside shared

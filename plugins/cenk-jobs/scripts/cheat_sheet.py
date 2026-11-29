@@ -32,6 +32,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import appview as av  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import flat_jobs, pipeline_entry, step_done  # noqa: E402
 import cli  # noqa: E402
@@ -50,7 +51,14 @@ CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 
 
 def job_folder(root, job_id):
-    """The application folder whose overview.md names this job id: the first one, in the stages' order."""
+    """The job's application folder: the one the build's index names (appview.py), else, with no index or one that
+    does not name the job, the folder whose overview.md names this job id: the first one, in the stages' order."""
+    index, problem = av.load_index(root)
+    if problem:
+        print(av.broken_line(problem), file=sys.stderr)
+    found = av.folder_of(root, index, job_id)
+    if found:
+        return found
     for stage in STAGE_DIRS:
         base = os.path.join(root, stage)
         for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:

@@ -49,6 +49,16 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   <out dir> <the files you uploaded>`: only those are recorded as on the page, and a bare `--uploaded <out dir>` is
   refused. Example: `upload: index.json actions.json`, both uploaded: `--uploaded <out dir> index.json
   actions.json`; an upload that failed is left out and stays under `upload:` at the next export.
+- The export reads the records and the folders' `index.json` (each job's folder, written by `build_app_folders.py`),
+  never an `overview.md`. A job added since the last build is on the page with no folder. Example: `"folder": ""`.
+  Two lines say what the folders lag, from names alone: `<n> jobs changed since the last build of the folders`
+  and `folders not in the index: <n> (not on the page)`. A folder with no job id, and a second folder of one job,
+  are on the page only without an index. A records' view that fails (a `REDACT_FILE` gone, a detail file half
+  written) is one line, `the records' view failed (<error>)`, and the folders are read for that export.
+- Without an index (a tree an older build made, or one that cannot be read) it reads the folders, and only then
+  prints the lines of a folder that lags the records: `duplicate folders`, `stale folders`, `folder stage`,
+  `<n> steps in PIPELINE, <m> in its folder`. Example: `check: folder stage: J3 is in pending/, the records say
+  rejected -> build_app_folders.py`. A broken index is one line: `the folders' index.json is not readable`.
 - The same refresh builds the Questions page: `questions.py build <dir> --page <dir>`, write its files, delete the
   ids it lists (RULES/questions.md). A dashboard uploaded without it leaves the page a run behind. Seen 19 Nov:
   two questions open for jobs sent the day before.

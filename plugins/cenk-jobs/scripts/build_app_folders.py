@@ -3,6 +3,7 @@
 Usage: python -I build_app_folders.py [--env <job-search.env>]
 Layout under APPLICATIONS_DIR:
   README.md       fast-lookup summary: next steps first, then one table per stage
+  index.json      the build's index (appview.py): each job's folder and the fingerprint of what made its files
   pending/        sent, no answer yet
   approved/       moved forward; one subfolder per hiring step ("NN <date> <name>") for prep.md, cheat-sheet.md and
                   feedback.md
@@ -11,16 +12,19 @@ Layout under APPLICATIONS_DIR:
   declined/       the person said no at some step, with the date and why (ethics, relocation, pay, other)
   not-applied/    prepared or found but not sent, with what blocks each one (and its own README.md)
   _cv-versions/   only with SENT_CVS_DIR: the CVs sent before the current ones in CVS_DIR, as they were sent
-Every application folder holds overview.md (read by export_dashboard.py), role.md, company.md, prep.md and the cover
-letter. Reruns rewrite those four files and the README files only, and only where their text changed (an unchanged
-file keeps its time, so Google Drive syncs nothing); a row's detail file is read only for a job that gets a folder.
-Files written later (job-description.md, notes.md and every file inside a step folder) are never overwritten, and a
-folder whose stage changed is moved, not recreated; so is one named by a title `track.py role` replaced.
+Every application folder holds overview.md (with the fit check's reason), company.md and the cover letter. A job
+whose fingerprint (its row, detail and PIPELINE entry, its company's, its folder's file names) is the one in the
+index, and whose folder is there, is left alone: no file of it is opened or written. Any other job's two files are
+written again only where their text changed (an unchanged file keeps its time, so Google Drive syncs nothing); a
+row's detail file is read only for a job that gets a folder. role.md and the application-level prep.md are no longer
+written (0.69.0); existing ones stay. Files written later (job-description.md, notes.md and every file inside a step
+folder) are never overwritten, and a folder whose stage changed is moved, not recreated; so is one named by a title
+`track.py role` replaced. The run prints "<n> applications: <k> written, <m> unchanged".
 A step folder gets a feedback.md form once; Claude writes prep.md and cheat-sheet.md there before the step, and the
 overview links them once they exist. A sent job's CV and letter are copied into its folder once, so the folder keeps
 what was really sent. When a not-applied job is sent or dropped, the files the person or Claude wrote in its folder
 (job-description.md, notes.md, ...) move to its new folder, and the old folder is removed only when nothing is left
-but files this script writes again; otherwise it stays and the run names it. Nothing else is ever deleted, and a
+but files this script wrote; otherwise it stays and the run names it. Nothing else is ever deleted, and a
 folder is moved only onto a name that does not exist yet.
 
 Reads TRACKER (either shape, see trackerlib.py), PIPELINE, CVS_DIR and the person's name (profilelib.person: the
@@ -44,10 +48,10 @@ so; an entry with "same_as" and no stage of its own takes the stage, date and re
 A step's link is its own page (meeting, test, booking, interview) and mail the Gmail link of the email that set it;
 the overview's step line links both.
 """
-import collections
 import datetime
 import filecmp
 import functools
+import hashlib
 import json
 import os
 import re
@@ -56,11 +60,11 @@ import stat
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appview as av  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
-import profilelib  # noqa: E402
-from trackerlib import (applied_on, companies, expand_company, expand_row, is_company_shape,  # noqa: E402
-                        load_settings, needs_of, note_key, pipeline_entry, step_done, waits_on_person, is_open)
+from appview import DECLINED_WHY, STAGES  # noqa: E402
+from trackerlib import DETAILS, applied_on, companies, no_pay, step_done  # noqa: E402
 
 args = sys.argv[1:]
 env = jsenv.load(args[args.index("--env") + 1] if "--env" in args else None, __file__)
@@ -71,36 +75,22 @@ pipeline = {}
 if os.path.isfile(env.path("PIPELINE")):
     with open(env.path("PIPELINE"), encoding="utf-8") as fh:
         pipeline = json.load(fh)
-settings = load_settings(env)
 today = datetime.date.today().isoformat()
-NOTE = note_key(data)
-COMPANY_SHAPE = is_company_shape(data)
-# id of a summary row -> the row with its detail merged back, each detail file read once. The ids stay valid: the
-# rows live in data for the whole run (a flat tracker's company dict is made per call, so it is never a key).
-_FULL = {}
-
-
-def full(company, job):
-    """The company and the job with their details merged back (a split tracker; an unsplit one gives them as they
-    are). Only the jobs a run keeps are read."""
-    if COMPANY_SHAPE and id(company) not in _FULL:
-        _FULL[id(company)] = expand_company(env.path("TRACKER"), company)
-    if id(job) not in _FULL:
-        _FULL[id(job)] = expand_row(env.path("TRACKER"), job)
-    return (_FULL[id(company)] if COMPANY_SHAPE else company), _FULL[id(job)]
-
-
-WHO = profilelib.person(env)  # the name: the profile's person.name, unless job-search.env sets PERSON_NAME
-CV_PREFIX = env.file_prefix(WHO["name"]) + "-CV-"
-FIRST_NAME = WHO["first"]
-STAGES = ("pending", "approved", "rejected", "closed", "declined")
-# Why the person declined: one of these, so the reasons can be counted.
-DECLINED_WHY = ("ethics", "relocation", "pay", "other")
-OPEN = {"needs-person": "waiting on you", "needs-captcha": "waiting on you (captcha)",
-        "account-needed": "needs your account on the site", "to-apply": "ready to send",
-        "pending": "not prepared yet", "found": "not prepared yet"}
+REC = av.Records(env, data, pipeline)  # the overview's head and step lines, the CV and place, from the records
+settings = REC.settings
+NOTE = REC.note
+full = REC.full
+clean = REC.clean
+line = REC.line
+note_of = REC.note_of
+cv_sent = REC.cv_sent
+where = REC.where
+CV_PREFIX = REC.cv_prefix
+FIRST_NAME = REC.first_name
 OPEN_ORDER = ["waiting on you", "waiting on you (captcha)", "needs your account on the site", "ready to send",
               "not prepared yet"]
+# The generated files' format: a new number builds every folder again once.
+FORMAT = 1
 FEEDBACK = """# Feedback: {step} - {company}
 
 Filled in after the step, from {who} account of it in chat.
@@ -135,33 +125,7 @@ LIVE_LINK = os.path.relpath(LIVE_CVS, out).replace(os.sep, "/")
 SENT_CVS = env.path("SENT_CVS_DIR") if env.get("SENT_CVS_DIR") else ""
 SENT_BEFORE = [resolve(p) for p in (env.get("SENT_CVS_BEFORE_DIRS") or "").split(";") if p.strip()]
 NEW_CV_MARK = settings.get("cv_copied_when_note_has", "")
-
-REDACT = []
-if env.get("REDACT_FILE"):
-    redact_file = env.path("REDACT_FILE")
-    if not os.path.isfile(redact_file):
-        sys.exit(f"REDACT_FILE names {redact_file}, which does not exist. Nothing was written.")
-    with open(redact_file, encoding="utf-8") as fh:
-        for raw in fh:
-            raw = raw.rstrip("\r\n")
-            if raw.strip() and not raw.lstrip().startswith("#") and " => " in raw:
-                pattern, replacement = raw.split(" => ", 1)
-                REDACT.append((re.compile(pattern.strip()), replacement.strip()))
-
-# Notes may name the CV that was sent in words; the person's own phrases first, then "<Variant> CV" for each CV file.
-CV_SAID = [(re.compile(p), name) for p, name in settings.get("cv_names", [])]
-for cv_dir in (LIVE_CVS, SENT_CVS):
-    for name in sorted(os.listdir(cv_dir)) if cv_dir and os.path.isdir(cv_dir) else []:
-        if name.startswith(CV_PREFIX) and name.endswith(".pdf") and not name.endswith("-no-photo.pdf"):
-            CV_SAID.append((re.compile(re.escape(name[len(CV_PREFIX):-4].replace("-", " ")) + " CV"), name))
-
-
-def clean(text):
-    text = "" if text is None else str(text)
-    for pattern, repl in REDACT:
-        text = pattern.sub(repl, text)
-    return text
-
+PREFIX = CV_PREFIX[:-len("-CV-")]  # "<First>-<Last>": the start of the person's CV and letter file names
 
 FULL = 10 ** 6  # safe()'s limit for a name unique() cuts itself
 
@@ -172,17 +136,8 @@ def safe(name, limit=70):
     return name[:limit].rstrip(" .")
 
 
-def note_of(job):
-    return job.get(NOTE) or ""
-
-
 def applied(job):
     return applied_on(job, NOTE) or "undated"
-
-
-def line(label, value):
-    value = clean(value).strip()
-    return f"- **{label}:** {value}\n" if value and value not in ("None", "not read", "[]") else ""
 
 
 EMPLOYERS_SHARED, EMPLOYERS_OWN = el.blacklist(), el.checks_file(env)
@@ -200,25 +155,6 @@ def environment_section(name):
     return (head + line("Rating", f"{found['rating']:g} of {found.get('scale', 5):g}, from {found['reviews']} reviews")
             + line("Repeated complaints", ", ".join(found.get("complaints") or []))
             + line("Source", found.get("source_url")) + line("Checked", found.get("checked")))
-
-
-def cv_sent(job, prep):
-    """The CV recorded on the job wins, then the one its note names (a note may say another CV was sent than the one
-    prepared), then the one prepared."""
-    if job.get("cv"):
-        return os.path.basename(job["cv"].replace("\\", "/"))
-    for pattern, name in CV_SAID:
-        if pattern.search(note_of(job)):
-            return name
-    return os.path.basename((prep.get("cv_pdf") or "").replace("\\", "/"))
-
-
-def where(job, prep):
-    """Location and mode; for older rows only the setup's first phrase, cut before any pay figure."""
-    if job.get("location"):
-        return ", ".join(x for x in (job["location"], job.get("mode") or job.get("work_mode")) if x and x != "not read")
-    setup = clean(prep.get("setup") or job.get("setup") or "")
-    return re.split(r"[:;~]|\. | EUR| Rent| rent|\(", setup)[0].strip(" ,.")[:60]
 
 
 def cv_link(cv, sent, job, path):
@@ -304,13 +240,6 @@ def old_names(job, prefix, title=""):
     return names
 
 
-def open_label(status):
-    """The folder label of an open job (is_open), or of an older "needs-<word>" one; "" for any other."""
-    if not (is_open(status) or waits_on_person(status)):
-        return ""
-    return OPEN.get(status) or "waiting on you"
-
-
 def earlier_notes(job):
     """Notes a job had before its current one (track.py keeps them in its history when it replaces one)."""
     current, rows = note_of(job), []
@@ -322,7 +251,34 @@ def earlier_notes(job):
     return "## Earlier notes\n\n" + "\n".join(rows) + "\n\n" if rows else ""
 
 
+def fit_section(job, prep):
+    """The fit check's verdict and reason (role.md showed them before 0.69.0), pay figures masked."""
+    fit = no_pay(clean(job.get("fit") or ""))
+    # Each line masked on its own: a reason of three paragraphs stays three paragraphs.
+    reason = "\n".join(no_pay(x) for x in clean(prep.get("reason") or "").splitlines()).strip("\n")
+    if not (fit or reason):
+        return ""
+    return "## Fit check\n\n" + (f"- **Fit:** {fit}\n" if fit else "") + (f"\n{reason}\n" if reason else "") + "\n"
+
+
+def stat_of(path):
+    """[size, mtime] of a source file a folder copies (a CV, a letter), or None: no file is opened."""
+    try:
+        st = os.stat(path)
+        return [st.st_size, st.st_mtime_ns]
+    except (OSError, ValueError):
+        return None
+
+
+def bare(row):
+    """A row as its fingerprint reads it: without the detail file's name and, for a company, its jobs."""
+    return {k: v for k, v in row.items() if k not in (DETAILS, "jobs")}
+
+
 os.makedirs(out, exist_ok=True)
+kept_jobs, problem = av.load_index(out)  # the old index's jobs
+if problem:
+    print(f"{av.INDEX}: not readable ({problem}): every folder is built again")
 if SENT_CVS:
     versions = os.path.join(out, "_cv-versions")
     os.makedirs(versions, exist_ok=True)
@@ -343,9 +299,8 @@ for company, job in companies(data):
     if job.get("status") == "submitted":
         company, job = full(company, job)
         # An application that shares another's process ("same_as") is in that one's stage unless it has its own.
-        stage = pipeline_entry(pipeline, job["id"]).get("stage", "pending")
-        stage = stage if stage in STAGES else "pending"
-        folders[job["id"]] = (stage, safe(f"{applied(job)} {company['name']} - {job.get('title') or ''}", FULL))
+        folders.setdefault(job["id"], (REC.stage(job["id"]),  # one id on two rows: the first row's name
+                                       safe(f"{applied(job)} {company['name']} - {job.get('title') or ''}", FULL)))
 
 
 def unique(names):
@@ -365,52 +320,55 @@ def unique(names):
 def title_of(company, job):
     """The title the folder names: the job's, else its prepared one (the main loop's own rule, on the merged row)."""
     company, job = full(company, job)
-    prep = job.get("prep") or ({} if COMPANY_SHAPE else job)
-    return company, job.get("title") or prep.get("title") or ""
+    return company, job.get("title") or REC.prep_of(job).get("title") or ""
 
 
 sent_names = unique({jid: name for jid, (_, name) in folders.items()})
 folders = {jid: (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
 # The not-applied folders, named the same way: the jobs the loop below keeps (open, the employer not ruled out).
-pending_names = unique({
-    job["id"]: safe(f"{merged['name']} - {title}", FULL)
-    for company, job in companies(data)
-    if job.get("status") != "submitted" and open_label(job.get("status", ""))
-    and (company.get("verdict") or job.get("verdict") or "allow") in ("allow", "clear", "discuss")
-    for merged, title in [title_of(company, job)]})
+open_names = {}
+for company, job in companies(data):
+    if REC.label(company, job)[1] and job["id"] not in open_names:  # one id on two rows: the first row's name
+        merged, title = title_of(company, job)
+        open_names[job["id"]] = safe(f"{merged['name']} - {title}", FULL)
+pending_names = unique(open_names)
+
+
+def code_print():
+    """The sha256 of the code that writes the folders' text: a release that changes it builds every folder once."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    digest = hashlib.sha256()
+    for name in ("build_app_folders.py", "appview.py", "trackerlib.py"):
+        with open(os.path.join(here, name), "rb") as f:
+            digest.update(f.read())
+    return digest.hexdigest()
+
+
+# What every folder is made of besides its own records: a change here builds every folder again.
+SETTINGS_PRINT = [FORMAT, code_print(), FIRST_NAME, CV_PREFIX, LIVE_LINK, bool(SENT_CVS), NEW_CV_MARK,
+                  [[p.pattern, r] for p, r in REC.redact], [[p.pattern, n] for p, n in REC.cv_said]]
 
 rows = {s: [] for s in STAGES}
 open_rows, upcoming = [], []
+built_jobs = {}  # the new index's jobs: id -> (folder under out, the fingerprint's records part, the listing)
+written = unchanged = 0
 for company, job in companies(data):
-    sent = job.get("status") == "submitted"
-    label = "" if sent else open_label(job.get("status", ""))
-    verdict = company.get("verdict") or job.get("verdict")
-    # "discuss": an employer rule flagged it and the person decides; its jobs stay visible until then.
-    if not sent and not (label and (not verdict or verdict in ("allow", "clear", "discuss"))):
+    sent, label = REC.label(company, job)
+    if not (sent or label) or job["id"] in built_jobs:  # one id on two rows: the first row's folder only
         continue
+    verdict = company.get("verdict") or job.get("verdict")
     company, job = full(company, job)
-    # The older tracker keeps what was prepared in "prep"; a flat job row holds those fields itself.
-    prep = job.get("prep") or ({} if COMPANY_SHAPE else job)
-    info = pipeline_entry(pipeline, job["id"])
-    if info.get("same_as"):
-        # The shared entry gives the stage, date and reason; the steps stay in the application that owns them.
-        info = {k: v for k, v in info.items() if k != "steps"}
+    prep = REC.prep_of(job)
+    info = REC.info(job["id"])
     title = job.get("title") or prep.get("title") or ""
     date = applied(job) if sent else ""
     if sent:
         stage, folder = folders[job["id"]]
-        path = place_folder(folder, os.path.join(out, stage),
-                            old_names(job, f"{date} {company['name']} - ", job.get("title") or ""), job["id"])
+        path = os.path.join(out, stage, folder)
     else:
         stage, folder = "not-applied", pending_names.get(job["id"]) or safe(f"{company['name']} - {title}")
         path = os.path.join(pending_dir, folder)
-        if not os.path.isdir(path):  # a title track.py role changed: the job's own folder of the old one moves
-            old = next((os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ", title)
-                        if os.path.isdir(os.path.join(pending_dir, n))
-                        and id_in(os.path.join(pending_dir, n, "overview.md")) == job["id"]), "")
-            if old:
-                shutil.move(old, path)
-        os.makedirs(path, exist_ok=True)
+    rel = f"{stage}/{folder}"
 
     cv = cv_sent(job, prep)
     place = where(job, prep)
@@ -419,143 +377,107 @@ for company, job in companies(data):
     # name no letter although one was sent.
     no_letter = str(job.get("letter") or "").strip().lower() == "none"
     letter_src = "" if no_letter else resolve(job.get("letter") or prep.get("letter_pdf") or "")
-    letter = os.path.basename(letter_src) if letter_src else ""
-    if letter:
-        dest = os.path.join(path, letter)
-        # A sent letter is copied once (the folder keeps what was sent); an unsent one follows its latest build.
-        if os.path.isfile(letter_src) and not (sent and os.path.exists(dest)):
-            shutil.copy2(letter_src, dest)
-        if not os.path.isfile(dest):
-            letter = ""
-    has_jd = os.path.isfile(os.path.join(path, "job-description.md"))
-
-    # Hiring steps: one folder each, with feedback.md seeded once and never overwritten.
-    steps_md, shared = "", info.get("same_as")
-    if stage == "approved" and shared and shared in folders:
-        s_stage, s_folder = folders[shared]
-        steps_md = (f"\n## Hiring steps\n\nThis application shares one process with "
-                    f"[{s_folder}](<../{s_folder}/overview.md>); its steps, prep and feedback are kept there.\n")
-    elif stage == "approved":
-        lines = []
-        for n, step in enumerate(info.get("steps") or [], 1):
-            sf = step_folder(n, step)
-            os.makedirs(os.path.join(path, sf), exist_ok=True)
-            fb = os.path.join(path, sf, "feedback.md")
-            when = f"{step.get('date', '')} {step.get('time', '')}".strip()
-            if not os.path.isfile(fb):
-                write(fb, FEEDBACK.format(step=step.get("name", "Step"), company=company["name"], when=when,
-                                          who=f"{FIRST_NAME}'s" if FIRST_NAME else "the person's",
-                                          with_=step.get("with", ""), how=step.get("how", "")))
-            have = [f for f in ("prep.md", "prep.pdf", "cheat-sheet.md", "cheat-sheet.pdf", "keywords.md", "cheat-sheet-wide.html",
-                              "feedback.md")
-                    if os.path.isfile(os.path.join(path, sf, f))]
-            links = [f'[{f.replace(".md", "")}](<{sf}/{f}>)' for f in have]
-            # The step's own page (meeting, test, booking) and the email that set it.
-            links += [f"[{label}](<{step[key]}>)" for key, label in (("link", "step link"), ("mail", "email"))
-                      if step.get(key)]
-            links = " · ".join(links)
-            due = f", due {step['due']}" if step.get("due") else ""
-            done = step_done(step)
-            closed = (", cancelled" if step.get("cancelled") else
-                      f", done {done}" if done and done != "yes" else ", done" if done else "")
-            lines.append(f"{n}. **{step.get('name', 'Step')}** - {when}{due}{closed}, {clean(step.get('with', ''))}. {links}")
-            # A step that is done or cancelled is no next step, whatever its date.
-            if not closed and (step.get("due") or step.get("date", "")) >= today:
-                how = step.get("how", "") + (f" **Reminder: {info['reminder']}**" if info.get("reminder") else "")
-                upcoming.append((step.get("due") or step.get("date", ""),
-                                 "deadline" if step.get("due") else step.get("time", ""), company["name"],
-                                 step.get("name", "Step"), step.get("with", ""), how, f"approved/{folder}/{sf}"))
-        steps_md = "\n## Hiring steps\n\n" + "\n".join(lines) + "\n" if lines else ""
-
-    rejected = info.get("rejected") if isinstance(info.get("rejected"), dict) else {}
-    rejected_on = info.get("date") or rejected.get("date") or "?"
-    reason = info.get("reason") or rejected.get("reason")
-    why = info.get("why") if info.get("why") in DECLINED_WHY else "other"
-    if sent:
-        status = {"pending": "sent, waiting for a reply", "approved": "moving forward - see the hiring steps",
-                  "rejected": f"rejected on {rejected_on}",
-                  "closed": f"closed on {rejected_on}: the position closed, was filled or put on hold (not a rejection)",
-                  "declined": f"declined by {FIRST_NAME or 'the person'} on {rejected_on} ({why})"}[stage]
+    shared = info.get("same_as")
+    s_folder = folders[shared][1] if stage == "approved" and shared and shared in folders else ""
+    # The coming steps for README.md's Next steps: from the records alone, for a job left alone too.
+    for n, step in REC.steps(stage, info) if not s_folder else []:
+        sf = step_folder(n, step)
+        # A step that is done or cancelled is no next step, whatever its date.
+        if not (step.get("cancelled") or step_done(step)) and (step.get("due") or step.get("date", "")) >= today:
+            how = step.get("how", "") + (f" **Reminder: {info['reminder']}**" if info.get("reminder") else "")
+            upcoming.append((step.get("due") or step.get("date", ""),
+                             "deadline" if step.get("due") else step.get("time", ""), company["name"],
+                             step.get("name", "Step"), step.get("with", ""), how, f"approved/{folder}/{sf}"))
+    made_of = [SETTINGS_PRINT, rel, verdict, bare(company), bare(job), pipeline.get(job["id"]), info, s_folder,
+               environment_section(company["name"]),
+               [stat_of(p) for p in (letter_src, resolve(job.get("cv") or ""), os.path.join(LIVE_CVS, cv) if cv else "")
+                if p]]
+    kept = (kept_jobs or {}).get(job["id"]) or {}
+    listed = av.listing(path)
+    if kept.get("folder") == rel and os.path.isdir(path) and kept.get("fingerprint") == av.fingerprint(made_of, listed):
+        unchanged += 1
     else:
-        status = f"not applied - {label}"
-    write(os.path.join(path, "overview.md"),
-          f"# {clean(company['name'])} - {clean(title)}\n\n"
-          # The tracker id is the key the dashboard's files use to point at this application.
-          + line("Job id", job["id"])
-          + line("Applied", date)
-          + line("Status", status)
-          + line("Reminder", info.get("reminder"))
-          + line("Reason given", reason if stage in ("rejected", "closed") else "")
-          + line("Why declined", ((f"{why}: {reason}" if reason else why) if stage == "declined" else ""))
-          + line("Posting", job.get("url"))
-          + line("Applied through" if sent else "Apply at",
-                 f"{prep.get('platform') or job.get('method') or ''} {prep.get('apply_url') or ''}")
-          + line("Where", place)
-          + line("CV sent" if sent else "CV prepared", cv_link(cv, sent, job, path) if cv else "")
-          + line("Cover letter", f"[{letter}](<{letter}>)" if letter
-                 else "none sent (the form had no letter field)" if no_letter else "none sent or not kept")
-          + steps_md
-          + (f"\n## What happened\n\n{clean(note_of(job))}\n\n" if sent else
-             f"\n## What blocks it\n\n{clean(note_of(job) or 'Not prepared yet.')}\n\n")
-          + earlier_notes(job)
-          + "Files here: [role](<role.md>) · [company](<company.md>) · [prep](<prep.md>)"
-          + (" · [job description](<job-description.md>)" if has_jd else "") + "\n")
+        written += 1
+        if sent:
+            path = place_folder(folder, os.path.join(out, stage),
+                                old_names(job, f"{date} {company['name']} - ", job.get("title") or ""), job["id"])
+        else:
+            if not os.path.isdir(path):  # a title track.py role changed: the job's own folder of the old one moves
+                old = next((os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ", title)
+                            if os.path.isdir(os.path.join(pending_dir, n))
+                            and id_in(os.path.join(pending_dir, n, "overview.md")) == job["id"]), "")
+                if old:
+                    shutil.move(old, path)
+            os.makedirs(path, exist_ok=True)
+        letter = os.path.basename(letter_src) if letter_src else ""
+        if letter:
+            dest = os.path.join(path, letter)
+            # A sent letter is copied once (the folder keeps what was sent); an unsent one follows its latest build.
+            if os.path.isfile(letter_src) and not (sent and os.path.exists(dest)):
+                shutil.copy2(letter_src, dest)
+            if not os.path.isfile(dest):
+                letter = ""
+        has_jd = os.path.isfile(os.path.join(path, "job-description.md"))
 
-    write(os.path.join(path, "role.md"),
-          f"# Role: {clean(title)}\n\n"
-          + line("Company", company["name"])
-          + line("Posted", job.get("posted"))
-          + line("Location", ", ".join(x for x in (job.get("location"), job.get("country")) if x))
-          + line("Work mode", job.get("mode") or job.get("work_mode"))
-          + line("Employment", job.get("employment"))
-          + line("Pay in the posting", job.get("pay_posted"))
-          + line("Who may apply", job.get("eligibility"))
-          + line("Skills asked", ", ".join(job.get("skills") or []))
-          + line("Fit", job.get("fit"))
-          + line("Posting", job.get("url"))
-          + "".join(line("Other link", u) for u in job.get("other_urls") or [])
-          + f"\n## Posting check and requirements\n\n{clean(prep.get('reason') or 'Not recorded.')}\n\n"
-          + ("Full posting text: [job-description.md](<job-description.md>)\n" if has_jd
-             else "The full posting text was not saved; open the posting link while it is live.\n"))
+        # Hiring steps: one folder each, with feedback.md seeded once and never overwritten.
+        steps_md = ""
+        if s_folder:
+            steps_md = (f"\n## Hiring steps\n\nThis application shares one process with "
+                        f"[{s_folder}](<../{s_folder}/overview.md>); its steps, prep and feedback are kept there.\n")
+        else:
+            lines = []
+            for n, step in REC.steps(stage, info):
+                sf = step_folder(n, step)
+                os.makedirs(os.path.join(path, sf), exist_ok=True)
+                fb = os.path.join(path, sf, "feedback.md")
+                when = f"{step.get('date', '')} {step.get('time', '')}".strip()
+                if not os.path.isfile(fb):
+                    write(fb, FEEDBACK.format(step=step.get("name", "Step"), company=company["name"], when=when,
+                                              who=f"{FIRST_NAME}'s" if FIRST_NAME else "the person's",
+                                              with_=step.get("with", ""), how=step.get("how", "")))
+                have = [f for f in ("prep.md", "prep.pdf", "cheat-sheet.md", "cheat-sheet.pdf", "keywords.md",
+                                    "cheat-sheet-wide.html", "feedback.md")
+                        if os.path.isfile(os.path.join(path, sf, f))]
+                links = [f'[{f.replace(".md", "")}](<{sf}/{f}>)' for f in have]
+                # The step's own page (meeting, test, booking) and the email that set it.
+                links += [f"[{label}](<{step[key]}>)" for key, label in (("link", "step link"), ("mail", "email"))
+                          if step.get(key)]
+                lines.append(REC.step_line(n, step, " · ".join(links)))
+            steps_md = "\n## Hiring steps\n\n" + "\n".join(lines) + "\n" if lines else ""
 
-    notes = []
-    # Ties may sit under "ties" (screen-and-prepare.js) or an older "ties_for_<name>" key: show them all.
-    ties = [t for k in company if k.startswith("ties") for t in company.get(k) or []]
-    for items, heading in ((company.get("hits") or [], "Screening findings"), (ties, "Ties worth knowing"),
-                           (company.get("not_counted") or [], "Checked, not counted")):
-        if items:
-            notes.append(f"## {heading}\n")
-            for item in items:
-                if isinstance(item, dict):
-                    src = f" ({item['source_url']})" if item.get("source_url") else ""
-                    notes.append(f"- {clean(item.get('finding') or item)}{src}")
-                else:
-                    notes.append(f"- {clean(item)}")
-            notes.append("")
-    write(os.path.join(path, "company.md"),
-          f"# Company: {clean(company['name'])}\n\n" + line("Screening verdict", verdict)
-          + "\n" + ("\n".join(notes) if notes else "No screening notes were recorded for this company.\n")
-          + environment_section(company["name"]))
+        write(os.path.join(path, "overview.md"),
+              REC.head(company, job, prep, stage, label, cv_link(cv, sent, job, path) if cv else "",
+                       f"[{letter}](<{letter}>)" if letter
+                       else "none sent (the form had no letter field)" if no_letter else "none sent or not kept")
+              + steps_md
+              + (f"\n## What happened\n\n{clean(note_of(job))}\n\n" if sent else
+                 f"\n## What blocks it\n\n{clean(note_of(job) or 'Not prepared yet.')}\n\n")
+              + fit_section(job, prep)
+              + earlier_notes(job)
+              + "Files here: [company](<company.md>)"
+              + (" · [job description](<job-description.md>)" if has_jd else "") + "\n")
 
-    answers = "\n".join(f"- **{clean(a.get('question'))}**  \n  {clean(a.get('answer'))}"
-                        for a in prep.get("answers") or [])
-    needs = "\n".join(f"- {clean(n)}" for n in needs_of(prep))
-    letter_txt = ""
-    letter_txt_src = resolve(prep.get("letter_txt"))
-    if letter_txt_src and os.path.isfile(letter_txt_src):
-        with open(letter_txt_src, encoding="utf-8", errors="replace") as fh:
-            letter_txt = clean(fh.read()).strip()
-    write(os.path.join(path, "prep.md"),
-          f"# Prep: {clean(company['name'])} - {clean(title)}\n\n"
-          + line("CV variant", job.get("variant") or prep.get("variant"))
-          + line("Notes", prep.get("notes"))
-          + (f"\n## Answers prepared for the form\n\n{answers}\n" if answers else "")
-          + (f"\n## Open points noted before applying\n\n{needs}\n" if needs else "")
-          + (f"\n## Cover letter text\n\n{letter_txt}\n" if letter_txt else "")
-          + "\n## Private: setup and salary reasoning (never share)\n\n"
-          + line("Setup", prep.get("setup") or job.get("setup"))
-          + line("Salary used", prep.get("salary_eur") or prep.get("salary") or job.get("salary_note")
-                 or job.get("salary_target_eur")))
+        notes = []
+        # Ties may sit under "ties" (screen-and-prepare.js) or an older "ties_for_<name>" key: show them all.
+        ties = [t for k in company if k.startswith("ties") for t in company.get(k) or []]
+        for items, heading in ((company.get("hits") or [], "Screening findings"), (ties, "Ties worth knowing"),
+                               (company.get("not_counted") or [], "Checked, not counted")):
+            if items:
+                notes.append(f"## {heading}\n")
+                for item in items:
+                    if isinstance(item, dict):
+                        src = f" ({item['source_url']})" if item.get("source_url") else ""
+                        notes.append(f"- {clean(item.get('finding') or item)}{src}")
+                    else:
+                        notes.append(f"- {clean(item)}")
+                notes.append("")
+        write(os.path.join(path, "company.md"),
+              f"# Company: {clean(company['name'])}\n\n" + line("Screening verdict", verdict)
+              + "\n" + ("\n".join(notes) if notes else "No screening notes were recorded for this company.\n")
+              + environment_section(company["name"]))
+        # The folder as its files were written: a file moved in later (the stale move below) builds it once more.
+        listed = av.listing(path)
+    built_jobs[job["id"]] = (rel, made_of, listed)
 
     short = cv.replace(CV_PREFIX, "").replace(".pdf", "") or "-"
     if sent:
@@ -569,10 +491,21 @@ for company, job in companies(data):
 
 # A not-applied folder whose job was sent or dropped since the last run. Nothing the person or Claude wrote is ever
 # deleted: when the job was sent, such files (job-description.md, notes.md, ...) move into its new folder (never over
-# a file there); the folder itself is removed only when nothing is left in it but files this script writes again
-# (its four .md files and copies of CVs and letters, whose sources stay in their own folders). Anything else keeps
-# the folder, and the run says so.
+# a file there); the folder itself is removed only when nothing is left in it but files this script wrote (its .md
+# files and copies of CVs and letters, whose sources stay in their own folders). Anything else keeps the folder, and
+# the run says so.
 GENERATED = {"overview.md", "role.md", "company.md", "prep.md"}
+# The two the build wrote before 0.69.0: one of these names is generated only with the heading the build gave it,
+# else a session's own file. Example: a prep.md that starts "# Notes for the call" keeps its folder.
+OLD_GENERATED = {"role.md": "# Role: ", "prep.md": "# Prep: "}
+
+
+def first_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.readline()
+    except OSError:
+        return ""
 SOURCES = [env.path("LETTERS_DIR") if env.get("LETTERS_DIR") else "", LIVE_CVS, SENT_CVS,
            os.path.join(out, "_cv-versions")] + SENT_BEFORE
 
@@ -603,9 +536,9 @@ def regenerable(folder, name):
     if os.path.isdir(path):
         return False
     if name in GENERATED or name.lower() in SYSTEM_FILES:
-        return True
+        return name not in OLD_GENERATED or first_line(path).startswith(OLD_GENERATED[name])
     # A CV or letter copy goes only when its source still holds the very same file.
-    return bool(re.fullmatch(re.escape(env.file_prefix(WHO["name"])) + r"-(CV|Cover-Letter)-.+\.pdf", name)) \
+    return bool(re.fullmatch(re.escape(PREFIX) + r"-(CV|Cover-Letter)-.+\.pdf", name)) \
         and has_twin(path)
 
 
@@ -636,8 +569,8 @@ open_rows.sort(key=lambda r: (OPEN_ORDER.index(r[0]), r[1].lower()))
 write(os.path.join(pending_dir, "README.md"),
       "# Not applied yet\n\n"
       f"{len(open_rows)} jobs prepared or found but not sent. Each folder has the same files as an application "
-      "(overview with what blocks it, role, company, prep, cover letter if one was written). When one is sent, "
-      "its folder moves to pending on the next daily run.\n\n"
+      "(overview with what blocks it and the fit check, company, cover letter if one was written). When one is "
+      "sent, its folder moves to pending on the next daily run.\n\n"
       "| Blocked by | Company | Role | Where | What is missing | Folder |\n|---|---|---|---|---|---|\n"
       + "\n".join(f"| {r[0]} | {clean(r[1])} | {clean(r[2])} | {clean(r[3]) or '-'} | {r[4].replace('|', '/')} | "
                   f"[open](<{r[5]}/overview.md>) |" for r in open_rows) + "\n")
@@ -678,7 +611,7 @@ write(os.path.join(out, "README.md"),
       "Folders: `approved/` (one subfolder per hiring step with `prep.md`, `cheat-sheet.md` and `feedback.md`), "
       "`pending/`, `rejected/`, `closed/`, `declined/`, `not-applied/`"
       + (", and `_cv-versions/` (the CVs as sent)" if SENT_CVS else "") + ". Each application holds "
-      "`overview.md`, `role.md`, `company.md`, `prep.md`, the cover letter and, where fetched, `job-description.md`. "
+      "`overview.md` (with the fit check), `company.md`, the cover letter and, where fetched, `job-description.md`. "
       "Keep your own notes in `notes.md`: reruns never overwrite it or anything inside a step folder.\n\n"
       "## Next steps\n\n"
       + ("\n".join(f"- **{u[0]} {u[1]}** {clean(u[2])}: {u[3]}, {clean(u[4])}. {clean(u[5])} "
@@ -688,8 +621,18 @@ write(os.path.join(out, "README.md"),
       f"## Rejected ({len(rows['rejected'])})\n\n" + table("rejected", "When and why") + "\n"
       f"## Closed ({len(rows['closed'])})\n\n" + table("closed", "When and why") + "\n"
       f"## Declined ({len(rows['declined'])})\n\n" + table("declined", "Why and when"))
+# The index last, whole: each job's folder and the fingerprint of what made its files, the folder listed as they
+# were written. Written only when a job's entry changed.
+jobs_index = {jid: {"folder": rel, "fingerprint": av.fingerprint(made_of, listed)}
+              for jid, (rel, made_of, listed) in built_jobs.items()}
+if jobs_index != kept_jobs:
+    try:
+        av.write_index(out, jobs_index, datetime.datetime.now().replace(microsecond=0).isoformat())
+    except OSError as exc:  # Windows refuses the replace while a reader holds index.json
+        print(f"{av.INDEX}: not written ({type(exc).__name__}): the next build writes it")
 print(total, "applications:", {s: len(v) for s, v in rows.items()}, "| not applied:", len(open_rows),
       "| upcoming steps:", len(upcoming))
+print(f"{len(built_jobs)} applications: {written} written, {unchanged} unchanged")
 if removed_stale or kept_stale:
     print(f"not-applied folders of jobs no longer open: {removed_stale} removed (only rewritable files in them)"
           + (f"; kept, as they hold other files: {'; '.join(kept_stale)}" if kept_stale else ""))

@@ -18,7 +18,8 @@ For each job: the posting link comes from the tracker (its "url", then its apply
 board's public API where there is one (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday's job JSON),
 else from the page's JSON-LD JobPosting, else from the page's text. A LinkedIn link is never read here: its text is
 read in the person's Chrome (references/sites/linkedin-search.md); the job's other link is tried instead. It is saved as
-job-description.md in the folder whose overview.md names that job id (run build_app_folders.py first). An existing
+job-description.md in the job's folder: the one APPLICATIONS_DIR/index.json names, else (no index, or a job it does
+not name) the folder whose overview.md names that job id (run build_app_folders.py first). An existing
 job-description.md is kept unless --force is given. A text under 300 characters is not the posting (a page drawn by
 script gives only its title): it is not saved, so the next run tries again; read it in the browser instead.
 A 429 (too many requests) waits 60 s once.
@@ -39,6 +40,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appview as av  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import companies, expand_row  # noqa: E402
 import cli  # noqa: E402
@@ -311,6 +313,19 @@ def save_form(folder, job_id, found):
     return path
 
 
+def folder_for(root, job_id, scanned):
+    """The job's application folder: the one the build's index names (appview.py), else, with no index or one that
+    does not name the job, the folder whose overview.md names it (folders(), read once into scanned)."""
+    if "index" not in scanned:
+        scanned["index"], problem = av.load_index(root)
+        if problem:
+            print(av.broken_line(problem), file=sys.stderr)
+    found = av.folder_of(root, scanned["index"], job_id)
+    if not found and "folders" not in scanned:
+        scanned["folders"] = folders(root)
+    return found or scanned["folders"].get(job_id, "")
+
+
 def folders(root):
     """job id -> application folder, from the "Job id" line of every overview.md."""
     out = {}
@@ -352,7 +367,7 @@ def main(argv):
     with open(env.path("TRACKER"), encoding="utf-8") as fh:
         tracker = json.load(fh)
     jobs = {j["id"]: (c.get("name", ""), j) for c, j in companies(tracker)}
-    where = {} if posting else folders(env.path("APPLICATIONS_DIR"))
+    scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
     postings = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
     d = datetime.date.today()
     fetched = f"{d.day} {d:%b %Y}"
@@ -361,7 +376,7 @@ def main(argv):
             print(job_id, "NOT IN TRACKER")
             continue
         company, job = jobs[job_id]
-        folder = postings if posting else where.get(job_id)
+        folder = postings if posting else folder_for(env.path("APPLICATIONS_DIR"), job_id, scanned)
         if not folder:
             print(job_id, "NO FOLDER (run build_app_folders.py first)")
             continue
