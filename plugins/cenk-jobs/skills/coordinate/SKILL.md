@@ -50,23 +50,33 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 
 ## Each run
 
-1. Start: "Job-search run started at 21:05 (by hand); I'll tell you when it's done.", with the apply choices
-   (`choices.py show`) and the plan's share when `statusline.py read` prints one; `usage.py log run started "<by
-   hand|scheduled>"` (with `variant=<name>` from `variants.py current` when the person turned variants on).
-   Example: "Job-search run started at 19:02 (scheduled); apply: auto, high fits, sent alone. Plan used: 5 hours
-   23%, 7 days 41%." "Run my job search now": in a coordinator with a conversation behind it, a fresh session for
-   the run (as at `run-due`, below); in a fresh one, the run itself, at once. A run started under 6 hours ago with no
-   end row: say so instead; an older one: `usage.py log run stopped`, then start.
+1. Start: `run.py start <own id> by-hand|scheduled`, one call: it takes the lock, logs "run started" (with the
+   variant when the person turned variants on) and prints one line, with the apply choices and the plan's share
+   when the status line gives one. Say it to the person, then "I'll tell you when it's done." Example: `run
+   started 19:02 (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant
+   default`. Exit 2 (a run started under 6 hours ago has no end row; nothing is locked or logged): say its line
+   instead of starting; an older one is logged stopped by the same call. Exit 1: another coordinator holds the
+   lock ("The lock", below), or the usage log cannot be read (its `FAILED usage log:` line: mend that file first).
+   "Run my job search now": in a coordinator with a conversation behind it, a fresh session for the run (as at
+   `run-due`, below); in a fresh one, the run itself, at once.
+   Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each connector's tools
+   in one keyword search: never one tool a call. Example: the session tools in one `select:` call, then one
+   search `gmail` and one `calendar`.
 2. The handoff check (above).
 3. Gmail (`/cenk-jobs:prepare`, "Mail and calendar"): first, never dropped for other work. Seen on 17 Nov: a day
    spent on applying left 15 rejections and an interview invitation unread.
-4. The shared-list update: `employer.py shared-update` (a dry run), its `ask` items to the Questions page, then
-   `--apply`; each `updated` item is one line in the run report (RULES/employers.md, "Shared list updates").
-5. `check_setup.py --needs`: a program or connector the run cannot go on without, asked at once. Its `sign in to`
-   lines wait for the sign-in round, its other lines for the last list (RULES.md, "Apply order"). Example: "sign in
-   to Workday · Acme: 2 planned" comes after the applications that need nothing. With nobody there, each goes in
-   Do now.
-6. The setup check (RULES/run.md), then the calendar check (RULES/hiring-steps.md, "Calendar").
+4. `run.py checks <own id>`, one call: the shared-list update's dry run, `check_setup.py --needs` and
+   `check_setup.py`, of each only the lines that need action. The shared-list update: each `ask` line's question
+   to the Questions page (one line an employer, with its `questions.py add decision` command), then `employer.py
+   shared-update --apply` when a `shared list:` line names it; each `updated` line is one line in the run report
+   (RULES/employers.md, "Shared list updates"). Example: `shared list: 1 to ask, 2 updated -> each ask on the
+   Questions page, then employer.py shared-update --apply`.
+5. Its `needs:` lines (`check_setup.py --needs`): a program or connector the run cannot go on without, asked at
+   once. Its `sign in to` lines wait for the sign-in round, its other lines for the last list (RULES.md, "Apply
+   order"). Example: "needs: sign in to Workday · Acme: 2 planned" comes after the applications that need
+   nothing. With nobody there, each goes in Do now.
+6. Its WARN and FAIL lines, then the rest of the setup check (RULES/run.md), then the calendar check
+   (RULES/hiring-steps.md, "Calendar").
 7. The Questions page's answers: `questions.py record`, then `build` and write the page in the same turn, so the
    jobs they free go on in this run and the page shows them done; act on each "act on" line; bring up every
    "Discuss" in the chat.
@@ -78,13 +88,22 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
     notification (RULES/urgent.md) and the report ("Ending"). On the first run of the week, when `sessions.py
     show` lists no open session, the report also says: "Chrome: Claude tab groups with no `>>>` tab can be closed
     (right-click the group name, Close group)."
-11. "Run finished at 21:40.", `usage.py log run ok` (or `failed` / `stopped`), then the report's last line:
-    `token_report.py --days 1` for the run's W (after the end row, so the run is in its own report) and, from the
-    run 7 days back, `variants.py count`. Then `sessions.py unlock <id>`: a lock left behind holds the next
-    coordinator for 30 minutes.
+11. `run.py finish <own id> ok|failed|stopped`, one call, after the run's last record write: it logs the run's
+    end, writes the hand-off (`records.py state --write`), frees the lock (a lock left behind holds the next
+    coordinator for 30 minutes) and prints the `usage.py due` word ("Ending"). "Run finished at 21:40.", then the
+    report's last line: its `tokens:` line, the run's W from `token_report.py --days 1`
+    (after the end row, so the run is in its own report), and each `counted:` line, the run 7 days back
+    (`variants.py count`). Example: `run finished 21:40 (ok)`, `tokens: run 2026-11-29T19:02 default 38 min main
+    1.23M agents 0.50M ...`, `hand-off written; lock freed; usage report: not due`.
+    Exit 1 (another coordinator took the lock meanwhile): the end row is logged all the same, but no hand-off is
+    written here and the lock stays theirs. Its last line: `lock not held: no hand-off written; usage report: not
+    due`; say so in the report.
 
-Each step is logged with `usage.py log <step> <ok|failed|stopped> "<note>"`; the dashboard header shows the run's
-state from these rows.
+`run.py` logs its own steps (`run`, `shared list`, `needs`, `setup check`). Each other step is logged with
+`usage.py log <step> <ok|failed|stopped> "<note>"`; the dashboard header shows the run's state from these rows.
+A `FAILED <script> <step>: <line>` line of `run.py`: that script failed, or was ended at its limit (`timed out
+after 300 s`), and the others ran. Run it alone, then fix or report it. Example: `FAILED employer.py
+shared-update: EMPLOYER_CHECKS is not set in job-search.env`.
 
 ## The coordinator session
 
@@ -95,7 +114,12 @@ state from these rows.
 - Fact answers (residence, citizenship, work permit, notice period) come only from the records: a prepared answer
   is changed only by the records or the person, never from memory. Example: the record says resident in Spain and
   Italy, so "resident in Spain: Yes" stays.
-- At each turn on a search day: `usage.py run-due`. "due" (example: the scheduled run did not start): this
+- A turn the person's message started begins with `run.py turn <own id>`, one call, never inside a run nor in
+  the turn that starts one: at most four lines, then the day's new `check:` lines (RULES/run.md, "Dashboard").
+  It only reads: it takes no lock and logs no row. Example: `run: not due: today's run is at 19:00`, `context:
+  140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`.
+- At each turn on a search day: the `run:` line of `run.py turn`; in a turn `run.py turn` did not start (a
+  message from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): this
   coordinator starts a fresh session for today's run at once ("Run /cenk-jobs:coordinate for today's run."), never
   runs it itself: a run inside a long coordinator cost 1.4M tokens on 16 Nov. A turn the app will not let start a
   session (one a message or a trigger started) proposes it as a card and names it in Do now.
@@ -105,11 +129,15 @@ state from these rows.
   list (RULES.md, "Apply order"), in the order of "Answer first".
 - Runs in the main folder and is titled **Job search coordinator**: only the person's own main session, started in
   their main folder by them or by the schedule. A development or test session that loads this skill keeps its own
-  title and writes no record. At the start of each run it says so in one line: "This is your main job-search
-  session: ask here for anything; I start one session per job and record what it reports."
-- Before it writes any record: `sessions.py lock <its own local_... id>`; again before each later step that writes
-  (it refreshes the beat); `sessions.py unlock <id>` at the end. Refused (another coordinator's beat within 30
-  minutes): it writes nothing, asks that coordinator to write its handoff and stop (as in the handoff check), and
+  title and writes no record, so it runs no `run.py start`, `checks` or `finish` (each takes the lock and logs a
+  row). At the start of each run it says so in one line: "This is your main job-search session: ask here for
+  anything; I start one session per job and record what it reports."
+- The lock, held before any record is written, is taken and refreshed by `run.py start`, `checks` and `finish`
+  and by `records.py apply --session`; `run.py turn` only reads and takes none; a single write command outside
+  them: `sessions.py lock <its own local_... id>` first (it refreshes the beat). `run.py finish` frees it at a
+  run's end; outside a run, `sessions.py unlock <id>` at the end. Refused (another coordinator's beat within 30
+  minutes; `run.py start` and `checks` print the refusal and exit 1): it writes nothing,
+  asks that coordinator to write its handoff and stop (as in the handoff check), and
   takes the lock once it is free. A scheduled run refused this way takes over: it sends the holder one message ("Today's
   scheduled run takes over: write your handoff, unlock, reply 'handoff written' to <its id>, then stop."), starts
   `sessions.py lock <its id> --wait 45` in the background, ends its turn, and runs as the day's coordinator once it
@@ -145,6 +173,7 @@ state from these rows.
   pages are refreshed in that turn, once, after all its records (RULES/run.md, "Dashboard"). Example: three handoffs
   recorded in one turn, one refresh. A refresh that writes a page template or uploads every file goes to a fresh
   session that writes only the pages; the coordinator refreshes nothing while it runs.
+  A `pages: behind (<files>)` line of `run.py turn` asks for the same refresh, once, in the turn it starts.
 - The dashboard is checked by `export_dashboard.py --check`, not by reading its tabs: a page is opened only when a
   check line names something the page shows wrong, or the person reports one. The Calendar tab is compared by the
   calendar check (RULES/hiring-steps.md, "Calendar").
@@ -184,10 +213,14 @@ state from these rows.
   `sonnet`, also when empty), except an essays round, which takes the main session's model, and a study or practice
   session, which takes `STUDY_MODEL` (`main`: the main session's model; `sonnet`). The app takes the main session's
   model or a cheaper one and ignores a higher one: then say so to the person.
-- A fresh coordinator is the person's choice: at the start of each turn the person's message started, never inside a
-  run, `cost.py context`. "hand off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by
-  default): one line at the end of that turn's answer, then go on as usual. Example: "This coordinator holds 420k
-  tokens since 22 Nov: hand off to a fresh one?" Asked once a day; never start one alone. Seen 24 Nov: one started
+- A fresh coordinator is the person's choice: the `context:` line of `run.py turn` (`cost.py context`) says "hand
+  off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by default) with its cost, a
+  call's W now and in the same session while fresh: one line at the end of that turn's answer, then go on as
+  usual. Example: `context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)` becomes "This coordinator
+  holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about 14k. Hand off?" A line with no
+  cost (the transcript gave none) is asked without it. `context: no coordinator transcript`: no session of this
+  folder has the title yet ("First", above).
+  Asked once a day; never start one alone. Seen 24 Nov: one started
   after a one-line answer; the person keeps a coordinator until they open a new one. Seen 6-18 Nov: one coordinator
   ran 12 days, its context up to 966k, and cost 241M W, half of all.
 - On the person's yes: `records.py state --write` (the hand-off, from the records), `sessions.py unlock`, start a
@@ -281,16 +314,16 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
 - A sub-session ends once its handoff is recorded: the coordinator archives it (`ARCHIVE_SESSIONS`: `yes` without
   asking, empty when the person agrees). Never one with `tab=yes`: its held forms go to the person first, then
   `sessions.py set <name> tab=no` (`state=done` is refused before).
-- Every run ends with `records.py state --write`: `handoffs/job-search-coordinator.md` (the coordinator's hand-off,
-  shared rules) from the records, at most 1,500 characters: what waits on the person, the next steps with employers,
-  every open sub-session. A line is added by hand only for what no record holds. An older `handoffs/coordinator.md`
-  is read once by the next handoff check, like any other file there.
+- Every run ends with `records.py state --write`, which `run.py finish` runs: `handoffs/job-search-coordinator.md`
+  (the coordinator's hand-off, shared rules) from the records, at most 1,500 characters: what waits on the person,
+  the next steps with employers, every open sub-session. A line is added by hand only for what no record holds.
+  An older `handoffs/coordinator.md` is read once by the next handoff check, like any other file there.
 - The run ends with a short report: what was sent, what waits on the person (Do now, and how many questions are
   open on the Questions page), what is planned next, and the two links (`DASHBOARD_URL`, `QUESTIONS_PAGE`), so the
   person never has to look for them.
-- After the report, `usage.py due`: "ask" asks the usage-report question once; "due" shows the person the report
-  text and, on their yes, drafts the email (they send it) with the report file attached (the `Report file:` line;
-  a mail tool that takes no file: `usage.py report --print-json`, whose text holds the JSON), then `usage.py
-  mark-drafted`.
+- After the report, the `usage report:` word of `run.py finish` (`usage.py due`): "ask" asks the usage-report
+  question once; "due" shows the person the report text and, on their yes, drafts the email (they send it) with
+  the report file attached (the `Report file:` line; a mail tool that takes no file: `usage.py report
+  --print-json`, whose text holds the JSON), then `usage.py mark-drafted`.
 - The scheduled run is its own session, the day's coordinator (`/cenk-jobs:schedule`). By hand: this skill. The records
   and `handoffs/` hold everything a new one needs.

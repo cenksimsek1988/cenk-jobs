@@ -142,11 +142,14 @@ def calibrate(env, plan):
         print("Pro week: name the plan (cost.py calibrate pro|max5|max20)")
 
 
-def context(env, log=False):
+def coordinator(env):
+    """The main folder's coordinator transcript, read once: the newest one titled TITLE, as (its path, the time of
+    its first line, its last request's usage, the W of each of its requests in the file's order). None when no
+    transcript has the title. run.py turn reads the same pass: the context line and a call's cost from one read."""
     folder = projects_dir(env)
     paths = sorted(glob.glob(os.path.join(folder, "*.jsonl")), key=os.path.getmtime, reverse=True)
     for path in paths:
-        title, first, last = "", None, None
+        title, first, last, weights = "", None, None, {}
         try:
             fh = open(path, encoding="utf-8", errors="replace")
         except OSError:
@@ -163,33 +166,50 @@ def context(env, log=False):
                     first = local(d["timestamp"])
                 if d.get("type") == "custom-title":
                     title = d.get("customTitle") or title
-                u = (d.get("message") or {}).get("usage") if d.get("type") == "assistant" else None
-                if u:
-                    last = u
-        if title != TITLE:
-            continue
-        ctx = sum((last or {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
-                                                     "cache_creation_input_tokens"))
+                m = (d.get("message") or {}) if d.get("type") == "assistant" else {}
+                if m.get("usage"):
+                    last = m["usage"]
+                    try:  # as token_report.py counts: a message with an id, its last copy, at its first one's place
+                        if m.get("id"):
+                            weights[m["id"]] = weight(last, m.get("model") or "")
+                    except (AttributeError, TypeError):  # a usage that is no numbers: the context line needs no W
+                        pass
+        if title == TITLE:
+            return path, first, last, list(weights.values())
+    return None
+
+
+def verdict(env, first, last):
+    """(the context of a transcript's last request in tokens, "hand off" when the transcript started before today
+    or that context is over COORDINATOR_CONTEXT, else "keep")."""
+    ctx = sum((last or {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
+                                                 "cache_creation_input_tokens"))
+    try:
+        limit = int(env.get("COORDINATOR_CONTEXT") or 200000)
+    except ValueError:
+        print(f"COORDINATOR_CONTEXT={env.get('COORDINATOR_CONTEXT')} is not a number: using 200000",
+              file=sys.stderr)
+        limit = 200000
+    old = first is not None and first.date() < datetime.date.today()
+    return ctx, "hand off" if old or ctx > limit else "keep"
+
+
+def context(env, log=False):
+    found = coordinator(env)
+    if found is None:
+        sys.exit(f"no session titled {TITLE!r} in {projects_dir(env)}")
+    path, first, last, _ = found
+    ctx, word = verdict(env, first, last)
+    print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: {word}")
+    if log:
+        row = {"at": datetime.datetime.now().replace(microsecond=0).isoformat(),
+               "session": os.path.basename(path)[:-6], "context": ctx}
+        kept = os.path.join(os.path.dirname(usage_rows(env)[0]), "context-log.jsonl")
         try:
-            limit = int(env.get("COORDINATOR_CONTEXT") or 200000)
-        except ValueError:
-            print(f"COORDINATOR_CONTEXT={env.get('COORDINATOR_CONTEXT')} is not a number: using 200000",
-                  file=sys.stderr)
-            limit = 200000
-        old = first is not None and first.date() < datetime.date.today()
-        print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: "
-              + ("hand off" if old or ctx > limit else "keep"))
-        if log:
-            row = {"at": datetime.datetime.now().replace(microsecond=0).isoformat(),
-                   "session": os.path.basename(path)[:-6], "context": ctx}
-            kept = os.path.join(os.path.dirname(usage_rows(env)[0]), "context-log.jsonl")
-            try:
-                with open(kept, "a", encoding="utf-8", newline="\n") as fh:
-                    fh.write(json.dumps(row) + "\n")
-            except OSError as problem:  # the line above is the answer; the log is only kept beside it
-                print(f"context-log: cannot append to {kept}: {problem}; context not kept", file=sys.stderr)
-        return
-    sys.exit(f"no session titled {TITLE!r} in {folder}")
+            with open(kept, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(row) + "\n")
+        except OSError as problem:  # the line above is the answer; the log is only kept beside it
+            print(f"context-log: cannot append to {kept}: {problem}; context not kept", file=sys.stderr)
 
 
 def main():

@@ -6,6 +6,79 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.60.0] - 2026-11-29
+
+Commit 4 of the token refactor's plan, part two (findings F4, F9, F18): the run's script steps in four commands.
+No called script prints anything it did not print before, and no record changes its format.
+
+### Added
+
+- `run.py`: four commands, one call each with the coordinator's own session id. `start`, `checks` and `finish`
+  take or refresh that session's lock (`sessions.py lock`); `turn` only reads and takes none. Each runs the
+  plugin's scripts as they are, as subprocesses on the same env file, and prints only the lines that need action,
+  a pay figure in them masked. It writes no record itself. A script that fails prints `FAILED <script> <step>:
+  <its first error line>` and the others still run; in that line the home folder reads `~` and the transcripts
+  folder `<transcripts>`. Example: `FAILED employer.py shared-update: EMPLOYER_CHECKS is not set in
+  job-search.env`.
+- No call can hang: a script may take 300 seconds (`token_report.py` and `export_dashboard.py` 600), then it is
+  ended and named, and the later steps still run. Example: `FAILED token_report.py --days 1: timed out after 600
+  s`. `RUN_PY_TIMEOUT=<seconds>` in the environment replaces both limits (the tests set it low).
+- `run.py start <id> by-hand|scheduled`: first the usage log, before any lock. A run started under 6 hours ago
+  with no end row: one line, exit 2, nothing locked or logged. Example: `a run started 2026-11-29 15:02 has no
+  end row (under 6 hours ago): no new run started`. A log that cannot be read: `FAILED usage log: not readable
+  (JSONDecodeError): no run started`, exit 1. Then the lock (refused: the refusal, exit 1, nothing logged),
+  `variants.py current`, `usage.py log run started "<by hand|scheduled>" [variant=<name>] session=<id>`,
+  `choices.py show`, `statusline.py read`, and one line. Example: `run started 19:02 (scheduled); apply: auto,
+  high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant default`. A part no script gives is left out
+  (no status line file: no `plan used`). An open run of 6 hours or more is logged `run stopped` first, and the
+  line ends with `; the run of 2026-11-28 19:02 had no end row: logged stopped`.
+- `run.py checks <id>`: `employer.py shared-update` as a dry run, `check_setup.py --needs` (`needs: <its line>`)
+  and `check_setup.py` (its WARN and FAIL lines, then its count; ended with no count line: the WARN and FAIL
+  lines it printed, then `FAILED check_setup.py setup check: ...`). Each is logged as a step: `shared list`,
+  `needs`, `setup check`. The dry run: an `updated:` line per item, then the `--apply` that is due; nothing while
+  the list is the one taken in last. Example: `shared list: 1 to ask, 2 updated -> each ask on the Questions
+  page, then employer.py shared-update --apply`.
+- `run.py checks`, the `ask:` lines: one line an employer, as the Questions page keeps one question an employer,
+  with its `questions.py add decision` command. An item with several changed categories names each one's
+  category, fact and source in the detail; the command's category and source are the first change's. A double
+  quote inside a value is printed as a single one. Example: `... | questions.py add decision "..."
+  employer="Acme" category=climate detail="climate: fined for dumping (https://example.com/a); defence: sells
+  'dual-use' parts (https://example.com/b)" source=https://example.com/a`.
+- `run.py turn <id>`: `usage.py run-due`, one read of the coordinator's transcript, `export_dashboard.py
+  --check`: at most four lines, then the check lines that name no page; it logs no row. Example: `run: not due:
+  today's run is at 19:00`, `context: 140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9
+  unchanged`. A context that says hand off carries its cost: the median W of the transcript's last 10 requests
+  and of its first 10. Example: `context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)`. No
+  transcript with the coordinator's title: `context: no coordinator transcript`, and no folder's path. A page
+  behind the records: `pages: behind (index.json actions.json; Questions page: 2 file(s))`. The check's
+  `connectors not checked` line is left out: the run's setup check reads the connectors.
+- `run.py finish <id> ok|failed|stopped`: `usage.py log run <result> session=<id>`, `token_report.py --days 1`,
+  `variants.py count`, `records.py state --write`, `sessions.py unlock`, `usage.py due`. Example: `run finished
+  21:40 (ok)`, `tokens: run 2026-11-29T19:02 default 38 min main 1.23M agents 0.50M ...`, `counted: run
+  2026-11-22T19:02 variant default: 3 good-fit jobs`, `hand-off written; lock freed; usage report: not due`. The
+  lock is another coordinator's by now: its refusal, then the end row, the token line and the count all the same,
+  no hand-off and no unlock, last `lock not held: no hand-off written; usage report: not due`, exit 1.
+
+### Changed
+
+- `coordinate`, "Each run": step 1 is `run.py start`, steps 4 to 6 read `run.py checks`, step 11 is `run.py
+  finish`; `usage.py log` is asked only for the steps `run.py` does not log. Step 1 loads the app tools a run uses
+  in one ToolSearch call and each connector's tools in one keyword search (measured: 60 ToolSearch calls by a
+  coordinator in 7 days, each at its whole context).
+- `coordinate`: a turn the person started begins with `run.py turn`, one call, for the run due, the context and
+  the pages; a turn a message or a trigger started keeps `usage.py run-due`. The once-a-day hand-off line carries
+  its cost. Example: "This coordinator holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one
+  about 14k. Hand off?" The choice stays the person's.
+- `coordinate`: the lock is taken and refreshed by `run.py start`, `checks` and `finish` and by `records.py apply
+  --session`; a single write command outside them takes `sessions.py lock <id>` first, as before. A development
+  or test session, which writes no record, runs none of the three.
+- `schedule`, `RULES/run.md` and `RULES/tools.md` name the four commands.
+- `records.py`: `run_script()` takes `timeout=<seconds>` and passes it on; `records.py apply` gives none, as
+  before.
+- `cost.py`: the coordinator's transcript is found and read by `coordinator()`, its verdict given by `verdict()`,
+  so `run.py turn` reads that file once, in its own process. `cost.py context` prints what it printed.
+- A session that holds the older text calls the scripts one by one: each works as before.
+
 ## [0.59.0] - 2026-11-29
 
 Commit 4 of the token refactor's plan, part one (findings F4, F9, F18; lessons 216, 230, 231, 248): the sessions

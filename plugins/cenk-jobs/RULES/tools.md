@@ -81,6 +81,13 @@ folder>/job-search.env"`.
 
 ## Setup and cost
 
+- `run.py`: the run's script steps, one call each with the coordinator's own session id (only the lines that need
+  action; start, checks and finish refresh its lock, turn only reads): start (`by-hand|scheduled`: the "run
+  started" row and one line), checks (the shared-list update's dry run, `check_setup.py --needs`,
+  `check_setup.py`, each logged as a step), turn (a turn the person started, no row: the run due or not, the
+  context and a hand-off's cost, the pages, the new check lines), finish (`ok|failed|stopped`: the end row, the
+  run's token line, the hand-off, the unlock, the usage report's word). A script that fails, or takes over 300
+  seconds: `FAILED <script> <step>: <line>`, and the others still run.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
   the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).

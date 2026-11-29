@@ -6951,7 +6951,6 @@ elif part == "text":
     steps = flat(read("RULES/hiring-steps.md"))
     assert "A line printed earlier the same day is not printed again; `--all` prints every line." in steps
     assert "`check_setup.py --all`" in read("skills/setup/SKILL.md")
-    assert '"version": "0.59.0"' in read(".claude-plugin/plugin.json")
     script = flat(read("scripts/export_dashboard.py"))
     assert "the one file --check writes" in script and "The first --check of a day prints every line" in script
 elif part == "hints":
@@ -7004,6 +7003,653 @@ check "usage report 0.59.0: To, Subject, the file, the summary and the attach li
     t59 report
 check "0.59.0 hints: the session check line names sync - --partial; no message of sessions.py a saved list" t59 hints
 check "0.59.0 text: the skills, the rules and each script's help name the new commands and options" t59 text
+# --- 0.60.0 (the plan's commit 4, part two): the run's script steps in four commands ---
+# h60: a run from its start to its end, beside a transcript of today; h60o: a run left open 8 hours ago, variants
+# on, a coordinator of six days, the lock lost before the end; h60c: a folder with no job and no transcript; h60e:
+# another coordinator's lock, an open run, a usage log nobody can read; p60: a copy of the plugin, where the shared
+# list is a made-up one and a script can be replaced by a stub.
+mkhome "$T/h60" flat
+mkhome "$T/h60o" flat
+mkhome "$T/h60c" flat
+mkhome "$T/h60e" flat
+cp -R "$(dirname "$S")" "$T/p60"
+cat >"$T/f60.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import re
+import sys
+
+mode, home = sys.argv[1:3]
+now = datetime.datetime.now().replace(microsecond=0)
+ago = lambda **k: (now - datetime.timedelta(**k)).isoformat()  # noqa: E731
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def rows(path, found):
+    write(path, "".join(json.dumps(r) + "\n" for r in found))
+
+
+def check(status, fact, link, **more):
+    return dict({"status": status, "fact": fact, "source_url": link, "checked": "2026-11-12"}, **more)
+
+
+def run_row(when, result, note=""):
+    return {"time": when, "step": "run", "result": result, "note": note}
+
+
+def listed(found):
+    return {"employers": [{"name": name, "aliases": [], "checks": checks} for name, checks in found.items()]}
+
+
+if mode == "main":  # f60.py main <home> <tmp>: the choices, the plan's share, a sign-in to ask for, a run to count
+    tmp = sys.argv[3]
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("APPLY_FITS=high\n")
+    write(f"{home}/apply/plan-usage.json", {"at": now.isoformat(), "five_hour": {"used_percentage": 23},
+                                            "seven_day": {"used_percentage": 41}})
+    with open(f"{home}/apply/targets.json", encoding="utf-8") as f:
+        tracker = json.load(f)
+    # A posting's title with a pay figure: no line that is passed on may show it.
+    tracker["jobs"].append({"id": "P1", "company": "Acme Corp", "title": "Engineer (EUR 70-90k)",
+                            "status": "to-apply", "url": "https://example.com/p1", "platform": "Greenhouse",
+                            "note": "ready", "history": [{"date": "2026-10-01", "status": "to-apply", "note": "x"}]})
+    write(f"{home}/apply/targets.json", tracker)
+    # A connector nobody checked for ten days: the export's check names it at every call.
+    write(f"{home}/apply/logins.json", {"logins": [{"id": "gmail", "name": "Gmail", "kind": "connector", "jobs": [],
+                                                    "status": "connected", "checked": ago(days=10), "note": "ok"}]})
+    # A run that ended nine days ago: variants.py count counts it at the next end.
+    rows(f"{home}/apply/usage-log.jsonl", [run_row(ago(days=9), "started", "scheduled"),
+                                           run_row(ago(days=9, minutes=-40), "ok")])
+    # The person's records: Acme Corp with no opinion of theirs, Delta Inc with a decision.
+    indirect = check("flagged", "Delta sells to an army", "https://example.com/s3", level="indirect")
+    write(f"{home}/apply/employer-checks.json", {"employers": {
+        "Acme Corp": {"checks": {"defence": check("clear", "no arms", "https://example.com/s1")}, "verdict": "allow"},
+        "Delta Inc": {"checks": {"defence": indirect}, "verdict": "allow",
+                      "decisions": [{"date": "2026-11-10", "verdict": "allow", "category": "defence"}]}}})
+    # The list they took in last, and the new one: Acme changes in one category, Delta in two, and one of Delta's
+    # facts holds double quotes.
+    write(f"{tmp}/n60-old.json", listed({
+        "Acme Corp": {"defence": check("clear", "no arms", "https://example.com/s1")},
+        "Delta Inc": {"defence": indirect, "climate": check("clear", "no finding", "https://example.com/s17")}}))
+    write(f"{tmp}/n60-new.json", listed({
+        "Acme Corp": {"defence": check("flagged", "Acme makes drones", "https://example.com/s2", level="direct")},
+        "Delta Inc": {"defence": check("flagged", 'Delta sells "dual-use" parts', "https://example.com/s4",
+                                       level="direct"),
+                      "climate": check("flagged", "Delta was fined for dumping", "https://example.com/s16",
+                                       level="direct")}}))
+elif mode == "open":  # f60.py open <home>: a run started 8 hours ago with no end row; variants on; no usage reports
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("USAGE_SHARING=no\n")
+    rows(f"{home}/apply/usage-log.jsonl", [run_row(ago(hours=8), "started", "scheduled")])
+    write(f"{home}/apply/variants.json", {"on": True, "rotation": ["a", "b"], "variants": {
+        "a": {"fit": {"model": "sonnet", "effort": "low"}}, "b": {"fit": {"model": "haiku", "effort": "low"}}}})
+elif mode == "log":  # f60.py log <home> <hours>: the usage log is one run started that long ago, with no end row
+    rows(f"{home}/apply/usage-log.jsonl", [run_row(ago(hours=int(sys.argv[3])), "started", "scheduled")])
+elif mode == "broken":  # f60.py broken <home>: a usage log whose last line was cut while it was written
+    write(f"{home}/apply/usage-log.jsonl", json.dumps(run_row(ago(hours=9), "started", "scheduled")) + "\n"
+          + json.dumps(run_row(ago(hours=8), "ok"))[:17] + "\n")
+elif mode == "clean":  # f60.py clean <home>: no job; a run due at every minute of every day
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("SEARCH_DAYS=daily\nSEARCH_TIME=00:00\n")
+    write(f"{home}/apply/targets.json", {"jobs": []})
+elif mode == "transcript":  # f60.py transcript <home> <days ago> <n> <n>: the coordinator's transcript: n requests
+    # of a small context, then (with a second n) 5 between and n of a large one; its first line dated <days ago>
+    days, small, large = (int(x) for x in sys.argv[3:6])
+    proj = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects",
+                        re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(home)))
+    sid = "c0ffee0123456789"
+    first = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+
+    def request(n, fresh, read, made, out):
+        at = (first + datetime.timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"type": "assistant", "timestamp": at, "sessionId": sid, "message": {
+            "id": f"m{n}", "model": "claude-opus-5-5", "content": [], "usage": {
+                "input_tokens": fresh, "cache_read_input_tokens": read, "cache_creation_input_tokens": made,
+                "output_tokens": out}}}
+    # W: 12,000 a small request, 21,000 between, 30,250 a large one (cache write 1.25, cache read 0.1, output 5).
+    found = [{"type": "custom-title", "customTitle": "Job search coordinator", "sessionId": sid}]
+    found += [request(n, 1000, 80000, 2000, 100) for n in range(small)]
+    if large:
+        found += [request(n, 1000, 160000, 2000, 300) for n in range(small, small + 5)]
+        found += [request(n, 1000, 240000, 3000, 300) for n in range(small + 5, small + 5 + large)]
+    rows(os.path.join(proj, sid + ".jsonl"), found)
+elif mode == "taken":  # f60.py taken <home>: another coordinator holds the lock, its beat this minute
+    write(f"{home}/.coordinator.lock", {"id": "local_z9", "since": ago(minutes=5), "beat": ago(seconds=0)})
+elif mode == "stale":  # f60.py stale <home>: another coordinator's lock, its last beat an hour ago
+    write(f"{home}/.coordinator.lock", {"id": "local_z9", "since": ago(hours=2), "beat": ago(hours=1)})
+elif mode == "free":  # f60.py free <home>: nobody holds the lock
+    os.remove(f"{home}/.coordinator.lock")
+elif mode == "uploads":  # f60.py uploads <home>: the record of the page names one file, with another content
+    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64}})
+elif mode == "slow":  # f60.py slow <script>: run as a command it sleeps two minutes first; imported, it is as it was
+    with open(home, encoding="utf-8") as f:
+        text = f.read()
+    tail = 'if __name__ == "__main__":\n    main()\n'
+    assert text.endswith(tail), "the script does not end with its main()"
+    write(home, text[:-len(tail)] + 'if __name__ == "__main__":\n    import time\n    time.sleep(120)\n    main()\n')
+elif mode == "sum":  # f60.py sum <home>: one line a file, its path and sha256: what a command wrote
+    for root, dirs, files in os.walk(home):
+        dirs.sort()
+        for name in sorted(files):
+            with open(os.path.join(root, name), "rb") as fh:
+                print(os.path.relpath(os.path.join(root, name), home).replace(os.sep, "/"),
+                      hashlib.sha256(fh.read()).hexdigest())
+else:
+    sys.exit(f"no mode {mode}")
+PYEOF
+# run60 <name> <command ...>: the command's output and its exit code in n60-<name>.out.
+run60() { name60=$1; shift; "$@" >"$T/n60-$name60.out" 2>&1; echo "exit=$?" >>"$T/n60-$name60.out"; }
+f60() { "$PY" -I "$T/f60.py" "$@"; }
+r60() { "$PY" -I "$S/run.py" "$@" --env "$ENVF"; }
+p60() { "$PY" -I "$T/p60/scripts/run.py" "$@" --env "$ENVF"; }
+# q60 <command ...>: run.py of the copy with every limit at 10 seconds.
+q60() { RUN_PY_TIMEOUT=10 "$PY" -I "$T/p60/scripts/run.py" "$@" --env "$ENVF"; }
+sum60() { f60 sum "$H" >"$T/n60-$1.out"; }
+log60() { cp "$H/apply/usage-log.jsonl" "$T/n60-$1.jsonl"; }
+# A run's start: one line. Again, by another id: the open run is named before any lock, and nothing is touched.
+use "$T/h60"
+f60 main "$H" "$T"
+f60 transcript "$H" 0 3 0
+run60 start r60 start local_a1 scheduled
+log60 log-start
+sum60 sum-again0
+run60 start2 r60 start local_b2 by-hand
+sum60 sum-again1
+# The checks, on the plugin's copy: the list the person took in last is the old one, the copy's list the new one.
+"$PY" -I "$T/p60/scripts/employer.py" shared-update --from "$T/n60-old.json" --apply --env "$ENVF" >/dev/null 2>&1
+cp "$T/n60-new.json" "$T/p60/data/blacklist.json"
+sum60 sum-checks0
+run60 checks p60 checks local_a1
+sum60 sum-checks1
+log60 log-checks
+# One script fails: its line, and the others still run.
+cat >"$T/p60/scripts/employer.py" <<'PYEOF'
+import sys
+
+sys.exit("boom: a made-up failure")
+PYEOF
+run60 failing p60 checks local_a1
+log60 log-failing
+# One script never ends: it is ended at its limit, and the others still run.
+cat >"$T/p60/scripts/employer.py" <<'PYEOF'
+import time
+
+time.sleep(120)
+PYEOF
+run60 hanging q60 checks local_a1
+log60 log-hanging
+# The setup check ends early, with no count line: what it printed, then that it did not finish.
+cp "$S/employer.py" "$T/p60/scripts/employer.py"
+cat >"$T/p60/scripts/check_setup.py" <<'PYEOF'
+import sys
+
+if "--needs" in sys.argv:
+    print("nothing needed from the person")
+    sys.exit(0)
+print("OK    Python 3.10 or newer - 3.14")
+print("FAIL  Main folder (JOB_SEARCH_HOME) - missing: /nowhere")
+print("WARN  USAGE_SHARING - not set")
+sys.exit(1)
+PYEOF
+run60 nocount p60 checks local_a1
+log60 log-nocount
+# A turn the person started, by an id that holds no lock: every new check line once a day, the connector line
+# never; then the page behind the records, a Questions page never built, and one built before its last question.
+"$PY" -I "$S/export_dashboard.py" --check --all --env "$ENVF" >"$T/n60-all.out" 2>&1
+sum60 sum-turn0
+run60 turn r60 turn local_b2
+sum60 sum-turn1
+run60 turn2 r60 turn local_b2
+f60 uploads "$H"
+questions add general "Which monitor holds the call?" >/dev/null 2>&1
+run60 turn3 r60 turn local_b2
+questions build "$T/n60-page" >/dev/null 2>&1
+questions add general "Which room holds the call?" >/dev/null 2>&1
+run60 turn4 r60 turn local_b2
+log60 log-turn
+run60 cost "$PY" -I "$S/cost.py" context --env "$ENVF"
+# A run's end: the end row, the token line, the run counted, the hand-off, the lock, the usage report's word.
+run60 finish r60 finish local_a1 ok
+log60 log-finish
+sum60 sum-finish
+cp "$H/handoffs/job-search-coordinator.md" "$T/n60-handoff.md"
+# An open run of 8 hours ago is closed, then the new one starts with its variant; a coordinator of six days; then
+# another coordinator takes the lock, and the run still ends in the log.
+use "$T/h60o"
+f60 open "$H"
+f60 transcript "$H" 6 10 10
+run60 old-start r60 start local_o1 by-hand
+log60 log-old
+run60 old-turn r60 turn local_o1
+run60 old-cost "$PY" -I "$S/cost.py" context --env "$ENVF"
+f60 taken "$H"
+sum60 sum-lost0
+run60 lost-finish r60 finish local_o1 failed
+sum60 sum-lost1
+log60 log-lost
+# A folder with no job and no transcript: four lines, no lock and no folder's path; a stale lock stays as it is;
+# an end with no start; a run with no transcripts; a token report that never ends.
+use "$T/h60c"
+f60 clean "$H"
+run60 clean-turn r60 turn local_c1
+sum60 sum-clean
+run60 clean-finish r60 finish local_c1 stopped
+f60 stale "$H"
+sum60 sum-stale0
+run60 stale-turn r60 turn local_c1
+sum60 sum-stale1
+run60 bare-start r60 start local_c1 by-hand
+run60 bare-finish r60 finish local_c1 ok
+run60 slow-start p60 start local_c1 scheduled
+f60 slow "$T/p60/scripts/token_report.py"
+run60 slow-finish q60 finish local_c1 ok
+sum60 sum-slow
+# Another coordinator's fresh lock: start and checks are refused, a turn reads on; an open run stops a start
+# before any lock; a usage log nobody can read starts nothing.
+use "$T/h60e"
+f60 taken "$H"
+sum60 sum-held0
+run60 held-start r60 start local_e1 by-hand
+run60 held-checks r60 checks local_e1
+sum60 sum-held1
+run60 held-turn r60 turn local_e1
+sum60 sum-held2
+f60 free "$H"
+f60 log "$H" 1
+sum60 sum-open0
+run60 open-start r60 start local_e1 scheduled
+sum60 sum-open1
+f60 broken "$H"
+sum60 sum-broken0
+run60 broken-start r60 start local_e1 scheduled
+sum60 sum-broken1
+run60 broken-finish r60 finish local_e1 ok
+sum60 sum-broken2
+# Wrong calls: the command's usage line, nothing locked.
+for call60 in "" "start local_a1" "start local_a1 tomorrow" "finish local_a1 done" "turn" "checks local_a1 more"; do
+    # shellcheck disable=SC2086
+    "$PY" -I "$S/run.py" $call60 --env "$ENVF" >"$T/n60-wrong-$(echo "$call60" | tr ' ' '-').out" 2>&1
+    echo "exit=$?" >>"$T/n60-wrong-$(echo "$call60" | tr ' ' '-').out"
+done
+sum60 sum-wrong
+for word60 in start checks turn finish; do
+    "$PY" -I "$S/run.py" --help "$word60" >"$T/n60-help-$word60.out" 2>&1
+done
+cat >"$T/t60.py" <<'PYEOF'
+import datetime
+import glob
+import inspect
+import json
+import os
+import re
+import sys
+
+part, tmp, plugin = sys.argv[1:4]
+out = lambda name: open(f"{tmp}/n60-{name}.out", encoding="utf-8", errors="replace").read()  # noqa: E731
+lines = lambda name: out(name).splitlines()  # noqa: E731
+kept = lambda name: open(f"{tmp}/n60-{name}.jsonl", encoding="utf-8")  # noqa: E731
+rows = lambda name: [json.loads(x) for x in kept(name) if x.strip()]  # noqa: E731
+runs = lambda name: [r for r in rows(name) if r.get("step") == "run"]  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+sums = lambda name: dict(x.rsplit(" ", 1) for x in lines(name))  # noqa: E731
+changed = lambda a, b: {k for k in set(sums(a)) | set(sums(b)) if sums(a).get(k) != sums(b).get(k)}  # noqa: E731
+flat = lambda text: " ".join(text.split())  # noqa: E731
+munged = lambda home: re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(f"{tmp}/{home}"))  # noqa: E731
+TODAY = datetime.date.today().isoformat()
+HELD = (r"another coordinator holds the lock: local_z9, last beat \d\d:\d\d: write no record; ask it to hand off "
+        "and stop, or wait")
+LAST = "hand-off written; lock freed; usage report: "
+LOCK, KEPT, LOG = ".coordinator.lock", "apply/dashboard-checks.json", "apply/usage-log.jsonl"
+STEPS = lambda name: [(r["step"], r["result"], r["note"]) for r in rows(name)[-3:]]  # noqa: E731
+OPEN = r" \d\d:\d\d has no end row \(under 6 hours ago\): no new run started"
+
+
+def no_folder(name, home):
+    """No line of an output names the transcripts folder: not its path, not the name made of the main folder's."""
+    text = out(name)
+    assert "claude-config" not in text and "projects" not in text and munged(home) not in text, name
+
+
+if part == "start":
+    first = lines("start")
+    assert re.fullmatch(r"run started \d\d:\d\d \(scheduled\); apply: auto, high fits, sent alone; plan used: 5 "
+                        r"hours 23%, 7 days 41%; variant default", first[0]), first
+    assert first[1:] == ["exit=0"], first
+    started = runs("log-start")[-1]
+    # The row the older text asked for, with the session's id; variants off: no variant on it.
+    assert (started["result"], started["note"], started["session"]) == ("started", "scheduled", "local_a1")
+    assert "variant" not in started and started["time"].startswith(TODAY), started
+    # Again, by an id that holds no lock: the open run is named, exit 2. Nothing is logged, and the lock is the
+    # first session's, its beat as it was: the usage log is read before any lock.
+    again = lines("start2")
+    assert re.fullmatch(r"a run started " + TODAY + OPEN, again[0]) and again[1:] == ["exit=2"], again
+    assert changed("sum-again0", "sum-again1") == set() and LOCK in sums("sum-again1")
+    # With no lock at all: none is left behind.
+    alone = lines("open-start")
+    assert re.fullmatch(r"a run started \d{4}-\d\d-\d\d" + OPEN, alone[0]) and alone[1:] == ["exit=2"], alone
+    assert changed("sum-open0", "sum-open1") == set() and LOCK not in sums("sum-open1")
+elif part == "held":
+    # Another coordinator's fresh lock: start and checks print its refusal and write nothing.
+    for name in ("held-start", "held-checks"):
+        got = lines(name)
+        assert len(got) == 2 and re.fullmatch(HELD, got[0]) and got[1] == "exit=1", got
+    assert changed("sum-held0", "sum-held1") == set() and LOG not in sums("sum-held1")
+    # A turn takes no lock: it prints its lines and ends 0, and the lock file is as it was.
+    turn = lines("held-turn")
+    assert turn[0].startswith("run: ") and turn[1] == "context: no coordinator transcript", turn
+    assert turn[2] == "pages: current" and turn[3].startswith("checks: ") and turn[-1] == "exit=0", turn
+    assert "holds the lock" not in out("held-turn")
+    assert changed("sum-held1", "sum-held2") == {KEPT} and LOCK in sums("sum-held2")
+    # A stale lock, its beat an hour old: a turn leaves it too, and names nobody.
+    assert lines("stale-turn") == lines("clean-turn") and "stale lock" not in out("stale-turn")
+    assert changed("sum-stale0", "sum-stale1") <= {KEPT} and LOCK in sums("sum-stale1")
+    # No turn of any home took or refreshed a lock.
+    assert LOCK not in sums("sum-clean") and LOCK not in changed("sum-turn0", "sum-turn1")
+elif part == "checks":
+    got = lines("checks")
+    ask = [x for x in got if x.startswith("ask: ")]
+    # One line an employer, as the Questions page keeps one question an employer: both changes in its question
+    # and in its detail, each with its source; the command's category and source are the first change's; the
+    # double quotes of a fact are single ones, so the printed command is whole.
+    assert len(ask) == 1 and ask[0].startswith("ask: Shared list update for Delta Inc: "), got
+    assert "flagged indirect -> flagged direct" in ask[0] and "clear -> flagged direct" in ask[0], ask[0]
+    assert ask[0].endswith(
+        '. Your setting: allow since 2026-11-10 (defence). Allow, or exclude? | questions.py add decision "..." '
+        'employer="Delta Inc" category=climate detail="climate: Delta was fined for dumping '
+        "(https://example.com/s16); defence: Delta sells 'dual-use' parts (https://example.com/s4)\" "
+        "source=https://example.com/s16"), ask[0]
+    assert ask[0].count('"') == 6, ask[0]  # "...", the employer, the detail: no quote of a value among them
+    assert "updated: Acme Corp | defence: clear -> flagged direct | Acme makes drones | https://example.com/s2" in got
+    assert "shared list: 1 to ask, 1 updated -> each ask on the Questions page, then employer.py shared-update " \
+        "--apply" in got, got
+    # The three parts in their order: the shared list, what the run waits on, the setup check and its count.
+    needs = [x for x in got if x.startswith("needs: ")]
+    assert "needs: sign in to Greenhouse: 1 planned, first Acme Corp, Engineer ([private])" in needs, needs
+    assert "needs: 1 job(s) wait: needs-person" in needs, needs
+    setup = [x for x in got if x.startswith(("WARN ", "FAIL "))]
+    assert setup and any(x.startswith("FAIL Dashboard - not created yet") for x in setup), setup
+    count = re.fullmatch(r"setup check: (\d+) ok, (\d+) warn, (\d+) fail", got[-2])
+    assert count and got[-1] == "exit=0", got[-2:]  # a FAIL line is the check's answer, not a failure of the call
+    assert [int(n) for n in count.groups()[1:]] == [sum(x.startswith(w) for x in setup) for w in ("WARN", "FAIL")]
+    shared = [x for x in got if x.startswith(("updated: ", "shared list: "))]
+    assert got == ask + shared + needs + setup + got[-2:], got
+    assert "FAILED" not in out("checks") and not any(x.startswith("OK") for x in got)
+    # A dry run: the person's records and the list they took in are as they were; one row a step in the log.
+    assert changed("sum-checks0", "sum-checks1") - {LOCK} == {LOG}, changed("sum-checks0", "sum-checks1")
+    assert [r["session"] for r in rows("log-checks")[-3:]] == ["local_a1"] * 3
+    assert STEPS("log-checks") == [("shared list", "ok", "1 to ask, 1 updated"),
+                                   ("needs", "ok", f"{len(needs)} lines"),
+                                   ("setup check", "ok", got[-2][len("setup check: "):])], STEPS("log-checks")
+elif part == "failing":
+    got, before = lines("failing"), lines("checks")
+    assert got[0] == "FAILED employer.py shared-update: boom: a made-up failure", got[:2]
+    # The others still ran, and the call ends 0.
+    rest = [x for x in before if not x.startswith(("ask: ", "updated: ", "shared list: "))]
+    assert got[1:] == rest and got[-1] == "exit=0" and len(got) > 5, (got, rest)
+    assert STEPS("log-failing")[0] == ("shared list", "failed", ""), STEPS("log-failing")
+    assert [s[:2] for s in STEPS("log-failing")[1:]] == [("needs", "ok"), ("setup check", "ok")]
+    # A script that never ends is ended at its limit, named, and the others still ran.
+    hung = lines("hanging")
+    assert hung[0] == "FAILED employer.py shared-update: timed out after 10 s" and hung[1:] == rest, hung
+    assert STEPS("log-hanging")[0] == ("shared list", "failed", ""), STEPS("log-hanging")
+    # The token report never ends at a run's end: named, and the hand-off is written and the lock freed all the same.
+    slow = lines("slow-finish")
+    assert re.fullmatch(r"run started \d\d:\d\d \(scheduled\); .*", lines("slow-start")[0]), lines("slow-start")
+    assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", slow[0]), slow
+    assert slow[1:] == ["FAILED token_report.py --days 1: timed out after 10 s", LAST + "ask", "exit=0"], slow
+    assert LOCK not in sums("sum-slow") and "handoffs/job-search-coordinator.md" in sums("sum-slow")
+elif part == "nocount":
+    # The setup check ended with no count line: its WARN and FAIL lines (no OK line), then that it did not finish.
+    got = lines("nocount")
+    tail = ["FAIL Main folder (JOB_SEARCH_HOME) - missing: /nowhere", "WARN USAGE_SHARING - not set",
+            "FAILED check_setup.py setup check: it ended with no count line (exit 1)", "exit=0"]
+    assert got[-4:] == tail and not any(x.startswith(("OK", "needs: ")) for x in got), got
+    assert got[:-4] == [x for x in lines("checks") if x.startswith(("ask: ", "updated: ", "shared list: "))], got
+    assert STEPS("log-nocount") == [("shared list", "ok", "1 to ask, 1 updated"), ("needs", "ok", "0 lines"),
+                                    ("setup check", "failed", "")], STEPS("log-nocount")
+elif part == "turn":
+    first, second, third, fourth = lines("turn"), lines("turn2"), lines("turn3"), lines("turn4")
+    assert re.fullmatch(r"run: not due: .+", first[0]), first
+    assert first[1] == f"context: 83k since {TODAY}: keep", first[1]  # no cost while it says keep
+    assert first[2] == "pages: current", first
+    # The export's own check names the connector nobody checked, at every call; a turn never passes it on: the
+    # run's setup check reads the connectors. Every other line comes once a day.
+    every = [x for x in lines("all") if x.startswith("check: ")][:-1]
+    gmail = [x for x in every if x.startswith("check: connectors not checked in this run: Gmail (last ")]
+    assert len(gmail) == 1 and len(every) >= 3, every
+    assert first[3] == f"checks: {len(every)} new, 0 unchanged", first[3]  # the export's count, that line in it
+    assert first[4:] == [x for x in every if x not in gmail] + ["exit=0"], (first, every)
+    # The same day again: four lines.
+    assert second == first[:3] + [f"checks: 0 new, {len(every)} unchanged", "exit=0"], second
+    # The page behind the records, and the Questions page: one line names both; the page lines are not repeated.
+    files = "index.json applications.json steps.json actions.json logins.json excluded.json sessions.json"
+    assert third[2] == f"pages: behind ({files}; Questions page: no build record)", third[2]
+    assert re.fullmatch(r"pages: behind \(" + files + r"; Questions page: \d+ file\(s\)\)", fourth[2]), fourth[2]
+    for got in (third, fourth):
+        assert re.fullmatch(r"checks: \d+ new, \d+ unchanged", got[3]) and got[-1] == "exit=0", got
+        assert not any("behind the records" in x or "Questions page" in x for x in got[3:]), got
+    assert not any("connectors not checked" in out(name) for name in ("turn", "turn2", "turn3", "turn4"))
+    # It logs no row and writes no record: only the check lines it keeps. The lock is the run's, its beat as it was.
+    assert rows("log-turn") == rows("log-nocount")
+    assert changed("sum-turn0", "sum-turn1") == {KEPT}, changed("sum-turn0", "sum-turn1")
+    # The transcript is read once, in this process: cost.py's own finder; the command prints what it printed.
+    assert lines("cost") == [f"coordinator context 83k, started {TODAY}: keep", "exit=0"], out("cost")
+    source = read("scripts/run.py")
+    assert "cost.coordinator(env)" in source and '"cost.py"' not in source and "glob" not in source
+elif part == "old":
+    first = lines("old-start")
+    left = runs("log-old")[0]["time"]  # the run the fixture left open, 8 hours ago
+    assert re.fullmatch(r"run started \d\d:\d\d \(by hand\); apply: auto, high and normal fits, sent alone; "
+                        r"variant a; the run of \d{4}-\d\d-\d\d \d\d:\d\d had no end row: logged stopped", first[0])
+    assert f"; the run of {left[:10]} {left[11:16]} had no end row" in first[0] and first[1:] == ["exit=0"], first
+    got = [(r["result"], r.get("note"), r.get("variant"), r.get("session")) for r in runs("log-old")]
+    assert got == [("started", "scheduled", None, None),
+                   ("stopped", "no end row: closed by the next start", None, "local_o1"),
+                   ("started", "by hand", "a", "local_o1")], got
+    # Six days old: hand off, with what a call costs now and what it cost while fresh; cost.py as before.
+    since = (datetime.datetime.now() - datetime.timedelta(days=6)).date().isoformat()
+    turn = lines("old-turn")
+    assert turn[1] == f"context: 244k since {since}: hand off (30k W a call; fresh 12k)", turn[1]
+    assert turn[2] == "pages: current" and turn[-1] == "exit=0", turn
+    assert lines("old-cost") == [f"coordinator context 244k, started {since}: hand off", "exit=0"], out("old-cost")
+    # Another coordinator took the lock before the end: its refusal, then the run's own rows all the same: the end
+    # row, the token line. No hand-off is written, the lock stays the other one's, and the call ends 1.
+    end = lines("lost-finish")
+    assert re.fullmatch(HELD, end[0]) and re.fullmatch(r"run finished \d\d:\d\d \(failed\)", end[1]), end
+    started = runs("log-old")[-1]["time"][:16]
+    assert re.fullmatch(r"tokens: run " + started + r" a \d+ min main \d+\.\d\dM agents 0\.00M good-fit - per "
+                        r"good-fit - \(counted 7 days after the run\)", end[2]), end[2]
+    assert end[3:] == ["lock not held: no hand-off written; usage report: not due", "exit=1"], end
+    last = runs("log-lost")[-1]
+    assert (last["result"], last["session"]) == ("failed", "local_o1"), last
+    assert changed("sum-lost0", "sum-lost1") == {LOG} and LOCK in sums("sum-lost1")
+    assert "handoffs/job-search-coordinator.md" not in sums("sum-lost1")
+elif part == "clean":
+    got = lines("clean-turn")
+    assert got == ["run: due: today's 00:00 run has not started; start a fresh session for it now",
+                   "context: no coordinator transcript", "pages: current", "checks: 0 new, 0 unchanged", "exit=0"], got
+    assert len(got) - 1 <= 4
+    # No line names the transcripts folder, whose path and name hold the account's.
+    no_folder("clean-turn", "h60c")
+    no_folder("held-turn", "h60e")
+    # An end with no start row: no token line, and the rest as ever.
+    end = lines("clean-finish")
+    assert re.fullmatch(r"run finished \d\d:\d\d \(stopped\); no start row: no token line", end[0]), end
+    assert end[1:] == [LAST + "ask", "exit=0"], end
+    # A run in a folder with no transcripts: the token report's failure, the folder named by a word, not its path.
+    bare = lines("bare-start")
+    assert re.fullmatch(r"stale lock of local_z9 \(last beat [0-9T:-]+\) taken over", bare[0]), bare
+    assert re.fullmatch(r"run started \d\d:\d\d \(by hand\); .*", bare[1]) and bare[2:] == ["exit=0"], bare
+    end = lines("bare-finish")
+    assert end[1:] == ["FAILED token_report.py --days 1: no transcripts for this main folder on this computer "
+                       "(<transcripts>)", LAST + "ask", "exit=0"], end
+    no_folder("bare-finish", "h60c")
+elif part == "broken":
+    # A usage log with a line cut short: no start (it cannot tell whether a run is open), nothing locked or written.
+    got = lines("broken-start")
+    assert got == ["FAILED usage log: not readable (JSONDecodeError): no run started", "exit=1"], got
+    assert changed("sum-broken0", "sum-broken1") == set() and LOCK not in sums("sum-broken1")
+    # An end goes on: the log is named, usage.py's own refusal of the row too, then no start row, the hand-off and
+    # the lock.
+    end = lines("broken-finish")
+    assert end[0] == "FAILED usage log: not readable (JSONDecodeError)", end
+    assert end[1].startswith("FAILED usage.py log run: json.decoder.JSONDecodeError"), end[1]
+    assert end[2] == "no start row: no token line" and end[-2:] == [LAST + "ask", "exit=0"], end
+    moved = changed("sum-broken1", "sum-broken2")
+    assert moved == {"handoffs/job-search-coordinator.md"} and LOCK not in sums("sum-broken2"), moved
+elif part == "finish":
+    got = lines("finish")
+    assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", got[0]), got
+    started = runs("log-start")[-1]["time"][:16]
+    assert re.fullmatch(r"tokens: run " + started + r" default \d+ min main \d+\.\d\dM agents 0\.00M good-fit - "
+                        r"per good-fit - \(counted 7 days after the run\)", got[1]), got[1]
+    assert re.fullmatch(r"counted: run \d{4}-\d\d-\d\dT\d\d:\d\d variant default: 0 good-fit jobs", got[2]), got[2]
+    assert got[3:] == [LAST + "ask", "exit=0"], got
+    # The end row with the session's id, after it the run counted; the hand-off written; the lock freed.
+    end = runs("log-finish")[-1]
+    assert (end["result"], end["session"]) == ("ok", "local_a1") and end["time"].startswith(TODAY), end
+    assert rows("log-finish")[-1]["step"] == "run-result", rows("log-finish")[-1]
+    handoff = open(f"{tmp}/n60-handoff.md", encoding="utf-8").read()
+    assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
+    assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
+elif part == "wrong":
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish",
+             "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
+             "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
+             "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
+             "turn": "usage: run.py turn <session id>", "checks-local_a1-more": "usage: run.py checks <session id>"}
+    for name, line in usage.items():
+        got = lines(f"wrong-{name}")
+        assert got[0] == line and got[-1] == "exit=1" and len(got) == 3, (name, got)
+    # A wrong call takes no lock and logs nothing: the folder is as the end before it left it.
+    assert sums("sum-wrong") == sums("sum-broken2") and LOCK not in sums("sum-wrong")
+    # No line of any call shows a value of the profile, or the pay figure of a posting's title.
+    for path in glob.glob(f"{tmp}/n60-*.out"):
+        if os.path.basename(path).startswith("n60-sum"):
+            continue
+        text = open(path, encoding="utf-8", errors="replace").read()
+        for value in ("jane@example.com", "0000 0000", "Example Street", "1990-01-02", "vegetarian", "Sam Example",
+                      "70-90k", "Traceback"):
+            assert value not in text, (path, value)
+elif part == "words":
+    sys.path.insert(0, f"{plugin}/scripts")
+    import cost
+    import records
+    import run
+    import token_report
+    said = lambda *shown: run.apply_words(list(shown))  # noqa: E731
+    assert said("APPLY=auto", "APPLY_FITS=high", "ASK_FIRST=free_text") == "auto, high fits, sent alone"
+    assert said("APPLY=auto  (default)", "APPLY_FITS=normal  (default)", "ASK_FIRST=send,free_text") == \
+        "auto, high and normal fits, sent after your yes"
+    assert said("APPLY=auto", "APPLY_FITS=normal", "ASK_FIRST=") == "auto, high and normal fits, sent alone"
+    assert said("APPLY=list", "APPLY_FITS=high", "ASK_FIRST=send") == "list"  # a list sends nothing
+    assert said("essays: ask  (ASK_FIRST free_text)") == ""  # no line a part comes from: the part is left out
+    # An ask item with one change: its fact and source, as before; a double quote in a name or a fact is a single
+    # one; an item of the older shape, with no list of changes, is its own one change.
+    one = {"employer": 'Acme "Labs"', "category": "defence", "question": "Q?",
+           "changes": [{"category": "defence", "fact": 'makes "drones"', "source": "https://example.com/s2"}]}
+    assert run.ask_line(one) == ('ask: Q? | questions.py add decision "..." employer="Acme \'Labs\'" '
+                                 "category=defence detail=\"makes 'drones'\" source=https://example.com/s2")
+    bare = {"employer": "Acme", "category": "defence", "question": "Q?", "fact": "f", "source": "https://a.example"}
+    assert run.ask_line(bare) == ('ask: Q? | questions.py add decision "..." employer="Acme" category=defence '
+                                  'detail="f" source=https://a.example')
+    # The limits: 300 seconds a script, 600 for the two that read the most; RUN_PY_TIMEOUT replaces both.
+    os.environ.pop("RUN_PY_TIMEOUT", None)
+    assert [run.limit_of(x) for x in ("usage.py", "token_report.py", "export_dashboard.py")] == [300, 600, 600]
+    for given, want in (("10", [10, 10]), ("soon", [300, 600]), ("0", [300, 600]), ("-5", [300, 600])):
+        os.environ["RUN_PY_TIMEOUT"] = given
+        assert [run.limit_of(x) for x in ("usage.py", "token_report.py")] == want, given
+    os.environ.pop("RUN_PY_TIMEOUT")
+    # records.py's own caller passes no limit: the parameter is by name only, and None unless given.
+    limit = inspect.signature(records.run_script).parameters["timeout"]
+    assert limit.default is None and limit.kind is inspect.Parameter.KEYWORD_ONLY
+    assert read("scripts/records.py").count("timeout=") == 2  # run_script's own two: no caller of records.py's
+    # A failed script's words: the home folder is "~" in every spelling of its separators, this folder's
+    # transcripts "<transcripts>"; a folder whose name only starts like the home folder is another one.
+    env = type("Env", (dict,), {"home": f"{tmp}/h60c"})()
+    there, sep = os.path.expanduser("~"), os.sep
+    assert run.hide(env, f"no such file: '{there}{sep}jobs{sep}x.json'") == f"no such file: '~{sep}jobs{sep}x.json'"
+    assert run.hide(env, "in " + there.replace(sep, "/") + "/jobs") == "in ~/jobs", "forward slashes"
+    assert run.hide(env, "in " + there.replace(sep, sep * 2) + "x") == "in " + there.replace(sep, sep * 2) + "x"
+    assert run.hide(env, "in " + there.replace(sep, sep * 2) + sep + "jobs") == f"in ~{sep}jobs", "doubled"
+    assert run.hide(env, f"none ({token_report.projects_dir(env)})") == "none (<transcripts>)", "transcripts"
+    # One read gives the context and the cost: cost.py's finder returns each request's W, oldest first.
+    path, first, last, weights = cost.coordinator(type("Env", (dict,), {"home": f"{tmp}/h60o"})())
+    assert os.path.basename(path) == "c0ffee0123456789.jsonl" and len(weights) == 25, (path, len(weights))
+    assert run.call_cost(weights) == (30250, 12000) and run.call_cost([]) is None, run.call_cost(weights)
+    assert cost.coordinator(env) is None  # no transcript with the title
+elif part == "text":
+    for word, head in (("start", "<session id> by-hand|scheduled"), ("checks", "<session id>"),
+                       ("turn", "<session id>"), ("finish", "<session id> ok|failed|stopped")):
+        helped = open(f"{tmp}/n60-help-{word}.out", encoding="utf-8", errors="replace").read()
+        assert helped.startswith(f"python -I run.py {word} {head}\n") and len(helped.splitlines()) > 3, helped[:200]
+    assert "RUN_PY_TIMEOUT=<seconds>" in read("scripts/run.py") and "takes none" in read("scripts/run.py")
+    coordinate = flat(read("skills/coordinate/SKILL.md"))
+    for words in ("`run.py start <own id> by-hand|scheduled`", "`run.py checks <own id>`", "`run.py turn <own id>`",
+                  "`run.py finish <own id> ok|failed|stopped`",
+                  "`run started 19:02 (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 "
+                  "days 41%; variant default`",
+                  "Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each "
+                  "connector's tools in one keyword search: never one tool a call.",
+                  "`context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)`",
+                  '"This coordinator holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about '
+                  '14k. Hand off?"',
+                  "is taken and refreshed by `run.py start`, `checks` and `finish` and by `records.py apply "
+                  "--session`; `run.py turn` only reads and takes none",
+                  "a single write command outside them: `sessions.py lock <its own local_... id>` first",
+                  "It only reads: it takes no lock and logs no row.",
+                  "Exit 1 (another coordinator took the lock meanwhile)",
+                  "`FAILED <script> <step>: <line>`",
+                  "in a turn `run.py turn` did not start (a message from another session, a trigger): `usage.py "
+                  "run-due`"):
+        assert words in coordinate, words
+    # The steps run.py runs are no longer asked for one by one in "Each run".
+    each = coordinate[coordinate.index("## Each run"):coordinate.index("## The coordinator session")]
+    for gone in ("`usage.py log run started", "`usage.py log run ok`", "`choices.py show`", "`statusline.py read`",
+                 "`variants.py current`", "`employer.py shared-update` (a dry run)", "`sessions.py unlock <id>`"):
+        assert gone not in each, gone
+    schedule = flat(read("skills/schedule/SKILL.md"))
+    assert "`run.py start <own id> scheduled`" in schedule, "schedule: the start"
+    assert "`run.py finish <own id> ok|failed|stopped`" in schedule, "schedule: the end"
+    rules = flat(read("RULES/run.md"))
+    assert "`run.py checks`" in rules and "`run.py turn`" in rules, "RULES/run.md"
+    tools = flat(read("RULES/tools.md"))
+    assert "- `run.py`: the run's script steps" in tools and all(
+        x in tools for x in ("start (`by-hand|scheduled`", "checks (", "turn (", "finish (`ok|failed|stopped`"))
+    # This release's version or a later one: a check that pins the version breaks at every release.
+    assert tuple(int(n) for n in json.loads(read(".claude-plugin/plugin.json"))["version"].split(".")) >= (0, 60, 0)
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t60() { "$PY" -I "$T/t60.py" "$1" "$T" "$S/.."; }
+check "run start 0.60.0: one line and the started row; an open run: exit 2 before any lock, nothing logged" \
+    t60 start
+check "run 0.60.0: another id's fresh lock refuses start and checks; a turn takes no lock, fresh or stale" t60 held
+check "run checks 0.60.0: one ask line an employer, every change in it; updated, needs, WARN and FAIL; a dry run" \
+    t60 checks
+check "run 0.60.0: a script that fails or never ends prints FAILED, the others still run; the lock is freed" \
+    t60 failing
+check "run checks 0.60.0: a setup check with no count line: its WARN and FAIL lines, then FAILED" t60 nocount
+check "run turn 0.60.0: four lines and the day's new check lines, never the connector line; pages; no row" \
+    t60 turn
+check "run 0.60.0: an older open run logged stopped; a hand-off's cost; the lock lost at the end: exit 1" t60 old
+check "run 0.60.0: four lines on a clean folder; no transcript and no transcripts: no folder's path printed" \
+    t60 clean
+check "run 0.60.0: a usage log nobody can read: no start, exit 1; an end still frees the lock" t60 broken
+check "run finish 0.60.0: the end row, the token line, the run counted, the hand-off written, the lock freed" \
+    t60 finish
+check "run 0.60.0: a wrong call prints its usage line and takes no lock; no profile value or pay figure printed" \
+    t60 wrong
+check "run 0.60.0: the apply words, an ask line, the limits, the hidden folders, one read of the transcript" \
+    t60 words
+check "0.60.0 text: the skills, the rules and the script's help name the four commands; the version" t60 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

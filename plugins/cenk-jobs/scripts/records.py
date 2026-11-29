@@ -439,12 +439,15 @@ def line_fault(words, known):
         else form
 
 
-def run_script(env, script, *more):
+def run_script(env, script, *more, timeout=None):
     """One of the plugin's commands as a subprocess on this env file, so a line's write stays on the tested path.
     A STALE answer (exit 3: another command wrote the file meanwhile) is run once more, on the new file. --env
-    comes first: every script takes the first one, so a line can name no other folder."""
+    comes first: every script takes the first one, so a line can name no other folder. timeout: the seconds a run
+    may take (None: no limit, as apply calls it); one that takes longer is ended, and subprocess.TimeoutExpired
+    is the caller's to catch (run.py)."""
     cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), "--env", env.file, *more]
-    how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+               timeout=timeout)
     res = subprocess.run(cmd, **how)
     if res.returncode == rl.STALE_EXIT:
         res = subprocess.run(cmd, **how)

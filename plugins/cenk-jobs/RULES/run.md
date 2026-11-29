@@ -6,7 +6,8 @@ A part of `RULES.md`. Read when you run the setup check, or create or refresh th
 
 A step of the run (/cenk-jobs:coordinate, "Each run"):
 
-1. `check_setup.py`: fix or report each FAIL in one line.
+1. `check_setup.py`, which `run.py checks` runs with the run's two other checks: fix or report each FAIL in one
+   line. Example: `FAIL Dashboard - not created yet: create it now, then offer to pin it`.
 2. Each connector, one cheap read call, once per run: Gmail `search_threads` (`pageSize` 1), Google Calendar
    `list_calendars`, Google Drive (the main folder readable on disk, or the Drive connector), Claude in Chrome
    `tabs_context_mcp` without `createIfEmpty`: any answer, "no tab group" included, means connected; with
@@ -38,6 +39,9 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   offers.
 - A script that changes a record the pages show prints `pages behind: refresh both`: the turn ends with
   `export_dashboard.py --check`, and both pages are refreshed once when it names one (/cenk-jobs:coordinate).
+  A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:
+  behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
+  Example: `pages: behind (index.json actions.json; Questions page: 2 file(s))`.
 - Refresh: `logins.py sync`, `build_app_folders.py`, export (the sessions record is synced once a run, at the
   handoff check: /cenk-jobs:coordinate). Upload only the files its `upload:` line names, update each one's
   `source.url` and `updated`, delete the replaced uploads; a file under `unchanged:` gets only its dataset's
