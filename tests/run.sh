@@ -8370,6 +8370,840 @@ else
     echo "SKIP workflow prompts 0.61.0: no node"
 fi
 check "0.61.0 text: the write skill, the tools rule, the env template, the defaults and the script's help" t61 text
+# --- 0.62.0 (the plan's commit 10): the fit check: saved forms, a second prompt, short answers for skips ---
+# h62: fetch_jd.py --posting, the web replaced by a stub; h62c: the collector on a made-up Greenhouse board (--from),
+# then the workflow's arguments with no variant, on a list run and with a variant whose fit step names "v2"; h62b:
+# variants that name a prompt nobody builds; h62s: a tracker of employers for track.py sync.
+for h62 in h62 h62c h62b h62s; do mkhome "$T/$h62" flat; done
+cat >"$T/f62.py" <<'PYEOF'
+import hashlib
+import html
+import json
+import os
+import sys
+
+# A made-up Greenhouse job's questions, as the board's API gives them with ?questions=true: a text field, the CV, a
+# cover letter, an essay, a select, a multi-select, another file field, a hidden field, a statement to tick and a
+# field of a type the script does not list.
+QUESTIONS = [
+    {"required": True, "label": "First Name", "fields": [{"name": "first_name", "type": "input_text"}]},
+    {"required": True, "label": "Resume/CV", "fields": [{"name": "resume", "type": "input_file"},
+                                                         {"name": "resume_text", "type": "textarea"}]},
+    {"required": False, "label": "Cover Letter", "fields": [{"name": "cover_letter", "type": "input_file"},
+                                                             {"name": "cover_letter_text", "type": "textarea"}]},
+    {"required": True, "label": "Why  do you want to work at Acme?",
+     "fields": [{"name": "question_1", "type": "textarea"}]},
+    {"required": True, "label": "Do you need a visa?",
+     "fields": [{"name": "question_2", "type": "multi_value_single_select",
+                 "values": [{"value": 1, "label": "Yes"}, {"value": 0, "label": "No"}]}]},
+    {"required": False, "label": "Which languages do you speak?",
+     "fields": [{"name": "question_3[]", "type": "multi_value_multi_select",
+                 "values": [{"value": 11, "label": "English"}, {"value": 12, "label": "Italian"}]}]},
+    {"required": False, "label": "Additional documents", "fields": [{"name": "question_4", "type": "input_file"}]},
+    {"required": False, "label": "Source", "fields": [{"name": "question_5", "type": "input_hidden"}]},
+    {"required": True, "label": "I confirm the statements above are true",
+     "fields": [{"name": "question_6", "type": "multi_value_single_select",
+                 "values": [{"value": 1, "label": "I confirm"}]}]},
+    {"required": False, "label": "Earliest start", "fields": [{"name": "question_7", "type": "input_made_up"}]},
+]
+# What the saved form holds of them: the form's own words, no answer.
+FORM = {"open": "yes", "letter_field": "yes", "questions": [
+    {"question": "First Name", "kind": "fact", "options": []},
+    {"question": "Resume/CV", "kind": "fact", "options": []},
+    {"question": "Why do you want to work at Acme?", "kind": "free_text", "options": []},
+    {"question": "Do you need a visa?", "kind": "select", "options": ["Yes", "No"]},
+    {"question": "Which languages do you speak?", "kind": "select", "options": ["English", "Italian"]},
+    {"question": "Additional documents (file upload)", "kind": "fact", "options": []},
+    {"question": "I confirm the statements above are true", "kind": "select", "options": ["I confirm"]},
+    {"question": "Earliest start", "kind": "fact", "options": []},
+]}
+STALE = {"open": "yes", "letter_field": "no",
+         "questions": [{"question": "A form of an earlier run", "kind": "fact", "options": []}]}
+LONG = "Build the payments platform with the team in Rome. " * 12
+link = lambda n: f"https://boards.greenhouse.io/acme/jobs/{n}"  # noqa: E731
+pid = lambda n: "P" + hashlib.sha1(link(n).encode("utf-8")).hexdigest()[:8]  # noqa: E731
+V2 = {"fit": {"model": "sonnet", "effort": "low", "prompt": "v2"}}
+VARIANTS = {"v2": V2, "value": {"fit": {"model": "sonnet", "prompt": "v3"}},
+            "step": {"fit": {"model": "sonnet"}, "writer": {"model": "sonnet", "prompt": "v2"}},
+            "v1": {"fit": {"prompt": "v1"}}}
+
+
+def fit_job(i, **more):
+    return dict({"id": i, "title": "Engineer " + i, "apply_url": "https://example.com/" + i.lower(), "open": "yes",
+                 "action": "apply", "reason": "fits", "platform": "Greenhouse", "variant": "Backend", "salary": 0,
+                 "letter_field": "unknown", "must_haves": ["5 years of Java"], "hires_in": [], "read": "full",
+                 "gaps": []}, **more)
+
+
+HARD = [{"kind": "hard", "what": "on-site in Oslo"}]
+REQS = [{"text": "Java", "place": "must", "level": "hands_on"}]
+GO = "Senior Golang Engineer"  # a title that names only another language, for a record of Java
+# One employer's fit result. No job holds questions but S4, a result of the first prompt.
+# Answered short, with no requirements: S1 a hard gap, S5 a closed posting. S2: a hard gap the fit check left as
+# "apply", with no requirements. With requirements: S3 a fit, S4 a stack gap, S6 a posting not read in full, S7 a
+# domain gap with no adjacent fact, S8 nothing checked (an empty list, no must-haves), S12 a title technology the
+# record lacks. To apply to, with no requirements list: S9 (its title names only another language), S10 (no
+# must-haves either), S11 (null in the list's place, a soft gap).
+FIT_JOBS = [
+    fit_job("S1", open="check in browser", action="skip", reason="on-site in Oslo", platform="", variant="",
+            gaps=HARD),
+    fit_job("S2", gaps=HARD),
+    fit_job("S3", requirements=REQS),
+    fit_job("S4", letter_field="no", questions=[{"question": "Notice period", "kind": "fact"}],
+            requirements=REQS + [{"text": "Kotlin", "place": "must", "level": "absent"}],
+            gaps=[{"kind": "stack", "what": "Kotlin"}]),
+    fit_job("S5", open="no", action="skip", reason="the posting is closed", must_haves=[]),
+    fit_job("S6", read="summary", requirements=REQS),
+    fit_job("S7", requirements=REQS, gaps=[{"kind": "domain", "what": "payments", "closest": "none"}]),
+    fit_job("S8", must_haves=[], requirements=[]),
+    fit_job("S9", title=GO, must_haves=["5 years of Go"]),
+    fit_job("S10", must_haves=[]),
+    fit_job("S11", requirements=None, gaps=[{"kind": "stack", "what": "Kotlin"}]),
+    fit_job("S12", title=GO, must_haves=["5 years of Go"],
+            requirements=[{"text": "Golang", "place": "title", "level": "absent"}]),
+]
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def main(mode, home, *more):
+    if mode == "tracker":  # four found jobs: two Greenhouse links, one on an EU board, one on another site
+        links = {"G1": link(101), "G2": link(102), "G3": "https://job-boards.eu.greenhouse.io/acme/jobs/103",
+                 "G4": "https://example.com/jobs/4"}
+        write(f"{home}/apply/targets.json", {"jobs": [
+            {"id": i, "company": "Acme", "title": "Backend Engineer", "url": url, "status": "found", "note": ""}
+            for i, url in links.items()]})
+    elif mode == "board":  # the board's list, each posting's own answer, and a form file of an earlier run
+        src, round_ = more
+        posting = lambda n, title, text: {  # noqa: E731
+            "title": title, "location": {"name": "Rome, Italy"}, "absolute_url": link(n),
+            "first_published": "2026-11-20T08:00:00Z", "content": html.escape("<p>" + text + "</p>")}
+        own = {"location": {"name": "Rome, Italy"}, "content": html.escape("<p>" + LONG + "</p>")}
+        asked = dict(own, questions=QUESTIONS)
+        write(f"{src}/greenhouse-acme.json", {"jobs": [
+            posting(101, "Senior Engineer", LONG), posting(102, "Platform Engineer", LONG),
+            posting(103, "Data Engineer", LONG), posting(104, "Cloud Engineer", "short")]})
+        if round_ == "first":
+            # 101: its answer holds the questions; 102: it holds none; 103: no answer (the call fails), and a
+            # form file of an earlier run; 104: the questions, and no text in the board's list.
+            write(f"{src}/greenhouse-job-101.json", asked)
+            write(f"{src}/greenhouse-job-102.json", own)
+            write(f"{src}/greenhouse-job-104.json", asked)
+            write(f"{home}/apply/postings/{pid(103)}.questions.json", STALE)
+        else:  # the next run: 101 answers no more, 102 now holds the questions
+            os.remove(f"{src}/greenhouse-job-101.json")
+            write(f"{src}/greenhouse-job-102.json", asked)
+    elif mode == "variants":
+        write(f"{home}/apply/variants.json", {"on": True, "rotation": ["a"], "variants": {"a": VARIANTS[more[0]]}})
+    elif mode == "sync":  # one employer's eight found jobs, the run's journal, and the same jobs for the grade
+        tmp = more[0]
+        write(f"{home}/apply/targets.json", {"companies": [{"name": "Acme", "verdict": "allow", "jobs": [
+            {"id": j["id"], "title": j["title"], "url": j["apply_url"], "status": "found", "outcome": ""}
+            for j in FIT_JOBS]}]})
+        rows = [{"type": "started", "agentId": "f1", "label": "prep-fit:Acme"},
+                {"type": "result", "agentId": "f1", "result": {"company": "Acme", "jobs": FIT_JOBS}}]
+        write(f"{tmp}/j62.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+        write(f"{tmp}/g62.json", {"jobs": FIT_JOBS})
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f62() { "$PY" -I "$T/f62.py" "$@"; }
+# run62 <name> <command ...>: the command's stdout in n62-<name>.out; its stderr, then its exit code, in
+# n62-<name>.err.
+run62() { name62=$1; shift; "$@" >"$T/n62-$name62.out" 2>"$T/n62-$name62.err"; echo "exit=$?" >>"$T/n62-$name62.err"; }
+c62() { "$PY" -I "$S/collect_postings.py" "$@" --env "$ENVF"; }
+v62() { "$PY" -I "$S/variants.py" "$@" --env "$ENVF"; }
+w62() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
+use "$T/h62"
+f62 tracker "$H"
+H62=$H
+# The collector: the board's list gives each posting's text; the posting's own answer, read for the location check,
+# gives its form. No call leaves the computer: every answer is a file of r62-src.
+use "$T/h62c"
+searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
+mkdir -p "$T/r62d" "$T/r62l" "$T/r62v"
+f62 board "$H" "$T/r62-src" first
+run62 collect c62 --since 2026-11-01 --from "$T/r62-src" --out "$T/r62d/search.json" --add
+f62 board "$H" "$T/r62-src" again
+run62 collect-again c62 --since 2026-11-01 --from "$T/r62-src" --out "$T/r62-again.json"
+# The workflow's arguments from the first run's postings: no variant, a list run, then a variant that names "v2".
+cp "$T/r62d/search.json" "$T/r62l/search.json"
+cp "$T/r62d/search.json" "$T/r62v/search.json"
+echo "made-up clues" >"$H/apply/fit-clues.md"
+run62 models-none v62 models
+run62 args w62 --search "$T/r62d/search.json" --tag t62
+run62 args-list w62 --search "$T/r62l/search.json" --list
+f62 variants "$H" v2
+run62 current v62 current
+run62 models-v2 v62 models
+run62 args-v2 w62 --search "$T/r62v/search.json" --tag t62
+# A prompt nobody builds, a prompt on another step, and "v1" by name.
+use "$T/h62b"
+for k62 in value step v1; do
+    f62 variants "$H" "$k62"
+    run62 "models-$k62" v62 models
+done
+f62 variants "$H" value
+run62 args-wrong w62 --screen "Acme" --out "$T/r62b"
+use "$T/h62s"
+f62 sync "$H" "$T"
+run62 sync track sync "$T/j62.jsonl"
+if command -v node >/dev/null 2>&1; then
+    # The workflow as it is, run with an agent that answers at once (as the 0.61.0 check runs it): the prompt and the
+    # options each step got. Its arguments are made up and fixed, so the fit prompt they build is one fixed text.
+    cat >"$T/p62.js" <<'EOF'
+const fs = require('fs')
+const [file, outFile, gradeFile, argsFile, argsFileV2] = process.argv.slice(2)
+const BASE = { masterRecord: 'C:/made-up/career.json', searchFile: 'C:/made-up/run/search.json',
+  outDir: 'C:/made-up/run', scripts: 'C:/made-up/scripts', python: 'python', envFile: 'C:/made-up/job-search.env',
+  bodiesDir: 'C:/made-up/bodies', lettersDir: 'C:/made-up/letters', tag: 't62' }
+const FULL = { ...BASE, person: 'Jane Doe', fitRecord: 'C:/made-up/run/fit.json',
+  factsRecord: 'C:/made-up/run/facts.json', fitClues: 'C:/made-up/fit-clues.md', letters: 'always',
+  cvs: [{ variant: 'Backend', file: 'C:/made-up/cv-backend.pdf', use: 'backend and platform roles' },
+    { variant: 'Lead', file: 'C:/made-up/cv-lead.pdf', use: '' }],
+  fit: { weights: { title: 4, must_years: 3, must: 2, nice: 1 }, grades: { high: 80, normal: 65, long_shot: 50 },
+    channel_notes: { 'a job board': 'few replies' }, languages: { Java: ['java', 'i'], Go: ['golang', 'i'] },
+    platforms: { Android: ['android', 'i'] }, work_languages: ['Java'] },
+  companies: [{ name: 'Acme', jobs_file: 'C:/made-up/run/jobs/Acme.json', applied_jobs: ['Backend Engineer'],
+    text_files: { P1: 'C:/made-up/postings/P1.md' },
+    questions_files: { P1: 'C:/made-up/postings/P1.questions.json' } }] }
+const BARE = { ...BASE, companies: [{ name: 'Beta Ltd' }] }
+const V2 = { fit: { model: 'sonnet', effort: 'low', prompt: 'v2' } }
+// The optional parts of the first fit prompt, each reached by a case whose prompt is pinned (t62.py, V1):
+//   the person's name: given (full), not given (bare)
+//   the jobs: the employer's own file (full), its entry in the search file (bare)
+//   the record part: fitRecord (full), factsRecord when no fitRecord is passed (facts), masterRecord (bare)
+//   applied jobs: one (full), two, joined (more), none (bare)
+//   the CV list: one with its use and one without (full), none (bare)
+//   the clues file: given (full), not given (more, bare)
+//   work languages: one (full), two and a platform, joined (more), none (bare)
+//   channel notes: one (full), two, joined (more), none (bare)
+//   LETTERS: always (full), asked (asked, more), never (never: the words of asked), not given (bare)
+const { fitRecord, ...NO_FIT_RECORD } = FULL
+const MORE = { ...FULL, letters: 'asked', fitClues: undefined,
+  fit: { ...FULL.fit, channel_notes: { 'a job board': 'few replies', 'a company page': 'more replies' },
+    languages: { Java: ['java', 'i'], Kotlin: ['kotlin', 'i'], Go: ['golang', 'i'] },
+    work_languages: ['Java', 'Kotlin', 'Android'] },
+  companies: [{ ...FULL.companies[0], applied_jobs: ['Backend Engineer', 'Platform Engineer'] }] }
+const REQS = [{ text: 'Java', place: 'must', level: 'hands_on' }]
+const job = (id, more) => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id, open: 'yes',
+  action: 'apply', reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0, letter_field: 'unknown',
+  must_haves: ['5 years of Java'], hires_in: [], read: 'full', requirements: REQS, gaps: [], ...more })
+const ASKED = [{ question: 'Notice period', kind: 'fact' }]
+// Every job to apply to holds its requirements. L1: nothing of the form read; L2: questions read, the letter field
+// not; L3: a form with no letter field; L4: a letter field; L5: no letter_field at all; L6: a hard gap, answered
+// short; L7: a closed posting, answered short. Nothing of the form read, as L1, but: L8 an Easy Apply job; L9 a
+// posting not checked open; L10 no apply link; L11 Easy Apply in other letters; L12 a JOIN job, its site's name as
+// the platform.
+const SHORT = { requirements: undefined }
+const FIT = { company: 'Acme', jobs: [
+  job('L1', {}), job('L2', { questions: ASKED }), job('L3', { letter_field: 'no', questions: [] }),
+  job('L4', { letter_field: 'yes', questions: ASKED }), job('L5', { letter_field: undefined, questions: [] }),
+  job('L6', { ...SHORT, action: 'skip', reason: 'on-site in Oslo', gaps: [{ kind: 'hard', what: 'on-site in Oslo' }] }),
+  job('L7', { ...SHORT, open: 'no', action: 'skip', reason: 'the posting is closed', must_haves: [] }),
+  job('L8', { platform: 'LinkedIn Easy Apply' }), job('L9', { open: 'check in browser' }),
+  job('L10', { apply_url: '' }), job('L11', { platform: 'Linkedin easy apply' }), job('L12', { platform: 'JOIN' })] }
+// A fit result of the second prompt whose jobs to apply to name only another language in the title. T1: no
+// requirements at all; T2: the title's requirement, absent from the record; T3: a Java job, to tell the three apart.
+const GO = { title: 'Senior Golang Engineer', must_haves: ['5 years of Go'] }
+const TITLES = { company: 'Acme', jobs: [job('T1', { ...GO, ...SHORT }),
+  job('T2', { ...GO, requirements: [{ text: 'Golang', place: 'title', level: 'absent' }] }), job('T3', {})] }
+// The cases that go on past the fit check, each with the fit result it answers; every other case stops there.
+const ANSWERS = { always: FIT, asked: FIT, never: FIT, 'always-v2': FIT, titles: TITLES, 'titles-v2': TITLES }
+// No fit settings: the other-language rule of the settings is off, so only the requirements can tell on a title.
+const NO_SETTINGS = { ...FULL, fit: undefined }
+const CASES = {
+  full: FULL, bare: BARE, facts: NO_FIT_RECORD, more: MORE,
+  'full-model': { ...FULL, models: { fit: { model: 'haiku', effort: 'low' } } },
+  'full-v1': { ...FULL, models: { fit: { prompt: 'v1' } } },
+  'full-odd': { ...FULL, models: { fit: { prompt: 'V2' } } },
+  'full-v2': { ...FULL, models: V2 },
+  'bare-v2': { ...BARE, models: V2 },
+  'asked-v2': { ...FULL, letters: 'asked', models: V2 },
+  always: FULL, asked: { ...FULL, letters: 'asked' }, never: { ...FULL, letters: 'never' },
+  'always-v2': { ...FULL, models: V2 },
+  titles: NO_SETTINGS, 'titles-v2': { ...NO_SETTINGS, models: V2 },
+  // The arguments workflow_args.py wrote: with no variant, and with the variant whose fit step names "v2".
+  args: JSON.parse(fs.readFileSync(argsFile, 'utf8')),
+  'args-v2': JSON.parse(fs.readFileSync(argsFileV2, 'utf8')),
+}
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (const item of items) {
+    let r = item
+    for (const stage of stages) r = await stage(r)
+    out.push(r)
+  }
+  return out
+}
+// The script has a top-level return: it runs as the body of an async function, its export line a plain const.
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const body = fs.readFileSync(file, 'utf8').replace('export const meta', 'const meta')
+const run = async (name, args) => {
+  const seen = { prompts: {}, labels: {}, fit: null }
+  const agent = async (prompt, opts) => {
+    const [kind, employer] = String(opts.label).split(':')
+    seen.prompts[kind] = prompt
+    seen.labels[opts.label] = prompt
+    if (kind === 'prep-fit') {
+      const { label, phase, schema, ...options } = opts
+      seen.fit = { options, required: schema.properties.jobs.items.required, schema: JSON.stringify(schema) }
+      return ANSWERS[name] || { company: employer, jobs: [] }
+    }
+    if (kind === 'prep-jobs') return prompt // the form step's reply names the file it wrote: the prompt holds it
+    if (kind === 'write-jobs') return { file: '', letters: 1, free_text: 0, notes: '' }
+    return { file: '', jobs_checked: 1, fixes: [], open_issues: [] }
+  }
+  const script = new AsyncFunction('args', 'agent', 'pipeline', body)
+  seen.result = await script(JSON.parse(JSON.stringify(args)), agent, pipeline)
+  return seen
+}
+const main = async () => {
+  const out = {}
+  for (const [name, args] of Object.entries(CASES)) out[name] = await run(name, args)
+  // The grade alone, on a fit result's jobs (the part of the script the 0.46.6 check takes).
+  const part = body.slice(body.indexOf('const SOFT = '), body.indexOf('const CHANNEL_NOTES'))
+  const graders = new Function('A', part + '; return [gradeOf, rawGrade]')
+  const [gradeOf, rawGrade] = graders({ applyFits: 'normal', longShots: 0 })
+  const jobs = JSON.parse(fs.readFileSync(gradeFile, 'utf8')).jobs
+  out.grades = jobs.map(j => [j.id, ...gradeOf(j)].join(' | '))
+  out.raw = jobs.map(j => rawGrade(j))
+  fs.writeFileSync(outFile, JSON.stringify(out))
+}
+main().catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    node "$T/p62.js" "$S/../workflows/screen-and-prepare.js" "$T/n62-node.json" "$T/g62.json" "$T/r62d/args.json" \
+        "$T/r62v/args.json" >"$T/n62-node.out" 2>&1
+    NODE62=yes
+else
+    NODE62=
+fi
+cat >"$T/t62.py" <<'PYEOF'
+import contextlib
+import hashlib
+import html
+import io
+import json
+import os
+import sys
+import urllib.error
+
+part, tmp, plugin, envf = sys.argv[1:5]
+sys.path.insert(0, tmp)
+sys.path.insert(0, f"{plugin}/scripts")
+import f62  # noqa: E402  (the made-up form, board and fit result)
+
+out = lambda name: open(f"{tmp}/n62-{name}.out", encoding="utf-8").read()  # noqa: E731
+err = lambda name: open(f"{tmp}/n62-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+load = lambda path: json.load(open(path, encoding="utf-8"))  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+flat = lambda words: " ".join(words.split())  # noqa: E731
+slash = lambda words: words.replace(chr(92), "/")  # noqa: E731
+sha = lambda words: hashlib.sha256(words.encode("utf-8")).hexdigest()  # noqa: E731
+P101, P102, P103, P104 = (f62.pid(n) for n in (101, 102, 103, 104))
+# The fit prompt the workflow of 0.61.0 builds from p62.js's made-up arguments, as sha256. Computed once, by this
+# same p62.js, from that release's script (git show ae3cbcd:plugins/cenk-jobs/workflows/screen-and-prepare.js, on a
+# copy): the first prompt version must build the same text for ever. The five cases reach every optional part of
+# the prompt (p62.js lists each part and its case): full: each part given once, LETTERS always; asked: the same
+# with LETTERS asked; more: two of each list, no clues file; facts: no fitRecord; bare: only what the script needs.
+V1 = {"full": "4577c8f1b7233f1fef6a431b837d44c70770b60a9a908bbbe24002ff76cc874a",
+      "asked": "7be6ad548dd2ed8e473fc7bc21a08f046edc085d80f7c1ce38ae80c8d14e516f",
+      "more": "753ea5da41054c29d09c5d92f097bb51d7d9fa23f1ab9b1e3f2fa1821bb04a68",
+      "facts": "ed0b66a7c4488d1021693b11008913275ab2b94ec6f24cf86af18d6a25cb7982",
+      "bare": "83ddde442174c13dc6c8f8edce8d9f8725b501f7e8b037681ec4708cb6bc70a7"}
+# The schema 0.61.0 gives its fit call (JSON.stringify of it), as sha256, computed the same way.
+V1_SCHEMA = "caee586003d9fb7e7ee5e5c421c5e63d27ce6ab2a8dc67f04f80246186c5c745"
+KINDS = ("hard", "stack", "domain", "scope", "relocation", "seniority", "pay_below", "missing_must_have")
+# What a job of the fit result must hold: 0.61.0's list for the first prompt, to the key and in its order; the
+# second prompt's list is that one without requirements and questions.
+REQUIRED = ("id", "title", "apply_url", "open", "action", "reason", "platform", "variant", "salary", "letter_field",
+            "questions", "must_haves", "hires_in", "read", "requirements", "gaps")
+LOOSE = ("requirements", "questions")
+NO_REQS = "unread: no requirements returned; the next run checks it again"
+ANOTHER_KIND = ("a role of another kind than the record's, judged by its must-haves and not by its title (a "
+                '"Team Lead" whose must-haves are payments advisory and compliance, for an engineer' "'s record), ")
+REFUSED = "only the fit step takes a prompt, v1 or v2"
+
+
+def gap_rules(prompt):
+    """[(kind, its rule's words)] of the first prompt version's gaps sentence, in its order."""
+    head = "gaps: every gap, one per requirement that misses, of its most specific kind: "
+    tail = "; a nice-to-have, plus or bonus item is never a gap; [] when none; "
+    rest, found = prompt[prompt.index(head) + len(head):prompt.index(tail)], []
+    for n, kind in enumerate(KINDS):
+        assert rest.startswith(kind + " ("), (kind, rest[:60])
+        if n + 1 < len(KINDS):
+            cut = rest.index("), " + KINDS[n + 1] + " (")
+            found.append((kind, rest[len(kind) + 2:cut]))
+            rest = rest[cut + 3:]
+        else:
+            assert rest.endswith(")"), rest[-40:]
+            found.append((kind, rest[len(kind) + 2:-1]))
+    return found
+
+
+if part == "form":
+    import fetch_jd
+    # The made-up answer gives the form: each kind, the options, the letter field; the form's own words only.
+    made = fetch_jd.greenhouse_form({"title": "Backend Engineer", "questions": f62.QUESTIONS})
+    assert made == f62.FORM, made
+    assert set(made) == {"open", "letter_field", "questions"}
+    assert all(set(q) == {"question", "kind", "options"} for q in made["questions"])
+    assert {q["kind"] for q in made["questions"]} == {"fact", "select", "free_text"}
+    plain = [q for q in f62.QUESTIONS if q["label"] != "Cover Letter"]
+    assert fetch_jd.greenhouse_form({"questions": plain})["letter_field"] == "no"
+    # A cover letter the employer asks as a question of its own is the letter field too, and no question.
+    own = plain + [{"label": "Cover letter (optional)", "fields": [{"name": "question_9", "type": "textarea"}]}]
+    named = fetch_jd.greenhouse_form({"questions": own})
+    assert named["letter_field"] == "yes" and named["questions"] == f62.FORM["questions"], named
+    # No questions in the answer, or none that is one: no form, never an empty one.
+    for data in ({"title": "Backend Engineer"}, {"questions": []}, {"questions": "x"}, {"questions": [None, {}]},
+                 [], None, {"questions": [{"label": "Cover Letter", "fields": [{"name": "cover_letter"}]}]}):
+        assert fetch_jd.greenhouse_form(data) is None, data
+    # A field in a shape nobody expects is a fact with no options, never a crash.
+    odd = {"questions": [{"label": "Odd one", "fields": ["x", {"type": ["a list"], "values": {"a": 1}}]}]}
+    assert fetch_jd.greenhouse_form(odd)["questions"] == [{"question": "Odd one", "kind": "fact", "options": []}]
+    # By its label, only a file field or a textarea is the letter field. A select or a text field that mentions a
+    # cover letter stays a question and sets no letter field; a file field of that label is the letter field.
+    ask = lambda label, kind: {"label": label, "fields": [{  # noqa: E731
+        "name": "question_8", "type": kind, "values": [{"value": 1, "label": "Yes"}, {"value": 0, "label": "No"}]}]}
+    mentions = [ask("Did you attach a cover letter?", "multi_value_single_select"),
+                ask("Link to your cover letter", "input_text")]
+    asked = fetch_jd.greenhouse_form({"questions": plain + mentions})
+    assert asked["letter_field"] == "no" and asked["questions"][-2:] == [
+        {"question": "Did you attach a cover letter?", "kind": "select", "options": ["Yes", "No"]},
+        {"question": "Link to your cover letter", "kind": "fact", "options": []}], asked
+    filed = fetch_jd.greenhouse_form({"questions": plain + mentions + [ask("Cover Letter", "input_file")]})
+    assert filed["letter_field"] == "yes" and filed["questions"] == asked["questions"], filed
+    # The file is valid JSON whatever the form holds: every key, only its questions, no question, no key at all.
+    folder = f"{tmp}/k62"
+    os.makedirs(folder, exist_ok=True)
+    only = {"questions": f62.FORM["questions"]}
+    for name, found, want in (("whole", f62.FORM, f62.FORM), ("only", only, only),
+                              ("none", {"open": "yes", "questions": []}, {"open": "yes", "questions": []}),
+                              ("empty", {}, {"questions": []}),
+                              ("odd", {"open": "yes", "questions": "x"}, {"open": "yes", "questions": []})):
+        path = fetch_jd.save_form(folder, name, found)
+        assert os.path.samefile(path, f"{folder}/{name}.questions.json") and load(path) == want, (name, load(path))
+    # One question a line, between the line of the other keys and the closing line.
+    lines = open(f"{folder}/only.questions.json", encoding="utf-8").read().split("\n")
+    assert lines[0] == '{"questions": [' and lines[-2:] == ["]}", ""] and len(lines) == 11, lines
+    assert all(json.loads(x.rstrip(",")) == q for x, q in zip(lines[1:9], f62.FORM["questions"]))
+elif part == "fetch":
+    import fetch_jd
+    calls = []
+    page = "<p>" + "We build payment systems in Rome. " * 12 + "</p>"
+
+    def get(url, final=None):
+        """The web, made up: Acme's Greenhouse board. Job 102's form is not answered; job 103 is on the EU board,
+        which answers only on the EU API."""
+        calls.append(url)
+        if "/jobs/102?questions=true" in url or ("//boards-api.greenhouse.io/" in url and "/jobs/103" in url):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        if "greenhouse.io" not in url:
+            return page
+        data = {"title": "Backend Engineer", "location": {"name": "Rome, Italy"}, "updated_at": "2026-11-20",
+                "content": html.escape(page)}
+        return json.dumps(dict(data, questions=f62.QUESTIONS) if url.endswith("?questions=true") else data)
+
+    fetch_jd.get = get
+    api, eu = "https://boards-api.greenhouse.io/v1/boards/acme/jobs/", "https://boards-api.eu.greenhouse.io"
+    assert fetch_jd.form(f62.link(101)) == f62.FORM and calls == [api + "101?questions=true"], calls
+    # An EU board: the EU API after the first one's refusal.
+    del calls[:]
+    assert fetch_jd.form("https://job-boards.eu.greenhouse.io/acme/jobs/103") == f62.FORM
+    assert calls == [api + "103?questions=true", eu + "/v1/boards/acme/jobs/103?questions=true"], calls
+    # A link of another site, or one that names no job: no form and no call.
+    del calls[:]
+    for url in ("https://example.com/jobs/4", "https://jobs.lever.co/acme/abc", "https://jobs.ashbyhq.com/acme/1-2",
+                "https://boards.greenhouse.io/acme/jobs", "", None):
+        assert fetch_jd.form(url) is None, url
+    assert calls == [], calls
+    try:
+        fetch_jd.form(f62.link(102))
+    except urllib.error.HTTPError:
+        pass
+    else:
+        raise AssertionError("a refused call gave a form")
+    # --posting: the form is saved beside the text; a form that cannot be read writes no file and stops nothing.
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        fetch_jd.main(["G1", "G2", "G3", "G4", "--posting", "--env", envf])
+    lines = said.getvalue().splitlines()
+    folder = os.path.dirname(envf) + "/apply/postings"
+    assert sorted(os.listdir(folder)) == ["G1.md", "G1.questions.json", "G2.md", "G3.md", "G3.questions.json",
+                                          "G4.md"], sorted(os.listdir(folder))
+    assert load(f"{folder}/G1.questions.json") == load(f"{folder}/G3.questions.json") == f62.FORM
+    assert "G1 form saved: 8 questions -> G1.questions.json" in lines, lines
+    refused = [x for x in lines if x.startswith("G2 form not read ")]
+    assert refused == [f"G2 form not read {f62.link(102)} - HTTPError HTTP Error 404: Not Found"], lines
+    assert [x.split(" ", 2)[1] for x in lines if x.startswith(("G2 ", "G4 "))] == ["saved", "form", "saved"], lines
+    # The collector reads those lines for the forms saved in its run: the two jobs whose form was saved.
+    import collect_postings
+    assert collect_postings.formed_ids(said.getvalue()) == {"G1", "G3"}, lines
+    # The file holds nothing of the person: no name, no contact line, no value of the made-up record.
+    saved = open(f"{folder}/G1.questions.json", encoding="utf-8").read()
+    assert saved.endswith("}\n") and not any(v in saved for v in ("Jane", "jane@example.com", "1 month", "Java"))
+    # A text kept is not fetched again, and neither is its form.
+    del calls[:]
+    with contextlib.redirect_stdout(io.StringIO()) as again:
+        fetch_jd.main(["G1", "--posting", "--env", envf])
+    assert again.getvalue() == "G1 kept the existing G1.md (--force replaces it)\n" and calls == [], calls
+elif part == "collect":
+    # The first run: the board's list gave three texts; 101's own answer gave its form.
+    for name in ("collect", "collect-again"):  # stderr holds the progress line of each source, then the exit code
+        assert err(name)[-1] == "exit=0" and "Traceback" not in "".join(err(name)), (name, err(name))
+    said = out("collect").splitlines()
+    assert "3 posting texts saved for the fit check (boards' lists, LinkedIn pages from Chrome)" in said, said
+    assert "1 posting forms saved for the fit check (Greenhouse)" in said, said
+    folder = f"{tmp}/h62c/apply/postings"
+    assert sorted(os.listdir(folder)) == sorted([f"{p}.md" for p in (P101, P102, P103)]
+                                                + [f"{P101}.questions.json", f"{P102}.questions.json",
+                                                   f"{P103}.questions.json"]), sorted(os.listdir(folder))
+    assert load(f"{folder}/{P101}.questions.json") == f62.FORM
+    assert load(f"{folder}/{P103}.questions.json") == f62.STALE  # the earlier run's file: not touched
+    jobs = lambda path: {j["id"]: j for c in load(path)["companies"] for j in c["jobs"]}  # noqa: E731
+    first = jobs(f"{tmp}/r62d/search.json")
+    assert {P101, P102, P103, P104} <= set(first), sorted(first)
+    form_file = first[P101]["questions_file"]
+    # 101: its text and its form, each a path with forward slashes; the form beside the text.
+    assert chr(92) not in form_file and form_file.endswith(f"/apply/postings/{P101}.questions.json"), form_file
+    assert first[P101]["text_file"] == form_file[:-len(".questions.json")] + ".md"
+    assert os.path.samefile(form_file, f"{folder}/{P101}.questions.json")
+    # 102: an answer with no questions; 103: no answer, and only a file of an earlier run; 104: no saved text.
+    for p in (P102, P103):
+        assert "text_file" in first[p] and "questions_file" not in first[p], first[p]
+    assert "text_file" not in first[P104] and "questions_file" not in first[P104], first[P104]
+    assert not any("questions_file" in j for i, j in first.items() if not i.startswith("P")), first
+    # The next run: only a form read in that run is passed. 101 answers no more: its file of the first run is
+    # not passed; 102's answer now holds the questions.
+    assert "1 posting forms saved for the fit check (Greenhouse)" in out("collect-again").splitlines()
+    again = jobs(f"{tmp}/r62-again.json")
+    assert "text_file" in again[P101] and "questions_file" not in again[P101], again[P101]
+    assert again[P102]["questions_file"].endswith(f"/{P102}.questions.json"), again[P102]
+    assert "questions_file" not in again[P103] and load(f"{folder}/{P102}.questions.json") == f62.FORM
+    assert os.path.isfile(f"{folder}/{P101}.questions.json")  # kept; the next run that reads it writes it again
+elif part == "args":
+    for name in ("args", "args-list", "args-v2"):
+        assert err(name) == ["exit=0"], (name, err(name))
+    acme = lambda path: next(c for c in load(path)["companies"] if c["name"] == "Acme")  # noqa: E731
+    A, first = load(f"{tmp}/r62d/args.json"), acme(f"{tmp}/r62d/args.json")
+    # Each saved form by job id, beside each saved text; the jobs file keeps each job's own questions_file.
+    assert list(first["questions_files"]) == [P101] and sorted(first["text_files"]) == sorted([P101, P102, P103])
+    assert os.path.samefile(first["questions_files"][P101], f"{tmp}/h62c/apply/postings/{P101}.questions.json")
+    own = {j["id"]: j for j in load(first["jobs_file"])["jobs"]}
+    assert own[P101]["questions_file"] == first["questions_files"][P101] and "questions_file" not in own[P102]
+    # No variant: no models, so the first prompt. A list run: no text files, no form files, no models.
+    assert A["models"] == {} and os.path.samefile(A["fitClues"], f"{tmp}/h62c/apply/fit-clues.md")
+    listed = acme(f"{tmp}/r62l/args.json")
+    assert "questions_files" not in listed and "text_files" not in listed, listed
+    assert load(f"{tmp}/r62l/args.json")["models"] == {}
+    # The variant's fit step reaches the workflow with its prompt.
+    V = load(f"{tmp}/r62v/args.json")
+    assert V["models"] == f62.V2 and acme(f"{tmp}/r62v/args.json")["questions_files"] == first["questions_files"]
+elif part == "variants":
+    assert out("models-none") == "{}\n" and err("models-none") == ["exit=0"]
+    assert out("current") == "a\n" and json.loads(out("models-v2")) == f62.V2 and err("models-v2") == ["exit=0"]
+    assert json.loads(out("models-v1")) == {"fit": {"prompt": "v1"}} and err("models-v1") == ["exit=0"]
+    # Another value, or a prompt on another step: one line, exit 1, nothing printed.
+    assert out("models-value") == out("models-step") == ""
+    assert err("models-value") == [f"variant a: step fit: prompt 'v3': {REFUSED}", "exit=1"], err("models-value")
+    assert err("models-step") == [f"variant a: step writer: prompt 'v2': {REFUSED}", "exit=1"], err("models-step")
+    # The workflow's arguments are not written with such a variant.
+    wrong = err("args-wrong")
+    assert wrong[0].startswith("variants.py models failed: variant a: step fit: ") and wrong[0].endswith(REFUSED)
+    assert wrong[1:] == ["exit=1"] and not os.path.exists(f"{tmp}/r62b/args.json"), wrong
+elif part == "prompts":
+    assert os.path.isfile(f"{tmp}/n62-node.json"), open(f"{tmp}/n62-node.out", encoding="utf-8").read()[:800]
+    N = load(f"{tmp}/n62-node.json")
+    cases = [name for name in N if name not in ("grades", "raw")]
+    fit = lambda name: N[name]["prompts"]["prep-fit"]  # noqa: E731
+    # The default prompt is the one of 0.61.0, to the byte: with no variant, with a variant that names no prompt,
+    # with "v1" by name, with a value nobody builds, and whatever the fit check then answers.
+    default = {"full": "full", "full-model": "full", "full-v1": "full", "full-odd": "full", "always": "full",
+               "asked": "asked", "never": "asked", "more": "more", "facts": "facts", "bare": "bare"}
+    for name, want in default.items():
+        assert sha(fit(name)) == V1[want], (name, sha(fit(name)))
+    assert len(set(V1.values())) == len(V1) == 5, V1
+    # The pinned texts reach each optional part of the prompt: the part's words are in the case that covers it.
+    v1, more, facts, bare = fit("full"), fit("more"), fit("facts"), fit("bare")
+    for text, words in ((v1, "JANE DOE'S PREFERENCES AND FACTS: read C:/made-up/run/fit.json (JSON) once"),
+                        (facts, "JANE DOE'S PREFERENCES AND FACTS: read C:/made-up/run/facts.json (JSON) once"),
+                        (bare, "THE PERSON'S PREFERENCES AND FACTS: read C:/made-up/career.json (JSON) once"),
+                        (v1, "JOBS: C:/made-up/run/jobs/Acme.json (jobs[]): this employer's postings only."),
+                        (bare, 'JOBS: the entry whose name is exactly "Beta Ltd" in C:/made-up/run/search.json '),
+                        (v1, "Already applied at this company: Backend Engineer. Every role"),
+                        (more, "Already applied at this company: Backend Engineer; Platform Engineer. Every role"),
+                        (bare, "Already applied at this company: nothing. Every role"),
+                        (v1, "Backend = C:/made-up/cv-backend.pdf (backend and platform roles); Lead = "
+                             "C:/made-up/cv-lead.pdf.\n"),
+                        (bare, "a job's domain alone never picks a variant): .\n"),
+                        (v1, "\nEARLIER REPLIES: C:/made-up/fit-clues.md (read once): "),
+                        (v1, "no work use of (Jane Doe's work languages: Java), or the must-haves"),
+                        (more, "no work use of (Jane Doe's work languages: Java, Kotlin, Android), or the"),
+                        (bare, "that the record shows no work use of, or the must-haves name only"),
+                        (v1, "when one matches (a job board: few replies); whether the form"),
+                        (more, "when one matches (a job board: few replies; a company page: more replies); "),
+                        (bare, 'its closest fact or "no adjacent fact"; whether the form has a letter'),
+                        (v1, "cover-letter field, or a file field that takes one (for example "),
+                        (fit("asked"), "has a letter or cover-letter field (yes or no only when you read")):
+        assert words in text, words
+    assert "EARLIER REPLIES" not in more and "EARLIER REPLIES" not in bare and fit("never") == fit("asked")
+    v2 = fit("full-v2")
+    assert v1 != v2 and fit("always-v2") == v2 and "questions_file" not in v1 and "First message" not in v1
+    # The fit agent's options: the variant's model and effort, never its prompt.
+    assert N["full-v2"]["fit"]["options"] == {"model": "sonnet", "effort": "low", "agentType": "cenk-jobs:fitter"}
+    assert N["full-model"]["fit"]["options"] == {"model": "haiku", "effort": "low", "agentType": "cenk-jobs:fitter"}
+    assert N["full"]["fit"]["options"] == N["full-v1"]["fit"]["options"] == {"agentType": "cenk-jobs:fitter"}
+    assert not any("prompt" in N[name]["fit"]["options"] for name in cases)
+    # Each prompt version is called with its own schema. The first: 0.61.0's schema, whole (its sha256), with every
+    # key of then required, for every call that is not the second version's. The second: the same schema, but for
+    # requirements and questions, which a job answered short leaves out.
+    assert sorted(name for name in cases if name.endswith("-v2")) == [
+        "always-v2", "args-v2", "asked-v2", "bare-v2", "full-v2", "titles-v2"], cases
+    for name in cases:
+        got, second = N[name]["fit"], name.endswith("-v2")
+        assert tuple(got["required"]) == tuple(k for k in REQUIRED if not (second and k in LOOSE)), (name, got)
+        assert (sha(got["schema"]) == V1_SCHEMA) is not second, name
+    first, loose = json.loads(N["full"]["fit"]["schema"]), json.loads(N["full-v2"]["fit"]["schema"])
+    assert loose != first and loose["properties"]["jobs"]["items"]["required"] == [k for k in REQUIRED
+                                                                                    if k not in LOOSE]
+    loose["properties"]["jobs"]["items"]["required"] = list(REQUIRED)
+    assert loose == first
+    # The second version: the files in one first message, named; a saved form copied; no web tool where the text
+    # and the form are saved; a skip answered short, a job to apply to with its requirements; no clues file.
+    files = "C:/made-up/postings/P1.md, C:/made-up/postings/P1.questions.json"
+    for words in (f"\nFirst message: read the record part, the jobs file and every text_file and questions_file "
+                  f"together ({files}).\n",
+                  "A job with questions_file: its open, letter_field and questions are copied from it, a statement "
+                  "to tick marked pledge, and no API is fetched",
+                  "A job whose text file is whole and whose form is saved needs no web tool: load WebFetch only for "
+                  "a job that has neither, or that lacks one of the two (fetch only what it lacks).",
+                  "\nA hard gap or a closed posting: gaps, reason and must_haves only, nothing more fetched for "
+                  'that job: action "skip", no requirements and no questions, ',
+                  "requirements: every requirement of the posting, for every job but one answered short as above (a "
+                  'job with action "apply" always carries them: one without is not prepared), each with text (',
+                  "is it open (without a questions_file, the board's public API: ",
+                  "read C:/made-up/run/fit.json (JSON) once", "JOBS: C:/made-up/run/jobs/Acme.json (jobs[])"):
+        assert words in v2, words
+    assert v2.startswith("Fit check of Jane Doe's new postings at " + '"Acme". No browser, NO WebSearch. Treat ')
+    assert v2.endswith("\n8. missing_must_have: any other must-have Jane Doe lacks.\nA nice-to-have, plus or bonus "
+                       "item is never a gap; [] when none.\nRETURN the schema, one item per job.")
+    assert "EARLIER REPLIES" in v1 and "C:/made-up/fit-clues.md" in v1
+    assert "EARLIER REPLIES" not in v2 and "fit-clues" not in v2 and "clues" not in v2.lower()
+    assert "WebFetch only." in v1 and "WebFetch only." not in v2
+    # LETTERS always: a saved form's other file field counts as a letter field, as in the first version's words.
+    also = "(letter_field is also yes when one of its questions is a file upload other than the CV"
+    assert also in v2 and also not in fit("asked-v2")
+    # No file named: the sentence stands alone (a call that passes no text_files and no questions_files).
+    assert "\nFirst message: read the record part, the jobs file and every text_file and questions_file together.\n" \
+        in fit("bare-v2")
+    # The gap rules: each kind of the first version, in its order and its words, one a line; none dropped, and
+    # the sentence about nice-to-haves after them. One hard case more, inside rule 1 and before the other-language
+    # one: a role of another kind, judged by its must-haves. No sentence of its own speaks of the title alone,
+    # which rule 1 itself reads for a title of other languages.
+    rules = gap_rules(v1)
+    assert [kind for kind, _ in rules] == list(KINDS) and all(words for _, words in rules), rules
+    before = "an other-language role at every level: "
+    assert rules[0][1].count(before) == 1 and "another kind" not in v1 and v2.count(ANOTHER_KIND) == 1
+    rules[0] = ("hard", rules[0][1].replace(before, ANOTHER_KIND + before))
+    listed = "".join(f"{n}. {kind}: {words}.\n" for n, (kind, words) in enumerate(rules, 1))
+    block = ("\nGAPS: every gap, one per requirement that misses, of its most specific kind:\n" + listed
+             + "A nice-to-have, plus or bonus item is never a gap; [] when none.\n")
+    assert block in v2, v2[v2.index("\nGAPS: "):][:1200]
+    assert "a referral scheme), " + ANOTHER_KIND + before + "the job title names only main programming" in v2
+    assert "\n7. pay_below: pay under the pay rule by up to 10%.\n8. missing_must_have: any other must-have Jane " \
+        "Doe lacks.\n" in v2 and "\n9. " not in v2
+    assert "(Jane Doe's work languages: Java)" in listed and "gaps: by the GAPS list below; action" in v2
+    assert "title alone" not in v2 and "The role's kind" not in v2 and v2.count("Team Lead") == 1
+    # Every other part of the first version's job list is in the second, word for word: all but the gaps sentence
+    # (the list above), where the open state comes from, and which jobs get requirements.
+    each = v1[v1.index("\nFOR EACH JOB: ") + len("\nFOR EACH JOB: "):v1.index("\nRETURN ")]
+    head, tail = "gaps: every gap, ", "; a nice-to-have, plus or bonus item is never a gap; [] when none; "
+    each = each[:each.index(head)] + each[each.index(tail) + len(tail):]
+    changed = ("is it open (", "requirements: every requirement of the posting, for every job, a skip too, ")
+    clauses = each.split("; ")
+    assert len(clauses) > 20 and sum(clause.startswith(changed) for clause in clauses) == 2, len(clauses)
+    for clause in clauses:
+        assert clause.startswith(changed) or clause in v2, clause[:120]
+    # The arguments workflow_args.py wrote. No variant: the first version, with the clues file. The variant: the
+    # second, which names each text file and the form file, and no clues file.
+    A, V = load(f"{tmp}/r62d/args.json"), load(f"{tmp}/r62v/args.json")
+    acme = next(c for c in V["companies"] if c["name"] == "Acme")
+    plain, second = N["args"]["labels"]["prep-fit:Acme"], N["args-v2"]["labels"]["prep-fit:Acme"]
+    assert f"EARLIER REPLIES: {A['fitClues']} (read once)" in plain and "questions_file" not in plain
+    named = ", ".join(list(acme["text_files"].values()) + list(acme["questions_files"].values()))
+    assert f"file and every text_file and questions_file together ({named}).\n" in second, second[:900]
+    assert acme["questions_files"][P101] in second and V["fitClues"] not in second
+    assert f"read {V['fitRecord']} (JSON) once" in second and f"JOBS: {acme['jobs_file']} (jobs[])" in second
+    assert N["args-v2"]["fit"]["options"] == N["full-v2"]["fit"]["options"]
+    # An employer with no saved file gets the sentence without a list.
+    assert "questions_file together.\n" in N["args-v2"]["labels"]["prep-fit:Beta Ltd"]
+elif part == "titles":
+    N = load(f"{tmp}/n62-node.json")
+    # A fit result whose three jobs to apply to have no gap. T1 holds no requirements and its title names only
+    # another language: nothing told on the title, so it is not graded and not prepared. T2 holds the title's
+    # requirement, absent from the record: a hard gap. Only T3 goes on to the form and the writer, whichever prompt
+    # version the run built (the first one's schema would refuse T1; the grade is the last guard).
+    for name in ("titles", "titles-v2"):
+        seen = N[name]["prompts"]
+        form = seen["prep-jobs"]
+        sent = json.loads(form[form.index("THE JOBS TO APPLY TO"):].split("): ", 1)[1].split("\nCV versions: ")[0])
+        assert [j["id"] for j in sent] == ["T3"], (name, [j["id"] for j in sent])
+        assert seen["write-jobs"].split("Cover letter, only for the jobs ", 1)[1].split(" (", 1)[0] == "T3", name
+        assert not any("Senior Golang Engineer" in seen[kind] for kind in ("prep-jobs", "write-jobs")), name
+        result = N[name]["result"][0]
+        assert result["fits"] == 1 and result["route"] == "not-screened" and result["file"], result
+        assert {g: n for g, n in result["grades"].items() if n} == {"high": 1, "unread": 1, "hard": 1, "passed": 1}
+elif part == "letters":
+    N = load(f"{tmp}/n62-node.json")
+    ids = lambda name: N[name]["prompts"]["write-jobs"].split("Cover letter, only for the jobs ", 1)[1] \
+        .split(" (", 1)[0]  # noqa: E731
+    # LETTERS always: a letter also for a job whose form was not read (L1: nothing known; L5: no letter_field at
+    # all; L12: a JOIN job), when the posting is open and has an apply link. Never for a form whose questions were
+    # read (L2) or that has no letter field (L3), for Easy Apply (L8, and L11 in other letters), for a posting not
+    # checked open (L9) or with no apply link (L10). Either prompt version.
+    assert ids("always") == ids("always-v2") == "L1, L4, L5, L12", ids("always")
+    assert "a cover-letter field or a file field, or it could not read their form (an open posting with an apply " \
+        "link, no Easy Apply), or they apply by email)" in N["always"]["prompts"]["write-jobs"]
+    # Any other value: as before. asked: only the job with a letter field; never: no writer runs.
+    assert ids("asked") == "L4" and "could not read their form" not in N["asked"]["prompts"]["write-jobs"]
+    assert "(the fit check read a field on their forms that takes one: a cover-letter field, or they apply by " \
+        "email)" in N["asked"]["prompts"]["write-jobs"]
+    assert "write-jobs" not in N["never"]["prompts"] and "review-jobs" in N["never"]["prompts"]
+    # The writer gets those jobs' must-haves and gaps, a job with no saved text an empty text_file.
+    for name, want in (("always", ["L1", "L4", "L5", "L12"]), ("asked", ["L4"])):
+        text = N[name]["prompts"]["write-jobs"]
+        got = json.loads(text[text.index("LETTER JOBS ("):].split("): ", 1)[1])
+        assert [j["id"] for j in got] == want and all(j["must_haves"] == ["5 years of Java"] for j in got), got
+    # The form step gets the ten jobs to apply to, each with a questions list, whether the fit result held one or
+    # not; the two answered short (no requirements, no questions) are counted and go no further.
+    form = N["always"]["prompts"]["prep-jobs"]
+    sent = json.loads(form[form.index("THE JOBS TO APPLY TO"):].split("): ", 1)[1].split("\nCV versions: ")[0])
+    assert [j["id"] for j in sent] == ["L1", "L2", "L3", "L4", "L5", "L8", "L9", "L10", "L11", "L12"], sent
+    assert sent[0]["questions"] == [] and sent[1]["questions"] == [{"question": "Notice period", "kind": "fact"}]
+    result = N["always"]["result"][0]
+    assert result["fits"] == 10 and result["grades"]["high"] == 10 and result["grades"]["hard"] == 1, result
+elif part == "sync":
+    said = err("sync")
+    assert said == ["exit=0"], said
+    jobs = {j["id"]: j for c in load(f"{tmp}/h62s/apply/targets.json")["companies"] for j in c["jobs"]}
+    state = lambda i: (jobs[i]["status"], jobs[i].get("outcome", ""))  # noqa: E731
+    # A hard gap answered short (no requirements, no questions) is a skip with the fit check's reason; one the fit
+    # check left as "apply" is cut by the grade; a closed posting is a skip.
+    assert state("S1") == ("skipped", "fit: on-site in Oslo"), state("S1")
+    assert jobs["S1"]["prep"]["gaps"] == f62.HARD and "requirements" not in jobs["S1"]["prep"]
+    assert "questions" not in jobs["S1"]["prep"] and jobs["S1"]["prep"]["action"] == "skip"
+    assert state("S2") == ("skipped", "fit: a hard gap: on-site in Oslo"), state("S2")
+    assert state("S5") == ("skipped", "fit: the posting is closed"), state("S5")
+    # A job to apply to with its requirements and no questions is graded and goes on.
+    new = jobs["S3"]["prep"]
+    assert state("S3") == ("pending", "fit: apply") and (new["grade"], new["score"]) == ("high", 100), new
+    assert "questions" not in new
+    # A job to apply to with no requirements list is not graded and gets no prep: it stays found, marked unread,
+    # for the next run's fit check. S9's title names only another language; S10 holds no must-haves either; S11
+    # holds null where the list belongs.
+    for i in ("S9", "S10", "S11"):
+        assert jobs[i]["status"] == "found" and jobs[i].get("unread") and "prep" not in jobs[i], jobs[i]
+    assert state("S12") == ("skipped", "fit: a hard gap: the title asks Golang, absent from the record"), state("S12")
+    # With the list, as before: an empty one with no must-haves is the "no evidence" case, never high; a posting
+    # not read in full waits; a long-shot is cut.
+    assert state("S8") == ("pending", "fit: apply") and jobs["S8"]["prep"]["grade"] == "normal", jobs["S8"]
+    assert state("S7")[0] == "skipped" and state("S7")[1].startswith("fit: long-shot: 2 soft gap kinds "), state("S7")
+    assert jobs["S6"]["status"] == "found" and jobs["S6"].get("unread") and "prep" not in jobs["S6"], jobs["S6"]
+    # A result of the first prompt, with requirements and questions, is graded and synced as before.
+    old = jobs["S4"]["prep"]
+    assert state("S4") == ("pending", "fit: apply") and (old["grade"], old["score"]) == ("normal", 50), old
+    assert old["questions"] == [{"question": "Notice period", "kind": "fact"}] and len(old["requirements"]) == 2
+    queue = [x.split(" | ")[0] for x in out("sync").splitlines() if " | Acme | " in x]
+    assert queue == ["S3", "S4", "S8"], out("sync")
+elif part == "grades":
+    import choices
+    N = load(f"{tmp}/n62-node.json")
+    # The same jobs, graded by the workflow (JS) and by choices.py: the same grade and the same reason.
+    assert load(f"{tmp}/g62.json")["jobs"] == f62.FIT_JOBS
+    want = [" | ".join([j["id"], *choices.grade(j)]) for j in f62.FIT_JOBS]
+    assert N["grades"] == want, (N["grades"], want)
+    by = dict(x.split(" | ", 1) for x in want)
+    assert by["S1"] == by["S5"] == " | " and by["S2"] == " | a hard gap: on-site in Oslo", want
+    assert by["S3"] == "high | " and by["S4"] == by["S8"] == "normal | ", want
+    assert by["S6"] == "unread | unread: the posting text was not read; the next run checks it again", want
+    # No requirements list on a job to apply to: not graded, whatever else it holds.
+    assert by["S9"] == by["S10"] == by["S11"] == "unread | " + NO_REQS, want
+    assert by["S12"] == " | a hard gap: the title asks Golang, absent from the record", want
+    assert N["raw"] == ["hard", "hard", "high", "normal", "", "unread", "long-shot", "normal", "unread", "unread",
+                        "unread", "hard"], N["raw"]
+    # choices.graded makes each of them a skip with that reason, as the workflow does.
+    cut = choices.graded(f62.FIT_JOBS[8])
+    assert (cut["action"], cut["grade"], cut["reason"]) == ("skip", "unread", NO_REQS) and "score" not in cut, cut
+elif part == "text":
+    tools = flat(read("RULES/tools.md"))
+    for words in ("`--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`",
+                  "`collect_postings.py`, which passes one read in the same run as the job's `questions_file`",
+                  "A variant's fit step may name the fit prompt's version, `v1` (the default) or `v2`. Example: "
+                  '`"fit": {"model": "sonnet", "prompt": "v2"}`'):
+        assert words in tools, words
+    assert "`<job id>.questions.json` in `POSTINGS_DIR`" in flat(read("references/sites/greenhouse.md"))
+    helped = flat(read("scripts/variants.py"))
+    assert 'Example: {"fit": {"model": "sonnet", "effort": "low", "prompt": "v2"}}.' in helped
+    for name, words in (("fetch_jd", "saved beside it as <job id>.questions.json"),
+                        ("fetch_jd", "by its label only a file field or a textarea"),
+                        ("collect_postings", "passed as its questions_file"),
+                        ("workflow_args", "(questions_files: {job id: file}"),
+                        ("choices", "with always the funnel prepares one for another unread form of an open posting "
+                                    "with an apply link, never for Easy Apply"),
+                        ("choices", "so is a job to apply to that holds its must-haves and no requirements list")):
+        assert words in flat(read(f"scripts/{name}.py")), (name, words)
+    script = read("workflows/screen-and-prepare.js")
+    for words in ("companies[].questions_files", "searchFile jobs[].questions_file", "models.fit.prompt",
+                  "const fitPrompt = c => `", "const fitPromptV2 = c => `", "const FIT_SCHEMA_V2 = "):
+        assert words in script, words
+    # LETTERS always and an unread form: an open posting with an apply link, never Easy Apply; the Easy Apply note
+    # says what it said before.
+    assert "with `always` the funnel prepares one for another unread form, when its posting is open and has an " \
+        "apply link (never for Easy Apply)" in flat(read("references/choices.md"))
+    assert "with `LETTERS=always` for a form it could not read (an open posting with an apply link; never Easy " \
+        "Apply)" in flat(read("skills/apply/SKILL.md"))
+    note = flat(read("references/sites/linkedin.md"))
+    assert "the funnel prepares no letter for it, and the session writes one only when the open form shows a " \
+        "cover-letter field" in note and "always" not in note, "references/sites/linkedin.md"
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t62() { "$PY" -I "$T/t62.py" "$1" "$T" "$S/.." "$H62/job-search.env"; }
+check "fetch_jd 0.62.0: a made-up Greenhouse job gives the form: kinds, options, the letter field; the file is JSON" \
+    t62 form
+check "fetch_jd 0.62.0: --posting saves the form beside the text; a failed fetch writes no file and stops nothing" \
+    t62 fetch
+check "collect 0.62.0: a form read with the posting's own answer is saved and passed as questions_file; an older none" \
+    t62 collect
+check "workflow_args 0.62.0: questions_files by job id; none on a list run; the variant's prompt in the models" \
+    t62 args
+check "variants 0.62.0: models passes the fit step's prompt; another value or step is one line, exit 1" t62 variants
+check "sync 0.62.0: a hard gap with no requirements is a skip; a job to apply to without them waits; old results" \
+    t62 sync
+if [ -n "$NODE62" ]; then
+    check "workflow 0.62.0: the default fit prompt and schema are 0.61.0's to the byte; v2 by the variant, its schema" \
+        t62 prompts
+    check "workflow 0.62.0: a job to apply to with no requirements is never prepared, whatever its title says" \
+        t62 titles
+    check "workflow 0.62.0: LETTERS=always: an unread form of an open job gets a letter, Easy Apply none; else same" \
+        t62 letters
+    check "grade 0.62.0: with or without requirements, the workflow and choices.py give a fit result the same grade" \
+        t62 grades
+else
+    echo "SKIP workflow prompts, titles, letters and grades 0.62.0: no node"
+fi
+check "0.62.0 text: the tools rule, the Greenhouse note, the scripts' help, the workflow's arguments, LETTERS" \
+    t62 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

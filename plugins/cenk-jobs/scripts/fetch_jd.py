@@ -8,6 +8,12 @@ being read: BambooHR, Zoho Recruit and Dover (drawn by script), Himalayas (403),
 Example: `fetch_jd.py J7 --posting --text C:/t/j7.txt` after "J7 chrome | https://acme.bamboohr.com/careers/12 | ...".
 --posting: a job not applied to yet (an unread posting): saved as <job id>.md in POSTINGS_DIR (default
 apply/postings), where the next run's fit check reads it (collect_postings.py passes it as the job's text_file).
+A Greenhouse posting's form is saved beside it as <job id>.questions.json, from the job's JSON with ?questions=true:
+{"open": "yes", "letter_field": "yes|no", "questions": [{"question", "kind": "fact|select|free_text", "options"}]}
+(collect_postings.py passes it as the job's questions_file). A text field is a fact, a textarea free_text, a select
+a select with its labels; a cover letter field sets letter_field; another file field is a fact named "<label> (file
+upload)". A form that cannot be read writes no file and stops nothing. Example: "G1 form saved: 6 questions ->
+G1.questions.json"; "G1 form not read https://boards.greenhouse.io/acme/jobs/1 - HTTPError HTTP Error 404: x".
 For each job: the posting link comes from the tracker (its "url", then its apply link); the text comes from the job
 board's public API where there is one (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday's job JSON),
 else from the page's JSON-LD JobPosting, else from the page's text. A LinkedIn link is never read here: its text is
@@ -225,6 +231,86 @@ def fetch(url):
     return url, to_text(page)
 
 
+# A Greenhouse form field's type -> the kind the fit check gives a question (0.62.0). A type not listed is a fact.
+GREENHOUSE_KINDS = {"input_text": "fact", "textarea": "free_text", "multi_value_single_select": "select",
+                    "multi_value_multi_select": "select"}
+COVER_LETTER = re.compile(r"(?i)\bcover[ -]?letter\b")
+
+
+def greenhouse_form(data):
+    """A posting's form as the fit check returns it, from a Greenhouse job's JSON read with ?questions=true, or None
+    when it holds no question: {"open": "yes", "letter_field": "yes"|"no", "questions": [{"question", "kind",
+    "options"}]}. A text field is a fact, a textarea free_text, a select a select with its labels. A cover letter
+    field (by its name; by its label only a file field or a textarea) sets letter_field and is no question; a select
+    or a text field that mentions a cover letter stays a question. Another file field is a fact named
+    "<label> (file upload)"; the CV's keeps its label. A hidden field is left out. The form's own words only: never
+    an answer, never a value of the person's record.
+    Example: {"label": "Visa needed?", "fields": [{"type": "multi_value_single_select", "values": [{"label": "Yes"},
+    {"label": "No"}]}]} -> {"question": "Visa needed?", "kind": "select", "options": ["Yes", "No"]}."""
+    asked = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(asked, list):
+        return None
+    letter, questions = "no", []
+    for item in asked:
+        if not isinstance(item, dict):
+            continue
+        fields = [f for f in item.get("fields") or [] if isinstance(f, dict)]
+        names = [str(f.get("name") or "") for f in fields]
+        label = " ".join(str(item.get("label") or "").split())
+        shown = [f for f in fields if f.get("type") != "input_hidden"]
+        # By its label, only a file field or a textarea is the letter field: a select or a text field that mentions
+        # a cover letter ("Did you attach a cover letter?") is a question like any other.
+        takes_letter = any(f.get("type") in ("input_file", "textarea") for f in shown)
+        if any(n.startswith("cover_letter") for n in names) or (takes_letter and COVER_LETTER.search(label)):
+            letter = "yes"
+            continue
+        if not shown or not label:
+            continue
+        if any(f.get("type") == "input_file" for f in shown):
+            cv = any(n.startswith("resume") for n in names)
+            questions.append({"question": label if cv else f"{label} (file upload)", "kind": "fact", "options": []})
+            continue
+        kind = GREENHOUSE_KINDS.get(str(shown[0].get("type")), "fact")
+        options = [" ".join(str(v.get("label")).split()) for v in shown[0].get("values") or []
+                   if isinstance(v, dict) and v.get("label") not in (None, "")] if kind == "select" else []
+        questions.append({"question": label, "kind": kind, "options": options})
+    return {"open": "yes", "letter_field": letter, "questions": questions} if questions else None
+
+
+def form(url):
+    """A posting's form from its board's public API, or None for a link no route here reads: Greenhouse, the job's
+    JSON with ?questions=true (greenhouse_form). Raises when the board does not answer.
+    Example: "https://boards.greenhouse.io/acme/jobs/123"."""
+    u = urllib.parse.urlparse(str(url or ""))
+    host, parts = u.netloc.lower(), [p for p in u.path.split("/") if p]
+    if "greenhouse.io" in host and "jobs" in parts and 0 < parts.index("jobs") < len(parts) - 1:
+        board, job = parts[parts.index("jobs") - 1], parts[parts.index("jobs") + 1]
+        apis = ["boards-api.greenhouse.io"] + (["boards-api.eu.greenhouse.io"] if ".eu." in host else [])
+        for i, api in enumerate(apis):
+            try:
+                return greenhouse_form(json.loads(get(f"https://{api}/v1/boards/{board}/jobs/{job}?questions=true")))
+            except Exception:  # noqa: BLE001 (an EU board may answer only on the EU API)
+                if i == len(apis) - 1:
+                    raise
+    return None
+
+
+def save_form(folder, job_id, found):
+    """Writes a posting's form beside its saved text, as <job id>.questions.json, one question a line (the fit check
+    reads the file whole); returns the file's path. Valid JSON whatever the form holds: each key, each value and
+    each question is dumped on its own and joined, "questions" last; a form with no other key, or with no question,
+    is valid too. Example: a form of two questions and nothing else is four lines."""
+    path = os.path.join(folder, f"{job_id}.questions.json")
+    dump = lambda value: json.dumps(value, ensure_ascii=False)  # noqa: E731
+    asked = found.get("questions")
+    rows = ",\n".join(" " + dump(q) for q in (asked if isinstance(asked, list) else []))
+    parts = [f"{dump(str(k))}: {dump(v)}" for k, v in found.items() if k != "questions"]
+    parts.append('"questions": [\n' + rows + "\n]")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("{" + ", ".join(parts) + "}\n")
+    return path
+
+
 def folders(root):
     """job id -> application folder, from the "Job id" line of every overview.md."""
     out = {}
@@ -329,6 +415,19 @@ def main(argv):
         with open(target, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print(job_id, "saved", len(body), "chars ->", os.path.basename(folder))
+        if posting:
+            # The posting's form beside its text (0.62.0): the fit check copies it in place of fetching the board's
+            # API. A form that cannot be read writes no file and stops nothing: the fit check reads it as before.
+            for url in dict.fromkeys(u for u in [source] + links if u):
+                try:
+                    found = form(url)
+                except Exception as exc:  # noqa: BLE001 (any network or format error: try the next link)
+                    print(job_id, "form not read", url[:80], "-", type(exc).__name__, str(exc)[:80])
+                    continue
+                if found:
+                    save_form(folder, job_id, found)
+                    print(job_id, "form saved:", len(found["questions"]), "questions ->", f"{job_id}.questions.json")
+                    break
 
 
 if __name__ == "__main__":

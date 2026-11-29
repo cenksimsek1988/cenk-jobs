@@ -55,11 +55,16 @@ folder>/job-search.env"`.
   employer and title, or the same vacancy id of Greenhouse, Lever, Workable or Ashby in the link.
 - `fetch_jd.py`: a posting's full text as `job-description.md`; `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome.
+  `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
+  `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
+  "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
 - `workflow_args.py`: the funnel's args (`--search`); `--screen "<name>" --out <dir>`: the full employer check before
   a first hiring step.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
   submits.
-- `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order.
+- `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order. A
+  variant's fit step may name the fit prompt's version, `v1` (the default) or `v2`. Example: `"fit": {"model":
+  "sonnet", "prompt": "v2"}`.
 - `choices.py`: the person's cost choices: show, set, workflow, suggest, grade, fit (`--set work_languages=`).
 
 ## Documents and pages

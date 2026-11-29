@@ -6,6 +6,58 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.62.0] - 2026-11-29
+
+Commit 10 of the token refactor's plan (finding F6; lessons 246, 247): the fit check reads a posting's saved form
+in place of the board's API, and a second version of its prompt is built only for a variant that names it. With no
+variant the fit prompt is the one of 0.61.0, to the byte; no record changes its format. Not part of this release:
+`v2` as the default (the comparison days decide), and a saved form for Ashby.
+
+### Added
+
+- A Greenhouse posting's form is saved beside its saved text, as `<job id>.questions.json` in `POSTINGS_DIR`:
+  `{"open": "yes", "letter_field": "yes|no", "questions": [{"question", "kind": "fact|select|free_text",
+  "options": []}]}`, from the job's JSON with `?questions=true`. A text field is `fact`, a textarea `free_text`, a
+  select `select` with its labels; a cover letter field sets `letter_field` and is no question (by its label only a
+  file field or a textarea: "Did you attach a cover letter?" as a select stays a question); another file field is a
+  `fact` named `<label> (file upload)`; a hidden field is left out. The file holds the form's own words only.
+- `fetch_jd.py --posting` saves it with the text. Example: `G1 form saved: 6 questions -> G1.questions.json`. A
+  form that cannot be read writes no file and stops nothing. Example: `G1 form not read <link> - HTTPError HTTP
+  Error 404: Not Found`.
+- `collect_postings.py` saves it from the answer its location check reads (the same call, now with
+  `?questions=true`), and passes a form read in the same run as the job's `questions_file`, as it passes
+  `text_file`; a file of an earlier run is not passed. Example: `2 posting forms saved for the fit check
+  (Greenhouse)`.
+- `workflow_args.py`: an employer's entry names each saved form, `questions_files: {job id: file}`; none on a
+  list run. A call without it runs as before.
+- `workflows/screen-and-prepare.js`: a second fit prompt, built only when the run's variant gives its fit step
+  `"prompt": "v2"`. Example, in the variants file: `"fit": {"model": "sonnet", "effort": "low", "prompt": "v2"}`.
+  In it: the record part, the jobs file and every text and form file are read in one first message; a job with
+  `questions_file` copies `open`, `letter_field` and `questions` from it and fetches no API; WebFetch is loaded
+  only for a job that lacks its text or its form; a hard gap or a closed posting returns `gaps`, `reason` and
+  `must_haves` only, while a job to apply to still carries its `requirements`; the gap rules are a numbered list,
+  one kind a line, in the first version's words; the clues file is not read. Rule 1 holds one more hard case
+  (lesson 246): a role of another kind than the record's, judged by its must-haves and not by its title. Example:
+  a "Team Lead" whose must-haves are payments advisory and compliance, for an engineer's record.
+- The second prompt has its own schema: the first one's, with `requirements` and `questions` not required. The
+  first prompt's schema is unchanged: every field of 0.61.0 is required.
+- `variants.py models` passes the fit step's `prompt` on, `v1` (the default) or `v2`; another value, or a prompt
+  on another step, is refused. Example: `variant a: step fit: prompt 'v3': only the fit step takes a prompt, v1 or
+  v2`.
+
+### Changed
+
+- The grade, in the workflow and in `choices.py grade` alike: a job to apply to that holds its `must_haves` and no
+  `requirements` list is not graded and never prepared, since the title rules read the requirements; the next run
+  checks it again. Example: `unread: no requirements returned; the next run checks it again`. A hard gap or a
+  closed posting needs none. Example: a hard gap with no `requirements` is skipped by `track.py sync` as "fit: a
+  hard gap: on-site in Oslo". A result that holds the list, an empty one too, is graded and synced as before.
+- `LETTERS=always`: a job whose form the fit check could not read (no letter field known and no question) gets a
+  letter prepared, as a job with a letter field does (lesson 247), when its posting is open, has an apply link and
+  is no LinkedIn Easy Apply. With `asked` or `never` nothing changes. Example: a JOIN job with `letter_field`
+  "unknown" and no question gets one; an Easy Apply job gets none, as before.
+- A variant's `prompt` is not passed to the fit agent as an option: only its model and effort are.
+
 ## [0.61.0] - 2026-11-29
 
 Commit 6 of the token refactor's plan (finding F3): the parts of the master record that `career_view.py` prints

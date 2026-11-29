@@ -30,7 +30,9 @@ Keys (default first):
                                              Opus at max effort (about 150-300k, estimated)
     LETTERS         asked | always | never   a letter where the form shows a cover-letter field (an optional one
                                              too), also where a file field takes one, or never; a form not read
-                                             (Easy Apply) gets one only once open and showing a field
+                                             (Easy Apply) gets one only once open and showing a field; with
+                                             always the funnel prepares one for another unread form of an open
+                                             posting with an apply link, never for Easy Apply
     EMAILED_CODES   off | on                 on: the session reads an application's emailed code or confirmation
                                              link in Gmail (the form just submitted, its own sender, 15 minutes);
                                              sign-in and sign-up codes, CAPTCHAs and passwords stay the person's
@@ -415,7 +417,9 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     person's places: hires_elsewhere; a title whose every technology is absent from the record) is a skip with
     grade "". A
     posting not read in full is "unread", a skip that waits for the next run's fit check with
-    the posting text. Else the kinds of soft gaps decide (0.46.0; 19 Nov reply analysis: 72% of rejections had two
+    the posting text; so is a job to apply to that holds its must-haves and no requirements list (the title rules
+    read the requirements: without them nothing is graded). Else the kinds of soft gaps decide (0.46.0; 19 Nov
+    reply analysis: 72% of rejections had two
     or more gap groups, 31% of invitations): 0 high, 1 normal, 2 long-shot, 3 or more weak (gap_count). A long-shot
     goes on only within LONG_SHOTS_PER_DAY, a weak fit within WEAK_PER_DAY (0: a skip, listed); a normal fit with
     APPLY_FITS=high is a skip. A read posting with no must-haves and no requirements counts one kind ("no
@@ -447,6 +451,12 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
         return "", "a hard gap: the title asks " + ", ".join(tech_absent) + ", absent from the record"
     if job.get("read", "full") != "full":
         return "unread", "unread: the posting text was not read; the next run checks it again"
+    # A job to apply to that holds its must-haves and no requirements list at all (0.62.0: the fit prompt's second
+    # version answers only a skip without them): the title rules above had nothing to read, so it is not graded
+    # and never prepared; the next run's fit check reads it again. A result of the first version always holds the
+    # list, since its schema requires it; an empty list is graded as before.
+    if isinstance(job.get("must_haves"), list) and not isinstance(job.get("requirements"), list):
+        return "unread", "unread: no requirements returned; the next run checks it again"
     n = gap_count(gaps)
     if isinstance(job.get("must_haves"), list) and not job["must_haves"] and not reqs and not n:
         n, what = 1, "no evidence: no must-haves read"  # a read posting with nothing checked is never high

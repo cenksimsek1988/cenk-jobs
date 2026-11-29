@@ -4,7 +4,8 @@ good-fit count each run is judged by. Off until the person turns it on.
 python -I variants.py current            the variant for this run: the one after the last run's in the rotation, or
                                          "default" when variants are off or not set up
 python -I variants.py models [<name>]    {step: {model, effort}} of that variant (default: this run's) as JSON, for
-                                         screen-and-prepare.js's args.models; "{}" for default
+                                         screen-and-prepare.js's args.models; "{}" for default; a fit step's
+                                         "prompt" (below) goes with them
 python -I variants.py count [--days 7]   for each finished run at least <days> days old and not counted yet: its
                                          good-fit jobs, logged once as a "run-result" row (variant, good_fit)
 python -I variants.py show               each variant's runs, good-fit jobs and the runs still to count
@@ -25,6 +26,9 @@ The file: VARIANTS in job-search.env, default apply/variants.json:
    "b": {"fit": {"model": "haiku", "effort": "low"}}}}
 Steps: fit, screen, verify, judge, form, writer, review, review_plain (screen-and-prepare.js), main (the scheduled
 run's own session: `schedule` sets that task's model). A step a variant leaves out uses the default.
+The fit step may also name the fit prompt's version, "prompt": "v1" (the default) or "v2" (the files in one first
+message, a saved form copied, a skip answered short); models passes it on. Another value, or a prompt on another
+step, is refused. Example: {"fit": {"model": "sonnet", "effort": "low", "prompt": "v2"}}.
 A run's variant is logged with it: `usage.py log run started "<how>" variant=<name>`.
 A good-fit job of a run: a job whose history moves it from found to to-apply, needs-person, account-needed or
 submitted on one of the run's dates, and that is not now skipped or excluded, nor declined before it was sent. A
@@ -46,6 +50,7 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 STEPS = ("fit", "quick", "screen", "verify", "judge", "form", "writer", "review", "review_plain", "main")
+FIT_PROMPTS = ("v1", "v2")  # the fit prompt's versions (screen-and-prepare.js): v1 is the default
 PASSED = ("to-apply", "needs-person", "account-needed", "submitted")
 DROPPED = ("skipped", "excluded")
 
@@ -200,6 +205,12 @@ def main():
         unknown = [s for s in steps if s not in STEPS]
         if unknown:
             sys.exit(f"unknown step(s) {', '.join(unknown)}: steps are {', '.join(STEPS)}")
+        # The fit prompt's version (0.62.0): only the fit step names one, and only a version the workflow builds.
+        for step, setting in steps.items():
+            if isinstance(setting, dict) and "prompt" in setting and (step != "fit"
+                                                                      or setting["prompt"] not in FIT_PROMPTS):
+                sys.exit(f"variant {name}: step {step}: prompt {setting['prompt']!r}: only the fit step takes a "
+                         f"prompt, {' or '.join(FIT_PROMPTS)}")
         print(json.dumps(steps))
     elif args[0] == "count":
         days = int(args[args.index("--days") + 1]) if "--days" in args else 7

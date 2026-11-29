@@ -8,9 +8,9 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     --since: where the window starts for a search never read; default the start of the last finished run in the
     usage log, else 7 days back. A search read before starts at its own last read. Postings dated before the start are left out.
     --out: also writes the postings for workflows/screen-and-prepare.js ({companies: [{name, jobs: [{id, title, url,
-    apply_url, location, date, found_by}]}]}): at most MAX_NEW_PER_RUN (default 30) jobs, newest first, then the
-    tracker's found jobs from earlier runs that were never prepared, whoever found them (a script, an agent, track.py
-    add --file); the rest wait for the next run.
+    apply_url, location, date, found_by, text_file?, questions_file?}]}]}): at most MAX_NEW_PER_RUN (default 30)
+    jobs, newest first, then the tracker's found jobs from earlier runs that were never prepared, whoever found them
+    (a script, an agent, track.py add --file); the rest wait for the next run.
     --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>).
     --linkedin <dir>: the LinkedIn rows' pages, read in the person's signed-in Chrome (linkedin.py plan,
     references/sites/linkedin-search.md): <dir>/<row id>.json, {"postings": [{title, company, place, date, url,
@@ -41,7 +41,11 @@ Example: searches.py add "Acme jobs" "engineer, architect" source=greenhouse boa
 A board row read for the first time takes every open posting of the board, whatever its date; later reads start at
 the row's last read. The posting text a board's list carries (Greenhouse, Lever, Ashby), and a LinkedIn remote
 posting's text read for its remote check, is saved in POSTINGS_DIR as <id>.md for each posting that goes to the
-funnel, and passed as its text_file.
+funnel, and passed as its text_file. A Greenhouse posting's form is saved beside it as <id>.questions.json and
+passed as its questions_file (fetch_jd.py --help: its fields): from the job's own JSON the location check reads
+(with ?questions=true, no other call), or by fetch_jd.py --posting for an unread job; only a form read in this run
+is passed, and one that cannot be read writes no file. Example: "2 posting forms saved for the fit check
+(Greenhouse)".
 A row's own place narrows the person's places, never widens them: a posting that is not remote must also be in one
 of PLACES (or the scope's any_mode_places). Example: a LinkedIn row "Berlin" with PLACES=Rome, Italy passes nothing
 from a Berlin office.
@@ -112,7 +116,7 @@ import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
-from fetch_jd import to_text  # noqa: E402
+from fetch_jd import greenhouse_form, save_form, to_text  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
 
@@ -127,6 +131,9 @@ TEXTS = {}
 # by link: the place check passes the posting when one of its places passes (0.48.0; seen 23 Nov: a role open in a
 # second country of the person's was left out by its first place).
 PLACES_OF = {}
+# A Greenhouse posting's form, by link, from the job's own JSON the location check reads (0.62.0): saved beside the
+# posting's text as <id>.questions.json, which the fit check copies in place of fetching the board's API.
+FORMS = {}
 BOARDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable")  # each lists every open posting
 API = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",
@@ -668,7 +675,8 @@ def answers(row, from_dir, start, words=(), chrome=None):
 def own_page(url, from_dir, pid):
     """(places, text) from a posting's own page: Ashby's location and secondary locations and Greenhouse's location
     from their APIs, else the page's text alone. With --from: the board's saved answer (ashby-<board>.json),
-    greenhouse-job-<id>.json, or page-<posting id>.html. Raises Refused, OSError or ValueError when unread."""
+    greenhouse-job-<id>.json, or page-<posting id>.html. Raises Refused, OSError or ValueError when unread.
+    A Greenhouse answer that holds the form's questions also fills FORMS for the posting's link."""
     def read(name, live_url):
         if from_dir:
             with open(os.path.join(from_dir, name), encoding="utf-8") as fh:
@@ -686,8 +694,16 @@ def own_page(url, from_dir, pid):
         return places, job.get("descriptionPlain") or ""
     m = re.search(r"greenhouse\.io/([^/?#]+)/jobs/(\d+)", url)
     if m:
+        # ?questions=true: the same answer also holds the form's questions (FORMS), at no other call.
         d = json.loads(read(f"greenhouse-job-{m.group(2)}.json",
-                            f"https://boards-api.greenhouse.io/v1/boards/{m.group(1)}/jobs/{m.group(2)}"))
+                            f"https://boards-api.greenhouse.io/v1/boards/{m.group(1)}/jobs/{m.group(2)}"
+                            "?questions=true"))
+        try:
+            found = greenhouse_form(d)
+        except Exception:  # noqa: BLE001 (a form in a shape nobody expects: no form, and the location check goes on)
+            found = None
+        if found:
+            FORMS[url] = found
         return [(d.get("location") or {}).get("name", "")], re.sub(r"<[^>]+>", " ", html.unescape(d.get("content") or ""))
     page = read(f"page-{pid}.html", url)
     page = re.sub(r"(?s)<script.*?</script>|<style.*?</style>", " ", page)
@@ -921,6 +937,12 @@ def save_text(path, p, text):
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"# Job description: {p['company']} - {p['title']}\n\n- **Source:** {p['url']}\n"
                  f"- **Fetched:** {d.day} {d:%b %Y} (the posting can change or close later)\n\n{body}\n")
+
+
+def formed_ids(printed):
+    """The job ids whose form fetch_jd.py --posting saved, from the lines it printed.
+    Example: "G1 form saved: 6 questions -> G1.questions.json" -> {"G1"}; "G2 form not read ..." -> none."""
+    return {line.partition(" form saved: ")[0] for line in printed.splitlines() if " form saved: " in line}
 
 
 def window_start(since, rows_of_log):
@@ -1189,8 +1211,11 @@ def main():
         pays = pay_table(ENV)[1]
         # A posting the last fit check could not read: its text is saved now (fetch_jd.py --posting) for this one.
         unread_ids = [p["id"] for p in chosen if p.get("unread")]
+        formed = set()  # the postings whose form was read in this run: only these pass a questions_file
         if unread_ids and not opts.get("--from"):
-            print(run("fetch_jd.py", *unread_ids, "--posting").strip())
+            fetched = run("fetch_jd.py", *unread_ids, "--posting").strip()
+            print(fetched)
+            formed |= formed_ids(fetched)
         # A board's list carried the posting text (TEXTS): saved now, so the fit check reads it whole, with no fetch
         # and no "check in browser" (0.46.0).
         saved = 0
@@ -1202,6 +1227,16 @@ def main():
                 saved += 1
         if saved:
             print(f"{saved} posting texts saved for the fit check (boards' lists, LinkedIn pages from Chrome)")
+        # A Greenhouse posting's form, read with its own page in this run (FORMS), beside its saved text (0.62.0):
+        # the fit check copies it and fetches no API. A file of an earlier run is never passed: its "open" is old.
+        forms = 0
+        for p in chosen:
+            if p["url"] in FORMS and os.path.isfile(os.path.join(postings, p["id"] + ".md")):
+                save_form(postings, p["id"], FORMS[p["url"]])
+                formed.add(p["id"])
+                forms += 1
+        if forms:
+            print(f"{forms} posting forms saved for the fit check (Greenhouse)")
         for p in chosen:
             # A page drawn by script (seen: jobs.dover.com) gives no text to a script or to the fit check.
             text_file = os.path.join(postings, p["id"] + ".md")
@@ -1211,11 +1246,15 @@ def main():
         for p in chosen:
             p["pay"] = pay_for(pays, p["location"])
             text_file = os.path.join(postings, p["id"] + ".md")
+            form_file = os.path.join(postings, p["id"] + ".questions.json")
             discovery = (p["found_by"].split(":") + [""])[1] in DISCOVERY_ONLY
             companies.setdefault(p["company"], []).append({k: p[k] for k in ("id", "title", "url", "location", "date", "found_by")}
                                                           | ({"pay": p["pay"]} if p["pay"] else {})
                                                           | ({"text_file": text_file.replace(os.sep, "/")}
                                                              if os.path.isfile(text_file) else {})
+                                                          | ({"questions_file": form_file.replace(os.sep, "/")}
+                                                             if p["id"] in formed and os.path.isfile(form_file)
+                                                             else {})
                                                           | ({"apply_url": "", "apply_note": "apply on the employer's "
                                                               "own careers page (this site's posting pages are blocked)"}
                                                              if discovery else {"apply_url": p["url"]}))

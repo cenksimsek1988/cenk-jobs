@@ -18,10 +18,12 @@ waits on the person.
   own note is the file in `../../references/sites/` named after the site (example: `greenhouse.md`; a talent
   marketplace: `marketplaces.md`): the applier reads it; the session names it in the brief.
 - The letter is the one the funnel prepared (`track.py brief <id>`: its `letter:` line); the funnel writes one only
-  for a form whose fields it read with a letter field. A job without one gets it now, only when the open form shows a
-  field, by `LETTERS`: `asked` (the default) a cover-letter field (many have none: often Workable, Rippling, HiBob,
-  Ashby, Lever, Easy Apply); `always` also a file field that takes one; `never` none. An application by email counts
-  as a letter field. Its PDF is built on the day it is sent (`../../references/filling-session.md`).
+  for a form whose fields it read with a letter field, and with `LETTERS=always` for a form it could not read
+  (an open posting with an apply link; never Easy Apply). A job without one gets it now, only when the open form
+  shows a field, by `LETTERS`: `asked` (the default) a cover-letter field (many have none: often Workable,
+  Rippling, HiBob, Ashby, Lever, Easy Apply); `always` also a file field that takes one; `never` none. An
+  application by email counts as a letter field. Its PDF is built on the day it is sent
+  (`../../references/filling-session.md`).
   Each essay question goes to the Questions page before filling.
 - Check the employer again if the last check is old (`employer.py check`).
 - Before telling the person a job "only needs a yes", `records.py show <id>` (its status and hiring process, one

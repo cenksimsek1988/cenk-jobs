@@ -4,6 +4,8 @@ Read by the applier, and by a session that fills this site's form, with `../fill
 
 - Draft: none; a Greenhouse form has no account to keep one.
 - (session) The form's questions, before opening Chrome: `https://boards-api.greenhouse.io/v1/boards/<board>/jobs/<id>?questions=true`.
+- (session) The search saves that form beside the posting's text, as `<job id>.questions.json` in `POSTINGS_DIR`,
+  for the fit check. Example: `{"open": "yes", "letter_field": "yes", "questions": [...]}`.
 - Open the plain embed form, `job-boards.greenhouse.io/embed/job_app?for=<board>&token=<job id>`, not
   the employer's heavy careers page. When the embed answers "error processing your application", use the form on
   the employer's own careers page.

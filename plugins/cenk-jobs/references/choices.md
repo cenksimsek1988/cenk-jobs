@@ -58,8 +58,9 @@ week: not known yet."
    reads the requirements against the record closer, or Opus at max effort (about 150-300k W, estimated; up to 30M W
    on a day of 100 employers). `FIT_MODEL=sonnet|opus|opus-max`, default sonnet.
 5. Cover letters: where the form shows a cover-letter field, also where a file field takes one, or never; about 68k W
-   a letter with its review. A form not read (Easy Apply) gets one only when it is open and shows a field.
-   `LETTERS=asked|always|never`, default asked.
+   a letter with its review. A form not read (Easy Apply) gets one only when it is open and shows a field; with
+   `always` the funnel prepares one for another unread form, when its posting is open and has an apply link (never
+   for Easy Apply). `LETTERS=asked|always|never`, default asked.
 6. What waits for the person (only with `APPLY=auto`), one answer per step: sending an application (`send`); a
    free-text answer Claude drafted under `draft_answers` (`free_text`); booking an interview slot (`interview`).
    `ASK_FIRST=send,free_text` by default; empty: all alone. Asking costs the person's time, not tokens. Essays

@@ -13,7 +13,9 @@
         form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
         and jobs/<employer>.json, one per employer with a unique name, which its entry names
         (jobs_file) and its fit check reads. An entry also names each posting's saved text (text_files: {job id:
-        file}; none on a list run), which the writer reads for a letter. No readable profile: the parts are
+        file}; none on a list run), which the writer reads for a letter, and each posting's saved form
+        (questions_files: {job id: file}, from the jobs' questions_file; none on a list run), which the fit prompt's
+        second version names beside the texts. No readable profile: the parts are
         written without the person's facts and stderr says so once, as career_view.py facts does. A part's file
         that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)".
         --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
@@ -187,6 +189,11 @@ def main():
                  if isinstance(j, dict) and j.get("id") and j.get("text_file")}
         if texts and not listed:
             entry["text_files"] = texts
+        # Each posting's saved form, by job id (0.62.0): the fit prompt's second version names it to read at once.
+        forms = {str(j["id"]): j["questions_file"] for j in c.get("jobs", [])
+                 if isinstance(j, dict) and j.get("id") and j.get("questions_file")}
+        if forms and not listed:
+            entry["questions_files"] = forms
         if view["verdict"] and not view["never_checked"]:
             entry["verdict"] = view["verdict"]
         if view["recheck"]:
