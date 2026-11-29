@@ -25,9 +25,10 @@ nobody asked for.
    the hiring steps. Sources: the posting, the employer's records (`employer.py check "<name>"`) and at most 3 web
    pages, each line with its source. Employee reviews only after the person's yes, looked up once (RULES.md,
    "Employer rules").
-4. The person's related background (`career_view.py facts`): matching skills, experience, education and side
-   activities, one line each in the posting's words; then the gaps against its must-haves, plainly. Example: "Gap:
-   no Kubernetes in production (a must-have); Docker Compose at Acme".
+4. The person's related background: `career_view.py letter --out <file>` (a file in the session's scratchpad),
+   read once. From it: matching skills, experience, education and side activities, one line each in the posting's
+   words; then the gaps against its must-haves, plainly. Example: "Gap: no Kubernetes in production (a must-have);
+   Docker Compose at Acme".
 5. "Why this role for you?", asked after steps 3 and 4: the person's own reasons are the strongest part of the text,
    and at first they may not know the company.
 6. A question that asks for examples (example: "something digital you made"): what it looks for, in the posting's
@@ -42,9 +43,9 @@ nobody asked for.
 
 ## Facts
 
-- Every fact comes from `career_view.py facts` or from what the person says in this session. A claim no source
-  supports stays out. Example: "they don't track online hours" becomes "fully remote since the start" when only
-  that is sourced.
+- Every fact comes from that file (the letter part: what a letter may use, no claim marked pending) or from what
+  the person says in this session. A claim no source supports stays out. Example: "they don't track online hours"
+  becomes "fully remote since the start" when only that is sourced.
 - A number the person recalls with no record behind it never goes into the text (RULES.md).
 - Never read the interview study notes here (RULES.md).
 - A new fact about the person goes into the profile at once (`profilelib.py set`, RULES.md "Keep learning about the

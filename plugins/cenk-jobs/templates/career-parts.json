@@ -1,0 +1,56 @@
+{
+ "_about": "The parts of the master record that career_view.py prints: the plugin's defaults (career_view.py --help: paths, person, extra, budget). Never changed for one person: their own career-parts.json beside the master record, or the file CAREER_PARTS names, narrows these.",
+ "version": 1,
+ "drop_keys": [],
+ "drop_key_patterns": [],
+ "parts": {
+  "screen": {
+   "budget": null,
+   "paths": ["preferences.employer_rules", "decisions"],
+   "person": [],
+   "extra": []
+  },
+  "fit": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "education", "skills", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+   "person": ["languages", "location", "nationality", "work_authorisation"],
+   "extra": []
+  },
+  "facts": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
+             "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
+             "form_answers", "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  },
+  "form": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "education", "skills", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["form_answers", "never_claim", "employment", "form_facts"]
+  },
+  "letter": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
+             "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
+             "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  },
+  "review": {
+   "budget": null,
+   "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
+             "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
+             "form_answers", "cv_rules"],
+   "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
+              "work_authorisation"],
+   "extra": ["never_claim", "employment", "form_facts"]
+  }
+ }
+}

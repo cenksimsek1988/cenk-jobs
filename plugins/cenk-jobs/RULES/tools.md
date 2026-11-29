@@ -64,9 +64,13 @@ folder>/job-search.env"`.
 
 ## Documents and pages
 
-- `career_view.py`: one part of the master record (screen, facts, fit), one key (get; set writes it, the old
-  value kept in `career-history.jsonl`) or one form answer (answer: "not in the records" when the person gave
-  none), the CV list (cvs), the pay table (pay), the search scope (scope, `--set`).
+- `career_view.py`: one part of the master record (screen, fit, facts; form, letter and review for those steps),
+  one key (get; set writes it, the old value kept in `career-history.jsonl`) or one form answer (answer: "not in
+  the records" when the person gave none), the CV list (cvs), the pay table (pay), the search scope (scope,
+  `--set`). sizes: each part against its budget, no value. Example: `fit 32,619 characters (budget 10,000): over`.
+- The parts file: `templates/career-parts.json` holds each part's paths, person keys, computed lines and budget;
+  the person's `career-parts.json` beside the master record (or `CAREER_PARTS`) narrows them and drops keys
+  (`career_view.py --help`). Example: `"paths": ["decisions[scope=employer]"]` in its part screen.
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file.
@@ -97,8 +101,8 @@ folder>/job-search.env"`.
 - `token_report.py`: tokens per run and per agent kind from this computer's transcripts; `--by session|tool|step|
   agent` (requests, start and largest context, characters read and typed, per tool and per script name), `--json`,
   `--compare <older json>`. Numbers and tool and script names only.
-- `jsenv.py`, `trackerlib.py`, `employerlib.py`, `views.py` (the narrow reads), `cli.py` (usage lines): shared
-  code.
+- `jsenv.py`, `trackerlib.py`, `employerlib.py`, `careerlib.py` (the master record's parts), `views.py` (the
+  narrow reads), `cli.py` (usage lines): shared code.
 
 Older records: the scripts also read a tracker kept before the plugin (`{companies: [...]}`). Optional keys:
 `TRACKER_SETTINGS`, `REDACT_FILE` (private text replaced in every application file; keep it outside shared

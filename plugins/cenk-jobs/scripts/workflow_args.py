@@ -9,9 +9,14 @@
         excluded one is listed as left out. An employer with new postings in the run gets the full check too, never
         only a due second check.
         writes <outDir>/args.json and prints its size and one line per employer left out. Beside it: rules.json (the
-        person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json
-        (career_view.py), and jobs/<employer>.json, one per employer with a unique name, which its entry names
-        (jobs_file) and its fit check reads. --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
+        person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json,
+        form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
+        and jobs/<employer>.json, one per employer with a unique name, which its entry names
+        (jobs_file) and its fit check reads. An entry also names each posting's saved text (text_files: {job id:
+        file}; none on a list run), which the writer reads for a letter. No readable profile: the parts are
+        written without the person's facts and stderr says so once, as career_view.py facts does. A part's file
+        that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)".
+        --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
         passes it with quick and its lookup line.
     workflow_args.py --search <file> --list [--fit-model sonnet|opus|opus-max] [--script <run.js>]
         --list: a list run (APPLY=list: the fit check only; no letters, no drafts, each step's own model); --fit-model:
@@ -46,6 +51,7 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 KEEP = ("label", "action", "indirect", "custom", "notes")
+PARTS = ("screen", "facts", "fit", "form", "letter", "review")  # career_view.py's parts, each an args key <part>Record
 SCREEN_AGE_DAYS = 90  # a full check before a hiring step older than this runs again (approved 20 Nov 2026)
 
 
@@ -133,10 +139,28 @@ def main():
         json.dump(rule_set, fh, ensure_ascii=False, indent=1)
     compact = {"categories": {c: {k: v for k, v in (s or {}).items() if k in KEEP and v not in ("", None, False)}
                               for c, s in rule_set.get("categories", {}).items()}}
-    parts = {}
-    for scope in ("screen", "facts", "fit"):
-        parts[scope] = os.path.join(out_dir, scope + ".json")
-        run(env, "career_view.py", scope, "--out", parts[scope])
+    # The record parts, one file each, as career_view.py <part> --out writes them: the record and the profile are
+    # read once for the six. facts stays for a session that holds the workflow call of before 0.61.0.
+    import careerlib
+    import profilelib as pl
+    parts, notes = {}, {}
+    try:
+        defined = careerlib.load(env)
+        record, profile = careerlib.record(env), pl.load(env)
+        for scope in PARTS:
+            parts[scope] = os.path.join(out_dir, scope + ".json")
+            view, notes[scope] = careerlib.build(defined, scope, record, profile)
+            try:
+                with open(parts[scope], "w", encoding="utf-8") as fh:
+                    fh.write(careerlib.text_of(view))
+            except OSError as problem:  # the file's name only: its folder is the person's
+                sys.exit(f"{scope}.json: cannot be written ({type(problem).__name__})")
+    except careerlib.PartsError as fault:
+        sys.exit(f"career_view.py parts failed: {fault}")
+    # No readable profile: said once, in the words career_view.py facts prints; the parts are written without it.
+    note = notes.get("facts") or next((n for n in notes.values() if n), "")
+    if note:
+        print(note, file=sys.stderr)
     cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
 
     with open(env.path("TRACKER"), encoding="utf-8") as fh:
@@ -158,6 +182,11 @@ def main():
             left.append(f"{name} | exclude | " + "; ".join(view["reasons"] or [free.get("why", "")])[:200])
             continue
         entry = {"name": name, "jobs_file": files[name]}
+        # Each posting's saved text, by job id: the writer reads it for a letter in place of fetching the posting.
+        texts = {str(j["id"]): j["text_file"] for j in c.get("jobs", [])
+                 if isinstance(j, dict) and j.get("id") and j.get("text_file")}
+        if texts and not listed:
+            entry["text_files"] = texts
         if view["verdict"] and not view["never_checked"]:
             entry["verdict"] = view["verdict"]
         if view["recheck"]:
@@ -200,7 +229,6 @@ def main():
             known[name] = {"checks": view["checks"]}
         passed.append(entry)
 
-    import profilelib as pl
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
         "person": opts.get("--person") or pl.person(env)["name"],
@@ -208,7 +236,7 @@ def main():
         "scripts": slash(HERE), "python": slash(sys.executable),
         "searchFile": slash(search), "outDir": slash(out_dir),
         "bodiesDir": slash(env.path("LETTER_BODIES_DIR")), "lettersDir": slash(env.path("LETTERS_DIR")), "tag": tag,
-        "screenRecord": slash(parts["screen"]), "factsRecord": slash(parts["facts"]), "fitRecord": slash(parts["fit"]),
+        **{scope + "Record": slash(parts[scope]) for scope in PARTS},
         "rulesFile": slash(rules_file), "employerRules": compact, "known": known,
         "cvs": cvs, "order": (run(env, "variants.py", "order").split() or ["employer-first"])[0],
         "models": json.loads(run(env, "variants.py", "models") or "{}"),

@@ -7650,6 +7650,726 @@ check "run 0.60.0: a wrong call prints its usage line and takes no lock; no prof
 check "run 0.60.0: the apply words, an ask line, the limits, the hidden folders, one read of the transcript" \
     t60 words
 check "0.60.0 text: the skills, the rules and the script's help name the four commands; the version" t60 text
+# --- 0.61.0 (the plan's commit 6): the career parts as data, each with a size budget ---
+# h61: a made-up record and profile, no parts file of the person's; h61n: a record with no preferences and no
+# profile; h61o: the person's file with every kind of path, dropped keys and budgets; h61m: their file with one
+# budget and nothing else; h61b: files that cannot be used; h61c: the file CAREER_PARTS names.
+for h61 in h61 h61n h61o h61m h61b h61c; do mkhome "$T/$h61" flat; done
+cat >"$T/f61.py" <<'PYEOF'
+import json
+import os
+import sys
+
+RECORD = {
+    "meta": {"about": "made up"},
+    "profile": {"_about": "How the CV presents the person", "headline": "Backend engineer",
+                "summary": "Twelve years of Java services",
+                "notes": {"style": {"tone": "plain", "typed": "typed-profile"}}},
+    "employment_timeline": [{"employer": "Acme", "from": "2019-03", "to": "2024-06"},
+                            {"employer": "Beta Ltd", "from": "2014-01", "to": "2019-02"}],
+    "experience": [
+        {"employer": "Acme", "title": "Senior Engineer", "from": "2019-03", "to": "2024-06",
+         "achievements": [{"id": "a1", "text": "Led the billing migration", "status": "confirmed", "source": "CV 2024"},
+                          {"id": "a2", "text": "Cut cloud cost by 40%", "status": "pending", "source": "chat"}]},
+        {"employer": "Beta Ltd", "title": "Engineer", "from": "2014-01", "to": "2019-02",
+         "achievements": [{"id": "b1", "text": "Built the claims API", "status": "confirmed", "source": "CV 2019"}]}],
+    "education": [{"school": "Example University", "degree": "BSc Computer Science", "completed": True}],
+    "certificates": [{"name": "Example Cloud Practitioner", "year": 2022}],
+    "skills": {"levels": {"Java": "expert", "Kotlin": "working"}, "tools": ["Docker", "Kafka"],
+               "claims": [{"skill": "Rust", "status": "pending"}, {"skill": "Go", "status": "confirmed"}]},
+    "languages": ["English", "Italian"],
+    "preferences": {
+        "employer_rules": {"note": "made up", "rules": [{"date": "2026-11-01", "rule": "no weapons makers"}]},
+        "locations": {"places": ["Rome"], "search_scope": {"remote_regions": ["EU"]}},
+        "work_modes": ["remote", "hybrid"],
+        "pay": {"private": True, "rules": [{"city": "Rome", "min": 61000}]},
+        "availability": "from 2027-01",
+        "interview_scheduling": ["mornings"]},
+    "decisions": [
+        {"id": "d1", "scope": "employer", "about": "Acme", "value": "allow", "date": "2026-11-02",
+         "typed_words": "typed-d1"},
+        {"id": "d2", "scope": "cv", "about": "photo", "value": "no photo", "date": "2026-11-03"},
+        {"id": "d3", "scope": "employer", "about": "Gamma Inc", "value": "exclude", "date": "2026-11-04",
+         "status": "pending"}],
+    "form_answers": {
+        "_about": "Answers the person gave for application forms.",
+        "notice_period": {"answer": "1 month", "date": "2026-11-05", "source": "chat",
+                          "question": "What is your notice period?",
+                          "history": [{"answer": "2 months", "date": "2026-10-01", "source": "chat"}]},
+        "years_of_experience": "Java 9, total 12",
+        "relocation": {"answer": "no", "date": "2026-11-06", "source": "questions page", "typed": "typed-relocation"},
+        "visa": {"answer": "not needed", "date": "2026-11-07", "source": "chat", "status": "pending"}},
+    "cv_rules": [{"rule": "two pages", "date": "2026-11-01"}],
+    "never_claim": ["a PhD"],
+    "not_known": ["Kubernetes in production"],
+    "open_questions": ["made-up open question"],
+    "private": {"old": "old-private-copy"},
+    "private_extra": "not for letters",
+}
+PROFILE = {
+    "person": {"name": "Jane Doe", "pronouns": "she/her", "email": "jane@example.com", "phone": "+39 06 0000 0000",
+               "birth_date": "1990-01-02", "address": "1 Example Street, Rome", "location": "Rome, Italy",
+               "languages": [{"language": "English", "level": "native"}, {"language": "Italian", "level": "C1"}],
+               "links": {"linkedin": "https://example.com/in/janedoe"}, "nationality": "Italian",
+               "work_authorisation": "EU citizen"},
+    "employment": [{"employer": "Acme", "from": "2019-03-04", "to": "2024-06-28"}],
+    "private": {"diet": {"answer": "vegetarian", "words": "veggie", "date": "2026-11-01", "source": "chat"}},
+    "contacts": {"referee-sam": {"name": "Sam Example", "role": "manager", "email": "sam@example.com",
+                                 "agreed_on": "2026-11-01", "source": "chat"}},
+    "settings": {"cenk-jobs": {"form_facts": ["birth_date"], "draft_answers": "yes"}},
+}
+BARE = {"profile": {"headline": "Backend engineer"}, "skills": ["Java"], "decisions": []}
+# The person's own parts file: every kind of path, a key dropped by name and one by pattern, two budgets, a part
+# with a new name. fit and screen give no person and no extra: each keeps its default.
+OWN = {
+    "version": 1,
+    "drop_keys": ["source"],
+    "drop_key_patterns": ["^typed"],
+    "parts": {
+        "fit": {"budget": 100, "paths": ["profile{headline,notes}", "skills.levels", "preferences.pay"]},
+        "screen": {"budget": 8000, "paths": ["preferences.employer_rules", "decisions[scope=employer]"]},
+        "letter": {"paths": ["profile", "experience[]{employer,title}", "experience[].achievements[]{id,text,status}",
+                             "form_answers[]{answer,source,history}"]},
+        "notes": {"paths": ["decisions[]{id,value}", "open_questions"], "person": ["name"]},
+    },
+}
+BROKEN = {
+    "json": '{"version": 1, "parts": {',
+    "path": dict(OWN, parts={"fit": {"paths": ["skills.levels", "experience[.achievements"]}}),
+    "pattern": dict(OWN, drop_key_patterns=["typed("]),
+    "long-pattern": dict(OWN, drop_key_patterns=["^typed", "a" * 101]),
+    "person": dict(OWN, parts={"fit": {"person": ["languages", "birth_date"]}}),
+    "profile-path": dict(OWN, parts={"letter": {"paths": ["private.old"]}}),
+    "extra": dict(OWN, parts={"screen": {"extra": ["employment"]}}),
+    "version": dict(OWN, version=2),
+    "key": dict(OWN, drop_key_pattern=["^typed"]),
+}
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def main(mode, home, *more):
+    record, profile = f"{home}/career-records/career.json", f"{home}/profile/profile.json"
+    own = f"{home}/career-records/career-parts.json"
+    if mode == "record":
+        write(record, RECORD)
+        write(profile, PROFILE)
+    elif mode == "bare":  # no preferences in the record, no profile beside it
+        write(record, BARE)
+        os.remove(profile)
+    elif mode == "own":
+        write(own, OWN)
+    elif mode == "own-min":  # one budget: every part keeps its paths
+        write(own, {"version": 1, "parts": {"form": {"budget": 8000}}})
+    elif mode == "own-at":  # a parts file somewhere else, for CAREER_PARTS
+        write(more[0], {"parts": {"fit": {"paths": ["languages"]}}})
+    elif mode == "broken":
+        write(own, BROKEN[more[0]])
+    elif mode == "big":  # one experience item of 100,000 characters: more than one Read returns
+        data = dict(RECORD, experience=RECORD["experience"] + [{"employer": "Acme", "title": "Filler",
+                                                                 "text": "x" * 100000}])
+        write(record, data)
+    elif mode == "search":  # one employer, two postings, the first with its saved text
+        folder = more[0]
+        text = f"{home}/apply/postings/P1.md"
+        write(text, "Backend Engineer at Acme. Must have: 5 years of Java.\n")
+        write(f"{folder}/search.json", {"companies": [{"name": "Acme", "jobs": [
+            {"id": "P1", "title": "Backend Engineer", "url": "https://example.com/p1", "text_file": text},
+            {"id": "P2", "title": "Platform Engineer", "url": "https://example.com/p2"}]}]})
+    else:
+        sys.exit(f"no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f61() { "$PY" -I "$T/f61.py" "$@"; }
+# run61 <name> <command ...>: the command's stdout in n61-<name>.out; its stderr, then its exit code, in
+# n61-<name>.err.
+run61() { name61=$1; shift; "$@" >"$T/n61-$name61.out" 2>"$T/n61-$name61.err"; echo "exit=$?" >>"$T/n61-$name61.err"; }
+c61() { "$PY" -I "$S/career_view.py" "$@" --env "$ENVF"; }
+s61() { "$PY" -I "$S/check_setup.py" "$@" --env "$ENVF"; }
+w61() { CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" "$@" --env "$ENVF"; }
+# No parts file of the person's: the three old parts, the three new ones, the sizes, the setup check, the workflow.
+use "$T/h61"
+f61 record "$H"
+for p61 in screen fit facts form letter review; do run61 "def-$p61" c61 "$p61"; done
+run61 def-out c61 facts --out "$T/n61-parts/facts.json"
+run61 def-sizes c61 sizes
+run61 def-nopart c61 nopart
+run61 def-get c61 get person.phone
+run61 def-get-private c61 get private.old
+run61 def-answer c61 answer notice_period
+run61 def-setup s61 --all
+run61 help-sizes c61 --help sizes
+f61 search "$H" "$T/r61"
+f61 search "$H" "$T/r61l"
+run61 args w61 --search "$T/r61/search.json" --tag t61
+run61 args-list w61 --search "$T/r61l/search.json" --list
+# A part's file that cannot be written: a folder is in its place.
+mkdir -p "$T/r61w/form.json"
+run61 args-unwritable w61 --screen "Acme" --out "$T/r61w"
+if command -v node >/dev/null 2>&1; then
+    # The workflow as it is, run with an agent that answers at once: the prompt each step got. Modes: new (the
+    # arguments as written: the made-up profile has draft_answers on), nodraft (draftAnswers off), old (a call of
+    # before 0.61.0: none of the three new records, no text files), old-nodraft.
+    cat >"$T/p61.js" <<'EOF'
+const fs = require('fs')
+const [file, argsFile, outFile, mode] = process.argv.slice(2)
+const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'))
+if (mode.startsWith('old')) {
+  for (const key of ['formRecord', 'letterRecord', 'reviewRecord']) delete args[key]
+  for (const c of args.companies) delete c.text_files
+}
+if (mode.endsWith('nodraft')) args.draftAnswers = false
+const job = (id, letterField, more) => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id,
+  open: 'yes', action: 'apply', reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0,
+  letter_field: letterField, questions: [], must_haves: ['5 years of Java'], hires_in: [], read: 'full',
+  requirements: [{ text: 'Java', place: 'must', level: 'hands_on' }], gaps: [], ...more })
+// P3's one gap is pay under the pay rule: its words hold a pay figure.
+const PAY_GAP = { kind: 'pay_below', what: 'the posting pays 55000 EUR a year, under the pay rule' }
+const FIT = { company: 'Acme', jobs: [
+  job('P1', 'yes', { gaps: [{ kind: 'stack', what: 'no Kubernetes in production', closest: 'Docker at Acme' }] }),
+  job('P2', 'no', { must_haves: ['Kotlin'] }),
+  job('P3', 'yes', { gaps: [PAY_GAP] })] }
+const prompts = {}
+const agent = async (prompt, opts) => {
+  const kind = String(opts.label).split(':')[0]
+  prompts[kind] = prompt
+  if (kind === 'prep-fit') return FIT
+  if (kind === 'prep-jobs') return prompt // the form step's reply names the file it wrote: the prompt holds it
+  if (kind === 'write-jobs') return { file: '', letters: 1, free_text: 0, notes: '' }
+  return { file: '', jobs_checked: 1, fixes: [], open_issues: [] }
+}
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (const item of items) {
+    let r = item
+    for (const stage of stages) r = await stage(r)
+    out.push(r)
+  }
+  return out
+}
+// The script has a top-level return: it runs as the body of an async function, its export line a plain const.
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const body = fs.readFileSync(file, 'utf8').replace('export const meta', 'const meta')
+// letterJobs alone, with gaps no fit check should return: null, a text, a pay gap; one job whose gaps are no list.
+const part = body.slice(body.indexOf('const letterJobs = '), body.indexOf('\nconst writePrompt = '))
+const letterJobs = new Function(part + '; return letterJobs')()
+const odd = { jobs: [job('P1', 'yes', { gaps: [null, 'a text', PAY_GAP, { kind: 'stack', what: 'no Kafka' }] }),
+  job('P3', 'yes', { gaps: 'none' })] }
+new AsyncFunction('args', 'agent', 'pipeline', body)(args, agent, pipeline)
+  .then(() => fs.writeFileSync(outFile, JSON.stringify({ ...prompts, odd: letterJobs({}, odd, ['P1', 'P3']) })))
+  .catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    for m61 in new nodraft old old-nodraft; do
+        node "$T/p61.js" "$S/../workflows/screen-and-prepare.js" "$T/r61/args.json" "$T/n61-prompts-$m61.json" "$m61" \
+            >"$T/n61-node-$m61.out" 2>&1
+    done
+    NODE61=yes
+else
+    NODE61=
+fi
+use "$T/h61n"
+f61 bare "$H"
+for p61 in screen fit facts form; do run61 "bare-$p61" c61 "$p61"; done
+run61 args-noprofile w61 --screen "Acme" --out "$T/r61n"
+# The person's own file: paths, dropped keys, budgets; then a record whose facts pass what one Read returns.
+use "$T/h61o"
+f61 record "$H"
+f61 own "$H"
+for p61 in screen fit facts form letter review notes; do run61 "own-$p61" c61 "$p61"; done
+run61 own-sizes c61 sizes
+run61 own-nopart c61 nopart
+run61 own-setup s61 --all
+f61 big "$H"
+run61 big-sizes c61 sizes
+run61 big-setup s61
+use "$T/h61m"
+f61 record "$H"
+f61 own-min "$H"
+for p61 in screen fit facts form letter review; do run61 "min-$p61" c61 "$p61"; done
+use "$T/h61b"
+f61 record "$H"
+for k61 in json path pattern long-pattern person profile-path extra version key; do
+    f61 broken "$H" "$k61"
+    run61 "broken-$k61" c61 facts
+done
+run61 broken-sizes c61 sizes
+run61 broken-setup s61
+run61 broken-args w61 --screen "Acme" --out "$T/r61b"
+# The setup check names the parts file's fault with no master record too.
+rm "$H/career-records/career.json"
+run61 broken-setup-norecord s61
+use "$T/h61c"
+f61 record "$H"
+echo "CAREER_PARTS=apply/my-parts.json" >>"$ENVF"
+run61 at-missing c61 fit
+run61 at-missing-setup s61
+cp "$H/career-records/career.json" "$T/n61-career.json"
+echo "{" >"$H/career-records/career.json"
+run61 at-missing-setup-norecord s61
+cp "$T/n61-career.json" "$H/career-records/career.json"
+f61 own-at "$H" "$H/apply/my-parts.json"
+run61 at-fit c61 fit
+cat >"$T/t61.py" <<'PYEOF'
+import json
+import os
+import re
+import sys
+
+part, tmp, plugin = sys.argv[1:4]
+sys.path.insert(0, tmp)
+import f61  # noqa: E402  (the made-up record and profile)
+
+R, P = f61.RECORD, f61.PROFILE
+out = lambda name: open(f"{tmp}/n61-{name}.out", encoding="utf-8").read()  # noqa: E731
+err = lambda name: open(f"{tmp}/n61-{name}.err", encoding="utf-8").read().splitlines()  # noqa: E731
+view = lambda name: json.loads(out(name))  # noqa: E731
+text = lambda data: json.dumps(data, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+flat = lambda words: " ".join(words.split())  # noqa: E731
+slash = lambda words: words.replace(chr(92), "/")  # noqa: E731
+about = lambda name: {"_about": f"The {name} part of the master record. Facts only."}  # noqa: E731
+keep = lambda data, *keys: {k: data[k] for k in keys if k in data}  # noqa: E731
+SHOWN = ("name", "pronouns", "email", "phone", "location", "languages", "links", "nationality", "work_authorisation")
+FOUR = ("languages", "location", "nationality", "work_authorisation")
+person = lambda keys: {k: v for k, v in P["person"].items() if k in keys}  # noqa: E731
+PREFS = {"preferences": keep(R["preferences"], "locations", "work_modes", "pay", "availability")}
+# What screen, fit and facts printed before 0.61.0, written out key by key in the order the script built them.
+OLD = {
+    "screen": {**about("screen"), "preferences": keep(R["preferences"], "employer_rules"), "decisions": R["decisions"]},
+    "fit": {**about("fit"), **keep(R, "profile", "employment_timeline", "education", "skills", "languages"), **PREFS,
+            "person": person(FOUR)},
+    "facts": {**about("facts"), **keep(R, "profile", "employment_timeline", "experience", "education", "certificates",
+                                       "skills", "languages"), **PREFS, **keep(R, "form_answers", "cv_rules"),
+              **keep(R, "never_claim", "not_known"), "person": person(SHOWN), "employment": P["employment"],
+              "form_facts": ["birth_date"]},
+}
+ANSWERS = {"notice_period": "1 month", "years_of_experience": "Java 9, total 12", "relocation": "no"}
+DATED = {"_about": R["form_answers"]["_about"], "notice_period": {"answer": "1 month", "date": "2026-11-05"},
+         "years_of_experience": "Java 9, total 12", "relocation": {"answer": "no", "date": "2026-11-06"}}
+PENDING = ("Cut cloud cost by 40%", "Rust", "Gamma Inc", "not needed", '"pending"')
+# The profile's guarded and private values, and the record's old copy of a private one: in no part, on no line.
+NEVER_SHOWN = ("1990-01-02", "Example Street", "vegetarian", "sam@example.com", "old-private-copy", "not for letters")
+VALUES = ("Jane", "Acme", "61000", "jane@example.com", "Rome", "Java", "billing")
+SIX = ("screen", "fit", "facts", "form", "letter", "review")
+KEY_FAULT = "unknown key drop_key_pattern (known: version, drop_keys, drop_key_patterns, parts)"
+size = lambda name: len(out(name).rstrip("\n"))  # noqa: E731
+
+
+def fault(name, home, file="career-records/career-parts.json"):
+    """The one line a file that cannot be used gives, after its path; nothing on stdout, exit 1, no value."""
+    lines = err(name)
+    assert out(name) == "" and len(lines) == 2 and lines[1] == "exit=1", (name, out(name)[:80], lines)
+    where, _, why = slash(lines[0]).partition(f"/{home}/{file}: ")
+    assert why and "Traceback" not in lines[0] and not any(v in why for v in VALUES + NEVER_SHOWN), lines[0]
+    return why
+
+
+if part == "old":
+    for name, want in OLD.items():
+        assert out(f"def-{name}") == text(want) + "\n", (name, out(f"def-{name}")[:300])
+        assert err(f"def-{name}") == ["exit=0"], err(f"def-{name}")
+    # The pending items and every field of an answer are in them, as before.
+    assert all(words in out("def-facts") for words in PENDING[:2] + PENDING[3:]) and "Gamma Inc" in out("def-screen")
+    assert view("def-facts")["form_answers"]["notice_period"]["source"] == "chat"
+    # --out: the same text in the file, and its path and size in bytes.
+    written = open(f"{tmp}/n61-parts/facts.json", encoding="utf-8").read()
+    assert written == text(OLD["facts"]), written[:200]
+    assert out("def-out") == f"{tmp}/n61-parts/facts.json {len(written.encode())} bytes\n", out("def-out")
+    # A record with no preferences: the empty object stays; no profile: facts says so, fit and screen say nothing.
+    bare = f61.BARE
+    assert out("bare-screen") == text({**about("screen"), "preferences": {}, "decisions": []}) + "\n"
+    assert out("bare-fit") == text({**about("fit"), **keep(bare, "profile", "skills"), "preferences": {}}) + "\n"
+    assert out("bare-facts") == text({**about("facts"), **keep(bare, "profile", "skills"), "preferences": {}}) + "\n"
+    assert err("bare-screen") == err("bare-fit") == ["exit=0"], (err("bare-screen"), err("bare-fit"))
+    said = err("bare-facts")
+    assert len(said) == 2 and said[1] == "exit=0", said
+    assert said[0].startswith("No readable profile: the facts view has no person facts. No profile at "), said
+    # A word that is no part, with no file of the person's: the usage, as before.
+    assert out("def-nopart") == "" and err("def-nopart")[0].startswith("usage: career_view.py <command> ...: "), \
+        err("def-nopart")
+    assert err("def-nopart")[-1] == "exit=1"
+elif part == "new":
+    form, letter, review = view("def-form"), view("def-letter"), view("def-review")
+    # form: the fit part's paths, the answers as {key: answer}, the never-claim lists, the person's shown keys,
+    # employment, form_facts. No experience, no CV rules.
+    assert list(form) == ["_about", "profile", "employment_timeline", "education", "skills", "languages",
+                          "preferences", "form_answers", "never_claim", "not_known", "person", "employment",
+                          "form_facts"], list(form)
+    assert form["_about"] == about("form")["_about"] and form["preferences"] == PREFS["preferences"]
+    assert form["form_answers"] == ANSWERS, form["form_answers"]
+    assert form["person"] == person(SHOWN) and form["employment"] == P["employment"]
+    assert form["form_facts"] == ["birth_date"] and form["never_claim"] == ["a PhD"]
+    assert form["profile"] == R["profile"] and form["skills"]["claims"] == [{"skill": "Go", "status": "confirmed"}]
+    # review: what facts holds, each answer as its answer and date; letter: the same without the answers.
+    assert list(review) == list(OLD["facts"]), list(review)
+    assert review["form_answers"] == DATED, review["form_answers"]
+    assert [[a["id"] for a in job["achievements"]] for job in review["experience"]] == [["a1"], ["b1"]]
+    assert review["experience"][0]["achievements"][0] == R["experience"][0]["achievements"][0]
+    for key in ("profile", "employment_timeline", "education", "certificates", "languages", "preferences",
+                "cv_rules", "never_claim", "not_known", "person", "employment", "form_facts"):
+        assert review[key] == OLD["facts"][key], key
+    assert letter == {**{k: v for k, v in review.items() if k != "form_answers"}, **about("letter")}
+    for name in ("form", "letter", "review"):
+        got = out(f"def-{name}")
+        assert err(f"def-{name}") == ["exit=0"] and not any(words in got for words in PENDING + NEVER_SHOWN), name
+    # No profile: a new part says so, as facts does.
+    assert view("bare-form") == {**about("form"), **keep(f61.BARE, "profile", "skills"), "preferences": {}}
+    assert err("bare-form")[0].startswith("No readable profile: the form view has no person facts. "), err("bare-form")
+elif part == "paths":
+    # [key=value]: the decisions of one scope (the pending one is left out, the typed words dropped).
+    assert view("own-screen") == {**about("screen"), "preferences": keep(R["preferences"], "employer_rules"),
+                                  "decisions": [keep(R["decisions"][0], "id", "scope", "about", "value", "date")]}
+    # {a,b} on an object, a dotted path into another, and the person keys the file does not give: the default's.
+    assert view("own-fit") == {**about("fit"), "profile": {"headline": "Backend engineer",
+                                                           "notes": {"style": {"tone": "plain"}}},
+                               "skills": {"levels": R["skills"]["levels"]},
+                               "preferences": {"pay": R["preferences"]["pay"]}, "person": person(FOUR)}
+    # [] with {a,b}, twice into one list: the two paths add up, item by item.
+    letter = view("own-letter")
+    assert letter["experience"] == [
+        {"employer": "Acme", "title": "Senior Engineer",
+         "achievements": [{"id": "a1", "text": "Led the billing migration", "status": "confirmed"}]},
+        {"employer": "Beta Ltd", "title": "Engineer",
+         "achievements": [{"id": "b1", "text": "Built the claims API", "status": "confirmed"}]}], letter["experience"]
+    # [] on an object takes each value: an answer is its answer and date before any path, so no source, no history.
+    assert letter["form_answers"] == {"_about": R["form_answers"]["_about"], "notice_period": {"answer": "1 month"},
+                                      "years_of_experience": "Java 9, total 12", "relocation": {"answer": "no"}}
+    assert "employment_timeline" not in letter and letter["employment"] == P["employment"]  # extra: the default's
+    # A part with a new name, printed by its name; [] with {a,b} on a list of the record.
+    assert view("own-notes") == {**about("notes"), "decisions": [{"id": "d1", "value": "allow"},
+                                                                 {"id": "d2", "value": "no photo"}],
+                                 "open_questions": R["open_questions"], "person": {"name": "Jane Doe"}}
+    # A part the file does not name is the default one.
+    assert list(view("own-form")) == list(view("def-form")) and view("own-form")["form_answers"] == ANSWERS
+    # A word that is no part: one line that names the file, exit 1.
+    assert fault("own-nopart", "h61o") == ("no part 'nopart': the parts are screen, fit, facts, form, letter, review, "
+                                           "notes"), err("own-nopart")
+    # The paths themselves, on a made-up list: two paths into it add up item by item; an item with nothing of the
+    # path is left out; a value that is no text is compared as JSON; a plain item has no fields and stays.
+    sys.path.insert(0, f"{plugin}/scripts")
+    import careerlib
+    rows = {"rows": [{"k": "x", "n": 1, "on": True}, {"k": "y", "n": 2}, "plain"]}
+
+    def picked(*paths):
+        got = {}
+        for path in paths:
+            got = careerlib.choose(got, rows, *careerlib.parse(path))
+        return careerlib.made(got)
+    assert picked("rows[n=2]{k}", "rows[on=true]") == {"rows": [rows["rows"][0], {"k": "y"}]}
+    assert picked("rows[].on") == {"rows": [{"on": True}]} and picked("rows{k}")["rows"] == [{"k": "x"}, {"k": "y"},
+                                                                                           "plain"]
+    for path in ("rows[", "rows{}", "rows..k", "rows[k]", ""):
+        try:
+            careerlib.parse(path)
+        except ValueError:
+            continue
+        raise AssertionError(f"read as a path: {path!r}")
+elif part == "drop":
+    # By name, at depth 3 (experience, achievements, source), and by pattern at depth 4 (profile.notes.style.typed)
+    # and inside a list (decisions[].typed_words): in every part, the person's new one too.
+    assert R["experience"][0]["achievements"][0]["source"] == "CV 2024" and "source" in out("def-facts")
+    facts = view("own-facts")
+    assert facts["experience"][0]["achievements"] == [{"id": "a1", "text": "Led the billing migration",
+                                                       "status": "confirmed"}], facts["experience"][0]
+    assert facts["profile"]["notes"] == {"style": {"tone": "plain"}}, facts["profile"]
+    assert "typed-profile" in out("def-fit") and "typed-d1" in out("def-screen")
+    for name in SIX + ("notes",):
+        got = out(f"own-{name}")
+        assert '"source"' not in got and "typed" not in got and err(f"own-{name}") == ["exit=0"], name
+    # The part's own first line stays, and what is not dropped is as it was.
+    assert facts["_about"] == about("facts")["_about"] and facts["person"] == person(SHOWN)
+    assert facts["cv_rules"] == R["cv_rules"] and facts["preferences"] == PREFS["preferences"]
+elif part == "pending":
+    # Once the person has a file, whatever it holds: no pending item in any part, an answer its answer and date.
+    for home in ("own", "min"):
+        for name in SIX:
+            got = out(f"{home}-{name}")
+            assert not any(words in got for words in PENDING + NEVER_SHOWN), (home, name)
+    assert [d["id"] for d in view("min-screen")["decisions"]] == ["d1", "d2"]
+    assert view("min-fit")["skills"]["claims"] == [{"skill": "Go", "status": "confirmed"}]
+    assert view("min-facts")["form_answers"] == view("min-review")["form_answers"] == DATED
+    assert [[a["id"] for a in job["achievements"]] for job in view("min-facts")["experience"]] == [["a1"], ["b1"]]
+    # A file with one budget: every part keeps its paths, its person keys and its computed lines.
+    for name in SIX:
+        assert list(view(f"min-{name}")) == list(view(f"def-{name}")), name
+    assert view("min-form") == view("def-form") and view("min-letter") == view("def-letter")
+    assert view("min-fit")["person"] == person(FOUR) and view("min-screen")["decisions"][0]["typed_words"] == "typed-d1"
+elif part == "sizes":
+    # One line a part, the size of what the part prints; no budget: no bracket.
+    assert out("def-sizes").splitlines() == [f"{name} {size(f'def-{name}'):,} characters" for name in SIX], \
+        out("def-sizes")
+    own = out("own-sizes").splitlines()
+    assert own == [f"screen {size('own-screen'):,} characters (budget 8,000): ok",
+                   f"fit {size('own-fit'):,} characters (budget 100): over",
+                   *[f"{name} {size(f'own-{name}'):,} characters" for name in ("facts", "form", "letter", "review",
+                                                                                 "notes")]], own
+    assert size("own-fit") > 100 and size("own-screen") < 8000
+    big = out("big-sizes").splitlines()
+    assert re.fullmatch(r"facts 10\d,\d{3} characters", big[2]) and big[1] == own[1], big
+    line = re.compile(r"[a-z]+ [0-9,]+ characters( \(budget [0-9,]+\): (over|ok))?")
+    for name in ("def-sizes", "own-sizes", "big-sizes"):
+        assert all(line.fullmatch(x) for x in out(name).splitlines()) and err(name) == ["exit=0"], out(name)
+        assert not any(v in out(name) for v in VALUES + NEVER_SHOWN), name
+    helped = out("help-sizes")
+    assert helped.startswith("python -I career_view.py sizes ") and "(budget 10,000): over" in helped, helped
+elif part == "broken":
+    want = {"json": "not valid JSON (",
+            "path": "part fit: path 'experience[.achievements' cannot be read: [] or [key=value] is expected at "
+                    "character 11",
+            "pattern": "drop_key_patterns: 'typed(' is no regular expression (",
+            "long-pattern": "drop_key_patterns: a pattern over 100 characters",
+            "person": "part fit: person may hold only languages, location, nationality, work_authorisation: not "
+                      "birth_date",
+            "profile-path": "part letter: path 'private.old': private is the profile's, never a path of a part",
+            "extra": "part screen: extra may hold only form_answers, never_claim: not employment",
+            "version": "its version is not 1, the one this plugin reads",
+            "key": KEY_FAULT}
+    for kind, words in want.items():
+        why = fault(f"broken-{kind}", "h61b")
+        assert why.startswith(words), (kind, why)
+    # A pattern over 100 characters is the file's fault, and the line does not repeat it; one of 100 is read.
+    assert fault("broken-long-pattern", "h61b") == want["long-pattern"]
+    sys.path.insert(0, f"{plugin}/scripts")
+    import careerlib
+    assert careerlib.checked("made-up.json", {"drop_key_patterns": ["a" * 100]})["patterns"][0].pattern == "a" * 100
+    # The same line from sizes, from the setup check (a FAIL) and from the workflow's arguments (nothing written).
+    assert fault("broken-sizes", "h61b") == want["key"]
+    setup = [x for x in out("broken-setup").splitlines() if "areer part" in x]
+    assert len(setup) == 1 and setup[0].startswith("FAIL  Career parts file - ") and setup[0].endswith(want["key"]), \
+        setup
+    args = err("broken-args")
+    assert args[0].startswith("career_view.py parts failed: ") and args[0].endswith(want["key"]), args
+    assert args[1:] == ["exit=1"] and not os.path.exists(f"{tmp}/r61b/args.json")
+    # CAREER_PARTS: a file that is not there is a fault, never the defaults; the file it names is read.
+    assert fault("at-missing", "h61c", "apply/my-parts.json") == "no such file (CAREER_PARTS in job-search.env)"
+    assert view("at-fit") == {**about("fit"), "languages": R["languages"], "person": person(FOUR)}, view("at-fit")
+    # get and answer as before: never person, private or contacts.
+    for name, key in (("def-get", "person.phone"), ("def-get-private", "private.old")):
+        assert err(name) == [f"{key}: the person's own facts are in their profile: profilelib.py get <key>",
+                             "exit=1"], err(name)
+        assert out(name) == ""
+    assert out("def-answer") == "1 month\n"
+elif part == "setup":
+    parts = lambda name: [x for x in out(name).splitlines() if "career part" in x.lower()]  # noqa: E731
+    # No file of the person's: an OK line a part, shown with --all only; no budget, no warning.
+    assert parts("def-setup") == [f"OK    career part {name} - {size(f'def-{name}'):,} characters" for name in SIX], \
+        parts("def-setup")
+    # Over its budget: a WARN that names both numbers and the file to change; within it: OK with the budget.
+    own = parts("own-setup")
+    assert own[0] == f"OK    career part screen - {size('own-screen'):,} characters, budget 8,000", own
+    assert own[1] == (f"WARN  career part fit - {size('own-fit'):,} characters, budget 100: narrow its paths or drop "
+                      "keys in the person's career-parts.json (career_view.py --help)"), own
+    assert len(own) == 7 and all(x.startswith("OK    career part ") for x in own[2:]), own
+    # Over 90,000 characters, budget or none: a WARN; without --all only the WARN lines are printed.
+    big = parts("big-setup")
+    assert len(big) == 3 and big[0] == own[1], big
+    for line, name in zip(big[1:], ("facts", "review")):
+        assert re.fullmatch(rf"WARN  career part {name} - 10\d,\d{{3}} characters, over 90,000, more than one Read "
+                            r"returns: narrow its paths or drop keys in the person's career-parts\.json "
+                            r"\(career_view\.py --help\)", line), line
+    assert not any(v in x for x in own + big for v in VALUES + NEVER_SHOWN)
+    # The parts file is checked whether or not the master record can be read: its fault is named beside the
+    # record's own FAIL, for a file that cannot be used and for a CAREER_PARTS that names no file.
+    lost = out("broken-setup-norecord").splitlines()
+    assert any(x.startswith("FAIL  Master record - missing: ") for x in lost), lost
+    named = parts("broken-setup-norecord")
+    assert named == parts("broken-setup") and len(named) == 1 and named[0].endswith(KEY_FAULT), named
+    assert named[0].startswith("FAIL  Career parts file - "), named
+    missing = parts("at-missing-setup")
+    assert len(missing) == 1 and missing[0].startswith("FAIL  Career parts file - "), missing
+    assert slash(missing[0]).endswith("/h61c/apply/my-parts.json: no such file (CAREER_PARTS in job-search.env)")
+    assert not any(x.startswith("FAIL  Master record") for x in out("at-missing-setup").splitlines())
+    gone = out("at-missing-setup-norecord").splitlines()
+    assert any(x.startswith("FAIL  Master record - not valid JSON: ") for x in gone), gone
+    assert parts("at-missing-setup-norecord") == missing
+    for name in ("broken-setup-norecord", "at-missing-setup", "at-missing-setup-norecord"):
+        assert "Traceback" not in out(name) + "".join(err(name)) and err(name)[-1] == "exit=1", err(name)
+elif part == "args":
+    said = err("args")
+    assert said == ["exit=0"], said
+    A = json.load(open(f"{tmp}/r61/args.json", encoding="utf-8"))
+    # Every argument of before, and the three new ones; each names its part's file beside args.json.
+    for key in ("person", "masterRecord", "envFile", "scripts", "python", "searchFile", "outDir", "bodiesDir",
+                "lettersDir", "tag", "screenRecord", "factsRecord", "fitRecord", "rulesFile", "employerRules", "known",
+                "cvs", "order", "models", "draftAnswers", "companies"):
+        assert key in A, key
+    for name in SIX:
+        assert A[name + "Record"] == f"{A['outDir']}/{name}.json", A[name + "Record"]
+        # The file is what career_view.py <part> prints.
+        assert open(f"{tmp}/r61/{name}.json", encoding="utf-8").read() + "\n" == out(f"def-{name}"), name
+    assert os.path.samefile(A["outDir"], f"{tmp}/r61") and A["person"] == "Jane Doe" and A["tag"] == "t61"
+    # Each posting's saved text by job id, only where one was saved; none on a list run.
+    acme = A["companies"][0]
+    assert [c["name"] for c in A["companies"]] == ["Acme"] and list(acme["text_files"]) == ["P1"], acme
+    assert os.path.samefile(acme["text_files"]["P1"], f"{tmp}/h61/apply/postings/P1.md")
+    listed = json.load(open(f"{tmp}/r61l/args.json", encoding="utf-8"))
+    assert listed["apply"] == "list" and "text_files" not in listed["companies"][0], listed["companies"]
+    assert all(name + "Record" in listed for name in SIX)
+    # The workflow's text names the three, each with the facts part behind it.
+    script = read("workflows/screen-and-prepare.js")
+    for name in ("form", "letter", "review"):
+        assert f"factsOf(A.{name}Record, '{name}')" in script, name
+    assert "${record || FACTS_RECORD}" in script and "the text file first; WebFetch only when it has none" in script
+    assert "WebFetch only, to read a posting" not in script
+    assert "A.draftAnswers ? REVIEW_FACTS : factsOf(A.letterRecord, 'letter')" in script
+    # No readable profile: said once on stderr, in the words career_view.py facts prints; the six files are written.
+    none = err("args-noprofile")
+    assert none == [err("bare-facts")[0], "exit=0"], none
+    assert none[0].startswith("No readable profile: the facts view has no person facts. "), none
+    assert all(os.path.isfile(f"{tmp}/r61n/{name}.json") for name in SIX + ("args",)), os.listdir(f"{tmp}/r61n")
+    assert open(f"{tmp}/r61n/facts.json", encoding="utf-8").read() + "\n" == out("bare-facts")
+    # A part's file that cannot be written (a folder is in its place): one line with the file's name alone, exit 1,
+    # no traceback, no arguments written.
+    stuck = err("args-unwritable")
+    assert out("args-unwritable") == "" and len(stuck) == 2 and stuck[1] == "exit=1", (out("args-unwritable"), stuck)
+    assert re.fullmatch(r"form\.json: cannot be written \((PermissionError|IsADirectoryError)\)", stuck[0]), stuck
+    assert not os.path.exists(f"{tmp}/r61w/args.json") and os.path.isfile(f"{tmp}/r61w/fit.json")
+elif part == "prompts":
+    A = json.load(open(f"{tmp}/r61/args.json", encoding="utf-8"))
+    assert A["draftAnswers"] is True  # the made-up profile sets draft_answers
+    got = {}
+    for mode in ("new", "nodraft", "old", "old-nodraft"):
+        assert os.path.isfile(f"{tmp}/n61-prompts-{mode}.json"), open(f"{tmp}/n61-node-{mode}.out").read()[:600]
+        got[mode] = json.load(open(f"{tmp}/n61-prompts-{mode}.json", encoding="utf-8"))
+    new, old = got["new"], got["old"]
+    HELD = {
+        "person": "person (name, contact, nationality, languages, location, work authorisation, links)",
+        "employment": "employment (the true dates of each job)",
+        "profile": "profile (how the CV presents Jane Doe, availability)",
+        "experience": "experience (the CV's own wording and dates)",
+        "skills": "skills", "education": "education (an unfinished degree stays unfinished)", "languages": "languages",
+        "places": "preferences.locations and preferences.work_modes (where Jane Doe will work)",
+        "pay": "preferences.pay (PRIVATE: use it only for a salary or rate field, never in a letter)",
+        "answers": "form_answers (answers Jane Doe has given)", "cv_rules": "cv_rules"}
+    LAST = ', and every list of things never to claim (such as never_claim) or claims marked "pending" (never used).'
+    # The never-invent and guarded-items sentences, word for word as before 0.61.0.
+    NEVER = ("Never invent experience, numbers, skills or answers. Anything the record does not answer truthfully "
+             "goes into needs. Never answer an ID number. Guarded items: date of birth (birth_date), street address "
+             "(address), references, criminal record (criminal_record), relatives at the company (relatives), "
+             'health. One that form_facts names gets the answer "from the profile" and no value (the session that '
+             "fills the form types Jane Doe's own); every other one goes into needs.")
+
+    def facts(record, keys):
+        held = ", ".join(HELD[k] for k in keys)
+        return f"JANE DOE'S FACTS: read {record} (JSON): {held}{LAST}\n{NEVER}\n"
+
+
+    whole = list(HELD)
+    form = ("form", [k for k in HELD if k not in ("experience", "cv_rules")])
+    # Each step reads its own part and lists what that part holds; no other part's file is in its prompt. The write
+    # step also drafts free-text answers when draftAnswers is on: it then reads the review part, which holds the
+    # form answers; with it off, the letter part, which holds none.
+    reads = {"new": {"prep-jobs": form, "write-jobs": ("review", whole), "review-jobs": ("review", whole)},
+             "nodraft": {"prep-jobs": form, "write-jobs": ("letter", [k for k in HELD if k != "answers"]),
+                         "review-jobs": ("review", whole)}}
+    for mode, steps in reads.items():
+        for kind, (name, keys) in steps.items():
+            prompt = got[mode][kind]
+            assert facts(A[name + "Record"], keys) in prompt, (mode, kind, prompt[:700])
+            assert not any(A[other + "Record"] in prompt for other in SIX if other != name), (mode, kind)
+            assert prompt.count(NEVER) == 1, (mode, kind)
+    assert "Write the cover letters and the free-text answers of Jane Doe's applications" in new["write-jobs"]
+    assert "Write the cover letters of Jane Doe's applications" in got["nodraft"]["write-jobs"]
+    # A call of before 0.61.0 passes none of the three: the facts part, listed as it was, drafts on or off.
+    for mode in ("old", "old-nodraft"):
+        for kind in ("prep-jobs", "write-jobs", "review-jobs"):
+            prompt = got[mode][kind]
+            assert facts(A["factsRecord"], whole) in prompt and prompt.count(NEVER) == 1, (mode, kind, prompt[:700])
+    write = new["write-jobs"]
+    assert "No browser, NO WebSearch. To read a posting: the text file first; WebFetch only when it has none." in write
+    # The writer gets the letter jobs alone: each one's saved text file, and the must-haves and gaps the fit check
+    # read. A pay_below gap is left out: its words hold a pay figure, and none reaches the writer's prompt.
+    letter_jobs = lambda prompt: json.loads(prompt[prompt.index("LETTER JOBS ("):].split("): ", 1)[1])  # noqa: E731
+    gap = {"kind": "stack", "what": "no Kubernetes in production", "closest": "Docker at Acme"}
+    assert letter_jobs(write) == [
+        {"id": "P1", "text_file": A["companies"][0]["text_files"]["P1"], "must_haves": ["5 years of Java"],
+         "gaps": [gap]},
+        {"id": "P3", "text_file": "", "must_haves": ["5 years of Java"], "gaps": []}], letter_jobs(write)
+    assert "Cover letter, only for the jobs P1, P3 " in write and "LETTER JOBS below" in write
+    assert [(j["id"], j["text_file"]) for j in letter_jobs(old["write-jobs"])] == [("P1", ""), ("P3", "")]
+    for mode, prompts in got.items():
+        assert "55000" not in prompts["write-jobs"] and "pay_below" not in prompts["write-jobs"], mode
+        assert "LETTER JOBS" not in prompts["prep-jobs"] and "LETTER JOBS" not in prompts["review-jobs"], mode
+    # letterJobs alone, on gaps no fit check should return (null, a text, a gaps that is no list): no crash, the
+    # gap that is one stays, the pay gap and its figure do not.
+    assert letter_jobs(new["odd"]) == [
+        {"id": "P1", "text_file": "", "must_haves": ["5 years of Java"],
+         "gaps": [{"kind": "stack", "what": "no Kafka"}]},
+        {"id": "P3", "text_file": "", "must_haves": ["5 years of Java"], "gaps": []}], new["odd"]
+    assert "55000" not in new["odd"]
+elif part == "text":
+    write = flat(read("skills/write/SKILL.md"))
+    assert "`career_view.py letter --out <file>` (a file in the session's scratchpad), read once" in write
+    assert "career_view.py facts" not in write, "skills/write: the facts part"
+    tools = flat(read("RULES/tools.md"))
+    for words in ("- `career_view.py`: one part of the master record (screen, fit, facts; form, letter and review for "
+                  "those steps)", "sizes: each part against its budget, no value. Example: `fit 32,619 characters "
+                  "(budget 10,000): over`", "- The parts file: `templates/career-parts.json`",
+                  "the person's `career-parts.json` beside the master record (or `CAREER_PARTS`)",
+                  "`careerlib.py` (the master record's parts)"):
+        assert words in tools, words
+    template = read("templates/job-search.env.template").splitlines()
+    assert "CAREER_PARTS=" in template, "the env template declares CAREER_PARTS"
+    # The defaults name the six parts, none with a budget, and drop nothing.
+    defaults = json.loads(read("templates/career-parts.json"))
+    assert list(defaults["parts"]) == list(SIX) and defaults["version"] == 1
+    assert defaults["drop_keys"] == defaults["drop_key_patterns"] == []
+    assert all(p["budget"] is None for p in defaults["parts"].values())
+    helped = read("scripts/career_view.py")
+    for words in ("career_view.py form [--out <file>]", "career_view.py letter [--out <file>]",
+                  "career_view.py review [--out <file>]", "experience[].achievements[]{id,text,status}",
+                  "decisions[scope=employer]", "drop_key_patterns"):
+        assert words in helped, words
+    # facts is said for what it is now; a pattern meets key names only, in the help and in the module's own text.
+    helped = flat(helped)
+    assert "facts [--out <file>] the whole of what a text may use: " in helped, "the facts line"
+    assert "A call written before 0.61.0 reads it, and the review part starts from it; the workflow's steps read " \
+        "form, letter and review." in helped, "the facts line: who reads it"
+    assert "what a letter or a form may use" not in helped
+    for words in ("what the workflow's form step reads", "what the workflow's write step reads for letters",
+                  "what the workflow's review step reads, and its write step when that also drafts free-text answers",
+                  "A pattern is at most 100 characters and is matched against key names only, never against a value"):
+        assert words in helped, words
+    assert "at most 100 characters, compiled once when the file is loaded and matched against key names only, never " \
+        "against a value" in flat(read("scripts/careerlib.py"))
+    script = read("workflows/screen-and-prepare.js")
+    assert "formRecord, letterRecord, reviewRecord" in script and "companies[].text_files" in script
+    # This release's version or a later one: a check that pins the version breaks at every release.
+    assert tuple(int(n) for n in json.loads(read(".claude-plugin/plugin.json"))["version"].split(".")) >= (0, 61, 0)
+else:
+    sys.exit(f"no part {part}")
+PYEOF
+t61() { "$PY" -I "$T/t61.py" "$1" "$T" "$S/.."; }
+check "career parts 0.61.0: with no file of the person's, screen, fit and facts print what they printed, to the byte" \
+    t61 old
+check "career parts 0.61.0: form, letter and review by default; no pending item, no guarded or private value" t61 new
+check "career parts 0.61.0: the person's file: [], [key=value] and {a,b}; a field not given; a new part; no part" \
+    t61 paths
+check "career parts 0.61.0: a key dropped by name at depth 3 and one by pattern, in every part" t61 drop
+check "career parts 0.61.0: with the person's file a pending item is in no part, an answer its answer and date" \
+    t61 pending
+check "career_view sizes 0.61.0: one line a part, over or ok by its budget, no value of the record or the profile" \
+    t61 sizes
+check "career parts 0.61.0: a file that cannot be used is one line and exit 1; CAREER_PARTS; get and answer as before" \
+    t61 broken
+check "check_setup 0.61.0: a part over its budget or 90,000 characters warns; the parts file's fault, record or none" \
+    t61 setup
+check "workflow_args 0.61.0: six parts, three new arguments; no profile said once; an unwritable file is one line" \
+    t61 args
+if [ -n "$NODE61" ]; then
+    check "workflow 0.61.0: each prompt reads its part, the writer the review part for drafts; no pay gap; old calls" \
+        t61 prompts
+else
+    echo "SKIP workflow prompts 0.61.0: no node"
+fi
+check "0.61.0 text: the write skill, the tools rule, the env template, the defaults and the script's help" t61 text
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

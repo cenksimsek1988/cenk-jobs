@@ -6,6 +6,76 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.61.0] - 2026-11-29
+
+Commit 6 of the token refactor's plan (finding F3): the parts of the master record that `career_view.py` prints
+are data, each with a size budget. With no parts file of the person's, `screen`, `fit` and `facts` print what they
+printed, to the byte; no record changes its format. The person's own parts file and its budgets are not part of
+this release: the job-search side writes them with the person.
+
+### Added
+
+- `templates/career-parts.json`: the default parts, `{"version": 1, "drop_keys": [], "drop_key_patterns": [],
+  "parts": {"<name>": {"budget", "paths", "person", "extra"}}}`. `paths`: what the part holds of the master
+  record; `person`: the keys of the profile's person it shows; `extra`: computed lines by name (`never_claim`,
+  `form_answers`, `employment`, `form_facts`); `budget`: its size limit in characters, `null` in every default.
+- The person's own parts file narrows the defaults: `career-parts.json` beside the master record, or the file
+  `CAREER_PARTS` names (new and optional, declared in `job-search.env.template`). A part it names keeps each
+  field the file does not give; a new name is a new part. Example: `{"parts": {"fit": {"budget": 10000}}}` keeps
+  fit's paths.
+- A path: dotted keys; `[]` every item of a list, or every value of an object; `[key=value]` the items whose
+  field is that value; a last `{a,b}` keeps only those fields of each item. Two paths into one list add up.
+  Examples: `skills.levels`; `experience[].achievements[]{id,text,status}`; `decisions[scope=employer]`.
+- `drop_keys` and `drop_key_patterns` (regular expressions, compiled once and matched against key names only)
+  leave those keys out of every part, at any depth. Example: `"drop_key_patterns": ["_words$"]` leaves out
+  `typed_words`. A pattern over 100 characters is a fault of the file.
+- `career_view.py form`, `letter` and `review`, each with `--out <file>` as the older parts. `form`: the fit
+  part's paths, the form answers as `{key: answer}`, the never-claim lists, the person keys of facts,
+  `employment`, `form_facts`. `letter`: facts without the form answers. `review`: facts, each form answer as its
+  `answer` and `date` only.
+- `career_view.py sizes`: one line a part, numbers only. Example: `fit 32,619 characters (budget 10,000): over`;
+  within the budget `: ok`; a part with no budget: `facts 25,104 characters`.
+- `check_setup.py`: a WARN for a part over its budget and for any part over 90,000 characters, which one Read
+  cannot return whole; with `--all` an OK line a part. Example: `WARN  career part fit - 32,619 characters, budget
+  10,000: narrow its paths or drop keys in the person's career-parts.json (career_view.py --help)`. A parts file
+  that cannot be used, or a `CAREER_PARTS` that names no file: `FAIL  Career parts file - <file>: <fault>`,
+  whether or not the master record can be read.
+- `workflow_args.py` writes `form.json`, `letter.json` and `review.json` beside the three older parts and passes
+  `formRecord`, `letterRecord` and `reviewRecord`; every older argument stays. An employer's entry names each
+  posting's saved text where one was saved, `text_files: {job id: file}`; none on a list run.
+- `scripts/careerlib.py`: the code behind the parts, shared by `career_view.py`, `workflow_args.py` and
+  `check_setup.py`.
+
+### Changed
+
+- What a part leaves out: `form`, `letter`, `review` and a part with a new name leave out each item whose
+  `status` is `pending` and print a form answer as its `answer` and `date` only. `screen`, `fit` and `facts` do
+  the same once the person's file exists; with none they print the record as stored, as before.
+- A person's file never widens what a part shows of the profile: its `person` keys and the lines `employment` and
+  `form_facts` stay within the default part of its name (a new part: within facts), and a path that starts with
+  `person`, `private` or `contacts` is refused, as `get` and `answer` refuse those keys.
+- A parts file that cannot be used is one line and exit 1, never a traceback or a value of the record: not JSON,
+  an unknown key, a path or a regular expression that cannot be read, a `CAREER_PARTS` that names no file, and,
+  with the person's file present, a word that is no part. Example: `<file>: part fit: path
+  'experience[.achievements' cannot be read: [] or [key=value] is expected at character 11`.
+- `workflows/screen-and-prepare.js`: the form prompt reads `formRecord`, the write prompt `letterRecord`, the
+  review prompt `reviewRecord`, each listing what its part holds. A call that passes none of the three reads
+  `factsRecord`, listed as before. The never-invent and guarded-items sentences are the same words in all three.
+- With `draftAnswers` on, the write prompt reads `reviewRecord` in place of `letterRecord`: its free-text drafts
+  need the form answers, which the letter part leaves out.
+- The write prompt gets, for each letter job, the posting's saved text file and the must-haves and gaps the fit
+  check read (`LETTER JOBS`, after the prompt), and reads a posting from "the text file first; WebFetch only when
+  it has none". A `pay_below` gap is left out of it: its words hold a pay figure.
+- `workflow_args.py` builds the six parts in its own process, the record and the profile read once, where each
+  part was a `career_view.py` call of its own. With no readable profile it says so once on stderr, in the words
+  `career_view.py facts` prints, and still writes the six files. A part's file that cannot be written ends in
+  one line and exit 1. Example: `form.json: cannot be written (PermissionError)`.
+- A part of a master record that is missing or no JSON object ends with one line, `<file>: no readable master
+  record: <the error's name>`, where a traceback came before.
+- `skills/write`: the person's background is `career_view.py letter --out <file>`, read once. `RULES/tools.md`
+  names the six parts, `sizes`, the parts file and `careerlib.py`.
+- A session that holds the older text calls `career_view.py facts` and passes `factsRecord`: both work as before.
+
 ## [0.60.0] - 2026-11-29
 
 Commit 4 of the token refactor's plan, part two (findings F4, F9, F18): the run's script steps in four commands.

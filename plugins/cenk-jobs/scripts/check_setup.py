@@ -13,6 +13,10 @@ changes nothing. Example: "WARN  Main folder CLAUDE.md - 6,000 characters ...", 
 fail". Among the WARN lines: a CLAUDE.md in the main folder over 5,000 characters (every session and every agent
 holds it from its first turn), and anything in handoffs/ that is no hand-off (a subfolder, or a file that is not
 *.md; an *.answer.md is a write session's answer): the coordinator reads that folder at every hand-off check.
+A part of the master record (career_view.py sizes) over its budget, or over 90,000 characters, which one Read
+cannot return whole, is a WARN too. Example: "WARN  career part fit - 32,619 characters, budget 10,000: ...". A
+parts file that cannot be used, or a CAREER_PARTS that names no file, is a FAIL with its fault, whether or not the
+master record can be read.
 Logins and connectors (Gmail, Google Calendar, Google Drive, Claude in Chrome, job sites) cannot be seen from a
 script: every run checks those with its own tools (RULES/run.md, "The setup check").
 """
@@ -24,6 +28,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import careerlib  # noqa: E402
 import choices  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib as pl  # noqa: E402
@@ -262,6 +267,23 @@ if master is not None:
     unfinished = [e for e in master.get("education", []) if isinstance(e, dict) and e.get("completed") is False]
     if unfinished:
         report("OK", "Unfinished degrees are marked", f"{len(unfinished)} marked completed=false")
+# The parts file is checked whether or not the master record can be read: a broken one, or a CAREER_PARTS that
+# names no file, stops every part.
+try:
+    career_parts = careerlib.load(env)
+except careerlib.PartsError as fault:
+    career_parts = None
+    report("FAIL", "Career parts file", str(fault))
+if career_parts is not None and isinstance(master, dict):
+    # The parts of the record the agents read (career_view.py sizes): every fit check, form, letter and review
+    # holds its part whole, so one over its budget costs each of them, and one Read returns 90,000 characters.
+    for name, size, budget in careerlib.sizes(env, career_parts, data=master):
+        over = ([f"budget {budget:,}"] if budget and size > budget else []) + (
+            [f"over {careerlib.READ_MAX:,}, more than one Read returns"] if size > careerlib.READ_MAX else [])
+        report("WARN" if over else "OK", f"career part {name}",
+               f"{size:,} characters" + (f", {', '.join(over)}: narrow its paths or drop keys in the person's "
+                                         "career-parts.json (career_view.py --help)" if over
+                                         else f", budget {budget:,}" if budget else ""))
 
 if env.get("PHOTO"):
     report("OK" if os.path.exists(env.path("PHOTO")) else "WARN", "CV photo (optional)", env.path("PHOTO"))

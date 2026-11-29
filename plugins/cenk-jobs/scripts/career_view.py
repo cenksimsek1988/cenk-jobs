@@ -5,12 +5,25 @@ python -I career_view.py fit [--out <file>]      what the fit check needs, about
                                                  employment timeline, education, skills, languages, where they will
                                                  work, pay rule, availability, and the person's languages, location
                                                  and work authorisation from their profile
-python -I career_view.py facts [--out <file>]    what a letter or a form may use: profile (CV wording), experience,
+python -I career_view.py facts [--out <file>]    the whole of what a text may use: profile (CV wording), experience,
                                                  skills, education, where they will work, pay rule, form answers, CV
                                                  rules, never-claim lists; from the person's profile (profilelib.py):
                                                  person (name, pronouns, contact, location, languages, links,
                                                  nationality, work authorisation), employment, and the names in
-                                                 the setting form_facts. Never private or contacts.
+                                                 the setting form_facts. Never private or contacts. A call written
+                                                 before 0.61.0 reads it, and the review part starts from it; the
+                                                 workflow's steps read form, letter and review.
+python -I career_view.py form [--out <file>]     what the workflow's form step reads: the fit part's paths, the
+                                                 answers given for forms as {key: answer}, the never-claim lists, the
+                                                 person keys of facts, employment, form_facts
+python -I career_view.py letter [--out <file>]   what the workflow's write step reads for letters: facts without the
+                                                 form answers
+python -I career_view.py review [--out <file>]   what the workflow's review step reads, and its write step when that
+                                                 also drafts free-text answers: facts, each form answer as its answer
+                                                 and date only
+python -I career_view.py sizes                   one line a part: its size against its budget, never a value of the
+                                                 record. Example: fit 32,619 characters (budget 10,000): over (or
+                                                 ": ok"; a part with no budget: facts 25,104 characters)
 python -I career_view.py get <dotted key>        that value of the master record as JSON; exit 1 and "no such key"
                                                  otherwise; never person, private or contacts (the profile's).
                                                  Example: get preferences.interview_scheduling
@@ -37,32 +50,49 @@ python -I career_view.py scope [--set <key>=<a,b> ...]
                                                  person's yes; an empty value removes that key. Example: scope --set
                                                  remote_regions=EU,Worldwide any_mode_places=Springfield
 Prints the JSON, or with --out writes it and prints the path and size. Add --env <job-search.env> to pick the env file.
+
+The parts are data (careerlib.py builds them). templates/career-parts.json holds the defaults; the person's own
+file narrows them: career-parts.json beside the master record, or the file CAREER_PARTS names. Shape of both:
+    {"version": 1, "drop_keys": [], "drop_key_patterns": [],
+     "parts": {"<name>": {"budget": <characters>, "paths": [...], "person": [...], "extra": [...]}}}
+  paths    what the part holds of the master record. A path is dotted keys (skills.levels); [] takes every item
+           of a list, or every value of an object; [key=value] the items whose field is that value
+           (decisions[scope=employer]); a last {a,b} keeps only those fields of each item
+           (experience[].achievements[]{id,text,status}). Two paths into one list add up. Never person, private
+           or contacts: those are the profile's.
+  person   the keys of the profile's person the part shows, out of name, pronouns, email, phone, location,
+           languages, links, nationality, work_authorisation.
+  extra    computed lines, by name: never_claim (every top-level key of the record whose name holds "never" or
+           "not_known", as stored), form_answers (the form answers as {key: answer}), employment (the profile's
+           employment), form_facts (the names in the setting form_facts).
+  budget   the part's size limit in characters, or null for none: sizes and check_setup.py name a part over it;
+           nothing is cut.
+  drop_keys, drop_key_patterns
+           key names, and regular expressions on a key's name, left out of every part at any depth. A pattern is
+           at most 100 characters and is matched against key names only, never against a value. Example:
+           "drop_key_patterns": ["_words$"] leaves out typed_words.
+The person's file: a part it names keeps each field the file does not give (example: {"parts": {"fit": {"budget":
+10000}}} keeps fit's paths), and a new name is a new part, printed by its name. No part of theirs shows more of the
+profile than the default part of its name, a new one no more than facts. A file that cannot be used is one line,
+"<file>: <fault>", and exit 1: not JSON, an unknown key or part, a path or a regular expression that cannot be read,
+a pattern over 100 characters.
+What a part leaves out: form, letter, review and a new part, and every part once the person's file exists, leave
+out each item whose status is "pending" and print a form answer as its answer and date only. With no such file
+screen, fit and facts print the record as stored.
 """
 import json
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import cli  # noqa: E402
+import careerlib  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
-SCOPES = {
-    "screen": ("preferences.employer_rules", "decisions"),
-    "fit": ("profile", "employment_timeline", "education", "skills", "languages", "preferences.locations",
-            "preferences.work_modes", "preferences.pay", "preferences.availability"),
-    "facts": ("profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
-              "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
-              "form_answers", "cv_rules"),
-}
-# The only person keys in the facts view: agents read it and write prepared answers and letters, so a value here would
-# be copied. Address, birth date and any key added later stay out.
-PERSON_SHOWN = ("name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
-                "work_authorisation")
 args = sys.argv[1:]
 
 
@@ -237,41 +267,36 @@ if len(args) == 2 and args[0] in ("get", "answer"):
     sys.stdout.reconfigure(errors="replace")
     print(value if isinstance(value, str) and args[0] == "answer" else json.dumps(value, ensure_ascii=False))
     sys.exit(0)
-if len(args) != 1 or args[0] not in SCOPES:
+if len(args) != 1:
     sys.exit(cli.usage(__doc__, __file__))
-scope = args[0]
-env = jsenv.load(env_arg, __file__)
-with open(env.path("MASTER_RECORD"), encoding="utf-8") as f:
-    record = json.load(f)
-view = {"_about": f"The {scope} part of the master record. Facts only."}
-for key in SCOPES[scope]:
-    source, target = record, view
-    *parents, leaf = key.split(".")
-    for parent in parents:
-        source = source.get(parent, {})
-        target = target.setdefault(parent, {})
-    if leaf in source:
-        target[leaf] = source[leaf]
-if scope == "fit":
+# One part of the record, or every part's size (0.61.0): the parts are data, built by careerlib.py.
+name = args[0]
+try:
+    try:
+        env = jsenv.load(env_arg, __file__)
+    except SystemExit:
+        if name != "sizes" and name not in careerlib.defaults()["parts"]:
+            sys.exit(cli.usage(__doc__, __file__))  # no word of this script, and no env file that could name a part
+        raise
+    parts = careerlib.load(env)
+except careerlib.PartsError as fault:
+    sys.exit(str(fault))
+if name == "sizes":
     profile = pl.load(env)
-    if profile["exists"] and not profile["error"]:
-        person = profile["data"].get("person") or {}
-        view["person"] = {k: v for k, v in person.items() if k in ("languages", "location", "nationality",
-                                                                   "work_authorisation")}
-if scope == "facts":  # every list of things never to claim, wherever the person's record keeps one
-    view.update({k: v for k, v in record.items() if re.search(r"never|not_known", k)})
-    profile = pl.load(env)
-    if profile["exists"] and not profile["error"]:
-        person = profile["data"].get("person") or {}
-        view["person"] = {k: v for k, v in person.items() if k in PERSON_SHOWN}
-        if profile["data"].get("employment"):
-            view["employment"] = profile["data"]["employment"]
-        view["form_facts"] = pl.form_facts(profile)[0]
-    else:
-        print("No readable profile: the facts view has no person facts. "
-              + (pl.missing_message(profile) if not profile["exists"] else f"{profile['path']}: {profile['error']}"),
-              file=sys.stderr)
-text = json.dumps(view, ensure_ascii=False, separators=(",", ":"))
+    if not profile["exists"] or profile["error"]:
+        print("No readable profile: each size is without the person's facts.", file=sys.stderr)
+    for row in careerlib.sizes(env, parts, profile=profile):
+        print(careerlib.size_line(*row))
+    sys.exit(0)
+if name not in parts["parts"]:
+    if not parts["file"]:
+        sys.exit(cli.usage(__doc__, __file__))
+    sys.exit(f"{parts['file']}: no part {name!r}: the parts are {', '.join(parts['parts'])}")
+view, note = careerlib.build(parts, name, careerlib.record(env),
+                             pl.load(env) if careerlib.needs_profile(parts["parts"][name]) else None)
+if note:
+    print(note, file=sys.stderr)
+text = careerlib.text_of(view)
 if out:
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
