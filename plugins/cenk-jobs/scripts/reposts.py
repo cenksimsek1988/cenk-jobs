@@ -29,6 +29,10 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import companies, job_urls  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 FIT_CACHE_DAYS = 30  # a fit skip this recent stands for the same employer and title found again
 # A hiring system's own id of a vacancy, wherever its link is shown: (system, pattern with the id as group 1).
@@ -149,7 +153,7 @@ def main():
         explicit = args[i + 1] if i + 1 < len(args) else sys.exit("--env takes the path of a job-search.env")
         del args[i:i + 2]
     if len(args) != 1:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(explicit, __file__)

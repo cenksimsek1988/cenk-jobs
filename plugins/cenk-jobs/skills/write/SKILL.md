@@ -14,7 +14,7 @@ nobody asked for.
 
 ## Steps
 
-1. The job and the question: `track.py show <id>`, the question's exact words and its limit. Example: "Acme,
+1. The job and the question: `track.py show <id> --full`, the question's exact words and its limit. Example: "Acme,
    Backend Engineer: 'Why Acme?' (at most 1,000 characters)". The posting still open (`fetch_jd.py <id> --force`:
    the job's id, never a link; `--force` reads the live page where its folder keeps a copy); closed: say so and stop.
 2. The employer's AI rule, in one line, before anything else: read the posting, the form and the employer's own page

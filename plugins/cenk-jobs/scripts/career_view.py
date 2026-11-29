@@ -11,6 +11,12 @@ python -I career_view.py facts [--out <file>]    what a letter or a form may use
                                                  person (name, pronouns, contact, location, languages, links,
                                                  nationality, work authorisation), employment, and the names in
                                                  the setting form_facts. Never private or contacts.
+python -I career_view.py get <dotted key>        that value of the master record as JSON; exit 1 and "no such key"
+                                                 otherwise; never person, private or contacts (the profile's).
+                                                 Example: get preferences.interview_scheduling
+python -I career_view.py answer <key>            the answer the person gave for forms (form_answers.<key>); exit 1 and
+                                                 "not in the records" when they gave none: ask, never infer.
+                                                 Example: answer notice_period -> 1 month
 python -I career_view.py cvs [--out <file>]     the CV versions for the workflow's cvs: [{variant, file, use}], only
                                                  those whose PDF exists in CVS_DIR (each missing one is named on
                                                  stderr: build it with build_cv.py)
@@ -34,6 +40,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 SCOPES = {
     "screen": ("preferences.employer_rules", "decisions"),
@@ -143,8 +153,29 @@ if args == ["cvs"]:
     else:
         print(text)
     sys.exit(0)
+if len(args) == 2 and args[0] in ("get", "answer"):
+    # One fact, one call (0.55.0): no view of 30 to 90 KB is read for a single key.
+    env = jsenv.load(env_arg, __file__)
+    try:
+        with open(env.path("MASTER_RECORD"), encoding="utf-8") as f:
+            value = json.load(f)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {problem}")
+    if args[0] == "get" and args[1].split(".")[0] in ("private", "contacts", "person"):
+        sys.exit(f"{args[1]}: the person's own facts are in their profile: profilelib.py get <key>")
+    for part in (["form_answers", args[1]] if args[0] == "answer" else args[1].split(".")):
+        if not isinstance(value, dict) or part not in value:
+            sys.exit("not in the records" if args[0] == "answer" else f"no such key: {args[1]}")
+        value = value[part]
+    if args[0] == "answer":
+        value = value.get("answer", "") if isinstance(value, dict) else value
+        if value in ("", None):
+            sys.exit("not in the records")
+    sys.stdout.reconfigure(errors="replace")
+    print(value if isinstance(value, str) and args[0] == "answer" else json.dumps(value, ensure_ascii=False))
+    sys.exit(0)
 if len(args) != 1 or args[0] not in SCOPES:
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 scope = args[0]
 env = jsenv.load(env_arg, __file__)
 with open(env.path("MASTER_RECORD"), encoding="utf-8") as f:

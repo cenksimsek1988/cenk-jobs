@@ -53,6 +53,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import ISO_DATE, ended, flat_jobs, pipeline_entry, step_done  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 STATES = ("you", "ready", "done")
 PREFIX = {"you": "You", "ready": "Ready", "done": "Done"}
@@ -351,7 +355,7 @@ def main():
         env_arg = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("sync", "set", "order", "show", "lock", "unlock"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # a title may hold a character the console cannot print
     env = jsenv.load(env_arg, __file__)

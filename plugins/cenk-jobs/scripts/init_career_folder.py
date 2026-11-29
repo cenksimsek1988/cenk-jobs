@@ -22,8 +22,14 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 if len(sys.argv) < 2:
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 home = os.path.abspath(sys.argv[1])
 if len(sys.argv) > 2:
     print("The name given is not written here: the profile holds it (profilelib.py set person.name).")

@@ -6,7 +6,40 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
-## [0.54.0] - 2026-11-29
+## [0.55.0] - 2026-11-29
+
+Commit 2 of the token refactor's plan (findings F10, F15, F22, F27): one call per fact. Lessons 219, 222, 238, 243.
+
+### Added
+
+- `records.py show <id> ...`: a job's context in at most 8 lines (the row, its link, hiring process, to-dos,
+  sign-in, open questions, folder, CV and letter). `records.py q waiting|steps|outcomes|employer|logins|stale`:
+  a named list, tab-separated, at most 30 rows and the count.
+- `track.py get <id> <field>,...`: one line. Example: `track.py get J7 status,pipeline` -> `status=submitted |
+  pipeline=approved, next technical interview 2026-12-02`.
+- `track.py queue`: the fits not sent yet in the apply order's three rounds, with each job's sign-in, CV, letter
+  and what it waits on; `held:` lines; `all weak` when no job of the batch is a high or normal fit.
+- `track.py list --open | --count | --employer "<name>"`; `logins.py show --open`; `usage.py last-run` (the start
+  of the last run before this one).
+- `career_view.py get <dotted key>` and `career_view.py answer <key>`: one value of the master record; a form
+  answer the person never gave prints "not in the records" and exits 1.
+- `<script> --help <command>` prints only that command's lines (`scripts/cli.py`).
+- `check_setup.py`: a warning when the tracker is over 1 MB in one file, with the split command.
+
+### Changed
+
+- `track.py show <id>` prints the summary row on every tracker shape: no prep, history or earlier; `--full` as
+  before. On an unsplit tracker it printed them: what is left out is named on stderr, with the two commands.
+- `token_report.py` never opens a transcript last written before its window (the first run on a real folder read
+  1.8 GB for 7 days).
+- A wrong call of any script prints its own usage line and where the rest is, never the whole docstring (27
+  scripts; `track.py`'s was 15,445 characters). Example: `usage: usage.py log <step> <started|ok|failed|stopped>
+  ...`.
+- Rules: a record file is read through its script, never with `cat`, `sed` or inline Python; a fact the records
+  lack is asked on the Questions page, a yes/no fact too, never inferred.
+- The plan skill takes the batch from `track.py queue` and asks before an all-weak batch is applied to; the apply
+  and coordinate skills read a job with `records.py show`; the search skill opens no record for the person's
+  rules; prepare reads the scheduling rules with `career_view.py get`.
 
 Commit L of the token refactor's plan: the practice skill (the brief of 27 Nov, lesson 251), a cost choice for
 study and practice sessions, and lessons 213, 218, 220, 224, 235-237 and 239-241.

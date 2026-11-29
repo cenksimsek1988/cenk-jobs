@@ -1,22 +1,26 @@
 # cenk-jobs rules: tools
 
-A part of `RULES.md`. Read when you need a script's name. One line per script; the script's own docstring (the top
-of its file) has every command and option. Run one as RULES.md, "Where things are", says. Example: `python -I
-"<plugin>/scripts/track.py" show J7 --env "<main folder>/job-search.env"`.
+A part of `RULES.md`. Read when you need a script's name. One line per script; `<script> --help <command>` prints
+that command's lines and `<script> --help` every command; a wrong call prints only its usage line. Run one as
+RULES.md, "Where things are", says. Example: `python -I "<plugin>/scripts/track.py" show J7 --env "<main
+folder>/job-search.env"`.
 
 ## Records
 
 - `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), wait, todo (add, done,
-  list), show (`--full`), brief, list, summary, replies (sent jobs per grade: invited, rejected, no reply), sync
+  list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the fits not sent
+  yet in the apply order's rounds), brief, list (`--open`, `--count`, `--employer`), summary, replies, sync
   (a screening run's journal), split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);
   `PIPELINE`: step (add, done, cancel, set), outcome.
-- `records.py`: check: the records' faults by id (shape, sent, waits, links, dupes, steps, employer); writes nothing.
+- `records.py`: show (a job's context in at most 8 lines), q (waiting, steps, outcomes, employer, logins, stale),
+  check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer); writes nothing.
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record.
-- `logins.py`: login state: set, sync, show, remove (a wrong row; refused while a job waits on it).
+- `logins.py`: login state: set, sync, show (`--open`: the rows that need the person), remove (a wrong row;
+  refused while a job waits on it).
 - `sessions.py`: the open sessions and the order to answer them: sync, set, order, show, lock, unlock.
 - `employer.py`: employer checks: check (`--full`), own, record, environment, decide, alias (`--not`), rules,
   recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the employer's stated application
@@ -24,7 +28,7 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `searches.py`: saved searches: add, list, due, done, fail, sites (`--add`), seen, rates, import, every, discover,
   scope-ok, query, suggest, rules (the title rules, checked; `--write` puts the default in place once), hold and
   release (a blocked source, until the person fixes it or says skip).
-- `usage.py`: the usage log and the weekly usage report: log, due, run-due, report, mark-drafted, stats.
+- `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report, mark-drafted, stats.
 - `feedback.py`: employer replies as fit clues: add, silent, clues, analyse.
 - `profilelib.py`: the person's profile through cenk-base: home, path, get, set (compare-and-set), erase, create,
   pin, coordinator (the shared coordinator rules' path).
@@ -50,8 +54,9 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 
 ## Documents and pages
 
-- `career_view.py`: one part of the master record (screen, facts, fit), the CV list (cvs), the pay table (pay), the
-  search scope (scope, `--set`).
+- `career_view.py`: one part of the master record (screen, facts, fit), one key (get) or one form answer
+  (answer: "not in the records" when the person gave none), the CV list (cvs), the pay table (pay), the search
+  scope (scope, `--set`).
 - `build_cv.py`: every CV PDF from its JSON (`--no-photo`).
 - `make_letter_pdf.py`: one cover letter PDF, on the day it is sent; `--job-file` and `--job` take the company and
   role from a prepared file.
@@ -71,7 +76,8 @@ of its file) has every command and option. Run one as RULES.md, "Where things ar
 - `token_report.py`: tokens per run and per agent kind from this computer's transcripts; `--by session|tool|step|
   agent` (requests, start and largest context, characters read and typed, per tool and per script name), `--json`,
   `--compare <older json>`. Numbers and tool and script names only.
-- `jsenv.py`, `trackerlib.py`, `employerlib.py`: shared code.
+- `jsenv.py`, `trackerlib.py`, `employerlib.py`, `views.py` (the narrow reads), `cli.py` (usage lines): shared
+  code.
 
 Older records: the scripts also read a tracker kept before the plugin (`{companies: [...]}`). Optional keys:
 `TRACKER_SETTINGS`, `REDACT_FILE` (private text replaced in every application file; keep it outside shared

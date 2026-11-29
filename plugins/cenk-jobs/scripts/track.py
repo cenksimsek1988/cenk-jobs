@@ -54,9 +54,21 @@ python -I track.py outcome <id> rejected|closed|declined|withdrawn <date> [reaso
                                                                            a sent job's outcome into PIPELINE; withdrawn
                                                                            is stored as declined, with its why (other
                                                                            when left out)
-python -I track.py show <id> [--full]                                     print one job's summary row and the path of
-                                                                           its detail file; --full: the row with its
-                                                                           detail merged in (prep, history, earlier)
+python -I track.py show <id> [--full]                                     print one job's summary row, without its
+                                                                           prep, history and earlier, on every tracker
+                                                                           shape; --full: the row with them
+python -I track.py get <id> <field>[,<field>...]                          one line "field=value | field=value": a key
+                                                                           of the row, or pipeline (stage and the next
+                                                                           open step), todo (count and kinds), login
+                                                                           (the site and its state), folder. Example:
+                                                                           get J1 status,grade,pipeline
+python -I track.py queue                                                  the fits not sent yet in the apply order's
+                                                                           three rounds, one line a job: <round> | <id>
+                                                                           | <grade> | <site>: signed-in|needs sign-in
+                                                                           | cv <variant> | letter yes|no | waits <kind>
+                                                                           | <employer> | <title>; then "held:" lines
+                                                                           (a day's room, an employer's limit); then
+                                                                           "all weak" when none is high or normal
 python -I track.py brief <id> [<id> ...]                                  the filling settings (LETTERS, EMAILED_CODES,
                                                                            OPTIONAL_FIELDS), then a compact view of
                                                                            prepared jobs: links, CV,
@@ -85,6 +97,10 @@ python -I track.py regrade [--apply]                                      every 
                                                                            dry run without --apply; --apply names what
                                                                            it saved
 python -I track.py list [<status>]                                        one line per job
+python -I track.py list --open | --count | --employer "<name>"            --open: the jobs that are not ended, tab-
+                                                                           separated: id, status, grade, employer,
+                                                                           title; --count: rows per status;
+                                                                           --employer: that employer's rows
 python -I track.py summary                                                counts by status (and screening verdict)
 python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
                                                                            step), rejected, closed, no reply
@@ -160,6 +176,10 @@ from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, 
                         workday_host, expand_row, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
                         note_key, pipeline_entry, split_tracker, waits_on_person, write_json)
 from trackerlib import PAGES_BEHIND  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 args = sys.argv[1:]
 env_arg = None
@@ -792,8 +812,8 @@ def outcome_command(pipeline, job, rest):
 
 # --- the commands -------------------------------------------------------------------------------------------------
 if not args or args[0] not in ("add", "set", "todo", "wait", "step", "outcome", "show", "brief", "list", "summary",
-                               "replies", "sync", "split", "reopen", "regrade", "role"):
-    sys.exit(__doc__)
+                               "replies", "sync", "split", "reopen", "regrade", "role", "get", "queue"):
+    sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 
 
@@ -837,6 +857,32 @@ def set_one(data, job_id, status, note, more):
 if cmd == "sync":
     sync(args[1:])
     print(PAGES_BEHIND)
+    sys.exit(0)
+if cmd in ("get", "queue") or (cmd == "list" and {"--open", "--count", "--employer"} & set(args)):
+    # Narrow reads (0.55.0): one question, a few lines; nothing is written and no detail file is opened unasked.
+    import views
+    sys.stdout.reconfigure(errors="replace")
+    rec = views.Records(env)
+    if cmd == "get":
+        if len(args) != 3:
+            sys.exit(cli.usage(__doc__, __file__))
+        print(views.get(rec, rec.job(args[1]), [f for f in args[2].split(",") if f]))
+    elif cmd == "queue":
+        lines, held, all_weak = views.queue(rec)
+        print("\n".join(lines + held + (["all weak"] if all_weak else []) or ["nothing waits to be sent"]))
+    elif "--count" in args:
+        counted = views.counts(rec)
+        for status in list(STATUSES) + sorted(set(counted) - set(STATUSES)):
+            if counted[status]:
+                print(f"{status}\t{counted[status]}")
+        print(f"total\t{sum(counted.values())}")
+    else:
+        name = args[args.index("--employer") + 1] if "--employer" in args and args.index("--employer") + 1 < len(args) \
+            else None
+        if "--employer" in args and not name:
+            sys.exit(cli.usage(__doc__, __file__))
+        for row in views.open_rows(rec, name):
+            print("\t".join(row))
     sys.exit(0)
 data = load()
 if not is_company_shape(data):
@@ -1024,7 +1070,7 @@ elif cmd == "todo":
 elif cmd in ("step", "outcome"):
     # PIPELINE changes only here: the tracker is read for the job, never written.
     if len(args) < 3:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     company, job = find(data, args[1])
     pipeline, pipeline_base = pipeline_load()
     pid = (step_command if cmd == "step" else outcome_command)(pipeline, job, args[2:])
@@ -1040,8 +1086,15 @@ elif cmd == "show":
             row["verdict"] = company.get("verdict")  # the company's screening verdict, which a job's own row lacks
             if company.get(DETAILS):
                 row["company_details"] = company[DETAILS]
-        row.update(expand_row(PATH, job) if "--full" in args else job)
+        # Without --full the row is the summary on every shape: an unsplit row holds its prep and history too. What
+        # was left out is named on stderr, for a caller that read them from this output before 0.55.0.
+        left = [k for k in ("prep", "history", "earlier") if k in job]
+        row.update(expand_row(PATH, job) if "--full" in args
+                   else {k: v for k, v in job.items() if k not in left})
         print(json.dumps(row, ensure_ascii=False, indent=1))
+        if left and "--full" not in args:
+            print(f"left out: {', '.join(left)} (track.py show {wanted} --full; a job's context: records.py show "
+                  f"{wanted})", file=sys.stderr)
 elif cmd == "split":
     split_tracker_files(data, "--apply" in args)
 elif cmd == "brief":

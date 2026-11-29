@@ -29,6 +29,10 @@ import collect_postings as cp  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import terms  # noqa: E402
 from variants import usage_rows  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 PAGES, TEXTS = 10, 60  # a run's LinkedIn reads in Chrome (the person's choice, 27 Nov 2026)
 GAP_MIN, GAP_MAX = 8.0, 20.0  # seconds between two reads, random: a signed-in account is read like a person reads
@@ -70,7 +74,7 @@ def main():
         print(f"waited {gap:.1f} s")
         return
     if args != ["plan"] or not opts.get("--dir"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)

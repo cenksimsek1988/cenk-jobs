@@ -19,15 +19,16 @@ waits on the person.
   workday, eightfold, remoteok, freelancermap, himalayas, indeed, bamboohr, dover, marketplaces, zoho-recruit,
   breezy, workable, careers-page):
   read the one for the form in hand.
-- The letter is the one the funnel prepared (`track.py brief <id>`: `letter_txt`); the funnel writes one only for a
-  form whose fields it read with a letter field. A job without one gets it now, only when the open form shows a
+- The letter is the one the funnel prepared (`track.py brief <id>`: its `letter:` line); the funnel writes one only
+  for a form whose fields it read with a letter field. A job without one gets it now, only when the open form shows a
   field, by `LETTERS`: `asked` (the default) a cover-letter field (many have none: often Workable, Rippling, HiBob,
   Ashby, Lever, Easy Apply); `always` also a file field that takes one; `never` none. An application by email counts
   as a letter field. Its PDF is built on the day it is sent (`../../references/filling.md`).
   Each essay question goes to the Questions page before filling.
 - Check the employer again if the last check is old (`employer.py check`).
-- Before telling the person a job "only needs a yes", read its tracker status and its `PIPELINE` entry: a job
-  already sent or rejected needs nothing. Example: a form marked ready whose job was rejected two days earlier.
+- Before telling the person a job "only needs a yes", `records.py show <id>` (its status and hiring process, one
+  call): a job already sent or rejected needs nothing. Example: a form marked ready whose job was rejected two days
+  earlier.
 - Before advising a value for a select field, read the field's own option list; the board's question API gives it
   without touching the form. Example: a count of 3 is no option where the list starts at 5.
 - A job's prepared answers go stale after the person's later answers: fill the newer answer from the records and

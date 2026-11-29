@@ -20,6 +20,10 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paylib  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
 
@@ -42,7 +46,7 @@ def option(args, name):
         return ""
     i = args.index(name)
     if i + 1 >= len(args):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     value = args[i + 1]
     del args[i:i + 2]
     return value
@@ -52,7 +56,7 @@ def main():
     args = sys.argv[1:]
     path, per = option(args, "--rates"), option(args, "--per").lower()
     if len(args) != 3 or not re.fullmatch(r"\d+(\.\d+)?", args[0].replace(",", "")):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if per not in paylib.PERIODS:
         sys.exit(f"--per {'|'.join(paylib.PERIODS)}: the typed figure's rounding depends on it (0.46.5)\n" + __doc__)
     amount, src, dst = float(args[0].replace(",", "")), args[1].upper(), args[2].upper()

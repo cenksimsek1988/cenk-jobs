@@ -1,5 +1,15 @@
-"""Checks the shared records against their schemas and against each other: one line per kind of fault.
+"""The shared records, read: a job's context, a few named lists, and the check of every record file.
 
+python -I records.py show <id> [<id> ...]
+  what a session needs before it acts on a job, at most 8 lines a job: "<id> | <status> | <grade> | <employer> |
+  <title>", then apply: (its link), pipeline: (stage and the next open step), todo: (kind and text), login: (the
+  site and its state), questions: (the open question ids), folder:, cv: <variant> | letter: yes|none. A line with
+  nothing to say is left out. Example: "J7 | to-apply | high | Acme | Staff Engineer".
+python -I records.py q waiting | steps | outcomes | employer "<name>" | logins | stale
+  a named list, tab-separated, at most 30 rows, then "<n> <name>": waiting (the jobs that wait on the person: id,
+  status, kind, site, employer, title), steps (the coming hiring steps by date), outcomes (the processes ended in
+  the last 14 days), employer (that employer's jobs, then its verdict), logins (the rows that need the person),
+  stale (open jobs with no dated change for 7 days).
 python -I records.py check [--env <job-search.env>]
   prints "check: <id>: ..." for each fault, then "check: <n> record faults"; exit 0. export_dashboard.py --check
   prints the same lines among its own. It reads every record file and writes none: safe on a copy of a folder.
@@ -39,6 +49,10 @@ import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ON_BOARD, flat_jobs, login_of, step_done,  # noqa: E402
                         waits_on_person)
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 SHOWN = 8  # rows named on one line; the rest are counted
 
@@ -243,8 +257,20 @@ def main(argv):
         i = args.index("--env")
         env_arg = args[i + 1]
         del args[i:i + 2]
+    if args[:1] == ["show"] and len(args) > 1:
+        import views
+        rec = views.Records(jsenv.load(env_arg, __file__))
+        for job_id in args[1:]:
+            print("\n".join(views.context(rec, job_id)))
+        return
+    if args[:1] == ["q"] and len(args) in (2, 3):
+        import views
+        rows = views.q(views.Records(jsenv.load(env_arg, __file__)), args[1], args[2] if len(args) == 3 else "")
+        counted = len(rows) - (args[1] == "employer")  # an employer's last row is its verdict, not a job
+        print("\n".join(rows[:views.LIMIT] + [f"{counted} {args[1]}"]))
+        return
     if args != ["check"]:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     lines = check(jsenv.load(env_arg, __file__))
     for line in lines:
         print("check:", line)

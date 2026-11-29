@@ -14,6 +14,10 @@ The parts in `RULES/`, beside this file, are read only when a heading below says
   desktop). `job-search.env` at its top names every folder and file. There are no copies of the person's data: the
   master record is one JSON file; only CVs and cover letters are generated files, and a
   run's `career_view.py` parts, deleted when it ends.
+- A record file (the tracker, `PIPELINE`, the master record, the logins, questions, sessions, searches, employer
+  checks) is read through its script, never with `cat`, `sed` or inline Python: `records.py show <id>` (a job's
+  context), `track.py get <id> <field>` (one field), `records.py q <name>` (a list). No command prints what you
+  need: one lesson line, then the narrowest command there is. Example: `track.py get J7 status,pipeline`.
 - The person's own facts live only in their **profile**, shared with the other cenk plugins: name, contact,
   nationality, languages, birth date, address (`person`), private answers (`private`), referees and other people
   (`contacts`), the true employment dates (`employment`). The base plugin cenk-base reads and writes it:
@@ -61,7 +65,9 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 
 - A new fact the person states (a form answer, a preference, a correction, a decision) goes into the master record
   at once, dated (a sub-session: one fact line in its handoff, for the coordinator), and Claude says so in one
-  line. Never leave a fact only in the chat; look it up before asking (`career_view.py facts --out <file>`).
+  line. Never leave a fact only in the chat; look it up before asking: `career_view.py answer <key>` (a form
+  answer) or `career_view.py get <key>`. "not in the records": ask on the Questions page, never infer it, a yes/no
+  fact too. Example: whether they hold a driving licence is never read off a board profile or a rate.
 - A fact about the person themselves goes into the profile at once instead, from any session:
   `profilelib.py set <key> <json|->`, a private value through stdin (`-`). Example:
   `set person.phone '"+39 06 0000 0000"'`. A handoff names the key, never the value.

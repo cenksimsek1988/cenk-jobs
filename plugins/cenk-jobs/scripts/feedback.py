@@ -28,6 +28,10 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import companies, expand_row  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 OUTCOMES = ("invitation", "rejection", "silence")
 MIN_REPLIES = 5
@@ -203,7 +207,7 @@ def main():
         explicit = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("add", "silent", "clues", "analyse"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(explicit, __file__)
     cmd, rest = args[0], args[1:]
     if cmd == "add":

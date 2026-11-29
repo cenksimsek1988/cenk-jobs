@@ -22,6 +22,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import jsenv  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 PACKAGE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
 TEST = "mvn -q test -Dtest=<Class>Test"
@@ -50,7 +54,7 @@ def main():
         explicit = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("where", "set") or (args[0] == "where" and len(args) > 2):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(explicit, __file__)
     if args[0] == "set":
         pairs = dict(a.split("=", 1) for a in args[1:] if "=" in a)

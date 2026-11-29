@@ -35,6 +35,10 @@ from html.parser import HTMLParser
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 from trackerlib import companies, expand_row  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 MIN_TEXT = 300  # characters: less is a page's title or menu, never the posting
 # Hosts whose posting pages no script can read (0.52.0; seen 23 Nov): drawn by script, or behind a browser check.
@@ -248,7 +252,7 @@ def main(argv):
     force, posting = "--force" in args, "--posting" in args
     ids = [a for a in args if a not in ("--force", "--posting")]
     if not ids:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     read_text = None  # --text: the posting as the session read it in Chrome
     if options.get("--text"):
         if len(ids) != 1:

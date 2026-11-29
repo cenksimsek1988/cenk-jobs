@@ -114,6 +114,10 @@ import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
 from fetch_jd import to_text  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 UA = {"User-Agent": "Mozilla/5.0 (job-search assistant)"}
 # The posting texts a board's list already carries (Greenhouse with content=true, Lever, Ashby), by link: saved as
@@ -942,7 +946,7 @@ def main():
             del args[i:i + 2]
     add = "--add" in args
     if [a for a in args if a != "--add"]:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     ENV = jsenv.load(opts.get("--env"), __file__)

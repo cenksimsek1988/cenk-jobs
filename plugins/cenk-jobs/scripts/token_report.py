@@ -45,6 +45,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 PRICE = (("haiku", 0.2), ("sonnet", 0.6))
 CONTEXT = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -264,7 +268,7 @@ def main():
             opts[flag] = args[i + 1]
             del args[i:i + 2]
     if args or opts.get("--by", "session") not in BY:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)
@@ -281,8 +285,12 @@ def main():
         except (OSError, ValueError) as problem:
             sys.exit(f"--compare: {opts['--compare']} is not a readable --json file: {problem}")
     main_msgs, agent_msgs, kinds, sessions = [], [], collections.defaultdict(list), []
+    # A file last written before the window holds no message of it: never opened (a real folder held 1.8 GB).
+    fresh = lambda p: datetime.datetime.fromtimestamp(os.path.getmtime(p)) >= since  # noqa: E731
     paths = glob.glob(os.path.join(folder, "*.jsonl"))
-    agents_of = {p: glob.glob(os.path.join(p[:-6], "subagents", "**", "agent-*.jsonl"), recursive=True) for p in paths}
+    agents_of = {p: [a for a in glob.glob(os.path.join(p[:-6], "subagents", "**", "agent-*.jsonl"), recursive=True)
+                     if fresh(a)] for p in paths}
+    paths = [p for p in paths if fresh(p) or agents_of[p]]
     scans = {p: scan(p) for p in paths}
     scans.update({a: scan(a, session=False) for found in agents_of.values() for a in found})
     scans = own(scans)  # a message or a call that two files hold counts in one of them

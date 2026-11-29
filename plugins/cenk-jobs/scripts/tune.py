@@ -65,6 +65,10 @@ import recordlib  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import (as_result, companies, expand_row, is_company_shape, job_urls, pay_for, pay_table,  # noqa: E402
                         terms)
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 FIT_COST = {"sonnet": 38000, "opus": 100000, "opus-max": 225000}
 LIMITS = {"himalayas": 650}  # network calls a run, by source
@@ -730,7 +734,7 @@ def main():
         env_arg = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("start", "round", "fit", "score", "winner", "clean"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(env_arg, __file__)

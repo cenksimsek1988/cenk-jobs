@@ -107,6 +107,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import flat_jobs, scope_of, terms, title_has  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 args = sys.argv[1:]
 env_arg = None
@@ -126,7 +130,7 @@ if "--today" in args:
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
                                "discover", "scope-ok", "query", "suggest", "rules", "hold", "release"):
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 env = jsenv.load(env_arg, __file__)
 if args[0] == "rules":
     # The person's title rules (0.48.0), checked as collect_postings.py reads them; --write puts the default in place
@@ -290,7 +294,7 @@ elif cmd == "release":
         print(f"released: {args[1]}: its searches are due again")
 elif cmd == "add":
     if len(args) < 4:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     extra = pairs(args[3:])
     alert = extra.get("alert", "").lower() == "yes"
     if alert and not extra.get("gmail"):

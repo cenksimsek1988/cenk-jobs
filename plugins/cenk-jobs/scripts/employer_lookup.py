@@ -41,6 +41,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 API = "https://www.wikidata.org/w/api.php?"
 UA = {"User-Agent": "cenk-jobs-plugin/0.34 (employer lookup; one request every 2 seconds)"}
@@ -182,7 +186,7 @@ def main():
         with open(opts["--file"], encoding="utf-8") as fh:
             names += [c["name"] for c in json.load(fh).get("companies", [])]
     if not names:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     cache_path = os.path.join(el.employers_dir(env), "public-lookup.json") if el.employers_dir(env) else ""

@@ -32,8 +32,9 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
    says ("Keep learning about the person"); "coordinator.md is missing" (cenk-base older than 0.2.0): `claude
    plugin update cenk-base@cenk`. A scheduled run puts the same line in Do now and ends.
 1. List the open sessions in the main folder (`list_sessions`, this session left out).
-2. A session active since the previous "run started" row in `USAGE_LOG` (at the first check: every session): one message (`SendMessage` to
-   its `local_...` id): "Write your handoff to handoffs/<short name>.md, then stop." A running session finishes first.
+2. A session active since the previous run's start (`usage.py last-run`; at the first check: every session): one
+   message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short name>.md, then stop." A
+   running session finishes first.
 3. Read every file in `handoffs/`, oldest first. Each fact goes into its record, as in "The handoff" below; each
    open item into the job's to-dos (`track.py todo`) or the Questions page.
 4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
@@ -254,7 +255,7 @@ page never asked it), then that file is deleted with the handoff.
 A hand-off's "not sent" or "waiting" is checked against its source before it is recorded: the person may have acted
 after it was written. A mail (a reply, a withdrawal, an application by email): Gmail, the `Draft:` line's thread
 (`get_thread`; without one, `search_threads` with `in:sent to:<recipient> after:<the draft's date>`); a message from
-the person after the draft means sent (RULES/hiring-steps.md, "Mail"). A form: the tracker (`track.py show <id>`). A
+the person after the draft means sent (RULES/hiring-steps.md, "Mail"). A form: the tracker (`records.py show <id>`). A
 hiring step: `PIPELINE`. Sent: recorded as sent, the employer's message labelled done, its to-do removed. Example: a
 hand-off says the reply to Acme is not sent, and its thread holds the person's reply of that afternoon: recorded as
 sent. Seen 23 Nov: a reply recorded as waiting was already in Sent.

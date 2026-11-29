@@ -22,6 +22,12 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 WINDOWS = (("five_hour", "5 hours", "5h"), ("seven_day", "7 days", "7d"))
 
 
@@ -132,7 +138,7 @@ def main():
         if parts:
             print("Plan used: " + ", ".join(parts))
     else:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
 
 
 if __name__ == "__main__":

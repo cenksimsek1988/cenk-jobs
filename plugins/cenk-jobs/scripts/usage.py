@@ -6,6 +6,9 @@ python -I usage.py log <step> <started|ok|failed|stopped> ["<note>"] [variant=<n
                                                                the note stays local, it never goes into a report;
                                                                step "run" with started, then ok|failed|stopped,
                                                                marks a whole run (the dashboard shows it)
+python -I usage.py last-run                                    the start of the last run before this one: the last
+                                                               "run started" row, or while a run is open (its
+                                                               start logged, no end yet) the one before it
 python -I usage.py due                                         "due" when USAGE_SHARING=yes and no report was drafted
                                                                in the last 7 days; "ask" when USAGE_SHARING is not set
 python -I usage.py run-due [at=<YYYY-MM-DDTHH:MM>]             "due" when today is a SEARCH_DAYS day, it is past
@@ -48,6 +51,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import applied_on, flat_jobs, no_pay, note_key, site_of  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 DEVELOPER_EMAIL = "cenk.plugins.reports@gmail.com"
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -59,8 +66,8 @@ if "--env" in args:
     i = args.index("--env")
     env_arg = args[i + 1]
     del args[i:i + 2]
-if not args or args[0] not in ("log", "due", "run-due", "report", "mark-drafted", "stats"):
-    sys.exit(__doc__)
+if not args or args[0] not in ("log", "due", "run-due", "report", "mark-drafted", "stats", "last-run"):
+    sys.exit(cli.usage(__doc__, __file__))
 env = jsenv.load(env_arg, __file__)
 LOG = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
 now = datetime.datetime.now().replace(microsecond=0)
@@ -316,13 +323,20 @@ def email_text(rep):
 cmd = args[0]
 if cmd == "log":
     if len(args) < 3:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     # session: the id of the session that does the step (the lock holder's): token_report.py --by step reads the
     # rows, and a "started" row opens a step's time.
     extra = dict(a.split("=", 1) for a in args[3:] if "=" in a and a.split("=", 1)[0] in ("variant", "session"))
     note = args[3] if len(args) > 3 and args[3].split("=", 1)[0] not in extra else ""
     append({"time": now.isoformat(), "step": args[1], "result": args[2], "note": note, **extra})
     print("logged", args[1], args[2])
+elif cmd == "last-run":
+    # The start of the run before this one: what happened since then is this run's to read (hand-offs, mail).
+    # Called before this run logs its own start, that is the last "started" row; called after, the one before it.
+    runs_logged = [e for e in events() if e.get("step") == "run"]
+    started = [e["time"] for e in runs_logged if e.get("result") == "started"]
+    is_open = bool(runs_logged) and runs_logged[-1].get("result") == "started"
+    print(started[-2] if is_open and len(started) > 1 else started[-1] if started else "no run started yet")
 elif cmd == "due":
     sharing = env.get("USAGE_SHARING", "").lower()
     if sharing not in ("yes", "no"):

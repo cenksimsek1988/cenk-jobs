@@ -93,6 +93,10 @@ from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
                         flat_jobs, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
 from trackerlib import made_by_sync, site_key  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 # "Closed": the position closed or was filled (not a rejection); "Declined": the person said no.
 STAGES = {"approved": "Moving forward", "pending": "Waiting for reply", "rejected": "Rejected", "closed": "Closed",
@@ -1050,12 +1054,12 @@ def main():
     calendar = given.get("--calendar")
     flags, rest = {a for a in args if a.startswith("--")}, [a for a in args if not a.startswith("--")]
     if flags - {"--check", "--uploaded"} or len(flags) > 1:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if "--uploaded" in flags and len(rest) < 2:
         sys.exit("--uploaded <out dir> <file> ...: name the files you uploaded (the export's \"upload:\" line), or "
                  "\"all\"; the others keep their earlier record")
     if "--uploaded" not in flags and len(rest) != (0 if "--check" in flags else 1):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # a check line may name an employer the console cannot print
     env = jsenv.load(env_arg, __file__)

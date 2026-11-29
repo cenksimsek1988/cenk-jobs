@@ -28,6 +28,10 @@ sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from token_report import local, messages, projects_dir, weight  # noqa: E402
 from variants import usage_rows  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 TABLE = os.path.join(os.path.dirname(HERE), "data", "plan-costs.json")
 TITLE = "Job search coordinator"
@@ -201,7 +205,7 @@ def main():
     log = "--log" in args
     args = [a for a in args if a != "--log"]
     if not args or args[0] not in ("table", "calibrate", "context") or len(args) > 2 or (log and args[0] != "context"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(explicit, __file__)
     plan = args[1] if len(args) > 1 else (env.get("PLAN") or "")
     if args[0] == "table":

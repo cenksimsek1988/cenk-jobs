@@ -10,8 +10,8 @@ tracker, and nothing is prepared or sent.
 
 ## Steps
 
-1. Read the person's rules from the master record: where they will work (cities, remote, relocation), the pay
-   rule, the roles they want, the languages they work in, and `EMPLOYER_RULES`.
+1. The person's rules (places, pay, roles, languages, employers) are read by the scripts of the next steps: this
+   session opens no record for them.
 2. First LinkedIn in Chrome: `linkedin.py plan --dir <outDir>/linkedin`, each line read as
    `../../references/sites/linkedin-search.md` says (at most 10 pages and 60 texts). Then `collect_postings.py
    --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last finished run;

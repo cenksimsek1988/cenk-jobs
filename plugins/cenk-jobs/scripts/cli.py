@@ -1,0 +1,88 @@
+"""A script's usage, from its own docstring: one command's line for a wrong call, never the whole text.
+
+    import cli
+    cli.helped(__doc__, __file__)            "--help" as the first argument prints the docstring, "--help
+                                             <command>" that command's lines only, and the script ends (exit 0);
+                                             any other call goes on
+    sys.exit(cli.usage(__doc__, __file__))   a wrong call: that command's usage line(s), then where the rest is
+
+A usage line of a docstring is a line that names the script, with or without "python -I" before it: what follows
+the script's name up to the first run of two or more spaces is the usage, the rest of the line and the indented
+lines under it its description. The command is the first word after the script's name when it is a plain word.
+Example: "python -I track.py set <id> <status> "<note>" [key=value ...]             record an outcome" is the command
+"set" with the usage `track.py set <id> <status> "<note>" [key=value ...]`.
+A wrong call of track.py set then prints, in place of a docstring of 15,000 characters:
+    usage: track.py set --file <file>
+           track.py set <id> <status> "<note>" [key=value ...]
+    track.py --help set: what each does; track.py --help: every command
+"""
+import os
+import re
+import sys
+
+COMMAND = re.compile(r"[a-z][a-z0-9-]*$")
+
+
+def entries(doc, script):
+    """[(command, usage, [the entry's lines])] for each usage line of the docstring, in its order. A usage that
+    goes on in the next line (a line that starts with "[" or "<" under it) is joined."""
+    name = os.path.basename(script)
+    start = re.compile(r"^(\s*)(?:Usage:\s*)?(?:python3? (?:-I )?)?" + re.escape(name) + r"(?=\s|$)(.*)$")
+    out, current, indent = [], None, 0
+    for line in (doc or "").splitlines():
+        found = start.match(line)
+        if found:
+            rest = found.group(2).strip()
+            usage = re.split(r"\s{2,}", rest)[0]
+            word = usage.split(" ")[0] if usage else ""
+            current = [word if COMMAND.match(word) else "", (name + " " + usage).strip(), [line]]
+            indent = len(found.group(1))
+            out.append(current)
+        elif current is not None and line.strip() and len(line) - len(line.lstrip()) > indent:
+            more = line.strip()
+            if len(current[2]) == 1 and more[:1] in "[<" and re.split(r"\s{2,}", more)[0] == more:
+                current[1] += " " + more  # the usage itself goes on
+            current[2].append(line)
+        else:
+            current = None
+    return [tuple(e) for e in out]
+
+
+def called(known):
+    """The command this call names: its first argument that is one of the script's commands, else ""."""
+    return next((a for a in sys.argv[1:] if a in known), "")
+
+
+def usage(doc, script):
+    """The text a wrong call ends with: the usage line(s) of the command it names, or the script's commands when it
+    names none; then where the descriptions are. At most a few lines, whatever the docstring's size."""
+    name, found = os.path.basename(script), entries(doc, script)
+    commands = list(dict.fromkeys(c for c, _, _ in found if c))
+    cmd = called(commands)
+    lines = [u for c, u, _ in found if c == cmd] if cmd or not commands else []
+    if lines:
+        text = "usage: " + "\n       ".join(lines[:6])
+        rest = f"{name} --help {cmd}: what each does; {name} --help: every command" if cmd \
+            else f"{name} --help: the rest"
+    else:
+        text = f"usage: {name} <command> ...: " + ", ".join(commands) if commands else f"usage: {name} ..."
+        rest = f"{name} --help <command>: its lines; {name} --help: every command"
+    return text + "\n" + rest
+
+
+def helped(doc, script):
+    """Answer a call whose first argument is --help (an --env <file> before it aside) and end the script: the whole
+    docstring, or with a command after it only that command's lines. Any other call returns: a note or a name that
+    reads "--help" further on is data."""
+    args = sys.argv[1:]
+    if args[:1] == ["--env"]:
+        args = args[2:]
+    if args[:1] != ["--help"]:
+        return
+    after = args[1:]
+    found = entries(doc, script)
+    lines = [ln for c, _, block in found if after and c == after[0] for ln in block]
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    print("\n".join(lines) if lines else (doc or "").strip())
+    sys.exit(0)

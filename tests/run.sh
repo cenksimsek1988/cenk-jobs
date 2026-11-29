@@ -5411,6 +5411,12 @@ with open(os.path.join(proj, sid + ".jsonl"), "w", encoding="utf-8") as f:
 with open(os.path.join(proj, "00fork0123456789.jsonl"), "w", encoding="utf-8") as f:
     f.write("".join(json.dumps(x) + "\n" for x in ({"type": "custom-title", "customTitle": "A fork"}, lines[1],
                                                     lines[3])))
+# A transcript last written 10 days ago, holding a message dated now: the report of 3 days never opens it.
+stale = os.path.join(proj, "zzstale0123456789.jsonl")
+with open(stale, "w", encoding="utf-8") as f:
+    f.write(json.dumps(assistant("old1", "claude-opus-5-5", 500000, 0, 0, bash)) + "\n")
+ten_days_ago = (now - datetime.timedelta(days=10)).timestamp()
+os.utime(stale, (ten_days_ago, ten_days_ago))
 agent = [assistant("a1", "claude-sonnet-5-5", 1000, 4000, 0, use("u1", "Read", {"file_path": "C:/x/MARKER.md"})),
          result("u1", "MARKER" + "e" * 694)]
 with open(os.path.join(proj, sid, "subagents", "agent-a1.jsonl"), "w", encoding="utf-8") as f:
@@ -5457,7 +5463,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import token_report as tr
 
-# m1 4200 + m2 4100 + m3 3600 W: the fork's copy of m1 adds nothing.
+# m1 4200 + m2 4100 + m3 3600 W: the fork's copy of m1 adds nothing, nor the transcript last written before the window.
 totals = json.load(open(sys.argv[2], encoding="utf-8"))["totals"]
 assert totals["main_w"] == 11900, totals
 assert tr.script_of("python -I C:/p/scripts/track.py list") == "track.py"
@@ -5595,6 +5601,185 @@ assert head.startswith("Engineer | Rome, Italy") and len(body) > 300, (head, len
 PYEOF
 check "0.54.0 text: the practice skill's description under 300 characters; the site notes; Workable's v2 route after a 404" \
     "$PY" -I "$T/t54.py" "$S/.."
+# --- 0.55.0: narrow reads of the records; a wrong call prints one usage line ----------------------------------------
+mkhome "$T/h55" flat
+use "$T/h55"
+"$PY" -I - "$H" <<'PYEOF'
+import datetime
+import json
+import sys
+
+home = sys.argv[1]
+day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()  # noqa: E731
+
+
+def job(i, company, status, grade, **more):
+    prep = {"action": "apply", "variant": "backend", "letter_pdf": "letter.pdf", "needs": more.pop("needs", []),
+            "apply_url": f"https://example.com/apply/{i}", "grade": grade}
+    return dict({"id": i, "company": company, "title": f"Engineer {i}", "url": f"https://example.com/{i}",
+                 "status": status, "note": "x", "grade": grade, "prep": prep,
+                 "history": [{"date": day(-20), "status": status, "note": "x"}]}, **more)
+
+
+jobs = [job("Q1", "Acme Corp", "to-apply", "high", platform="Greenhouse"),
+        job("Q2", "Beta Ltd", "account-needed", "normal", waits_on={"kind": "account", "login": "Workday · Beta"}),
+        job("Q3", "Gamma Inc", "needs-person", "high", waits_on={"kind": "person", "since": day(-9)},
+            todo=[{"kind": "task", "text": "answer the essay", "since": day(-9)}]),
+        job("Q4", "Delta Co", "to-apply", "weak"),
+        job("Q5", "Eps Co", "skipped", "normal"),
+        job("Q6", "Zeta Co", "submitted", "high", applied=day(-20)),
+        job("Q7", "Eta Co", "submitted", "normal", applied=day(-20)),
+        job("Q8", "Theta Co", "to-apply", "normal", needs=["essay: why us"]),
+        job("Q9", "Acme Corp GmbH", "found", "")]
+json.dump({"jobs": jobs}, open(f"{home}/apply/targets.json", "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"Q6": {"stage": "approved", "steps": [{"name": "screening call", "date": day(-5), "done": day(-5)},
+                                                  {"name": "technical interview", "date": day(3), "time": "14:00"}]},
+           "Q7": {"stage": "rejected", "date": day(-3)}}, open(f"{home}/apply/pipeline.json", "w", encoding="utf-8"))
+json.dump({"logins": [{"id": "Workday · Beta", "name": "Workday · Beta", "kind": "site", "status": "needs-sign-in",
+                       "jobs": ["Q2"], "note": "sign in"},
+                      {"id": "LinkedIn", "name": "LinkedIn", "kind": "site", "status": "signed-in", "jobs": []},
+                      {"id": "Gmail", "name": "Gmail", "kind": "connector", "status": "connected"}]},
+          open(f"{home}/apply/logins.json", "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"questions": {"essay-q3": {"kind": "general", "text": "Why Gamma?", "status": "open", "asked": day(-9),
+                                      "jobs": ["Q3"]}}}, open(f"{home}/apply/questions.json", "w", encoding="utf-8"))
+PYEOF
+track show Q1 >"$T/n55-show.out" 2>&1
+track show Q1 --full >"$T/n55-full.out" 2>&1
+track get Q6 status,grade,pipeline,todo,login >"$T/n55-get.out" 2>&1
+track get Q6 bogus >"$T/n55-bogus.out" 2>&1; echo "exit=$?" >>"$T/n55-bogus.out"
+check "track show and get 0.55.0: show is the summary row on every shape, --full the whole; get prints one line" sh -c '
+    ! grep -q "\"prep\"\|\"history\"" "$1" && grep -q "\"status\": \"to-apply\"" "$1" && grep -q "\"prep\"" "$2" &&
+    grep -q "^left out: prep, history (track.py show Q1 --full; " "$1" && ! grep -q "^left out" "$2" &&
+    grep -q "^status=submitted | grade=high | pipeline=approved, next technical interview [0-9-]* | todo=0 | login=-$" "$3" &&
+    [ "$(grep -c "" "$3")" -eq 1 ] && grep -q "^no field bogus on Q6: one of " "$4" && grep -q "^exit=1$" "$4"' \
+    _ "$T/n55-show.out" "$T/n55-full.out" "$T/n55-get.out" "$T/n55-bogus.out"
+"$PY" -I "$S/records.py" show Q3 Q6 Q2 --env "$ENVF" >"$T/n55-context.out" 2>&1
+check "records show 0.55.0: a job's context in at most 8 lines: row, link, process, to-dos, sign-in, questions, CV" sh -c '
+    grep -q "^Q3 | needs-person | high | Gamma Inc | Engineer Q3$" "$1" && grep -q "^apply: https://example.com/apply/Q3$" "$1" &&
+    grep -q "^todo: task answer the essay$" "$1" && grep -q "^questions: essay-q3$" "$1" &&
+    grep -q "^pipeline: approved, next technical interview " "$1" && grep -q "^login: Workday · Beta needs-sign-in$" "$1" &&
+    [ "$(grep -c "^cv: backend | letter: yes$" "$1")" -eq 3 ] && [ "$(grep -c "" "$1")" -le 24 ] &&
+    ! grep -q "\"prep\"\|history" "$1"' _ "$T/n55-context.out"
+track list --open >"$T/n55-open.out" 2>&1
+track list --count >"$T/n55-count.out" 2>&1
+track list --employer "Acme Corp" >"$T/n55-employer.out" 2>&1
+track list submitted >"$T/n55-list.out" 2>&1
+check "track list 0.55.0: --open leaves out ended jobs, tab-separated; --count; --employer; a status as before" sh -c '
+    [ "$(grep -c "" "$1")" -eq 7 ] && ! grep -q "^Q5\|^Q7" "$1" &&
+    grep -q "^Q1	to-apply	high	Acme Corp	Engineer Q1$" "$1" && grep -q "^submitted	2$" "$2" &&
+    grep -q "^total	9$" "$2" && [ "$(cut -f1 "$3" | tr "\n" " ")" = "Q1 Q9 " ] &&
+    [ "$(grep -c "^Q[67] *submitted " "$4")" -eq 2 ]' \
+    _ "$T/n55-open.out" "$T/n55-count.out" "$T/n55-employer.out" "$T/n55-list.out"
+track queue >"$T/n55-queue.out" 2>&1
+"$PY" -I "$S/choices.py" set WEAK_PER_DAY=2 --env "$ENVF" >/dev/null 2>&1
+"$PY" -I - "$H/apply/targets.json" <<'PYEOF'
+import json
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+only = [dict(j, id=j["id"] + "w") for j in data["jobs"] if j["id"] == "Q4"]
+json.dump({"jobs": only}, open(sys.argv[1] + ".weak.json", "w", encoding="utf-8"))
+PYEOF
+cp "$H/apply/targets.json" "$T/n55-targets.json"
+cp "$H/apply/targets.json.weak.json" "$H/apply/targets.json"
+track queue >"$T/n55-weak.out" 2>&1
+cp "$T/n55-targets.json" "$H/apply/targets.json"
+check "track queue 0.55.0: round 1 before 2 before 3; a sign-in makes round 2; a day's room holds; an all-weak batch says so" sh -c '
+    [ "$(grep "^[123] | " "$1" | cut -d" " -f1,3 | tr "\n" ";")" = "1 Q1;2 Q2;3 Q3;3 Q8;" ] &&
+    grep -q "^1 | Q1 | high | - | cv backend | letter yes | waits - | Acme Corp | Engineer Q1$" "$1" &&
+    grep -q "^2 | Q2 | normal | Workday · Beta: needs sign-in | cv backend | letter yes | waits account | Beta Ltd | " "$1" &&
+    grep -q "^3 | Q8 | normal | .* | waits needs | Theta Co | " "$1" &&
+    grep -q "^held: Q4 | Delta Co | weak: over today.s WEAK_PER_DAY$" "$1" && ! grep -q "^all weak$" "$1" &&
+    grep -q "^1 | Q4w | weak | " "$2" && grep -q "^all weak$" "$2"' _ "$T/n55-queue.out" "$T/n55-weak.out"
+for name in waiting steps outcomes logins stale; do "$PY" -I "$S/records.py" q $name --env "$ENVF" >"$T/n55-q-$name.out" 2>&1; done
+"$PY" -I "$S/records.py" q employer "Acme Corp" --env "$ENVF" >"$T/n55-q-employer.out" 2>&1
+check "records q 0.55.0: waiting, steps, outcomes, logins, stale and one employer, tab-separated, each with its count" sh -c '
+    grep -q "^Q2	account-needed	account	Workday · Beta	Beta Ltd	Engineer Q2$" "$1/n55-q-waiting.out" &&
+    grep -q "^2 waiting$" "$1/n55-q-waiting.out" &&
+    grep -q "^[0-9-]*	14:00	Q6	Zeta Co	technical interview$" "$1/n55-q-steps.out" && grep -q "^1 steps$" "$1/n55-q-steps.out" &&
+    grep -q "^[0-9-]*	rejected	Q7	Eta Co	Engineer Q7$" "$1/n55-q-outcomes.out" && grep -q "^1 outcomes$" "$1/n55-q-outcomes.out" &&
+    grep -q "^Workday · Beta	site	needs-sign-in	1	sign in$" "$1/n55-q-logins.out" && grep -q "^1 logins$" "$1/n55-q-logins.out" &&
+    grep -q "	Q3	needs-person	Gamma Inc	" "$1/n55-q-stale.out" && ! grep -q "	Q7	" "$1/n55-q-stale.out" &&
+    grep -q "^Q1	to-apply	high	Engineer Q1$" "$1/n55-q-employer.out" && grep -q "^verdict	" "$1/n55-q-employer.out" &&
+    grep -q "^2 employer$" "$1/n55-q-employer.out"' _ "$T"
+"$PY" -I "$S/usage.py" last-run --env "$ENVF" >"$T/n55-last0.out" 2>&1
+"$PY" -I - "$H/apply/usage-log.jsonl" <<'PYEOF'
+import json
+import sys
+
+rows = [{"time": "2026-11-26T19:00:00", "step": "run", "result": "started"},
+        {"time": "2026-11-26T21:40:00", "step": "run", "result": "ok"},
+        {"time": "2026-11-27T19:00:00", "step": "run", "result": "started"}]
+with open(sys.argv[1], "a", encoding="utf-8") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+PYEOF
+"$PY" -I "$S/usage.py" last-run --env "$ENVF" >"$T/n55-last.out" 2>&1
+"$PY" -I "$S/usage.py" log run ok --env "$ENVF" >/dev/null 2>&1
+"$PY" -I "$S/usage.py" last-run --env "$ENVF" >"$T/n55-last-closed.out" 2>&1
+"$PY" -I "$S/career_view.py" get person.phone --env "$ENVF" >"$T/n55-cperson.out" 2>&1; echo "exit=$?" >>"$T/n55-cperson.out"
+"$PY" -I "$S/career_view.py" get preferences.locations --env "$ENVF" >"$T/n55-cget.out" 2>&1
+"$PY" -I "$S/career_view.py" get nope.x --env "$ENVF" >"$T/n55-cnone.out" 2>&1; echo "exit=$?" >>"$T/n55-cnone.out"
+"$PY" -I "$S/career_view.py" answer notice_period --env "$ENVF" >"$T/n55-answer.out" 2>&1
+"$PY" -I "$S/career_view.py" answer smoker --env "$ENVF" >"$T/n55-noanswer.out" 2>&1; echo "exit=$?" >>"$T/n55-noanswer.out"
+"$PY" -I "$S/logins.py" show --open --env "$ENVF" >"$T/n55-logins.out" 2>&1
+check "one fact, one call 0.55.0: the last run's start; a master-record key; a form answer or \"not in the records\"" sh -c '
+    grep -q "^no run started yet$" "$1/n55-last0.out" && grep -q "^2026-11-26T19:00:00$" "$1/n55-last.out" &&
+    grep -q "^2026-11-27T19:00:00$" "$1/n55-last-closed.out" &&
+    grep -q "^person.phone: the person.s own facts are in their profile" "$1/n55-cperson.out" &&
+    grep -q "^exit=1$" "$1/n55-cperson.out" &&
+    grep -q "^\[\"Rome\"\]$" "$1/n55-cget.out" && grep -q "^no such key: nope.x$" "$1/n55-cnone.out" &&
+    grep -q "^exit=1$" "$1/n55-cnone.out" && grep -q "^1 month$" "$1/n55-answer.out" &&
+    grep -q "^not in the records$" "$1/n55-noanswer.out" && grep -q "^exit=1$" "$1/n55-noanswer.out" &&
+    [ "$(grep -c "" "$1/n55-logins.out")" -eq 1 ] && grep -q "^Workday · Beta " "$1/n55-logins.out"' _ "$T"
+for s in track questions usage; do "$PY" -I "$S/$s.py" bogus --env "$ENVF" >"$T/n55-wrong-$s.out" 2>&1; echo "exit=$?" >>"$T/n55-wrong-$s.out"; done
+"$PY" -I "$S/track.py" --help set >"$T/n55-help-set.out" 2>&1; echo "exit=$?" >>"$T/n55-help-set.out"
+"$PY" -I "$S/track.py" --help >"$T/n55-help.out" 2>&1
+"$PY" -I "$S/track.py" set J1 >"$T/n55-wrong-set.out" 2>&1
+track show Q1 --help >"$T/n55-help-late.out" 2>&1
+check "usage 0.55.0: a wrong call prints its own usage under 300 characters; --help <command> only that command" sh -c '
+    for s in track questions usage; do [ "$(wc -c <"$1/n55-wrong-$s.out")" -lt 300 ] && grep -q "^usage: $s.py <command> " "$1/n55-wrong-$s.out" &&
+        grep -q "^exit=1$" "$1/n55-wrong-$s.out" || exit 1; done
+    [ "$(grep -c "^python -I track.py set " "$1/n55-help-set.out")" -eq 2 ] && ! grep -q "track.py add" "$1/n55-help-set.out" &&
+    grep -q "^exit=0$" "$1/n55-help-set.out" && [ "$(wc -c <"$1/n55-help.out")" -gt 5000 ] &&
+    [ "$(wc -c <"$1/n55-wrong-set.out")" -lt 300 ] && grep -q "\"id\": \"Q1\"" "$1/n55-help-late.out"' _ "$T"
+"$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/n55-setup-small.out" 2>&1
+"$PY" -I - "$H/apply/targets.json" <<'PYEOF'
+import json
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+data["jobs"][0]["history"] = [{"date": "2026-11-01", "status": "found", "note": "x" * 1000}] * 1100
+json.dump(data, open(sys.argv[1], "w", encoding="utf-8"))
+PYEOF
+"$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/n55-setup-big.out" 2>&1
+check "check_setup 0.55.0: a tracker over 1 MB in one file is a warning that names the split; a small one is none" sh -c '
+    ! grep -q "Tracker in one file" "$1" &&
+    grep -q "^WARN .*Tracker in one file.* KB, rewritten at every change: track.py split (a dry run" "$2"' \
+    _ "$T/n55-setup-small.out" "$T/n55-setup-big.out"
+cat >"$T/t55.py" <<'PYEOF'
+import sys
+
+plugin = sys.argv[1]
+read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
+rules = read("RULES.md")
+assert "is read through its script, never with `cat`, `sed` or inline Python" in rules
+assert "`career_view.py answer <key>`" in rules and '"not in the records": ask on the Questions page' in rules
+plan = read("skills/plan/SKILL.md")
+assert "`track.py queue`" in plan and "`all weak`" in plan and "(`track.py list`)" not in plan
+assert "`records.py show <id>`" in read("skills/apply/SKILL.md") and "letter_txt" not in read("skills/apply/SKILL.md")
+coordinate = read("skills/coordinate/SKILL.md")
+assert "`usage.py last-run`" in coordinate and "`records.py show <id>`" in coordinate
+assert "this\n   session opens no record for them" in read("skills/search/SKILL.md")
+assert "career_view.py get\n   preferences.interview_scheduling" in read("skills/prepare/SKILL.md")
+tools = read("RULES/tools.md")
+assert "`<script> --help <command>`" in tools and "`views.py`" in tools and "`cli.py`" in tools
+# No script ends a wrong call with its whole docstring any more.
+import glob
+left = [p for p in glob.glob(f"{plugin}/scripts/*.py") if "sys.exit(__doc__)" in open(p, encoding="utf-8").read()]
+assert not left, left
+PYEOF
+check "0.55.0 text: records read through their scripts; a fact asked, never inferred; the plan by the queue" \
+    "$PY" -I "$T/t55.py" "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -14,12 +14,14 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
    role. A row the person is working on (an open to-do other than a sign-in click, or a hiring step) is held, never
    skipped: ask the person about each "held:" line, then record the role they are really in (`track.py role <id>
    "<the role>"`) or skip it with their word. Example: a talent marketplace's row in vetting for another role than
-   its posting's. Then take the open jobs from the tracker (`track.py list`): cleared by the screen, waiting on the
-   person, or ready to send. Leave out excluded, skipped, closed and declined ones.
-2. Order them in the apply order's three groups (RULES.md): those that need nothing from the person, then those
-   that need only a sign-in (`logins.py show`), then the rest; inside each, deadline first, then fit.
+   its posting's. Then `track.py queue`: the fits not sent yet, one line each, in the apply order's three rounds
+   (RULES.md), with the sign-in, the CV, the letter and what each waits on. Never `track.py list` with no option.
+2. The queue's rounds are the order: 1 needs nothing from the person, 2 a sign-in first, 3 the rest; inside each,
+   the best fit first; a deadline the person named goes before it. A `held:` line waits (a day's room, an employer's limit). `all weak`: no job of the
+   batch is a high or normal fit: ask the person before any of it is applied to, with each job's gaps. Example:
+   "Today's 3 are all weak fits (Go, staff scope, payments): apply to them?"
 3. For each job, the CV version that fits the role (`CV_VERSIONS_DIR`) and the letter the funnel prepared
-   (`track.py brief <id>`: `letter_txt`). A job without one gets it when its open form shows a field `LETTERS`
+   (`track.py brief <id>`: its `letter:` line). A job without one gets it when its open form shows a field `LETTERS`
    fills (`LETTER_BODIES_DIR`; `apply`, "Before filling"). Its PDF is built on the day it is sent
    (`make_letter_pdf.py`).
 4. Group by sign-in: one group per site or hiring system. A group needs the person signed in before it can start.

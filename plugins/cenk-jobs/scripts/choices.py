@@ -59,6 +59,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from trackerlib import scope_of, terms, title_has  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 STEPS = ("send", "free_text", "interview")
 KEYS = {
@@ -522,7 +526,7 @@ def main():
         explicit = args[i + 1]
         del args[i:i + 2]
     if not args:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     cmd, rest = args[0], args[1:]
     if cmd == "grade":
         if not rest:
@@ -580,7 +584,7 @@ def main():
         for key, val in pairs:
             print(f"set {key}={val}")
     else:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
 
 
 if __name__ == "__main__":

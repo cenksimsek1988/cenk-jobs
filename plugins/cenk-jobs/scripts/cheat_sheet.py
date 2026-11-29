@@ -34,6 +34,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from trackerlib import flat_jobs, pipeline_entry, step_done  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 SPOTS = {"top": 3, "bottom": 3, "left": 1, "right": 1, "corner": 2}
 STAGE_DIRS = ("approved", "pending", "rejected", "closed", "declined", "not-applied")
@@ -189,7 +193,7 @@ def main():
     show = "--open" in args
     args = [a for a in args if a != "--open"]
     if not args or "=" in args[0]:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     job_id, pairs = args[0], dict(a.split("=", 1) for a in args[1:] if "=" in a)
     if set(pairs) - {"step", "spot", "call"} or len(pairs) != len(args) - 1:
         sys.exit("expected step=<n>, spot=<" + "|".join(SPOTS) + "> and call=<monitor>")

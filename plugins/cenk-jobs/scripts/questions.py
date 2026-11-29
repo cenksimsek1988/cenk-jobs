@@ -20,7 +20,7 @@ python -I questions.py add general "<question>" [job=<id> ...] [detail="..."] [o
     options: value:label pairs separated by "|" (a label may hold a comma: "fix:Yes, I correct them|no:No"); with no
     "|", by commas. keep=yes: the build keeps a question with jobs open until it is answered, even once its jobs are
     sent; set by itself when a job was already sent or ended at add (example: withdraw from a sent application)
-python -I questions.py list
+python -I questions.py list [--open]         (--open changes nothing: the list holds only open questions)
     the open questions, one line each
 python -I questions.py build <out dir> [--page <dir>]
     the page's files: <out dir>/questions/<id>.json for each open question and each one done in the last 7 days
@@ -78,6 +78,10 @@ import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape, json_indent  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 KINDS = ("fact", "job", "decision", "general")
 DONE = ("submitted", "excluded", "skipped", "closed", "declined", "failed")  # job statuses
@@ -261,7 +265,7 @@ def run(script, *argv):
 
 
 if not args or args[0] not in ("add", "list", "build", "record", "answer", "note"):
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 data, QBASE = recordlib.load(env, "questions", {
     "_about": "Questions for the person, asked once on their Questions page (questions.py). status: open, answered "
               "(written into the records), closed (its jobs were sent first) or dropped.",
@@ -270,7 +274,7 @@ qs = data["questions"]
 
 if args[0] == "add":
     if len(args) < 3 or args[1] not in KINDS:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     kind, text = args[1], args[2]
     one_job = "--one-job" in args[3:]
     rest = [a for a in args[3:] if a != "--one-job"]
@@ -342,7 +346,7 @@ elif args[0] == "note":
 
 elif args[0] == "build":
     if len(args) < 2:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     check = args[1] == "--check"
     out_dir, page_dir = (None if check else args[1]), None
     if "--page" in args:
@@ -437,7 +441,7 @@ elif args[0] == "build":
 
 else:  # record, answer
     if len(args) < (3 if args[0] == "answer" else 2):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     typed, replace = "", False
     if args[0] == "answer":
         text, more = args[2], args[3:]

@@ -1,0 +1,303 @@
+"""Narrow reads of the records (a library): what a session needs of a job, a batch or a list, in a few lines.
+
+track.py (show, get, list --open, queue) and records.py (show, q) print these; every function here only reads.
+One call answers one question, so no session opens a record file or prints a whole row to find one field.
+"""
+import collections
+import datetime
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import choices  # noqa: E402
+import employerlib as el  # noqa: E402
+from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, expand_row, flat_jobs, login_of,  # noqa: E402
+                        needs_of, pipeline_entry, site_key, step_done, waits_on_person)
+
+OK_LOGIN = ("connected", "signed-in")
+ORDER = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
+WAITING = ("pending", "to-apply", "account-needed", "needs-person", "needs-captcha")  # fits not sent yet
+FIELDS = ("pipeline", "todo", "login", "folder")  # what get() works out, beside the row's own keys
+LIMIT = 30  # lines a list prints before its count
+
+
+def read(env, key, default):
+    try:
+        with open(env.path(key), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError, KeyError, TypeError):
+        return default
+
+
+def cut(text, n):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+class Records:
+    """The record files, each read once and never written: the tracker's rows as they stand (a split row without
+    its detail), PIPELINE, the logins and the questions."""
+
+    def __init__(self, env):
+        self.env = env
+        self.tracker = read(env, "TRACKER", {"jobs": []})
+        self.jobs = flat_jobs(self.tracker)
+        self.by_id = {j["id"]: j for j in self.jobs}
+        self.pipeline = read(env, "PIPELINE", {}) if env.get("PIPELINE") else {}
+        self.logins = (read(env, "LOGINS", {}) if env.get("LOGINS") else {}).get("logins") or []
+        self.questions = (read(env, "QUESTIONS", {}) if env.get("QUESTIONS") else {}).get("questions") or {}
+        self._folders = None
+
+    def job(self, job_id):
+        if job_id not in self.by_id:
+            sys.exit(f"no job {job_id} in {self.env.path('TRACKER')}")
+        return self.by_id[job_id]
+
+    def full(self, job):
+        """The row with its detail merged in (one file read for a split row)."""
+        return expand_row(self.env.path("TRACKER"), job)
+
+    def grade(self, job):
+        return job.get("grade") or (job.get("prep") or {}).get("grade") or "-"
+
+    def over(self, job):
+        """True when the job is ended: before it was sent (its status), or after (its PIPELINE stage)."""
+        return job.get("status") in ENDED_STATUS or pipeline_entry(self.pipeline, job["id"]).get("stage") in ENDED_STAGE
+
+    def next_step(self, job_id):
+        """(name, date) of the job's next open hiring step, the earliest; ("", "") when it has none."""
+        steps = [s for s in pipeline_entry(self.pipeline, job_id).get("steps") or []
+                 if isinstance(s, dict) and not step_done(s) and not s.get("cancelled")]
+        steps.sort(key=lambda s: str(s.get("date") or s.get("due") or "9999"))
+        return (str(steps[0].get("name") or ""), str(steps[0].get("date") or steps[0].get("due") or "")) \
+            if steps else ("", "")
+
+    def pipeline_text(self, job):
+        """"<stage>, next <step> <date>"; the stage is "pending" for a sent job with no entry; "-" for one not sent."""
+        entry = pipeline_entry(self.pipeline, job["id"])
+        if not entry and job.get("status") != "submitted":
+            return "-"
+        name, date = self.next_step(job["id"])
+        return (entry.get("stage") or "pending") + (f", next {name} {date}".rstrip() if name else "")
+
+    def login(self, job):
+        """(site, state) of the sign-in the job's form needs; ("", "") when it needs none or names none."""
+        site = login_of(job)
+        if not site:
+            return "", ""
+        key = site_key({"id": site})
+        row = next((r for r in self.logins if r.get("id") == site), None) \
+            or next((r for r in self.logins if r.get("kind") == "site" and site_key(r) == key), None)
+        return site, (row or {}).get("status") or "no row"
+
+    def login_text(self, job):
+        """"<site> <state>" of the job's sign-in; "-" when its form needs none or the logins hold no row for it."""
+        site, state = self.login(job)
+        return f"{site} {state}" if site and state != "no row" else "-"
+
+    def todo_text(self, job):
+        todo = [t for t in job.get("todo") or [] if isinstance(t, dict)]
+        return f"{len(todo)} ({', '.join(sorted({str(t.get('kind') or 'todo') for t in todo}))})" if todo else "0"
+
+    def open_questions(self, job_id):
+        return [qid for qid, q in self.questions.items()
+                if isinstance(q, dict) and q.get("status") == "open" and job_id in (q.get("jobs") or [])]
+
+    def folder(self, job_id):
+        """The job's application folder, from the "Job id" line of its overview.md; "" when none is built."""
+        if self._folders is None:
+            import fetch_jd
+            root = self.env.path("APPLICATIONS_DIR") if self.env.get("APPLICATIONS_DIR") else ""
+            self._folders = fetch_jd.folders(root) if root and os.path.isdir(root) else {}
+        return str(self._folders.get(job_id, "")).replace("\\", "/")
+
+
+def summary(job):
+    """The row without its detail (prep, history, earlier), whatever the tracker's shape."""
+    return {k: v for k, v in job.items() if k not in JOB_DETAIL_KEYS}
+
+
+def get(rec, job, fields):
+    """One line, "field=value | field=value": a row's own key, or pipeline, todo, login, folder."""
+    known = sorted(set(summary(job)) | set(FIELDS))
+    unknown = [f for f in fields if f not in known]
+    if unknown:
+        sys.exit(f"no field {', '.join(unknown)} on {job['id']}: one of {', '.join(known)}")
+    worked = {"pipeline": lambda: rec.pipeline_text(job), "todo": lambda: rec.todo_text(job),
+              "login": lambda: rec.login_text(job), "folder": lambda: rec.folder(job["id"]) or "-"}
+
+    def value(field):
+        if field in worked and field not in job:
+            return worked[field]()
+        v = job[field]
+        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    return " | ".join(f"{f}={value(f)}" for f in fields)
+
+
+def context(rec, job_id):
+    """What a session needs before it acts on a job, at most 8 lines: the row, its apply link, its hiring process,
+    its to-dos, its sign-in, its open questions, its folder, its CV and letter. A line with nothing to say is left
+    out."""
+    row = rec.job(job_id)
+    job = rec.full(row)
+    prep = job.get("prep") or {}
+    lines = [" | ".join((job_id, str(job.get("status") or ""), rec.grade(job), str(job.get("company") or ""),
+                         cut(job.get("title") or prep.get("title"), 60)))]
+    link = prep.get("apply_url") or job.get("apply_url") or job.get("url")
+    if link:
+        lines.append(f"apply: {link}")
+    if rec.pipeline_text(job) != "-":
+        lines.append("pipeline: " + rec.pipeline_text(job))
+    todo = [t for t in job.get("todo") or [] if isinstance(t, dict)]
+    for n, t in enumerate(todo[:2]):
+        more = f" (+{len(todo) - 2} more: track.py todo {job_id} list)" if n == 1 and len(todo) > 2 else ""
+        lines.append(f"todo: {t.get('kind') or 'todo'} {cut(t.get('text'), 80)}{more}")
+    if rec.login_text(job) != "-":
+        lines.append("login: " + rec.login_text(job))
+    if rec.open_questions(job_id):
+        lines.append("questions: " + ", ".join(rec.open_questions(job_id)))
+    if rec.folder(job_id):
+        lines.append("folder: " + rec.folder(job_id))
+    cv = job.get("cv") or prep.get("cv_pdf") or ""
+    variant = prep.get("variant") or os.path.basename(str(cv).replace("\\", "/")) or "-"
+    letter = str(job.get("letter") or prep.get("letter_pdf") or "").strip()
+    lines.append(f"cv: {variant} | letter: {'yes' if letter and letter.lower() != 'none' else 'none'}")
+    return lines[:8]
+
+
+def open_rows(rec, employer=None):
+    """The jobs that are not ended, or one employer's rows (ended ones too): [(id, status, grade, employer, title)]."""
+    wanted = el.keys(employer) if employer else None
+    return [(j["id"], str(j.get("status") or ""), rec.grade(j), str(j.get("company") or ""), cut(j.get("title"), 50))
+            for j in rec.jobs
+            if (wanted is not None and el.keys(str(j.get("company") or "")) & wanted)
+            or (wanted is None and not rec.over(j))]
+
+
+def counts(rec):
+    """Status -> rows, in the tracker's own order of statuses met."""
+    return collections.Counter(str(j.get("status") or "") for j in rec.jobs)
+
+
+def queue(rec):
+    """(lines, held, all_weak): the fits not sent yet in the apply order's three rounds (RULES.md, "Apply order"):
+    1 needs nothing from the person, 2 needs a sign-in first, 3 needs the person beyond that (an open point of its
+    preparation, a code, a CAPTCHA, a decision). In a round the best grade first, then the id. Long-shots and weak
+    fits beyond
+    today's room (LONG_SHOTS_PER_DAY, WEAK_PER_DAY) and the roles of an employer at its application limit are held."""
+    env = rec.env
+    today = datetime.date.today().isoformat()
+    room = dict(zip(("long-shot", "weak"), choices.per_day(env)))
+    for j in rec.jobs:
+        if j.get("status") == "submitted" and j.get("applied") == today and rec.grade(j) in room:
+            room[rec.grade(j)] -= 1
+    reached = el.at_limit(env, rec.jobs) if env.get("EMPLOYER_CHECKS") else {}
+    batch, held = [], []
+    waiting = [j for j in rec.jobs if j.get("status") in WAITING and (j.get("status") != "pending" or "prep" in j
+                                                                      or j.get("details"))]
+    for row in sorted(waiting, key=lambda j: (ORDER.get(rec.grade(j), 4), j["id"])):
+        job = rec.full(row)
+        prep = job.get("prep") or {}
+        if job.get("status") == "pending" and prep.get("action") != "apply":
+            continue
+        grade, employer = rec.grade(job), str(job.get("company") or "")
+        if el.limit_hit(employer, reached):
+            held.append(f"held: {job['id']} | {employer} | {el.limit_hit(employer, reached)}")
+            continue
+        if grade in room:
+            if room[grade] <= 0:
+                key = "LONG_SHOTS_PER_DAY" if grade == "long-shot" else "WEAK_PER_DAY"
+                held.append(f"held: {job['id']} | {employer} | {grade}: over today's {key}")
+                continue
+            room[grade] -= 1
+        site, state = rec.login(job)
+        needs = [n for n in needs_of(prep) if str(n).strip()]
+        kind = (job.get("waits_on") or {}).get("kind") if isinstance(job.get("waits_on"), dict) else ""
+        # A sign-in is needed when the job waits on one, or its site's row says so; a site with no row (a form that
+        # takes no account) asks for none.
+        sign_in = job.get("status") == "account-needed" \
+            or (bool(site) and state not in OK_LOGIN + ("no row", "excluded"))
+        if job.get("status") in ("needs-person", "needs-captcha") or needs:
+            rnd = 3
+        elif sign_in:
+            rnd = 2
+        else:
+            rnd = 1
+        cv = job.get("cv") or prep.get("cv_pdf") or ""
+        variant = prep.get("variant") or os.path.basename(str(cv).replace("\\", "/")) or "-"
+        letter = str(job.get("letter") or prep.get("letter_pdf") or "").strip()
+        waits = kind or ("needs" if needs else "-")
+        batch.append((rnd, ORDER.get(grade, 4), " | ".join((
+            str(rnd), job["id"], grade,
+            f"{site}: {'needs sign-in' if sign_in else 'signed-in'}" if site and (sign_in or state in OK_LOGIN)
+            else "-",
+            f"cv {variant}", f"letter {'yes' if letter and letter.lower() != 'none' else 'no'}", f"waits {waits}",
+            employer, cut(job.get("title") or prep.get("title"), 40))), grade))
+    batch.sort(key=lambda b: (b[0], b[1]))
+    all_weak = bool(batch) and not any(b[3] in ("high", "normal") for b in batch)
+    return [b[2] for b in batch], held, all_weak
+
+
+def q(rec, name, arg=""):
+    """A named list as tab-separated rows (the caller prints at most LIMIT, then the count):
+    waiting   the jobs that wait on the person: id, status, kind, site, employer, title
+    steps     the coming hiring steps by date: date, time, id, employer, step
+    outcomes  the processes ended in the last 14 days: date, stage, id, employer, title
+    employer  one employer's jobs: id, status, grade, title; then its verdict
+    logins    the rows that need the person: id, kind, status, jobs, note
+    stale     open jobs with no dated change for 7 days: last date, id, status, employer, title"""
+    today = datetime.date.today()
+    rows = []
+    if name == "waiting":
+        for j in rec.jobs:
+            if waits_on_person(j.get("status")) and not rec.over(j):
+                waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
+                rows.append((j["id"], j.get("status"), waits.get("kind") or "-", login_of(j) or "-",
+                             j.get("company"), cut(j.get("title"), 50)))
+    elif name == "steps":
+        for job_id in rec.pipeline:
+            entry = pipeline_entry(rec.pipeline, job_id)
+            if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE or job_id not in rec.by_id:
+                continue
+            for s in entry.get("steps") or []:
+                if isinstance(s, dict) and not step_done(s) and not s.get("cancelled"):
+                    rows.append((str(s.get("date") or s.get("due") or ""), str(s.get("time") or "-"), job_id,
+                                 rec.by_id[job_id].get("company"), cut(s.get("name"), 50)))
+        rows.sort()
+    elif name == "outcomes":
+        since = (today - datetime.timedelta(days=14)).isoformat()
+        for job_id, own in rec.pipeline.items():
+            entry = pipeline_entry(rec.pipeline, job_id) if isinstance(own, dict) else {}
+            date = str(entry.get("date") or "")[:10]
+            if entry.get("stage") in ENDED_STAGE and date >= since and job_id in rec.by_id:
+                rows.append((date, entry["stage"], job_id, rec.by_id[job_id].get("company"),
+                             cut(rec.by_id[job_id].get("title"), 50)))
+        rows.sort(reverse=True)
+    elif name == "employer":
+        if not arg:
+            sys.exit('q employer "<name>"')
+        rows = [(i, s, g, t) for i, s, g, _, t in open_rows(rec, arg)]
+        rows.append(("verdict", el.check_view(rec.env, arg)["verdict"] if rec.env.get("EMPLOYER_CHECKS") else "-"))
+    elif name == "logins":
+        for r in rec.logins:
+            if r.get("status") not in OK_LOGIN + ("excluded",) and (r.get("kind") == "connector" or r.get("jobs")):
+                rows.append((r.get("id"), r.get("kind") or "site", r.get("status"), len(r.get("jobs") or []),
+                             cut(r.get("note"), 60)))
+    elif name == "stale":
+        limit = (today - datetime.timedelta(days=7)).isoformat()
+        for j in rec.jobs:
+            if rec.over(j) or j.get("status") in ("found",):
+                continue
+            waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
+            dates = [str(j.get(k) or "")[:10] for k in ("applied", "date", "unread")]
+            dates.append(str(waits.get("since") or "")[:10])
+            dates += [str(t.get("since") or "")[:10] for t in j.get("todo") or [] if isinstance(t, dict)]
+            dates += [str(h.get("date") or "")[:10] for h in j.get("history") or [] if isinstance(h, dict)]
+            last = max(d for d in dates + [""])
+            if last and last < limit:
+                rows.append((last, j["id"], j.get("status"), j.get("company"), cut(j.get("title"), 50)))
+        rows.sort()
+    else:
+        sys.exit("q waiting | steps | outcomes | employer \"<name>\" | logins | stale")
+    return ["\t".join(str(x if x not in (None, "") else "-") for x in row) for row in rows]

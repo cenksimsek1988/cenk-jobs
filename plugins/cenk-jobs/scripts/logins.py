@@ -3,7 +3,9 @@
 python -I logins.py sync                                   rebuild the job-site rows from the tracker's open jobs
 python -I logins.py set <id> <status> "<note>" [key=value]  record a check (keys: name, kind, fix, link, account,
                                                            origin=person when the person said it; claude otherwise)
-python -I logins.py show                                   one line per login
+python -I logins.py show [--open]                          one line per login; --open: only the rows that need the
+                                                           person (not connected or signed in, with a job waiting
+                                                           or a connector)
 python -I logins.py remove <id>                            remove a row and its history (a wrong or duplicate row);
                                                            refused while a job waits on it
 Statuses: connected (a connector that answered), signed-in (a site the person is signed in to), needs-sign-up (no
@@ -35,6 +37,10 @@ import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import JOB_BOARD, PER_EMPLOYER, employer_link, flat_jobs, job_urls, login_of, workday_host  # noqa: E402
 from trackerlib import PAGES_BEHIND, SYNC_NOTE, made_by_sync, site_key  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 STATUSES = recordlib.vocabulary("logins", "status")
 OK = ("connected", "signed-in")
@@ -65,7 +71,7 @@ def save(data):
 
 
 if not args or args[0] not in ("sync", "set", "show", "remove") or (args[0] == "remove" and len(args) != 2):
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 data = load()
 rows = {r["id"]: r for r in data["logins"]}
 if args[0] == "remove":
@@ -192,4 +198,7 @@ elif args[0] == "set":
     print(PAGES_BEHIND)
 else:
     for r in data["logins"]:
+        if "--open" in args and (r.get("status") in OK + ("excluded",)
+                                 or not (r.get("kind") == "connector" or r.get("jobs"))):
+            continue
         print(f"{r['id']:32} {r.get('kind', ''):9} {r['status']:15} {len(r.get('jobs', []))} jobs  {r.get('note', '')[:60]}")

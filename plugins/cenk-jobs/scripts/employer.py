@@ -100,6 +100,10 @@ import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import expand_company, flat_jobs  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 args = sys.argv[1:]
 env_arg = None
@@ -123,7 +127,7 @@ IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
                                "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
                                "limit"):
-    sys.exit(__doc__)
+    sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 
 
@@ -265,7 +269,7 @@ elif cmd == "shared-update":
               f"{len(out['updated'])} updated, {len(out['ask'])} to ask; the fingerprints are saved")
 elif cmd == "own":
     if len(args) < 4:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if args[2] not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
     check = el.set_own(env, args[1], args[2], args[3], pairs(args[4:]).get("why", ""))
@@ -277,7 +281,7 @@ elif cmd == "recheck-running":
     print(json.dumps(rows, ensure_ascii=False, indent=1) if rows else "nothing moved: no running application needs the person")
 elif cmd == "alias":
     if len(args) != 3:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if not_flag:
         n = el.not_same(env, args[1], args[2])
         print(f"{args[1]} and {args[2]} are different employers: {n} key pair(s) recorded in names.json")
@@ -301,7 +305,7 @@ elif cmd == "split":
     print(f"split; every entry proved equal to its original; backup {backup}")
 elif cmd == "record":
     if len(args) < 4:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     name, cat, status = args[1], args[2], args[3]
     extra = pairs(args[4:])
     if status not in el.STATUSES:
@@ -347,7 +351,7 @@ elif cmd == "outgoing":
           + ", ".join(f"{c} {n}" for c, n in sorted(counts.items())) + f"), {quick} from a quick check")
 elif cmd == "environment":
     if len(args) < 3:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     extra = pairs(args[2:])
     try:
         finding = el.environment_finding(extra.get("reviews", ""), extra.get("rating"), extra.get("scale", 5),
@@ -360,7 +364,7 @@ elif cmd == "environment":
         print("kept the saved rating: reviews=0 never replaces one")
 elif cmd == "decide":
     if len(args) < 3 or args[2] not in el.DECISIONS:
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     category = args[3] if len(args) > 3 else None
     if category and category not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")

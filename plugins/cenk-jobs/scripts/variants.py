@@ -40,6 +40,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from trackerlib import flat_jobs  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 STEPS = ("fit", "quick", "screen", "verify", "judge", "form", "writer", "review", "review_plain", "main")
 PASSED = ("to-apply", "needs-person", "account-needed", "submitted")
@@ -152,7 +156,7 @@ def main():
         env_arg = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("current", "models", "count", "show", "funnel", "order"):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(env_arg, __file__)
     conf = load_json(variants_file(env), {})
     log_path, rows = usage_rows(env)

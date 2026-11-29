@@ -40,6 +40,10 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import companies as tracker_jobs  # noqa: E402
+import cli  # noqa: E402
+
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 
 KEEP = ("label", "action", "indirect", "custom", "notes")
 SCREEN_AGE_DAYS = 90  # a full check before a hiring step older than this runs again (approved 20 Nov 2026)
@@ -105,7 +109,7 @@ def main():
     if opts.get("--fit-model") and opts["--fit-model"] not in choices.KEYS["FIT_MODEL"][0]:
         sys.exit(f"--fit-model is one of {', '.join(choices.KEYS['FIT_MODEL'][0])}: got {opts['--fit-model']!r}")
     if args or not (opts.get("--search") or (screens and opts.get("--out"))):
-        sys.exit(__doc__)
+        sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)
