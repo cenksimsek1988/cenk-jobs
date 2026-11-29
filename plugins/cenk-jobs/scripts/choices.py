@@ -60,7 +60,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
-from trackerlib import scope_of, terms, title_has  # noqa: E402
+from trackerlib import OWN_CODES, REASONS, reason_code, reason_detail, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -302,11 +302,17 @@ def workflow_args(env):
             "letters": get("LETTERS"), "askFirst": ask_first(env), "fit": fit_settings(env)}
 
 
-def setting_cut(note, env):
+def setting_cut(note, env, row=None):
     """The key of the setting whose cut skipped a fit, when the person's settings no longer make it, else "".
+    A row with a reason code (0.67.0) is read by its code: fit-cut-apply-fits is APPLY_FITS's cut, fit-cut-long-shots
+    the cut of its detail's key (LONG_SHOTS_PER_DAY or WEAK_PER_DAY), any other code no cut; a row without one, or
+    with a code this plugin does not know, by the note's words.
     Example: "fit: not a high fit (APPLY_FITS=high): Go" with APPLY_FITS=normal -> "APPLY_FITS"; a hard gap -> "".
     Only the fit check's own message counts, with or without "fit: " before it (the run writes both; seen 21 Nov: 46
     of 64 without); a note the person wrote that names a setting does not."""
+    code = reason_code(row) if row else ""
+    if code:
+        return _cut_of_code(code, reason_detail(row), note, env)
     note = re.sub(r"^fit:\s*", "", str(note or "").strip())
     if note.startswith("not a high fit (APPLY_FITS=high)") and value(env, "APPLY_FITS")[0] != "high":
         return "APPLY_FITS"
@@ -318,6 +324,19 @@ def setting_cut(note, env):
         if room.isdigit() and int(room) > 0:
             return key
     return ""
+
+
+def _cut_of_code(code, detail, note, env):
+    """setting_cut by a reason code: the cut's key when the settings no longer make it, else ""."""
+    if code == "fit-cut-apply-fits":
+        return "APPLY_FITS" if value(env, "APPLY_FITS")[0] != "high" else ""
+    if code != "fit-cut-long-shots":
+        return ""
+    if detail not in ("LONG_SHOTS_PER_DAY", "WEAK_PER_DAY"):  # no key given: by the note's first word, as the words
+        weak = re.match(r"(fit:\s*)?weak:", str(note or "").strip())  # reader below reads it
+        detail = "WEAK_PER_DAY" if weak else "LONG_SHOTS_PER_DAY"
+    room = value(env, detail)[0]
+    return detail if room.isdigit() and int(room) > 0 else ""
 
 
 def per_day(env):
@@ -492,16 +511,17 @@ def graded(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
 OWN_SKIP = re.compile(r"^(fit:\s*)?(a hard gap: |unread: |(long-shot|weak): \d+ soft gap|not a high fit \()")
 
 
-def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0):
+def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0, code=""):
     """A stored fit (a tracker row's prep) graded again under today's rules (track.py regrade, reopen; tune-search
     reuses it): the grade's own cut undone, then graded. A skip the fit check made itself (a closed posting) stays.
     A fit from before 0.46.0 has no gap kinds: only the other-language rule grades it again, its grade stays.
     Example: a fit stored "normal" on 21 Nov whose title asks Go, for a Java record -> action "skip", reason "a hard
     gap: other-language role (title: Go): no work use in the record"."""
     prep = dict(prep or {})
-    # The cut's message replaced the fit check's reason line: it goes with the cut.
-    fit = dict(prep, action="apply", reason="") \
-        if prep.get("action") == "skip" and OWN_SKIP.match(str(prep.get("reason") or "")) else prep
+    # The cut's message replaced the fit check's reason line: it goes with the cut. The row's reason code, when it is
+    # one this plugin knows, says whether grade() made the skip (OWN_CODES); else the reason's words (0.67.0).
+    own = code in OWN_CODES if code in REASONS else bool(OWN_SKIP.match(str(prep.get("reason") or "")))
+    fit = dict(prep, action="apply", reason="") if prep.get("action") == "skip" and own else prep
     if fit.get("action") != "apply":
         return prep
     if "gaps" not in fit:

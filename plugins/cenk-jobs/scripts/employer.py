@@ -18,8 +18,9 @@ python -I employer.py check --file <search.json> --brief [--record]
                                                         Example: "checked 25: 1 exclude, 1 possible, 2 recheck, 9
                                                         never checked". --record: each excluded employer's jobs of
                                                         the file become excluded ("employer excluded: <category>",
-                                                        track.py set --file), one line says how many; a job already
-                                                        so, sent or ended is left; without it nothing is written
+                                                        reason employer-excluded; track.py end --file), one line
+                                                        says how many; a job already so, sent or ended is left;
+                                                        without it nothing is written
 python -I employer.py own "<name>" <category> <direct|indirect|none> [why="..."]
                                                         the second check of a finding under the person's own rules
                                                         (their notes): the level for them and the rule it meets,
@@ -288,8 +289,9 @@ def exclusion_note(view, rule_set):
 
 def record_excluded(env, excluded, jobs_of, rule_set):
     """check --brief --record: each excluded employer's jobs of the search file become "excluded" with the note
-    exclusion_note gives, by track.py set --file (one tracker write; the command the skill's step used by hand). A
-    job already excluded with that note, sent, or ended is left as it is, so a second run writes nothing."""
+    exclusion_note gives and the reason code employer-excluded beside it, by track.py end --file (one tracker write,
+    0.67.0; set --file before). A job already excluded with that note, sent, or ended is left as it is, so a second
+    run writes nothing."""
     import subprocess
     import tempfile
     from trackerlib import ENDED_STATUS, note_key
@@ -306,7 +308,7 @@ def record_excluded(env, excluded, jobs_of, rule_set):
             elif row.get("status") == "excluded" and row.get(note_field, "") == note:
                 same += 1
             elif row.get("status") not in ("submitted",) + ENDED_STATUS:
-                lines.append(f"{job_id}\texcluded\t{note}\n")
+                lines.append(f"{job_id}\temployer-excluded\t\t{note}\n")
             else:
                 same += 1
     if lines:
@@ -315,15 +317,22 @@ def record_excluded(env, excluded, jobs_of, rule_set):
             fh.write("".join(lines))
         try:
             res = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                                     "track.py"), "set", "--file", batch,
+                                                                     "track.py"), "end", "--file", batch,
                                   "--env", env.file], capture_output=True, text=True, encoding="utf-8")
         finally:
             os.remove(batch)
-        if res.returncode:
-            sys.exit(f"track.py set --file failed: {res.stderr.strip()[-300:]}")
-    print(f"recorded excluded: {len(lines)} job{'s' if len(lines) != 1 else ''} of {len(excluded)} employer"
-          f"{'s' if len(excluded) != 1 else ''} (track.py set --file); {same} already so or sent or ended"
-          + (f"; {absent} not in the tracker" if absent else ""))
+        # A line track.py left out (an id on two rows) is said and not counted as recorded (0.67.0); a file of only
+        # such lines is no failure.
+        refused = [x for x in res.stdout.splitlines() if ", not changed: " in x]
+        if res.returncode and not (refused and "no line could be written" in res.stderr):
+            sys.exit(f"track.py end --file failed: {res.stderr.strip()[-300:]}")
+        for line in refused:
+            print(line)
+    written = len(lines) - len(refused) if lines else 0
+    print(f"recorded excluded: {written} job{'s' if written != 1 else ''} of {len(excluded)} employer"
+          f"{'s' if len(excluded) != 1 else ''} (track.py end --file); {same} already so or sent or ended"
+          + (f"; {absent} not in the tracker" if absent else "")
+          + (f"; {len(refused)} not changed (named above)" if lines and refused else ""))
 
 
 if cmd == "merge":

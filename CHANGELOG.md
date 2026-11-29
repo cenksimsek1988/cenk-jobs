@@ -6,6 +6,57 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.67.0] - 2026-11-29
+
+Status groups named once, a reason code for an ended job, three enums. Commit 14 of the token refactor's plan, part
+one (finding F16). No file changes its shape: each new field stands beside the field it will replace, and a row
+without it is read as before. A job ended by an older command carries no code and is read by its note's words.
+
+### Added
+
+- `tracker.schema.json`: the status groups `status_open`, `status_waiting`, `status_to_send`, `status_ready`,
+  `status_sent`, `status_ended`; `trackerlib.py`: `is_open`, `is_waiting`, `is_to_send`, `is_ready`, `is_sent`,
+  `is_ended`, `is_over` read from them. Example: `is_ended("skipped")` is true.
+- An ended job's `reason` (15 codes) and `reason_detail` (a job id, a setting's key, a range; at most 60
+  characters), on the row and its history row, beside the note. Example: `reason: repost`, `reason_detail: J7`.
+- `track.py end <id> <reason> [<detail>] ["<note>"]`: the code's status (skipped, excluded, closed, declined or
+  failed), the code and the detail; an unknown code or a detail over 60 characters is refused. `end --file`: many
+  in one write. Example: `track.py end J8 pay-band "EUR 50-60k"`.
+- The codes written by the scripts that end a job: `track.py sync` and `regrade` (a fit skip: `fit-hard`,
+  `fit-cut-apply-fits`, `fit-cut-long-shots`, else `fit-skip`), `collect_postings.py --add` (`repost`,
+  `duplicate`, `location`, `fit-hard`, `employer-limit`, else `other`), `employer.py check --brief --record`
+  (`employer-excluded`), `questions.py record` (`employer-excluded`, `person-declined`).
+- `platform_key`, `cv_variant` and `mode_key` (`trackerlib.platform_key`, `cv_variant`, `mode_key`; a text none
+  matches, or a negation such as `not remote`, gives `other` or `unknown`): `track.py sync` writes them into a
+  prepared job beside `platform`, `variant` and `setup`; the form step's schema takes `platform_key`. An agent's
+  key outside the list is mapped and counted, a job without a platform's too (`other`). Example: `LinkedIn to
+  company site` gives `company-site`.
+
+### Changed
+
+- The nine status lists of the review's 3.1 call the helpers; each answers every status as before (the tests
+  compare them), and so does `views.py`'s queue list (`is_to_send`). `variants.py`'s `PASSED` and `DROPPED`,
+  `views.py`'s needs-person and needs-captcha pair and `tune.py`'s skipped, closed and declined stay their own
+  lists: none is a group.
+- The readers of a note's first words read the code first and fall back to the words: `reposts.py`'s fit cache,
+  `choices.setting_cut` (with it `track.py reopen` and `collect_postings.py`'s tracked jobs), `choices.regraded`.
+  An unknown code (a newer plugin's), or one whose status is not the row's, falls back to the words. Example:
+  `reason: repost` on a `found` row is read by its note.
+- A cut's key is its sentence's first word, by words and by code: `weak` is `WEAK_PER_DAY`, else
+  `LONG_SHOTS_PER_DAY`.
+- `track.py set` writes no code; a new status or note it sets removes one. `reopen` and `wait` remove it.
+- `track.py add` and `set`: `platform_key=`, `mode_key=` and `cv_variant=` take a key of their list (`other` too),
+  else are refused with it; `cv=` and `platform=` also write `cv_variant` and `platform_key`. `mode=` stays free
+  text. Example: `mode="Hybrid, 2 days"`.
+- An unknown code is echoed masked and cut to 40 characters (`end`, `end --file`).
+- A question's status `done` is read as `answered` and written as `answered` at the next save of `questions.py`.
+- `employer.py check --record` says `(track.py end --file)` in its line; a line `end --file` refuses is printed
+  and not counted as recorded, as `collect_postings.py --add` prints it. Example: `end --file: line 1, X1, not
+  changed: the id is on 2 rows`.
+- `references/filling-session.md`: a form's pay band is `track.py end <id> pay-band "<range>"`; `RULES/tools.md`
+  names `end`; `RULES.md` (a paid plan) and `skills/apply` (an employer's limit) name `track.py end <id> paid-plan`
+  and `employer-limit`.
+
 ## [0.66.0] - 2026-11-29
 
 The master record's migration. Commit 13 of the token refactor's plan, part two (finding F17):

@@ -13,11 +13,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, expand_row, flat_jobs, login_of,  # noqa: E402
-                        needs_of, pipeline_entry, site_key, step_done, waits_on_person)
+                        is_to_send, needs_of, pipeline_entry, site_key, step_done, waits_on_person)
 
 OK_LOGIN = ("connected", "signed-in")
 ORDER = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
-WAITING = ("pending", "to-apply", "account-needed", "needs-person", "needs-captcha")  # fits not sent yet
 FIELDS = ("pipeline", "todo", "login", "folder")  # what get() works out, beside the row's own keys
 LIMIT = 30  # lines a list prints before its count
 
@@ -238,7 +237,7 @@ def queue(rec):
             room[rec.grade(j)] -= 1
     reached = el.at_limit(env, rec.jobs) if env.get("EMPLOYER_CHECKS") else {}
     batch, held = [], []
-    waiting = [j for j in rec.jobs if j.get("status") in WAITING and (j.get("status") != "pending" or "prep" in j
+    waiting = [j for j in rec.jobs if is_to_send(j.get("status")) and (j.get("status") != "pending" or "prep" in j
                                                                       or j.get("details"))]
     for row in sorted(waiting, key=lambda j: (ORDER.get(rec.grade(j), 4), j["id"])):
         job = rec.full(row)
@@ -262,6 +261,7 @@ def queue(rec):
         # takes no account) asks for none.
         sign_in = job.get("status") == "account-needed" \
             or (bool(site) and state not in OK_LOGIN + ("no row", "excluded"))
+        # Its own pair, no group: a wait on the person other than a sign-in, which the site part above names.
         if job.get("status") in ("needs-person", "needs-captcha") or needs:
             rnd = 3
         elif sign_in:

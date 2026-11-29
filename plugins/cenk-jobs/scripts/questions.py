@@ -88,6 +88,7 @@ import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
 import careerlib  # noqa: E402
 from trackerlib import ENDED_STAGE, collapse_row, expand_row, flat_jobs, is_company_shape  # noqa: E402
+from trackerlib import is_ended, is_over  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
@@ -95,10 +96,10 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 KINDS = ("fact", "job", "decision", "general")
-DONE = ("submitted", "excluded", "skipped", "closed", "declined", "failed")  # job statuses
-# Question statuses shown under Done; "done" is an older word for answered (seen in a record, 17 Nov). A dropped
-# question (nobody needs it any more) shows there too, with its note, so it never leaves the page unsaid.
-HANDLED = ("answered", "closed", "done")
+# Question statuses shown under Done. "done" is an older word for answered (seen in a record, 17 Nov): read as answered
+# at load and never written (0.67.0). A dropped question (nobody needs it any more) shows there too, with its note,
+# so it never leaves the page unsaid.
+HANDLED = ("answered", "closed")
 SHOWN_DONE = HANDLED + ("dropped",)
 KEEP_DONE_DAYS = 7  # a handled question stays on the page this long, with its note
 args = sys.argv[1:]
@@ -238,7 +239,7 @@ def asks(tracker, pipeline):
     for job in flat_jobs(tracker):
         company = job.get("company", "")
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
-        if not entry or entry.get("stage") in ENDED_STAGE or job.get("status") in DONE[1:]:
+        if not entry or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
             continue
         if company in out:
             out[company]["jobs"].append(job["id"])
@@ -263,10 +264,10 @@ def asks(tracker, pipeline):
 
 
 def ended_jobs(tracker, pipeline):
-    """({job id: applied date} of the jobs sent, set of the jobs sent or ended): a DONE status or a PIPELINE row."""
+    """({job id: applied date} of the jobs sent, set of the jobs sent or ended): is_over or a PIPELINE row."""
     flat = flat_jobs(tracker)
     sent = {j["id"]: j.get("applied") or "" for j in flat if j.get("status") == "submitted" or j["id"] in pipeline}
-    return sent, set(sent) | {j["id"] for j in flat if j.get("status") in DONE}
+    return sent, set(sent) | {j["id"] for j in flat if is_over(j.get("status"))}
 
 
 def ended_text(job_ids, tracker, pipeline, names):
@@ -330,6 +331,9 @@ data, QBASE = recordlib.load(env, "questions", {
               "(written into the records), closed (its jobs were sent first) or dropped.",
     "questions": {}})
 qs = data["questions"]
+for q in qs.values():  # "done" is read as answered; a save writes answered (0.67.0)
+    if isinstance(q, dict) and q.get("status") == "done":
+        q["status"] = "answered"
 
 if args[0] == "add":
     if len(args) < 3 or args[1] not in KINDS:
@@ -438,7 +442,7 @@ elif args[0] == "build":
         if q["kind"] == "decision" and q["status"] == "open" and not q.get("manual") and q.get("employer") not in asked:
             q.update(status="dropped", dropped=today, noted_at=now,
                      note="Dropped: no application waits on this decision now.")
-    # A job question whose jobs all ended (the asks() rule: a DONE status or a PIPELINE row), so nobody answers it for
+    # A job question whose jobs all ended (the asks() rule: is_over or a PIPELINE row), so nobody answers it for
     # nothing: closed with a note when one was sent, else dropped with a note. One the person chose to discuss stays
     # open, with what happened to its jobs: only the person drops it.
     sent, ended = ended_jobs(tracker, pipeline)
@@ -470,7 +474,7 @@ elif args[0] == "build":
     # last record (seen 20 Nov 2026: "2 to discuss" with none left).
     handled = dict(data.get("handled") or {"at": "", "summary": ""})
     handled["recorded_at"] = handled.get("recorded_at") or max(
-        (q.get("noted_at", "") for q in qs.values() if q["status"] in ("answered", "done")), default="")
+        (q.get("noted_at", "") for q in qs.values() if q["status"] == "answered"), default="")
     recorded = re.match(r"\d+ recorded", handled.get("summary") or "")
     if recorded:
         talks = sum(1 for x in qs.values() if x["status"] == "open" and x.get("discuss"))
@@ -612,7 +616,7 @@ else:  # record, answer
                 print(f"{qid}: skipped (a decision is allow or exclude)")
                 continue
             print(call("employer.py", "decide", q["employer"], answer, q["category"]))
-            waiting = [j for j in q.get("jobs", []) if (jobs.get(j) or {}).get("status") not in DONE or
+            waiting = [j for j in q.get("jobs", []) if not is_over((jobs.get(j) or {}).get("status")) or
                        (answer == "allow" and (jobs.get(j) or {}).get("status") == "excluded")]
             note = (f"Allowed: {q['employer']} is cleared by your decision; going on: {titles(waiting)}."
                     if answer == "allow" else
@@ -620,9 +624,9 @@ else:  # record, answer
                     + (f"not sent and excluded: {titles(waiting)}." if waiting else "its jobs were excluded already."))
             for job_id in q.get("jobs", []):
                 status = (jobs.get(job_id) or {}).get("status")
-                if answer == "exclude" and status not in DONE:
-                    call("track.py", "set", job_id, "excluded",
-                        f"employer excluded: your decision ({source}, {q.get('category_label', '')}), {today}")
+                if answer == "exclude" and not is_over(status):
+                    call("track.py", "end", job_id, "employer-excluded", q.get("category", "")[:60],
+                         f"employer excluded: your decision ({source}, {q.get('category_label', '')}), {today}")
                 elif answer == "allow":
                     if status == "excluded":
                         call("track.py", "set", job_id, "pending",
@@ -699,8 +703,9 @@ else:  # record, answer
                     collapse_row(tracker_path, row, job, is_company_shape(tracker))
                     changed["tracker"] = True
             for job_id in q.get("jobs", []):
-                if answer == "decline" and (jobs.get(job_id) or {}).get("status") not in DONE:
-                    call("track.py", "set", job_id, "declined", f"your answer ({source}): {q['text']} - no, {today}")
+                if answer == "decline" and not is_over((jobs.get(job_id) or {}).get("status")):
+                    call("track.py", "end", job_id, "person-declined", "",
+                         f"your answer ({source}): {q['text']} - no, {today}")
                 elif answer != "decline":
                     go_on.append(job_id)
         else:
@@ -729,7 +734,7 @@ else:  # record, answer
                            "summary": f"{handled} recorded" + (f", {talks} to discuss" if talks else "")}
     flush()
     # Only jobs still to send: one this round excluded (an "exclude" answer) does not go on.
-    go_on = sorted({j for j in go_on if (jobs.get(j) or {}).get("status") not in DONE})
+    go_on = sorted({j for j in go_on if not is_over((jobs.get(j) or {}).get("status"))})
     lists = (("go on with:", " ".join(go_on)),
              ("delete these answers on the page (their questions stay as done; then run build):", " ".join(delete)),
              ("discuss with the person:", "; ".join(discuss)),

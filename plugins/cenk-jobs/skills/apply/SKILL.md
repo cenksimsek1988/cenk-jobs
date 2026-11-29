@@ -45,7 +45,8 @@ waits on the person.
 - Every fitting role at one employer is applied to at the same time: never wait for one application there to
   finish before sending the next. An employer that states an application limit (its careers page or form: "up to
   3 applications in 60 days"): count its sent jobs in that window, apply to the best-graded roles within it, and
-  record each role left out: `track.py set <id> skipped "<employer>'s limit: 3 applications in 60 days"`. Save the
+  record each role left out: `track.py end <id> employer-limit "" "<employer>'s limit: 3 applications in 60
+  days"`. Save the
   limit on the employer with its window in days (`employer.py limit "<employer>" 3 60`): while its jobs sent in
   those days reach it, the search leaves its other roles out and `track.py sync` holds them ("held: <id> |
   <employer> | ... (its limit)"). A limit with no window stays until `limit "<employer>" 0`.

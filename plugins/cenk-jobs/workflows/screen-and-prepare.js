@@ -232,6 +232,11 @@ async function withOwn(c, final, only) {
 // answers[].key (0.63.0): the key of form_answers an answer is, word for word; an answer from anything else has
 // none. track.py sync compares each keyed answer with the record and reports what differs; it decides nothing: a
 // key that equals the record does not prove that the key fits the question, so the reviewer reads every job.
+// The platform keys (0.67.0), as templates/schemas/tracker.schema.json lists them (the tests compare the two): the
+// form step writes one beside the free platform; track.py sync maps one outside the list from the platform.
+const PLATFORM_KEYS = ['linkedin', 'linkedin-easy-apply', 'greenhouse', 'ashby', 'lever', 'workday', 'workable',
+  'teamtailor', 'smartrecruiters', 'recruitee', 'personio', 'bamboohr', 'successfactors', 'himalayas', 'indeed',
+  'email', 'company-site', 'other']
 const PREP_SCHEMA = {
   type: 'object',
   properties: {
@@ -239,7 +244,8 @@ const PREP_SCHEMA = {
     jobs: { type: 'array', items: { type: 'object', properties: {
       id: { type: 'string' }, title: { type: 'string' }, apply_url: { type: 'string' },
       action: { type: 'string', enum: ['apply', 'skip'] }, reason: { type: 'string' },
-      platform: { type: 'string' }, variant: { type: 'string' }, salary: { type: 'integer' }, setup: { type: 'string' },
+      platform: { type: 'string' }, platform_key: { type: 'string', enum: PLATFORM_KEYS },
+      variant: { type: 'string' }, salary: { type: 'integer' }, setup: { type: 'string' },
       cv_pdf: { type: 'string' }, letter_pdf: { type: 'string' }, letter_txt: { type: 'string' },
       answers: { type: 'array', items: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' }, key: { type: 'string' } }, required: ['question', 'answer'] } },
       needs: { type: 'array', items: { type: 'string' } },
@@ -540,7 +546,7 @@ FOR EACH OF THESE JOBS:
 1. setup: the city and mode, with the assumptions the pay rule needs. Keep its id, title, apply_url, platform and variant exactly as given: never change a CV file, and cv_pdf is the file the CV versions give for that variant. A salary of 0 (the form asks no pay) stays 0, with no ${FX}. A job with pay_typed (beside its field pay in ${c.jobs_file || A.searchFile}: its pay figure rounded up until its significant part ends in 0 or 5) whose salary from the fit check is that pay figure's amount and whose form asks pay in that pay figure's currency, or names none: its salary is pay_typed, with no ${FX}. Any other salary (it is not the pay figure's amount, the form's currency differs, or the job has no pay_typed) keeps its value from the fit check and becomes the figure the form gets: run ${FX} <salary> <its currency> <the form's currency> --per <year|month|day|hour> and keep the number after "typed:" (rounded up the same way; example: 87920 USD a year, typed 90000). Its currency and period are those of the job's pay figure (field pay; example: "75000 EUR gross a year" is EUR, year), else the pay rule's in the record. If ${FX} fails, keep the salary and add "fx: <its error>" to needs.
 2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; years of experience (in total or of a skill) only from form_answers.years_of_experience, the record's one line for them (example: "Java 9, Spring 7, total 12"), never counted again from the dates: a skill it does not name goes into needs as "years: <skill>"; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:" (an expected pay in the salary's own currency and period is the salary itself, with no ${FX}). Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>". Each answer that is the value of form_answers.<key> word for word names that key as its key (example: {"question": "Notice period", "answer": "1 month", "key": "notice_period"}), and every other answer (from another part of the record, reworded, a part of a value, a select's option in other words) has no key.
 3. Leave the letter and the free text to the writer: letter_pdf and letter_txt ""; each question of kind free_text goes into needs word for word as "essay: <the question>"; notes say "no letter field" when the fit check found none. If the site needs a candidate account or a platform sign-in (not LinkedIn), say so in needs.
-platform = Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable, Personio, Teamtailor, HiBob, BambooHR, LinkedIn Easy Apply, LinkedIn to company site, Workday, SuccessFactors, a freelance platform's name, email, or the site's name.
+platform = Ashby, Greenhouse, Lever, Recruitee, SmartRecruiters, Workable, Personio, Teamtailor, HiBob, BambooHR, LinkedIn Easy Apply, LinkedIn to company site, Workday, SuccessFactors, a freelance platform's name, email, or the site's name; platform_key = its key: ${PLATFORM_KEYS.join(', ')} (other when none is it).
 OUTPUT: do NOT put the result as JSON in your reply and do not call a StructuredOutput tool. Write ONLY these jobs, each with action "apply", review "due", letter_pdf "" and letter_txt "", as JSON with exactly the fields of this schema: ${JSON.stringify(PREP_SCHEMA)}
 The file: ${fileOf(c.name)} (forward slashes in every path you store). Write it ${JSON_WRITE}. Then reply with one line: the file path.`
 

@@ -60,7 +60,7 @@ import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import profilelib  # noqa: E402
 from trackerlib import (applied_on, companies, expand_company, expand_row, is_company_shape,  # noqa: E402
-                        load_settings, needs_of, note_key, pipeline_entry, step_done, waits_on_person)
+                        load_settings, needs_of, note_key, pipeline_entry, step_done, waits_on_person, is_open)
 
 args = sys.argv[1:]
 env = jsenv.load(args[args.index("--env") + 1] if "--env" in args else None, __file__)
@@ -305,7 +305,10 @@ def old_names(job, prefix, title=""):
 
 
 def open_label(status):
-    return OPEN.get(status) or ("waiting on you" if waits_on_person(status) else "")
+    """The folder label of an open job (is_open), or of an older "needs-<word>" one; "" for any other."""
+    if not (is_open(status) or waits_on_person(status)):
+        return ""
+    return OPEN.get(status) or "waiting on you"
 
 
 def earlier_notes(job):

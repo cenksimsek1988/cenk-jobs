@@ -54,6 +54,8 @@ if __name__ == "__main__":
 
 STEPS = ("fit", "quick", "screen", "verify", "judge", "form", "writer", "review", "review_plain", "main")
 FIT_PROMPTS = ("v1", "v2")  # the fit prompt's versions (screen-and-prepare.js): v1 is the default
+# good_fit's own lists, no status group (tracker.schema.json): PASSED, a history status that shows the job passed
+# the fit (needs-captcha is not one); DROPPED, the two verdicts that undo it (closed or failed still count).
 PASSED = ("to-apply", "needs-person", "account-needed", "submitted")
 DROPPED = ("skipped", "excluded")
 

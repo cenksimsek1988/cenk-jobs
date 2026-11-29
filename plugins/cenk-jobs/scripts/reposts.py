@@ -28,13 +28,16 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import companies, job_urls  # noqa: E402
+from trackerlib import FIT_CODES, companies, job_urls, reason_code  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 FIT_CACHE_DAYS = 30  # a fit skip this recent stands for the same employer and title found again
+# The reason codes of a fit skip (0.67.0): a row with one counts as one, a row with another code does not; a row
+# with no code, or one this plugin does not know, counts when its note starts "fit:", as before.
+FIT_SKIP_CODES = FIT_CODES + ("pay-band",)
 # A hiring system's own id of a vacancy, wherever its link is shown: (system, pattern with the id as group 1).
 VACANCY = (
     ("greenhouse", re.compile(r"(?i)greenhouse\.io/(?:embed/job_app\?(?:[^#]*&)?token=|[^/?#]+/jobs/)(\d{4,})")),
@@ -104,8 +107,10 @@ class Index:
             note = last.get("note") or last.get("outcome") or ""  # the older tracker shape keeps it in "outcome"
             vacancies = {v for v in map(vacancy_id, job_urls(job)) if v}
             # A cut by a setting the person no longer has (choices.setting_cut) is no fit skip any more (0.46.0).
-            if job.get("status") == "skipped" and str(note).startswith("fit:") \
-                    and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env):
+            code = reason_code(job)
+            fit_skip = code in FIT_SKIP_CODES if code else str(note).startswith("fit:")
+            if job.get("status") == "skipped" and fit_skip \
+                    and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env, job):
                 name = job.get("company") or company.get("name", "")
                 for k in employer_keys(env, name, self.employers):
                     self.fit_skipped.setdefault((k, title_key(job.get("title", ""))), job["id"])

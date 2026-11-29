@@ -16,7 +16,9 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     apply_url, location, date, found_by, text_file?, questions_file?}]}]}): at most MAX_NEW_PER_RUN (default 30)
     jobs, newest first, then the tracker's found jobs from earlier runs that were never prepared, whoever found them
     (a script, an agent, track.py add --file); the rest wait for the next run.
-    --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>).
+    --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>); one
+    left out is skipped with its sentence and the reason code beside it (track.py end --file; example: "repost of
+    J7" -> repost, detail J7; a location -> location; one that matches no kind -> other).
     --linkedin <dir>: the LinkedIn rows' pages, read in the person's signed-in Chrome (linkedin.py plan,
     references/sites/linkedin-search.md): <dir>/<row id>.json, {"postings": [{title, company, place, date, url,
     text}]}. A LinkedIn row without its file is not read and stays due; no script reads LinkedIn.
@@ -554,6 +556,19 @@ def left_kind(why):
     return next((kind for words, kind in rules if words in why or why.startswith(words)), "other")
 
 
+# The reason code of each kind of left_kind (0.67.0): what --add records beside the sentence.
+LEFT_CODES = {"repost": "repost", "skipped for fit before": "duplicate", "seen before": "duplicate",
+              "found twice": "duplicate", "other language": "fit-hard", "employer's limit": "employer-limit",
+              "location": "location", "other": "other"}
+
+
+def left_code(why):
+    """(code, detail) of a left-out sentence: the detail is the job id it names. Example: "repost of J7" ->
+    ("repost", "J7"); "the same job as P1 (found twice this run)" -> ("duplicate", "P1")."""
+    named = re.match(r"(?:repost of |the same job as )([^\s,]+)", why)
+    return LEFT_CODES.get(left_kind(why), "other"), (named.group(1)[:60] if named else "")
+
+
 def left_counts(left, title_left, seen_before):
     """{reason: n} for the left-out counts line, the title rules and the links seen before first."""
     out = {"title rule": title_left, "seen before": seen_before}
@@ -944,11 +959,15 @@ def place_ok(place, places, regions):
     return not places or title_has(where, places)
 
 
-def run(script, *more):
+def run(script, *more, none_written_ok=False):
+    """The script's output; its failure ends this script. none_written_ok: a --file command that could write no line
+    (each line named in its output) is no failure."""
     cmd = [sys.executable, "-I", os.path.join(HERE, script), *more, "--env", ENV.file]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if res.returncode == 3:  # STALE (recordlib): another command wrote the file meanwhile; once more, on the new one
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    if res.returncode and none_written_ok and "no line could be written" in res.stderr:
+        return res.stdout
     if res.returncode:
         sys.exit(f"{script} {' '.join(more[:2])} failed: {res.stderr.strip()[-300:]}")
     return res.stdout
@@ -964,7 +983,7 @@ def tracked_keys():
     out = {}
     for j in jobs:
         note = str(j.get("note") or j.get("outcome") or "")
-        if j.get("status") == "closed" or (j.get("status") == "skipped" and choices.setting_cut(note, ENV)):
+        if j.get("status") == "closed" or (j.get("status") == "skipped" and choices.setting_cut(note, ENV, j)):
             continue
         tk = reposts.title_key(j.get("title", ""))
         for k in reposts.employer_keys(ENV, j.get("company", ""), {}):
@@ -1313,12 +1332,18 @@ def main():
                 f"search={p['search']}",
                 *([f"location={p['location']}"] if p["location"] else []), *([f"date={p['date']}"] if p["date"] else []))
     if add and left:
-        # One tracker write for every posting left out: it is in the tracker, so it is never "new" again.
+        # One tracker write for every posting left out: it is in the tracker, so it is never "new" again. Each is
+        # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.
         batch = os.path.join(os.path.dirname(ENV.path("TRACKER")), ".collect-left.tsv")
         with open(batch, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("".join(f"{k}\tskipped\t{v}\n" for k, v in left.items()))
+            fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{v}\n" for k, v in left.items()))
         try:
-            run("track.py", "set", "--file", batch)
+            said = run("track.py", "end", "--file", batch, none_written_ok=True)
+            # A line track.py left out is said, never lost unsaid (0.67.0). Example: "end --file: line 2, P1, not
+            # changed: the id is on 2 rows".
+            for line in said.splitlines():
+                if ", not changed: " in line:
+                    print(line)
         finally:
             os.remove(batch)
     # Marked read only now: a search whose postings failed to be written stays due, so none is lost to its date.

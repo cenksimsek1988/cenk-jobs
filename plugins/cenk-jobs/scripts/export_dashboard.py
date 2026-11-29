@@ -117,7 +117,7 @@ import records  # noqa: E402
 import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
-                        flat_jobs, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
+                        flat_jobs, is_ready, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
 from trackerlib import made_by_sync, site_key  # noqa: E402
 import cli  # noqa: E402
 
@@ -160,7 +160,7 @@ EVERY_CALL = ("connectors not checked",)
 def open_job(status):
     # Jobs that wait on the person (account-needed, needs-person, needs-captcha, an older "needs-<name>"), or are
     # ready to send.
-    return waits_on_person(status) or status == "to-apply"
+    return is_ready(status) or waits_on_person(status)
 
 
 def plain(text):

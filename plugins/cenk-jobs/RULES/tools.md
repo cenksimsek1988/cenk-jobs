@@ -7,9 +7,10 @@ folder>/job-search.env"`.
 
 ## Records
 
-- `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), wait, todo (add, done,
-  list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the fits not sent
-  yet in the apply order's rounds), brief (`--out <dir>`: an applier's brief as a file), list (`--open`,
+- `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), end (an ended job's
+  reason code beside its note: `end <id> <reason> [<detail>] ["<note>"]`; example: `end J8 repost J7`), wait,
+  todo (add, done, list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the
+  fits not sent yet in the apply order's rounds), brief (`--out <dir>`: an applier's brief as a file), list (`--open`,
   `--count`, `--employer`), summary, replies, sync
   (a screening run's journal; then a script check of the prepared answers, reported only: the keyed answers
   against the record, a pledge, a select's options, the guarded items, the salary. It changes no job. Example:

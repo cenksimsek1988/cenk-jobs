@@ -56,7 +56,6 @@ ROWS = {"logins": ("logins", "id"), "sessions": ("sessions", "id"), "searches": 
         "questions": ("questions", None), "employer-checks": ("employers", None)}
 ROW_DEF = {"tracker": "job", "pipeline": "entry", "logins": "login", "questions": "question", "sessions": "session",
            "searches": "search", "employer-checks": "employer"}
-WAITING = ("account-needed", "needs-person", "needs-captcha")  # a job in one of these has waits_on
 STALE_EXIT = 3
 LOGGED_IDS = 50
 _MISSING = object()
@@ -302,6 +301,9 @@ def schema(kind):
 def vocabulary(kind, name):
     """A vocabulary of a kind's schema, as a tuple. Example: vocabulary("tracker", "status")."""
     return tuple(schema(kind)["$defs"][name]["enum"])
+
+
+WAITING = vocabulary("tracker", "status_waiting")  # a job in one of these has waits_on (trackerlib.is_waiting)
 
 
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}

@@ -49,9 +49,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   letter field), then resume the applier with its copy.
 - A bot check: `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once the person
   passes it in the same Chrome profile, try again there.
-- A pay band only the form shows, more than 10% under the pay rule's figure, is a hard pay gap: `track.py set <id>
-  skipped "fit: a hard gap: pay: the form's band is <range>"`, so a repost of the job is not screened again within
-  `FIT_CACHE_DAYS` (30).
+- A pay band only the form shows, more than 10% under the pay rule's figure, is a hard pay gap: `track.py end <id>
+  pay-band "<range>"`, so a repost of the job is not screened again within `FIT_CACHE_DAYS` (30).
 - A pick above the evidence, or a hypothetical question: say so to the person in plain words before an option is
   proposed. Example: "How comfortable would you be doing that tomorrow?" asks how ready the person is, not for a
   meeting tomorrow.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "QUESTIONS: questions for the person, by question id",
-  "description": "Written by questions.py (recordlib.py). done is an older word for answered.",
+  "description": "Written by questions.py (recordlib.py). done is an older word for answered: read as answered, never written.",
   "type": "object",
   "properties": {
     "_about": {"type": "string"},

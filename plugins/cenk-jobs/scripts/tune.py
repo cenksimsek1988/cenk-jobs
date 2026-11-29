@@ -316,6 +316,7 @@ class Context:
         prep = expand_row(self.env.path("TRACKER"), job).get("prep") or {}
         if prep.get("requirements") is not None or prep.get("gaps") is not None:
             return self.graded(prep)
+        # Its own list, no group: excluded is answered above, and a failed job is no verdict on the posting.
         if job.get("status") in ("skipped", "closed", "declined"):
             return "skip"
         return job.get("grade") if job.get("grade") in GRADES else ""

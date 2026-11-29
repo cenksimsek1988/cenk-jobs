@@ -57,7 +57,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import applied_on, flat_jobs, no_pay, note_key, site_of  # noqa: E402
+from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -155,9 +155,6 @@ def week(day):
     return f"{y}-W{w:02d}"
 
 
-RULE_STAGES = ("excluded", "submitted", "skipped", "closed", "declined", "failed")
-
-
 def turned_down(jobs, pipeline):
     """Jobs the employer rules turned down: before applying, withdrawn after applying, and waiting on a discuss."""
     rule_set = el.rules(env)
@@ -195,7 +192,7 @@ def turned_down(jobs, pipeline):
                 found = [{"category": p["category"], "origin": found[0]["origin"] if found else "decision"}]
         elif job.get("status") == "excluded" and not sent:
             target, found = before, why(company)
-        elif not sent and job.get("status") not in RULE_STAGES:
+        elif not sent and not is_over(job.get("status")):
             if el.decide(env, company, el.lookup(env, company, facts="flagged"), rule_set)[0] != "discuss":
                 continue
             target = discuss

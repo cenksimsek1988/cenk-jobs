@@ -131,7 +131,7 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
   read in Gmail by the session and typed in the held tab. A sign-in or sign-up code stays the person's. A code is
   never printed: mask it. Example: `security code: ******`.
 - Never buy or start a plan, subscription, trial or credits on any site. A job that applies only through one is
-  skipped: `track.py set <id> skipped "applies only through <board> (paid plan)"`. Example: RemoteOK's and
+  skipped: `track.py end <id> paid-plan "" "applies only through <board> (paid plan)"`. Example: RemoteOK's and
   freelancermap's Apply (`references/sites/`).
 - Guarded items: date of birth, street address, references, criminal record, relatives at the company, health.
   Preparation never answers one: it goes into the job's needs, unless the person's setting `form_facts` (their

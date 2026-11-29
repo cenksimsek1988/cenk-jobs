@@ -38,6 +38,9 @@ step_done(step)      the date a PIPELINE step was done ("yes" when no date is kn
                      "done" field (a date, written by track.py step <id> done), else a "how" that says done (older
                      records: records.py check names each one).
 The vocabularies (STATUSES, TODO_KINDS) come from templates/schemas/tracker.schema.json, where each is listed once.
+is_open, is_waiting, is_to_send, is_ready, is_sent, is_ended, is_over: the status groups (schema: status_<group>).
+reason_code(job)     an ended job's reason code (REASONS, 0.67.0), "" when none or unknown: then the note's words count.
+fit_reason(reason)   (code, detail) of a fit skip's reason. platform_key, mode_key, cv_variant: free text to a key.
 
 A split tracker (track.py split) keeps one summary row per job and per company; the rest sits in a detail file
 named by the row's "details" key (a path relative to the tracker's folder). Only this module knows that layout:
@@ -175,16 +178,175 @@ def no_pay(text):
     return re.sub(r"\s{2,}", " ", PAY.sub("[private]", text or "")).strip()
 
 
+# The status groups, each listed once in tracker.schema.json ($defs status_<group>). A helper is membership only;
+# waits_on_person also takes an older "needs-<word>" status. Example: is_ended("skipped") -> True.
+STATUS_GROUPS = {g: recordlib.vocabulary("tracker", "status_" + g)
+                 for g in ("open", "waiting", "to_send", "ready", "sent", "ended")}
+
+
+def is_open(status):
+    """Not sent and not ended: found, pending, to-apply and the waiting ones."""
+    return status in STATUS_GROUPS["open"]
+
+
+def is_waiting(status):
+    """Waits on the person: account-needed, needs-person, needs-captcha."""
+    return status in STATUS_GROUPS["waiting"]
+
+
+def is_to_send(status):
+    """A fit not sent yet: pending, to-apply and the waiting ones."""
+    return status in STATUS_GROUPS["to_send"]
+
+
+def is_ready(status):
+    """Prepared: to-apply and the waiting ones."""
+    return status in STATUS_GROUPS["ready"]
+
+
+def is_sent(status):
+    return status in STATUS_GROUPS["sent"]
+
+
+def is_ended(status):
+    """Over before it was sent: excluded, closed, declined, skipped, failed."""
+    return status in STATUS_GROUPS["ended"]
+
+
+def is_over(status):
+    """Sent or ended: nothing about getting it sent is left."""
+    return is_sent(status) or is_ended(status)
+
+
 def waits_on_person(status):
-    return status == "account-needed" or (status or "").startswith("needs-")
+    return is_waiting(status) or (status or "").startswith("needs-")
 
 
 # A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now).
 TODO_KINDS = recordlib.vocabulary("tracker", "todo_kind")
-ENDED_STATUS = ("excluded", "closed", "declined", "skipped", "failed")  # tracker statuses: over before it was sent
+ENDED_STATUS = STATUS_GROUPS["ended"]  # tracker statuses: over before it was sent
 # Every tracker status the plugin knows; another one (an older "needs-<name>") is a records.py check shape line.
 STATUSES = recordlib.vocabulary("tracker", "status")
 ENDED_STAGE = ("rejected", "closed", "declined")  # PIPELINE stages: over after it was sent
+
+# --- an ended job's reason code (0.67.0), beside its note -------------------------------------------------------------
+REASONS = recordlib.vocabulary("tracker", "reason")
+# The status track.py end sets for each code.
+REASON_STATUS = {"fit-hard": "skipped", "fit-cut-apply-fits": "skipped", "fit-cut-long-shots": "skipped",
+                 "fit-skip": "skipped", "pay-band": "skipped", "duplicate": "skipped", "repost": "skipped",
+                 "location": "skipped", "paid-plan": "skipped", "employer-limit": "skipped",
+                 "employer-excluded": "excluded", "posting-closed": "closed", "person-declined": "declined",
+                 "failed": "failed", "other": "skipped"}
+DETAIL_MAX = 60
+FIT_CODES = ("fit-hard", "fit-cut-apply-fits", "fit-cut-long-shots", "fit-skip")  # a skip by the fit check
+OWN_CODES = ("fit-hard", "fit-cut-apply-fits", "fit-cut-long-shots")  # a skip grade() made itself
+_CUT = re.compile(r"(long-shot|weak): \d+ soft gap.*\((LONG_SHOTS_PER_DAY|WEAK_PER_DAY)=0\)")
+
+
+def reason_code(job):
+    """The row's reason code, "" when it has none, one this plugin does not know (a newer one wrote it), or one
+    whose status is not the row's (another writer changed the status and left the code): the reader then reads the
+    note's words, as before 0.67.0. Example: reason repost on a found row -> ""."""
+    code = job.get("reason") if isinstance(job, dict) else None
+    if not (isinstance(code, str) and code in REASONS):
+        return ""
+    return code if REASON_STATUS[code] == job.get("status") else ""
+
+
+def reason_detail(job):
+    return str(job.get("reason_detail") or "") if reason_code(job) else ""
+
+
+def fit_reason(reason):
+    """(code, detail) of a fit skip's reason as choices.grade and the fit check write it, "fit: " or not. Example:
+    "long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go" -> ("fit-cut-long-shots", "LONG_SHOTS_PER_DAY")."""
+    text = re.sub(r"^fit:\s*", "", str(reason or "").strip())
+    if text.startswith("a hard gap"):
+        return "fit-hard", ""
+    if text.startswith("not a high fit (APPLY_FITS=high)"):
+        return "fit-cut-apply-fits", "APPLY_FITS"
+    cut = _CUT.match(text)
+    if cut:  # the key by the first word, as choices.setting_cut reads it: a weak fit's cut is WEAK_PER_DAY's
+        return "fit-cut-long-shots", "WEAK_PER_DAY" if cut.group(1) == "weak" else "LONG_SHOTS_PER_DAY"
+    return "fit-skip", ""
+
+
+def set_reason(job, code, detail=""):
+    """The code and its detail on a row (or a history row); no code: both removed."""
+    if code:
+        job["reason"] = code
+        if detail:
+            job["reason_detail"] = detail
+        else:
+            job.pop("reason_detail", None)
+    else:
+        job.pop("reason", None)
+        job.pop("reason_detail", None)
+
+
+# --- three enums (0.67.0), each beside the free field it will replace ----------------------------------------------
+PLATFORM_KEYS = recordlib.vocabulary("tracker", "platform_key")
+MODES = recordlib.vocabulary("tracker", "mode_key")
+# In order: the first that matches the platform's first part (login_of's split) names it.
+_PLATFORM = (("linkedin-easy-apply", r"easy apply"), ("greenhouse", r"greenhouse"), ("ashby", r"\bashby"),
+             ("lever", r"\blever\b"), ("workday", r"workday"), ("workable", r"\bworkable\b"),
+             ("teamtailor", r"team ?tailor"), ("smartrecruiters", r"smart ?recruiters"), ("recruitee", r"recruitee"),
+             ("personio", r"personio"), ("bamboohr", r"bamboo ?hr"), ("successfactors", r"success ?factors"),
+             ("himalayas", r"himalayas"), ("indeed", r"\bindeed\b"), ("email", r"\be-?mail\b|@"),
+             ("company-site", r"company'?s? (?:own )?(?:careers? )?(?:site|page|website)|careers? (?:site|page)|"
+                              r"\bown site\b|employer'?s? (?:own )?(?:site|website)"),
+             ("linkedin", r"linked ?in"))
+
+
+def platform_key(text):
+    """The platform key of a free platform text, "other" when none matches (never a guess). Example: "LinkedIn
+    Easy Apply" -> "linkedin-easy-apply"; "LinkedIn to company site" -> "company-site"; "Acme Jobs" -> "other"."""
+    text = str(text or "")
+    first = re.split(r"[(;,]", text)[0].strip() or text
+    return next((key for key, words in _PLATFORM if re.search("(?i)" + words, first)), "other")
+
+
+def mode_key(text):
+    """remote, hybrid or on-site when the text names one of them alone (hybrid with office days is hybrid), else
+    unknown. Example: "Rome, hybrid" -> "hybrid"; "Remote or hybrid" -> "unknown"."""
+    text = str(text or "")
+    if re.search(r"(?i)\b(?:not|non|no)[- ]+(?:fully[- ]+)?(?:remote|hybrid|on[- ]?site)\b", text):
+        return "unknown"  # a negation is never read as the mode it names: "Oslo, not remote", "non-remote"
+    remote = re.search(r"(?i)\bremote\b|\bwork from home\b|\bwfh\b", text)
+    hybrid = re.search(r"(?i)\bhybrid\b", text)
+    site = re.search(r"(?i)\bon[- ]?site\b|\bin[- ]office\b|\boffice[- ]based\b|\bin person\b", text)
+    if hybrid and not remote:
+        return "hybrid"
+    if remote and not hybrid and not site:
+        return "remote"
+    if site and not remote and not hybrid:
+        return "on-site"
+    return "unknown"
+
+
+def _variant_key(text):
+    """A CV variant's name, file or PDF as make_letter_pdf.py reads it. Example: "Jane-Doe-CV-Backend-Lead.pdf",
+    "2 Backend Lead.json" and "backend lead" -> "backend lead"."""
+    text = os.path.splitext(os.path.basename(str(text or "").replace("\\", "/")))[0]
+    text = text.split("-CV-", 1)[-1]
+    text = re.sub(r"^\d+\s+", "", text)
+    return re.sub(r"[\s_-]+", " ", text).strip().lower()
+
+
+def cv_variants(env):
+    """The CV variants of CV_VERSIONS_DIR ("<n> <Variant>.json"), as career_view.py cvs names them; () when none."""
+    folder = env.path("CV_VERSIONS_DIR") if env.get("CV_VERSIONS_DIR") else ""
+    names = sorted(n for n in os.listdir(folder) if n.endswith(".json") and n[0].isdigit()) \
+        if folder and os.path.isdir(folder) else []
+    return tuple(os.path.splitext(n)[0].split(" ", 1)[1] for n in names if " " in os.path.splitext(n)[0])
+
+
+def cv_variant(text, variants):
+    """The variant of variants that a variant name, CV file or PDF path names, "other" when none (never a guess)."""
+    key = _variant_key(text)
+    return next((v for v in variants if key and _variant_key(v) == key), "other")
+
+
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # "done" as a word in a step's "how" (older records), not "not done" or "to be done".
 _DONE_WORD = re.compile(r"(?i)(?<!not )(?<!to be )\bdone\b")
@@ -198,7 +360,7 @@ def pipeline_entry(pipeline, job_id):
 
 def ended(job, pipeline=None):
     status = job.get("status") or ""
-    if status in ENDED_STATUS:
+    if is_ended(status):
         return status, ""
     entry = pipeline_entry(pipeline, job.get("id"))
     if entry.get("stage") in ENDED_STAGE:

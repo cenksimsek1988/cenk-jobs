@@ -9723,8 +9723,9 @@ elif part == "check":
     found = [i for i, why in f63.CHECK if why and i != "G2"]
     assert len(found) == 33 and all(attached(jobs[i]) for i in found), found
     assert said["B1"] == "" and held(jobs["B1"])
+    # 0.67.0: sync writes platform_key, cv_variant and mode_key beside platform, variant and setup.
     assert all(set(j.get("prep", {})) <= set(f63.fit("x")) | set(f63.prep("x", [])) | {"grade", "score"}
-               for j in jobs.values())
+               | {"platform_key", "cv_variant", "mode_key"} for j in jobs.values())
     # No pay figure and no answer in any line of the three syncs.
     for name in SYNCS:
         private(out(name) + "\n".join(err(name)), name)
@@ -10281,9 +10282,9 @@ elif part == "record":
     assert err("record") == err("record2") == ["exit=0"], (err("record"), err("record2"))
     first, again = lines("record"), lines("record2")
     assert first[:4] == lines("brief") and again[:4] == lines("brief"), (first, again)
-    assert first[4:] == ["recorded excluded: 2 jobs of 2 employers (track.py set --file); 1 already so or sent or "
+    assert first[4:] == ["recorded excluded: 2 jobs of 2 employers (track.py end --file); 1 already so or sent or "
                          "ended; 1 not in the tracker"], first
-    assert again[4:] == ["recorded excluded: 0 jobs of 2 employers (track.py set --file); 3 already so or sent or "
+    assert again[4:] == ["recorded excluded: 0 jobs of 2 employers (track.py end --file); 3 already so or sent or "
                          "ended; 1 not in the tracker"], again
     x1 = job(f"{tmp}/t64-record.json", "X1")
     assert (x1["status"], x1["note"]) == ("excluded", "employer excluded: Defence industry"), x1
@@ -11856,6 +11857,590 @@ check "career_view migrate 0.66.0: STALE after the marker: this run's marker rem
 check "career_view migrate 0.66.0: a value no file can hold stops at the archive in one line" t66 surrogate
 check "career_view migrate 0.66.0: a backup that fails half-way leaves no file" t66 backup
 check "career_view migrate 0.66.0: a marker with a backup that is no text, or no steps, is one line" t66 notmarker
+# --- 0.67.0 (the plan's commit 14, part one): status groups, reason codes, three enums ---
+# h67: a made-up tracker with a job in every status (groups, readers, "the same before and after" on h67b, a copy
+# with the new fields); h67s: one run's journal for track.py sync; h67e: track.py end and set; h67r: employer.py
+# check --record; h67c: collect_postings.py --add; h67q: a question at done, and questions.py record.
+for h67 in h67 h67s h67e h67r h67q; do mkhome "$T/$h67" old; done
+mkhome "$T/h67c" flat
+cat >"$T/f67.py" <<'PYEOF'
+import copy
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+S = os.environ["SCRIPTS"]
+STATUSES = ["found", "pending", "to-apply", "account-needed", "needs-person", "needs-captcha", "submitted", "skipped",
+            "excluded", "failed", "closed", "declined"]
+ODD = ["needs-jane", "", None, "bogus", "done"]  # an older status, none, and words outside the vocabulary
+FIT = {"action": "apply", "grade": "high", "gaps": [], "platform": "Greenhouse", "variant": "Backend",
+       "apply_url": "https://example.com/apply",
+       "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]}
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def jobs_of(path):
+    data = load(path)
+    return {j["id"]: j for j in data.get("jobs") or [j for c in data.get("companies", []) for j in c["jobs"]]}
+
+
+def every_status():
+    """A job in every status at Acme Corp; the waiting ones with waits_on, the sent one with its date."""
+    out = []
+    for n, status in enumerate(STATUSES, 1):
+        job = {"id": f"A{n:02}", "title": f"Engineer {n}", "url": f"https://example.com/a{n}", "status": status,
+               "applied": "", "outcome": f"made up {status}", "date": f"2026-11-{n:02}",
+               "history": [{"date": "2026-11-01", "status": status, "outcome": f"made up {status}"}]}
+        if status not in ("found",):
+            job["prep"] = dict(FIT, id=job["id"], title=job["title"])
+            job["grade"] = "high"
+        if status in ("account-needed", "needs-person", "needs-captcha"):
+            job["waits_on"] = {"kind": {"account-needed": "account", "needs-person": "person",
+                                        "needs-captcha": "captcha"}[status], "since": "2026-11-20"}
+        if status == "submitted":
+            job["applied"] = "2026-11-21"
+        out.append(job)
+    # An older status naming the person, and a row whose mode is the free text build_app_folders.py shows.
+    out.append({"id": "A13", "title": "Engineer 13", "url": "https://example.com/a13", "status": "needs-jane",
+                "applied": "", "outcome": "made up needs-jane", "prep": dict(FIT, id="A13", title="Engineer 13")})
+    out.append({"id": "A14", "title": "Engineer 14", "url": "https://example.com/a14", "status": "pending",
+                "applied": "", "outcome": "fit: apply", "mode": "Hybrid, 2 days", "location": "Rome",
+                "prep": dict(FIT, id="A14", title="Engineer 14"), "grade": "high"})
+    return out
+
+
+def body(path, name):
+    """The source of one top-level function or assignment of a script, to run the real code of a script that
+    does its work on import."""
+    import ast
+    text = open(os.path.join(S, path), encoding="utf-8").read()
+    for node in ast.parse(text).body:
+        names = [node.name] if isinstance(node, ast.FunctionDef) else \
+            [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]
+        if name in names:
+            return ast.get_source_segment(text, node)
+    raise KeyError(name)
+
+
+def real(path, names, **known):
+    """The named functions and values of a script, run from its own source with the given names around them."""
+    space = dict(known)
+    for name in names:
+        exec(body(path, name), space)  # noqa: S102 - the plugin's own source
+    return space
+
+
+def groups():
+    """The nine places of 0.65.0 (and views.py's list), each called where it can be, against the old literal's
+    value, for every status and a few odd ones."""
+    import trackerlib as tl
+    import recordlib as rl
+    import export_dashboard as ed
+    old_wop = lambda s: s == "account-needed" or (s or "").startswith("needs-")  # noqa: E731 - 0.65.0's
+    old_open = {"needs-person": "waiting on you", "needs-captcha": "waiting on you (captcha)",
+                "account-needed": "needs your account on the site", "to-apply": "ready to send",
+                "pending": "not prepared yet", "found": "not prepared yet"}
+    folders = real("build_app_folders.py", ["OPEN", "open_label"], is_open=tl.is_open,
+                   waits_on_person=tl.waits_on_person)
+    assert folders["OPEN"] == old_open
+    done_old = ("submitted", "excluded", "skipped", "closed", "declined", "failed")
+    ended_jobs = real("questions.py", ["ended_jobs"], flat_jobs=tl.flat_jobs, is_over=tl.is_over)["ended_jobs"]
+    wait_kind = real("track.py", ["WAIT_KIND"])["WAIT_KIND"]
+    assert set(wait_kind) == set(tl.STATUS_GROUPS["waiting"]) == {"account-needed", "needs-person", "needs-captcha"}
+    places = {
+        # trackerlib.ended (ENDED_STATUS), called
+        "trackerlib ended": (lambda s: s in ("excluded", "closed", "declined", "skipped", "failed"),
+                             lambda s: tl.ended({"status": s})[0] != ""),
+        "trackerlib waits_on_person": (old_wop, tl.waits_on_person),
+        # recordlib.rules (WAITING), called: a job made waiting with no waits_on is a fault
+        "recordlib rules": (lambda s: s in ("account-needed", "needs-person", "needs-captcha"),
+                            lambda s: bool(rl.rules("tracker", "J", {"status": "earlier"},
+                                                    {"status": s, "applied": "2026-11-01"}))),
+        "track.py WAIT_KIND": (lambda s: s in {"account-needed": 1, "needs-person": 1, "needs-captcha": 1},
+                               tl.is_waiting),
+        # questions.py ended_jobs (DONE), its own source run
+        "questions.py ended_jobs": (lambda s: s in done_old,
+                                    lambda s: "J" in ended_jobs({"jobs": [{"id": "J", "status": s}]}, {})[1]),
+        "questions.py asks (DONE[1:])": (lambda s: s in done_old[1:], tl.is_ended),
+        "export_dashboard open_job": (lambda s: old_wop(s) or s == "to-apply", ed.open_job),
+        "track.py regrade": (lambda s: s in ("pending", "to-apply", "submitted") or old_wop(s),
+                             lambda s: tl.is_to_send(s) or tl.is_sent(s) or tl.waits_on_person(s)),
+        "usage.py turned_down (RULE_STAGES)": (lambda s: s in ("excluded", "submitted", "skipped", "closed",
+                                                                "declined", "failed"), tl.is_over),
+        "views.py queue (WAITING)": (lambda s: s in ("pending", "to-apply", "account-needed", "needs-person",
+                                                     "needs-captcha"), tl.is_to_send),
+    }
+    for s in STATUSES + ODD:
+        for name, (was, now) in places.items():
+            assert bool(was(s)) == bool(now(s)), (name, s)
+        # build_app_folders.open_label, its own source run: the same label as 0.65.0's expression
+        assert folders["open_label"](s) == (old_open.get(s) or ("waiting on you" if old_wop(s) else "")), s
+    # Each group lists statuses of the vocabulary; the nine places hold no literal of their own any more.
+    for g, members in tl.STATUS_GROUPS.items():
+        assert members and set(members) <= set(tl.STATUSES), g
+    text = lambda f: open(os.path.join(S, f), encoding="utf-8").read()  # noqa: E731
+    assert "DONE = (" not in text("questions.py") and "RULE_STAGES" not in text("usage.py")
+    assert 'status == "to-apply"' not in text("export_dashboard.py")
+    assert '("pending", "to-apply", "submitted")' not in text("track.py")
+    assert 'ENDED_STATUS = ("' not in text("trackerlib.py") and 'WAITING = ("' not in text("recordlib.py")
+    assert 'WAITING = ("' not in text("views.py")
+    # tune.py keeps its own list (no group: excluded is answered before it, failed is no verdict).
+    assert 'in ("skipped", "closed", "declined")' in text("tune.py")
+    # variants.py keeps its own two lists (no group): as in 0.65.0.
+    assert 'PASSED = ("to-apply", "needs-person", "account-needed", "submitted")' in text("variants.py")
+    # The reason codes: 15, each with a status of the vocabulary; the workflow lists the platform keys of the schema.
+    assert len(tl.REASONS) == 15 and set(tl.REASON_STATUS) == set(tl.REASONS)
+    assert set(tl.REASON_STATUS.values()) == {"skipped", "excluded", "closed", "declined", "failed"}
+    js = open(os.path.join(S, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8").read()
+    listed = re.search(r"const PLATFORM_KEYS = \[([^\]]*)\]", js).group(1)
+    assert re.findall(r"'([a-z-]+)'", listed) == list(tl.PLATFORM_KEYS), listed
+    assert "platform_key: { type: 'string', enum: PLATFORM_KEYS }" in js
+
+
+def mappers():
+    import trackerlib as tl
+    platforms = {"LinkedIn Easy Apply": "linkedin-easy-apply", "linkedin": "linkedin", "Greenhouse": "greenhouse",
+                 "Ashby": "ashby", "Lever": "lever", "Workday (Acme)": "workday", "Workable": "workable",
+                 "Teamtailor": "teamtailor", "SmartRecruiters": "smartrecruiters", "Recruitee": "recruitee",
+                 "Personio": "personio", "BambooHR": "bamboohr", "SuccessFactors": "successfactors",
+                 "Himalayas": "himalayas", "Indeed Apply": "indeed", "email (jobs@acme.example)": "email",
+                 "LinkedIn to company site": "company-site", "Acme's careers page": "company-site",
+                 "HiBob": "other", "Acme Jobs": "other", "": "other", "clever hire": "other"}
+    for text, key in platforms.items():
+        assert tl.platform_key(text) == key, (text, tl.platform_key(text))
+        assert key in tl.PLATFORM_KEYS
+    modes = {"Rome, hybrid": "hybrid", "Hybrid (2 days in office)": "hybrid", "Remote (EU)": "remote",
+             "fully remote": "remote", "On-site in Oslo": "on-site", "onsite": "on-site", "Remote or hybrid": "unknown",
+             "Rome": "unknown", "": "unknown", "remote, with on-site weeks": "unknown",
+             "Oslo, not remote": "unknown", "non-remote": "unknown", "no remote work": "unknown"}
+    for text, key in modes.items():
+        assert tl.mode_key(text) == key, (text, tl.mode_key(text))
+    variants = ("Backend", "Backend Lead")
+    cvs = {"Backend Lead": "Backend Lead", "backend-lead": "Backend Lead",
+           "Jane-Doe-CV-Backend-Lead.pdf": "Backend Lead",
+           "C:/cv/Jane-Doe-CV-Backend.pdf": "Backend", "2 Backend Lead.json": "Backend Lead", "Frontend": "other",
+           "": "other", "Lead": "other"}
+    for text, key in cvs.items():
+        assert tl.cv_variant(text, variants) == key, (text, tl.cv_variant(text, variants))
+    # The words a skip's reason holds today, as sync and regrade write them, give their codes.
+    reasons = {"a hard gap: on-site in Oslo": ("fit-hard", ""), "fit: a hard gap: pay": ("fit-hard", ""),
+               "not a high fit (APPLY_FITS=high): Go": ("fit-cut-apply-fits", "APPLY_FITS"),
+               "long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go": ("fit-cut-long-shots", "LONG_SHOTS_PER_DAY"),
+               "weak: 3 soft gap kinds (WEAK_PER_DAY=0): Go": ("fit-cut-long-shots", "WEAK_PER_DAY"),
+               "weak: 3 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go": ("fit-cut-long-shots", "WEAK_PER_DAY"),
+               "fit: long-shot: 2 soft gap kinds (WEAK_PER_DAY=0): Go": ("fit-cut-long-shots",
+                                                                   "LONG_SHOTS_PER_DAY"),
+               "the posting is closed": ("fit-skip", ""), "": ("fit-skip", "")}
+    for text, code in reasons.items():
+        assert tl.fit_reason(text) == code, (text, tl.fit_reason(text))
+    import collect_postings as cp
+    left = {"repost of J7": ("repost", "J7"), "the same job as P1, skipped for fit": ("duplicate", "P1"),
+            "the same job as S1 (already in the tracker)": ("duplicate", "S1"),
+            "the same job as P2 (found twice this run)": ("duplicate", "P2"),
+            "fit: a hard gap: other-language role (title: Go): no work use in the record": ("fit-hard", ""),
+            "Acme: 3 of 3 applications sent (its limit)": ("employer-limit", ""),
+            "outside your places: Oslo": ("location", ""), "hires only in Poland": ("location", ""),
+            "works US hours": ("location", ""), "something new": ("other", "")}
+    for text, code in left.items():
+        assert cp.left_code(text) == code, (text, cp.left_code(text))
+
+
+def readers(env_file):
+    """Each reader of a note's words: the code first, the words without one, the words for an unknown code."""
+    import jsenv
+    import choices
+    import reposts
+    import trackerlib as tl
+    env = jsenv.load(env_file)
+    cut_words = "fit: not a high fit (APPLY_FITS=high): Go"
+    # choices.setting_cut (APPLY_FITS is normal in this home, LONG_SHOTS_PER_DAY 0, WEAK_PER_DAY 2)
+    skip = lambda **x: dict({"status": "skipped"}, **x)  # noqa: E731 - a skipped row
+    assert choices.setting_cut(cut_words, env) == "APPLY_FITS"  # no row: the words, as before
+    assert choices.setting_cut(cut_words, env, skip(note=cut_words)) == "APPLY_FITS"  # no code: the words
+    assert choices.setting_cut("a note by hand", env, skip(reason="fit-cut-apply-fits")) == "APPLY_FITS"  # the code
+    assert choices.setting_cut(cut_words, env, skip(reason="fit-hard")) == ""  # code and words disagree: the code
+    assert choices.setting_cut(cut_words, env, skip(reason="fit-newer-code")) == "APPLY_FITS"  # unknown: the words
+    long_cut = skip(reason="fit-cut-long-shots", reason_detail="WEAK_PER_DAY")
+    assert choices.setting_cut("x", env, long_cut) == "WEAK_PER_DAY"
+    assert choices.setting_cut("x", env, dict(long_cut, reason_detail="LONG_SHOTS_PER_DAY")) == ""
+    # A weak cut whose sentence names LONG_SHOTS_PER_DAY (written before 0.51.0): by its words and by the code sync
+    # writes for it, the same answer, WEAK_PER_DAY (the first word decides).
+    weak = "weak: 3 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go"
+    code, detail = tl.fit_reason(weak)
+    assert choices.setting_cut(weak, env) == "WEAK_PER_DAY"
+    assert choices.setting_cut(weak, env, skip(reason=code, reason_detail=detail)) == "WEAK_PER_DAY"
+    assert choices.setting_cut(weak, env, skip(reason=code)) == "WEAK_PER_DAY"  # no detail: the note's first word
+    # A code whose status is not the row's (another writer moved it): the words count (K13).
+    assert tl.reason_code({"reason": "repost", "status": "found"}) == ""
+    assert tl.reason_code({"reason": "repost", "status": "closed"}) == ""
+    assert tl.reason_code({"reason": "repost", "status": "skipped"}) == "repost"
+    assert choices.setting_cut(cut_words, env, {"reason": "fit-hard", "status": "found"}) == "APPLY_FITS"
+    assert choices.setting_cut(cut_words, env, {"reason": "fit-hard", "status": "closed"}) == "APPLY_FITS"
+    # choices.regraded: a cut grade() made is undone by its code, else by the reason's words.
+    prep = dict(FIT, action="skip", reason="the posting is closed", gaps=[], grade="normal")
+    assert choices.regraded(prep)["action"] == "skip"  # the fit check's own skip: kept (words)
+    assert choices.regraded(prep, code="fit-cut-apply-fits")["action"] == "apply"  # the code: a cut, undone
+    own = dict(prep, reason="not a high fit (APPLY_FITS=high): x")
+    assert choices.regraded(own)["action"] == "apply" and choices.regraded(own, code="fit-skip")["action"] == "skip"
+    assert choices.regraded(own, code="newer-code")["action"] == "apply"  # unknown: the words
+    # reposts.Index: a recent skip counts as a fit skip by its code, else by "fit:" in its last history note.
+    day = __import__("datetime").date.today().isoformat()
+
+    def row(i, title, note, **more):
+        return dict({"id": i, "title": title, "status": "skipped", "url": f"https://example.com/{i}",
+                     "history": [{"date": day, "status": "skipped", "note": note}]}, **more)
+    tracker = {"jobs": [
+        dict(row("R1", "Words Engineer", "fit: a hard gap: Go"), company="Acme"),
+        dict(row("R2", "Code Engineer", "by hand", reason="fit-hard"), company="Acme"),
+        dict(row("R3", "Disagree Engineer", "fit: a hard gap: Go", reason="repost"), company="Acme"),
+        dict(row("R4", "Newer Engineer", "fit: a hard gap: Go", reason="fit-newer-code"), company="Acme"),
+        dict(row("R5", "Band Engineer", "by hand", reason="pay-band", reason_detail="EUR 50-60k"), company="Acme"),
+        dict(row("R6", "Cut Engineer", "x", reason="fit-cut-apply-fits"), company="Acme")]}
+    index = reposts.Index(env, tracker)
+    got = {i: bool(index.fit_skip_of("Acme", t)) for i, t in (
+        ("R1", "Words Engineer"), ("R2", "Code Engineer"), ("R3", "Disagree Engineer"), ("R4", "Newer Engineer"),
+        ("R5", "Band Engineer"), ("R6", "Cut Engineer"))}
+    assert got == {"R1": True, "R2": True, "R3": False, "R4": True, "R5": True, "R6": False}, got
+    assert tl.reason_code({"reason": "fit-newer-code", "status": "skipped"}) == ""
+    assert tl.reason_code({"reason": "repost", "status": "skipped"}) == "repost"
+    assert tl.reason_code(None) == "" and tl.reason_detail({"reason_detail": "J1"}) == ""
+
+
+def main(mode, *more):
+    if mode == "every":  # f67.py every <home>: the made-up tracker; CV versions; APPLY_FITS normal
+        home = more[0]
+        write(f"{home}/apply/targets.json", {"companies": [
+            {"name": "Acme Corp", "verdict": "allow", "jobs": every_status()}]})
+        for name in ("1 Backend.json", "2 Backend Lead.json"):
+            write(f"{home}/CVs/versions/{name}", {"title": name})
+        with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+            f.write("APPLY_FITS=normal\nLONG_SHOTS_PER_DAY=0\nWEAK_PER_DAY=2\n")
+    elif mode == "fields":  # f67.py fields <tracker>: every job with the new fields, written in place
+        path = more[0]
+        import trackerlib as tl
+        data = load(path)
+        code_of = {s: c for c, s in reversed(list(tl.REASON_STATUS.items()))}
+        for c in data["companies"]:
+            for j in c["jobs"]:
+                j.update(platform_key="greenhouse", cv_variant="Backend", mode_key="remote")
+                if tl.is_ended(j["status"]):
+                    j.update(reason=code_of[j["status"]], reason_detail="A01")
+                if "prep" in j:
+                    j["prep"].update(platform_key="greenhouse", cv_variant="Backend", mode_key="remote")
+        write(path, data)
+    elif mode == "same":  # f67.py same <dir a> <dir b> <names>: each command printed the same
+        for name in more[2].split(","):
+            a, b = (open(os.path.join(d, name), encoding="utf-8").read() for d in more[:2])
+            assert a == b and a.strip(), (name, a[:300], b[:300])
+    elif mode == "tree":  # f67.py tree <dir a> <dir b>: the same files with the same bytes, at least one
+        files = lambda d: {os.path.relpath(os.path.join(r, n), d): open(os.path.join(r, n), "rb").read()  # noqa: E731
+                           for r, _, names in os.walk(d) for n in names}
+        a, b = files(more[0]), files(more[1])
+        assert a and a == b, (sorted(set(a) ^ set(b)), [k for k in a if a.get(k) != b.get(k)][:5])
+    elif mode == "report":  # f67.py report <a.json> <b.json>: usage.py's report counts the same
+        a, b = load(more[0]), load(more[1])
+        for key in ("applications", "outcomes"):
+            assert a.get(key) == b.get(key) and a.get("applications"), (key, a.get(key), b.get(key))
+    elif mode == "regradecount":  # f67.py regradecount <tracker> <regrade dry run>: as 0.65.0's literal counts
+        old_wop = lambda st: st == "account-needed" or (st or "").startswith("needs-")  # noqa: E731
+        rows = jobs_of(more[0]).values()
+        want = sum(1 for j in rows if (j["status"] in ("pending", "to-apply") or old_wop(j["status"]))
+                   and (j.get("prep") or {}).get("requirements"))
+        said = open(more[1], encoding="utf-8").read()
+        assert f"regrade: {want} waiting to be sent with a stored fit" in said, (want, said)
+    elif mode == "groups":
+        groups()
+    elif mode == "mappers":
+        mappers()
+    elif mode == "readers":
+        readers(more[0])
+    elif mode == "journal":  # f67.py journal <home> <dir>: Delta Labs' fit check, four found jobs
+        home, tmp = more
+        data = load(f"{home}/apply/targets.json")
+        data["companies"].append({"name": "Delta Labs", "verdict": "allow", "jobs": [
+            {"id": i, "title": "Engineer " + i, "url": "https://example.com/" + i, "status": "found", "applied": "",
+             "outcome": ""} for i in ("D1", "D2", "D3", "D4", "D5")]})
+        write(f"{home}/apply/targets.json", data)
+        base = dict(FIT, open="yes", reason="fits", salary=0, letter_field="no", questions=[], must_haves=["Java"],
+                    hires_in=[], read="full")
+        jobs = [dict(base, id="D1", title="Engineer D1", gaps=[{"kind": "hard", "what": "on-site in Oslo"}]),
+                dict(base, id="D2", title="Engineer D2", gaps=[{"kind": "stack", "what": "Go"},
+                                                               {"kind": "scope", "what": "staff"}]),
+                dict(base, id="D3", title="Engineer D3", action="skip", reason="the posting is closed", gaps=[]),
+                dict(base, id="D4", title="Engineer D4", platform="LinkedIn to company site", platform_key="bogus",
+                     variant="Backend Lead", setup="Rome, hybrid"),
+                {k: v for k, v in dict(base, id="D5", title="Engineer D5", platform_key="Bogus").items()
+                 if k != "platform"}]
+        rows = [{"type": "started", "agentId": "f1", "label": "prep-fit:Delta Labs"},
+                {"type": "result", "agentId": "f1", "result": {"company": "Delta Labs", "jobs": jobs}}]
+        write(f"{tmp}/j67.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+    elif mode == "synced":  # f67.py synced <tracker> <sync output>
+        got, said = jobs_of(more[0]), open(more[1], encoding="utf-8").read()
+        d1, d2, d3, d4 = (got[i] for i in ("D1", "D2", "D3", "D4"))
+        assert (d1["status"], d1["reason"], d1.get("reason_detail")) == ("skipped", "fit-hard", None), d1
+        assert d1["history"][-1]["reason"] == "fit-hard" and d1["outcome"].startswith("fit: a hard gap"), d1
+        assert (d2["status"], d2["reason"], d2["reason_detail"]) == ("skipped", "fit-cut-long-shots",
+                                                                    "LONG_SHOTS_PER_DAY"), d2
+        assert (d3["status"], d3["reason"]) == ("skipped", "fit-skip"), d3
+        assert d4["status"] == "pending" and "reason" not in d4, d4
+        # The three keys beside their free fields: the agent's bogus key mapped and counted, the free fields kept.
+        p = d4["prep"]
+        assert (p["platform"], p["platform_key"]) == ("LinkedIn to company site", "company-site"), p
+        assert (p["variant"], p["cv_variant"], p["setup"], p["mode_key"]) == ("Backend Lead", "Backend Lead",
+                                                                            "Rome, hybrid", "hybrid"), p
+        assert "mode_key" not in d1["prep"] and d1["prep"]["platform_key"] == "greenhouse", d1["prep"]
+        d5 = got["D5"]["prep"]
+        assert "platform" not in d5 and d5["platform_key"] == "other", d5
+        assert "platform_key: 2 outside the list in the prepared files, mapped from platform" in said, said
+    elif mode == "ended":  # f67.py ended <tracker> <dir>: track.py end and set, after the commands of the section
+        got, tmp = jobs_of(more[0]), more[1]
+        out = lambda n: open(f"{tmp}/e67-{n}.out", encoding="utf-8").read()  # noqa: E731
+        want = {"A01": ("skipped", "repost", "A07", "repost: A07"), "A02": ("excluded", "employer-excluded", None,
+                                                                         "employer excluded: Defence"),
+                "A03": ("closed", "posting-closed", None, "posting-closed"),
+                "A04": ("declined", "person-declined", None, "said no"), "A05": ("failed", "failed", None, "failed"),
+                "A06": ("skipped", "pay-band", "EUR 50-60k", "pay-band: EUR 50-60k")}
+        for i, (status, code, detail, note) in want.items():
+            j = got[i]
+            assert (j["status"], j.get("reason"), j.get("reason_detail"), j["outcome"]) == (status, code, detail,
+                                                                                            note), j
+            assert j["history"][-1].get("reason") == code, j["history"][-1]
+        assert "EUR" not in out("pay"), out("pay")  # the printed line holds no pay figure
+        assert "reason must be one of fit-hard, fit-cut-apply-fits" in out("unknown"), out("unknown")
+        assert "at most 60" in out("long"), out("long")
+        assert out("unknown").count("exit=1") == 1 and out("long").count("exit=1") == 1
+        # Refused: nothing written for A08 and A09; set writes no code, a new status or note drops one.
+        assert "reason" not in got["A08"] and got["A08"]["status"] == "skipped", got["A08"]
+        assert (got["A10"]["status"], got["A10"].get("reason")) == ("skipped", None), got["A10"]
+        assert (got["A11"]["status"], got["A11"].get("reason")) == ("found", None), got["A11"]
+        assert got["A12"].get("reason") == "other" and got["A12"]["outcome"] == "kept", got["A12"]
+        assert "platform_key must be one of linkedin, linkedin-easy-apply" in out("pk"), out("pk")
+        assert "mode_key must be one of remote, hybrid, on-site, unknown" in out("mode"), out("mode")
+        assert "cv_variant must be one of Backend, Backend Lead, other" in out("cvv"), out("cvv")
+        assert out("cvo").endswith("exit=0\n") and got["A12"]["cv_variant"] == "other", (out("cvo"), got["A12"])
+        n1, n2 = got["N1"], got["N2"]
+        assert (n1.get("cv_variant"), n1.get("platform_key"), n1.get("mode_key")) == ("Backend Lead", "workday",
+                                                                                     "remote"), n1
+        # mode= is the free text it always was: written as typed, no key beside it.
+        assert out("n2").endswith("exit=0\n") and n2["mode"] == "Hybrid, 2 days" and "mode_key" not in n2, n2
+        # A pay figure typed where the code goes is masked in both refusals.
+        for name in ("paycode", "payfile"):
+            assert "70" not in out(name) and "[private]" in out(name), out(name)
+        # A wait after an end: the job is open and holds no code (K1).
+        a09 = got["A09"]
+        assert (a09["status"], a09.get("reason"), a09.get("reason_detail")) == ("needs-person", None, None), a09
+        # end --file: an unknown code and a long detail are named and left out; the others are written.
+        said = out("file")
+        assert "end --file: line 2, A08, not changed: no reason code 'bogus'" in said, said
+        assert "end --file: line 3, A09, not changed: a detail of 61 characters (at most 60)" in said, said
+        assert (got["A07"]["status"], got["A07"]["reason"], got["A07"]["reason_detail"]) == \
+            ("skipped", "duplicate", "A01"), got["A07"]
+    elif mode == "reopened":  # f67.py reopened <tracker> <reopen dry run> <reopen --apply>
+        got, dry = jobs_of(more[0]), open(more[1], encoding="utf-8").read()
+        # C1: a cut by its code (no words); C2: the words, no code; C3: the words of a cut, the code fit-hard.
+        assert "C1 |" in dry and "C2 |" in dry and "C3 |" not in dry, dry
+        assert (got["C1"]["status"], got["C1"].get("reason"), got["C1"].get("reason_detail")) == ("found", None,
+                                                                                                 None), got["C1"]
+        assert got["C3"]["status"] == "skipped" and got["C3"]["reason"] == "fit-hard", got["C3"]
+    elif mode == "cuts":  # f67.py cuts <tracker>: three cut rows for reopen
+        data = load(more[0])
+        row = lambda i, note, **x: dict({"id": i, "title": "Lead " + i, "url": "https://example.com/" + i,  # noqa: E731
+                                         "status": "skipped", "applied": "", "outcome": note,
+                                         "prep": dict(FIT, action="skip", reason="x", gaps=[])}, **x)
+        data["companies"].append({"name": "Cut Co", "verdict": "allow", "jobs": [
+            row("C1", "a note by hand", reason="fit-cut-apply-fits", reason_detail="APPLY_FITS"),
+            row("C2", "fit: not a high fit (APPLY_FITS=high): Go"),
+            row("C3", "fit: not a high fit (APPLY_FITS=high): Go", reason="fit-hard")]})
+        write(more[0], data)
+    elif mode == "hardprep":  # f67.py hardprep <tracker>: A03's stored fit holds a hard gap
+        data = load(more[0])
+        for c in data["companies"]:
+            for j in c["jobs"]:
+                if j["id"] == "A03":
+                    j["prep"]["gaps"] = [{"kind": "hard", "what": "on-site in Oslo"}]
+        write(more[0], data)
+    elif mode == "employers":  # f67.py employers <home> <search file>: Acme Defence Systems excluded by decision
+        home = more[0]
+        write(f"{home}/apply/employer-checks.json", {"_about": "made up", "employers": {
+            "Acme Defence Systems": {"checks": {}, "verdict": "exclude", "verdict_date": "2026-11-01",
+                                     "decisions": [{"date": "2026-11-02", "verdict": "exclude",
+                                                    "category": "defence"}]}}})
+        # X1 is one id on two rows: end --file refuses it, and employer.py says so (K11).
+        row = lambda i, title: {"id": i, "company": "Acme Defence Systems", "title": title,  # noqa: E731
+                                "url": f"https://example.com/{i.lower()}-{title.lower()}", "status": "found",
+                                "note": ""}
+        write(f"{home}/apply/targets.json", {"jobs": [row("X1", "Engineer"), row("X1", "Lead"), row("X2", "Tester")]})
+        posting = lambda i: {"id": i, "title": "Engineer", "url": f"https://example.com/{i.lower()}",  # noqa: E731
+                             "location": "Rome, Italy", "date": "2026-11-28", "found_by": "script:greenhouse:acme",
+                             "apply_url": f"https://example.com/{i.lower()}"}
+        write(more[1], {"companies": [{"name": "Acme Defence Systems", "jobs": [posting("X1"), posting("X2")]}]})
+    elif mode == "board":  # f67.py board <dir>: one Greenhouse board; one posting is tracked already (S1)
+        posting = lambda n, title: {"title": title, "location": {"name": "Rome, Italy"},  # noqa: E731
+                                    "absolute_url": f"https://boards.greenhouse.io/acme/jobs/{n}",
+                                    "first_published": "2026-11-27T08:00:00Z", "content": "&lt;p&gt;x&lt;/p&gt;"}
+        write(f"{more[0]}/greenhouse-acme.json", {"jobs": [posting(201, "Backend Engineer"),
+                                                           posting(203, "Platform Engineer")]})
+    elif mode == "question":  # f67.py question <home>: one question at done, one open decision with its job
+        home = more[0]
+        write(f"{home}/apply/questions.json", {"questions": {
+            "fact-old": {"kind": "fact", "text": "Old?", "status": "done", "asked": "2026-11-01", "jobs": [],
+                         "key": "old", "noted_at": "2026-11-02T00:00:00.000Z"},
+            "job-a02-go": {"kind": "job", "text": "Apply?", "status": "open", "asked": "2026-11-01",
+                           "jobs": ["A02"], "options": [{"value": "apply", "label": "Apply"},
+                                                        {"value": "decline", "label": "Don't apply"}]}}})
+    elif mode == "answered":  # f67.py answered <home> <list output>
+        home = more[0]
+        q = load(f"{home}/apply/questions.json")["questions"]
+        assert q["fact-old"]["status"] == "answered" and q["job-a02-go"]["status"] == "answered", q
+        a02 = jobs_of(f"{home}/apply/targets.json")["A02"]
+        assert (a02["status"], a02.get("reason")) == ("declined", "person-declined"), a02
+    else:
+        sys.exit(f"f67.py: no mode {mode}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+PYEOF
+f67() { "$PY" -I "$T/f67.py" "$@"; }
+# run67 <name> <command ...>: its output and exit code in e67-<name>.out
+run67() { n=$1; shift; { "$@"; echo "exit=$?"; } >"$T/e67-$n.out" 2>&1; }
+use "$T/h67"
+f67 every "$H"
+f67 question "$H"
+check "0.67.0 groups: each of the nine places answers every status as its 0.65.0 literal did; the lists are named once" \
+    f67 groups
+check "0.67.0 mappers: platform_key, mode_key, cv_variant, fit_reason and left_code on made-up spellings; the rest other or unknown" \
+    f67 mappers
+check "0.67.0 readers: the code first, the note's words without one or with an unknown code; a code that disagrees wins" \
+    f67 readers "$ENVF"
+# The same before and after: h67b is h67 with the new fields on every job; every command that lists, counts or queues.
+cp -R "$T/h67" "$T/h67b"
+f67 fields "$T/h67b/apply/targets.json"
+for h67 in h67 h67b; do
+    use "$T/$h67"
+    mkdir -p "$T/s67-$h67"
+    for cmd67 in "list" "list skipped" "list --open" "list --count" "summary" "queue" "replies"; do
+        # shellcheck disable=SC2086
+        track $cmd67 >"$T/s67-$h67/$(echo "$cmd67" | tr ' -' '__').out" 2>&1
+    done
+done
+check "0.67.0 safety: list, list <status>, --open, --count, summary, queue and replies print the same with the new fields" \
+    f67 same "$T/s67-h67" "$T/s67-h67b" "list.out,list_skipped.out,list___open.out,list___count.out,summary.out,queue.out,replies.out"
+for h67 in h67 h67b; do "$PY" -I "$S/records.py" check --env "$T/$h67/job-search.env" >"$T/s67-$h67/records.out" 2>&1; done
+check "0.67.0 safety: records.py check prints the same with the new fields (no shape fault for them)" \
+    f67 same "$T/s67-h67" "$T/s67-h67b" "records.out"
+for h67 in h67 h67b; do
+    use "$T/$h67"
+    track reopen >"$T/s67-$h67/reopen.out" 2>&1
+    track regrade >"$T/s67-$h67/regrade.out" 2>&1
+    questions list >"$T/s67-$h67/questions.out" 2>&1
+    "$PY" -I "$S/build_app_folders.py" --env "$ENVF" >"$T/s67-$h67/folders.out" 2>&1
+    "$PY" -I "$S/export_dashboard.py" --check --env "$ENVF" >"$T/s67-$h67/check.out" 2>&1
+    "$PY" -I "$S/usage.py" report --out "$T/s67-$h67/report.json" --env "$ENVF" >/dev/null 2>&1
+done
+check "0.67.0 safety: reopen and regrade dry runs, questions.py list and export_dashboard.py --check print the same" \
+    f67 same "$T/s67-h67" "$T/s67-h67b" "reopen.out,regrade.out,questions.out,check.out"
+check "0.67.0 safety: build_app_folders.py writes the same folders and files (the free-text mode shown as before)" sh -c '
+    "$1" -I "$2" tree "$3/h67/job-applications" "$3/h67b/job-applications" &&
+    grep -rq "Hybrid, 2 days" "$3/h67b/job-applications"' _ "$PY" "$T/f67.py" "$T"
+check "0.67.0 safety: usage.py report counts the same applications and outcomes" \
+    f67 report "$T/s67-h67/report.json" "$T/s67-h67b/report.json"
+check "0.67.0 regrade: its count is 0.65.0's literal's (an older needs-<name> row too)" \
+    f67 regradecount "$T/h67/apply/targets.json" "$T/s67-h67/regrade.out"
+# sync: a hard gap, a long-shot cut, the fit check's own skip, an apply job with an agent's key outside the list.
+use "$T/h67s"
+f67 every "$H"
+mkdir -p "$T/r67"
+f67 journal "$H" "$T/r67"
+track sync "$T/r67/j67.jsonl" --no-funnel >"$T/r67/sync.out" 2>&1
+check "0.67.0 sync: a skip carries its code (fit-hard, fit-cut-long-shots with its key, fit-skip); the three keys beside their fields" \
+    f67 synced "$H/apply/targets.json" "$T/r67/sync.out"
+# regrade: a fit waiting to be sent whose stored fit is a hard gap now is skipped with fit-hard.
+f67 hardprep "$H/apply/targets.json"
+track regrade --apply >"$T/r67/regrade.out" 2>&1
+check "0.67.0 regrade: a skip now carries fit-hard on the row and its history row" \
+    dq "$H/apply/targets.json" '[(j["status"], j.get("reason"), j["history"][-1].get("reason")) for c in R["companies"] for j in c["jobs"] if j["id"] == "A03"] == [("skipped", "fit-hard", "fit-hard")]'
+# track.py end, one code of each status; refused codes and details; set writes none and drops one; key=value enums.
+use "$T/h67e"
+f67 every "$H"
+run67 repost track end A01 repost A07
+run67 excl track end A02 employer-excluded "" "employer excluded: Defence"
+run67 closed track end A03 posting-closed
+run67 declined track end A04 person-declined "" "said no"
+run67 failed track end A05 failed
+run67 pay track end A06 pay-band "EUR 50-60k"
+run67 unknown track end A08 bogus
+run67 long track end A08 other "$(printf '%061d' 0)"
+printf 'A07\tduplicate\tA01\t\nA08\tbogus\t\tx\nA09\tother\t%s\tx\n' "$(printf '%061d' 0)" >"$T/r67/end.tsv"
+run67 file track end --file "$T/r67/end.tsv"
+run67 set10 track set A10 skipped "by hand"
+run67 end11 track end A11 other
+run67 set11 track set A11 found "again"
+run67 end12 track end A12 other "" "kept"
+run67 set12 track set A12 skipped "" cv=none
+run67 pk track set A12 skipped "" platform_key=Workday
+run67 mode track set A12 skipped "" mode_key=Remote
+run67 cvv track set A12 skipped "" cv_variant=Frontend
+run67 cvo track set A12 skipped "" cv_variant=other
+run67 add track add N1 "Acme Corp" "Engineer" "https://example.com/n1" cv=CVs/Jane-Doe-CV-Backend-Lead.pdf \
+    platform="Workday (Acme)" mode_key=remote
+run67 n2 track add N2 "Acme Corp" "Engineer" "https://example.com/n2" mode="Hybrid, 2 days"
+run67 paycode track end A08 "EUR 70000 a year"
+printf 'A08\tEUR 70000 a year\t\tx\n' >"$T/r67/pay.tsv"
+run67 payfile track end --file "$T/r67/pay.tsv"
+run67 endw track end A09 pay-band "EUR 50-60k"
+run67 wait track wait A09 needs-person "asks a reference"
+check "0.67.0 end: each code's status, the code and its detail beside the note; refused codes and details; set writes no code" \
+    f67 ended "$H/apply/targets.json" "$T"
+check "0.67.0 end: track.py --help end prints its usage with the codes" sh -c '
+    "$1" -I "$2/track.py" --help end --env "$3" 2>&1 | grep -q "employer-excluded"' _ "$PY" "$S" "$ENVF"
+# reopen: a cut by its code, by its words, and words of a cut under the code fit-hard (the code wins: no cut).
+f67 cuts "$H/apply/targets.json"
+track reopen >"$T/r67/reopen-dry.out" 2>&1
+track reopen --apply >"$T/r67/reopen.out" 2>&1
+check "0.67.0 reopen: a cut by its code or by its words comes back without its code; a code that is no cut stays" \
+    f67 reopened "$H/apply/targets.json" "$T/r67/reopen-dry.out" "$T/r67/reopen.out"
+# employer.py check --record: the excluded employer's job carries employer-excluded.
+use "$T/h67r"
+f67 employers "$H" "$T/r67/search.json"
+employer check --file "$T/r67/search.json" --brief --record >"$T/r67/record.out" 2>&1
+check "0.67.0 employer.py --record: X2 excluded with its note and employer-excluded; X1, on two rows, said and not counted" sh -c '
+    grep -q "^end --file: line 1, X1, not changed: the id is on 2 rows$" "$1" &&
+    grep -q "^recorded excluded: 1 job of 1 employer (track.py end --file); 0 already so or sent or ended; 1 not changed (named above)$" "$1" &&
+    "$2" -I "$3/dq.py" "$4" "[(j[\"id\"], j[\"status\"], j.get(\"reason\"), j[\"note\"]) for j in R[\"jobs\"]] == [(\"X1\", \"found\", None, \"\"), (\"X1\", \"found\", None, \"\"), (\"X2\", \"excluded\", \"employer-excluded\", \"employer excluded: Defence industry\")]"' \
+    _ "$T/r67/record.out" "$PY" "$T" "$H/apply/targets.json"
+# collect_postings.py --add: a posting of a job tracked under another link is skipped with duplicate and its id.
+use "$T/h67c"
+searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
+track add S1 "Acme" "Platform Engineer" "https://example.com/s1" >/dev/null 2>&1
+f67 board "$T/r67-src"
+"$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r67-src" --out "$T/r67/c-search.json" --add \
+    --env "$ENVF" >"$T/r67/collect.out" 2>&1
+check "0.67.0 collect --add: the one left out is skipped with its sentence, duplicate and the tracked job's id" \
+    dq "$H/apply/targets.json" '[(j["status"], j.get("reason"), j.get("reason_detail")) for j in R["jobs"] if j["title"] == "Platform Engineer" and j["id"] != "S1"] == [("skipped", "duplicate", "S1")]'
+# A question at done: read as answered, written as answered; a decline answer ends the job with person-declined.
+use "$T/h67q"
+f67 every "$H"
+f67 question "$H"
+questions list >"$T/r67/q-list.out" 2>&1
+mkdir -p "$T/r67/qa/answers"
+echo '{"answer": "decline"}' >"$T/r67/qa/answers/job-a02-go.json"
+questions record "$T/r67/qa" >"$T/r67/q-record.out" 2>&1
+check "0.67.0 questions: done is read and written as answered; a decline ends the job with person-declined" \
+    f67 answered "$H"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
