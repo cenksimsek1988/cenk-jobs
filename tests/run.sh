@@ -13694,11 +13694,7 @@ ALLOWED = {
     "move_to_profile.py": "the records folder it leaves out",
     "track.py": "split and summary: the tracker's own path (split's file copy and size; a company's detail: S6)",
     "logins.py": "not ported: the LOGINS reads (S7)",
-    "export_dashboard.py": "not ported (S1b)",
-    "build_app_folders.py": "not ported (S1b)",
-    "cheat_sheet.py": "not ported (S1b)",
-    "fetch_jd.py": "not ported (S1b)",
-    "appview.py": "not ported (S1b): the folders' view of 0.69.0",
+    "appview.py": "Records.full: a company's detail file through expand_company (S6)",
     "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
     "views.py": "Records.job: the tracker's path in a message, no read",
 }
@@ -13818,12 +13814,16 @@ def equal(env_file):
 # Each script's jobstore.open(...) arguments, in the file's order: a reader's read and defaults change on purpose only.
 RECORD = 'env, read="record"'
 OPENS = {
+    "build_app_folders.py": ['env, unset={"pipeline": jobstore.RAISE}'],
     "career_view.py": [RECORD],
+    "cheat_sheet.py": ["env"],
     "check_setup.py": ["env"],
     "collect_postings.py": ["ENV"] * 4,
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
                     RECORD, 'env, missing={"tracker": {}}'],
+    "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
+    "fetch_jd.py": ["env"],
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
@@ -14205,6 +14205,232 @@ mkdir -p "$H/apply/pipeline.json"
 { track regrade; echo "exit=$?"; } >"$T/h71p.out" 2>&1
 check "0.71.0 store: a folder at the PIPELINE path reads as a missing file: regrade goes on, as before the store" sh -c '
     grep -q "^exit=0$" "$1" && ! grep -q "Traceback" "$1"' _ "$T/h71p.out"
+
+# --- 0.72.0 (the plan's commit 15, stage S1b): the folder and page scripts read through the store ---
+# export_dashboard.py, build_app_folders.py (and appview.Records.full), cheat_sheet.py and fetch_jd.py load the
+# tracker and PIPELINE through jobstore.py: each load's old read and the store's give the same value or the same
+# raise, and a run opens each file as often as before.
+cat >"$T/s72.py" <<'PYEOF'
+import builtins
+import codecs
+import contextlib
+import datetime
+import io
+import json
+import os
+import runpy
+import sys
+
+sys.path.insert(0, os.environ["SCRIPTS"])
+import appview as av  # noqa: E402
+import export_dashboard as ed  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+
+def outcome(call):
+    try:
+        return ("ok", call())
+    except BaseException as e:  # noqa: B902 (SystemExit too: a reader's exit line)
+        return ("raise", type(e).__name__, str(e))
+
+
+def x_old(e):  # export_dashboard.build, before 0.72.0
+    tracker = json.load(open(e.path("TRACKER"), encoding="utf-8"))
+    pipeline_path = e.path("PIPELINE") if e.get("PIPELINE") else ""
+    pipeline = (json.load(open(pipeline_path, encoding="utf-8")) if pipeline_path and os.path.isfile(pipeline_path)
+                else {})
+    return tracker, pipeline, tl.flat_jobs(tracker), list(tl.companies(tracker))
+
+
+def x_new(e):
+    st = jobstore.open(e)
+    tracker, pipeline = st.tracker(), st.pipeline("all")
+    return tracker, pipeline, st.jobs("all"), list(st.pairs("all"))
+
+
+def paths_old(e):  # export_dashboard uploads_path, seen_path
+    return [os.path.join(os.path.dirname(e.path("TRACKER")), n) for n in ("dashboard-uploads.json",
+                                                                           "dashboard-checks.json")]
+
+
+def b_old(e):  # build_app_folders.py's loads, and appview.Records.full
+    with open(e.path("TRACKER"), encoding="utf-8") as fh:
+        data = json.load(fh)
+    pipeline = {}
+    if os.path.isfile(e.path("PIPELINE")):
+        with open(e.path("PIPELINE"), encoding="utf-8") as fh:
+            pipeline = json.load(fh)
+    path, shape = e.path("TRACKER"), tl.is_company_shape(data)
+    full = [((tl.expand_company(path, c) if shape else c), tl.expand_row(path, j)) for c, j in tl.companies(data)]
+    return data, pipeline, list(tl.companies(data)), full
+
+
+def b_new(e):
+    st = jobstore.open(e, unset={"pipeline": jobstore.RAISE})
+    data, pipeline = st.tracker(), st.pipeline("all")
+    rec = av.Records(e, data, pipeline, st)
+    return data, pipeline, list(st.pairs("all")), [rec.full(c, j) for c, j in st.pairs("all")]
+
+
+def c_old(e, job_id):  # cheat_sheet.py main
+    with open(e.path("TRACKER"), encoding="utf-8") as f:
+        job = next((j for j in tl.flat_jobs(json.load(f)) if j["id"] == job_id), None)
+    if job is None:
+        sys.exit(f"{job_id} is not in the tracker")
+    pipeline = {}
+    if e.get("PIPELINE") and os.path.isfile(e.path("PIPELINE")):
+        with open(e.path("PIPELINE"), encoding="utf-8") as f:
+            pipeline = json.load(f)
+    return job, pipeline
+
+
+def c_new(e, job_id):
+    st = jobstore.open(e)
+    job = next((j for j in st.jobs("live") if j["id"] == job_id), None)
+    if job is None:
+        sys.exit(f"{job_id} is not in the tracker")
+    return job, st.pipeline("live")
+
+
+def f_old(e):  # fetch_jd.py main
+    with open(e.path("TRACKER"), encoding="utf-8") as fh:
+        tracker = json.load(fh)
+    jobs = {j["id"]: (c.get("name", ""), j) for c, j in tl.companies(tracker)}
+    return jobs, [tl.expand_row(e.path("TRACKER"), j) for _, j in jobs.values()]
+
+
+def f_new(e):
+    st = jobstore.open(e)
+    jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live")}
+    return jobs, [st.full(j) for _, j in jobs.values()]
+
+
+def readers(first):
+    return {"export": (x_old, x_new), "export paths": (paths_old, lambda e: [ed.uploads_path(e), ed.seen_path(e)]),
+            "build": (b_old, b_new), "cheat": (lambda e: c_old(e, first), lambda e: c_new(e, first)),
+            "cheat, no such job": (lambda e: c_old(e, "NO-SUCH-JOB"), lambda e: c_new(e, "NO-SUCH-JOB")),
+            "fetch": (f_old, f_new)}
+
+
+def opens(env_file, job_id):
+    """{script: (TRACKER opens, PIPELINE opens)} in one run of each script, made to stop before its own work."""
+    env = jsenv.load(env_file)
+    watch = {os.path.normcase(env.path(k)): k for k in ("TRACKER", "PIPELINE")}
+    real = builtins.open
+
+    def counted(call):
+        seen = {"TRACKER": 0, "PIPELINE": 0}
+
+        def spy(file, *a, **k):
+            name = os.path.normcase(os.path.abspath(file)) if isinstance(file, str) else ""
+            if name in watch:
+                seen[watch[name]] += 1
+            return real(file, *a, **k)
+        builtins.open = io.open = spy
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                outcome(call)
+        finally:
+            builtins.open = io.open = real
+        return seen["TRACKER"], seen["PIPELINE"]
+
+    def script(name, *args):
+        def run():
+            sys.argv = [os.path.join(os.environ["SCRIPTS"], name), *args, "--env", env_file]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        return run
+    return {"export": counted(lambda: ed.build(env, datetime.datetime(2026, 11, 29, 12, 0))),
+            "build": counted(script("build_app_folders.py")),
+            "cheat": counted(script("cheat_sheet.py", job_id)),  # stops at the step's missing keywords.md
+            "fetch": counted(script("fetch_jd.py", "NO-SUCH-JOB"))}
+
+
+cmd, home = sys.argv[1], sys.argv[2]
+env_file = os.path.join(home, "job-search.env")
+with open(os.path.join(home, "apply", "targets.json"), encoding="utf-8") as f:
+    first = tl.flat_jobs(json.load(f))[0]["id"]
+if cmd == "opens":  # s72.py opens <home>: each script opens TRACKER and PIPELINE once, fetch_jd no PIPELINE
+    got = opens(env_file, first)
+    want = {"export": (1, 1), "build": (1, 1), "cheat": (1, 1), "fetch": (1, 0)}
+    print("" if got == want else f"{got} is not {want}")
+    # The same tracker and the same row objects at each call: appview.Records.full keeps its rows by id().
+    st = jobstore.open(jsenv.load(env_file))
+    kept = st.tracker() is st.tracker() and all(a[1] is b[1] for a, b in zip(st.pairs("all"), st.pairs("all")))
+    print("" if kept else "the store gives other row objects at a second call")
+    sys.exit(0 if got == want and kept else 1)
+if cmd != "same":
+    sys.exit(2)
+# s72.py same <home>: as it is, no PIPELINE file, unset keys, no tracker file, broken files, a BOM
+with open(env_file, encoding="utf-8") as f:
+    text = f.read()
+
+
+def env_with(tracker, pipeline):
+    lines = [x for x in text.splitlines() if not x.startswith(("TRACKER=", "PIPELINE="))]
+    lines += [f"TRACKER={tracker}"] if tracker else []
+    lines += [f"PIPELINE={pipeline}"] if pipeline else []
+    with open(env_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return env_file
+
+
+apply = os.path.join(home, "apply")
+with open(os.path.join(apply, "broken72.json"), "w", encoding="utf-8") as f:
+    f.write("{not json")
+with open(os.path.join(apply, "pipeline.json"), "rb") as f:
+    raw = f.read()
+with open(os.path.join(apply, "bom72.json"), "wb") as f:
+    f.write(codecs.BOM_UTF8 + raw)
+os.makedirs(os.path.join(apply, "folder72"), exist_ok=True)
+bad, oks = [], 0
+for fault, t, p in (("as it is", "apply/targets.json", "apply/pipeline.json"),
+                    ("PIPELINE a folder", "apply/targets.json", "apply/folder72"),
+                    ("no PIPELINE file", "apply/targets.json", "apply/none.json"),
+                    ("PIPELINE unset", "apply/targets.json", ""),
+                    ("no tracker file", "apply/none.json", "apply/pipeline.json"),
+                    ("TRACKER unset", "", "apply/pipeline.json"),
+                    ("both unset", "", ""),
+                    ("broken tracker", "apply/broken72.json", "apply/pipeline.json"),
+                    ("broken PIPELINE", "apply/targets.json", "apply/broken72.json"),
+                    ("PIPELINE with a BOM", "apply/targets.json", "apply/bom72.json")):
+    env_with(t, p)
+    for name, (old, new) in readers(first).items():
+        one, two = outcome(lambda: old(jsenv.load(env_file))), outcome(lambda: new(jsenv.load(env_file)))
+        oks += one[0] == "ok"
+        if one != two:  # the kind of each, never the rows
+            bad.append(f"{fault} {name}: {one[0] if one[0] == 'ok' else one[:2]} != "
+                       f"{two[0] if two[0] == 'ok' else two[:2]}")
+env_with("apply/targets.json", "apply/pipeline.json")
+for name in ("broken72.json", "bom72.json"):
+    os.remove(os.path.join(apply, name))
+os.rmdir(os.path.join(apply, "folder72"))
+bad += [] if oks >= 20 else [f"only {oks} reads gave a value: the homes are not what the test thinks"]
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PYEOF
+s72() { "$PY" -I "$T/s72.py" "$@"; }
+mkhome "$T/h72o" old
+mkhome "$T/h72f" flat
+cat >"$T/h72o/apply/pipeline.json" <<'EOF'
+{"J1": {"stage": "approved", "steps": [{"name": "Call", "date": "2026-11-20"}]},
+ "J2": {"stage": "rejected", "date": "2026-11-21"}, "J3": {"same_as": "J1"}}
+EOF
+cat >"$T/h72f/apply/pipeline.json" <<'EOF'
+{"F1": {"stage": "approved", "steps": [{"name": "Call", "date": "2026-11-20"}]}}
+EOF
+cp -R "$T/h72o" "$T/h72s"
+use "$T/h72s"
+track split --apply >"$T/h72s-split.out" 2>&1
+check "0.72.0 store: the split home is split (J1 and J2 name their detail files)" \
+    dq "$H/apply/targets.json" '[j["id"] for c in R["companies"] for j in c["jobs"] if j.get("details")] == ["J1", "J2"]'
+for h72 in h72o h72f h72s; do
+    use "$T/$h72"
+    check "0.72.0 store ($h72): the export, the folders, the cheat sheet and fetch_jd load as before, faults too" \
+        s72 same "$H"
+    check "0.72.0 store ($h72): each of the four scripts opens TRACKER and PIPELINE as often as before" s72 opens "$H"
+done
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -123,13 +123,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import records  # noqa: E402
 import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
-                        flat_jobs, is_ready, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
-from trackerlib import companies, made_by_sync, site_key  # noqa: E402
+                        is_ready, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
+from trackerlib import made_by_sync, site_key  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -361,14 +362,15 @@ def application_folders(root, by_id, pipeline):
     return [(job_id, stage_dir, f"{stage_dir}/{name}", o) for job_id, stage_dir, name, o in chosen], extra
 
 
-def records_view(env, tracker, pipeline, index):
-    """[(job id, stage folder, folder under APPLICATIONS_DIR or "", parsed overview)] from the records and the
-    build's index, in application_folders' order: every job the build gives a folder (appview.Records.label), its
-    stage from PIPELINE, its overview's head and steps made from the records, never read from a file. A job the index
-    does not name (added since the last build) has no folder until the next build."""
-    rec = av.Records(env, tracker, pipeline)
+def records_view(env, st, index):
+    """[(job id, stage folder, folder under APPLICATIONS_DIR or "", parsed overview)] from the records (st: the
+    build's store, every job) and the build's index, in application_folders' order: every job the build gives a
+    folder (appview.Records.label), its stage from PIPELINE, its overview's head and steps made from the records,
+    never read from a file. A job the index does not name (added since the last build) has no folder until the next
+    build."""
+    rec = av.Records(env, st.tracker(), st.pipeline("all"), st)
     chosen, taken = [], set()
-    for company, job in companies(tracker):
+    for company, job in st.pairs("all"):
         sent, label = rec.label(company, job)
         if (sent or label) and job["id"] not in taken:  # one id on two rows: the first row, as the build takes it
             taken.add(job["id"])
@@ -759,10 +761,11 @@ def build(env, now, calendar=None, cap=None):
     today = now.date().isoformat()
     run_start = last_run_start(env)
 
-    tracker = json.load(open(env.path("TRACKER"), encoding="utf-8"))
-    pipeline_path = env.path("PIPELINE") if env.get("PIPELINE") else ""
-    pipeline = json.load(open(pipeline_path, encoding="utf-8")) if pipeline_path and os.path.isfile(pipeline_path) else {}
-    jobs = flat_jobs(tracker)
+    # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
+    st = jobstore.open(env)  # PIPELINE unset or missing: {}
+    tracker = st.tracker()
+    pipeline = st.pipeline("all")
+    jobs = st.jobs("all")
     by_id = {j["id"]: j for j in jobs}
 
     index, problem = av.load_index(root)
@@ -771,7 +774,7 @@ def build(env, now, calendar=None, cap=None):
         # records' view that fails (a REDACT_FILE gone, a detail file half written) is one line, and the folders,
         # written with the redaction applied, are read as before: the export never stops where it used to work.
         try:
-            chosen = records_view(env, tracker, pipeline, index)
+            chosen = records_view(env, st, index)
         except (SystemExit, Exception) as e:  # noqa: BLE001 (any fault of the view: its kind, never a value)
             checks.append(f"the records' view failed ({type(e).__name__}): the folders are read instead")
             index = None
@@ -1177,13 +1180,13 @@ FILES = ("index.json", "applications.json", "steps.json", "actions.json", "login
 
 def uploads_path(env):
     """Beside the tracker: which export of each file is on the page now ({"at", "files": {name: sha256}})."""
-    return os.path.join(os.path.dirname(env.path("TRACKER")), "dashboard-uploads.json")
+    return os.path.join(jobstore.records_dir(env), "dashboard-uploads.json")
 
 
 def seen_path(env):
     """Beside dashboard-uploads.json: the check lines of the last --check ({"at", "lines": [...]}), so the next one
     of the same day prints only the new ones. Not a record: no script reads it but this one."""
-    return os.path.join(os.path.dirname(env.path("TRACKER")), "dashboard-checks.json")
+    return os.path.join(jobstore.records_dir(env), "dashboard-checks.json")
 
 
 def seen_lines(env, today, path=None):

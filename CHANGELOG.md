@@ -6,6 +6,26 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.72.0] - 2026-11-29
+
+The folder and page scripts read the tracker and PIPELINE through the store. Commit 15 of the token refactor's plan,
+stage S1b: no change of behaviour. Every script prints and writes what it did.
+
+### Changed
+
+- Read through `jobstore.open(env)`: `export_dashboard.py` (`build`, `records_view`; `dashboard-uploads.json` and
+  `dashboard-checks.json` by `records_dir`), `build_app_folders.py` (its loads and pairs, `unset={"pipeline":
+  jobstore.RAISE}`: an unset PIPELINE still stops the build), `cheat_sheet.py`, `fetch_jd.py`.
+- `appview.Records(env, data, pipeline, store)`: a split row's detail through `st.full`. A company's detail file
+  still through `expand_company`, which the store has not.
+- Scopes: `"all"` in the export and the build (ended applications, the Excluded tab, repeats; a sent job's folder
+  after it ended), `"live"` in the cheat sheet and fetch_jd.
+- `tests/run.sh`: each ported load's old read and the store's give the same value or raise on the company, flat
+  and split homes, faults too (a folder at the PIPELINE path among them); each script opens TRACKER and PIPELINE
+  as often as before, and the store gives the same row objects at each call. Example: fetch_jd.py opens TRACKER
+  once and PIPELINE never. The 0.70.0 lists: the four scripts left `ALLOWED`, `appview.py` names its
+  `expand_company` reason, `OPENS` has their opens.
+
 ## [0.71.0] - 2026-11-29
 
 The writers of the tracker and PIPELINE go through the store. Commit 15 of the token refactor's plan, stage S2: no

@@ -41,8 +41,8 @@ from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import companies, expand_row  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -364,9 +364,8 @@ def main(argv):
         except OSError as problem:
             sys.exit(f"--text: {options['--text']} is not readable: {problem}")
     env = jsenv.load(options.get("--env"), __file__)
-    with open(env.path("TRACKER"), encoding="utf-8") as fh:
-        tracker = json.load(fh)
-    jobs = {j["id"]: (c.get("name", ""), j) for c, j in companies(tracker)}
+    st = jobstore.open(env)  # a posting to prepare: the live jobs
+    jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live")}
     scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
     postings = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
     d = datetime.date.today()
@@ -385,7 +384,7 @@ def main(argv):
         if os.path.exists(target) and not force:
             print(job_id, f"kept the existing {os.path.basename(target)} (--force replaces it)")
             continue
-        job = expand_row(env.path("TRACKER"), job)  # a split row: its prep is in the detail file
+        job = st.full(job)  # a split row: its prep is in the detail file
         prep = job.get("prep") or {}
         links = [u for u in (job.get("url"), job.get("apply_url"), prep.get("apply_url")) if u]
         head = body = source = ""

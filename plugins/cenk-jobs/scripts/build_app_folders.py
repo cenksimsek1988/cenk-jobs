@@ -52,7 +52,6 @@ import datetime
 import filecmp
 import functools
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -62,21 +61,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from appview import DECLINED_WHY, STAGES  # noqa: E402
-from trackerlib import DETAILS, applied_on, companies, no_pay, step_done  # noqa: E402
+from trackerlib import DETAILS, applied_on, no_pay, step_done  # noqa: E402
 
 args = sys.argv[1:]
 env = jsenv.load(args[args.index("--env") + 1] if "--env" in args else None, __file__)
 out = env.path("APPLICATIONS_DIR")
-with open(env.path("TRACKER"), encoding="utf-8") as fh:
-    data = json.load(fh)  # summary rows: a row's detail (prep, history, ties) is read only for a job the run keeps
-pipeline = {}
-if os.path.isfile(env.path("PIPELINE")):
-    with open(env.path("PIPELINE"), encoding="utf-8") as fh:
-        pipeline = json.load(fh)
+# Every job, ended ones too: a sent job keeps its folder after it ended. PIPELINE unset stops the run, as before.
+ST = jobstore.open(env, unset={"pipeline": jobstore.RAISE})
+data = ST.tracker()  # summary rows: a row's detail (prep, history, ties) is read only for a job the run keeps
+pipeline = ST.pipeline("all")
 today = datetime.date.today().isoformat()
-REC = av.Records(env, data, pipeline)  # the overview's head and step lines, the CV and place, from the records
+REC = av.Records(env, data, pipeline, ST)  # the overview's head and step lines, the CV and place, from the records
 settings = REC.settings
 NOTE = REC.note
 full = REC.full
@@ -295,7 +293,7 @@ os.makedirs(pending_dir, exist_ok=True)
 before = set(os.listdir(pending_dir))
 
 folders = {}  # job id -> (stage, folder), for links between applications that share one process
-for company, job in companies(data):
+for company, job in ST.pairs("all"):
     if job.get("status") == "submitted":
         company, job = full(company, job)
         # An application that shares another's process ("same_as") is in that one's stage unless it has its own.
@@ -327,7 +325,7 @@ sent_names = unique({jid: name for jid, (_, name) in folders.items()})
 folders = {jid: (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
 # The not-applied folders, named the same way: the jobs the loop below keeps (open, the employer not ruled out).
 open_names = {}
-for company, job in companies(data):
+for company, job in ST.pairs("all"):
     if REC.label(company, job)[1] and job["id"] not in open_names:  # one id on two rows: the first row's name
         merged, title = title_of(company, job)
         open_names[job["id"]] = safe(f"{merged['name']} - {title}", FULL)
@@ -352,7 +350,7 @@ rows = {s: [] for s in STAGES}
 open_rows, upcoming = [], []
 built_jobs = {}  # the new index's jobs: id -> (folder under out, the fingerprint's records part, the listing)
 written = unchanged = 0
-for company, job in companies(data):
+for company, job in ST.pairs("all"):
     sent, label = REC.label(company, job)
     if not (sent or label) or job["id"] in built_jobs:  # one id on two rows: the first row's folder only
         continue

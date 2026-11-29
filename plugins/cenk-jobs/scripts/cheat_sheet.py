@@ -22,7 +22,6 @@ Add --env <job-search.env> anywhere to pick the env file.
 """
 import datetime
 import html
-import json
 import os
 import pathlib
 import re
@@ -33,8 +32,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import appview as av  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import flat_jobs, pipeline_entry, step_done  # noqa: E402
+from trackerlib import pipeline_entry, step_done  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -213,15 +213,11 @@ def main():
     if call and not (call.isascii() and call.isdigit() and int(call) >= 1):
         sys.exit(f"call is a monitor's number (cheat_sheet.py --monitors): got {call!r}")
 
-    with open(env.path("TRACKER"), encoding="utf-8") as f:
-        job = next((j for j in flat_jobs(json.load(f)) if j["id"] == job_id), None)
+    st = jobstore.open(env)  # a step to come: a live job; PIPELINE unset or missing: {}
+    job = next((j for j in st.jobs("live") if j["id"] == job_id), None)
     if job is None:
         sys.exit(f"{job_id} is not in the tracker")
-    pipeline = {}
-    if env.get("PIPELINE") and os.path.isfile(env.path("PIPELINE")):
-        with open(env.path("PIPELINE"), encoding="utf-8") as f:
-            pipeline = json.load(f)
-    steps = pipeline_entry(pipeline, job_id).get("steps") or []
+    steps = pipeline_entry(st.pipeline("live"), job_id).get("steps") or []
     if not steps:
         sys.exit(f"{job_id} has no hiring step in PIPELINE")
     n = pick_step(steps, pairs.get("step"), datetime.date.today().isoformat())

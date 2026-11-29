@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profilelib  # noqa: E402
-from trackerlib import (applied_on, expand_company, expand_row, is_company_shape, is_open,  # noqa: E402
+from trackerlib import (applied_on, expand_company, is_company_shape, is_open,  # noqa: E402
                         load_settings, note_key, pipeline_entry, step_done, waits_on_person)
 
 INDEX = "index.json"
@@ -126,11 +126,12 @@ def redactions(env):
 
 class Records:
     """A job's folder as the records give it: which jobs have one, in which stage, and its overview's head and step
-    lines, made without opening the folder. data: the tracker as read; pipeline: PIPELINE as read ({} without)."""
+    lines, made without opening the folder. data: the tracker as read; pipeline: PIPELINE as read ({} without);
+    store: the caller's jobstore, which gives a split row's detail (st.full)."""
 
-    def __init__(self, env, data, pipeline):
-        self.env, self.data, self.pipeline = env, data, pipeline or {}
-        self.tracker = env.path("TRACKER")
+    def __init__(self, env, data, pipeline, store):
+        self.env, self.data, self.pipeline, self.store = env, data, pipeline or {}, store
+        self.tracker = env.path("TRACKER")  # a company's detail file: expand_company, which the store has not
         self.settings = load_settings(env)
         self.note = note_key(data)
         self.company_shape = is_company_shape(data)
@@ -157,7 +158,7 @@ class Records:
         if self.company_shape and id(company) not in self._full:
             self._full[id(company)] = expand_company(self.tracker, company)
         if id(job) not in self._full:
-            self._full[id(job)] = expand_row(self.tracker, job)
+            self._full[id(job)] = self.store.full(job)
         return (self._full[id(company)] if self.company_shape else company), self._full[id(job)]
 
     def prep_of(self, job):
