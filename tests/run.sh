@@ -5827,12 +5827,12 @@ pointer, applier, session = read("references/filling.md"), read("references/fill
 assert len(pointer) < 600 and "filling-applier.md" in pointer and "filling-session.md" in pointer
 assert "(session)" not in applier and "(session)" not in session
 assert "One `browser_batch` with every fill of that page" in applier and "slice(0, 5000)" in applier
-assert "are never in a brief" in applier and "Read the title back before you return" in applier
+assert "are never in your brief's file" in applier and "Read the title back before you return" in applier  # 0.76.0
 # Rules of the old single file that an applier must still read.
 for line in ("return before Submit, also when the brief says", "a gender, demographic or EEO field: stop and return it",
              "Read the hint under a count question", "return which fields"):
     assert line in applier, line
-assert "never handed to a screen-and-prepare agent or an applier" in session
+assert "never handed to a screen-and-prepare agent; to its own applier only" in session  # 0.76.0: its words
 for line in ("- Every held form is named the same way", "- A held form whose tab is gone",
              'blocked "<what it shows>"', "form_answers.years_of_experience", "track.py brief <id> ... --out <dir>"):
     assert line in session, line
@@ -14477,9 +14477,12 @@ if part == "safety":
                      "question the records do not answer"),
         ("RULES.md", "Guarded items: date of birth, street address, references, criminal record, relatives at the "
                      "company, health. Preparation never answers one"),
-        ("references/filling-session.md", "the session types the value from the profile into the applier's held "
-                                          "tab, in the form's own field; never invented, never in a file, a brief or "
-                                          "a message."),
+        # 0.76.0, the person's choice: the session may also give the value to its own applier, for the one field.
+        ("references/filling-session.md", "the session reads the value from the profile and types it into the "
+                                          "applier's held tab, in the form's own field, or gives it to that applier "
+                                          "in the message that resumes it, for that field only; never invented, never "
+                                          "in a file (the brief's file too), a hand-off or a message to another "
+                                          "session."),
         ("RULES.md", "Pay figures go only into a form's pay fields and onto their own Questions page (only they read "
                      "it); the home address and the birth date only into forms. Never into a CV, letter, shared file "
                      "or the dashboard."),
@@ -14616,14 +14619,17 @@ elif part == "screenshot":
     assert "never a screenshot" in read("agents/applier.md")
     assert '"screenshot"' in read("hooks/no_screenshot.py") and "deny(" in read("hooks/no_screenshot.py")
 elif part == "brief":
-    # Contradiction 6, the safer reading: a guarded or private value never goes into an applier's brief.
-    for rel, words in (("RULES.md", "never into a CV, letter, prepared answer, note, handoff, brief, report or "
-                                    "shared file"),
-                       ("references/filling-applier.md", "private answers are never in a brief"),
+    # Contradiction 6, by the person's choice (0.76.0): a guarded or private value never goes into a brief's FILE;
+    # the session may give one to its own applier in a message, for the one field that asks.
+    for rel, words in (("RULES.md", "never into a CV, letter, prepared answer, note, handoff, report, shared file or "
+                                    "a brief's file"),
+                       ("references/filling-applier.md", "private answers are never in your brief's file"),
                        ("references/filling-session.md", "It never holds a guarded or private value."),
-                       ("references/filling-session.md", "never handed to a screen-and-prepare agent or an applier"),
-                       ("skills/apply/SKILL.md", "It never holds a guarded or private value: the session types those "
-                                                 "in the held tab."),
+                       ("references/filling-session.md", "never handed to a screen-and-prepare agent; to its own "
+                                                         "applier only in the message for the field that asks"),
+                       ("skills/apply/SKILL.md", "The file never holds a guarded or private value: the session types "
+                                                 "those in the held tab, or sends one to its applier for the field "
+                                                 "that asks."),
                        ("agents/applier.md", "a guarded or private value): stop")):
         assert words in flat(read(rel)), (rel, words)
     carries = re.compile(r"brief[^.]{0,80}(carr(y|ies)|holds?|gets?)[^.]{0,80}(guarded|private|birth|health)", re.I)
@@ -14640,7 +14646,7 @@ check "0.73.0 rules: every pointer of the release leads to an existing file and 
 check "0.73.0 rules: the new files hold the moved parts; the old places, dated lines and send_mode do not" t73 moved
 check "0.73.0 rules: the coordinate skill under 25,000 bytes; the cheat sheet opens before RULES.md" t73 sizes
 check "0.73.0 rules: the screenshot rule in RULES.md, the applier's file and the hook only" t73 screenshot
-check "0.73.0 rules: a guarded or private value never in an applier's brief, in every file that says brief" t73 brief
+check "0.73.0 rules: a guarded or private value never in a brief's file, in every file that says brief" t73 brief
 # --- 0.74.0 (the plan's commit 15, stage S3): the new layout read ---
 # A folder whose records are jobs.json and prep/<id>.json (newlayout.py) is read through jobstore.py in the form the
 # scripts hold today. h15 holds a job in every status and every row key of design 15's table 4.1; its twin h15n is
@@ -16492,6 +16498,57 @@ check "0.75.0 logins: version 2: rows of other site keys apart, shown ids unique
 use "$T/h75u"
 check "0.75.0 logins: a version the plugin does not know: every reader refuses it in one line, nothing written" \
     s75 unknown "$T/h75u" "$T/d75u"
+
+# --- 0.76.0 (contradiction 6, the person's choice): a guarded value to the session's own applier, in a message ---
+cat >"$T/t76.py" <<'PYEOF'
+import sys
+
+plugin = sys.argv[1]
+flat = lambda rel: " ".join(open(f"{plugin}/{rel}", encoding="utf-8").read().split())  # noqa: E731
+
+# The new rule, once in each file its reader reads.
+NEW = (("RULES.md", "Such a value goes only into a form field that asks for it, never into a CV, letter, prepared "
+                    "answer, note, handoff, report, shared file or a brief's file; the session that fills the form "
+                    "may give it to its own applier in the message that starts or resumes it, for that one field"),
+       ("references/filling-session.md", "or gives it to that applier in the message that resumes it, for that field "
+                                         "only; never invented, never in a file (the brief's file too), a hand-off or "
+                                         "a message to another session."),
+       ("references/filling-applier.md", "or sends it to you for that field: type it there and nowhere else, and never "
+                                         "repeat it in what you return."),
+       ("skills/apply/SKILL.md", "or sends one to its applier for the field that asks."),
+       ("agents/applier.md", "A guarded or private value the session sends you for a field (in a message, never in "
+                             "your brief's file): type it into that field and nowhere else; never write it to a file, "
+                             "a tab title or what you return."))
+for rel, words in NEW:
+    assert flat(rel).count(words) == 1, (rel, words)
+# What did not change: the brief's file, a hand-off, a prepare agent, and what Claude never types.
+KEPT = (("references/filling-session.md", "It never holds a guarded or private value."),
+        ("references/filling-session.md", "never handed to a screen-and-prepare agent;"),
+        ("references/handoff.md", "Never a profile, private, guarded or pay value"),
+        ("RULES.md", "Never an ID number, a password or a card number, whatever the setting."),
+        ("RULES.md", "Never type a password, a verification code, a card number or a government ID number; never "
+                     "solve a CAPTCHA; never create an account."),
+        ("agents/applier.md", "a guarded or private value): stop"),
+        # What an applier returns names the field, never a value the session sent.
+        ("agents/applier.md", "a field the session sent you a guarded or private value for by its name, never the "
+                              "value."),
+        ("references/filling-applier.md", "(the session types the person's answer in your held tab, or sends it to "
+                                          "you for that field)"),
+        ("scripts/track.py", "asks for (never a guarded or private"))
+for rel, words in KEPT:
+    assert words in flat(rel), (rel, words)
+# The old sentences are gone: no file says the value is never in a message to the applier, or only typed.
+for rel, gone in (("RULES.md", "note, handoff, brief, report or shared file"),
+                  ("references/filling-session.md", "never in a file, a brief or a message"),
+                  ("references/filling-session.md", "agent or an applier."),
+                  ("references/filling-applier.md", "never in a brief:"),
+                  ("references/filling-applier.md", "types the value in your held tab."),
+                  ("references/filling-applier.md", "answer in your held tab)."),
+                  ("skills/apply/SKILL.md", "types those in the held tab.")):
+    assert gone not in flat(rel), (rel, gone)
+PYEOF
+check "0.76.0 rules: a guarded or private value to the session's own applier in a message, never in the brief's file" \
+    "$PY" -I "$T/t76.py" "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

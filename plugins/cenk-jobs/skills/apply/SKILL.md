@@ -60,8 +60,9 @@ question on AI.
   two appliers at once, the third when one returns.
 - The brief is a file: `track.py brief <id> --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole, the
   `filling:` line with the first name for tab titles, the letter's text file, the name, email and phone a form
-  asks for); add the CV and letter copies and the site's note, and give the applier the file's path. It never
-  holds a guarded or private value: the session types those in the held tab.
+  asks for); add the CV and letter copies and the site's note, and give the applier the file's path. The file
+  never holds a guarded or private value: the session types those in the held tab, or sends one to its applier
+  for the field that asks.
 - An applier writes no record: this session records each block as it returns, one at a time ("After each
   submission"). Several forms on one site (example: Easy Apply): one applier for the batch, resumed with the next
   posting's brief (`SendMessage` to its id) once its block is recorded.

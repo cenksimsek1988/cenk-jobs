@@ -16,8 +16,9 @@ applier never needs it.
 - Consents: tick only the data-processing consent the form needs to be sent; every optional one (newsletters, talent
   pools, job alerts, "follow the company") stays off.
 - Guarded items (date of birth, street address, references, criminal record, relatives at the company, health) and
-  private answers are never in a brief: stop at the field and return it; the session types the value in your held
-  tab.
+  private answers are never in your brief's file: stop at the field and return it; the session types the value in
+  your held tab, or sends it to you for that field: type it there and nowhere else, and never repeat it in what you
+  return.
 
 ## The brief
 
@@ -26,7 +27,8 @@ applier never needs it.
     `LETTERS=never`; `always` also fills a file field that takes one ("Additional documents"). A letter field and no
     letter in the brief: return `needs-person` "letter". A form with no such field gets none.
   - `OPTIONAL_FIELDS=fill`: a salutation from the brief; a gender, demographic or EEO field: stop and return it
-    (the session types the person's answer in your held tab). `off`: left blank, or "prefer not to say" where
+    (the session types the person's answer in your held tab, or sends it to you for that field). `off`: left
+    blank, or "prefer not to say" where
     required. Opt-ins that bring mail stay off.
   - `EMAILED_CODES`: the session's; return the code field.
 - Sending, from the brief: "alone" submits a form whose answers all come from the brief; "ask first" stops at the

@@ -118,9 +118,10 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
   and the session that fills the form types the person's own answer from the profile (a referee only with
   `agreed_on`). Example: `form_facts: ["birth_date"]` lets forms answer the birth date. Health, family, identity and
   military-service questions: only from the person's own answer in the profile's `private`. Such a value goes only
-  into a form field that asks for it, never into a CV, letter, prepared answer, note, handoff, brief, report or
-  shared file; erasing one: `RULES/questions.md`. Never an ID number, a password or a card number, whatever the
-  setting.
+  into a form field that asks for it, never into a CV, letter, prepared answer, note, handoff, report, shared file
+  or a brief's file; the session that fills the form may give it to its own applier in the message that starts or
+  resumes it, for that one field; erasing one: `RULES/questions.md`. Never an ID number, a password or a card
+  number, whatever the setting.
 - Consents: tick only the data-processing consent a form needs to be sent. Optional ones (talent pools, newsletters,
   job alerts, marketing, SMS, AI analysis, extra retention) stay off unless the person's settings say otherwise.
   The exception: a job alert the person said yes to for that site, made on purpose for a saved search

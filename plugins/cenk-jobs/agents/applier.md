@@ -24,6 +24,8 @@ result and logs it.
 - What your brief does not answer, or what only the person or the session can do (a code, a CAPTCHA, a bot check,
   a sign-in, an essay, a guarded or private value): stop, leave the tab open and titled, and return
   `needs-person` with the field.
+- A guarded or private value the session sends you for a field (in a message, never in your brief's file): type it
+  into that field and nowhere else; never write it to a file, a tab title or what you return.
 - A cover-letter field your brief has no letter for: return `needs-person` "letter" with the tab held; the session
   writes one.
 - A Submit click the browser tool refuses: return `needs-person` "Submit refused" and keep the tab, titled for the
@@ -31,4 +33,5 @@ result and logs it.
 - Before you return a held tab, read its title back: a tab that fell out of the group has lost it. Say which.
 - Write no record and run no script: other appliers run beside you, and your returned block is the report.
 - Return one short block: the status (submitted, ready at review, needs-person and which field, closed, failed),
-  the CV and letter files sent, the next step seen, and only the fields whose value did not come from your brief.
+  the CV and letter files sent, the next step seen, and only the fields whose value did not come from your brief:
+  a field the session sent you a guarded or private value for by its name, never the value.

@@ -6,6 +6,46 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.76.0] - 2026-11-30
+
+A guarded or private value may reach the session's own applier in a message, for the one field that asks. The
+person's choice on contradiction 6 of the review (0.73.0 kept the safer reading until they chose). Text only: no
+script changes; `track.py brief --out` writes the same file.
+
+### Changed
+
+- The rule, for the whole list (date of birth, street address, references, criminal record, relatives at the
+  company, health; the private answers: gender, demographic, EEO): the session that fills a form may give such a
+  value to its own applier in the message that starts or resumes it, for that one field. The applier types it there
+  and nowhere else and never repeats it in what it returns. Before: only the session typed it, in the held tab.
+- Unchanged: a brief's file never holds one; never in a CV, letter, prepared answer, note, hand-off, report, shared
+  file or a message to another session; never to a screen-and-prepare agent; never an ID number, a password or a
+  card number, whoever types.
+- `RULES.md`, "Honesty and what Claude never does": "never into a CV, letter, prepared answer, note, handoff,
+  brief, report or shared file" is now "never into a CV, letter, prepared answer, note, handoff, report, shared file
+  or a brief's file; the session that fills the form may give it to its own applier in the message that starts or
+  resumes it, for that one field".
+- `references/filling-session.md`: "the session types the value from the profile into the applier's held tab, in
+  the form's own field; never invented, never in a file, a brief or a message." is now "the session reads the value
+  from the profile and types it into the applier's held tab, in the form's own field, or gives it to that applier
+  in the message that resumes it, for that field only; never invented, never in a file (the brief's file too), a
+  hand-off or a message to another session."; "never handed to a screen-and-prepare agent or an applier" is now
+  "never handed to a screen-and-prepare agent; to its own applier only in the message for the field that asks".
+- `references/filling-applier.md`: "private answers are never in a brief: stop at the field and return it; the
+  session types the value in your held tab." is now "private answers are never in your brief's file: stop at the
+  field and return it; the session types the value in your held tab, or sends it to you for that field: type it
+  there and nowhere else, and never repeat it in what you return."
+- `skills/apply/SKILL.md`: "It never holds a guarded or private value: the session types those in the held tab."
+  is now "The file never holds a guarded or private value: the session types those in the held tab, or sends one
+  to its applier for the field that asks."
+- `agents/applier.md`: one new line, "A guarded or private value the session sends you for a field (in a message,
+  never in your brief's file): type it into that field and nowhere else; never write it to a file, a tab title or
+  what you return." Its returned block names such a field "by its name, never the value".
+- `references/filling-applier.md`, `OPTIONAL_FIELDS=fill`: "(the session types the person's answer in your held
+  tab)" is now "(the session types the person's answer in your held tab, or sends it to you for that field)".
+- `tests/run.sh`: the 0.73.0 checks and the 0.56.0 check that pinned the old sentences pin the new ones; a section
+  for this release.
+
 ## [0.75.0] - 2026-11-29
 
 The logins file in two versions. Commit 15 of the token refactor's plan, stage S7: no change of behaviour for

@@ -17,7 +17,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   or private value.
 - Every answer comes from the master record, and the person's own facts from their profile (`profilelib.py get
   <key>`): a health, family or identity answer only from `private.<key>`, read by the session that fills the form,
-  never handed to a screen-and-prepare agent or an applier. Anything they do not answer goes to the Questions page
+  never handed to a screen-and-prepare agent; to its own applier only in the message for the field that asks.
+  Anything they do not answer goes to the Questions page
   with the job that needs it (`questions.py add`, RULES.md "Questions for the person").
 - Years of experience, in total or of a skill: only the master record's `form_answers.years_of_experience` line
   (at schema 2 `answers.years_of_experience`; example: "Java 9, Spring 7, total 12"); a skill it does not name is
@@ -43,8 +44,9 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 
 - A guarded item (date of birth, street address, references, criminal record, relatives at the company, health) or
   a private answer (`OPTIONAL_FIELDS=fill`: gender, demographic and EEO fields from `private.<key>`): the session
-  types the value from the profile into the applier's held tab, in the form's own field; never invented, never in a
-  file, a brief or a message. Example: `profilelib.py get person.birth_date`.
+  reads the value from the profile and types it into the applier's held tab, in the form's own field, or gives it
+  to that applier in the message that resumes it, for that field only; never invented, never in a file (the
+  brief's file too), a hand-off or a message to another session. Example: `profilelib.py get person.birth_date`.
 - A letter field and no prepared letter: write one now, unless `LETTERS=never` (an application by email counts as a
   letter field), then resume the applier with its copy.
 - A bot check: `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once the person
