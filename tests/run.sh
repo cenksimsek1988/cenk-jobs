@@ -17088,7 +17088,8 @@ def shapes(pristine, root):
 
 def ids(pristine, root):
     """A job id that is no safe file name, or equal to another id ignoring case: one line, exit 1, every file's digest
-    unchanged, through add, add --file and a set that gives a hand-made row a prep part."""
+    unchanged, through add and a set that gives a hand-made row a prep part; add --file leaves the job out with that
+    line, exit 0, nothing written (0.80.1)."""
     unsafe = ("job id {!r} is no file name for prep/<id>.json (letters, digits, '.', '_', '-', first a letter or "
               "digit; no Windows device name): give the job another id; this job is not written")
     twins = ("job id {0} equals {1} ignoring case: on Windows prep/{0}.json is prep/{1}.json: give the job another id; "
@@ -17108,7 +17109,9 @@ def ids(pristine, root):
         source = os.path.join(root, f"ids-{len(cases)}.json")
         write(source, {"companies": [{"name": "Acme Corp", "jobs": [{"id": job_id, "title": "Engineer",
                                                                       "url": f"https://example.com/f{len(cases)}"}]}]})
-        cases.append((("track.py", "add", "--file", source), line))
+        # 0.80.1: add --file leaves such a job out with its line and goes on, exit 0 (before, it ended the whole file).
+        cases.append((("track.py", "add", "--file", source),
+                      f"add --file: left out: {line}\nadd --file: nothing new in {os.path.basename(source)}", home, 0))
     cases.append((("track.py", "set", "NUL", "found", "x", "setup=hybrid"), unsafe.format("NUL")))
     # Beside the processes item X9 (D5's same_as names it); and _stage's own check: a hand-made row a1 beside A1
     # given a prep part by set, in a second copy.
@@ -17124,10 +17127,12 @@ def ids(pristine, root):
     bad = []
     for command, line, *where in cases:
         target = where[0] if where else home
+        want = where[1] if len(where) > 1 else 1
         before = tree(target)
         code, out, err = run(target, *command)
-        print(f"{' '.join(command[:3])}: exit {code}, {(out + err).strip()[:70]!r}")
-        if code != 1 or (out + err).strip() != line or tree(target) != before:
+        said = (out + err).strip().replace("\r\n", "\n")  # add --file's two lines, whatever the line ends
+        print(f"{' '.join(command[:3])}: exit {code}, {said[:70]!r}")
+        if code != want or said != line or tree(target) != before:
             bad.append(f"{' '.join(command[:3])}: exit {code}, {(out + err).strip()[-160:]!r}")
     return bad
 
@@ -18913,7 +18918,7 @@ def journal(old, new, root, sweep=""):
 
 def extras(old, new, root, sweep=""):
     """On the journal's results: employer.py recheck-running, then sync again; overrides in TRACKER_SETTINGS; a found
-    job whose id is another employer's (the one listed difference: the old tracker gets a second row of that id)."""
+    job whose id is another employer's: one line, no row, on both homes (0.80.1)."""
     old, new = fresh(old, root, f"xo{sweep}"), fresh(new, root, f"xn{sweep}")
     bad = []
     if sweep:
@@ -18942,17 +18947,16 @@ def extras(old, new, root, sweep=""):
         data["sync"]["merge"].append([dup.replace(os.sep, "/"), "search"])
         write(settings, data)
     shown = dup.replace(os.sep, "/")
-    listed = [f"+sync: A1 in {shown} is already Acme Corp's job: not added",
-              f"+sync: D9 in {shown} is already Delta Co's job: not added"]
-    one, two, more = compare_run(old, new, journal_path, "another employer's id", listed)
-    # The dump differs there by the old tracker's second rows A1 and D9 (Omicron Co's), which the twin never holds.
-    bad += [m for m in more if not m.startswith("another employer's id: dump: ")]
-    diff = S78.dump_diff(dumped(old), dumped(new))
-    if diff != ["job A1", "job D9"]:
-        bad.append(f"another employer's id: the dumps differ by {diff}, not by the old tracker's second A1 and D9")
+    # 0.80.1: both homes print the two lines and add neither row (before, the old tracker took second rows A1, D9).
+    one, two, more = compare_run(old, new, journal_path, "another employer's id")
+    bad += more
+    for want in (f"sync: A1 in {shown} is already Acme Corp's job: not added",
+                 f"sync: D9 in {shown} is already Delta Co's job: not added"):
+        if want not in one[1]:
+            bad.append(f"another employer's id: not printed: {want!r}")
     rows = [r["id"] for c, r in jobstore.open(env_of(old)).pairs() if c["name"] == "Omicron Co"]
     twin = [r["id"] for c, r in jobstore.open(env_of(new)).pairs() if c["name"] == "Omicron Co"]
-    if rows != ["M1", "M12", "A1", "D9", "M10"] or twin != ["M1", "M12", "M10"]:
+    if rows != ["M1", "M12", "M10"] or twin != ["M1", "M12", "M10"]:
         bad.append(f"Omicron Co's rows: {rows} | {twin}")
     print(f"another employer's id: the old home's Omicron Co {rows}, the twin's {twin}")
     return bad
@@ -19128,8 +19132,8 @@ def cases(old, root):
     """Names that differ only in case (Kilo Ltd, excluded, and KILO LTD found; Lima Co and lima co both in the
     tracker, a job found for the second); a merge file with each bad id among good jobs (twice under one employer, a
     file name it cannot be, another id ignoring case, an archived id for a company new to the form); a new company with
-    no job before one with a job. On both homes: the good jobs added alike, the bad ones named in one line each (the
-    old tracker adds them: listed), the next sync prints the same and still works."""
+    no job before one with a job. On both homes: the good jobs added alike, the bad ones named in one line each and
+    added by neither (0.80.1), the next sync prints the same and still works."""
     bad = []
     base = fresh(old, root, "cs79")
     path = os.path.join(apply_dir(base), "targets.json")
@@ -19156,19 +19160,17 @@ def cases(old, root):
     for home in (one, new):
         journal_path = settle(home, [merge], results, root, "cases79")
     shown = merge.replace(os.sep, "/")
-    taken = " is no job id jobs.json takes (a file name, no other id ignoring case): not added"
-    bad_ids = [f"+sync: 'x/y' in {shown}{taken}", f"+sync: 'a1' in {shown}{taken}",
-               f"+sync: D9 in {shown} is already Delta Co's job: not added"]
+    taken = " is no job id the records take (a file name, no other id ignoring case): not added"
+    bad_ids = [f"sync: 'x/y' in {shown}{taken}", f"sync: 'a1' in {shown}{taken}",
+               f"sync: D9 in {shown} is already Delta Co's job: not added"]
     for n, label in enumerate(("first run", "next run")):
-        # Listed: the bad ids' lines (O1's second occurrence only in the first run: then O1 is a known row).
-        listed = ([f"+sync: O1 in {shown} comes twice in this run: not added"] if not n else []) + bad_ids
-        first, second, more = compare_run(one, new, journal_path, label, listed)
-        bad += [m for m in more if ": dump: " not in m]
-        diff = S78.dump_diff(dumped(one), dumped(new))
-        # The old tracker holds the bad ids' rows (x/y, a1, D9 again; O1 twice, one id in the dump), which the twin
-        # never takes.
-        if diff != ["job D9", "job a1", "job x/y"]:
-            bad.append(f"{label}: the dumps differ by {diff}")
+        # 0.80.1: the bad ids' lines on both homes (O1's second occurrence only in the first run: then O1 is a known
+        # row), and the same dump: neither home adds a bad id's row (before, the old tracker held x/y, a1, D9 again
+        # and O1 twice).
+        want = ([f"sync: O1 in {shown} comes twice in this run: not added"] if not n else []) + bad_ids
+        first, second, more = compare_run(one, new, journal_path, label)
+        bad += more
+        bad += [f"{label}: not printed: {w!r}" for w in want if w not in first[1]]
         again = [ln for ln in second[1] if "already" in ln and ("K2" in ln or "L3" in ln)]
         if again:
             bad.append(f"{label}: {again}")
@@ -20542,6 +20544,277 @@ check "0.80.0 migrate: the split 300-job home: each .bak its original, 8 .bak na
 use "$T/b80sn"
 check "0.80.0 migrate: after --apply: add, set, a journal sync, a sweep, logins.py show; records.py check clean" \
     s80 daily "$T/b80sn" "$T/b80s" "$T/k80"
+# --- 0.80.1: one id rule for a job that comes in, on both layouts ---
+# A job that comes in (a sync merge file's found job, track.py add, add --file) whose id is another employer's, comes
+# twice in one run, is no file name for prep/<id>.json, or equals another id (a row's, a PIPELINE entry's) ignoring
+# case: one line, no row, on today's layout ({companies}, split, {jobs}: add only) as on the new one; the good jobs of
+# the same file are added; a second sync prints the same; the migration's dry run afterwards has no blocker.
+cat >"$T/s801.py" <<'PYEOF'
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+TAKEN = " is no job id the records take (a file name, no other id ignoring case): not added"
+NO_NAME = ("job id 'x/y' is no file name for prep/<id>.json (letters, digits, '.', '_', '-', first a letter or digit; "
+           "no Windows device name): give the job another id; this job is not written")
+
+
+def twin_line(job_id, other):
+    return (f"job id {job_id} equals {other} ignoring case: on Windows prep/{job_id}.json is prep/{other}.json: give "
+            "the job another id; this job is not written")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+    return p.returncode, p.stdout.replace(home.replace(os.sep, "/"), "<home>"), p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def rows(home):
+    """[(employer, id)] of every live row, in order."""
+    st = jobstore.open(jsenv.load(env_file(home)))
+    return [(c.get("name", "") or r.get("company", ""), r["id"]) for c, r in st.pairs()]
+
+
+def tree(home):
+    """{path: bytes} of every file under home."""
+    out = {}
+    for base, _, names in os.walk(home):
+        for name in names:
+            with open(os.path.join(base, name), "rb") as f:
+                out[os.path.relpath(os.path.join(base, name), home)] = f.read()
+    return out
+
+
+def found_job(job_id):
+    return {"id": job_id, "title": "Engineer", "status": "found",
+            "url": f"https://example.com/new-{job_id.lower().replace('/', '-')}"}
+
+
+def homes(old, flat, root):
+    """The homes: the {companies} one with an orphan PIPELINE entry Q7, its split copy, its twin on the new layout,
+    and the {jobs} one with the same entry."""
+    out = {}
+    for name, src in (("companies", old), ("jobs", flat)):
+        home = copy(src, root, f"c801{name[0]}")
+        write(os.path.join(home, "apply", "pipeline.json"), {"Q7": {"stage": "approved", "date": "2026-11-20"}})
+        out[name] = home
+    out["split"] = copy(out["companies"], root, "c801s")
+    code, _, err = run(out["split"], "track.py", "split", "--apply")
+    if code or not os.path.isdir(os.path.join(out["split"], "apply", "details")):
+        sys.exit(f"split: exit {code}: {err[-200:]}")
+    new = copy(out["companies"], root, "c801n")
+    nl.convert(jobstore.open(jsenv.load(env_file(out["companies"])), layout="old"), os.path.join(new, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(new, "apply", f))
+    out["new"] = new
+    return out
+
+
+def dry(home, root):
+    """migrate_records.py's dry run: its blockers line."""
+    to = os.path.join(root, "dry801")
+    shutil.rmtree(to, ignore_errors=True)
+    code, out, err = run(home, "migrate_records.py", "--to", to)
+    return code, next((ln for ln in out.splitlines() if ln.startswith("blockers: ")), err.strip()[-160:])
+
+
+def sync(old, flat, root):
+    """sync with a merge file on {companies}, split and new: the same lines, the bad jobs refused (a job with no id
+    and one whose id is a list among them: no crash), the good added; a new company whose one found job is refused
+    (Yoke Co) is not added."""
+    bad = []
+    merge = os.path.join(root, "found801.json")
+    zeta = [found_job(i) for i in ("Z1", "J3", "Z1", "x/y", "j1", "q7", "Z2")]
+    zeta += [{"title": "Engineer", "status": "found", "url": "https://example.com/new-none"},
+             dict(found_job("Z9"), id=["Z9"])]
+    write(merge, {"companies": [
+        {"name": "Zeta Co", "jobs": zeta},
+        {"name": "Acme Corp", "jobs": [found_job("A5"), found_job("E1")]},
+        {"name": "Yoke Co", "jobs": [found_job("J3")]}]})
+    shown = merge.replace(os.sep, "/")
+    journal = os.path.join(root, "empty801.jsonl")
+    open(journal, "w").close()
+    want = [f"sync: J3 in {shown} is already Gamma Inc's job: not added",
+            f"sync: Z1 in {shown} comes twice in this run: not added",
+            f"sync: 'x/y' in {shown}{TAKEN}", f"sync: 'j1' in {shown}{TAKEN}", f"sync: 'q7' in {shown}{TAKEN}",
+            f"sync: None in {shown}{TAKEN}", f"sync: ['Z9'] in {shown}{TAKEN}",
+            f"sync: E1 in {shown} is already Epsilon Co's job: not added",
+            f"sync: J3 in {shown} is already Gamma Inc's job: not added"]
+    added = [("Acme Corp", "A5"), ("Zeta Co", "Z1"), ("Zeta Co", "Z2")]
+    printed = {}
+    for kind, home in homes(old, flat, root).items():
+        if kind == "jobs":
+            continue
+        with open(env_file(home), "a", encoding="utf-8") as f:
+            f.write("TRACKER_SETTINGS=apply/tracker-settings.json\n")
+        write(os.path.join(home, "apply", "tracker-settings.json"), {"sync": {"merge": [[shown, "search"]]}})
+        before = rows(home)
+        for n in (1, 2):
+            code, out, err = run(home, "track.py", "sync", journal)
+            lines = [ln for ln in out.splitlines() if ln.startswith("sync: ")]
+            # The second run: Z1 is then Zeta Co's known row, so its second occurrence is no new job.
+            expect = want if n == 1 else [w for w in want if "comes twice" not in w]
+            print(f"    {kind} sync {n}: exit {code}; " + " / ".join(ln.replace(shown, "<f>") for ln in lines))
+            if code or lines != expect:
+                bad.append(f"{kind} sync {n}: exit {code}, {lines}, {err[-200:]}")
+            printed.setdefault(n, {})[kind] = out
+            got = rows(home)
+            if [r for r in got if r in before] != before or sorted(r for r in got if r not in before) != added:
+                bad.append(f"{kind} sync {n}: rows {got}")
+            names = [c.get("name") for c in companies(home)]
+            if "Yoke Co" in names or names.count("Zeta Co") != 1:
+                bad.append(f"{kind} sync {n}: the companies {names[-4:]}")
+        if kind != "new":
+            code, line = dry(home, root)
+            print(f"    {kind}: the migration's dry run: {line}")
+            if code or line != "blockers: 0":
+                bad.append(f"{kind}: the dry run: exit {code}, {line}")
+    for n, by in printed.items():
+        first = by["companies"].splitlines()
+        for kind, out in by.items():
+            if out.splitlines() != first:
+                bad.append(f"sync {n}: {kind} prints {[x for x in out.splitlines() if x not in first]}, not "
+                           f"{[x for x in first if x not in out.splitlines()]}")
+    return bad
+
+
+def add(old, flat, root):
+    """track.py add and add --file on {companies}, split, {jobs} and new: each bad id one line, nothing written; the
+    good ones added."""
+    bad = []
+    outs = {}
+    for kind, home in homes(old, flat, root).items():
+        own = "F1" if kind == "jobs" else "J1"  # a row of this home; its twin ignoring case is refused
+        twin = own.lower()
+        batch = os.path.join(root, f"add801{kind[0]}.json")
+        write(batch, {"companies": [{"name": "Zeta Co", "jobs": [found_job(i) for i in ("x/y", twin, "G2", "q7")]}]})
+        singles = [("x/y", 1, NO_NAME), (twin, 1, twin_line(twin, own)), ("q7", 1, twin_line("q7", "Q7")),
+                   (own, 1, f"{own} already exists"), ("G1", 0, "")]
+        for job_id, code_want, err_want in singles:
+            tracker = tree(home)
+            code, out, err = run(home, "track.py", "add", job_id, "Zeta Co", "Engineer",
+                                 f"https://example.com/add-{job_id.lower().replace('/', '-')}")
+            after = tree(home)
+            if (code, err.strip()) != (code_want, err_want) or (code and after != tracker):
+                bad.append(f"{kind} add {job_id}: exit {code}, {err.strip()[-200:]!r}, written {after != tracker}")
+            outs.setdefault(job_id.replace(twin, "<twin>").replace(own, "<own>"), set()).add(
+                (code, err.strip().replace(twin, "<twin>").replace(own, "<own>")))
+        code, out, err = run(home, "track.py", "add", "--file", batch)
+        lines = out.splitlines()
+        want = [f"add --file: left out: {NO_NAME}", f"add --file: left out: {twin_line(twin, own)}",
+                f"add --file: left out: {twin_line('q7', 'Q7')}", f"added 1 found job(s) from {os.path.basename(batch)}"]
+        print(f"    {kind} add --file: exit {code}; " + " / ".join(ln[:60] for ln in lines[:4]))
+        if code or lines[:4] != want:
+            bad.append(f"{kind} add --file: exit {code}, {lines}, {err[-200:]}")
+        ids = [i for _, i in rows(home)]
+        if ids[-2:] != ["G1", "G2"] or any(i in ids for i in ("x/y", twin, "q7")):
+            bad.append(f"{kind}: rows {ids}")
+        if kind != "new":
+            code, line = dry(home, root)
+            print(f"    {kind}: the migration's dry run: {line}")
+            if code or line != "blockers: 0":
+                bad.append(f"{kind}: the dry run: exit {code}, {line}")
+    for job_id, seen in outs.items():
+        print(f"    add {job_id}: {sorted(seen)[0][0]}, {sorted(seen)[0][1][:70]!r}")
+        if len(seen) != 1:
+            bad.append(f"add {job_id}: the homes differ: {seen}")
+    return bad
+
+
+def legacy(old, root):
+    """A tracker that already holds what the rule refuses as incoming (one id on two rows, two ids that differ only in
+    case, an id that is no file name, a row with no id): a found job of such an id for its own employer is known, no
+    line and no second row, on every sync; a new job beside them is added."""
+    bad = []
+    home = copy(old, root, "c801l")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+
+    def row(job_id, n):
+        return {"id": job_id, "title": "Engineer", "status": "found", "url": f"https://example.com/legacy-{n}"}
+    data["companies"] += [
+        {"name": "Legacy Co", "jobs": [row("L1", 1), row("l1", 2), row("x/y", 3),
+                                       {"title": "Engineer", "status": "found", "url": "https://example.com/legacy-4"}]},
+        {"name": "Twin Co", "jobs": [row("L1", 5)]}]
+    write(path, data)
+    merge = os.path.join(root, "legacy801.json")
+    write(merge, {"companies": [
+        {"name": "Legacy Co", "jobs": [row("L1", 1), row("l1", 2), row("x/y", 3), row("L9", 9)]},
+        {"name": "Twin Co", "jobs": [row("L1", 5)]}]})
+    journal = os.path.join(root, "empty801l.jsonl")
+    open(journal, "w").close()
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("TRACKER_SETTINGS=apply/tracker-settings.json\n")
+    write(os.path.join(home, "apply", "tracker-settings.json"),
+          {"sync": {"merge": [[merge.replace(os.sep, "/"), "search"]]}})
+
+    def held():
+        return sorted((c.get("name", ""), str(j.get("id"))) for c in load(path)["companies"] for j in c["jobs"])
+    before = held()
+    for n in (1, 2):
+        code, out, err = run(home, "track.py", "sync", journal)
+        lines = [ln for ln in out.splitlines() if ln.startswith("sync: ")]
+        if code or lines or "Traceback" in err or held() != sorted(before + [("Legacy Co", "L9")]):
+            bad.append(f"sync {n}: exit {code}, {lines}, {err[-200:]}, rows {[r for r in held() if r not in before]}")
+    print("    a tracker with one id on two rows, a case twin, an id no file name, a row with no id: L9 added, no line")
+    return bad
+
+
+def companies(home):
+    """The companies of a home's form (the tracker's, or the new layout's)."""
+    return jobstore.open(jsenv.load(env_file(home))).tracker().get("companies") or []
+
+
+cmd = sys.argv[1]
+found = {"sync": sync, "add": add, "legacy": legacy}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s801() { "$PY" -I "$T/s801.py" "$@"; }
+mkhome "$T/h801c" old
+mkhome "$T/h801f" flat
+mkdir -p "$T/k801"
+check "0.80.1 sync: a found job of another employer, twice, no file name, a case twin: one line, no row, both layouts" \
+    s801 sync "$T/h801c" "$T/h801f" "$T/k801"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.80.1 sync: a tracker that already holds such ids: its own found jobs are known, no line and no second row" \
+    s801 legacy "$T/h801c" "$T/k801"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.80.1 add, add --file: the same ids refused with the new layout's line on every tracker shape; good ones added" \
+    s801 add "$T/h801c" "$T/h801f" "$T/k801"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

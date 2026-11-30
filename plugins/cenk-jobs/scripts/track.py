@@ -1,13 +1,16 @@
 """The applications tracker (TRACKER in job-search.env, e.g. apply/targets.json): add jobs, record outcomes.
 
 python -I track.py add <id> "<company>" "<title>" <url> [key=value ...]   add a job (keys: location, work_mode, cv,
-                                                                           letter, apply_url, salary_note, note)
+                                                                           letter, apply_url, salary_note, note); an id
+                                                                           that is no file name for prep/<id>.json or
+                                                                           another id ignoring case ends with one line
 python -I track.py add --file <search file>                               every job of a search file ({companies:
                                                                            [{name, jobs: [{id, title, url, ...}]}]}) as
                                                                            found, in one write, with its found_by, date,
                                                                            location, apply_url and search; a job whose
                                                                            id or link the tracker holds is named and
-                                                                           left out
+                                                                           left out, and one whose id is no file name
+                                                                           or another id ignoring case, with its line
 python -I track.py role <id> "<the real role>"                            the role the person is really in (a talent
                                                                            marketplace's vetting) as the job's title;
                                                                            the posting's title and stored fit move into
@@ -700,20 +703,26 @@ def newest(done, names, name, prefixes):
     return None
 
 
-def merge_found(data, files, archived=(), one_row=False, fault=None):
+def merge_found(data, files, archived=(), fault=None):
     # New jobs from search-result files ({companies: [{name, jobs}]}) join the tracker; a known company gets the new
-    # jobs appended to its own list. The new layout (0.79.0): archived, the archived jobs' index rows: a found job of
-    # one is known, as the old tracker's ended row is; one_row (jobs.json holds one row an id): a found job is not
-    # added, with one line, when its id is another employer's job (live or archived), comes a second time in this
-    # run, or fault (the store's found_fault) refuses it; so no found job can stop the write, and sync goes on.
+    # jobs appended to its own list. archived (the new layout, 0.79.0): the archived jobs' index rows: a found job of
+    # one is known, as the old tracker's ended row is. On both layouts (0.80.1) a found job is not added, with one
+    # line, when it has no id (or one that is no text), its id is another employer's job (live or archived), comes a
+    # second time in this run, or fault (the store's found_fault) refuses it; so no found job can stop the write, and
+    # sync goes on. A new company whose found jobs were all refused is not added either.
     known = {c["name"]: c for c in data["companies"]}
-    gone, owner, added = {}, {}, []
+    gone, owners, added = {}, {}, []
     for k in archived:
         gone.setdefault(k.get("employer", ""), set()).add(k.get("id"))
-    if one_row:
-        owner = {j["id"]: c["name"] for c in data["companies"] for j in c.get("jobs") or []}
-        for k in archived:
-            owner.setdefault(k.get("id"), k.get("employer", ""))
+    # Every employer of an id, in the tracker's order: an old tracker may already hold one id on two rows. A row with
+    # no id of its own (records.py check names it) owns none.
+    for c in data["companies"]:
+        for j in c.get("jobs") or []:
+            if isinstance(j.get("id"), str):
+                owners.setdefault(j["id"], []).append(c["name"])
+    for k in archived:
+        owners.setdefault(k.get("id"), [k.get("employer", "")])
+    no_id = "is no job id the records take (a file name, no other id ignoring case): not added"
     for path, origin in files:
         shown = path
         path = path if os.path.isabs(path) else os.path.join(env.home, path)
@@ -722,31 +731,34 @@ def merge_found(data, files, archived=(), one_row=False, fault=None):
         with open(path, encoding="utf-8") as f:
             found = json.load(f).get("companies", [])
         for c in found:
-            jobs = c["jobs"]
-            if one_row:
-                jobs = []
-                for j in c["jobs"]:
-                    held = owner.get(j["id"])
-                    if held is not None and held != c["name"]:
-                        print(f"sync: {j['id']} in {shown} is already {held}'s job: not added")
-                        continue
-                    if j["id"] in added:
-                        print(f"sync: {j['id']} in {shown} comes twice in this run: not added")
-                        continue
-                    if held is None and fault and fault(j["id"], added):
-                        print(f"sync: {j['id']!r} in {shown} is no job id jobs.json takes (a file name, no other id "
-                              "ignoring case): not added")
-                        continue
-                    if held is None:
-                        added.append(j["id"])
-                    owner.setdefault(j["id"], c["name"])
-                    jobs.append(j)
+            jobs = []
+            for j in c["jobs"]:
+                if not isinstance(j.get("id"), str):  # no id, or one that is no text: its first 40 characters shown
+                    print(f"sync: {repr(j.get('id'))[:40]} in {shown} {no_id}")
+                    continue
+                held = owners.get(j["id"])
+                if held is not None and c["name"] not in held:
+                    print(f"sync: {j['id']} in {shown} is already {held[0]}'s job: not added")
+                    continue
+                if j["id"] in added:
+                    print(f"sync: {j['id']} in {shown} comes twice in this run: not added")
+                    continue
+                if held is None and fault and fault(j["id"], added):
+                    print(f"sync: {j['id']!r} in {shown} {no_id}")
+                    continue
+                if held is None:
+                    added.append(j["id"])
+                    owners[j["id"]] = [c["name"]]
+                jobs.append(j)
             if c["name"] not in known:
+                if c["jobs"] and not jobs:  # every found job of a new company refused: no company with no job of it
+                    continue
                 jobs = [j for j in jobs if j["id"] not in gone.get(c["name"], set())]
-                known[c["name"]] = {"name": c["name"], "origin": origin, "jobs": jobs if one_row else c["jobs"]}
+                known[c["name"]] = {"name": c["name"], "origin": origin, "jobs": jobs}
                 data["companies"].append(known[c["name"]])
             else:
-                ids = {j["id"] for j in known[c["name"]]["jobs"]} | gone.get(c["name"], set())
+                ids = {j.get("id") for j in known[c["name"]]["jobs"] if isinstance(j.get("id"), str)} \
+                    | gone.get(c["name"], set())
                 known[c["name"]]["jobs"] += [j for j in jobs if j["id"] not in ids]
 
 
@@ -870,7 +882,7 @@ def sync(journals):
     # The new layout's archived jobs (0.79.0), from the index alone: they count as the old tracker's ended rows do (a
     # found one is known; a sent one counts against an employer's limit). None on the old layout.
     archived = st.archived()
-    merge_found(data, [tuple(x) for x in rules.get("merge", [])], archived, st.one_row_an_id, st.found_fault)
+    merge_found(data, [tuple(x) for x in rules.get("merge", [])], archived, st.found_fault)
     done = results(journals)
     names = {c["name"] for c in data["companies"]}
     categories = list(el.rules(env).get("categories") or {}) or list(el.CATEGORIES)
@@ -1474,6 +1486,12 @@ if cmd == "add" and args[1:2] == ["--file"]:
             twin = job_id if job_id in ids else by_link.get(link_key(url), "")
             if twin:
                 print(f"already tracked: {job_id} | {employer} | {title[:60]}" + (f" (as {twin})" if twin != job_id else ""))
+                continue
+            # An id no record can take (no file name, another id ignoring case) is left out with its one line, on both
+            # layouts (0.80.1): before, st.add ended the whole file on the new layout and took it on today's.
+            fault = st.found_fault(job_id, added)
+            if fault:
+                print(f"add --file: left out: {fault}")
                 continue
             job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
             for key in ("found_by", "date", "location", "apply_url", "search"):

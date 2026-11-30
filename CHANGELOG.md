@@ -6,6 +6,30 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.80.1] - 2026-11-30
+
+One id rule for a job that comes in, on both layouts.
+
+### Fixed
+
+- `track.py sync` on today's layout (the tracker) added a found job of a merge file whose id was another employer's
+  (a second row of that id), came twice in one run under one employer, was no file name for `prep/<id>.json`, or
+  equalled another id (a row's, a PIPELINE entry's) ignoring case: ids the new layout and `migrate_records.py` refuse.
+  It now refuses each with the new layout's line, adds the file's good jobs and goes on. Example: `sync: A1 in
+  found.json is already Acme Corp's job: not added`.
+- `track.py add` on today's layout took an id no file name or another id's case twin; it now ends with the new layout's
+  line, nothing written. Example: `job id a1 equals A1 ignoring case: on Windows prep/a1.json is prep/A1.json: give the
+  job another id; this job is not written`.
+- `track.py add --file` (and `tune.py winner --apply`, which runs it): such an id was added on today's layout and ended
+  the whole file on the new one; on both it is now left out with `add --file: left out: <the line>`, the other jobs
+  added. `tune.py winner --apply` prints such a line whole, also when it is before the last 1,500 characters it shows.
+- `track.py sync`, both layouts: a found job with no id, or an id that is no text, ended sync with a traceback (on the
+  new layout since 0.79.0); it is now not added, with one line. Example: `sync: None in found.json is no job id the
+  records take (a file name, no other id ignoring case): not added`. That line no longer names `jobs.json`, which
+  today's layout does not have. A tracker row with no id no longer stops the merge.
+- `track.py sync`, both layouts: a new company whose found jobs were all refused was added with no job; it is no
+  longer added. A company found with no job at all is added as before.
+
 ## [0.80.0] - 2026-11-30
 
 `migrate_records.py`: the migration of a person's application records to the new layout. Commit 15 of the token

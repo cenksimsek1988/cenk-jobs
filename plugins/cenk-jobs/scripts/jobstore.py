@@ -45,7 +45,8 @@ st.ready()                  recordlib.check_base of the tracker: STALE (exit 3) 
 st.find(job_id)             (company, row) of the one row with this id; exits on none or on two rows (track.py find)
 st.put(row, job)            check_base (unless ready() checked), then trackerlib.collapse_row: a split row's detail
                             file and its summary row, in place; an unsplit row is changed in place by the caller
-st.add(company, job)        a job at the end of its company's jobs, or of {jobs} (track.py add_job)
+st.add(company, job)        a job at the end of its company's jobs, or of {jobs} (track.py add_job); an id found_fault
+                            refuses ends with its line, nothing changed (0.80.1)
 st.save(ids=(), data=None)  recordlib.save of the tracker (data: another tracker in its place: split's summary)
 st.save_tracker(data, ids=())  save(trackerlib.collapse(data)): an expanded tracker (sync)
 st.save_pipeline(pipeline, ids)  recordlib.save of PIPELINE
@@ -87,8 +88,9 @@ st.save_tracker(data) sync's write (0.79.0), one file, one base: each job of dat
 Every write (0.79.0) also writes the form companies' own keys (every key but name, jobs, details) into jobs.json's
 employers part where they differ: a new company last, the part's order kept, a company with no job kept. So
 employer.py decide writes a company's verdict and decided there, as it writes them into an old tracker.
-st.one_row_an_id      True: jobs.json holds one row an id (the old side: False), so sync adds no found job whose id
-                      is another employer's
+st.found_fault(id, added)  the one line's reason a job that comes in may not join (newlayout.id_fault against every
+                      id, the archived ones too, and added), "" for none; the old side checks its rows' and PIPELINE's
+                      ids alike (0.80.1)
 st.save_pipeline(pipeline, ids)  each changed entry into its row's process (an entry of no job: processes), then
                       jobs.json, the rows as stored
 A job taken back (0.78.0; find, or put of an archived row of scope "all") is written by the next save, in the order
@@ -241,7 +243,6 @@ def two_rows(job_id, hits, title):
 
 class Store:
     layout = "old"
-    one_row_an_id = False  # an old tracker may hold one id on two rows (find refuses a write to it)
 
     def __init__(self, env, read, missing, unset, write=None):
         self.env, self.read, self.script = env, read, write
@@ -407,6 +408,9 @@ class Store:
         trackerlib.collapse_row(self.env.path("TRACKER"), row, job, self.company_shape)
 
     def add(self, company, job):
+        fault = self.found_fault(job.get("id"))  # 0.80.1: the new layout's rule; nothing is changed
+        if fault:
+            sys.exit(fault)
         data = self._load("tracker")
         if not trackerlib.is_company_shape(data):
             data["jobs"].append(dict(job, company=company))
@@ -428,9 +432,26 @@ class Store:
     def save_tracker(self, data, ids=()):
         self.save(ids, trackerlib.collapse(data, self.env.path("TRACKER")))
 
+    def _ids(self):
+        """Every row's id and every PIPELINE entry's key but its "_" ones (an entry of no job is a processes item
+        after the migration). A PIPELINE that cannot be read adds none and is not read again in this run: its own
+        readers name the fault, add and sync never read it before 0.80.1."""
+        pipeline = {}
+        if not getattr(self, "_pipeline_unread", False):
+            try:
+                pipeline = self.pipeline()
+            except UNREADABLE:
+                self._pipeline_unread = True
+        keys = [k for k in pipeline if not str(k).startswith("_")] if isinstance(pipeline, dict) else []
+        return [j.get("id") for _, j in self.pairs("all")] + keys
+
     def found_fault(self, job_id, added=()):
-        """The old tracker takes any id (0.79.0: the new side's found_fault)."""
-        return ""
+        """The one line's reason why a job that comes in (sync's found job, add's) may not join the records, "" for
+        none (0.80.1, one rule on both layouts): newlayout.id_fault against every id the store holds (the old side:
+        the tracker's rows and PIPELINE's entries; the new side: the live, the processes and the archived ids) and
+        those added in this run, so the migration takes every id the tracker takes (a PIPELINE that cannot be read
+        aside)."""
+        return nl.id_fault(job_id, self._ids() + list(added))
 
     def save_pipeline(self, pipeline, ids):
         self._writer()
@@ -476,7 +497,6 @@ class NewStore(Store):
     stages the prep file and makes the row its new summary in place; save writes the changed prep files, then
     jobs.json (newlayout.save)."""
     layout = "new"
-    one_row_an_id = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1031,11 +1051,6 @@ class NewStore(Store):
         tracker; the twin of a {jobs} tracker has none, so sync and tune.py take it as a {jobs} tracker."""
         self._load("tracker")
         return "employers" in self._data["jobs"]
-
-    def found_fault(self, job_id, added=()):
-        """The one line's reason why a found job may not join jobs.json (newlayout.id_fault against the live, the
-        processes and the archived ids and those added in this run), "" for none."""
-        return nl.id_fault(job_id, self._ids() + list(added))
 
     def save_pipeline(self, pipeline, ids):
         """PIPELINE's changed entries into their rows' process (or processes), then jobs.json: the rows as stored,

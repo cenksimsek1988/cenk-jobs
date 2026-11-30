@@ -708,7 +708,11 @@ def winner_cmd(env, n, name, apply):
         for cmd in steps:
             res = subprocess.run([sys.executable, "-I", os.path.join(HERE, "track.py"), *cmd, "--env", env.file],
                                  capture_output=True, text=True, encoding="utf-8")
-            print(res.stdout.strip()[-1500:])
+            said = res.stdout.strip()
+            tail = said[-1500:]
+            # A job that was left out or not added (0.80.1) is named whole, also when the tail cuts its line off.
+            cut = [ln for ln in said.splitlines() if ("left out:" in ln or ": not added" in ln) and ln not in tail]
+            print("\n".join(cut + [tail]))
             if res.returncode:
                 sys.exit(f"track.py {cmd[0]} failed: {res.stderr.strip()[-300:]}")
     clean_cmd(env)
