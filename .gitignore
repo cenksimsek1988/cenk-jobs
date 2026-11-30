@@ -8,6 +8,16 @@ jobs.json
 logins.json
 tracker-settings.json
 employer-checks.json
+questions.json
+sessions.json
+searches.json
+changes.jsonl
+**/prep/*.json
+**/archive/*.jsonl
+**/archive/index.tsv
+migrate.pending.json
+migrate.done-*.json
+*.bak-20*
 usage-log.jsonl
 usage-report-*.json
 *.pdf

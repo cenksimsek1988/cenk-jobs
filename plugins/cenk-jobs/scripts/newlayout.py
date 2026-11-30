@@ -4,7 +4,8 @@ scripts hold in memory today (a {companies} tracker of split-style rows, and the
 convert() writes them from an old-layout store, for the tests now and the migration later; 0.77.0 writes them for
 jobstore.NewStore (stage, updated, save: a prep file only when its content changed, then jobs.json). 0.78.0 moves
 the ended jobs into archive/<yyyy-mm>.jsonl and archive/index.tsv (archivable, archive, release, reindex,
-read_month, read_index, write_index).
+read_month, read_index, write_index). 0.80.0 (migrate_records.py): key_report (where convert puts each key), and
+convert(..., codes=<CV variants>) adds the codes of reason_from_note and added_codes beside their free fields.
 
 jobs.json      {"version": 1, "employers": {name: {the company's own keys}}, "processes": {id: {process, process_of}},
                "jobs": {id: row}}; a row's keys are closed (templates/schemas/jobs.schema.json). employers keeps each
@@ -505,12 +506,114 @@ def split_one(job_id, employer, job):
     return Form(employer, row, None, own, ""), prep_file
 
 
-def convert(st_old, target):
+# --- the added codes (0.80.0, the migration: design 15's 4.1, last paragraph), each beside what it reads --------------
+WEAK_NOTE = trackerlib.WEAK_FIT  # track.py reopen --weak reads such a note's words: it gets no code
+STATUS_CODE = {"closed": "posting-closed", "declined": "person-declined", "failed": "failed"}
+CODE_KEYS = ("reason", "platform_key", "mode_key", "cv_variant")
+# Per code: the value that says "no match" (counted apart in the report).
+NO_MATCH = {"reason": "other", "platform_key": "other", "mode_key": "unknown", "cv_variant": "other"}
+
+
+def reason_from_note(status, note):
+    """(code, detail) for an ended row that holds no reason code, by its status and its own note: excluded with a
+    note that starts "employer excluded": employer-excluded; closed: posting-closed; declined: person-declined;
+    failed: failed. skipped:
+      the older "weak fit" note: none (track.py reopen --weak reads a row with no code by its words). Example:
+        "weak fit: Go" -> none.
+      the fit check's own note (trackerlib.is_fit_note: "fit: ...", or words fit_reason knows): fit_reason's code
+        and detail. Example: "a hard gap: on-site" -> fit-hard; "fit: not a high fit (APPLY_FITS=high): Go" ->
+        fit-cut-apply-fits, APPLY_FITS.
+      any other note: other. Example: "a duplicate" -> other.
+    ("", "") for none: a status that is not ended, an excluded row with another note. Every reader of a code (else
+    the words) reads the same then: reposts.Index (is_fit_note, 0.80.0), choices.setting_cut, track.py reopen."""
+    text = str(note or "").strip()
+    if status == "excluded":
+        return ("employer-excluded", "") if text.lower().startswith("employer excluded") else ("", "")
+    if status in STATUS_CODE:
+        return STATUS_CODE[status], ""
+    if status != "skipped" or WEAK_NOTE.match(text):
+        return "", ""
+    if trackerlib.is_fit_note(text):
+        return trackerlib.fit_reason(text)
+    return "other", ""
+
+
+def added_codes(job, variants):
+    """{key: value} of the codes a merged job in the {companies} form (its note in outcome) lacks, each made from
+    the free field beside it, as track.py makes them: reason (and reason_detail) of an ended row by reason_from_note;
+    platform_key by trackerlib.platform_key of its platform (the row's, else its prep's); mode_key by
+    trackerlib.mode_key of its mode, else work_mode, else its setup (its own, else its prep's); cv_variant by
+    trackerlib.cv_variant of its prep's variant, else its cv_pdf, else its cv (not "none"), against variants
+    (trackerlib.cv_variants). A key the job holds, or whose free field is empty, is not added. Example: platform
+    "Workday" and no platform_key -> {"platform_key": "workday"}."""
+    prep = job.get("prep") if isinstance(job.get("prep"), dict) else {}
+    out = {}
+    if not job.get("reason") and trackerlib.is_ended(job.get("status") or ""):
+        code, detail = reason_from_note(job.get("status"), job.get("outcome"))
+        if code:
+            out["reason"] = code
+            if detail and not job.get("reason_detail"):
+                out["reason_detail"] = detail
+    sources = {"platform_key": (job.get("platform"), prep.get("platform")),
+               "mode_key": (job.get("mode"), job.get("work_mode"), job.get("setup"), prep.get("setup")),
+               "cv_variant": (prep.get("variant"), prep.get("cv_pdf"), job.get("cv") if job.get("cv") != "none"
+                              else "")}
+    for key, texts in sources.items():
+        text = next((t for t in texts if isinstance(t, str) and t.strip()), "")
+        if key in job or not text:
+            continue
+        out[key] = trackerlib.platform_key(text) if key == "platform_key" else trackerlib.mode_key(text) \
+            if key == "mode_key" else trackerlib.cv_variant(text, variants)
+    return out
+
+
+def key_report(st_old):
+    """[(part, key, place, count)] of every key an old-layout store holds, sorted, as convert places it: part job (a
+    job's keys in the {companies} form: a {jobs} row's note is its outcome there, its company the employer), company
+    (a company's own keys), tracker (the file's top keys), pipeline (an entry's keys; the file's "_" lines); place:
+    row, prep (the prep file's prep), job (the prep file's job part), employer, employers (jobs.json's employers
+    part), process, top (jobs.json's top), not carried (PIPELINE's "_" lines: in its .bak only), none (no place:
+    convert refuses it). Key names and counts only, never a value."""
+    counts = collections.Counter()
+    tracker = st_old.tracker()
+    shape = st_old.company_shape
+    for key in tracker:
+        counts[("tracker", key, "top" if key in (("companies", "_about") if shape else ("jobs", "_about"))
+                else "none")] += 1
+    if shape:
+        path = recordlib.path(st_old.env, "tracker")
+        for company in tracker.get("companies") or []:
+            if isinstance(company, dict):
+                full = trackerlib.expand_company(path, company)
+                for key in full:
+                    if key not in ("name", "jobs", trackerlib.DETAILS):
+                        counts[("company", key, "employers")] += 1
+    for _, row in st_old.pairs("all"):
+        job = {k: v for k, v in st_old.full(row).items() if k != trackerlib.DETAILS}
+        if not shape:
+            job = swapped(job, both=True)
+        for key in job:
+            place = "employer" if not shape and key == "company" else "prep" if key == "prep" else \
+                "row" if key in PLACED else "job"
+            counts[("job", key, place)] += 1
+    for key, entry in (st_old.pipeline("all") or {}).items():
+        if key.startswith("_"):
+            counts[("pipeline", key, "not carried")] += 1
+            continue
+        for part in entry if isinstance(entry, dict) else []:  # an entry that is no object: convert's own refusal
+            counts[("pipeline", part, "process" if part in ENTRY_KEYS else "none")] += 1
+    return sorted((part, key, place, n) for (part, key, place), n in counts.items())
+
+
+def convert(st_old, target, codes=None):
     """Write every job of an old-layout store as jobs.json and prep/<id>.json into target (a records folder). It never
     writes into the folder it reads and never deletes. A target file it would write that already holds other bytes is
     refused (the same bytes are left as they are: a second run equals the first). A key, a row or a target it has no
     place for raises Refused, naming it, before any write. Returns the counts and the parts not carried (PIPELINE's
-    _about line)."""
+    _about line). codes (0.80.0, the migration): the CV variants (trackerlib.cv_variants) for added_codes, whose
+    codes each row then holds beside its free fields; the report then also gives "codes" ({key: added}, and "<key>
+    <no match value>" for those that matched nothing, "reason left" for an ended row given none) and "added" ({id:
+    [keys]})."""
     if getattr(st_old, "layout", "") != "old":
         raise Refused("convert reads an old-layout store")
     tracker_path = recordlib.path(st_old.env, "tracker")
@@ -537,6 +640,7 @@ def convert(st_old, target):
         data["employers"] = employers
     pipeline = st_old.pipeline("all") or {}
     jobs, preps, seen = {}, {}, set()
+    counted, added = collections.Counter(), {}
     # One rule for ids with the writes (0.77.0): WRITE_ID, and no id equal to a PIPELINE entry of no job (it becomes
     # a processes item) ignoring case.
     ids = {r.get("id") for _, r in st_old.pairs("all")}
@@ -563,6 +667,17 @@ def convert(st_old, target):
             job = swapped(job, both=True)
             if isinstance(job.get("history"), list):
                 job["history"] = [swapped(h, both=True) for h in job["history"]]
+        if codes is not None:
+            more = added_codes(job, codes)
+            if not job.get("reason") and trackerlib.is_ended(job.get("status") or "") and "reason" not in more:
+                counted["reason left"] += 1
+            for key, value in more.items():
+                counted[key] += 1
+                if NO_MATCH.get(key) == value:
+                    counted[f"{key} {value}"] += 1
+            if more:
+                job.update(more)
+                added[job_id] = list(more)
         form, prep_file = split_one(job_id, employer, job)
         if job_id in pipeline:
             form = form._replace(entry=copy.deepcopy(pipeline[job_id]))
@@ -589,9 +704,12 @@ def convert(st_old, target):
     for job_id, prep_file in preps.items():
         write(prep_path(target, job_id), prep_file)
     write(os.path.join(target, "jobs.json"), data)
-    return {"jobs": len(jobs), "prep": len(preps), "employers": len(data.get("employers") or {}),
-            "entries": sum(1 for r in jobs.values() if "process" in r or "process_of" in r),
-            "processes": len(processes), "not_carried": [f"PIPELINE {k}" for k in pipeline if k.startswith("_")]}
+    report = {"jobs": len(jobs), "prep": len(preps), "employers": len(data.get("employers") or {}),
+              "entries": sum(1 for r in jobs.values() if "process" in r or "process_of" in r),
+              "processes": len(processes), "not_carried": [f"PIPELINE {k}" for k in pipeline if k.startswith("_")]}
+    if codes is not None:
+        report.update(codes=dict(counted), added=added)
+    return report
 
 
 # --- writing (0.77.0): jobstore.NewStore's put, add, save, save_pipeline and plan -------------------------------------

@@ -1183,7 +1183,8 @@ def main():
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
         # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
         # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
-        index = reposts.Index(ENV, jobstore.open(ENV).tracker(scope="all"))
+        store = jobstore.open(ENV)
+        index = reposts.Index(ENV, store.tracker(scope="all"), store.full)
         repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
         skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog

@@ -356,6 +356,18 @@ def fit_reason(reason):
     return "fit-skip", ""
 
 
+WEAK_FIT = re.compile(r"(?i)(fit:\s*)?weak fit\b")  # the older score grade's note (before 0.46.0): reopen --weak
+
+
+def is_fit_note(note):
+    """True when a skip's note is the fit check's own (0.80.0, one rule for reposts.py and the migration's reason
+    code): it starts with "fit:", or fit_reason knows its words (a hard gap, a setting's cut: the run writes them with
+    and without "fit: "), or it is the older score grade's "weak fit" note. Example: "a hard gap: on-site" -> True;
+    "a duplicate" -> False."""
+    text = str(note or "").strip()
+    return text.startswith("fit:") or fit_reason(text)[0] != "fit-skip" or bool(WEAK_FIT.match(text))
+
+
 def set_reason(job, code, detail=""):
     """The code and its detail on a row (or a history row); no code: both removed."""
     if code:
@@ -438,9 +450,14 @@ _DONE_WORD = re.compile(r"(?i)(?<!not )(?<!to be )\bdone\b")
 
 
 def pipeline_entry(pipeline, job_id):
+    """A job's PIPELINE entry, its same_as entry's keys under its own; {} for none, and for a line that is no entry
+    (0.80.0: an "_about" text, a value that is no object, gave a crash)."""
     own = (pipeline or {}).get(job_id) or {}
-    shared = (pipeline or {}).get(own.get("same_as")) or {} if own.get("same_as") else {}
-    return dict(shared, **own) if shared else own
+    if not isinstance(own, dict):
+        return {}
+    same = own.get("same_as")
+    shared = (pipeline or {}).get(same) or {} if same and isinstance(same, str) else {}  # a list named no entry
+    return dict(shared, **own) if isinstance(shared, dict) and shared else own
 
 
 def ended(job, pipeline=None):

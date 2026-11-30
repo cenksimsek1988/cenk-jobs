@@ -359,8 +359,18 @@ if env.get("LOGINS"):
     login_rows = []
     # Either version of the file (loginlib): a version 2 row by its name. A version it does not know, or a version 2
     # row it refuses, is one FAIL line, as a broken file is, and the report goes on.
+    def live_jobs():
+        """The jobs a version 2 file files: the tracker's rows on today's layout, as before; on the new layout
+        (0.80.0) the store's live rows, as usage.py's report gives them (jobs.json's own rows are no job rows). A
+        tracker that is no object, or a store that cannot be read, gives loginlib.UNKNOWN."""
+        if not NEW_LAYOUT:
+            return flat_jobs(tracker) if isinstance(tracker, dict) else loginlib.UNKNOWN
+        try:
+            return jobstore.open(env).jobs("live")
+        except jobstore.UNREADABLE:  # the tuple the store's own readers catch
+            return loginlib.UNKNOWN
     logins = load_json(env.path("LOGINS"), "Logins (connectors and job-site sign-ins)", lambda d: login_rows.append(
-        loginlib.rows_of(env, d, [], lambda: flat_jobs(tracker) if isinstance(tracker, dict) else loginlib.UNKNOWN)))
+        loginlib.rows_of(env, d, [], live_jobs)))
     if logins is not None:
         # Only logins something waits on: a connector, or a site with a job or a fix; an excluded employer never.
         waiting = [r["id"] for r in login_rows[0]

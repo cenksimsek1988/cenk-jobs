@@ -13700,6 +13700,7 @@ ALLOWED = {
     "appview.py": "Records.full: a company's detail file through expand_company (S6)",
     "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
     "views.py": "Records.job: the tracker's path in a message, no read",
+    "migrate_records.py": "the migration (0.80.0): it copies, fingerprints and renames the tracker itself",
 }
 DIRECT = re.compile(r"""[.]path[(]\s*["'](TRACKER|PIPELINE)["']""")
 
@@ -13820,7 +13821,7 @@ OPENS = {
     "build_app_folders.py": ['env, unset={"pipeline": jobstore.RAISE}'],
     "career_view.py": [RECORD],
     "cheat_sheet.py": ["env"],
-    "check_setup.py": ["env"],
+    "check_setup.py": ["env"] * 2,
     "collect_postings.py": ["ENV"] * 4,
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
                     RECORD, 'env, missing={"tracker": {}}'],
@@ -13828,6 +13829,7 @@ OPENS = {
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"],
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
+    "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env"],
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
@@ -19501,6 +19503,1045 @@ for n79 in r79-1 r79-2 w79-1 w79-2; do
         grep -q '^exit 0$' "$T/$n79.res"
     grep 'DIFFERS\|FAULT' "$T/$n79.out" | head -n 12 | sed 's/^/     /'
 done
+# --- 0.80.0 (the plan's commit 15, stage S8): the migration ---
+# migrate_records.py moves a folder's records from today's layout to the new one: a dry run on a copy, and --apply in
+# nine steps that each can be repeated. On a copy of 0.74.0's h15 (h80) and on 300-job folders made here (a split and
+# an unsplit {companies} tracker, a {jobs} tracker, a one-file and a split EMPLOYER_CHECKS, logins with two rows of
+# one site, an orphan PIPELINE entry, history rows that hold a prep, a job with no prep, ended jobs of several months;
+# every planted value holds the marker "zqx"): the dry run changes no byte and prints no value; --apply passes the read
+# run of 0.74.0 (its pins and this section's, below), twice equals once, a run stopped after each step goes on to the
+# same tree; the .bak files; each blocker; a session's write between steps 2 and 6; no --env; the lock; the daily
+# commands after it.
+cat >"$T/s80.py" <<'PYEOF'
+import collections
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+TODAY = datetime.date.today()
+MIGRATE = os.path.join(SCRIPTS, "migrate_records.py")
+MARK = re.compile(r"(?i)zqx")  # in every planted note, pay field, answer, to-do, title, finding and employer name
+LOCK = ".coordinator.lock"
+AT = re.compile(r'"at": "[^"]*"')
+NOTHING = "nothing to migrate: the records are in the new layout"
+SHORT = (("track.py", "list", "--open"), ("track.py", "queue"), ("track.py", "get", "{id}", "status,todo"),
+         ("records.py", "check"))
+# The read run of 0.74.0 on h80 before and after --apply: the differences of this release, beside 0.74.0's pins.
+# The added codes (design 15, 4.1), each beside its free field: A2's platform_key (its prep's platform), mode_key (its
+# setup) and cv_variant (its prep's variant; no CV_VERSIONS_DIR here: other), A5's cv_variant. The folders' index
+# holds each job's fingerprint, which the codes move: index.json alone differs in the folders' tree, and the first
+# build after the migration builds again the folders of the jobs that got a code (its line counts more of them
+# written; an unchanged file is not written, so the tree after it differs by index.json alone).
+PINS = {"track show": ["cv_variant", "mode_key", "platform_key"],
+        "track show --full": ["cv_variant", "mode_key", "platform_key"], "track show sent": ["cv_variant"],
+        "folders": "index.json", "folders after": "index.json", "build_app_folders": "written"}
+# The section's own temp folder (TMP, TEMP, TMPDIR of every child, and this script's): the "no copy left" checks read
+# this run's folder alone, and no copy of a fixture lands in the machine's temp folder.
+TMP = os.path.join(HERE, "tmp80")
+os.makedirs(TMP, exist_ok=True)
+tempfile.tempdir = TMP
+
+
+def module(name, stop, argv=None):
+    """An earlier section's helper file run up to its command switch: its functions, without running a command."""
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        src = f.read()
+    ns = {"__name__": name[:-3], "__file__": os.path.join(HERE, name)}
+    saved, sys.argv = sys.argv, argv or [os.path.join(HERE, name), "x"]
+    try:
+        exec(compile(src[:src.index(stop)], name, "exec"), ns)
+    finally:
+        sys.argv = saved
+    return types.SimpleNamespace(**ns)
+
+
+def day(n):
+    return (TODAY + datetime.timedelta(days=n)).isoformat()
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def apply_dir(home):
+    return os.path.join(home, "apply")
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def raw(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def child_env(home, **more):
+    env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"), TMP=TMP,
+               TEMP=TMP, TMPDIR=TMP)
+    env.pop("CENK_MIGRATE_STOP", None)
+    env.update(more)
+    return env
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=child_env(home),
+                       cwd=os.path.dirname(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def migrate(home, *args, stop=None, wrap=None, env=None):
+    """migrate_records.py on a home (--apply --session s80 unless args are given); stop: CENK_MIGRATE_STOP; wrap:
+    (kind, arg) runs it through s80.py wrap (a day of the run, a session's write, a view made to differ)."""
+    argv = list(args) or ["--apply", "--session", "s80"]
+    cmd = [sys.executable, "-I", os.path.join(HERE, "s80.py"), "wrap", *wrap, home] if wrap else \
+        [sys.executable, "-I", MIGRATE]
+    more = {"CENK_MIGRATE_STOP": str(stop)} if stop else {}
+    p = subprocess.run(cmd + argv + ["--env", env_file(home)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=env or child_env(home, **more), cwd=os.path.dirname(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def tree(root, lock=False):
+    """{relative path: sha256} of every file under root; the change log without its times; the lock left out."""
+    out = {}
+    for base, _, names in os.walk(root):
+        for name in names:
+            if name == LOCK and not lock:
+                continue
+            path = os.path.join(base, name)
+            data = raw(path)
+            if name == "changes.jsonl":
+                data = AT.sub('"at": ""', data.decode("utf-8")).encode("utf-8")
+            out[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(data).hexdigest()
+    return out
+
+
+def moved(a, b):
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def fresh(pristine, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(pristine, target)
+    return target
+
+
+def parallel(jobs):
+    """Run each (function, args) in its own thread; the results in order."""
+    out = [None] * len(jobs)
+
+    def one(i, fn, args):
+        out[i] = fn(*args)
+    threads = [threading.Thread(target=one, args=(i, fn, args)) for i, (fn, args) in enumerate(jobs)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return out
+
+
+# --- the 300-job folders (all made up) -------------------------------------------------------------------------------
+def employer(i):
+    return f"Zqxemp {i % 40:02d} Ltd"
+
+
+SKIP_NOTES = ("fit: not a high fit (APPLY_FITS=high): Zqxnote", "a hard gap: Zqxnote on-site",
+              "not a high fit (APPLY_FITS=high): Zqxnote",
+              "fit: long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go",
+              "fit: weak: 2 soft gap kinds (WEAK_PER_DAY=0): Zqxnote")
+
+
+def big(home, shape):
+    """A 300-job home: shape companies or jobs. Statuses by i % 12; ended jobs over five months; prep with answers and
+    pay; every 13th job no prep; every 25th a history row that holds a prep; PIPELINE steps, outcomes, a same_as pair,
+    an orphan entry X1 and an _about line; logins with two rows of one site (LinkedIn) and an older banned status; a
+    question done; sessions, searches and employer checks."""
+    companies = collections.OrderedDict((employer(i), []) for i in range(41))
+    pipeline = {"_about": "made up", "X1": {"stage": "approved", "steps": [{"name": "Group call", "date": day(6)}]}}
+    note_key = "outcome" if shape == "companies" else "note"
+    for i in range(300):
+        jid = f"J{i:03d}"
+        kind = i % 12
+        then = day(-(i % 150) - 2)
+        job = {"id": jid, "title": f"Zqxtitle Engineer {i}", "url": f"https://example.com/j{i}", "status": "found",
+               note_key: "", "location": "Rome", "history": [{"date": then, "status": "found", note_key: "added"}]}
+        if i % 13:
+            job["prep"] = {"id": jid, "grade": "high" if i % 2 else "normal", "variant": "backend",
+                           "platform": "Workday" if i % 3 else "LinkedIn Easy Apply",
+                           "answers": [{"question": "Notice period", "answer": f"Zqxanswer {i} weeks"}],
+                           "reason": "fits the stack"}
+            job["salary_note"] = f"Zqxpay {50 + i % 30}k"
+            job["pay_posted"] = "Zqxpay EUR range"
+        if i % 25 == 0:
+            job["history"].append({"date": then, "status": "found", note_key: "prepared",
+                                   "prep": {"answers": [{"question": "Why", "answer": "Zqxanswer old"}]}})
+        status, note = {
+            0: ("found", ""), 1: ("to-apply", "Zqxnote planned"), 2: ("pending", "Zqxnote prepared"),
+            3: ("submitted", "sent"), 4: ("submitted", "sent"),
+            5: ("skipped", "fit: not a high fit (APPLY_FITS=high): Zqxnote"), 6: ("skipped", "weak fit: Zqxnote"),
+            7: ("skipped", "Zqxnote a duplicate"), 8: ("excluded", "employer excluded: Zqxnote"),
+            9: ("closed", "Zqxnote posting closed"), 10: ("declined", "Zqxnote relocation"),
+            11: ("failed", "Zqxnote the form broke") if i % 24 == 11 else ("account-needed", "Zqxnote an account"),
+        }[kind]
+        last = note
+        if kind == 5:  # the fit check's notes with and without "fit: " (0.80.0: what a reason code may be made of)
+            note = last = SKIP_NOTES[(i // 12) % len(SKIP_NOTES)]
+        if kind == 7 and (i // 12) % 2:  # its own note plain, its last history note the fit check's
+            last = "fit: a hard gap: Zqxnote on-site"
+        if kind == 6 and (i // 12) % 3 == 2:  # both notes the fit check's, of other words: its own decides
+            note, last = "fit: a hard gap: Zqxnote on-site", "fit: not a high fit (APPLY_FITS=high): Zqxnote"
+        job["status"], job[note_key] = status, note
+        if status != "found":
+            job["history"].append({"date": then, "status": status, note_key: last})
+        if status == "to-apply":
+            job["todo"] = [{"kind": "task", "text": f"Zqxtodo check {i}", "since": day(-1)}]
+        if status == "account-needed":
+            job["waits_on"] = {"kind": "account", "login": "LinkedIn Easy Apply", "since": day(-2)}
+            job["todo"] = [{"kind": "click", "text": "Zqxtodo sign in", "login": "LinkedIn Easy Apply",
+                            "since": day(-2)}]
+        if status == "submitted":
+            job["applied"] = then
+            job["cv"] = "CVs/backend.pdf"
+            pipeline[jid] = {"stage": "approved", "steps": [{"name": "Call", "date": day(5)}]} if kind == 3 else \
+                {"stage": "rejected", "date": then, "reason": "Zqxnote another candidate"}
+        if i == 9:  # an ended job with a to-do stays live
+            job["todo"] = [{"kind": "task", "text": "Zqxtodo write back", "since": day(-1)}]
+        companies[employer(i)].append(job)
+    pipeline["J016"] = {"same_as": "J004"}  # a same_as pair: both stay live
+    if shape == "companies":
+        tracker = {"_about": "made up", "companies": [
+            {"name": name, "verdict": "allow" if n % 5 else "exclude",
+             "hits": [{"criterion": "A", "finding": f"Zqxfinding {n}", "source_url": "https://example.com/f"}],
+             "jobs": jobs} for n, (name, jobs) in enumerate(companies.items())]}
+    else:
+        tracker = {"jobs": [dict(j, company=name) for name, jobs in companies.items() for j in jobs]}
+    write(os.path.join(apply_dir(home), "targets.json"), tracker)
+    write(os.path.join(apply_dir(home), "pipeline.json"), pipeline)
+    write(os.path.join(apply_dir(home), "logins.json"), {"_about": "made up", "logins": [
+        {"id": "LinkedIn", "kind": "site", "status": "signed-in", "checked": day(-1) + "T09:00:00"},
+        {"id": "LinkedIn Easy Apply", "kind": "site", "status": "needs-sign-in", "checked": day(-2) + "T09:00:00",
+         "jobs": ["J011"]},
+        {"id": "Zqxemp Careers", "kind": "site", "status": "banned", "checked": day(-9) + "T09:00:00"},
+        {"id": "gmail", "kind": "connector", "status": "connected", "checked": day(-1) + "T09:00:00"}]})
+    write(os.path.join(apply_dir(home), "questions.json"), {"questions": {
+        "job-j001": {"kind": "job", "status": "done", "text": "Zqxanswer which phone?", "jobs": ["J001"],
+                     "asked": day(-3)},
+        "job-j002": {"kind": "job", "status": "open", "text": "Zqxanswer which date?", "jobs": ["J002"],
+                     "asked": day(-1)}}})
+    write(os.path.join(apply_dir(home), "sessions.json"), {"sessions": [
+        {"id": "local_z1", "name": "apply-z", "title": "Apply Zqxemp", "state": "you", "jobs": ["J001"]}]})
+    write(os.path.join(apply_dir(home), "searches.json"), {"searches": [
+        {"id": 1, "site": "Himalayas", "query": "engineer", "alert": False, "every_days": 1, "method": "script",
+         "source": "himalayas", "last_checked": ""}]})
+    write(os.path.join(apply_dir(home), "employer-checks.json"), {"employers": {
+        employer(n): {"checks": {"defence": {"status": "flagged", "level": "direct", "fact": f"Zqxfinding {n}",
+                                             "source_url": "https://example.com/d", "checked": day(-9)}},
+                      "verdict": "exclude", "verdict_date": day(-9)} for n in range(0, 40, 5)}})
+
+
+# --- the checks ------------------------------------------------------------------------------------------------------
+def dry(home, big_home, root):
+    """The dry run: no byte of either home changes, no copy is left (the default folder, --to), no planted value is
+    printed or written into a report file (--keep, on the 300-job home); --to inside the home or not empty: one
+    line."""
+    bad = []
+    before, big_before = tree(home, lock=True), tree(big_home, lock=True)
+    temp = set(n for n in os.listdir(tempfile.gettempdir()) if n.startswith("mig-"))
+    code, out, err = run_dry(home)
+    bad += [] if code == 0 and "blockers: 0" in out.splitlines() and not err.strip() else [f"dry run: exit {code}"]
+    gone = os.path.join(root, "dry-gone")
+    code, out, err = run_dry(home, "--to", gone)
+    bad += [] if code == 0 and not os.path.exists(gone) else [f"--to: exit {code}, left: {os.path.exists(gone)}"]
+    for to in (os.path.join(apply_dir(home), "x"), apply_dir(home)):
+        code, out, err = run_dry(home, "--to", to)
+        if code != 1 or len((out + err).strip().splitlines()) != 1:
+            bad.append(f"--to {os.path.basename(to)}: exit {code}, {(out + err).strip()[-120:]}")
+    bad += to_folders(home, root)
+    blocked = tiny(root, "dry-blocked", {"jobs": [job("J1", company="Acme"), job("J1", company="Globex")]})
+    code, out, err = run_dry(blocked)
+    bad += [] if code == 1 and "blocker: 1 job id(s) on two rows" in out else [f"a blocked dry run: exit {code}"]
+    kept = os.path.join(root, "dry-kept")
+    shutil.rmtree(kept, ignore_errors=True)
+    code, out, err = run_dry(big_home, "--to", kept, "--keep")
+    for line in out.splitlines():
+        print("    " + line)
+    files = [os.path.join(b, n) for b, _, ns in os.walk(os.path.join(kept, "migrate-report")) for n in ns]
+    if code or len(files) != 2 or any(MARK.search(raw(f).decode("utf-8")) for f in files) or MARK.search(out + err):
+        bad.append(f"--keep: exit {code}, report files {len(files)}, or a planted value in them or printed")
+    if not out.rstrip().endswith(f"(--keep): {kept.replace(os.sep, '/')}") or "blockers: 0" not in out.splitlines():
+        bad.append("--keep: blockers, or the copy's path is not the last line")
+    shutil.rmtree(kept, ignore_errors=True)
+    bad += [] if before == tree(home, lock=True) else [f"the home changed: {moved(before, tree(home, lock=True))[:6]}"]
+    bad += [] if big_before == tree(big_home, lock=True) else ["the 300-job home changed"]
+    left = set(n for n in os.listdir(tempfile.gettempdir()) if n.startswith("mig-")) - temp
+    bad += [] if not left else [f"copies left in the temp folder: {len(left)}"]
+    return bad
+
+
+def to_folders(home, root):
+    """--to: a folder outside the home that holds a file is refused, the file kept; an empty one is used and is empty
+    (and there) after; a link into the home is refused (where a link to a folder can be made here)."""
+    bad = []
+    full = os.path.join(root, "dry-full")
+    write(os.path.join(full, "mine.json"), {"kept": True})
+    code, out, err = run_dry(home, "--to", full)
+    kept = load(os.path.join(full, "mine.json"))
+    if code != 1 or len((out + err).strip().splitlines()) != 1 or kept != {"kept": True}:
+        bad.append(f"--to a folder with a file: exit {code}, {(out + err).strip()[-120:]}")
+    empty = os.path.join(root, "dry-empty")
+    shutil.rmtree(empty, ignore_errors=True)
+    os.makedirs(empty)
+    code, out, err = run_dry(home, "--to", empty)
+    if code != 0 or not os.path.isdir(empty) or os.listdir(empty):
+        bad.append(f"--to an empty folder: exit {code}, there: {os.path.isdir(empty)}")
+    link = os.path.join(root, "dry-link")
+    try:
+        os.symlink(home, link, target_is_directory=True)
+    except (OSError, NotImplementedError, AttributeError) as problem:
+        print(f"--to through a link into the home: skipped (no link to a folder here: {type(problem).__name__})")
+        return bad
+    try:
+        code, out, err = run_dry(home, "--to", link)
+        said = (out + err).strip().splitlines()
+        if code != 1 or len(said) != 1 or "is the main folder or inside it" not in said[0]:
+            bad.append(f"--to a link into the home: exit {code}, {said[-1:]}")
+    finally:
+        try:
+            os.unlink(link)
+        except OSError:
+            os.rmdir(link)  # a link to a folder on Windows; never the folder it names
+    return bad
+
+
+def run_dry(home, *args):
+    p = subprocess.run([sys.executable, "-I", MIGRATE, *args, "--env", env_file(home)], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", env=child_env(home), cwd=os.path.dirname(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def applied(old, new, wrap):
+    """--apply on new, then the read run of 0.74.0 (s78.py's eq_run: archived rows after the live ones as sets) on old
+    and new: equal, 0.74.0's pin, or this section's (PINS); then --apply again: nothing to migrate, the tree as it
+    was."""
+    bad = []
+    code, out, err = migrate(new)
+    print("\n".join("    " + ln for ln in out.splitlines()[-3:]))
+    if code or not out.rstrip().splitlines()[-1].startswith("migrate: done: ") or err.strip() \
+            or "failing on both" in out:
+        return [f"--apply: exit {code}: {(out + err)[-300:]}"]
+    S78 = module("s78.py", "\ncmd = sys.argv[1]\n")
+    EQ = module("eq.py", "\nbad = []\nfor label", [os.path.join(HERE, "eq.py"), old, new, wrap])
+    for label, state, opened, lines in S78.eq_run(old, new, wrap):
+        fine = state in ("equal", "listed") or pinned(EQ.LISTED.get(label) or {}, PINS.get(label), lines)
+        print(f"e80 {label}: {state if state != 'DIFFERS' or not fine else 'pinned (0.80.0)'}")
+        for ln in lines[:12] if not fine else []:
+            print(f"    {ln}")
+        bad += [] if fine else [f"{label}: {state}"]
+    before = tree(new)
+    code, out, err = migrate(new)
+    if code or out.strip() != NOTHING or tree(new) != before:
+        bad.append(f"--apply twice: exit {code}, {out.strip()[-120:]}, {moved(before, tree(new))[:4]}")
+    return bad
+
+
+def pinned(pin74, pin, lines):
+    """True when a command's difference is its 0.74.0 pin with this release's keys, the folders' index alone, or
+    (written) the build's one line with the same applications and no fewer of them built again on the new home."""
+    if pin == "index.json":
+        return len(lines) == 2 and all(ln[1:].startswith("index.json ") for ln in lines)
+    if pin == "written":  # sorted: the new home's "+" line, then the old home's "-" line
+        said = [re.fullmatch(r"[-+](\d+) applications: (\d+) written, (\d+) unchanged", ln) for ln in sorted(lines)]
+        return len(lines) == 2 and all(said) and lines[0][0] != lines[1][0] \
+            and said[0].group(1) == said[1].group(1) and int(said[0].group(2)) >= int(said[1].group(2))
+    if pin is None:
+        return False
+    return sorted(lines) == sorted(set(pin74.get("diff", [])) | set(pin74.get("stderr", ())) - {""} | set(pin))
+
+
+def short(home, job_id):
+    """The short list of commands: each exits 0, prints something, and no traceback."""
+    bad = []
+    for argv in SHORT:
+        code, out, err = run(home, *[a.replace("{id}", job_id) for a in argv])
+        if code or not out.strip() or "Traceback" in err:
+            bad.append(f"{' '.join(argv[:2])}: exit {code}, {err.strip()[-100:]}")
+    return bad
+
+
+def stopped(pristine, root, step, job_id):
+    home = fresh(pristine, root, f"cut{step}")
+    code, out, err = migrate(home, stop=step)
+    bad = [] if code == 1 and out.rstrip().endswith(f"stopped after step {step} (CENK_MIGRATE_STOP)") else \
+        [f"step {step}: exit {code}, {(out + err).strip()[-160:]}"]
+    bad += [f"after step {step}: {b}" for b in short(home, job_id)]
+    code, out, err = migrate(home)
+    bad += [] if code == 0 else [f"after step {step}, the next run: exit {code}, {(out + err).strip()[-160:]}"]
+    return home, bad
+
+
+def stops(pristine, root, job_id="A3"):
+    """A run stopped after each step (CENK_MIGRATE_STOP), the short commands answering after the stop, then run again:
+    the tree of an uncut run (the change log's times and the lock aside)."""
+    uncut = fresh(pristine, root, "cut0")
+    code, out, err = migrate(uncut)
+    bad = [] if code == 0 else [f"uncut: exit {code}"]
+    want = tree(uncut)
+    cuts = [str(n) for n in range(1, 9)] + ["7a", "7b", "7c", "8a"]  # 7a-7c, 8a: inside steps 7 and 8
+    for home, faults in parallel([(stopped, (pristine, root, step, job_id)) for step in cuts]):
+        bad += faults
+        got = tree(home)
+        print(f"stopped after step {os.path.basename(home)[3:]}, run again: "
+              f"{'the same tree' if got == want else 'ANOTHER TREE'}")
+        bad += [] if got == want else [f"{os.path.basename(home)}: {moved(want, got)[:6]}"]
+    return bad + inside_seven(pristine, root)
+
+
+def inside_seven(pristine, root):
+    """A cut after jobs.json's rename and before the marker's save (7c), then a write on the new layout: the next run
+    ends done and the write is in jobs.json. A cut after step 7 whose jobs.json is then moved away: step 8 renames
+    nothing, one line, exit 1."""
+    bad = []
+    home = fresh(pristine, root, "cut7c-set")
+    code, out, err = migrate(home, stop="7c")
+    code2, _, err2 = run(home, "track.py", "set", "A1", "found", "a note on the new layout")
+    code3, out3, err3 = migrate(home)
+    note = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]["A1"].get("note")
+    if (code, code2, code3) != (1, 0, 0) or note != "a note on the new layout" or "migrate: done: " not in out3:
+        bad.append(f"7c, a set, run again: exits {code} {code2} {code3}, A1's note {note!r}, {(out3 + err3)[-160:]}")
+    home = fresh(pristine, root, "cut7-gone")
+    migrate(home, stop=7)
+    os.rename(os.path.join(apply_dir(home), "jobs.json"), os.path.join(root, "cut7-gone-jobs.json"))
+    before = tree(home)
+    code, out, err = migrate(home)
+    said = (out + err).strip().splitlines()
+    if code != 1 or not said or not said[-1].startswith("migrate: step 8: the new layout is not there as built") \
+            or tree(home) != before or not os.path.isfile(os.path.join(apply_dir(home), "targets.json")):
+        bad.append(f"after 7, jobs.json moved away: exit {code}, {said[-1:]}")
+    print("7c, a set on the new layout, run again: done, the set kept; jobs.json moved away after 7: nothing renamed")
+    return bad
+
+
+def originals(pristine, home, count):
+    """Each .bak equals its original byte for byte, every original file is still there under some name (details/'s
+    files under details.bak-<date>/); count .bak names: the step 5 files, the tracker, PIPELINE (and details/)."""
+    bad = []
+    old = tree(pristine)
+    new = tree(home)
+    baks = {k: v for k, v in new.items() if re.search(r"\.bak-\d{4}-\d{2}-\d{2}(-\d+)?(/|$)", k)}
+    roots = {re.match(r"(.*?\.bak-\d{4}-\d{2}-\d{2}(-\d+)?)(/|$)", k).group(1) for k in baks}
+    bad += [] if len(roots) == int(count) else [f"{len(roots)} .bak names, not {count}"]
+    for rel, digest in baks.items():
+        name = re.sub(r"\.bak-\d{4}-\d{2}-\d{2}(-\d+)?(?=/|$)", "", rel)
+        bad += [] if old.get(name) == digest else [f"{rel} is not {name} byte for byte"]
+    for rel, digest in old.items():
+        if rel == "apply/changes.jsonl":  # the change log is only appended to: its old lines start the new file
+            if not raw(os.path.join(home, rel)).startswith(raw(os.path.join(pristine, rel))):
+                bad.append(f"{rel}: its old lines are not its start")
+        elif rel.startswith("apply/") and digest not in new.values():
+            bad.append(f"{rel}: under no name")
+    print(f"{len(baks)} .bak files, each its original; {len([r for r in old if r.startswith('apply/')])} files of "
+          "apply/ each under some name")
+    return bad
+
+
+def later(pristine, root):
+    """A run stopped after step 5 on one day, a session's write, then a run on the next day: step 2 again; the first
+    day's .bak files and a .bak of the next day planted with other bytes are each left as they are."""
+    home = fresh(pristine, root, "later")
+    first = day(-1)
+    code, out, err = migrate(home, stop=5, wrap=("day", first))
+    bad = [] if code == 1 else [f"day one: exit {code}, {(out + err)[-200:]}"]
+    held = {k: v for k, v in tree(home).items() if f".bak-{first}" in k}
+    code, out, err = run(home, "track.py", "set", "A1", "found", "a session's note")
+    bad += [] if code == 0 else [f"the session's write: exit {code}"]
+    planted = os.path.join(apply_dir(home), f"targets.json.bak-{day(0)}")
+    with open(planted, "wb") as f:
+        f.write(b"other bytes\n")
+    code, out, err = migrate(home)
+    bad += [] if code == 0 and "step 2 again" in out else [f"day two: exit {code}, {(out + err)[-200:]}"]
+    now = tree(home)
+    bad += [] if all(now.get(k) == v for k, v in held.items()) and len(held) >= 5 else \
+        [f"day one's .bak files changed: {len(held)}"]
+    bad += [] if raw(planted) == b"other bytes\n" else ["the planted .bak was written over"]
+    bad += [] if os.path.exists(planted + "-2") else ["the tracker's .bak is not the next free name (-2)"]
+    note = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]["A1"].get("note")
+    bad += [] if note == "a session's note" else [f"A1's note: {note!r}"]
+    print(f"day one's {len(held)} .bak files kept; the planted one kept; the tracker's: targets.json.bak-<day>-2")
+    return bad
+
+
+def session_write(pristine, root):
+    """A session writes the tracker after step 5: step 6 stops in one line; the next run starts again at step 2."""
+    home = fresh(pristine, root, "moved")
+    code, out, err = migrate(home, wrap=("write", "A1"))
+    line = "migrate: the tracker, PIPELINE or details/ changed since step 2 (a session wrote): nothing switched"
+    bad = [] if code == 1 and (out + err).strip().splitlines()[-1].startswith(line) else \
+        [f"step 6: exit {code}, {(out + err).strip()[-200:]}"]
+    bad += [] if not os.path.exists(os.path.join(apply_dir(home), "jobs.json")) else ["switched after a write"]
+    code, out, err = migrate(home)
+    bad += [] if code == 0 and "step 2 again" in out else [f"the next run: exit {code}, {(out + err)[-200:]}"]
+    jobs = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]
+    bad += [] if jobs["A1"].get("note") == "a session's note" else ["the session's write is not in jobs.json"]
+    return bad
+
+
+def tiny(root, name, tracker, pipeline=None, logins=None):
+    home = os.path.join(root, name)
+    shutil.rmtree(home, ignore_errors=True)
+    os.makedirs(os.path.join(home, "apply"))
+    os.makedirs(os.path.join(home, "profile"))
+    with open(env_file(home), "w", encoding="utf-8") as f:
+        f.write("TRACKER=apply/targets.json\nPIPELINE=apply/pipeline.json\nLOGINS=apply/logins.json\n")
+    path = os.path.join(apply_dir(home), "targets.json")
+    if isinstance(tracker, str):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(tracker)
+    else:
+        write(path, tracker)
+    write(os.path.join(apply_dir(home), "pipeline.json"), pipeline or {})
+    write(os.path.join(apply_dir(home), "logins.json"), {"logins": logins or []})
+    return home
+
+
+def job(jid, **more):
+    return dict({"id": jid, "title": "Tester", "url": f"https://example.com/{jid.lower()}", "status": "found"}, **more)
+
+
+BLOCKED = [  # (name, tracker, pipeline, logins, wrap, the blocker line's start)
+    ("two rows", {"jobs": [job("J1", company="Acme"), job("J1", company="Globex")]}, None, None, None,
+     "blocker: 1 job id(s) on two rows, ignoring case"),
+    ("no id", {"jobs": [job("J1", company="Acme"), {"title": "Tester", "company": "Acme"}]}, None, None, None,
+     "blocker: 1 job(s) with no id"),
+    ("no JSON", "{not json", None, None, None, "blocker: 1 file(s) that are no JSON"),
+    ("no rule", {"jobs": [job("J1", company="Acme")], "rows": []}, None, None, None, "blocker: 1 key(s) with no rule"),
+    ("no file name", {"jobs": [job("J 1", company="Acme")]}, None, None, None,
+     "blocker: 1 job id(s) that are no file name"),
+    ("pipeline twin", {"jobs": [job("a9", company="Acme")]}, {"A9": {"stage": "approved"}}, None, None,
+     "blocker: 1 job id(s) equal to a PIPELINE entry of no job ignoring case"),
+    ("two companies", {"companies": [{"name": "Acme", "jobs": [job("J1")]}, {"name": "Acme", "jobs": [job("J2")]}]},
+     None, None, None, "blocker: 1 company name(s) on two companies"),
+    ("prep", {"jobs": [job("J1", company="Acme", prep=[1])]}, None, None, None, "blocker: 1 job(s) whose prep is no"),
+    ("entry", {"jobs": [job("J1", company="Acme")]}, {"J1": {"stage": ""}}, None, None,
+     "blocker: 1 PIPELINE entr(ies) convert cannot place"),
+    ("logins", {"jobs": [job("J1", company="Acme")]}, None, [{"kind": "site", "status": "signed-in"}], None,
+     "blocker: 1 logins row(s) version 2 cannot hold"),
+    ("view", {"jobs": [job("J1", company="Acme"), job("J2", company="Acme")]}, None, None, ("view", "J2"),
+     "blocker: 1 job(s) or parts whose view differs"),
+    ("taken", {"jobs": [job("J1", company="Acme")]}, None, None, None,
+     "blocker: 1 name(s) the new layout needs are taken beside the tracker (prep, archive): rename yours"),
+    ("named jobs.json", {"jobs": [job("J1", company="Acme")]}, None, None, None, "blocker: 1 tracker named jobs.json"),
+]
+
+
+def blocked_one(root, name, tracker, pipeline, logins, wrap, want):
+    home = tiny(root, "b80-" + name.replace(" ", "-").replace(".", "-"), tracker, pipeline, logins)
+    if name == "taken":  # the person's own prep folder beside the tracker
+        write(os.path.join(apply_dir(home), "prep", "mine.json"), {"mine": True})
+    if name == "named jobs.json":
+        os.rename(os.path.join(apply_dir(home), "targets.json"), os.path.join(apply_dir(home), "jobs.json"))
+        with open(env_file(home), "w", encoding="utf-8") as f:
+            f.write("TRACKER=apply/jobs.json\nPIPELINE=apply/pipeline.json\nLOGINS=apply/logins.json\n")
+    before = tree(home)
+    code, out, err = migrate(home, wrap=wrap)
+    lines = [ln for ln in out.splitlines() if ln.startswith("blocker:")]
+    after = {k: v for k, v in tree(home).items() if not k.startswith(f"apply/migrate-{day(0)}/")}
+    bad = [] if code == 1 and len(lines) == 1 and lines[0].startswith(want) and not err.strip() else \
+        [f"{name}: exit {code}, {lines}, {err.strip()[-160:]}"]
+    bad += [] if after == before else [f"{name}: the folder changed: {moved(before, after)}"]
+    print(f"blocked, {name}: {lines[0][:110] if lines else '(none)'}")
+    return bad
+
+
+def blockers(root):
+    return [b for found in parallel([(blocked_one, (root, *case)) for case in BLOCKED]) for b in found] \
+        + planted(root)
+
+
+def planted(root):
+    """A blocked run whose blocker rows carry planted values (two companies of one marked name, a marked title on a
+    row with no id, a broken detail file holding the marker): no printed line and no report file holds one."""
+    home = tiny(root, "b80-planted", {"companies": [
+        {"name": "Zqxacme", "jobs": [job("J1"), {"title": "Zqxtitle Engineer", "status": "found"}]},
+        {"name": "Zqxacme", "jobs": [job("J2"), job("J3", details="details/jobs/J3.json")]}]})
+    os.makedirs(os.path.join(apply_dir(home), "details", "jobs"))
+    with open(os.path.join(apply_dir(home), "details", "jobs", "J3.json"), "w", encoding="utf-8") as f:
+        f.write('{"note": "Zqxnote broken')
+    code, out, err = migrate(home)
+    report = os.path.join(apply_dir(home), f"migrate-{day(0)}", "report")
+    files = [os.path.join(report, n) for n in os.listdir(report)] if os.path.isdir(report) else []
+    blockers = [ln for ln in out.splitlines() if ln.startswith("blocker:")]
+    print(f"blocked with planted values: {len(blockers)} blocker lines, {len(files)} report files")
+    want = ["blocker: 1 file(s) that are no JSON", "blocker: 1 company name(s) on two companies",
+            "blocker: 1 job(s) with no id", "blocker: 1 job(s) whose detail file is missing or no JSON"]
+    if len(blockers) != len(want) or any(sum(ln.startswith(w) for ln in blockers) != 1 for w in want):
+        return [f"planted: the blocker lines are {blockers}"]
+    if code != 1 or len(files) != 2 or MARK.search(out + err) \
+            or any(MARK.search(raw(f).decode("utf-8")) for f in files):
+        return [f"planted: exit {code}, {len(blockers)} blockers, {len(files)} files, or a planted value shown"]
+    return []
+
+
+def noenv(pristine, root):
+    """No --env: one line, the made-up JOB_SEARCH_ENV never opened; another coordinator's lock: one line, no file
+    written."""
+    bad = []
+    made_up = os.path.join(root, "made-up", "job-search.env")
+    os.makedirs(os.path.dirname(made_up), exist_ok=True)
+    with open(made_up, "w", encoding="utf-8") as f:
+        f.write("TRACKER=apply/targets.json\n")
+    log = os.path.join(root, "made-up", "opened.txt")
+    env = dict(os.environ, JOB_SEARCH_ENV=made_up, CENK_HOME=os.path.join(root, "made-up"), TMP=TMP, TEMP=TMP,
+               TMPDIR=TMP)
+    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "s80.py"), "audit", log, made_up, "--apply",
+                        "--session", "s80"], capture_output=True, text=True, env=env, cwd=os.path.dirname(made_up))
+    said = (p.stdout + p.stderr).strip().splitlines()
+    with open(log, encoding="utf-8") as f:
+        opened = f.read().strip()
+    if p.returncode != 1 or len(said) != 1 or "--env <job-search.env> is needed" not in said[0] or opened != "0":
+        bad.append(f"no --env: exit {p.returncode}, {said}, the made-up file opened {opened} time(s)")
+    home = fresh(pristine, root, "locked")
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(os.path.join(home, LOCK), "w", encoding="utf-8") as f:
+        json.dump({"id": "local_other", "since": now, "beat": now}, f)
+    before = tree(home, lock=True)
+    code, out, err = migrate(home)
+    said = (out + err).strip().splitlines()
+    if code != 1 or len(said) != 1 or "another coordinator holds the lock: local_other" not in said[0]:
+        bad.append(f"the lock: exit {code}, {said}")
+    bad += [] if tree(home, lock=True) == before else ["the lock: the folder changed"]
+    old = (datetime.datetime.now() - datetime.timedelta(minutes=45)).isoformat(timespec="seconds")
+    with open(os.path.join(home, LOCK), "w", encoding="utf-8") as f:
+        json.dump({"id": "local_other", "since": old, "beat": old}, f)
+    code, out, err = migrate(home)
+    bad += [] if code == 0 and "migrate: done: " in out else [f"a stale lock: exit {code}, {(out + err)[-160:]}"]
+    home = fresh(pristine, root, "session")
+    code, out, err = migrate(home, "--apply")
+    said = (out + err).strip().splitlines()
+    if code != 1 or len(said) != 1 or "--apply needs --session" not in said[0]:
+        bad.append(f"--apply without --session: exit {code}, {said}")
+    for name, text in (("no JSON", "{not json"), ("a list", "[1, 2]")):
+        home = fresh(pristine, root, "marker")
+        with open(os.path.join(apply_dir(home), "migrate.pending.json"), "w", encoding="utf-8") as f:
+            f.write(text)
+        before = tree(home)
+        code, out, err = migrate(home)
+        said = (out + err).strip().splitlines()
+        if code != 1 or len(said) != 1 or "is not this script's marker" not in said[0] \
+                or "move it away to start again" not in said[0] or tree(home) != before:
+            bad.append(f"a marker that is {name}: exit {code}, {said}")
+    print("no --env, a fresh and a stale lock, no --session, a marker no JSON and a list: each as said")
+    return bad
+
+
+CODE_ROWS = [  # (status, note, (code, detail)): one row a line of reason_from_note's rule, and more
+    ("skipped", "weak fit: Go", ("", "")), ("skipped", "fit: weak fit: Go", ("", "")),
+    ("skipped", "fit: a hard gap: on-site", ("fit-hard", "")), ("skipped", "a hard gap: on-site", ("fit-hard", "")),
+    ("skipped", "fit: long-shot: 2 soft gap kinds (LONG_SHOTS_PER_DAY=0): Go",
+     ("fit-cut-long-shots", "LONG_SHOTS_PER_DAY")),
+    ("skipped", "not a high fit (APPLY_FITS=high): Go", ("fit-cut-apply-fits", "APPLY_FITS")),
+    ("skipped", "fit: a role far from the record", ("fit-skip", "")), ("skipped", "a duplicate", ("other", "")),
+    ("excluded", "employer excluded: Acme Corp", ("employer-excluded", "")), ("excluded", "by hand", ("", "")),
+    ("closed", "gone", ("posting-closed", "")), ("declined", "no", ("person-declined", "")),
+    ("failed", "broke", ("failed", "")), ("found", "fit: a hard gap", ("", ""))]
+
+
+def codes():
+    """newlayout.reason_from_note gives each row of CODE_ROWS its code."""
+    import trackerlib as tl
+    bad = [f"{r[:2]} -> {nl.reason_from_note(*r[:2])}" for r in CODE_ROWS if nl.reason_from_note(*r[:2]) != r[2]]
+    print(f"reason_from_note: {len(CODE_ROWS) - len(bad)} of {len(CODE_ROWS)} rows as their rule says")
+    # trackerlib.pipeline_entry (0.80.0): a line that is no entry, and a same_as that names no entry, give no crash.
+    pipeline = {"_about": "made up", "J1": {"stage": "approved", "same_as": ["J2"]}, "J2": {"stage": "rejected"}}
+    got = (tl.pipeline_entry(pipeline, "_about"), tl.pipeline_entry(pipeline, "J1"))
+    bad += [] if got == ({}, pipeline["J1"]) else [f"pipeline_entry: {got}"]
+    return bad
+
+
+def readers(old, new, twin=""):
+    """The three readers of a reason code (else the note's words) answer the same on both layouts for every skipped
+    job, each tracker as it is stored (a split one too): reposts.Index's fit_skipped and fit_skipped_vacancy (with the
+    store's full, as its callers pass it), choices.setting_cut under APPLY_FITS high and normal, LONG_SHOTS_PER_DAY
+    and WEAK_PER_DAY 0 and 1 (track.py reopen --weak: bigrun). twin: the unsplit home of a split one: its Index is the
+    split one's (0.80.0: a split tracker's summary rows hold no history, so it had no fit cache)."""
+    import choices
+    import copy
+    import reposts
+    import trackerlib as tl
+    bad = []
+    env1, env2 = jsenv.load(env_file(old)), jsenv.load(env_file(new))
+    one, two = jobstore.open(env1, layout="old"), jobstore.open(env2)
+    plain = one.tracker(scope="all")
+    i1, i2 = reposts.Index(env1, plain, one.full), reposts.Index(env2, two.tracker(scope="all"), two.full)
+    if (i1.fit_skipped, i1.fit_skipped_vacancy) != (i2.fit_skipped, i2.fit_skipped_vacancy) or not i1.fit_skipped:
+        bad.append(f"reposts.Index: {len(i1.fit_skipped)} fit skips | {len(i2.fit_skipped)}")
+    if twin:
+        env3 = jsenv.load(env_file(twin))
+        three = jobstore.open(env3, layout="old")
+        i3 = reposts.Index(env3, three.tracker(scope="all"), three.full)
+        if (i3.fit_skipped, i3.fit_skipped_vacancy) != (i1.fit_skipped, i1.fit_skipped_vacancy):
+            bad.append(f"reposts.Index: split {len(i1.fit_skipped)} fit skips | unsplit {len(i3.fit_skipped)}")
+    rows1 = {r["id"]: r for _, r in tl.companies(plain)}
+    rows2 = {r["id"]: r for _, r in tl.companies(two.tracker(scope="all"))}
+    skipped = [i for i, r in rows1.items() if r.get("status") == "skipped"]
+    cuts, runs = 0, 0
+    for fits in ("high", "normal"):
+        for long_shots in ("0", "1"):
+            for weak in ("0", "1"):
+                e1, e2 = copy.copy(env1), copy.copy(env2)
+                for e in (e1, e2):
+                    e.update(APPLY_FITS=fits, LONG_SHOTS_PER_DAY=long_shots, WEAK_PER_DAY=weak)
+                runs += 1
+                for i in skipped:
+                    a = choices.setting_cut(rows1[i].get(one.note_key), e1, rows1[i])
+                    b = choices.setting_cut(rows2[i].get(two.note_key), e2, rows2[i])
+                    cuts += bool(a)
+                    bad += [] if a == b else [f"setting_cut {i} ({fits}, {long_shots}, {weak}): {a!r} | {b!r}"]
+    print(f"readers: {len(skipped)} skipped jobs, {len(i1.fit_skipped)} fit skips in the index on both; setting_cut "
+          f"equal under {runs} settings ({cuts} cuts)")
+    return bad[:8]
+
+
+def faults(pristine, root):
+    """Paths through the wrap helper: a rename refused at step 7 (one line, the old layout answers, the next run ends
+    in the uncut tree); another coordinator's lock after step 6 (its line, no jobs.json; the lock gone: done);
+    PIPELINE changed after the tracker's rename (8a): the "changed after the switch" line, PIPELINE under its own
+    name; a session's write between the lock's retake before step 7 and jobs.json's rename: step 6's line, no
+    jobs.json, then the next run starts at step 2, moves prep and archive aside and ends done with the write."""
+    bad = []
+    uncut = fresh(pristine, root, "f80u")
+    migrate(uncut)
+    home = fresh(pristine, root, "f80deny")
+    code, out, err = migrate(home, wrap=("deny", "-"))
+    said = (out + err).strip().splitlines()
+    if code != 1 or not said or not said[-1].startswith("migrate: step 7: ") or "Traceback" in out + err:
+        bad.append(f"a refused rename: exit {code}, {said[-1:]}")
+    bad += [f"after a refused rename: {b}" for b in short(home, "A3")]
+    code, out, err = migrate(home)
+    bad += [] if code == 0 and tree(home) == tree(uncut) else [f"after a refused rename, the next run: exit {code}, "
+                                                               f"{moved(tree(uncut), tree(home))[:4]}"]
+    home = fresh(pristine, root, "f80lock")
+    code, out, err = migrate(home, wrap=("lock6", "-"))
+    said = (out + err).strip().splitlines()
+    if code != 1 or len(said) != 1 or "another coordinator holds the lock: local_other" not in said[0] \
+            or os.path.exists(os.path.join(apply_dir(home), "jobs.json")):
+        bad.append(f"a lock after step 6: exit {code}, {said}")
+    os.remove(os.path.join(home, LOCK))
+    code, out, err = migrate(home)
+    bad += [] if code == 0 and "migrate: done: " in out else [f"the lock gone, the next run: exit {code}"]
+    home = fresh(pristine, root, "f80pipe")
+    migrate(home, stop="8a")
+    with open(os.path.join(apply_dir(home), "pipeline.json"), "ab") as f:
+        f.write(b" ")
+    code, out, err = migrate(home)
+    said = (out + err).strip().splitlines()
+    if code != 1 or not said or "pipeline.json changed after the switch" not in said[-1] \
+            or not os.path.isfile(os.path.join(apply_dir(home), "pipeline.json")):
+        bad.append(f"PIPELINE changed after 8a: exit {code}, {said[-1:]}")
+    home = fresh(pristine, root, "f80jobs")
+    code, out, err = migrate(home, wrap=("beforejobs", "A1"))
+    said = (out + err).strip().splitlines()
+    step6 = "migrate: the tracker, PIPELINE or details/ changed since step 2 (a session wrote): nothing switched"
+    if code != 1 or not said or not said[-1].startswith(step6) \
+            or os.path.exists(os.path.join(apply_dir(home), "jobs.json")):
+        bad.append(f"a write before jobs.json's rename: exit {code}, {said[-1:]}")
+    code, out, err = migrate(home)
+    note = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]["A1"].get("note") if code == 0 else None
+    if code or "step 2 again" not in out or "renamed aside as" not in out or "moved aside at step 7" not in out \
+            or note != "a session's note":
+        bad.append(f"after a write before jobs.json's rename, the next run: exit {code}, A1's note {note!r}")
+    print("a refused rename at 7, a lock after 6, PIPELINE changed after 8a, a write before jobs.json: each as said")
+    return bad
+
+
+def cvnone(pristine, root):
+    """track.py set <id> submitted cv=none on a row that holds a cv_variant and a prepared PDF of it: cv none, no
+    cv_variant, on today's layout and the new one; cv=<variant> takes the prepared PDF as before (0.80.0: cv=none
+    took the PDF)."""
+    bad = []
+    old = fresh(pristine, root, "cv80o")
+    os.makedirs(os.path.join(old, "CVs", "versions"), exist_ok=True)
+    write(os.path.join(old, "CVs", "versions", "1 Backend.json"), {"made": "up"})
+    path = os.path.join(apply_dir(old), "targets.json")
+    data = load(path)
+    acme = next(c for c in data["companies"] if c["name"] == "Acme Corp")
+    for job_id in ("A2", "A3"):
+        row = next(j for j in acme["jobs"] if j["id"] == job_id)
+        row["cv_variant"] = "Backend"
+        row.setdefault("prep", {})["cv_pdf"] = "CVs/Jane-Doe-CV-Backend.pdf"
+    write(path, data)
+    new = fresh(old, root, "cv80n")
+    code, out, err = migrate(new)
+    bad += [] if code == 0 else [f"the twin: exit {code}"]
+    for home in (old, new):
+        st = jobstore.open(jsenv.load(env_file(home)))
+        for job_id, cv, want in (("A2", "none", ("none", None)),
+                                 ("A3", "Backend", ("CVs/Jane-Doe-CV-Backend.pdf", "Backend"))):
+            code, _, err = run(home, "track.py", "set", job_id, "submitted", "sent", f"cv={cv}")
+            st = jobstore.open(jsenv.load(env_file(home)))
+            job = st.full(st.find(job_id)[1])
+            got = (job.get("cv"), job.get("cv_variant"))
+            layout = st.layout
+            bad += [] if code == 0 and got == want else [f"{layout}: set {job_id} cv={cv}: exit {code}, {got}"]
+    print("set submitted cv=none: no variant, cv none; cv=<variant>: the prepared PDF; on both layouts")
+    return bad
+
+
+def bigrun(old, new):
+    """--apply on a 300-job home: the report's lines (counts only), every id once, each status count equal, reopen
+    --weak finds the same rows; EMPLOYER_CHECKS gains its version and nothing else; the employers folder as it was."""
+    bad = []
+    checks = load(os.path.join(apply_dir(old), "employer-checks.json"))
+    folder = tree(os.path.join(apply_dir(old), "employers")) if os.path.isdir(os.path.join(apply_dir(old),
+                                                                                           "employers")) else {}
+    code, out, err = migrate(new)
+    for ln in out.splitlines():
+        print("    " + ln)
+    if code or MARK.search(out + err) or "every id once: yes" not in out or "(all equal)" not in out \
+            or "failing on both" in out or "failing on the old layout alone" in out:
+        return [f"--apply: exit {code}, {err[-200:]}"]
+    one = jobstore.open(jsenv.load(env_file(old)), layout="old")
+    two = jobstore.open(jsenv.load(env_file(new)))
+    data = load(os.path.join(apply_dir(new), "jobs.json"))
+    ids = list(data["jobs"]) + [ln["id"] for m in nl.months(apply_dir(new)) for ln in nl.read_month(apply_dir(new), m)]
+    want = [r["id"] for r in one.jobs("all")]
+    bad += [] if sorted(ids) == sorted(want) and len(set(ids)) == len(ids) == 300 else ["ids: not each once"]
+    a = collections.Counter(r.get("status") for r in one.jobs("all"))
+    b = collections.Counter(r.get("status") for r in two.jobs("all"))
+    bad += [] if a == b else [f"status counts: {a} | {b}"]
+    lines = []
+    for home in (old, new):
+        code, text, err = run(home, "track.py", "reopen", "--weak")
+        lines.append((code, sorted(text.splitlines()), err))
+    found = [ln for ln in lines[0][1] if ln.startswith("J")]
+    print(f"reopen --weak: {len(found)} rows on both" if lines[0] == lines[1] else "reopen --weak: DIFFERS")
+    steps = [run(home, "records.py", "q", "steps") for home in (old, new)]  # PIPELINE's _about line: no crash
+    if [s[0] for s in steps] != [0, 0] or steps[0][1] != steps[1][1] or "Traceback" in steps[0][2] + steps[1][2]:
+        bad.append(f"records.py q steps: exits {[s[0] for s in steps]}")
+    bad += [] if lines[0] == lines[1] and len(found) > 5 else ["reopen --weak differs"]
+    after = load(os.path.join(apply_dir(new), "employer-checks.json"))
+    bad += [] if list(after)[0] == "version" and {k: v for k, v in after.items() if k != "version"} == checks \
+        else ["EMPLOYER_CHECKS: more than its version"]
+    if folder:
+        bad += [] if tree(os.path.join(apply_dir(new), "employers")) == folder else ["the employers folder changed"]
+    return bad
+
+
+def check_ids(home):
+    """(exit, the check ids of records.py check's fault lines). Example: "check: links: ..." -> "links"."""
+    code, out, err = run(home, "records.py", "check")
+    return code, sorted({ln.split(":")[1].strip() for ln in out.splitlines()
+                         if ln.startswith("check:") and not ln.endswith("record faults")})
+
+
+def daily(home, old, root):
+    """After --apply: add, set, one journal sync, a sweep, logins.py show; then records.py check names no fault the
+    old home's check did not name (the fixture's orphan PIPELINE entry: links)."""
+    bad = []
+    _, before = check_ids(old)
+    journal = os.path.join(root, "journal80.jsonl")
+    clear = [{"category": c, "status": "clear", "fact": "no tie found", "source_url": "https://example.com/c"}
+             for c in ("defence", "climate")]
+    rows = [{"type": "started", "agentId": "a1", "label": f"excl-screen:{employer(4)}"},
+            {"type": "result", "agentId": "a1", "result": {"verdict": "allow", "checks": clear}},
+            {"type": "started", "agentId": "a2", "label": f"prep-fit:{employer(4)}"},
+            {"type": "result", "agentId": "a2", "result": {"company": employer(4), "jobs": [
+                {"id": "J084", "title": "Zqxtitle Engineer 84", "action": "apply", "read": "full",
+                 "must_haves": ["Java"], "gaps": [], "requirements": [{"text": "Java", "place": "must",
+                                                                       "level": "hands_on"}]}]}}]
+    with open(journal, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+    for argv in (("track.py", "add", "N1", employer(2), "Tester", "https://example.com/n1"),
+                 ("track.py", "set", "J000", "skipped", "fit: a hard gap: on-site"),
+                 ("track.py", "sync", journal), ("records.py", "archive"), ("logins.py", "show")):
+        code, out, err = run(home, *argv)
+        print(f"daily: {' '.join(argv[:2])}: exit {code}")
+        bad += [] if code == 0 and "Traceback" not in err else [f"{' '.join(argv[:2])}: exit {code}, {err[-160:]}"]
+    code, after = check_ids(home)
+    print(f"records.py check: exit {code}; check ids before {before}, after {after}")
+    bad += [] if code == 0 and set(after) <= set(before) else [f"records.py check: {after}"]
+    return bad
+
+
+def wrap(kind, arg, home, args):
+    """Run migrate_records.py in-process: day (the day of the run is arg), write (a session sets job arg after step 5),
+    view (job arg's full form loses its title on the new layout: a view that differs)."""
+    import migrate_records as mr
+    if kind == "day":
+        mr.today = lambda: arg
+    elif kind == "write":
+        real = mr.after
+
+        def after(step):
+            if step == 5:
+                run(home, "track.py", "set", arg, "found", "a session's note")
+            real(step)
+        mr.after = after
+    elif kind == "view":
+        real_full = jobstore.NewStore.full
+
+        def full(self, row):
+            out = real_full(self, row)
+            return {k: v for k, v in out.items() if k != "title"} if row.get("id") == arg else out
+        jobstore.NewStore.full = full
+    elif kind == "deny":  # the first rename of step 7 refused once (a file another program holds)
+        real_rename, state = os.rename, {"done": False}
+
+        def deny(src, dst, *more, **kw):
+            if mr.STEP["now"] == "7" and not state["done"]:
+                state["done"] = True
+                raise PermissionError(13, "made to fail", src)
+            return real_rename(src, dst, *more, **kw)
+        mr.os.rename = deny
+    elif kind == "lock6":  # another coordinator's fresh lock written right after step 6
+        real_after = mr.after
+
+        def after(step):
+            if step == 6:
+                now = datetime.datetime.now().isoformat(timespec="seconds")
+                with open(os.path.join(home, LOCK), "w", encoding="utf-8") as f:
+                    json.dump({"id": "local_other", "since": now, "beat": now}, f)
+            real_after(step)
+        mr.after = after
+    elif kind == "beforejobs":  # a session sets job arg between the lock's retake before step 7 and jobs.json
+        real_lock, calls = mr.take_lock, [0]
+
+        def take(env, sid):
+            real_lock(env, sid)
+            calls[0] += 1
+            if calls[0] == 3:
+                run(home, "track.py", "set", arg, "found", "a session's note")
+        mr.take_lock = take
+    sys.argv = [mr.__file__, *args]
+    mr.main()
+
+
+def audit(log, made_up, args):
+    """Run migrate_records.py counting the opens of the made-up env file."""
+    seen = []
+    target = os.path.normcase(os.path.abspath(made_up))
+
+    def hook(event, a):
+        if event == "open" and isinstance(a[0], str) and os.path.normcase(os.path.abspath(a[0])) == target:
+            seen.append(1)
+    import atexit
+    import runpy
+
+    def done():
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(str(len(seen)))
+    atexit.register(done)
+    sys.addaudithook(hook)
+    sys.argv = [MIGRATE, *args]
+    runpy.run_path(MIGRATE, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+    sys.exit(0)
+if cmd == "audit":
+    audit(sys.argv[2], sys.argv[3], sys.argv[4:])
+    sys.exit(0)
+if cmd == "big":
+    big(sys.argv[2], sys.argv[3])
+    sys.exit(0)
+TESTS = {"dry": dry, "applied": applied, "stops": stops, "originals": originals, "later": later,
+         "session": session_write, "blockers": blockers, "noenv": noenv, "bigrun": bigrun, "daily": daily,
+         "codes": codes, "readers": readers, "faults": faults, "cvnone": cvnone}
+found = TESTS[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s80() { "$PY" -I "$T/s80.py" "$@"; }
+mkdir -p "$T/k80"
+[ -f "$T/jd74.txt" ] || awk 'BEGIN { for (i = 0; i < 40; i++) printf "The posting text. " }' >"$T/jd74.txt"
+cp -R "$T/h15" "$T/h80o"
+cp -R "$T/h15" "$T/h80"
+cp -R "$T/h15" "$T/h80p"
+for n80 in c s f; do
+    mkhome "$T/b80$n80" old
+done
+s80 big "$T/b80c" companies
+s80 big "$T/b80s" companies
+s80 big "$T/b80f" jobs
+use "$T/b80s"
+track split --apply >/dev/null 2>&1
+employer split --apply >/dev/null 2>&1
+for n80 in c s f; do cp -R "$T/b80$n80" "$T/b80${n80}n"; done
+use "$T/h80"
+check "0.80.0 migrate: the dry run changes no byte of h80 or a 300-job home, leaves no copy, prints no value" \
+    s80 dry "$T/h80" "$T/b80s" "$T/k80"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+# The long checks in the background, each on its own homes; the others meanwhile.
+{ s80 applied "$T/h80o" "$T/h80" "$T/w78.py"; echo "exit $?"; } >"$T/a80.out" 2>&1 &
+{ s80 stops "$T/h80p" "$T/k80"; echo "exit $?"; } >"$T/t80.out" 2>&1 &
+{ s80 faults "$T/h80p" "$T/k80"; echo "exit $?"; } >"$T/f80.out" 2>&1 &
+for n80 in c s f; do
+    { s80 bigrun "$T/b80$n80" "$T/b80${n80}n"; echo "exit $?"; } >"$T/g80$n80.out" 2>&1 &
+done
+check "0.80.0 migrate: a second run on a later day writes over no .bak; a session's write between: step 2 again" \
+    s80 later "$T/h80p" "$T/k80"
+check "0.80.0 migrate: a session's write between steps 2 and 6: step 6 stops in one line; the next run goes on" \
+    s80 session "$T/h80p" "$T/k80"
+check "0.80.0 reason_from_note gives each rule line's code; pipeline_entry takes an _about line and a list same_as" \
+    s80 codes
+check "0.80.0 migrate: each blocker: one line with its count, exit 1, nothing written but migrate-<date>/; no value" \
+    s80 blockers "$T/k80"
+grep '^blocked' "$T/last.out" | sed 's/^/     /'
+check "0.80.0 track.py set submitted cv=none: no cv_variant, cv none, on both layouts; cv=<variant> as before" \
+    s80 cvnone "$T/h80p" "$T/k80"
+check "0.80.0 migrate: no --env, a held lock, no --session, a broken marker: one line each; a stale lock is taken" \
+    s80 noenv "$T/h80p" "$T/k80"
+wait
+check "0.80.0 migrate: a refused rename at 7, a lock after 6, PIPELINE changed after 8a, a write before jobs.json" \
+    grep -q '^exit 0$' "$T/f80.out"
+grep -v '^exit' "$T/f80.out" | head -n 8 | sed 's/^/     /'
+check "0.80.0 migrate: --apply on h80, then the read run of 0.74.0 equal, its pin or this release's; twice is once" \
+    grep -q '^exit 0$' "$T/a80.out"
+grep '^e80 .*pinned\|^e80 .*DIFFERS\|^    ' "$T/a80.out" | head -n 30 | sed 's/^/ /'
+check "0.80.0 migrate: each .bak equals its original; every original file is there under some name" \
+    s80 originals "$T/h80p" "$T/h80" 7
+check "0.80.0 migrate: a run stopped after each step (and inside 7 and 8) answers and goes on to the same tree" \
+    grep -q '^exit 0$' "$T/t80.out"
+grep -v '^exit\|the same tree' "$T/t80.out" | head -n 8 | sed 's/^/     /'
+for n80 in c s f; do
+    check "0.80.0 migrate: a 300-job home ($n80): ids once, status counts, reopen --weak, EMPLOYER_CHECKS: as before" \
+        grep -q '^exit 0$' "$T/g80$n80.out"
+    grep '^    views\|^    codes\|^reopen\|^[^ ]' "$T/g80$n80.out" | grep -v '^exit 0$' | sed 's/^/     /'
+    check "0.80.0 migrate: a 300-job home ($n80): reposts, setting_cut and reopen read the codes as the words" \
+        s80 readers "$T/b80$n80" "$T/b80${n80}n" $([ "$n80" = s ] && echo "$T/b80c")
+    grep '^readers' "$T/last.out" | sed 's/^/     /'
+done
+check "0.80.0 migrate: the split 300-job home: each .bak its original, 8 .bak names (details/ among them)" \
+    s80 originals "$T/b80s" "$T/b80sn" 8
+use "$T/b80sn"
+check "0.80.0 migrate: after --apply: add, set, a journal sync, a sweep, logins.py show; records.py check clean" \
+    s80 daily "$T/b80sn" "$T/b80s" "$T/k80"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

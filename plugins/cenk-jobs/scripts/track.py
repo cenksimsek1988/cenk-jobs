@@ -1369,7 +1369,9 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     given = fields(more, is_over(status), command)
     job.update(given)
     named = str(given.get("cv") or "")  # the cv= of this call, not an earlier one
-    if status == "submitted" and named and job.get("cv_variant") not in (None, "", "other") \
+    if named == "none" and "cv_variant" not in given:  # no CV was sent (0.80.0): no variant either (an earlier one
+        job.pop("cv_variant", None)  # made the cv the prepared PDF)
+    if status == "submitted" and named and named != "none" and job.get("cv_variant") not in (None, "", "other") \
             and "/" not in named.replace(chr(92), "/") and not named.lower().endswith(".pdf"):
         # cv=<variant> (sent's form, 0.68.0): the prepared PDF of that variant, so the folder copies the file sent.
         pdf = str((job.get("prep") or {}).get("cv_pdf") or "")

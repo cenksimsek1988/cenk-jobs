@@ -148,6 +148,7 @@ shared-update: EMPLOYER_CHECKS is not set in job-search.env`.
   category, the dashboard and the Questions page (a refresh session, below, writes only the pages) are the
   coordinator's alone: sub-sessions report, the coordinator records. Why: the files sync through Google Drive, and
   two sessions writing one file lose each other's changes.
+- The person asks to move the records to the new layout (`migrate_records.py`): read `../../references/migrate.md`.
 - Never changes the plugin and never starts a session in its repository (RULES.md, "The plugin's own files"). When
   a lesson comes (its own or a sub-session's), and at a coordinator's start when `plugin-lessons.md` holds lines
   marked `(not sent)`: read `../../references/coordinator-cases.md`, "The lesson route".

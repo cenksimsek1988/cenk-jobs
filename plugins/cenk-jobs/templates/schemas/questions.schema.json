@@ -5,6 +5,7 @@
   "type": "object",
   "properties": {
     "_about": {"type": "string"},
+    "version": {"enum": [1], "description": "migrate_records.py (0.80.0) puts it at the top; every reader takes the file with or without it"},
     "questions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/question"}},
     "handled": {"type": "object"},
     "page": {"type": "object"}

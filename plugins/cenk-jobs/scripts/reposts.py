@@ -14,8 +14,12 @@ employer name). Example: "boards.greenhouse.io/acme/jobs/4567" and "acme.example
 A job counts as applied to when its tracker status is submitted or declined, or it has an applied date.
 collect_postings.py --out leaves reposts out of the funnel, and a posting whose employer and title match a job the
 funnel skipped for fit in the last 30 days (the fit cache); a skip by a setting's cut the person's settings no longer
-make (choices.setting_cut, example: APPLY_FITS=high, now normal) does not count. Add --env <job-search.env> anywhere
-to pick the env file.
+make (choices.setting_cut, example: APPLY_FITS=high, now normal) does not count. A fit skip is read from the row's
+own reason code, else its own note (trackerlib.is_fit_note: "fit: ...", the fit check's words without it, the older
+"weak fit"; 0.80.0: before, only the last history row's note starting "fit:"), and dated by its last history row (the
+row's own "date" is the posting's); a split tracker's summary row, which holds no history, reads it through the
+store's full (0.80.0: before, a split tracker had no fit cache). Add --env <job-search.env> anywhere to pick the env
+file.
 """
 import datetime
 import json
@@ -29,7 +33,7 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import FIT_CODES, companies, job_urls, reason_code  # noqa: E402
+from trackerlib import DETAILS, FIT_CODES, companies, is_fit_note, job_urls, note_key, reason_code  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -97,19 +101,33 @@ def employer_keys(env, name, employers):
 class Index:
     """The roles applied to, by employer key and title key."""
 
-    def __init__(self, env, tracker):
+    def __init__(self, env, tracker, full=None):
+        """full: the store's full (st.full), for a split tracker's summary row, which holds no history."""
         self.env = env
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.applied, self.fit_skipped = {}, {}
         self.applied_vacancy, self.fit_skipped_vacancy = {}, {}  # vacancy_id -> job id
         since = (datetime.date.today() - datetime.timedelta(days=FIT_CACHE_DAYS)).isoformat()
+        own_note = note_key(tracker)  # outcome on the {companies} shape (and the new layout's form), note on {jobs}
         for company, job in companies(tracker):
-            last = (job.get("history") or [{}])[-1]
-            note = last.get("note") or last.get("outcome") or ""  # the older tracker shape keeps it in "outcome"
+            history = job.get("history")
+            code = reason_code(job)
+            own = job.get(own_note) or ""
+            # A split tracker's summary row holds no history: its detail file is read only for a skip that can be a
+            # fit skip (by its code, else its own note; with no note of its own, the history's), not for every skip.
+            maybe = code in FIT_SKIP_CODES if code else (not own or is_fit_note(own))
+            if not history and job.get(DETAILS) and full is not None and job.get("status") == "skipped" and maybe:
+                try:
+                    history = full(job).get("history")
+                except jobstore.UNREADABLE:  # a detail file that cannot be read: no history
+                    history = None
+            last = (history or [{}])[-1] if isinstance(history, list) else {}
+            last = last if isinstance(last, dict) else {}
+            # The row's own note (0.80.0), else the last history row's (the older tracker shape keeps it in outcome).
+            note = own or last.get("note") or last.get("outcome") or ""
             vacancies = {v for v in map(vacancy_id, job_urls(job)) if v}
             # A cut by a setting the person no longer has (choices.setting_cut) is no fit skip any more (0.46.0).
-            code = reason_code(job)
-            fit_skip = code in FIT_SKIP_CODES if code else str(note).startswith("fit:")
+            fit_skip = code in FIT_SKIP_CODES if code else is_fit_note(note)
             if job.get("status") == "skipped" and fit_skip \
                     and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env, job):
                 name = job.get("company") or company.get("name", "")
@@ -163,7 +181,8 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(explicit, __file__)
-    index = Index(env, jobstore.open(env).tracker(scope="all"))  # the archived jobs too (0.78.0)
+    st = jobstore.open(env)
+    index = Index(env, st.tracker(scope="all"), st.full)  # the archived jobs too (0.78.0)
     with open(args[0], encoding="utf-8") as fh:
         found = json.load(fh).get("companies", [])
     for c in found:

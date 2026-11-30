@@ -6,6 +6,84 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.80.0] - 2026-11-30
+
+`migrate_records.py`: the migration of a person's application records to the new layout. Commit 15 of the token
+refactor's plan, stage S8. A dry run on a copy, safe any time, and `--apply` in nine steps that each can be repeated;
+nothing is deleted, nothing of the old layout is renamed before the switch. A company's own keys stay in
+`jobs.json`'s `employers` part, as `convert` writes them since 0.79.0: no employer entry or file is written. No folder
+is migrated by itself: `init_career_folder.py` still starts a folder in today's layout.
+
+### Added
+
+- `migrate_records.py --env <job-search.env> [--to <an empty folder>] [--keep]`: the record files only are copied
+  (into a new folder in the system's temp folder by default) with a job-search.env of relative paths; the copy is
+  converted (`newlayout.convert` with the added codes, then the first sweep by 0.78.0's rules, the day of the run as
+  today; LOGINS version 2; `"version": 1` in QUESTIONS, SESSIONS, SEARCHES, EMPLOYER_CHECKS) and compared with the
+  old files: every job's full form, the PIPELINE form, the status counts, seven read commands on both copies (a split
+  tracker's copy read unsplit). The report prints counts only; the copy is deleted, also when the run fails, unless
+  `--keep`. A `--to` that is not empty, the main folder or inside it is refused in one line.
+- `migrate_records.py --env <job-search.env> --apply --session <id>`: the coordinator's lock, then: 1 `nothing to
+  migrate` on the new layout; 2 the dry run's build and compare, its files into `migrate-<date>/` (each written only
+  when its bytes differ; one the build lacks moved into `stale-<stamp>/`); 3 the marker `migrate.pending.json`; 4 a
+  `.bak-<date>` of each file step 5 changes, read back (a taken name: `-2`; never written over); 5 LOGINS, QUESTIONS,
+  SESSIONS, SEARCHES, EMPLOYER_CHECKS through recordlib; 6 the fingerprints of the tracker, PIPELINE and `details/`
+  again (moved: one line; the next run starts at step 2); 7 `prep/`, `archive/`, then `jobs.json` renamed into the
+  records folder; 8 the tracker, PIPELINE and `details/` renamed to `.bak-<date>`; 9 the marker renamed to
+  `migrate.done-<date>.json`. A run cut after any step goes on where it stopped.
+- The report's lines: jobs (live, archived, every id once), status counts before and after, keys (row, prep file, no
+  rule), the added codes, prep files and archive lines by month, the ended jobs that stayed live (to-do, step to
+  come, same_as pair, prep file form, no date), PIPELINE, employers, logins, versions, history rows that hold a prep,
+  views and commands, sizes (the `employers` part apart), blockers. Report files `keys.tsv` (part, key, place,
+  count) and `ids.tsv` (id, what, key): names and ids, never a value or an employer's name.
+- Blockers, one line each with its count and what clears it: an id on two rows (ignoring case), a job with no id, a
+  file that is no JSON, a key with no rule, a view or a command that differs, an id that is no file name, an id
+  equal to a PIPELINE entry of no job ignoring case, two companies of one name, a prep that is no object, a PIPELINE
+  entry convert cannot place, a logins row version 2 cannot hold, a step 5 file its schema refuses.
+- `newlayout.reason_from_note`, `added_codes`, `key_report`; `convert(..., codes=<CV variants>)` adds `reason` to an
+  ended row without one (employer-excluded, posting-closed, person-declined, failed), and `platform_key`,
+  `mode_key`, `cv_variant` by trackerlib's mappers, each beside its free field. Without `codes`, convert is as in
+  0.79.0.
+- A skip's code, by its own note: the fit check's (`trackerlib.is_fit_note`): `fit_reason`'s code; the older
+  "weak fit" note: none (`track.py reopen --weak` reads it); any other: `other`. No reader of a code (else the
+  words) reads otherwise: reposts.Index, `choices.setting_cut`, `track.py reopen`. `cv_variant` is added too, now
+  that `track.py set ... cv=none` no longer reads it (below).
+- Before step 8 the new layout is proved there: `jobs.json` a file, the store of the new layout, every live row's
+  full form and the archive's index read, and after a switch the same run made, `jobs.json`, `prep` and `archive`
+  the build of step 2. Otherwise one line, nothing renamed. Each `.bak` name is noted in the marker before its
+  rename, and each old file's fingerprint is read again right before its own rename.
+- The marker says `"switching": true` before step 7's first rename: a run cut between `jobs.json`'s rename and the
+  marker's save goes on (step 7 counted done), also after a session wrote `jobs.json` meanwhile. A `jobs.json` this
+  migration did not rename in: one line, nothing renamed.
+- A `prep` or `archive` of the person's own beside the tracker is a blocker while no migration is under way; one a
+  cut run left is renamed aside as `<name>.stale-<stamp>` with one line, and named again at the end.
+- A rename or write that fails at steps 2 to 9 ends in one line (the step, the path, the error's class); the lock is
+  taken again before step 4 and before step 7; a marker that is no JSON or no marker of this script: one line.
+- `references/migrate.md`: the two commands, the report's lines, the blockers, the three rules; the coordinate skill
+  routes the person's request there.
+- `"version": 1` allowed at the top of the questions, sessions, searches and employer-checks schemas.
+
+### Fixed
+
+- `check_setup.py` on the new layout with LOGINS at version 2: the logins rows get the store's live jobs (as
+  `usage.py` gives them); before, it read `jobs.json`'s own rows as job rows and stopped with a traceback. A store
+  that cannot be read gives `loginlib.UNKNOWN`. Today's layout reads as before.
+- `track.py set <id> submitted cv=none`, both layouts: a row that held a `cv_variant` (and a prepared PDF of it) got
+  the PDF as its `cv`; now `cv` is `none` and the row's `cv_variant` goes (no CV was sent). `cv=<variant>` takes the
+  prepared PDF as before. Example: `set J7 submitted "sent" cv=none` -> cv none.
+- reposts.py's fit cache (`collect_postings.py` leaves out a posting the funnel skipped for fit in the last 30 days),
+  both layouts: a row with no reason code counted as a fit skip only when its last history note started with
+  "fit:", while the fit check also writes its words without it ("a hard gap: on-site"), and the older "weak fit"
+  note; on a split tracker it found none, its summary rows holding no history. Now the row's own note decides
+  (`trackerlib.is_fit_note`: "fit: ...", words `fit_reason` knows, "weak fit"), dated by its last history row, which
+  a split row's detail file gives through the store's `full` (both callers pass it; read only for a skip that can
+  be a fit skip). Example: a split tracker's 8 fit skips are found, as on its unsplit twin.
+- `records.py q steps` on today's layout with an `_about` line in PIPELINE stopped with a traceback
+  (`trackerlib.pipeline_entry` read the text as an entry); a line that is no entry now gives none, for every reader.
+- `.gitignore`: the record names of the new layout and of the migration are ignored anywhere, as the older ones are
+  (`questions.json`, `sessions.json`, `searches.json`, `changes.jsonl`, `prep/*.json`, `archive/*.jsonl`,
+  `archive/index.tsv`, `migrate.pending.json`, `migrate.done-*.json`, `*.bak-<date>`).
+
 ## [0.79.0] - 2026-11-30
 
 `track.py sync`, `employer.py decide`, `tune.py winner --apply` and a decision answer (`questions.py record` and
