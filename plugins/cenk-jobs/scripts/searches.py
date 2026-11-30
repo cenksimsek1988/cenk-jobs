@@ -24,7 +24,11 @@ python -I searches.py add "<site>" "<terms>" source=<kind> board=<name> [place="
                                                                                  and workable-search: every 7 days by
                                                                                  default. mode: remote
                                                                                  (LinkedIn's remote filter, and the
-                                                                                 text must say remote) or any
+                                                                                 text must say remote) or any.
+                                                                                 region=eu: an EU greenhouse or lever
+                                                                                 board (job-boards.eu.greenhouse.io,
+                                                                                 jobs.eu.lever.co), read from its EU
+                                                                                 API
 python -I searches.py import <profile.json>                                      rows from a profile: {"linkedin":
                                                                                  [{location, remote, queries}],
                                                                                  "boards": [{source, board, site} or a
@@ -74,7 +78,11 @@ python -I searches.py release <source>                                          
 python -I searches.py discover --file <links file>                               board discovery: one link per line
                                                                                  (web search results); prints each
                                                                                  board a script reads that has no
-                                                                                 row yet: "new <kind> <board> <link>"
+                                                                                 row yet: "new <kind> <board> <link>",
+                                                                                 and " region=eu" after an EU board's
+                                                                                 link; a board name with a space is
+                                                                                 quoted ("Acme Labs"); a saved EU
+                                                                                 board without region=eu gets it
 python -I searches.py suggest [--days <n>] [--from <dir>]                        Remote Rocketship, checked one page
                                                                                  each: the rows' titles with no title
                                                                                  page (the generic list comes back),
@@ -92,6 +100,10 @@ python -I searches.py rules [--write]                                           
                                                                                  (templates/search-rules-example.json)
                                                                                  when there is no file yet
 python -I searches.py done <id> found=<n>                                        record that a search was read
+python -I searches.py owe <id> <YYYY-MM-DDTHH:MM>                                a row left due before it was ever
+                                                                                 read whole keeps the window's start
+                                                                                 it still owes (since; the earliest
+                                                                                 kept); done clears it
 python -I searches.py seen <url> [<url> ...]                                     says "new" or "known" per link
 python -I searches.py seen --file <links file>                                   the same, one link per line in a file
 Outside the scope: a script row of office or hybrid postings (mode not remote) whose every place is in NOT_PLACES, or,
@@ -115,7 +127,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import flat_jobs, scope_of, terms, title_has  # noqa: E402
+from trackerlib import flat_jobs, route_key, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -125,6 +137,8 @@ args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[i + 1]
     del args[i:i + 2]
 as_of = None
@@ -138,8 +152,11 @@ if "--today" in args:
         sys.exit("--today takes a date, YYYY-MM-DD")
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
-                               "discover", "scope-ok", "query", "suggest", "rules", "hold", "release"):
+                               "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe"):
     sys.exit(cli.usage(__doc__, __file__))
+for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")
 env = jsenv.load(env_arg, __file__)
 if args[0] == "rules":
     # The person's title rules (0.48.0), checked as collect_postings.py reads them; --write puts the default in place
@@ -177,15 +194,29 @@ BASE = ""
 
 
 def load():
+    """The saved searches; a file that is no JSON, or holds no "searches" list, ends in one line (the rule of
+    collect_postings.saved_searches)."""
     global BASE
-    data, BASE = recordlib.load(env, "searches", {
-        "_about": "Saved searches: read from alert emails, or checked on a schedule (searches.py).", "searches": []})
+    try:
+        data, BASE = recordlib.load(env, "searches", {
+            "_about": "Saved searches: read from alert emails, or checked on a schedule (searches.py).", "searches": []})
+    except ValueError as problem:
+        sys.exit(f"{recordlib.shown(env, PATH)}: not readable JSON ({fault(problem)})")
+    if not isinstance(data, dict) or not isinstance(data.get("searches"), list):
+        sys.exit(f'{recordlib.shown(env, PATH)}: not saved searches (a JSON object with a "searches" list)')
     return data
 
 
 def save(data):
     global BASE
     BASE = recordlib.save(env, "searches", data, BASE, "searches.py", indent=1)
+
+
+def fault(problem):
+    """A file's fault in a line: its type, and a JSONDecodeError's line and column."""
+    if isinstance(problem, json.JSONDecodeError):
+        return f"{type(problem).__name__} at line {problem.lineno} column {problem.colno}"
+    return type(problem).__name__
 
 
 def pairs(items):
@@ -210,7 +241,8 @@ def key_of(url):
     host = parts.netloc.lower().removeprefix("www.")
     query = urllib.parse.parse_qs(parts.query)
     if "linkedin." in host:
-        found = re.findall(r"\d{6,}", parts.path) or query.get("currentJobId")
+        view = parts.path.partition("/view/")[2].split("/")[0] if "/view/" in parts.path else parts.path
+        found = re.findall(r"\d{6,}", view) or query.get("currentJobId")
         if found:
             return "linkedin:" + found[-1]
     if "indeed." in host:
@@ -218,20 +250,27 @@ def key_of(url):
         if found:
             return "indeed:" + found[0]
     kept = sorted((k, v) for k, v in urllib.parse.parse_qsl(parts.query) if not TRACKING.match(k))
-    return host + parts.path.rstrip("/").lower() + ("?" + urllib.parse.urlencode(kept) if kept else "")
+    return host + parts.path.rstrip("/").lower() + ("?" + urllib.parse.urlencode(kept) if kept else "") + \
+        route_key(parts.fragment)
 
 
 BOARDS = (("greenhouse", r"(?:job-)?boards(?:\.eu)?\.greenhouse\.io/(?:embed/job_app\?for=)?([\w-]+)"),
-          ("lever", r"jobs(?:\.eu)?\.lever\.co/([\w-]+)"), ("ashby", r"jobs\.ashbyhq\.com/([\w.-]+)"),
+          ("lever", r"jobs(?:\.eu)?\.lever\.co/([\w-]+)"),
+          ("ashby", r"jobs\.ashbyhq\.com/((?:[\w.-]|%[0-9A-Fa-f]{2})+)"),  # an encoded character too ("Acme%20Labs")
           ("smartrecruiters", r"jobs\.smartrecruiters\.com/([\w-]+)"), ("workable", r"apply\.workable\.com/([\w-]+)"))
 
 
+REGIONS = ("eu",)  # a board's own region: its API host (collect_postings.API_EU)
+
+
 def board_of(url):
-    """(source, board) for a job link on a board the script reads, else None."""
+    """(source, board, region) for a job link on a board the script reads, else None. The region is "eu" for an EU
+    host (jobs.eu.lever.co, job-boards.eu.greenhouse.io), else "". The board as the address has it, decoded once.
+    Example: "https://jobs.ashbyhq.com/Acme%20Labs/<id>" -> ("ashby", "Acme Labs", "")."""
     for source, pattern in BOARDS:
         m = re.search(pattern, url or "", re.I)
         if m and m.group(1).lower() not in ("api", "embed", "j", "jobs"):
-            return source, m.group(1)
+            return source, urllib.parse.unquote(m.group(1)), "eu" if ".eu." in m.group(0).lower() else ""
     return None
 
 
@@ -281,11 +320,28 @@ def covers(row, host):
 
 
 data = load()
+changed = []  # rows regioned() changed
+
+
+def regioned(hit):
+    """A saved row of an EU board without its region (saved before 0.81.0: read from the US host, often marked gone)
+    gets region=eu, is due again, and is named in one line."""
+    if hit[2] != "eu":
+        return
+    for r in rows:
+        if (r.get("source"), (r.get("board") or "").lower()) == (hit[0], hit[1].lower()) and r.get("region") != "eu":
+            r["region"] = "eu"
+            r.pop("gone", None)
+            r.pop("fails", None)
+            changed.append(r["id"])
+            print(f"search {r['id']} {r.get('site', '')}: region=eu set (an EU board, read from its EU API); due again")
 rows = data["searches"]
 # A blocked source, held until the person fixes it or says skip (0.50.3; seen 27 Nov: LinkedIn answered 429 on every
 # row, and each run tried it again). Example: {"linkedin": {"cause": "429 on every page", "since": "2026-11-27"}}.
-holds = data.get("holds") or {}
+holds = data.get("holds") if isinstance(data.get("holds"), dict) else {}
 cmd = args[0]
+if cmd in ("hold", "release") and len(args) > 1 and args[1] not in SOURCES and args[1] not in holds:
+    sys.exit(f"source is one of {', '.join(SOURCES)}: got {args[1]!r}")  # a hold under another name holds nothing
 if cmd == "hold":
     if len(args) != 3 or not args[1].strip() or not args[2].strip():
         sys.exit('hold <source> "<cause>"')
@@ -317,13 +373,17 @@ elif cmd == "add":
         sys.exit(f'a {source} search needs board=<the board name in its address>')
     if extra.get("mode") and extra["mode"] not in MODES:
         sys.exit(f"mode is one of {', '.join(MODES)}: got {extra['mode']!r}")
+    if extra.get("every") and not (extra["every"].isdecimal() and int(extra["every"]) >= 1):
+        sys.exit(f"every is a number of days: got {extra['every']!r}")
+    if extra.get("region") and (extra["region"] not in REGIONS or source not in ("greenhouse", "lever")):
+        sys.exit(f"region is {', '.join(REGIONS)}, for a greenhouse or lever board: got {extra['region']!r}")
     if source and not args[2].strip() and not env.get("ROLE_TERMS"):
         sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
     next_id = max([r["id"] for r in rows], default=0) + 1
     rows.append({"id": next_id, "site": args[1], "query": args[2], "alert": alert, "gmail": extra.get("gmail", ""),
                  "every_days": int(extra.get("every") or (7 if source in WEEKLY else 1)), "added": today.isoformat(),
                  "last_checked": "", "last_found": None, "method": "script" if source else "agent",
-                 **{k: extra[k] for k in ("note", "source", "board", "place", "employer", "mode", "tech", "tag")
+                 **{k: extra[k] for k in ("note", "source", "board", "place", "employer", "mode", "tech", "tag", "region")
                     if extra.get(k)}})
     save(data)
     print(next_id, args[1], args[2])
@@ -332,8 +392,13 @@ elif cmd == "import":
     # board, site|employer} or the path of a JSON list of them], "feeds": [names]}. A row already saved is kept.
     if len(args) != 2:
         sys.exit("import <profile.json>")
-    with open(args[1], encoding="utf-8") as f:
-        profile = json.load(f)
+    try:
+        with open(args[1], encoding="utf-8-sig") as f:
+            profile = json.load(f)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"import: cannot read {args[1]}: {fault(problem)}")
+    if not isinstance(profile, dict):
+        sys.exit(f'import: {args[1]} is no profile (a JSON object: "linkedin", "boards", "feeds")')
     have = {(r.get("source"), (r.get("board") or "").lower(), (r.get("query") or "").lower(),
              (r.get("place") or "").lower()) for r in rows}
     added = []
@@ -359,15 +424,21 @@ elif cmd == "import":
             if not os.path.isfile(path):
                 print(f"boards file not found, skipped: {b}")
                 continue
-            with open(path, encoding="utf-8") as f:
-                got = json.load(f)
-            boards += got.get("searches", []) if isinstance(got, dict) else got
+            try:
+                with open(path, encoding="utf-8-sig") as f:
+                    got = json.load(f)
+            except (OSError, ValueError) as problem:
+                sys.exit(f"import: cannot read the boards file {b}: {fault(problem)}")
+            boards += got.get("searches", []) if isinstance(got, dict) else got if isinstance(got, list) else []
         else:
             boards.append(b)
     for b in boards:
+        if not isinstance(b, dict):
+            continue
         if b.get("source") in SOURCES and b.get("source") not in FEEDS and b.get("source") != "linkedin" and b.get("board"):
             name = b.get("employer") or b.get("site") or b["board"]
-            row_of(name, b.get("query") or "", source=b["source"], board=b["board"], employer=name)
+            row_of(name, b.get("query") or "", source=b["source"], board=b["board"], employer=name,
+                   region=b.get("region") if b.get("region") in REGIONS else "")
     for feed in profile.get("feeds", []):
         if feed in FEEDS:
             row_of(feed, "", source=feed, mode="remote")
@@ -413,8 +484,8 @@ elif cmd == "due" and "--json" in args:
     again = lambda r: (since and r.get("method") == "script" and not r.get("gone") and not r.get("off")  # noqa: E731
                        and (r.get("last_checked") or "") >= since)
     outside = scope_check()
-    print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r) and r.get("source") not in holds],
-                     ensure_ascii=False))
+    # ASCII: the caller reads it on any code page (an accented letter as its JSON escape).
+    print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r) and r.get("source") not in holds]))
 elif cmd == "due":
     # 0.64.0: a "held:" or "outside the scope:" line is printed whole at the day's first due, and at a later one only
     # when it is new or changed; the others are one counts line. The lines of the last due are kept as
@@ -458,7 +529,7 @@ elif cmd == "due":
 elif cmd == "every":
     # every <id|source> <days|off>: how often a row is read; by source, every row of it (example: every greenhouse 7).
     # off: never due again, kept for its history; a number turns it back on.
-    if len(args) != 3 or not (args[2] == "off" or args[2].isdigit() and int(args[2]) >= 1):
+    if len(args) != 3 or not (args[2] == "off" or args[2].isdecimal() and int(args[2]) >= 1):
         sys.exit("every takes <search id or source> <days|off>")
     hit = [r for r in rows if str(r["id"]) == args[1] or r.get("source") == args[1]]
     if not hit:
@@ -484,6 +555,8 @@ elif cmd == "query":
     hit = [r for r in rows if len(args) == 3 and str(r["id"]) == args[1]]
     if not hit:
         sys.exit('query takes a search id and its new terms: query <id> "<terms>"; see searches.py list')
+    if hit[0].get("method") == "script" and not terms(args[2]) and not env.get("ROLE_TERMS"):
+        sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
     hit[0]["query"] = ", ".join(t.strip() for t in args[2].split(",") if t.strip())
     save(data)
     print(f"{hit[0]['id']} {hit[0]['site']}: {hit[0]['query'] or '(ROLE_TERMS)'}")
@@ -495,7 +568,7 @@ elif cmd == "suggest":
     import time
     import collect_postings as cp
     opts = dict(zip(args[1::2], args[2::2]))
-    if len(args) % 2 == 0 or set(opts) - {"--days", "--from"} or not str(opts.get("--days", "30")).isdigit():
+    if len(args) % 2 == 0 or set(opts) - {"--days", "--from"} or not str(opts.get("--days", "30")).isdecimal():
         sys.exit("suggest [--days <n>] [--from <dir>]")
     days, from_dir, SUGGEST_PAGES = int(opts.get("--days", "30")), opts.get("--from"), 60
     REGION_BOARDS = {"eu": "european-union", "european union": "european-union", "emea": "europe",
@@ -621,9 +694,9 @@ elif cmd == "discover":
     if len(args) != 3 or args[1] != "--file":
         sys.exit("discover --file <links file>")
     try:
-        with open(args[2], encoding="utf-8") as f:
+        with open(args[2], encoding="utf-8-sig") as f:
             links = [line.strip() for line in f if line.strip()]
-    except OSError as e:
+    except (OSError, ValueError) as e:
         sys.exit(f"discover: cannot read {args[2]}: {e}")
     have = {(r.get("source"), (r.get("board") or "").lower()) for r in rows}
     new = saved = other = 0
@@ -633,22 +706,42 @@ elif cmd == "discover":
             other += 1
         elif (hit[0], hit[1].lower()) in have:
             saved += 1
+            regioned(hit)
         else:
             have.add((hit[0], hit[1].lower()))
             new += 1
-            print("new", hit[0], hit[1], url)
+            # A board name with a space is printed quoted, as the add line takes it: board="Acme Labs".
+            print("new", hit[0], f'"{hit[1]}"' if " " in hit[1] else hit[1], url,
+                  *([f"region={hit[2]}"] if hit[2] else []))
+    if changed:
+        save(data)
     print(f"new boards: {new}; links to saved boards: {saved}; links not on a board: {other}")
 elif cmd == "done":
     row = next((r for r in rows if str(r["id"]) == args[1]), None) if len(args) > 1 else None
     if not row:
         sys.exit("no such search; see searches.py list")
+    found = pairs(args[2:]).get("found")
+    if found and not found.isdecimal():
+        sys.exit(f"found is a number: got {found!r}")
     # Date and time: the next run's window starts here (collect_postings.py), not at the start of the day.
     row["last_checked"] = (f"{as_of}T12:00" if as_of else datetime.datetime.now().strftime("%Y-%m-%dT%H:%M"))
     row.pop("fails", None)
-    found = pairs(args[2:]).get("found")
+    row.pop("since", None)  # read whole: no window owed
     row["last_found"] = int(found) if found else None
     save(data)
     print(row["id"], row["site"], "done", row["last_checked"])
+elif cmd == "owe":
+    row = next((r for r in rows if str(r["id"]) == args[1]), None) if len(args) == 3 else None
+    if not row:
+        sys.exit("searches.py owe <id> <YYYY-MM-DDTHH:MM>; see searches.py list")
+    try:
+        datetime.datetime.fromisoformat(args[2][:16])
+    except ValueError:
+        sys.exit(f"owe takes a date, YYYY-MM-DD or YYYY-MM-DDTHH:MM: got {args[2]!r}")
+    if not row.get("since") or args[2][:16] < str(row["since"])[:16]:
+        row["since"] = args[2][:16]
+        save(data)
+    print(row["id"], row["site"], "owes the window from", row["since"])
 elif cmd == "fail":
     row = next((r for r in rows if str(r["id"]) == args[1]), None) if len(args) > 2 else None
     if not row:
@@ -669,6 +762,8 @@ elif cmd == "sites" and "--add" in args:
     rule_set = el.rules(env)
     for j in jobs:
         hit = board_of(j.get("apply_url") or j.get("url") or "") or board_of(j.get("url") or "")
+        if hit and (hit[0], hit[1].lower()) in have:
+            regioned(hit)
         if not hit or (hit[0], hit[1].lower()) in have:
             continue
         name = j.get("company", "")
@@ -683,6 +778,7 @@ elif cmd == "sites" and "--add" in args:
                      "alert": False, "gmail": "", "every_days": 7 if hit[0] in WEEKLY else 1,
                      "added": today.isoformat(), "last_checked": "",
                      "last_found": None, "method": "script", "source": hit[0], "board": hit[1],
+                     **({"region": hit[2]} if hit[2] else {}),
                      **({"place": env["PLACES"]} if env.get("PLACES") else {})})
         added.append(f"{next_id} {rows[-1]['site']} | {hit[0]} {hit[1]}")
     save(data)
@@ -701,7 +797,10 @@ elif cmd == "seen":
     known = {key_of(u) for j in st.jobs() + st.archived() for u in (j.get("url"), j.get("apply_url")) if u}
     links = args[1:]
     if links[:1] == ["--file"] and len(links) == 2:  # links from an email or a page come in a file, never through a shell
-        with open(links[1], encoding="utf-8") as f:
-            links = [line.strip() for line in f if line.strip()]
+        try:
+            with open(links[1], encoding="utf-8-sig") as f:  # a file saved with a BOM: its first link is a link
+                links = [line.strip() for line in f if line.strip()]
+        except (OSError, ValueError) as e:
+            sys.exit(f"seen: cannot read {links[1]}: {type(e).__name__}")
     for url in links:
         print("known" if key_of(url) in known else "new", url)

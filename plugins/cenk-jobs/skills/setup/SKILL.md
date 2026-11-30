@@ -75,7 +75,7 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
 
 Then say how to change them, with examples:
 - per category, a direct tie: exclude / discuss / allow ("exclude defence companies");
-- per category, an indirect tie (an investor, a partner, a customer): discuss / just warn / allow ("indirect ties to
+- per category, an indirect tie (an investor, a partner, a customer): exclude / discuss / just warn / allow ("indirect ties to
   climate harm are fine, just warn me");
 - a whole category allowed ("animal cruelty checks are not for me");
 - your own rule for a category, into its `notes`: a finding there gets a second check against it ("a defence product

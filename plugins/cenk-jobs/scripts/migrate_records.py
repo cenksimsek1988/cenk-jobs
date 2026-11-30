@@ -513,7 +513,8 @@ def run_commands(old_env_file, new_env_file):
         for env_file in (old_env_file, new_env_file):
             child = dict(os.environ, JOB_SEARCH_ENV=env_file)
             child.pop(STOP, None)
-            pair.append(subprocess.Popen([sys.executable, "-I", os.path.join(HERE, argv[0]), *argv[1:], "--env",
+            pair.append(subprocess.Popen([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, argv[0]), *argv[1:],
+                                          "--env",
                                           env_file], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child,
                                          cwd=os.path.dirname(env_file)))
         procs.append((argv, pair))
@@ -567,10 +568,10 @@ def build(env, work, day, taken=()):
         return b
     st_old = jobstore.open(old_env, layout="old", read="record")
     jobs_old = full_rows(b, st_old)
-    # A detail file that is missing or no JSON is named by its own blockers (above, full_rows): the keys are then not
-    # listed (key_report reads every detail file); a fault of key_report no file explains is its own blocker.
-    if not any(name.startswith("details") for name in bad) and \
-            not any(what == "detail file cannot be read" for _, what, _ in b.ids):
+    # A file that is no JSON (PIPELINE too, 0.81.0), or a detail file that is missing, is named by its own blockers
+    # (above, full_rows): the keys are then not listed (key_report reads every record file); a fault of key_report no
+    # file explains is its own blocker.
+    if not bad and not any(what == "detail file cannot be read" for _, what, _ in b.ids):
         try:
             b.keys = nl.key_report(st_old)
         except (SystemExit, OSError, ValueError, TypeError, AttributeError, KeyError) as problem:
@@ -700,7 +701,8 @@ def build(env, work, day, taken=()):
 def other_files(env):
     """How many files and folders beside the tracker are none of the records this script reads or writes (design 15,
     section 5, question 3: none is moved or read; names never printed). A prep or archive of the person's own is
-    counted here too (and is a blocker); one a cut migration left (its marker there) is not."""
+    counted here too (and is a blocker); one a cut migration left (its marker there) is not, nor a record's empty
+    <file>.lock (0.81.0: recordlib's, beside each record it writes)."""
     records = new_records(env)
     mine = {os.path.normcase(os.path.abspath(p)) for _, p, _ in sources(env)}
     ours = ("jobs.json", "changes.jsonl", MARKER, tl.DETAILS)
@@ -712,7 +714,7 @@ def other_files(env):
         return 0
     return sum(1 for name in names if os.path.normcase(os.path.abspath(os.path.join(records, name))) not in mine
                and name not in ours and not name.startswith("migrate") and ".bak-" not in name
-               and ".stale-" not in name)
+               and ".stale-" not in name and not name.endswith(".lock"))
 
 
 def every_row(data, lines):
@@ -812,8 +814,9 @@ def write_report(b, folder):
     """keys.tsv and ids.tsv into folder (names and ids only)."""
     keys = ["part\tkey\tplace\tcount"] + ["\t".join([nl._cell(p), nl._cell(k), pl, str(n)]) for p, k, pl, n in b.keys]
     ids = ["id\twhat\tkey"] + ["\t".join(nl._cell(x) for x in row) for row in b.ids]
-    nl.write_raw(os.path.join(folder, "keys.tsv"), ("\n".join(keys) + "\n").encode("utf-8"))
-    nl.write_raw(os.path.join(folder, "ids.tsv"), ("\n".join(ids) + "\n").encode("utf-8"))
+    # sweep=False: no lock is held here, so no other writer's tmp file is touched (newlayout.write_raw).
+    nl.write_raw(os.path.join(folder, "keys.tsv"), ("\n".join(keys) + "\n").encode("utf-8"), sweep=False)
+    nl.write_raw(os.path.join(folder, "ids.tsv"), ("\n".join(ids) + "\n").encode("utf-8"), sweep=False)
 
 
 def print_report(b, head):
@@ -945,7 +948,7 @@ def mirror(src, dst, aside):
         raw = read_bytes(os.path.join(src, rel))
         target = os.path.join(dst, *rel.split("/"))
         if read_bytes(target) != raw:
-            nl.write_raw(target, raw)
+            nl.write_raw(target, raw, sweep=False)
             if read_bytes(target) != raw:
                 sys.exit(f"migrate: {target} read back differs from what was written: nothing more written")
     for rel in files_under(dst) if os.path.isdir(dst) else []:
@@ -965,7 +968,7 @@ def place_build(b, dest):
     raw = read_bytes(os.path.join(b.new_records, "jobs.json"))
     target = os.path.join(dest, "jobs.json")
     if read_bytes(target) != raw:
-        nl.write_raw(target, raw)
+        nl.write_raw(target, raw, sweep=False)
     if read_bytes(target) != raw:
         sys.exit(f"migrate: {target} read back differs from what was written: nothing more written")
     return {name: digest_of(os.path.join(dest, name)) for name in ("jobs.json", "prep", "archive")}

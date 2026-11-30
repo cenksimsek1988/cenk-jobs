@@ -4,8 +4,10 @@ Each "<n> <Variant>.json" in CV_VERSIONS_DIR is one CV version (all its text; se
 This script turns each one into an HTML page and prints it to PDF with headless Chrome, into CVS_DIR:
 "<First>-<Last>-CV-<Variant>.pdf". Chrome runs with its own temporary profile, so it never touches the user's browser.
 
-Run:  python -I build_cv.py [--env <job-search.env>] [--no-photo] ["<n> <Variant>.json" ...]
+Usage: python -I build_cv.py [--env <job-search.env>] [--no-photo] ["<n> <Variant>.json" ...]
       no names -> every version; --no-photo -> copies named "...-no-photo.pdf" for employers that ask for no photo.
+A version needs name, title, contact, summary and education; one without, a file name with no space after the
+number, or no Chrome (CHROME in job-search.env, else the usual install paths): one line, exit 1.
 Why HTML + Chrome: exact layout control, real text in the PDF for applicant-tracking systems, and the content stays in
 small JSON files the person (or Claude) edits; never edit a PDF.
 """
@@ -13,13 +15,21 @@ import base64
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
+
+# Where Chrome is when CHROME in job-search.env names none, or a file that is not there.
+CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+REQUIRED = ("name", "title", "contact", "summary", "education")
 
 CONSENT = ("I authorise the processing of my personal data in accordance with Regulation (EU) 2016/679 (GDPR) "
            "for recruitment purposes.")
@@ -111,49 +121,116 @@ def build_html(data, photo_path, footer):
     return "".join(out)
 
 
-def pdf_name(json_name, person):
-    """'<First>-<Last>-CV-<Variant>.pdf' in ASCII, e.g. Jane-Doe-CV-Backend-Lead.pdf (upload-safe file names)."""
-    variant = os.path.splitext(json_name)[0].split(" ", 1)[1]
-    who = "-".join(w.capitalize() for w in person.translate(jsenv.ASCII).split())
-    return f"{who}-CV-" + variant.replace(" ", "-") + ".pdf"
+def why(fault):
+    """A read fault in a few words: its name, and for a JSONDecodeError where the file breaks off."""
+    if isinstance(fault, json.JSONDecodeError):
+        return f"JSONDecodeError at line {fault.lineno}, column {fault.colno}"
+    return type(fault).__name__
+
+
+def file_words(text):
+    """The words of a name for a file name, in ASCII: accents folded (jsenv.fold), any other letter dropped."""
+    return [w for w in (re.sub(r"[^\x00-\x7f]", "", w) for w in jsenv.fold(text).split()) if w]
+
+
+def pdf_name(json_name, person, env=None):
+    """'<First>-<Last>-CV-<Variant>.pdf' in ASCII, e.g. Jane-Doe-CV-Backend-Lead.pdf (upload-safe file names). The
+    name part is env.file_prefix's (the rule appview's CV prefix and the letters use: one rule, never two); with no
+    env, the same method on no env lines. A file name with no space after its number ends the script in one line."""
+    stem = os.path.splitext(json_name)[0]
+    if " " not in stem:
+        raise SystemExit(f"{json_name}: a CV version is named '<n> <Variant>.json' (example: '2 Backend Lead.json')")
+    variant = "-".join(file_words(stem.split(" ", 1)[1])) or stem.split(" ", 1)[1].replace(" ", "-")
+    who = env.file_prefix(person) if env is not None else jsenv.Env.file_prefix({}, person)
+    return f"{who}-CV-{variant}.pdf"
+
+
+def chrome_of(env):
+    """Chrome's program: CHROME when that file is there, else the usual install paths, else on PATH; None: none."""
+    chrome = env.get("CHROME")
+    if chrome and os.path.exists(chrome):
+        return chrome
+    return next((c for c in CHROME_PATHS if os.path.exists(c)), None) or shutil.which("google-chrome") \
+        or shutil.which("chrome")
+
+
+def print_pdf(env, page, made):
+    """Chrome prints the page to made; a missing Chrome, a failed or slow print: one line, exit 1."""
+    chrome = chrome_of(env)
+    if not chrome:
+        raise SystemExit("Chrome not found: set CHROME in job-search.env")
+    try:
+        subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer",
+                        f"--user-data-dir={os.path.join(os.path.dirname(made), 'profile')}", f"--print-to-pdf={made}",
+                        "file:///" + page.replace("\\", "/")], check=True, timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError as e:
+        raise SystemExit(f"Chrome ({chrome}) ended with exit {e.returncode}: no PDF") from None
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Chrome ({chrome}) did not print in 120 seconds: no PDF") from None
+    except OSError as e:
+        raise SystemExit(f"Chrome ({chrome}) did not start: {e.strerror or e}") from None
+
+
+def version(json_path):
+    """The CV version's JSON object; a file that is none, or lacks a part the page needs: one line, exit 1."""
+    name = os.path.basename(json_path)
+    try:
+        with open(json_path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"{name}: not readable as JSON ({why(e)})") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"{name}: not a CV version (a JSON object)")
+    missing = [k for k in REQUIRED if k not in data]
+    if missing:
+        raise SystemExit(f"{name}: no {', '.join(missing)} (templates/cv-version-example.json has every part)")
+    return data
 
 
 def build(env, json_path, with_photo=True):
-    with open(json_path, encoding="utf-8") as f:
-        data = json.load(f)
+    data = version(json_path)
+    name = pdf_name(os.path.basename(json_path), data["name"], env)
     photo = env.path("PHOTO") if with_photo and env.get("PHOTO") and os.path.exists(env.path("PHOTO")) else None
     footer = env.get("CV_FOOTER", CONSENT)
-    work = tempfile.mkdtemp(prefix="cv_build_")
-    page = os.path.join(work, "cv.html")
-    with open(page, "w", encoding="utf-8") as f:
-        f.write(build_html(data, photo, footer))
-    name = pdf_name(os.path.basename(json_path), data["name"])
     out = env.path("CVS_DIR", name if with_photo else name.replace(".pdf", "-no-photo.pdf"))
-    chrome = env.get("CHROME") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-    # Chrome prints into the temp folder and the PDF is then copied over the target and checked there, so an older
-    # file with the same name never passes as the new one.
-    made = os.path.join(work, "cv.pdf")
-    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer",
-                    f"--user-data-dir={os.path.join(work, 'profile')}", f"--print-to-pdf={made}",
-                    "file:///" + page.replace("\\", "/")], check=True, timeout=120,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    printed = open(made, "rb").read() if os.path.isfile(made) else b""
-    if printed[:4] != b"%PDF":
-        raise SystemExit(f"Chrome did not print {os.path.basename(json_path)}; nothing was written to {out}")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    shutil.copyfile(made, out)
-    if open(out, "rb").read() != printed:
-        raise SystemExit(f"The PDF was not written to {out} (the file there is not the one just printed)")
-    shutil.rmtree(work, ignore_errors=True)
+    # The page holds the whole CV and the photo: the temp folder goes on every way out.
+    with tempfile.TemporaryDirectory(prefix="cv_build_", ignore_cleanup_errors=True) as work:
+        page = os.path.join(work, "cv.html")
+        try:
+            text = build_html(data, photo, footer)
+        except (KeyError, TypeError, AttributeError, ValueError) as e:  # ValueError: a skills entry no pair
+            raise SystemExit(f"{os.path.basename(json_path)}: a part is not as the page reads it "
+                             f"({type(e).__name__}: {e})") from None
+        with open(page, "w", encoding="utf-8") as f:
+            f.write(text)
+        # Chrome prints into the temp folder and the PDF is then copied over the target and checked there, so an
+        # older file with the same name never passes as the new one.
+        made = os.path.join(work, "cv.pdf")
+        print_pdf(env, page, made)
+        printed = open(made, "rb").read() if os.path.isfile(made) else b""
+        if printed[:4] != b"%PDF":
+            raise SystemExit(f"Chrome did not print {os.path.basename(json_path)}; nothing was written to {out}")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copyfile(made, out)
+        if open(out, "rb").read() != printed:
+            raise SystemExit(f"The PDF was not written to {out} (the file there is not the one just printed)")
     return out
 
 
 if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
+    if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
+        sys.stdout.reconfigure(encoding="utf-8")  # the PDF's path is read by the caller: as it is, never "?"
     args = sys.argv[1:]
+    if "--env" in args and args.index("--env") + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[args.index("--env") + 1] if "--env" in args else None
     names = [a for i, a in enumerate(args) if a not in ("--no-photo", "--env") and (i == 0 or args[i - 1] != "--env")]
     env = jsenv.load(env_arg, __file__)
     versions = env.path("CV_VERSIONS_DIR")
     names = names or sorted(n for n in os.listdir(versions) if n.endswith(".json") and n[0].isdigit())
+    for name in names:
+        pdf_name(os.path.basename(name), "", env)  # every name checked before the first build
     for name in names:
         print("built", build(env, os.path.join(versions, os.path.basename(name)), "--no-photo" not in args))

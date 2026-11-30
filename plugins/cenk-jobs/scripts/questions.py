@@ -97,6 +97,9 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")  # a name the console cannot print: "?", never a traceback
 
 KINDS = ("fact", "job", "decision", "general")
 # Question statuses shown under Done. "done" is an older word for answered (seen in a record, 17 Nov): read as answered
@@ -109,6 +112,8 @@ args = sys.argv[1:]
 env_args = []
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_args = args[i:i + 2]
     del args[i:i + 2]
 env = jsenv.load(env_args[1] if env_args else None, __file__)
@@ -192,8 +197,11 @@ def append_lines(path, lines):
 def load(path, default):
     if not os.path.exists(path):
         return default
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{path} is not readable JSON ({type(problem).__name__}): nothing written")
 
 
 def save_questions():
@@ -204,6 +212,17 @@ def save_questions():
 
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "q"
+
+
+def free_id(base, whole, same):
+    """base, or base-<6 hex of whole> when the question at base is another one (same(q) false), whatever its status,
+    or when that hashed id holds this one already: the id never depends on the other question's status. Example: two
+    job questions that share their first 30 slug characters, or "Müller" and "Möller" (ask-m-ller)."""
+    hashed = f"{base}-{hashlib.sha256(str(whole).encode('utf-8')).hexdigest()[:6]}"
+    held = qs.get(base)
+    if isinstance(qs.get(hashed), dict) and same(qs[hashed]) or isinstance(held, dict) and not same(held):
+        return hashed
+    return base
 
 
 ADD_KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep")
@@ -228,7 +247,7 @@ def raw_jobs(tracker):
 
 def labels(tracker):
     """{job id: "Company · title"}; flat_jobs gives each job its company in both tracker shapes."""
-    return {j["id"]: f"{j.get('company', '')} · {j.get('title', '')}"[:80] for j in flat_jobs(tracker)}
+    return {j["id"]: f"{j.get('company') or ''} · {j.get('title') or ''}"[:80] for j in flat_jobs(tracker)}
 
 
 def job_label(names, job_id):
@@ -243,7 +262,7 @@ def asks(tracker, pipeline):
     rule_set = el.rules(env)
     out = {}
     for job in flat_jobs(tracker):
-        company = job.get("company", "")
+        company = job.get("company") or ""  # "company": null counts under ""
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
         if not entry or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
             continue
@@ -256,9 +275,10 @@ def asks(tracker, pipeline):
         if verdict != "discuss" and not (verdict == "allow" and any(r.startswith("ask: ") for r in reasons)):
             continue
         found = []
+        decided = el.decisions_in_force(env, company)[1]  # a category the person decided is never asked again
         for cat, k in checks.items():
             s = rule_set["categories"].get(cat)
-            if k.get("status") != "flagged" or s is None:
+            if not el.counts(k) or s is None or cat in decided:
                 continue
             level = el.level_of(k)  # the second check's own level when there is one
             if level != "none" and el.act_for(s, level) in ("discuss", "ask"):
@@ -316,17 +336,25 @@ def recent(q):
     """A question done or dropped within KEEP_DONE_DAYS: it stays on the page with its note."""
     if q["status"] not in SHOWN_DONE or not q.get("noted_at"):
         return False
-    noted = datetime.datetime.fromisoformat(q["noted_at"].replace("Z", "+00:00"))
+    try:
+        noted = datetime.datetime.fromisoformat(str(q["noted_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return False  # a time nobody can read is not recent
+    if noted.tzinfo is None:
+        return False  # a date with no time zone ("2026-11-20"), written by hand: not one of this script's
     return datetime.datetime.now(datetime.timezone.utc) - noted < datetime.timedelta(days=KEEP_DONE_DAYS)
 
 
 def run(script, *argv):
-    cmd = [sys.executable, "-I", os.path.join(HERE, script), *argv, *env_args]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    # -X utf8: a child under -I writes the console's code page otherwise (cp1252), which UTF-8 cannot read.
+    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *argv, *env_args]
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode == recordlib.STALE_EXIT:  # another command wrote the file meanwhile: once more, on the new one
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.stdout is None:
+        raise RuntimeError(f"{script} {' '.join(argv)} failed: its output could not be read")
     if res.returncode:
-        raise RuntimeError(f"{script} {' '.join(argv)} failed: {res.stderr.strip() or res.stdout.strip()}")
+        raise RuntimeError(f"{script} {' '.join(argv)} failed: {(res.stderr or '').strip() or res.stdout.strip()}")
     return res.stdout.strip()
 
 
@@ -337,9 +365,17 @@ data, QBASE = recordlib.load(env, "questions", {
     "_about": "Questions for the person, asked once on their Questions page (questions.py). status: open, answered "
               "(written into the records), closed (its jobs were sent first) or dropped.",
     "questions": {}})
-qs = data["questions"]
+qs = data.get("questions") if isinstance(data, dict) else None
+if not isinstance(qs, dict):
+    sys.exit(f"{QUESTIONS}: no \"questions\" object: nothing read")
+for qid_, q in qs.items():  # a question a session wrote by hand: each field the commands read, named when missing
+    if not isinstance(q, dict):
+        sys.exit(f"{QUESTIONS}: question {qid_} is no object: nothing read")
+    for field in ("status", "kind", "asked"):
+        if not isinstance(q.get(field), str) or not q[field]:
+            sys.exit(f"{QUESTIONS}: question {qid_} has no {field}: nothing read")
 for q in qs.values():  # "done" is read as answered; a save writes answered (0.67.0)
-    if isinstance(q, dict) and q.get("status") == "done":
+    if q.get("status") == "done":
         q["status"] = "answered"
 
 if args[0] == "add":
@@ -371,14 +407,22 @@ if args[0] == "add":
         sys.exit("a job question needs job=<id>")
     if kind == "decision" and not (opts.get("employer") and opts.get("category")):
         sys.exit("a decision needs employer=<name> and category=<category>")
+    cats = [c.strip() for c in opts.get("category", "").split(",") if c.strip()] if kind == "decision" else []
     if kind == "decision":
         import employerlib as el
-        if opts["category"] not in el.categories(env):
-            sys.exit(f"category must be one of {', '.join(el.categories(env))}")
+        for c in cats or [""]:
+            if c not in el.categories(env):
+                sys.exit(f"category must be one of {', '.join(el.categories(env))} (several: category=a,b)")
+        opts["category"] = cats[0]
     qid = {"fact": lambda: f"fact-{slug(opts['key'])}",
            "job": lambda: f"job-{slug(opts['job'])}-{slug(text)[:30].rstrip('-')}",
            "decision": lambda: f"ask-{slug(opts['employer'])}",
            "general": lambda: f"q-{slug(text)[:40].rstrip('-')}"}[kind]()
+    # The same id for another open question (two texts of one start, two employers of one slug): its own id.
+    if kind == "decision":
+        qid = free_id(qid, opts["employer"], lambda o: o.get("employer") == opts["employer"])
+    elif kind in ("job", "general"):
+        qid = free_id(qid, text, lambda o: o.get("text") == text)
     q = qs.get(qid)
     if q and q["status"] == "open":
         q["jobs"] += [j for j in job_ids if j not in q["jobs"]]
@@ -390,6 +434,8 @@ if args[0] == "add":
         if kind == "decision":
             import employerlib as el
             q["category_label"] = el.rules(env)["categories"].get(opts["category"], {}).get("label", opts["category"])
+            if len(cats) > 1:
+                q["categories"] = cats  # the answer decides each (record)
             q["manual"] = True  # asked by hand: the build keeps it until it is answered
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
@@ -417,7 +463,7 @@ elif args[0] == "list":
 
 elif args[0] == "note":
     if len(args) < 3 or args[1] not in qs:
-        sys.exit(__doc__ if len(args) < 3 else f"no question {args[1]!r}")
+        sys.exit(cli.usage(__doc__, __file__) if len(args) < 3 else f"no question {args[1]!r}")
     qs[args[1]].update(note=args[2], noted_at=now)
     save_questions()
     print(args[1], "-> note set")
@@ -429,19 +475,22 @@ elif args[0] == "build":
     check = args[1] == "--check"
     out_dir, page_dir = (None if check else args[1]), None
     if "--page" in args:
+        if args.index("--page") + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))
         page_dir = args[args.index("--page") + 1]
     tracker = ST.tracker(scope="all")  # a question's ended job keeps its label, archived too (0.78.0)
     pipeline = ST.pipeline("all")
     jobs = labels(tracker)
     asked = asks(tracker, pipeline)
     for company, a in asked.items():
-        qid = f"ask-{slug(company)}"
+        # Two employers of one slug ("Müller", "Möller"): each its own question, never one pooling both's jobs.
+        qid = free_id(f"ask-{slug(company)}", company, lambda o: o.get("employer") == company)
         more = "".join(f" Also: {m['label']} ({m['level']}): {m['fact']}" for m in a["more"])
         q = qs.get(qid)
         if not q or q["status"] != "open":
             q = qs[qid] = {"kind": "decision", "status": "open", "asked": today}
         q.update(text=f"Allow {company}, or exclude?", employer=company, category=a["cat"],
-                 category_label=a["label"],
+                 categories=[a["cat"]] + [m["cat"] for m in a["more"]], category_label=a["label"],
                  detail=f"{a['label']} ({a['level']}): {a['fact']}{more}"
                         + (" The level could not be settled; your applications there go on meanwhile."
                            if a["level"] == "undecided" else ""),
@@ -528,19 +577,23 @@ else:  # record, answer
             # A long text (an essay written with the person) comes in a UTF-8 file: a console mangles it in argv.
             if not more:
                 sys.exit("answer <id> --file <UTF-8 text file>")
-            try:
-                with open(more[0], encoding="utf-8") as fh:
+            try:  # utf-8-sig: a file saved by Windows PowerShell 5.1 starts with a BOM, no part of the answer
+                with open(more[0], encoding="utf-8-sig") as fh:
                     text = fh.read().strip()
-            except OSError as e:
-                sys.exit(f"answer: cannot read {more[0]}: {e}")
+            except (OSError, UnicodeDecodeError) as e:
+                sys.exit(f"answer: cannot read {more[0]} as UTF-8 text: {type(e).__name__}")
             more = more[1:]
         # typed="<their words>": a page answer Claude read and corrected keeps its source and the person's wording.
         typed = next((a.split("=", 1)[1] for a in more if a.startswith("typed=")), "")
         replace = "replace=yes" in more
         given = [(args[1], text, "Questions page, read by Claude" if typed else "chat")]
     else:
-        given = [(os.path.basename(f)[:-5], (load(f, {}) or {}).get("answer", ""), "Questions page")
-                 for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
+        # A round where nobody answered may save no answers folder: "no answers", as before; a folder that is not
+        # there at all is a wrong path.
+        if not os.path.isdir(args[1]):
+            sys.exit(f"record: no folder {args[1]}: the page's answers are saved as <dir>/answers/*.json")
+        given = [(os.path.basename(f)[:-5], (lambda d: d if isinstance(d, dict) else {})(load(f, {})).get("answer", ""),
+                  "Questions page") for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
     # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
     TST = jobstore.open(env, write="questions.py")
     # Every job, the archived ones too (0.78.0): an ended job reads as ended; a put on one takes it back.
@@ -554,6 +607,7 @@ else:  # record, answer
     later = {"career-history.jsonl": [], CAREER_LOG: []}  # appended once the record holding them is written
     changed = {"tracker": False, "master": False}
     go_on, delete, discuss, read_first, ask_person, no_profile, act_on = [], [], [], [], [], [], []
+    recorded = []  # this round's recorded ids; delete also lists answers of questions handled earlier
     names = labels(tracker)
 
     def titles(ids):
@@ -630,10 +684,19 @@ else:  # record, answer
             if answer not in ("allow", "exclude"):
                 print(f"{qid}: skipped (a decision is allow or exclude)")
                 continue
-            print(call("employer.py", "decide", q["employer"], answer, q["category"]))
+            # The answer covers every category the question named (its detail lists them), each a decision.
+            for cat in q.get("categories") or [q["category"]]:
+                print(call("employer.py", "decide", q["employer"], answer, cat))
+            # A decision covers its category: another category of the employer may still exclude it.
+            import employerlib as el
+            still = [f["category"] for f in el.excluding(env, q["employer"])] if answer == "allow" else []
             waiting = [j for j in q.get("jobs", []) if not is_over((jobs.get(j) or {}).get("status")) or
-                       (answer == "allow" and (jobs.get(j) or {}).get("status") == "excluded")]
-            note = (f"Allowed: {q['employer']} is cleared by your decision; going on: {titles(waiting)}."
+                       (answer == "allow" and not still and (jobs.get(j) or {}).get("status") == "excluded")]
+            labels_ = el.rules(env)["categories"] if still else {}
+            note = (f"Allowed for {q.get('category_label') or q['category']}; {q['employer']} stays excluded by "
+                    + ", ".join((labels_.get(c) or {}).get("label", c) or "your decision" for c in still) + "."
+                    if still else
+                    f"Allowed: {q['employer']} is cleared by your decision; going on: {titles(waiting)}."
                     if answer == "allow" else
                     f"Excluded: {q['employer']} is on your Excluded employers list now; "
                     + (f"not sent and excluded: {titles(waiting)}." if waiting else "its jobs were excluded already."))
@@ -643,7 +706,7 @@ else:  # record, answer
                     call("track.py", "end", job_id, "employer-excluded", q.get("category", "")[:60],
                          shorten(f"employer excluded: your decision ({source}, {q.get('category_label', '')}), "
                                  f"{today}", CAPS["note"]))
-                elif answer == "allow":
+                elif answer == "allow" and not still:
                     if status == "excluded":
                         call("track.py", "set", job_id, "pending",
                              shorten(f"employer cleared: your decision ({source}, {q.get('category_label', '')}), "
@@ -725,21 +788,25 @@ else:  # record, answer
                 elif answer != "decline":
                     go_on.append(job_id)
         else:
-            row = jobs.get(q["jobs"][0]) if q.get("jobs") else None
-            if not row:
+            # The answer goes into each job of the question (one job= per posting), as an options answer does.
+            held = [j for j in q.get("jobs", []) if j in jobs]
+            if not held:
                 print(f"{qid}: skipped (job not in the tracker)")
                 continue
-            job = TST.full(row)  # a split row: the detail with the prep is merged in
-            answers = job.setdefault("prep", {}).setdefault("answers", [])
-            answers[:] = [a for a in answers if a.get("question") != q["text"]] + [dict(entry, question=q["text"])]
-            TST.put(row, job)  # the base checked before a split row's detail file is written
+            for job_id in held:
+                row = jobs[job_id]
+                job = TST.full(row)  # a split row: the detail with the prep is merged in
+                answers = job.setdefault("prep", {}).setdefault("answers", [])
+                answers[:] = [a for a in answers if a.get("question") != q["text"]] + [dict(entry, question=q["text"])]
+                TST.put(row, job)  # the base checked before a split row's detail file is written
             changed["tracker"] = True
-            go_on += q["jobs"]
+            go_on += held
             note = "Saved with the application's answers; Claude puts it into the form."
         q.update(status="answered", answered=today, note=note, noted_at=now)
         delete.append(qid)
+        recorded.append(qid)
         print(f"{qid}: recorded - {note}")
-    handled = len(delete)
+    handled = len(recorded)
     if handled or discuss:
         # Every open question waiting on a talk, not only this run's.
         talks = sum(1 for x in qs.values() if x["status"] == "open" and x.get("discuss"))

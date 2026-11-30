@@ -55,6 +55,9 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")  # a site's name the console cannot print: "?", never a traceback
 
 STATUSES = recordlib.vocabulary("logins", "status")
 OK = ("connected", "signed-in")
@@ -63,6 +66,8 @@ args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[i + 1]
     del args[i:i + 2]
 env = jsenv.load(env_arg, __file__)
@@ -79,6 +84,8 @@ def load():
     global BASE
     # A version 2 file's rows take their jobs from the store's live rows; a version 1 file never reads them.
     listed, BASE = loginlib.load(env, DEFAULT, loginlib.RAISE, live)
+    if loginlib.version_of(listed) != 2:
+        loginlib.checked_ids(env, listed)  # a row with no id, or two of one id: as a version 2 file says it
     return {"logins": listed}
 
 
@@ -106,7 +113,7 @@ def ref(name, same_site=False):
 
 
 if not args or args[0] not in ("sync", "set", "seen", "show", "remove") or (args[0] == "remove" and len(args) != 2) \
-        or (args[0] == "seen" and len(args) < 2):
+        or (args[0] == "seen" and len(args) < 2) or (args[0] == "set" and len(args) < 3):
     sys.exit(cli.usage(__doc__, __file__))
 # The tracker and PIPELINE through the store, each read once, at its first use, as each command read them before:
 # sync: an unset TRACKER exits, a missing one raises, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
@@ -140,11 +147,11 @@ elif args[0] == "sync":
         if h:
             on_host.setdefault(h, ref(login_of(job), True))
     named = {}
-    for row in [r for r in rows.values() if r.get("kind") == "site"]:
+    for row in [r for r in rows.values() if r.get("kind", "site") == "site"]:
         h = workday_host(row["id"], row.get("link") or "")
         if h and row["id"].lower() != h:
             named.setdefault(h, row["id"])
-    for row in [r for r in rows.values() if r.get("kind") == "site" and workday_host(r["id"]) == r["id"].lower()]:
+    for row in [r for r in rows.values() if r.get("kind", "site") == "site" and workday_host(r["id"]) == r["id"].lower()]:
         h = row["id"].lower()
         target = named.get(h) or (on_host.get(h) if on_host.get(h) in rows else "")
         if target:
@@ -163,7 +170,7 @@ elif args[0] == "sync":
     # one (seen 20 Nov 2026: "linkedin" rows made beside a signed-in "LinkedIn" one asked for a sign-in). Of
     # several, the plainest name, as export_dashboard.merge_logins keeps.
     same_site = {}
-    for row in sorted((r for r in rows.values() if r.get("kind") == "site"),
+    for row in sorted((r for r in rows.values() if r.get("kind", "site") == "site"),
                       key=lambda r: (len(str(r.get("name") or r["id"])), r["id"])):
         same_site.setdefault(site_key(row), row["id"])
     for job in st.jobs("live"):
@@ -180,7 +187,7 @@ elif args[0] == "sync":
     for row in list(rows.values()):
         if row.get("status") == "banned":  # the older name of the state
             row["status"] = "excluded"
-        if row.get("kind") == "site":
+        if row.get("kind", "site") == "site":
             row["jobs"] = sorted(waiting.pop(row["id"], []))
             # An employer's own site is never signed in to through a job board's page.
             if PER_EMPLOYER.search(row["id"]) and JOB_BOARD.search(row.get("link") or ""):
@@ -192,9 +199,15 @@ elif args[0] == "sync":
             if not row["jobs"] and made_by_sync(row):
                 del rows[row["id"]]
             elif not row["jobs"] and row.get("status") not in OK + ("excluded",) \
-                    and not row.get("note", "").startswith("no application waits"):
+                    and not str(row.get("note") or "").startswith("no application waits"):
                 row.setdefault("history", []).append({k: row[k] for k in ("checked", "status", "note") if k in row})
                 row["note"] = f"no application waits on it (since {now[:10]})"
+            elif row["jobs"] and str(row.get("note") or "").startswith("no application waits"):
+                # A job waits on it again: the note before sync's goes back (the last one in its history).
+                earlier = next((h["note"] for h in reversed(row.get("history") or []) if isinstance(h, dict)
+                                and h.get("note") and not str(h["note"]).startswith("no application waits")), "")
+                # sync's own note only on a row sync made: on another, made_by_sync would read it as sync's
+                row["note"] = earlier or (SYNC_NOTE if made_by_sync(row) else "")
     for site, ids in waiting.items():
         rows[site] = {"id": site, "name": site, "kind": "site", "status": "needs-sign-in", "origin": "sync",
                       "checked": now, "note": SYNC_NOTE, "jobs": sorted(ids), "link": links.get(site, "")}
@@ -207,8 +220,8 @@ elif args[0] == "sync":
     excluded = el.excluded_list(env, st.jobs("all"), pipeline)  # an excluded employer's ended jobs too
     on_site = {}  # login id -> the employers of the tracker's jobs on it
     for job in st.jobs("all"):
-        on_site.setdefault(ref(login_of(job), True), set()).add(job.get("company", ""))
-    for site in [r for r in rows.values() if r.get("kind") == "site" and not r.get("jobs")]:
+        on_site.setdefault(ref(login_of(job), True), set()).add(job.get("company") or "")
+    for site in [r for r in rows.values() if r.get("kind", "site") == "site" and not r.get("jobs")]:
         # Whatever its last state: "Workday · Acme", expired, is Acme's own site (employerlib.excluded_site).
         hit = el.excluded_site(site, excluded, on_site.get(site["id"], ()))
         note = f"employer excluded: {hit['employer']}, see the Excluded tab" if hit else ""
@@ -217,7 +230,7 @@ elif args[0] == "sync":
             site.update(status="excluded", note=note, checked=now)
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)
-    print(f"{sum(1 for r in data['logins'] if r.get('kind') == 'site')} sites, "
+    print(f"{sum(1 for r in data['logins'] if r.get('kind', 'site') == 'site')} sites, "
           f"{sum(1 for r in data['logins'] if r.get('kind') == 'connector')} connectors -> {PATH}")
 elif args[0] == "set":
     login_id, status, note = args[1], args[2], args[3] if len(args) > 3 else ""
@@ -253,4 +266,5 @@ else:
         if "--open" in args and (r.get("status") in OK + ("excluded",)
                                  or not (r.get("kind") == "connector" or r.get("jobs"))):
             continue
-        print(f"{r['id']:32} {r.get('kind', ''):9} {r['status']:15} {len(r.get('jobs', []))} jobs  {r.get('note', '')[:60]}")
+        print(f"{r['id']:32} {r.get('kind') or '':9} {r.get('status') or '-':15} {len(r.get('jobs') or [])} jobs  "
+              f"{str(r.get('note') or '')[:60]}")

@@ -15,7 +15,9 @@
       "properties": {
         "id": {"type": "integer"},
         "site": {"type": "string"},
-        "query": {"type": "string"}
+        "query": {"type": "string"},
+        "since": {"type": "string", "description": "0.81.0: YYYY-MM-DDTHH:MM, the window's start a row left due before it was ever read whole still owes (searches.py owe); done clears it; a row without it reads as before"},
+        "region": {"enum": ["eu"], "description": "0.81.0: a greenhouse or lever board on its EU host, read from its EU API; a row without it is read from the US one"}
       }
     }
   }

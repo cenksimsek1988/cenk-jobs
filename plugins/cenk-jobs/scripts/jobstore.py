@@ -9,9 +9,9 @@ layout="old" reads the old files although it exists (the migration and the tests
         prep = st.full(job).get("prep") or {}
 
 open(env, layout=None, read="json", missing=None, unset=None)
-  read     how a file is read, as each script read it before: "json" (open, json.load: a broken file raises),
-           "record" (recordlib.load: a BOM is read, a missing file gives the default), "lenient" (any read or parse
-           fault gives the default; views.py).
+  read     how a file is read: "json" (a missing file raises), "record" (recordlib.load: a missing file gives the
+           default), "lenient" (a missing or unreadable file gives the default; views.py). Each reads a BOM, and a
+           file that is no JSON ends in one line, exit 1 (0.81.0: before, a traceback, or lenient's default).
   missing  {"tracker": value, "pipeline": value}: what a missing file gives. Default: the tracker raises
            (FileNotFoundError; "record": {}), PIPELINE {}.
   unset    the same for a key the env file does not set. Default: the tracker exits ("TRACKER is not set in
@@ -52,7 +52,7 @@ st.save_tracker(data, ids=())  save(trackerlib.collapse(data)): an expanded trac
 st.save_pipeline(pipeline, ids)  recordlib.save of PIPELINE
 st.plan(ids=())             [("tracker", tracker, base, ids)] for recordlib.save_many; st.saved(base) after it
 st.files(kinds=(), job_id=None)  the paths of the kinds' files (recordlib.path) after the job's detail file, when
-                            its row names one (the last row of that id; a details value no split wrote: none)
+                            its row names one (the first row of that id; a details value no split wrote: none)
 
 The new layout (NewStore) gives the same form: a {companies} tracker (employers in jobs.json's order) whose rows are
 split-style summary rows (today's key names, the resolved title, "details": "prep/<id>.json" when a prep file
@@ -102,8 +102,7 @@ st.plan(ids, before)  the changed prep files written after the bases (jobs.json'
 """
 import collections
 import copy
-import io
-import json
+import errno
 import os
 import sys
 
@@ -119,7 +118,6 @@ READS = ("json", "record", "lenient")
 KEYS = {"tracker": "TRACKER", "pipeline": "PIPELINE"}
 MISSING = {"tracker": RAISE, "pipeline": {}}
 UNSET = {"tracker": RAISE, "pipeline": {}}
-LENIENT = (OSError, ValueError, KeyError, TypeError)  # views.py read(): any of these gives the default
 KNOWN = ("id", "employer", "company", "title", "own_title", "url", "apply_url", "urls", "status", "applied", "grade",
          "reason", "reason_detail", "repeat_of", "search", "end_kind", "end_date", "last", "in_pipeline", "stage",
          "stage_date", "archived")
@@ -169,9 +167,16 @@ def sweep(env, today, script, reindex=False, before_write=None, before_remove=No
     st = open(env, write=script)
     records = st._records()
     if reindex:
-        st.base()  # jobs.json read: a broken one ends here, before the index is written
-        count = nl.reindex(records, st._live_ids())
-        return 0, [f"archive --reindex: {count} archived job(s) in {nl.ARCHIVE_DIR}/{nl.INDEX}"]
+        # jobs.json read under the lock (0.81.0): its live ids as the index is made, not as they were before the wait.
+        with recordlib.locked(env, jobs_path(env)):
+            st = open(env, write=script)
+            st.base()  # jobs.json read: a broken one ends here, before the index is written
+            count, unread = nl.reindex(records, st._live_ids())
+        out = [f"archive --reindex: {count} archived job(s) in {nl.ARCHIVE_DIR}/{nl.INDEX}"]
+        if unread is not None:
+            out.append(f"archive --reindex: the old {nl.ARCHIVE_DIR}/{nl.INDEX} was not this plugin's archive index: "
+                       f"made again from the month files; {unread} of its old row(s) could not be read")
+        return 0, out
     report = st.archive(today, before_write, before_remove)
     moved = report["moved"]
     by_month = collections.Counter(moved.values())
@@ -234,6 +239,43 @@ def _scope(scope):
         raise ValueError(f"scope {scope!r}: one of {', '.join(SCOPES)}")
 
 
+def broken(env, path, problem):
+    """The one line for a record file that is there and is no JSON (empty, cut, not UTF-8), as jobs.json's."""
+    return f"{recordlib.shown(env, path)} is no valid JSON ({nl.syntax(problem)}): put it right from its last good copy"
+
+
+def raw_of(env, path):
+    """A record file's bytes; None when the path is no file (missing, a folder); one that is there and cannot be read
+    (held by another program) ends in one line, exit 1 (0.81.0: a reader's default, so it read as a file with no
+    rows). Example: "apply/targets.json cannot be read (PermissionError)". A PermissionError is tried again for about
+    a second first (nl.read_bytes): another session's replace holds the file a moment."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        return nl.read_bytes(path)
+    except FileNotFoundError:  # removed this moment: no file
+        return None
+    except OSError as problem:
+        raise SystemExit(f"{recordlib.shown(env, path)} cannot be read ({type(problem).__name__})")
+
+
+def no_file(path):
+    """The fault of a read with no default of a path that is no file (0.81.0: an open made it, and a file that came
+    meanwhile was read as no fault)."""
+    if os.path.isdir(path):
+        return IsADirectoryError(errno.EISDIR, "Is a directory", path)
+    return FileNotFoundError(errno.ENOENT, "No such file or directory", path)
+
+
+def parsed(env, path, raw):
+    """A record file's bytes as JSON, a BOM read away (0.81.0: "json" and "lenient" read none before); one line, exit 1,
+    for one that is no JSON."""
+    try:
+        return recordlib._parse(raw)
+    except ValueError as problem:
+        raise SystemExit(broken(env, path, problem))
+
+
 def two_rows(job_id, hits, title):
     """find's line for an id on two rows."""
     return (f"job {job_id} is on {len(hits)} rows ("
@@ -257,15 +299,20 @@ class Store:
         if not self.env.get(key) and unset is not RAISE:
             data = copy.deepcopy(unset)
         elif self.read == "record":
-            data, self._base[kind] = recordlib.load(self.env, kind, None if missing is RAISE else missing)
-        elif self.read == "lenient":
             try:
-                with io.open(self.env.path(key), encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except LENIENT:
+                data, self._base[kind] = recordlib.load(self.env, kind, None if missing is RAISE else missing)
+            except ValueError as problem:
+                raise SystemExit(broken(self.env, recordlib.path(self.env, kind), problem))
+        elif self.read == "lenient":
+            path = self.env.path(key)
+            # 0.81.0: the default only for no file; one there that cannot be read or is no JSON is one line.
+            raw = raw_of(self.env, path)
+            if raw is None:
                 if missing is RAISE:  # no default named: the fault itself, as the docstring says
-                    raise
+                    raise no_file(path)
                 data = copy.deepcopy(missing)
+            else:
+                data = parsed(self.env, path, raw)
         else:
             path = self.env.path(key)
             # isfile, not exists (0.71.0): a path that names a folder gives the default, as the export, the folders'
@@ -273,8 +320,10 @@ class Store:
             if missing is not RAISE and not os.path.isfile(path):
                 data = copy.deepcopy(missing)
             else:
-                with io.open(path, encoding="utf-8") as fh:
-                    data = json.load(fh)
+                raw = raw_of(self.env, path)
+                if raw is None:  # no file and no default: the fault itself, as before
+                    raise no_file(path)
+                data = parsed(self.env, path, raw)
         self._data[kind] = data
         return data
 
@@ -391,7 +440,8 @@ class Store:
 
     def find(self, job_id):
         """The one row with this id; an id on two rows is refused, so a change never lands on the wrong one."""
-        hits = [(company, job) for company, job in self.pairs("all") if job["id"] == job_id]
+        # A row with no id matches none (0.81.0: a KeyError on every write).
+        hits = [(company, job) for company, job in self.pairs("all") if job.get("id") == job_id]
         if len(hits) > 1:
             sys.exit(two_rows(job_id, hits, self.title))
         if hits:
@@ -471,10 +521,8 @@ class Store:
     def files(self, kinds=(), job_id=None):
         out = []
         if job_id is not None:
-            row = None
-            for job in self.jobs("all"):
-                if job.get("id") == job_id:
-                    row = job
+            # The first row of the id, as Store.job and views take it (0.81.0: the last before).
+            row = next((job for job in self.jobs("all") if job.get("id") == job_id), None)
             try:
                 out.append(trackerlib.detail_file(self.env.path("TRACKER"), row) if row and row.get(DETAILS) else "")
             except SystemExit:  # a details value no split wrote: the command refuses it
@@ -679,9 +727,16 @@ class NewStore(Store):
         the others. A line that holds a prep stays while the job's prep file does not give its row's hash."""
         if self._taken:
             rows = self._data["jobs"].get("jobs") or {}
-            taken = {i: (m, self._arch[i][4], rows.get(i) or {}) for i, m in self._taken.items() if i in self._arch}
             try:
-                stay = nl.release(self._records(), taken)
+                # Under the lock of the write itself (save): only the ids still live in jobs.json on disk are released
+                # (0.81.0: a sweep between the write and the release archived a job again, and the release then
+                # removed that new line too: the job was in no file).
+                with recordlib.locked(self.env, jobs_path(self.env)):
+                    held = nl.read_jobs(jobs_path(self.env), recordlib.shown(self.env, jobs_path(self.env)))[0]
+                    on_disk = held.get("jobs") or {}
+                    taken = {i: (m, self._arch[i][4], rows.get(i) or {}) for i, m in self._taken.items()
+                             if i in self._arch and i in on_disk}
+                    stay = nl.release(self._records(), taken)
                 if stay:
                     sys.stderr.write(f"archive: {', '.join(stay)} live again; their archive lines are kept: their prep "
                                      "files do not give their rows' prep_hash (records.py check)\n")
@@ -701,9 +756,10 @@ class NewStore(Store):
     def archive(self, today, before_write=None, before_remove=None):
         """The sweep (newlayout.archive); the store is not read again after it."""
         self._writer()
-        self._load("tracker")
-        return nl.archive(self.env, self._data["jobs"], self.base(), self._records(), today, self.script,
-                          before_write, before_remove)
+        with recordlib.locked(self.env, jobs_path(self.env)):  # one writer at a time; jobs.json read under it (0.81.0)
+            self._load("tracker")
+            return nl.archive(self.env, self._data["jobs"], self.base(), self._records(), today, self.script,
+                              before_write, before_remove)
 
     def unarchive(self, job_id):
         """An archived job back among the live ones, written (also unchanged): its month, "live" for a live job, None
@@ -813,7 +869,7 @@ class NewStore(Store):
 
     def find(self, job_id):
         """The one live row with this id; an archived job is taken back first (in memory: the next write writes it)."""
-        hits = [(company, job) for company, job in self.pairs() if job["id"] == job_id]
+        hits = [(company, job) for company, job in self.pairs() if job.get("id") == job_id]
         if len(hits) > 1:
             sys.exit(two_rows(job_id, hits, self.title))
         if hits:
@@ -978,9 +1034,11 @@ class NewStore(Store):
         settled = self._settle(self._entries)
         ids = [i for i in ids if i not in settled]  # a job put back out is named by no change-log line
         pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
-        new, self._base["jobs"] = self._write(pairs, self._entries, ids)
-        self._commit(new, self._entries)
-        self._release()
+        # One lock over the write and the release of the jobs it took back (0.81.0): no sweep comes between them.
+        with recordlib.locked(self.env, jobs_path(self.env)):
+            new, self._base["jobs"] = self._write(pairs, self._entries, ids)
+            self._commit(new, self._entries)
+            self._release()
 
     def save_tracker(self, data, ids=()):
         """sync's write (0.79.0): an expanded tracker (tracker(expanded=True) with the run's changes) as one write of
@@ -1064,12 +1122,13 @@ class NewStore(Store):
         # The rows as last read or written; a row with no snapshot (its form row gone or renamed in place): as stored.
         pairs = [(s.get("employer", ""), self._snap.get(i) or nl.to_form(i, s).row) for i, s in stored.items()]
         staged, self._staged = self._staged, {}
-        try:
-            new, self._base["jobs"] = self._write(pairs, pipeline, ids)
-            self._commit(new, pipeline, rows=False)
-        finally:
-            self._staged = staged
-        self._release()
+        with recordlib.locked(self.env, jobs_path(self.env)):  # the write and its release, one lock (0.81.0)
+            try:
+                new, self._base["jobs"] = self._write(pairs, pipeline, ids)
+                self._commit(new, pipeline, rows=False)
+            finally:
+                self._staged = staged
+            self._release()
 
     def plan(self, ids=(), before=()):
         """[("jobs", data, base, ids)] for recordlib.save_many, after the changed prep files are written. before:
@@ -1084,13 +1143,15 @@ class NewStore(Store):
         settled = self._settle(self._entries)
         ids = [i for i in ids if i not in settled]
         pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
-        new, write = self._write(pairs, self._entries, ids, write=False)
+        with recordlib.locked(self.env, jobs_path(self.env)):  # the prep files read and written under it (0.81.0)
+            new, write = self._write(pairs, self._entries, ids, write=False)
         self._planned = (new, self._entries)
         return [write]
 
     def saved(self, base, kind="tracker"):
         self._base["jobs"] = base
         if self._planned is not None:
-            self._commit(*self._planned)
-            self._release()
+            with recordlib.locked(self.env, jobs_path(self.env)):  # the release sees jobs.json as save_many left it
+                self._commit(*self._planned)
+                self._release()
         self._ready = False

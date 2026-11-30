@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -69,7 +70,17 @@ def vacancy_id(url):
 
 def title_key(title):
     """The title's words as a set, without gender tags, punctuation or filler words."""
-    words = re.findall(r"[a-z0-9+#]+", TAGS.sub(" ", str(title or "")).lower())
+    # Letters of any script with their marks, and digits (0.81.0: ASCII alone, so a Greek or CJK title gave an empty
+    # key, which matched every such title of the employer); NFC first, so "cafe" with its accent in one character or
+    # two is one word; a vowel sign (a mark) stays in its word.
+    text = unicodedata.normalize("NFC", TAGS.sub(" ", str(title or ""))).lower()
+    words, word = [], []
+    for c in text + " ":
+        if c in "+#" or unicodedata.category(c)[0] in "LMN":
+            word.append(c)
+        elif word:
+            words.append("".join(word))
+            word = []
     return frozenset(w for w in words if w not in FILLER)
 
 
@@ -101,8 +112,11 @@ def employer_keys(env, name, employers):
 class Index:
     """The roles applied to, by employer key and title key."""
 
-    def __init__(self, env, tracker, full=None):
-        """full: the store's full (st.full), for a split tracker's summary row, which holds no history."""
+    def __init__(self, env, tracker, full=None, title=None):
+        """full: the store's full (st.full), for a split tracker's summary row, which holds no history, nor the job's
+        own title. title: the new layout's st.title (the job's own title, no file read); without it a sent row that
+        names a detail or prep file is read through full for its own title. An applied job is keyed by its own title
+        and by its prepared one (0.81.0: one of them, which one by the tracker's shape)."""
         self.env = env
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.applied, self.fit_skipped = {}, {}
@@ -132,16 +146,37 @@ class Index:
                     and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env, job):
                 name = job.get("company") or company.get("name", "")
                 for k in employer_keys(env, name, self.employers):
-                    self.fit_skipped.setdefault((k, title_key(job.get("title", ""))), job["id"])
+                    for tk in self.title_keys(job, full, title):  # an empty key matches nothing
+                        self.fit_skipped.setdefault((k, tk), job["id"])
                 for v in vacancies:
                     self.fit_skipped_vacancy.setdefault(v, job["id"])
             if job.get("status") in ("submitted", "declined") or job.get("applied"):
                 name = job.get("company") or company.get("name", "")
-                tk = title_key(job.get("title") or (job.get("prep") or {}).get("title", ""))
                 for k in employer_keys(env, name, self.employers):
-                    self.applied.setdefault((k, tk), job["id"])
+                    for tk in self.title_keys(job, full, title):
+                        self.applied.setdefault((k, tk), job["id"])
                 for v in vacancies:
                     self.applied_vacancy.setdefault(v, job["id"])
+
+    @classmethod
+    def title_keys(cls, job, full, title):
+        """The job's title keys: the row's, its prep's and its own title's (the row's is the own one on an unsplit
+        tracker, the prepared one on a split tracker and the new layout); no empty key."""
+        prep = job.get("prep") if isinstance(job.get("prep"), dict) else {}
+        return {title_key(job.get("title")), title_key(prep.get("title")),
+                title_key(cls.own_title(job, full, title))} - {frozenset()}
+
+    @staticmethod
+    def own_title(job, full, title):
+        """The job's own title (as found): the store's title, else a summary row's through full, else the row's."""
+        if title is not None:
+            return title(job)
+        if job.get(DETAILS) and full is not None:
+            try:
+                return full(job).get("title") or ""
+            except jobstore.UNREADABLE:  # a detail file that cannot be read: the row's title
+                pass
+        return job.get("title") or ""
 
     def fit_skip_of(self, company, title, *links):
         """The id of a job with this employer and title, or with the vacancy id of one of links, that the funnel
@@ -151,7 +186,7 @@ class Index:
             if v in self.fit_skipped_vacancy:
                 return self.fit_skipped_vacancy[v]
         tk = title_key(title)
-        for k in employer_keys(self.env, company, self.employers):
+        for k in employer_keys(self.env, company, self.employers) if tk else ():
             if (k, tk) in self.fit_skipped:
                 return self.fit_skipped[(k, tk)]
         return ""
@@ -163,7 +198,7 @@ class Index:
             if v in self.applied_vacancy:
                 return self.applied_vacancy[v]
         tk = title_key(title)
-        for k in employer_keys(self.env, company, self.employers):
+        for k in employer_keys(self.env, company, self.employers) if tk else ():
             if (k, tk) in self.applied:
                 return self.applied[(k, tk)]
         return ""
@@ -174,22 +209,38 @@ def main():
     explicit = None
     if "--env" in args:
         i = args.index("--env")
-        explicit = args[i + 1] if i + 1 < len(args) else sys.exit("--env takes the path of a job-search.env")
+        if i + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))  # --env with no path: the usage, exit 1 (0.81.0)
+        explicit = args[i + 1]
         del args[i:i + 2]
     if len(args) != 1:
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     env = jsenv.load(explicit, __file__)
+    # The search file first (0.81.0): missing, no JSON or another shape is one line, exit 1, never a traceback; a BOM
+    # is read away.
+    try:
+        with open(args[0], encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{args[0]} is not readable JSON ({type(problem).__name__}): pass a search file")
+    if not isinstance(data, dict) or not isinstance(data.get("companies") or [], list):
+        sys.exit(f"{args[0]} is no search file: {{companies: [{{name, jobs: [{{id, title}}]}}]}}")
     st = jobstore.open(env)
-    index = Index(env, st.tracker(scope="all"), st.full)  # the archived jobs too (0.78.0)
-    with open(args[0], encoding="utf-8") as fh:
-        found = json.load(fh).get("companies", [])
-    for c in found:
-        for j in c.get("jobs", []):
-            of = index.repost_of(c.get("name", ""), j.get("title", ""), j.get("url"), j.get("apply_url"))
+    title = st.title if st.layout == "new" else None  # the job's own title with no prep file read
+    index = Index(env, st.tracker(scope="all"), st.full, title)  # the archived jobs too (0.78.0)
+    for c in data.get("companies") or []:
+        if not isinstance(c, dict):
+            continue
+        for j in c.get("jobs") or []:
+            if not isinstance(j, dict):
+                continue
+            of = index.repost_of(c.get("name") or "", j.get("title") or "", j.get("url"), j.get("apply_url"))
             if of:
-                print(" | ".join((j.get("id", ""), c.get("name", ""), j.get("title", ""), "repost of " + of)))
+                print(" | ".join((str(j.get("id") or ""), str(c.get("name") or ""), str(j.get("title") or ""),
+                                  "repost of " + of)))
 
 
 if __name__ == "__main__":

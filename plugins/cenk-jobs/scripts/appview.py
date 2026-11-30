@@ -115,13 +115,24 @@ def redactions(env):
         redact_file = env.path("REDACT_FILE")
         if not os.path.isfile(redact_file):
             sys.exit(f"REDACT_FILE names {redact_file}, which does not exist. Nothing was written.")
-        with open(redact_file, encoding="utf-8") as fh:
-            for raw in fh:
+        # utf-8-sig (0.81.0): a BOM kept on line 1 made its rule match nothing, so the text stayed in every file.
+        with open(redact_file, encoding="utf-8-sig") as fh:
+            for n, raw in enumerate(fh, 1):
                 raw = raw.rstrip("\r\n")
                 if raw.strip() and not raw.lstrip().startswith("#") and " => " in raw:
                     pattern, replacement = raw.split(" => ", 1)
-                    found.append((re.compile(pattern.strip()), replacement.strip()))
+                    found.append((pattern_of(pattern.strip(), f"REDACT_FILE line {n}"), replacement.strip()))
     return found
+
+
+def pattern_of(text, where):
+    """A person's regular expression; one that is none ends in one line naming where it is, never the text itself,
+    which is private (0.81.0: a traceback before). Example: "REDACT_FILE line 3 is no regular expression (nothing to
+    repeat): escape it or fix it"."""
+    try:
+        return re.compile(text)
+    except re.error as problem:
+        raise SystemExit(f"{where} is no regular expression ({problem.msg}): escape it or fix it")
 
 
 class Records:
@@ -144,7 +155,8 @@ class Records:
         self.redact = redactions(env)
         # Notes may name the CV that was sent in words; the person's own phrases first, then "<Variant> CV" for each
         # CV file.
-        self.cv_said = [(re.compile(p), name) for p, name in self.settings.get("cv_names", [])]
+        self.cv_said = [(pattern_of(p, f"TRACKER_SETTINGS cv_names {n}"), name)
+                        for n, (p, name) in enumerate(self.settings.get("cv_names", []), 1)]
         for cv_dir in (self.live_cvs, self.sent_cvs):
             for name in sorted(os.listdir(cv_dir)) if cv_dir and os.path.isdir(cv_dir) else []:
                 if name.startswith(self.cv_prefix) and name.endswith(".pdf") and not name.endswith("-no-photo.pdf"):
@@ -235,7 +247,7 @@ class Records:
         else:
             status = f"not applied - {label}"
         line = self.line
-        return (f"# {self.clean(company['name'])} - {self.clean(title)}\n\n"
+        return (f"# {self.clean(company.get('name', ''))} - {self.clean(title)}\n\n"
                 # The tracker id is the key the dashboard's files use to point at this application.
                 + line("Job id", job["id"])
                 + line("Applied", (applied_on(job, self.note) or "undated") if sent else "")

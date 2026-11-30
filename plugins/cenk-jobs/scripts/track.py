@@ -34,7 +34,7 @@ python -I track.py set <id> <status> "<note>" [key=value ...]             record
                                                                            salary_note, note, platform, platform_key,
                                                                            mode_key, cv_variant, variant, repeat_of,
                                                                            found_by, date, search, applied,
-                                                                           pay_posted, details; add takes the same
+                                                                           pay_posted; add takes the same
 python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
                                                                            an application sent (0.68.0): what set <id>
                                                                            submitted "<what>" cv= letter= writes, the
@@ -141,7 +141,8 @@ python -I track.py brief <id> [<id> ...] [--out <dir>]                    the fi
                                                                            <dir>/<id>.txt: nothing cut, the letter's
                                                                            text file, the name, email and phone a form
                                                                            asks for (never a guarded or private
-                                                                           value); prints each file's path
+                                                                           value); prints each file's path; an id
+                                                                           no row holds: one line, exit 1
 python -I track.py reopen [--weak] [--apply [--per-day N]]               the fits skipped only by a setting's cut the
                                                                            person's settings no longer make (APPLY_FITS
                                                                            =high, LONG_SHOTS_PER_DAY or WEAK_PER_DAY
@@ -223,7 +224,8 @@ changes only by step and outcome. A step is known by its position and is never r
 same_as=<id> writes into that entry. step add makes a pending entry approved, and an ended one approved again with its
 outcome kept in the entry's history; an outcome replaces an earlier one the same way.
 A waiting status (account-needed, needs-person, needs-captcha) gets waits_on {kind, since}, with the site's login when
-the records name it; a sent or ended job keeps it only in that history row, like its to-dos.
+the records name it; a job no longer waiting (sent, ended, or set back to found, pending or to-apply) keeps it only
+in that history row, like a sent job's to-dos.
 'submitted' also sets applied=<today> when the job was not submitted before. A note about to be replaced is saved in
 the job's history first and every change is appended there with its date, so the tracker says what happened and
 when. A change of status into submitted, excluded, closed, declined, skipped or failed drops the job's to-dos: they
@@ -287,10 +289,10 @@ import jsenv  # noqa: E402
 import loginlib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, as_result,  # noqa: E402
-                        companies, date_in, employer_link, entries, expand, expand_company, job_urls, login_of,
+                        applied_on, companies, employer_link, entries, expand, expand_company, job_urls, login_of,
                         workday_host, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
-                        note_key, parse_value, pipeline_entry, result_file, split_tracker, waits_on_person,
-                        write_json)
+                        note_key, parse_value, pipeline_entry, result_file, route_key, split_tracker,
+                        waits_on_person, write_json)
 from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS,  # noqa: E402
                         cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
@@ -300,11 +302,18 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
+    # Every command prints names, titles and notes: a console that lacks a character (cp1252) shows "?", and a sent
+    # job is still recorded (before, set_one's line ended in a traceback before the save). stderr keeps its own
+    # backslashreplace, which never raises.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
 args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[i + 1]
     del args[i:i + 2]
 env = jsenv.load(env_arg, __file__)
@@ -317,13 +326,18 @@ today = datetime.date.today().isoformat()
 WAIT_KIND = {"account-needed": "account", "needs-person": "person", "needs-captcha": "captcha"}
 # A prepared fit the sync's queue lines list: pending, and to-apply (queue --plan's batch, 0.68.0), alike.
 PLANNED = ("pending", "to-apply")
+# The employer verdicts whose prepared jobs sync attaches (a verdict_overrides entry of another holds them).
+OPEN_VERDICTS = ("clear", "allow", "discuss")
 
 
 def load():
     """The tracker as the store read it (its base kept there: recordlib refuses a moved base). The commands that read
     ended jobs' rows (summary, replies, reopen, regrade) read the archived ones too (0.78.0: scope all); list reads
     them from the index alone; a write to an archived job takes it back (st.find, st.put)."""
-    data = st.tracker(scope="all" if args[:1] in (["summary"], ["replies"], ["reopen"], ["regrade"]) else "live")
+    try:
+        data = st.tracker(scope="all" if args[:1] in (["summary"], ["replies"], ["reopen"], ["regrade"]) else "live")
+    except ValueError as problem:  # an old tracker cut short or no JSON (the new layout ends in its own line)
+        sys.exit(f"{PATH}: not readable JSON ({problem})")
     if not st.base():
         sys.exit(f"no tracker at {PATH}")
     return data
@@ -336,8 +350,11 @@ def title_of(job):
 def link_key(url):
     """A link as one job's key however it was copied: no scheme, www, fragment or trailing slash, lower case; a
     LinkedIn job link (/jobs/view/<number>) also without its query, which holds tracking only. Every other query
-    stays: it may name the job (?gh_jid=, LinkedIn's ?currentJobId=)."""
-    u = str(url or "").split("#")[0].strip()
+    stays: it may name the job (?gh_jid=, LinkedIn's ?currentJobId=). A fragment that is a route (#/jobs/101,
+    #!/jobs/101) names the job of a hash-routed page and stays, cut at its "?"; "#/" alone is no route
+    (trackerlib.route_key, the rule searches.py key_of has too)."""
+    u, _, fragment = str(url or "").partition("#")
+    u = u.strip().rstrip("/") + route_key(fragment.strip())
     if re.search(r"(?i)^https?://([a-z0-9-]+\.)*linkedin\.com/jobs/view/", u):
         u = u.split("?")[0]
     return re.sub(r"^https?://(www\.)?", "", u.rstrip("/").lower())
@@ -346,12 +363,27 @@ def link_key(url):
 # The keys set, sent and add take (0.68.0): a job row's keys the scripts read. Another key is refused on a wish
 # (add, set to a status that is no event) and left out, named, on an event (sent, set to submitted or an ending).
 # Left out, as the commands own them: id and status (the arguments), history, prep, todo, waits_on (written by
-# their commands), reason and reason_detail (end's), the note's older name outcome (note= writes it), prep_apply_url
-# (the split layout's), unread, unreviewed and reopened (sync's and reopen's marks).
+# their commands), reason and reason_detail (end's), the note's older name outcome (note= writes it), details and
+# prep_apply_url (the split layout's: a details= by hand made a row no command could open), unread, unreviewed and
+# reopened (sync's and reopen's marks).
 SET_KEYS = ("cv", "letter", "apply_url", "url", "title", "location", "work_mode", "mode", "setup", "salary_note",
             "note", "platform", "platform_key", "mode_key", "cv_variant", "variant", "repeat_of", "found_by", "date",
-            "search", "applied", "pay_posted", "details", "login", "posted", "country", "other_urls", "grade",
+            "search", "applied", "pay_posted", "login", "posted", "country", "other_urls", "grade",
             "salary", "salary_target_eur", "company")
+# Keys whose value is a day (YYYY-MM-DD, a day of the calendar): another value is refused on a wish, left out on an
+# event.
+DATE_KEYS = ("applied",)
+
+
+def real_date(value):
+    """True for YYYY-MM-DD that is a day of the calendar. Example: "2026-02-30" -> False."""
+    if not ISO_DATE.fullmatch(str(value or "")):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def fields(pairs, event=False, command="track.py set"):
@@ -366,6 +398,11 @@ def fields(pairs, event=False, command="track.py set"):
             value = capped("note", value, event)
         if key == "other_urls":
             value = [u.strip() for u in value.split(",") if u.strip()]
+        if key in DATE_KEYS and value and not real_date(value):
+            if not event:
+                sys.exit(f"{key} is a date, YYYY-MM-DD: got {no_pay(value)[:30]!r}")
+            print(f"left out: {key}= is no date, YYYY-MM-DD")
+            continue
         out[NOTE if key == "note" else key] = value
     lists = {"platform_key": PLATFORM_KEYS, "mode_key": MODES}
     if "cv_variant" in out or "cv" in out:
@@ -412,7 +449,7 @@ def todo_command(row, action, rest):
             key, eq, value = pair.partition("=")
             if not eq or key not in TODO_KEYS:
                 sys.exit(f"expected one of {', '.join(k + '=' for k in TODO_KEYS)} got {pair!r}")
-            if key in ("due", "since") and not ISO_DATE.fullmatch(value):
+            if key in ("due", "since") and not real_date(value):
                 sys.exit(f"{key} is a date, YYYY-MM-DD: got {value!r}")
             if key == "where" and value not in ("pc", "phone"):
                 sys.exit("where is pc or phone")
@@ -427,6 +464,8 @@ def todo_command(row, action, rest):
             gone = list(todo)
         elif which.isdigit() and 1 <= int(which) <= len(todo):
             gone = [todo[int(which) - 1]]
+        elif which.isdigit() and not todo:  # the to-dos are gone: nothing removed, the caller says where they went
+            gone = []
         elif eq and key in ("kind", "session"):
             # No kind, or an older "info", counts as todo (RULES/run.md).
             gone = [t for t in todo if (t.get(key) or ("todo" if key == "kind" else "")) == value
@@ -454,11 +493,27 @@ def results(journals):
     del REPLIES[:]
     del STARTED[:]
     for journal in journals:
-        with open(journal, encoding="utf-8") as f:
-            rows = [json.loads(line) for line in f if line.strip()]
-        labels = {r["agentId"]: r.get("label", "") for r in rows if r.get("type") == "started"}
+        try:
+            with open(journal, encoding="utf-8-sig") as f:
+                lines = [(n, line) for n, line in enumerate(f, 1) if line.strip()]
+        except (OSError, ValueError) as problem:
+            sys.exit(f"sync: {journal}: not readable ({type(problem).__name__}): nothing was changed")
+        rows = []
+        for n, line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                row = None
+            if isinstance(row, dict):
+                rows.append(row)
+            elif n == lines[-1][0]:  # a run stopped while writing its last line: the rest is read
+                print(f"sync: {journal}: line {n} is no JSON object (cut when the run stopped?): left out")
+            else:
+                sys.exit(f"sync: {journal}: line {n} is no JSON object: nothing was changed")
+        labels = {r["agentId"]: r.get("label", "") for r in rows if r.get("type") == "started" and "agentId" in r}
         STARTED.extend(labels.values())
-        done += [(labels.get(r["agentId"], ""), as_result(r.get("result"))) for r in rows if r.get("type") == "result"]
+        done += [(labels.get(r.get("agentId"), ""), as_result(r.get("result"))) for r in rows
+                 if r.get("type") == "result"]
         REPLIES.extend(r.get("result") for r in rows if r.get("type") == "result")
     return done
 
@@ -728,13 +783,20 @@ def merge_found(data, files, archived=(), fault=None):
         path = path if os.path.isabs(path) else os.path.join(env.home, path)
         if not os.path.exists(path):
             continue
-        with open(path, encoding="utf-8") as f:
-            found = json.load(f).get("companies", [])
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                found = json.load(f)
+        except (OSError, ValueError) as problem:
+            sys.exit(f"sync: the merge file {shown} is not readable JSON ({problem}): nothing was changed")
+        found = found.get("companies", []) if isinstance(found, dict) else None
+        if not isinstance(found, list) or not all(isinstance(c, dict) and c.get("name") for c in found):
+            sys.exit(f"sync: the merge file {shown} is no {{companies: [{{name, jobs}}]}}: nothing was changed")
         for c in found:
             jobs = []
-            for j in c["jobs"]:
-                if not isinstance(j.get("id"), str):  # no id, or one that is no text: its first 40 characters shown
-                    print(f"sync: {repr(j.get('id'))[:40]} in {shown} {no_id}")
+            for j in c.get("jobs") or []:
+                if not isinstance(j, dict) or not isinstance(j.get("id"), str):  # no id, or one that is no text: its
+                    # first 40 characters shown
+                    print(f"sync: {repr(j.get('id') if isinstance(j, dict) else j)[:40]} in {shown} {no_id}")
                     continue
                 held = owners.get(j["id"])
                 if held is not None and c["name"] not in held:
@@ -751,7 +813,7 @@ def merge_found(data, files, archived=(), fault=None):
                     owners[j["id"]] = [c["name"]]
                 jobs.append(j)
             if c["name"] not in known:
-                if c["jobs"] and not jobs:  # every found job of a new company refused: no company with no job of it
+                if c.get("jobs") and not jobs:  # every found job of a new company refused: no company with no job of it
                     continue
                 jobs = [j for j in jobs if j["id"] not in gone.get(c["name"], set())]
                 known[c["name"]] = {"name": c["name"], "origin": origin, "jobs": jobs}
@@ -782,7 +844,7 @@ def raw_grade(job, level, settings, long_shots, weak):
 def quick_excluded(result, rule_set):
     """True when a cheap check's result stops its employer as the workflow decides it (screen-and-prepare.js,
     decide(), route quick-excluded): the agent's verdict exclude, or a flagged check with its source whose level
-    ("direct" takes the category's action, any other its indirect setting) acts exclude. An undecided level or
+    ("direct" takes the category's action, "indirect" its indirect setting) acts exclude. An undecided level or
     own_level "none" counts nothing; a setting the rules do not know is discuss. The person's decisions do not
     count, as in the workflow: an employer with one gets no cheap check."""
     if not isinstance(result, dict):
@@ -794,8 +856,10 @@ def quick_excluded(result, rule_set):
             continue
         s = (rule_set.get("categories") or {}).get(k.get("category")) or {}
         level = k.get("own_level") if k.get("own_level") in el.OWN_LEVELS else k.get("level")
-        # An indirect setting is discuss, warn or allow (another value: discuss): only a direct level excludes.
-        if level == "direct" and s.get("action") == "exclude":
+        # A direct tie takes the category's action, an indirect one its indirect setting, which may be exclude too
+        # (RULES/employers.md: "the person sets indirect defence ties to exclude").
+        act = s.get("action") if level == "direct" else s.get("indirect") if level == "indirect" else None
+        if act == "exclude":
             return True
     return False
 
@@ -873,6 +937,11 @@ def sync(journals):
     refute_also = set(rules.get("refute_incomplete", []))
     overrides = rules.get("verdict_overrides", {})
     exclude_overrides = rules.get("exclude_overrides", {})
+    # Checked once, before any employer is judged: a value that is no [verdict, why] pair ended the run in a traceback
+    # after every employer, nothing saved.
+    for name, value in (overrides.items() if isinstance(overrides, dict) else [("", overrides)]):
+        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value)):
+            sys.exit(f"TRACKER_SETTINGS sync.verdict_overrides {name!r}: not a [verdict, why] pair: nothing was changed")
     load()
     data = st.tracker(expanded=True)  # every detail merged: sync reads hits and ties and writes prep
     global NOTE
@@ -886,9 +955,29 @@ def sync(journals):
     done = results(journals)
     names = {c["name"] for c in data["companies"]}
     categories = list(el.rules(env).get("categories") or {}) or list(el.CATEGORIES)
+    attached = set()  # the employers whose prepared jobs this run attached
+
+    def attach(company):
+        """The run's prepared jobs into the employer's, unless the person's verdict_overrides holds its jobs."""
+        if company["name"] in overrides and overrides[company["name"]][0] not in OPEN_VERDICTS:
+            return
+        attached.add(company["name"])
+        attach_prep(company, prep_of(done, names, company["name"], preps))
     for company in data["companies"]:
         name = company["name"]
+        if "override" in company:
+            # An earlier sync's override: the verdict it replaced comes back first (verdict_found), so an entry the
+            # person removed leaves no stale verdict; one still in the settings is applied again below.
+            found_before = company.pop("verdict_found", None)
+            if found_before:
+                company["verdict"] = found_before
+            elif found_before == "":
+                company.pop("verdict", None)
+            if company.get("hits") == [{"criterion": "override", "finding": company["override"]}]:
+                company.pop("hits")
+            company.pop("override")
         if name in exclude_overrides:
+            company["verdict_found"] = company.get("verdict", "")
             company["verdict"] = "exclude"
             company["override"] = exclude_overrides[name]
             company["hits"] = [{"criterion": "override", "finding": exclude_overrides[name]}]
@@ -925,8 +1014,10 @@ def sync(journals):
             company["verdict"] = by_rules
             if by_rules != "allow":
                 company["rule_reasons"] = reasons
+            else:
+                company.pop("rule_reasons", None)  # an earlier run's reasons would hide this verdict's (summary)
             if by_rules != "exclude":
-                attach_prep(company, prep_of(done, names, name, preps))
+                attach(company)
             continue
         if x and x.get("checks"):
             # One result per category: the deciding check's, and for a category it left out the second check's, then
@@ -939,10 +1030,12 @@ def sync(journals):
             # Only the cheap check ran (no screen, second check or judge): each check is marked quick, so the shared
             # list and the person see it came from at most 2 searches. A later full screen replaces it.
             quick = not newest(done, names, name, ["excl-judge:", "excl-verify:", "excl-screen:"])
+            # Every category of the person's rules: the shared ones and their own filters (custom), which the workflow
+            # checks too (before, a custom category's flagged check was dropped here).
+            rule_set = el.rules(env)
             checks = {c: {f: k.get(f, "") for f in ("status", "level", "fact", "source_url")}
                       | ({"quick": True} if quick else {})
-                      for c, k in found.items() if c in el.CATEGORIES}
-            rule_set = el.rules(env)
+                      for c, k in found.items() if c in (rule_set.get("categories") or el.CATEGORIES)}
             for cat, k in own.items():
                 # Only a due category (flagged, with the person's notes) takes the second check's level.
                 if cat in checks and el.second_check_due(rule_set, cat, checks[cat]):
@@ -959,17 +1052,18 @@ def sync(journals):
                 company["rule_reasons"] = reasons
                 company[ties_key(x)] = x.get(ties_key(x), [])
                 if by_rules == "discuss":
-                    attach_prep(company, prep_of(done, names, name, preps))
+                    attach(company)
                 continue
         if x and x.get("verdict") == "exclude":
             company["verdict"] = "exclude"
             company["hits"] = x.get("hits", [])
+            company.pop("rule_reasons", None)  # the hits are this verdict's reason, not an earlier run's rules
             continue
         s = newest(done, names, name, screens)
         if not s and not x:
             # Not screened in this run (the funnel screens only where it is needed): the verdict stays as recorded.
             if company.get("verdict") != "exclude":
-                attach_prep(company, prep_of(done, names, name, preps))
+                attach(company)
             continue
         if not s:
             s = {"verdict": "allow", "hits": []}
@@ -979,16 +1073,25 @@ def sync(journals):
             verdict = r["verdict"] if r else "verifying"
         company["hits"] = s.get("hits", []) + (r.get("hits", []) if r else [])
         company["not_counted"] = s.get("not_counted", [])
-        if name in overrides:
-            verdict, why = overrides[name]
-            company["override"] = why
         if x:
             # Every company without clear exclusion evidence is allowed; its weaker ties stay noted.
             company[ties_key(x)] = x.get(ties_key(x), [])
             verdict = "clear" if verdict == "clear" else "allow"
         company["verdict"] = verdict
+        company.pop("rule_reasons", None)
         if verdict in ("clear", "allow"):
-            attach_prep(company, prep_of(done, names, name, preps))
+            attach(company)
+    # The person's verdict_overrides is the verdict, read last: whatever the run found, and for an employer the run did
+    # not check (before, a checked employer's override became "allow", and an unchecked one's was never read). The
+    # verdict it replaces is kept as verdict_found, and comes back when the entry is removed.
+    # The employer records (el.record above) keep the findings' verdict; only the tracker takes the override (meant).
+    for company in data["companies"]:
+        name = company["name"]
+        if name in overrides and name not in exclude_overrides:
+            company["verdict_found"] = company.get("verdict", "")
+            company["verdict"], company["override"] = overrides[name]
+            if company["verdict"] in OPEN_VERDICTS and name not in attached:
+                attach(company)
     st.ready()
     st.save_tracker(data)  # rows with a detail file go back to summary rows and their files
     if MAPPED:
@@ -1083,7 +1186,7 @@ def attach_prep(company, prep):
     long_shots, weak = choices.per_day(env)
     for pj in (prep or {}).get("jobs", []):
         for job in company["jobs"]:
-            if job["id"] == pj.get("id"):
+            if job.get("id") == pj.get("id") and "id" in job:  # a row with no id (records.py check names it) is none
                 prep_job = choices.graded(pj, level, settings, long_shots, weak)
                 if prep_job.get("grade") == "unread" and job.get("status") == "found":
                     job["unread"] = today
@@ -1217,7 +1320,7 @@ st = jobstore.open(env, write="track.py", missing={"pipeline": NEW_PIPELINE})
 
 
 def pipeline_load():
-    if not env.get("PIPELINE"):
+    if st.layout == "old" and not env.get("PIPELINE"):  # the new layout keeps the process in jobs.json
         sys.exit("PIPELINE is not set in job-search.env")
     return st.pipeline()
 
@@ -1242,7 +1345,7 @@ def keep_outcome(entry):
 
 
 def a_date(value, what):
-    if not ISO_DATE.fullmatch(value or ""):
+    if not real_date(value):  # a day of the calendar: 2026-11-31 is refused
         sys.exit(f"{what} is a date, YYYY-MM-DD: got {value!r}")
     return value
 
@@ -1375,9 +1478,10 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     if old and not any(h.get(NOTE) == old for h in history):
         # A note written before history was kept (or by another tool) is saved before it is replaced.
         history.append({"until": today, "status": old_status, NOTE: old})
-    if old_status == "submitted" and not job.get("applied") and date_in(old):
-        # An older job's sent date is only in its note: keep it, so its folder name stays when the note changes.
-        job["applied"] = date_in(old)
+    if old_status == "submitted" and not job.get("applied") and applied_on(job, NOTE):
+        # An older job's sent date is only in its note: keep it, so its folder name stays when the note changes. A day
+        # before the row was found is no sent date ("interview 12 Dec" read in November is last year's).
+        job["applied"] = applied_on(job, NOTE)
     given = fields(more, is_over(status), command)
     job.update(given)
     named = str(given.get("cv") or "")  # the cv= of this call, not an earlier one
@@ -1392,6 +1496,7 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     job["status"] = status
     if status == "submitted" and old_status != "submitted" and not job.get("applied"):
         job["applied"] = today
+    note = note or given.get(NOTE, "")  # note= given with no text: the note and its history row's (before: lost)
     job[NOTE] = note or old
     change = dict({"date": today, "status": status, NOTE: note}, **(mark or {}))
     if reason:
@@ -1407,7 +1512,9 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     dropped = job.pop("todo", None) if over else None
     if dropped:
         change["todo_dropped"] = dropped
-    if (over or unwait) and job.get("waits_on"):
+    # A job no longer waiting (sent, ended, signed in, or set back to found, pending or to-apply) keeps its wait only
+    # in this history row: queue and the logins read waits_on whatever the status.
+    if (over or unwait or not is_waiting(status)) and job.get("waits_on"):
         change["waits_on"] = job.pop("waits_on")
     history.append(change)
     st.put(row, job)
@@ -1425,7 +1532,6 @@ if cmd == "get" or (cmd == "queue" and "--plan" not in args) \
         or (cmd == "list" and {"--open", "--count", "--employer"} & set(args)):
     # Narrow reads (0.55.0): one question, a few lines; nothing is written and no detail file is opened unasked.
     import views
-    sys.stdout.reconfigure(errors="replace")
     rec = views.Records(env)
     if cmd == "get":
         if len(args) != 3:
@@ -1459,24 +1565,31 @@ if cmd == "add" and args[1:2] == ["--file"]:
     if len(args) < 3:
         sys.exit("add --file <search file: {companies: [{name, jobs: [{id, title, url, ...}]}]}>")
     try:
-        with open(args[2], encoding="utf-8") as fh:
+        with open(args[2], encoding="utf-8-sig") as fh:
             source = json.load(fh)
     except (OSError, ValueError) as problem:
         sys.exit(f"add --file: {args[2]} is not readable JSON: {problem}")
     name_of_file = os.path.basename(args[2])
-    ids = {j["id"] for _, j in companies(data)} | {j["id"] for j in st.archived()}  # 0.78.0: the index's too
+    ids = {j.get("id") for _, j in companies(data)} | {j["id"] for j in st.archived()}  # 0.78.0: the index's too
     by_link, owners = {}, collections.defaultdict(set)
     for j in [j for _, j in companies(data)] + st.archived():
+        jid = j.get("id") or "(a row with no id)"  # its link is known all the same
         if link_key(j.get("url")):
-            by_link.setdefault(link_key(j.get("url")), j["id"])  # a job's own link always names it
+            by_link.setdefault(link_key(j.get("url")), jid)  # a job's own link always names it
         for u in j["urls"] if j.get("archived") is True else job_urls(j):
-            owners[link_key(u)].add(j["id"])
+            owners[link_key(u)].add(jid)
     # An apply link names a job only when no other tracked job has it: a careers page may be many jobs' apply link.
     by_link.update({k: next(iter(v)) for k, v in owners.items() if k and len(v) == 1 and k not in by_link})
     added = []
     for c in (source.get("companies") or []) if isinstance(source, dict) else []:
+        if not isinstance(c, dict):  # left out with its line, as a refused id is
+            print(f"add --file: left out, a company that is no object: {no_pay(str(c))[:40]!r}")
+            continue
         employer = str(c.get("name") or "").strip()
         for pj in c.get("jobs") or []:
+            if not isinstance(pj, dict):
+                print(f"add --file: left out, a job that is no object: {no_pay(str(pj))[:40]!r}")
+                continue
             url, title = str(pj.get("url") or "").strip(), str(pj.get("title") or "").strip()
             if not (employer and url and title):
                 print(f"add --file: left out, no employer, title or link: {pj.get('id') or url or title or '?'}")
@@ -1511,8 +1624,10 @@ if cmd == "add" and args[1:2] == ["--file"]:
     else:
         print(f"add --file: nothing new in {name_of_file}")
 elif cmd == "add":
+    if len(args) < 5:
+        sys.exit(cli.usage(__doc__, __file__))
     job_id, company, title, url = args[1:5]
-    if any(j["id"] == job_id for _, j in entries(data)):  # an archived job's id: st.add refuses it (0.78.0)
+    if any(j.get("id") == job_id for _, j in entries(data)):  # an archived job's id: st.add refuses it (0.78.0)
         sys.exit(f"{job_id} already exists")
     job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
     job.update(fields(args[5:], False, "track.py add"))  # a found job is no event: another key is refused (0.68.0)
@@ -1529,8 +1644,11 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     if len(args) < 3:
         sys.exit("set --file <file of id, status and note, tab-separated>" if not coded else
                  "end --file <file of id, reason, detail and note, tab-separated>")
-    with open(args[2], encoding="utf-8") as fh:
-        lines = [ln.rstrip("\r\n").split("\t", 3 if coded else 2) for ln in fh if ln.strip()]
+    try:  # utf-8-sig: a file PowerShell wrote starts with a BOM, which is no part of the first id
+        with open(args[2], encoding="utf-8-sig") as fh:
+            lines = [ln.rstrip("\r\n").split("\t", 3 if coded else 2) for ln in fh if ln.strip()]
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{what}: {args[2]} is not readable ({type(problem).__name__}): nothing was changed")
     bad = [n for n, ln in enumerate(lines, 1) if len(ln) < 2]
     if bad:
         sys.exit(f"set --file: line {bad[0]} needs id, status and note, tab-separated" if not coded else
@@ -1545,7 +1663,7 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     # A line whose id is unknown (or on two rows) or whose status is not one is named and left out; the others are
     # written (0.46.7; seen 21 Nov: one unknown id stopped every line of a catch-up's file).
     # An archived job's id too (0.78.0: the index, asked only for a line whose id is not live): set takes it back.
-    rows_of = collections.Counter(job["id"] for _, job in companies(data))
+    rows_of = collections.Counter(job.get("id") for _, job in companies(data))
     if any(ln[0] not in rows_of for ln in lines):
         rows_of.update(j["id"] for j in st.archived())
 
@@ -1635,9 +1753,8 @@ elif cmd == "queue":
     # waiting on the person keeps its wait; a to-apply job stays so until it is sent, ended or waits. The lines
     # printed are queue's own.
     import views
-    sys.stdout.reconfigure(errors="replace")
     lines, held, all_weak = views.queue(views.Records(env))
-    status_of = {j["id"]: j.get("status") for _, j in companies(data)}
+    status_of = {j.get("id"): j.get("status") for _, j in companies(data)}
     batch = [ln.split(" | ")[1] for ln in lines]
     planned = [i for i in batch if status_of.get(i) == "pending"]
     if planned:
@@ -1674,7 +1791,7 @@ elif cmd == "signed-in":
     def waits_here(company, job):
         """True when the job waits on this row's sign-in: account-needed, and its site is the row's (by name, the
         site key or the Workday host); a job naming no site, when the row lists it."""
-        if job.get("status") != "account-needed":
+        if job.get("status") != "account-needed" or not job.get("id"):  # a row with no id cannot be written
             return False
         named = site_of_job(company, job)
         if not named:
@@ -1781,8 +1898,16 @@ elif cmd == "wait":
     login, host = named or site_of_job(company, job), workday_host(*job_urls(job))
     if host and env.get("LOGINS") and os.path.isfile(env.path("LOGINS")):
         # A Workday site's row is found by its tenant host, as logins.py sync does: one name per site.
-        # Either version of the file (loginlib): a version 2 row by its name; its jobs are not needed here.
-        login = next((r["id"] for r in loginlib.read(env, jobs=()) if r.get("kind") == "site"
+        # Either version of the file (loginlib): a version 2 row by its name; its jobs are not needed here. Read as
+        # signed-in reads it (a BOM, a row with no id or no object); a file that cannot be read keeps the records' login.
+        try:
+            listed = loginlib.load(env, jobs=())[0]
+        except (OSError, ValueError, TypeError) as problem:
+            print(f"LOGINS is not readable ({type(problem).__name__}): the login the records name is kept")
+            listed = []
+        listed = listed if isinstance(listed, list) else []
+        login = next((r["id"] for r in listed
+                      if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind") == "site"
                       and r["id"].lower() != host and workday_host(r["id"], r.get("link") or "") == host), login)
     link = extra.get("link") or employer_link(job, login) or job.get("apply_url", "")
     # waits_on holds the site from now on (logins.py sync files the job under it); an older row's own login goes.
@@ -1817,7 +1942,7 @@ elif cmd == "todo":
             print(f"{len(drops[-1]['todo_dropped'])} to-do(s) of {args[1]} were dropped into its history on "
                   f"{drops[-1].get('date', '')}, when it became {drops[-1].get('status', '')}")
         name = company.get("name", "") or row.get("company", "")
-        others = [r["id"] for c, r in companies(data) if name and r is not row and r.get("todo")
+        others = [r["id"] for c, r in companies(data) if name and r is not row and r.get("todo") and r.get("id")
                   and (c.get("name", "") or r.get("company", "")) == name]
         if others:
             print(f"to-dos at {name} are on: {', '.join(others)} (track.py todo <id> list)")
@@ -1832,8 +1957,10 @@ elif cmd in ("step", "outcome"):
     print(PAGES_BEHIND)
 elif cmd == "show":
     # Read only: an id on two rows shows both, so the person can see which one to give a new id (find refuses it).
-    wanted = [a for a in args[1:] if a != "--full"][0]
-    hits = [(c, j) for c, j in companies(data) if j["id"] == wanted] or [st.find(wanted)]
+    wanted = next((a for a in args[1:] if a != "--full"), None)
+    if wanted is None:
+        sys.exit(cli.usage(__doc__, __file__))
+    hits = [(c, j) for c, j in companies(data) if j.get("id") == wanted] or [st.find(wanted)]
     for company, job in hits:
         row = {"company": company.get("name", "")}
         if is_company_shape(data):
@@ -1867,7 +1994,8 @@ elif cmd == "brief":
     filling = ("filling: " + " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES",
                                                                                    "OPTIONAL_FIELDS"))
                + f" first_name={profilelib.person(env)['first']}")
-    cut = (lambda text, n: text) if out_dir else (lambda text, n: text[:n])  # a file holds every answer whole
+    # A file holds every answer whole; a value that is no text (an answer 8, a need that is an object) as it is.
+    cut = (lambda text, n: str(text)) if out_dir else (lambda text, n: str(text)[:n])
     head = [filling]
     if out_dir:
         # The contact values a form asks for go into the file, for the applier, never onto the session's screen;
@@ -1879,11 +2007,13 @@ elif cmd == "brief":
     else:
         print(filling)
     # An archived job asked for: its row by the index, its month file alone (0.78.0); none on the old layout.
-    live_ids = {j["id"] for _, j in companies(data)}
+    live_ids = {j.get("id") for _, j in companies(data)}
     archived_rows = [st.job(i) for i in wanted if i not in live_ids] if st.layout == "new" else []
+    briefed = set()
     for company, job in companies(data) + [({"name": r.get("company", "")}, r) for r in archived_rows if r]:
-        if job["id"] not in wanted:
+        if job.get("id") not in wanted:
             continue
+        briefed.add(job["id"])
         job = st.full(job)
         p = job.get("prep") or job
         cv = job.get("cv") or p.get("cv_pdf") or ""
@@ -1891,12 +2021,14 @@ elif cmd == "brief":
         salary = next((p[k] for k in ("salary_eur", "salary") if p.get(k) is not None), job.get("salary_note"))
         lines = [f"== {job['id']} {company.get('name', '')} | {job.get('title')} | {p.get('action')} | "
                  f"{p.get('platform')}",
-                 f"   url: {p.get('apply_url') or job.get('apply_url') or job.get('url')}",
+                 # flat_jobs's precedence: the job's own apply_url (a route set after the prep), then the prepared one
+                 f"   url: {job.get('apply_url') or p.get('apply_url') or job.get('url')}",
                  f"   cv: {os.path.basename(cv.replace(chr(92), '/'))} | letter: {letter.replace(chr(92), '/')}"]
         if out_dir:
             lines.append(f"   letter_txt: {str(p.get('letter_txt') or '').replace(chr(92), '/') or 'none'}")
         lines.append(f"   salary (private): {salary} | setup: {cut(p.get('setup') or job.get('setup') or '', 160)}")
-        lines += [f"   Q: {cut(a['question'], 95)} => {cut(a['answer'], 150)}" for a in p.get("answers") or []]
+        lines += [f"   Q: {cut(a.get('question', ''), 95)} => {cut(a.get('answer', ''), 150)}"
+                  for a in p.get("answers") or [] if isinstance(a, dict)]
         lines += [f"   NEED: {cut(n, 230)}" for n in needs_of(p)]
         lines.append(f"   reason: {cut(p.get('reason') or job.get(NOTE) or '', 260)}")
         if out_dir:
@@ -1906,6 +2038,9 @@ elif cmd == "brief":
             print(job["id"], "->", target.replace(chr(92), "/"))
         else:
             print("\n".join(lines))
+    missing = [i for i in dict.fromkeys(wanted) if i not in briefed]
+    if missing:  # a typo in an id wrote no file: the applier would look for <dir>/<id>.txt
+        sys.exit(f"brief: no job {', '.join(missing)} in the records: no brief for it")
 elif cmd == "reopen":
     # A fit skipped only by a setting's cut the person's settings no longer make (APPLY_FITS=high on a normal fit,
     # LONG_SHOTS_PER_DAY=0 on a long-shot, WEAK_PER_DAY=0 on a weak one), never sent: back to found with the old fit
@@ -1926,7 +2061,7 @@ elif cmd == "reopen":
             cut = "the score grade (before 0.46.0)"
         return cut
     cuts = [(c, row, cut_of(row)) for c, row in companies(data)
-            if row.get("status") == "skipped" and not row.get("applied")]
+            if row.get("status") == "skipped" and not row.get("applied") and row.get("id")]  # a row with no id: none
     cuts = sorted([t for t in cuts if t[2]], key=lambda t: str(t[1].get("date") or ""), reverse=True)
     # The person's places now (env, then the search scope): a cut fit outside them stays skipped, as the funnel would
     # leave it out (seen 21 Nov: 60 of 64 outside a scope narrowed to remote and one city).
@@ -1947,7 +2082,7 @@ elif cmd == "reopen":
         return {(k, reposts.title_key(title_of(row))) for k in reposts.employer_keys(env, c.get("name", "")
                                                                                      or row.get("company", ""), {})}
     cut_ids = {row["id"] for _, row, _ in cuts}
-    taken = {k: row["id"] for c, row in companies(data) if row["id"] not in cut_ids and row.get("status") != "closed"
+    taken = {k: row.get("id") for c, row in companies(data) if row.get("id") not in cut_ids and row.get("status") != "closed"
              for k in job_keys(c, row)}
     kept, twins = [], 0
     for c, row, cut in cuts:
@@ -2029,8 +2164,8 @@ elif cmd == "regrade":
     skips, held, changes, same, sent_hard = [], [], [], 0, 0
     for c, row in companies(data):
         status = row.get("status") or ""
-        if not (is_to_send(status) or is_sent(status) or waits_on_person(status)):
-            continue
+        if not (is_to_send(status) or is_sent(status) or waits_on_person(status)) or not row.get("id"):
+            continue  # a row with no id cannot be written (records.py check names it)
         prep = st.full(row).get("prep") or {}
         if not (prep.get("requirements") or prep.get("gaps")):
             continue
@@ -2127,7 +2262,7 @@ elif cmd == "replies":
             continue
         g = row.get("grade") or ((row.get("prep") or {}).get("grade") if not row.get(DETAILS)
                                  else (st.full(row).get("prep") or {}).get("grade")) or "-"
-        entry = pipeline_entry(pipeline, row["id"])
+        entry = pipeline_entry(pipeline, row.get("id"))
         kind = ("invited" if entry.get("steps") or entry.get("stage") == "approved" else
                 "rejected" if entry.get("stage") == "rejected" else
                 "closed" if entry.get("stage") in ENDED_STAGE else "no reply")
@@ -2144,7 +2279,9 @@ elif cmd == "list":
     # The archived jobs after the live ones, from the index alone (0.78.0); none on the old layout.
     for company, job in companies(data) + [({"name": k["employer"]}, k) for k in st.archived()]:
         if len(args) < 2 or job.get("status") == args[1]:
-            print(f"{job['id']:8} {job.get('status', ''):15} {company.get('name', '')[:28]:28} {title_of(job)[:50]}")
+            # A row with no id shows "-" (records.py check names it); the other rows as before.
+            print(f"{job.get('id') or '-':8} {job.get('status', ''):15} {company.get('name', '')[:28]:28} "
+                  f"{title_of(job)[:50]}")
 elif any(c.get("verdict") for c, _ in companies(data)):
     # A tracker with screening verdicts: counts by verdict and status, then each company left out and why.
     counts = collections.Counter((c.get("verdict", "pending"), j.get("status", "")) for c, j in companies(data))
@@ -2153,8 +2290,11 @@ elif any(c.get("verdict") for c, _ in companies(data)):
     for company in data.get("companies", []):
         if company.get("verdict") in ("exclude", "uncertain", "incomplete"):
             company = expand_company(PATH, company)  # a split row keeps its hits in the detail file
-            why = company.get("override") or "; ".join(h["criterion"] + ": " + h["finding"][:110]
-                                                       for h in company.get("hits", [])[:2])
+            # The verdict's own reason: the person's override, the rules' reasons (sync writes rule_reasons for a
+            # category setting), else the screen's hits.
+            why = company.get("override") or "; ".join(str(r) for r in company.get("rule_reasons") or []) \
+                or "; ".join(f"{h.get('criterion', '')}: {str(h.get('finding', ''))[:110]}"
+                             for h in (company.get("hits") or [])[:2] if isinstance(h, dict))
             print("  ", company["verdict"].upper(), company["name"], "-", why)
 else:
     counts = collections.Counter(j.get("status", "") for _, j in entries(data))

@@ -30,7 +30,9 @@ python -I employer.py recheck-running                   every employer with a ru
                                                         whose verdict moved to exclude or discuss, or whose second
                                                         check is due, and saves each moved verdict
 python -I employer.py rules                             the person's rules as they apply: their file filled from the
-                                                        plugin's (levels, state category, what); for the workflow
+                                                        plugin's (levels, state category, what); for the workflow;
+                                                        a category of theirs that counts for nothing: one "left out"
+                                                        line on stderr
 python -I employer.py shared-update [--from <blacklist.json>] [--apply]
                                                         take in a new version of the shared list against the
                                                         fingerprints of the one the person last took in
@@ -72,8 +74,10 @@ python -I employer.py environment "<name>" reviews=<n> [rating=<x>] [scale=5] [c
                                                         never replaces a saved rating
 python -I employer.py decide "<name>" <exclude|allow> [<category>] [--group]
                                                         the person's answer to a "discuss": the value and the date,
-                                                        with the category it was about (no quote); --group: the
-                                                        decision covers the group's units too ("Acme": "Acme Cloud");
+                                                        with the category it was about (no quote); a decision on a
+                                                        category covers that category, one without the employer;
+                                                        --group: the decision covers the group's units too ("Acme":
+                                                        "Acme Cloud");
                                                         exclude prints the employer's running applications ("running:
                                                         u021 | Engineer | sent 2026-11-14 | stage sent"), each one for
                                                         the withdrawal question
@@ -115,13 +119,21 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")  # an employer's name the console cannot print: "?", never a traceback
 
 args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[i + 1]
     del args[i:i + 2]
+for flag in ("--since", "--out", "--into"):
+    if flag in args and args.index(flag) + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
 group_flag = "--group" in args
 args = [a for a in args if a != "--group"]
 apply_flag = "--apply" in args
@@ -146,6 +158,7 @@ if "--file" in args:
     search_file = args[i + 1]
     del args[i:i + 2]
 IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
+MAX_FACT = 500  # a fact merge takes from a report: import-tracker's cap
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
                                "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
                                "limit"):
@@ -172,17 +185,25 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
                       "topics, source, date); it never decides anything.")
     data["categories"] = list(el.CATEGORIES)
     added = changed = 0
+    missing = [p for p in reports if not isinstance(p, dict) and not os.path.isfile(p)]
+    if missing:
+        sys.exit(f"no such file: {missing[0]}: nothing merged")
     for path in reports:
         report = path if isinstance(path, dict) else el.load_json(path, {})
-        for emp in report.get("employers", []):
+        for emp in report.get("employers") or []:
+            if not (isinstance(emp, dict) and isinstance(emp.get("name"), str) and emp["name"].strip()):
+                continue  # a report is foreign text: an employer with no name is left out
             if only_excluded and emp.get("verdict") != "exclude":
                 continue
-            checks = {c: k for c, k in emp.get("checks", {}).items()
-                      if c in el.CATEGORIES and k.get("status") in ("flagged", "clear")
-                      and (k.get("status") == "clear" or k.get("source_url"))
-                      # Only a settled level is shared: an "undecided" one is one person's open question, and
-                      # a later one would replace a direct finding for everybody.
-                      and (k.get("status") == "clear" or k.get("level", "direct") in el.LEVELS)
+            given = emp.get("checks") if isinstance(emp.get("checks"), dict) else {}
+            checks = {c: dict(k, fact=str(k["fact"])[:MAX_FACT]) if k.get("fact") else k for c, k in given.items()
+                      if isinstance(k, dict)
+                      # The rules valid_shared applies when the list is taken in: a flagged check with its source
+                      # link and a settled level (an "undecided" one is one person's open question, and a later one
+                      # would replace a direct finding for everybody), stated, never assumed direct.
+                      and el.valid_shared(c, k) and (k["status"] == "clear" or "level" in k)
+                      and isinstance(k.get("checked"), str) and el.DATE.fullmatch(k["checked"])
+                      and k["checked"] <= el.today()
                       and (not only_flagged or k.get("status") == "flagged")
                       and (not only_hits or k.get("basis", "hit") == "hit")}
             # A filter on the checks asks for those checks only, so it leaves the employee reviews out too.
@@ -205,16 +226,22 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
                 old = entry["checks"].get(cat)
                 if not old:
                     entry["checks"][cat] = new
-                elif new["status"] == "flagged" and (old["status"] == "clear" or (
-                        old.get("level") != "direct" and new.get("level") == "direct")):
+                elif new["status"] == "flagged" and old["status"] == "clear":
                     entry["checks"][cat] = new
+                elif new["status"] == "flagged" and old.get("level") != "direct" and new.get("level") == "direct":
+                    # A direct finding wins whatever its date, with the later date of the two: one result for one
+                    # set of reports, in any order.
+                    entry["checks"][cat] = dict(new, checked=max(new.get("checked", ""), old.get("checked", "")))
                 elif new["status"] == old["status"] == "flagged" and old.get("quick") and not new.get("quick") \
                         and new.get("level") == old.get("level"):
                     entry["checks"][cat] = new  # a full screen's finding replaces a quick check's of the same level
                 elif new.get("quick") and not old.get("quick"):
                     continue  # a quick check never replaces a full screen's result, however new
                 elif new["status"] == old["status"] and new.get("checked", "") > old.get("checked", ""):
-                    entry["checks"][cat] = dict(old, checked=new["checked"]) if new["status"] == "clear" else new
+                    # A newer finding replaces the older one, but never a direct one by one that is not: the date
+                    # alone is refreshed, as for a clear one.
+                    keep = new["status"] == "clear" or (old.get("level") == "direct" and new.get("level") != "direct")
+                    entry["checks"][cat] = dict(old, checked=new["checked"]) if keep else new
                 elif new["status"] == "clear" and old["status"] == "flagged":
                     old["clear_reports"] = old.get("clear_reports", 0) + 1
                 else:
@@ -318,16 +345,20 @@ def record_excluded(env, excluded, jobs_of, rule_set):
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("".join(lines))
         try:
-            res = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                                     "track.py"), "end", "--file", batch,
-                                  "--env", env.file], capture_output=True, text=True, encoding="utf-8")
+            # -X utf8: a child under -I writes the console's code page otherwise (cp1252), which UTF-8 cannot read.
+            res = subprocess.run([sys.executable, "-I", "-X", "utf8",
+                                  os.path.join(os.path.dirname(os.path.abspath(__file__)), "track.py"), "end",
+                                  "--file", batch, "--env", env.file],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
         finally:
             os.remove(batch)
+        if res.stdout is None:
+            sys.exit("track.py end --file failed: its output could not be read")
         # A line track.py left out (an id on two rows) is said and not counted as recorded (0.67.0); a file of only
         # such lines is no failure.
         refused = [x for x in res.stdout.splitlines() if ", not changed: " in x]
-        if res.returncode and not (refused and "no line could be written" in res.stderr):
-            sys.exit(f"track.py end --file failed: {res.stderr.strip()[-300:]}")
+        if res.returncode and not (refused and "no line could be written" in (res.stderr or "")):
+            sys.exit(f"track.py end --file failed: {(res.stderr or '').strip()[-300:]}")
         for line in refused:
             print(line)
     written = len(lines) - len(refused) if lines else 0
@@ -380,13 +411,13 @@ if cmd == "check":
     if not brief_flag:
         print(json.dumps(views_, ensure_ascii=False, indent=1))
         sys.exit(0)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # an employer's name the console cannot print
     excluded = brief(views_)
     if record_flag:
         record_excluded(env, excluded, jobs_of, rule_set)
 elif cmd == "rules":
     print(json.dumps(el.rules(env), ensure_ascii=False, indent=1))
+    for cat, why in el.left_out(env):  # on stderr: the workflow reads stdout as JSON
+        print(f"left out: category {cat}: {why}; it checks nothing", file=sys.stderr)
 elif cmd == "shared-update":
     if "--from" in args and args.index("--from") + 1 >= len(args):
         sys.exit("--from needs a file: employer.py shared-update --from <blacklist.json> [--apply]")
@@ -447,6 +478,8 @@ elif cmd == "record":
         sys.exit(f"status must be one of {', '.join(el.STATUSES)}")
     if status == "flagged" and not extra.get("source"):
         sys.exit("a flagged check needs source=<url>")
+    if extra.get("source") and not el.SOURCE_URL.fullmatch(extra["source"]):
+        sys.exit("source= takes a link: http(s)://...")  # outgoing shares it: never a word in its place
     if status == "flagged" and not extra.get("level"):
         # Never a silent "direct": that would exclude an employer on a level nobody judged.
         sys.exit(f"a flagged check needs level=<{'|'.join(el.FOUND_LEVELS)}>; undecided asks the person and holds "
@@ -454,9 +487,13 @@ elif cmd == "record":
     level = extra.get("level", "direct")
     if level not in el.FOUND_LEVELS:
         sys.exit(f"level must be one of {', '.join(el.FOUND_LEVELS)}")
-    el.record(env, name, {cat: {"status": status, "level": level, "fact": extra.get("fact", ""),
-                                "source_url": extra.get("source", ""), "quick": True if quick_flag else None}},
-              person=person_flag)
+    entry = el.record(env, name, {cat: {"status": status, "level": level, "fact": extra.get("fact", ""),
+                                        "source_url": extra.get("source", ""), "quick": True if quick_flag else None}},
+                      person=person_flag)
+    held = (entry.get("checks") or {}).get(cat) or {}
+    if held.get("status") != status:  # an unknown never replaces a result found earlier
+        print(f"kept: {name} has a {cat} result already ({held.get('status')}): nothing written for it")
+        sys.exit(0)
     print(name, cat, status, level, "(the person's own: a shared-list update asks first)" if person_flag else "",
           "(from a quick check)" if quick_flag else "")
 elif cmd == "outgoing":
@@ -515,7 +552,7 @@ elif cmd == "decide":
     for company in held:
         old = company.get("verdict")
         replaces = old != args[2] and (not category or args[2] == "exclude" or old == "discuss")
-        if replaces and el.keys(company.get("name", "")) & el.keys(args[1]):
+        if replaces and el.same(company.get("name") or "", args[1]):
             company["verdict"] = args[2]
             company["decided"] = {"date": el.today(), **({"category": category} if category else {})}
             written.save()
@@ -524,9 +561,14 @@ elif cmd == "decide":
     # The decision is saved now, so recheck-running sees no move: the running applications are named here instead.
     if args[2] == "exclude":
         pipeline = jobstore.open(env).pipeline()  # unset or missing: {}
-        wanted = el.keys(args[1])
+        decided, decided_entry = el.find_own(env, args[1])
+        rule_set = el.rules(env)
         for company, jobs_of in sorted(el.running(flat_jobs(tracker), pipeline).items(), key=lambda kv: kv[0] or ""):
-            if el.keys(company or "") & wanted:
+            # Every running application this decision now excludes: the same employer by any name, an alias of it
+            # (names.json), or a unit of it when it is a group, unless the unit's own decision allows it.
+            ours = el.same(company, args[1]) or (company and el.find_own(env, company)[0] == decided) or \
+                (company and (decided_entry or {}).get("group") and el.covered_by(company, [decided]))
+            if ours and el.excluding(env, company, rule_set):
                 for j in jobs_of:
                     print(f"running: {j.get('id', '')} | {j.get('title', '')} | sent {j.get('applied') or '?'} | "
                           f"stage {el.pipeline_row(pipeline, j.get('id')).get('stage', 'sent')}")
@@ -596,9 +638,14 @@ elif cmd == "import-tracker":
                           "basis": basis}
         for cat in ("israel", "defence"):  # the earlier screening kept no fact or source for these: nobody can tell
             found.setdefault(cat, {"status": "unknown", "fact": IMPORTED_UNKNOWN})
-        _, own = el.find_own(env, company["name"], have)
+        _, own, how, _ = el.own_match(env, company["name"], have)
+        own = own if how == "exact" else None  # a covering group's entry is not this employer's
         new = {c: k for c, k in found.items() if c not in el.entry_checks(env, own or {})}
         if new:
-            el.record(env, company["name"], new, verdict="exclude" if verdict == "exclude" else "allow")
+            # Adds, never overwrites: a saved entry keeps its verdict; read again, so a second spelling of one
+            # employer ("Acme", "Acme GmbH") sees what the first one wrote.
+            el.record(env, company["name"], new,
+                      verdict=None if own else ("exclude" if verdict == "exclude" else "allow"))
+            have = el.checks_file(env).get("employers", {})
             imported += 1
     print(f"imported checks for {imported} employers into {env.path('EMPLOYER_CHECKS')}")

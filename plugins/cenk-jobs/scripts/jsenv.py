@@ -13,6 +13,7 @@ current folder, then walking up from the calling script's folder.
     master = env.path("MASTER_RECORD")
 """
 import os
+import unicodedata
 
 ENV_NAME = "job-search.env"
 
@@ -35,7 +36,8 @@ def find(explicit=None, script=None):
         path = os.path.abspath(explicit)
         return os.path.join(path, ENV_NAME) if os.path.isdir(path) else path
     if os.environ.get("JOB_SEARCH_ENV"):
-        return os.path.abspath(os.environ["JOB_SEARCH_ENV"])
+        path = os.path.abspath(os.environ["JOB_SEARCH_ENV"])
+        return os.path.join(path, ENV_NAME) if os.path.isdir(path) else path  # a folder, as --env takes it (0.81.0)
     found = _walk_up(os.getcwd()) or (script and _walk_up(os.path.dirname(os.path.abspath(script))))
     if not found:
         raise SystemExit(f"No {ENV_NAME} found: pass its path, set JOB_SEARCH_ENV, or run from the main folder "
@@ -47,12 +49,19 @@ class Env(dict):
     def __init__(self, file):
         super().__init__()
         self.file = file
-        with open(file, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    key, value = line.split("=", 1)
-                    self[key.strip()] = value.strip()
+        # One line for a file that is missing, a folder or no UTF-8 (0.81.0: a traceback in every script); a BOM is
+        # read away, so the first key is its own name.
+        try:
+            with open(file, encoding="utf-8-sig") as f:
+                lines = f.read().splitlines()
+        except (OSError, UnicodeDecodeError) as problem:
+            raise SystemExit(f"{file} is not a readable {ENV_NAME} ({type(problem).__name__}): pass its path with "
+                             "--env or set JOB_SEARCH_ENV")
+        for line in lines:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                self[key.strip()] = value.strip()
         # The main folder defaults to the env file's own folder, so a moved folder keeps working.
         self.home = os.path.abspath(self.get("JOB_SEARCH_HOME") or os.path.dirname(file))
 
@@ -68,11 +77,25 @@ class Env(dict):
         """'<First>-<Last>' in ASCII, for upload-safe file names: from the name given (profilelib.person), else
         PERSON_NAME, else "Candidate"."""
         name = name or self.get("PERSON_NAME") or "Candidate"
-        return "-".join(w.capitalize() for w in name.translate(ASCII).split())
+        # fold, then what is still not ASCII dropped (0.81.0: a letter outside ASCII's table stayed: "Jiri-Doe" had
+        # an r with a caron).
+        plain = fold(name).encode("ascii", "ignore").decode("ascii")
+        return "-".join(w.capitalize() for w in plain.split()) or "Candidate"
 
 
 ASCII = str.maketrans("ŞşİıĞğÜüÖöÇçÀàÁáÂâÈèÉéÊêÌìÍíÎîÒòÓóÔôÙùÚúÛûÑñÄäËëÏïßÅåØøÆæŁłŃńŚśŹźŻżĆćĘęĄą",
                       "SsIiGgUuOoCcAaAaAaEeEeEeIiIiIiOoOoOoUuUuUuNnAaEeIisAaOoAaLlNnSsZzZzCcEeAa")
+
+
+# Letters with no decomposition, which fold would keep and file_prefix then drop ("Đorđe" gave "Ore") (0.81.0).
+ASCII.update(str.maketrans({"Đ": "D", "đ": "d", "Ð": "D", "ð": "d", "Þ": "Th", "þ": "th"}))
+
+
+def fold(text):
+    """A text with each accented letter as its plain one: ASCII's pairs first, then any letter that is a base letter
+    plus marks; a letter with no plain form stays (0.81.0). Example: "Jiří Dvořák" -> "Jiri Dvorak"."""
+    text = unicodedata.normalize("NFKD", str(text).translate(ASCII))
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 def load(explicit=None, script=None):

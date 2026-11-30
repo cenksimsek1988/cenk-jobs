@@ -7,7 +7,7 @@
         with no new posting in the run is screen_only (no fit check). An employer track.py sync has marked screened
         prints "screened on <date>: <name>" and is left out while that date is at most SCREEN_AGE_DAYS (90) old; an
         excluded one is listed as left out. An employer with new postings in the run gets the full check too, never
-        only a due second check.
+        only a due second check, whatever its postings' fit and also on a list run (hiring_step).
         writes <outDir>/args.json and prints its size and one line per employer left out. Beside it: rules.json (the
         person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json,
         form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
@@ -109,11 +109,28 @@ def jobs_files(out_dir, found, unread=None):
 
 
 def run(env, script, *more):
-    res = subprocess.run([sys.executable, "-I", os.path.join(HERE, script), *more, "--env", env.file],
-                         capture_output=True, text=True, encoding="utf-8")
-    if res.returncode:
-        sys.exit(f"{script} {' '.join(more[:1])} failed: {res.stderr.strip()[-300:]}")
+    """The called script's output; what it says on stderr is passed on (example: career_view.py cvs's "no PDF for 2
+    Backend Lead.json: ... left out"). The child prints UTF-8 (-X utf8) whatever the code page; no output read is a
+    failed call."""
+    res = subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", env.file],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode or res.stdout is None:
+        sys.exit(f"{script} {' '.join(more[:1])} failed: {(res.stderr or 'no output read').strip()[-300:]}")
+    if (res.stderr or "").strip():
+        print(res.stderr.strip(), file=sys.stderr)
     return res.stdout
+
+
+def read_json(path, what):
+    """A JSON object from a file a script or a person saved (a BOM read too); anything else is one line, exit 1."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{what} {path}: not readable as JSON ({type(problem).__name__})")
+    if not isinstance(data, dict):
+        sys.exit(f"{what} {path}: not a JSON object")
+    return data
 
 
 def draft_answers(env):
@@ -155,15 +172,15 @@ def main():
     if opts.get("--search"):
         search = os.path.abspath(opts["--search"])
         out_dir = os.path.dirname(search)
-        with open(search, encoding="utf-8") as fh:
-            found = json.load(fh).get("companies", [])
+        found = read_json(search, "--search").get("companies") or []
+        if not isinstance(found, list) or not all(isinstance(c, dict) for c in found):
+            sys.exit(f"--search {search}: its companies are not a list of objects")
     else:
         search, out_dir, found = "", os.path.abspath(opts["--out"]), []
         os.makedirs(out_dir, exist_ok=True)
     lookup = {}
     if opts.get("--lookup"):
-        with open(opts["--lookup"], encoding="utf-8") as fh:
-            lookup = json.load(fh)
+        lookup = read_json(opts["--lookup"], "--lookup")
 
     rule_set = el.rules(env)
     rules_file = os.path.join(out_dir, "rules.json")
@@ -193,7 +210,10 @@ def main():
     note = notes.get("facts") or next((n for n in notes.values() if n), "")
     if note:
         print(note, file=sys.stderr)
-    cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
+    try:
+        cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
+    except ValueError:
+        sys.exit("career_view.py cvs: its output is no JSON list")
 
     st = jobstore.open(env)
     applied = {}
@@ -213,18 +233,18 @@ def main():
     for c in found:
         name = c.get("name", "")
         view = el.check_view(env, name, rule_set, employers=employers)
-        free = lookup.get(name) or {}
+        free = lookup.get(name) if isinstance(lookup.get(name), dict) else {}
         if view["verdict"] == "exclude" or free.get("verdict") == "exclude":
             left.append(f"{name} | exclude | " + "; ".join(view["reasons"] or [free.get("why", "")])[:200])
             continue
         entry = {"name": name, "jobs_file": files[name]}
         # Each posting's saved text, by job id: the writer reads it for a letter in place of fetching the posting.
-        texts = {str(j["id"]): j["text_file"] for j in c.get("jobs", [])
+        texts = {str(j["id"]): j["text_file"] for j in c.get("jobs") or []
                  if isinstance(j, dict) and j.get("id") and j.get("text_file")}
         if texts and not listed:
             entry["text_files"] = texts
         # Each posting's saved form, by job id (0.62.0): the fit prompt's second version names it to read at once.
-        forms = {str(j["id"]): j["questions_file"] for j in c.get("jobs", [])
+        forms = {str(j["id"]): j["questions_file"] for j in c.get("jobs") or []
                  if isinstance(j, dict) and j.get("id") and j.get("questions_file")}
         if forms and not listed:
             entry["questions_files"] = forms
@@ -258,8 +278,9 @@ def main():
         entry = next((e for e in passed if e["name"] == name), None)
         if entry:
             # Its new postings are fit-checked first, then the full check runs: without "known", a due second check
-            # ("own") runs after the screen instead of in its place.
-            entry["screen"] = True
+            # ("own") runs after the screen instead of in its place. hiring_step: the screen runs whatever the
+            # postings' fit and on a list run, as for a screen-only entry; nothing is prepared without a fit.
+            entry.update(screen=True, hiring_step=True)
             entry.pop("known", None)
             continue
         # No new posting: only the screen runs (screen_only), with what the records already hold as its starting point.

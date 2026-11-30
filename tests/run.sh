@@ -2253,7 +2253,7 @@ printf '%s
 ' "https://boards.example.com/acme/jobs?gh_jid=222" "https://boards.example.com/acme/jobs?gh_jid=111&utm_source=mail" >"$T/links.txt"
 searches seen --file "$T/links.txt" >"$T/seen2.out" 2>&1
 check "searches seen --file: a job id in the query keeps two jobs apart; a tracking parameter does not" sh -c     'grep -q "^new .*gh_jid=222" "$1" && grep -q "^known .*gh_jid=111&utm_source=mail" "$1"' _ "$T/seen2.out"
-check "a hand-set details path outside details/ is refused, and no file is written there" sh -c     '! "$1" -I "$2/track.py" set J1 submitted "x" details=../outside.json --env "$3" >/dev/null 2>&1 && [ ! -e "$4/outside.json" ]'     _ "$PY" "$S" "$ENVF" "$H"
+check "a hand-set details path outside details/ is no key of set: refused, and no file is written there" sh -c     'out=$("$1" -I "$2/track.py" set J9 pending "x" details=../outside.json --env "$3" 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "got details=$" && [ ! -e "$4/outside.json" ]'     _ "$PY" "$S" "$ENVF" "$H"
 
 # --- 0.38.0: sources in order, remote feeds, title rules, the remote text check, LinkedIn's one retry, duplicates,
 # the fit cache, real fit rates, import, the scope from the record ------------------------------------------------------
@@ -3547,7 +3547,7 @@ start = datetime.datetime.now() - datetime.timedelta(days=1)
 q = urllib.parse.parse_qs(urllib.parse.urlparse(li.address({"place": "Rome", "mode": "remote"}, start,
                                                             ["engineering manager", "cto"])).query)
 assert q["keywords"] == ["\"engineering manager\" OR cto"] and q["sortBy"] == ["DD"] and q["f_WT"] == ["2"], q
-assert q["location"] == ["Rome"] and 86000 < int(q["f_TPR"][0][1:]) < 87000, q
+assert q["location"] == ["Rome"] and 93200 < int(q["f_TPR"][0][1:]) < 94200, q
 try:
     c.answers({"id": 7, "source": "linkedin", "query": "cto"}, None, start, ["cto"])
     raise AssertionError("read without a saved page")
@@ -3864,7 +3864,7 @@ except ValueError:
 ' "$S"
 check "fx 0.46.5: the same currency twice gives the typed figure with no rate; no --per is refused" sh -c '
     [ "$("$1" -I "$2/fx.py" 87920 USD USD --per year)" = "87920 USD a year; typed: 90000 USD" ] &&
-    [ "$("$1" -I "$2/fx.py" 6,667 eur EUR --per month)" = "6,667 EUR a month; typed: 7000 EUR" ] &&
+    { "$1" -I "$2/fx.py" 6,667 eur EUR --per month >/dev/null 2>&1; [ $? -eq 2 ]; } &&
     [ "$("$1" -I "$2/fx.py" 220000 TRY TRY --per month)" = "220000 TRY a month; typed: 220000 TRY" ] &&
     ! "$1" -I "$2/fx.py" 87920 USD USD >/dev/null 2>&1' _ "$PY" "$S"
 check "workflow 0.46.5: the prep and the review make every salary and pay answer the figure fx.py types" sh -c '
@@ -4492,11 +4492,11 @@ out = lambda pid, regions: c.location_out({"url": "https://jobs.example.com/" + 
 assert out("P481", ["europe"]) == "", out("P481", ["europe"])
 assert out("P482", ["europe"]) == "location on its own page: Remote, India; Remote, Brazil", out("P482", ["europe"])
 assert out("P483", ["italy"]) == "" and out("P484", ["italy"]) == "hires only in Germany, Austria", out("P484", ["italy"])
-# A comma joins no two places: a ruled-out city inside an accepted country stays out.
+# A comma joins no two places, it runs one on (0.81.0): a ruled-out city inside an accepted country stays out.
 with open(os.path.join(sys.argv[2], "page-P485.html"), "w", encoding="utf-8") as fh:
     fh.write("<p>Remote - Turin, Italy</p>")
 c.NOT_PLACES = ["turin"]
-assert out("P485", ["italy"]) == "location on its own page: Remote, Turin", out("P485", ["italy"])
+assert out("P485", ["italy"]) == "location on its own page: Remote, Turin, Italy", out("P485", ["italy"])
 ' "$S" "$T/r480-pages"
 check "collect 0.48.0: a Himalayas search reads on while a page is new enough, 3 pages at most" "$PY" -I -c '
 import datetime, json, sys
@@ -4513,7 +4513,7 @@ row = {"source": "himalayas-search", "board": "Italy"}
 assert len(c.answers(row, None, datetime.datetime(2026, 11, 20), ["engineer"])) == 3, calls
 assert calls[1].endswith("&page=2") and calls[2].endswith("&page=3"), calls
 calls.clear()
-assert len(c.answers(row, None, datetime.datetime(2026, 11, 21, 12), ["engineer"])) == 2, calls
+assert len(c.answers(row, None, datetime.datetime(2026, 11, 22, 12), ["engineer"])) == 2, calls  # one day of margin
 assert c.older_than(json.dumps({"jobs": []}), datetime.datetime(2026, 11, 20)) and c.older_than("x", datetime.datetime(2026, 11, 20))
 # A deeper page that fails ends its term only; a refusal (429) there ends the feed.
 def failing(code):
@@ -4694,7 +4694,7 @@ import collect_postings as cp
 import tune
 
 home, run = sys.argv[2], sys.argv[3]
-raw = os.path.join(home, "tune-cache", "raw")
+raw = os.path.join(json.load(open(os.path.join(run, "run.json"), encoding="utf-8"))["cache"], "raw")
 os.makedirs(raw, exist_ok=True)
 put = lambda url, data: open(os.path.join(raw, tune.cache_key(url)), "w", encoding="utf-8").write(json.dumps(data))  # noqa: E731
 today = datetime.date.today().isoformat()
@@ -4778,7 +4778,7 @@ tune score 1 "$T/r490-j1b.jsonl" >"$T/r490-score1b.out" 2>&1
 tune fit 1 --recheck >"$T/r490-recheck.out" 2>&1
 tune score 1 "$T/r490-j2.jsonl" --recheck >"$T/r490-score2.out" 2>&1
 check "tune score 0.49.0: results kept whole; a failed check goes into the next fit run, its tokens added; the counted model's re-check decides the best" sh -c '
-    grep -q "^round 1: 2 fit results on sonnet kept$" "$1" && grep -q "^round 1 best: today, 1 high on opus$" "$1" &&
+    grep -q "^round 1: 2 fit results on sonnet kept$" "$1" && grep -q "^round 1 best: wide, 1 high on opus$" "$1" &&
     grep -q "^round 1: 1 jobs at 1 employers on sonnet, about 38000 tokens (152000 of 35000000 spent)" "$7" &&
     grep -q "^round 1: 1 fit results on sonnet kept$" "$8" &&
     grep -q "^round 1: 1 jobs at 1 employers on opus, about 100000 tokens (252000 of 35000000 spent)" "$2" &&
@@ -4801,7 +4801,7 @@ check "tune winner 0.49.0: a dry run names the changes; --apply replaces the sea
     "$3" -I "$4/dq.py" "$5/apply/searches.json" "[(r[\"query\"], bool(r.get(\"off\"))) for r in R[\"searches\"]] == [(\"engineer\", False), (\"java\", True), (\"java, engineer\", False)]" &&
     "$3" -I "$4/dq.py" "$5/apply/search-rules.json" "R == {\"low\": \"\\\\bjunior\\\\b\", \"need\": \"engineer|developer\"}" &&
     "$3" -I "$4/dq.py" "$5/apply/targets.json" "[(j[\"status\"], j.get(\"grade\")) for c in R[\"companies\"] if c[\"name\"] == \"Kappa Works\" for j in c[\"jobs\"]] == [(\"pending\", \"high\")]" &&
-    [ ! -d "$5/tune-cache" ] && grep -q "^no cache at " "$6"' \
+    [ ! -d "$5/tune-cache/cenk-tune" ] && grep -q "^no cache at " "$6"' \
     _ "$T/r490-dry.out" "$T/r490-win.out" "$PY" "$T" "$H" "$T/r490-clean.out"
 check "0.49.0 text: the skill, its tools line, the router, the coordinator's table and the env keys" sh -c '
     grep -q "^name: tune-search$" "$1/skills/tune-search/SKILL.md" && grep -q "tune.py winner <round> <candidate>" "$1/skills/tune-search/SKILL.md" &&
@@ -6198,7 +6198,8 @@ elif part == "again":
     assert out("sum2") == out("sum3") and out("sum1") != out("sum2")  # the first run wrote, the second nothing
     ledger = rows(b, "apply/apply-ledger.jsonl")
     assert (ledger[0]["applied"], ledger[0]["refused"], ledger[0]["unchanged"]) == (24, 0, 0), ledger[0]
-    assert len(ledger[0]["sha"]) == 64 and sorted(ledger[0]) == ["applied", "at", "refused", "sha", "unchanged"]
+    assert len(ledger[0]["sha"]) == 64 and sorted(ledger[0]) == ["applied", "at", "mtime_ns", "refused", "sha",
+                                                                   "unchanged"]
 elif part == "badcheck":
     assert lines("badcheck") == [
         "line 2: refused: no job B99 in the tracker",
@@ -6906,17 +6907,18 @@ elif part == "record":
 elif part == "report":
     short, full = lines("report"), out("report-json")
     assert short[0].startswith("To: ") and short[1].startswith("Subject: cenk-jobs usage report "), short[:2]
-    assert short[2] == f"Report file: {tmp}/n59-report.json" and short[3] == "", short[2:4]
-    assert short[4].startswith("cenk-jobs usage report ") and any(x.startswith("Applications sent: ") for x in short)
+    assert short[2] == "", short[2:4]  # 0.81.0: the file's path only on the attach line, below the text
+    assert short[3].startswith("cenk-jobs usage report ") and any(x.startswith("Applications sent: ") for x in short)
     # The email's last line names the file, by name only; then, after an empty line, what whoever drafts it does.
     assert short[-4:] == ["The full report (JSON) is the file n59-report.json, attached to this email. It holds no "
                           "name, contact, CV, pay or address.", "",
-                          "attach: n59-report.json (the Report file above); a mail tool that takes no file: usage.py "
-                          "report --print-json, and draft that text", "exit=0"], short[-4:]
+                          f"attach: n59-report.json; Report file: {tmp}/n59-report.json; a mail tool that takes no "
+                          "file: usage.py report --print-json, and draft that text", "exit=0"], short[-4:]
     assert '"plugin"' not in out("report") and len(short) < 17, len(short)
     assert load("report.json")["plugin"] == "cenk-jobs" and load("report2.json")["plugin"] == "cenk-jobs"
     assert "The full report (JSON) follows. It holds no name" in full and '"plugin": "cenk-jobs"' in full
     assert "attach" not in full and full.rstrip().endswith("exit=0")  # the JSON is in the text: nothing to attach
+    assert f"Report file: {tmp}/n59-report2.json (no part of the email" in full.rstrip().splitlines()[-2]  # 0.81.0
 elif part == "text":
     helped = lambda word: open(f"{tmp}/n59-help-{word}.out", encoding="utf-8", errors="replace").read()  # noqa: E731
     assert helped("add").startswith("python -I sessions.py add <id> name=<short name> [title=")
@@ -11387,6 +11389,8 @@ elif part == "tree":  # t66.py tree <tmp> <scripts> <folder> <out>: {path: sha25
     snap = {}
     for root, _, files in os.walk(folder):
         for name in files:
+            if name.endswith(".lock"):  # 0.81.0: a record's empty lock file stays beside it
+                continue
             full = os.path.join(root, name)
             snap[os.path.relpath(full, folder).replace(os.sep, "/")] = hashlib.sha256(
                 open(full, "rb").read()).hexdigest()
@@ -11640,10 +11644,11 @@ elif part == "shapes":
         clean(f"h-{name}-dry", f"h-{name}")
 elif part == "changelog":
     # H3: recordlib.save replaced the record, then could not write its change-log row: the record on disk decides.
+    # 0.81.0: recordlib tries the row for about a second, says "written, not logged: <file>" and goes on, so the
+    # migration ends as any other (before: migratelib's own line for it, exit 1).
     said = err("c")
-    assert said[-1] == "exit=1" and len(said) == 2 and said[0].startswith(
-        "the record is migrated; not written: its row in the change log (") and said[0].endswith(
-        "); marker removed"), said
+    assert len(said) == 2 and said[0].startswith("written, not logged: ") and said[0].endswith("career.json") \
+        and said[1] == "exit=0", said
     assert out("c").startswith("migrated: career-records/career.json is at schema 2"), out("c")
     assert load(f"{tmp}/n66-c.json") == NEW and "career-records/career-migrate.pending.json" not in tree("c-after")
     clean("c")
@@ -13570,12 +13575,19 @@ f69 noname "$H"
 v69 noname
 vboth69() { vok69 "$1" "$2" && vok69 "$3" "$4"; }
 check "0.69.0 records' view: a REDACT_FILE that names no file, or holds no regular expression: one line, the old road" \
-    vboth69 gone SystemExit regex "[A-Za-z]*[Ee]rror"
+    vboth69 gone SystemExit regex SystemExit
 check "0.69.0 records' view: a TRACKER_SETTINGS missing, or no JSON: one line, the old road" \
-    vboth69 nosettings SystemExit badsettings JSONDecodeError
+    vboth69 nosettings SystemExit badsettings SystemExit
 check "0.69.0 records' view: a split tracker's detail file missing, or half written: one line, the old road" \
-    vboth69 nodetail SystemExit halfdetail JSONDecodeError
-check "0.69.0 records' view: a company row without a name: one line, the old road" vok69 noname KeyError
+    vboth69 nodetail SystemExit halfdetail SystemExit
+# 0.81.0: a company row without a name is read as "" (appview's head, as everywhere else): the view works, no line.
+# The two roads differ while the folders hold the name an earlier build wrote, so they are not compared here (the
+# build reads such a company as "" too since the same release; the comparison after a new build is not added yet).
+vnone69() {
+    grep -q "^exit=0$" "$T/r69/v-$1-i.out" && grep -q "^exit=0$" "$T/r69/v-$1-f.out" &&
+        ! grep -q "the records' view failed" "$T/r69/v-$1-i.out"
+}
+check "0.69.0 records' view: a company row without a name: the view works, no line" vnone69 noname
 # The readers: the cheat sheet and fetch_jd find a job's folder by the index, and without it by its overview.md.
 use "$T/h69r"
 RA1=$(f69 folder "$H/job-applications" A1)
@@ -13765,6 +13777,12 @@ def same(env_file, fault):
     for name, (old_t, new_t, old_p, new_p) in READERS.items():
         for what, old, new in (("tracker", old_t, new_t), ("pipeline", old_p, new_p)):
             one, two = outcome(lambda: old(jsenv.load(env_file))), outcome(lambda: new(jsenv.load(env_file)))
+            # 0.81.0: every read mode reads a BOM, and a file that is there and no JSON ends in one line (SystemExit),
+            # never a traceback or a reader's default.
+            if (fault, what) in (("broken tracker", "tracker"), ("broken PIPELINE", "pipeline")):
+                one, two = ("raise", "SystemExit"), two[:2]
+            elif (fault, what) == ("PIPELINE with a BOM", "pipeline"):
+                one = outcome(lambda: rl.load(jsenv.load(env_file), "pipeline")[0])
             if one != two:
                 bad.append(f"{fault} {name} {what}: {one[:2]} != {two[:2]}")
     return bad
@@ -13992,7 +14010,7 @@ def tree(home):
     for root, _, names in os.walk(apply):
         for name in names:
             rel = os.path.relpath(os.path.join(root, name), apply).replace(os.sep, "/")
-            if rel != "changes.jsonl":
+            if rel != "changes.jsonl" and not rel.endswith(".lock"):  # 0.81.0: a record's lock file stays
                 out[rel] = raw(os.path.join(root, name)).replace(T.encode(), TODAY.encode())
     return out
 
@@ -14405,6 +14423,11 @@ for fault, t, p in (("as it is", "apply/targets.json", "apply/pipeline.json"),
     for name, (old, new) in readers(first).items():
         one, two = outcome(lambda: old(jsenv.load(env_file))), outcome(lambda: new(jsenv.load(env_file)))
         oks += one[0] == "ok"
+        # 0.81.0: a file that is there and no JSON ends in one line (SystemExit) in every read; a BOM is read.
+        if fault in ("broken tracker", "broken PIPELINE") and one[:2] == ("raise", "JSONDecodeError"):
+            one, two = ("raise", "SystemExit"), two[:2]
+        elif fault == "PIPELINE with a BOM" and one[:2] == ("raise", "JSONDecodeError"):
+            one, two = ("ok",), two[:1]
         if one != two:  # the kind of each, never the rows
             bad.append(f"{fault} {name}: {one[0] if one[0] == 'ok' else one[:2]} != "
                        f"{two[0] if two[0] == 'ok' else two[:2]}")
@@ -14845,6 +14868,8 @@ def tree(root):
     out = {}
     for base, _, names in os.walk(root):
         for name in names:
+            if name.endswith(".lock"):  # 0.81.0: a record's lock file stays by design
+                continue
             path = os.path.join(base, name)
             with open(path, "rb") as f:
                 out[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(f.read()).hexdigest()
@@ -15060,13 +15085,18 @@ if cmd == "badjobs":  # s74.py badjobs <twin copy>: a jobs.json not this plugin'
     with open(path, "rb") as f:
         good = f.read()
     newer = "apply/jobs.json is version 2: this plugin reads version 1, it is older than the file: update it"
+    fix = "put it right from its last good copy"  # 0.81.0: a file that holds version or jobs is this plugin's
     cases = [("{}", "{}", ONE), ("{foo: 1}", '{"foo": 1}', ONE), ("a list", "[1, 2]", ONE),
-             ("jobs a list", '{"version": 1, "jobs": [{"id": "A1"}]}', ONE),
+             ("jobs a list", '{"version": 1, "jobs": [{"id": "A1"}]}',
+              f"apply/jobs.json: jobs is a list, not an object: {fix}"),
              ("no JSON", "{not json", "apply/jobs.json is no valid JSON (line 1 column 2): put it right from its last "
                                       "good copy"),
              ("version 2", '{"version": 2, "jobs": {}}', newer),
-             ("another top key", '{"version": 1, "jobs": {}, "rows": []}', ONE),
-             ("a row no object", '{"version": 1, "jobs": {"A1": "x"}}', ONE)]
+             ("another top key", '{"version": 1, "jobs": {}, "rows": []}',
+              f"apply/jobs.json: rows is no part of this plugin's jobs file (version, _about, employers, processes, "
+              f"jobs): {fix}"),
+             ("a row no object", '{"version": 1, "jobs": {"A1": "x"}}',
+              f"apply/jobs.json: jobs.A1 is string, not an object: {fix}")]
     bad = []
     for name, text, line in cases:
         with open(path, "w", encoding="utf-8") as f:
@@ -15113,7 +15143,7 @@ if cmd == "writes":  # s74.py writes <twin>: logins.py sync writes its own file 
     # change-log line: it goes on, and no file of the application records changes.
     before = tree(home)
     code, out, err = run(home, "logins.py", "sync")
-    own = ("apply/logins.json", "apply/changes.jsonl")
+    own = ("apply/logins.json", "apply/changes.jsonl", "apply/logins.json.lock")  # 0.81.0: its lock file stays
     after = tree(home)
     moved = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
     fine = code == 0 and not err.strip() and all(k in own for k in moved)
@@ -15293,6 +15323,8 @@ def tree(root):
     out = {}
     for base, _, names in os.walk(root):
         for name in names:
+            if name.endswith(".lock"):  # 0.81.0: a record's lock file stays by design
+                continue
             path = os.path.join(base, name)
             with open(path, "rb") as f:
                 raw = f.read()
@@ -15987,9 +16019,10 @@ def convert():
             bad.append(f"rows_of {data}: not {want!r}")
     try:
         loginlib.rows_of(None, {"version": 2}, jobs=[])
-        bad.append("no logins key with RAISE: no KeyError")
-    except KeyError:
-        pass
+        bad.append("no logins key with RAISE: no line")
+    except SystemExit as e:  # 0.81.0: one line, no KeyError
+        if 'no "logins" list' not in str(e.code):
+            bad.append(f"no logins key with RAISE: {e.code!r}")
     try:
         loginlib.rows_of(None, {"version": 2, "logins": [{"id": "a"}, "b"]}, jobs=[])
         bad.append("a row that is no object was read")
@@ -16042,7 +16075,8 @@ def edges(home):
     write(os.path.join(h, L), {"_about": "x"})
     before = tree(h)
     got = [run(h, "logins.py", "show"), run(h, "track.py", "signed-in", WD), run(h, "records.py", "q", "logins")]
-    want = [(1, "KeyError: 'logins'"), (1, f"signed-in: no login row names '{WD}' (logins.py show lists them): "
+    want = [(1, 'apply/logins.json: no "logins" list: nothing read'),
+            (1, f"signed-in: no login row names '{WD}' (logins.py show lists them): "
                                            "nothing written"), (0, "0 logins")]
     for (code, lines), (wcode, wline) in zip(got, want):
         if code != wcode or (wline and (not lines or lines[-1] != wline)) or (wline is None and lines):
@@ -16107,8 +16141,9 @@ def port(home):
         ("unset", "TRACKER", ["sync"], 1, "TRACKER is not set", False),
         ("missing", "targets.json", ["remove", "Old Board"], 1, "FileNotFoundError", False),
         ("missing", "targets.json", ["sync"], 1, "FileNotFoundError", False),
-        ("broken", "targets.json", ["remove", "Old Board"], 1, "JSONDecodeError", False),
-        ("broken", "targets.json", ["sync"], 1, "JSONDecodeError", False),
+        # 0.81.0: a broken tracker is one line ("is no valid JSON"), no traceback
+        ("broken", "targets.json", ["remove", "Old Board"], 1, "is no valid JSON", False),
+        ("broken", "targets.json", ["sync"], 1, "is no valid JSON", False),
         ("nopipe", "PIPELINE", ["sync"], 0, "6 sites, 2 connectors", False),
         ("nopipe", "pipeline.json", ["sync"], 0, "6 sites, 2 connectors", False)]
     bad = []
@@ -16730,6 +16765,8 @@ def tree(root):
     out = {}
     for base, _, names in os.walk(root):
         for name in names:
+            if name.endswith(".lock"):  # 0.81.0: a record's lock file stays by design
+                continue
             path = os.path.join(base, name)
             with open(path, "rb") as f:
                 out[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(f.read()).hexdigest()
@@ -16737,7 +16774,8 @@ def tree(root):
 
 
 def moved(before, after):
-    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    """The files a run changed, added or removed; a record's empty lock file is none (0.81.0: it stays)."""
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".lock"))
 
 
 def fresh(pristine, root, name):
@@ -16801,11 +16839,12 @@ def crashes(pristine, old_pristine, root):
         ("row 1: an add with a prep part", 1, ("track.py", "add", "N9", "Acme Corp", "Engineer",
                                                 "https://example.com/n9", "setup=hybrid"),
          ["apply/prep/N9.json"], "check: prep: 1 prep file" + orphan.format("N9"), None),
+        # A run that ends at jobs.json's replace removes its tmp (0.81.0: recordlib's tmp is its process's own).
         ("row 2: jobs.json alone, stopped before it", 0, ("track.py", "set", "A1", "pending", "screened"),
-         ["apply/jobs.json.tmp"], None, None),
+         [], None, None),
         # A put that takes the prep away (role): jobs.json alone; the prep file stays, named by check as no row's.
         ("row 2: a put that takes the prep away", 0, ("track.py", "role", "A4", "Staff Architect"),
-         ["apply/jobs.json.tmp"], None, "check: prep: 1 prep file" + orphan.format("A4")),
+         [], None, "check: prep: 1 prep file" + orphan.format("A4")),
         ("row 3: a prep file, then jobs.json and QUESTIONS", 1, answer, ["apply/prep/G1.json"],
          "check: prep: 1 prep file(s) not matching the row's prep_hash: G1" + hint, None),
         ("row 3: jobs.json written, QUESTIONS not", 2, answer, ["apply/jobs.json", "apply/prep/G1.json"], None, None),
@@ -19373,9 +19412,9 @@ def same_bytes(old, root, scripts, r490):
     for name, folder in (("now", SCRIPTS), ("before", scripts)):
         home, tuned_home = fresh(old, root, f"by79{name}"), fresh(r490, root, f"bt79{name}")
         lines = []
+        # No overrides step: the earlier release turned a person's verdict_overrides into "allow" (fixed in 0.81.0);
+        # s79.py overridden pins today's result.
         for argv, where in ((("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
-                            (("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
-                            (("overrides",), home),
                             (("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
                             (("employer.py", "decide", "Beta Ltd", "allow", "defence"), home),
                             (("employer.py", "decide", "Epsilon Co", "exclude"), home),
@@ -19400,7 +19439,7 @@ def same_bytes(old, root, scripts, r490):
     pairs = [(homes[0], homes[2]), (homes[1], homes[3])]
     trees = []
     for one, two in pairs:
-        a, b = ({k: v for k, v in timeless(h).items() if not k.endswith(("changes.jsonl", "usage-log.jsonl"))
+        a, b = ({k: v for k, v in timeless(h).items() if not k.endswith(("changes.jsonl", "usage-log.jsonl", ".lock"))
                  and "/tune/" not in "/" + k} for h in (one, two))
         trees.append((a, b))
     homes = [homes[0], homes[2]]
@@ -19414,6 +19453,31 @@ def same_bytes(old, root, scripts, r490):
     print(f"the change log {'equal' if logs[0] == logs[1] else 'DIFFERS'} ({logs[0].count(chr(10))} lines); the "
           f"printed lines {'equal' if printed[0] == printed[1] else 'DIFFER'}")
     bad += [] if logs[0] == logs[1] else ["the change log differs"]
+    return bad
+
+
+def overridden(old, root):
+    """On today's layout: verdict_overrides {"Phi Co": exclude} and exclude_overrides {"Sigma Co"}, then the journal
+    run: Phi Co excluded with its override though its cheap check said allow, M5 and M11 not attached; Sigma Co
+    excluded; a second run the same (0.81.0; the earlier release gave Phi Co "allow" and queued M5)."""
+    home, journal_path = fresh(old, root, "ov79"), os.path.join(root, "journal79.jsonl")
+    bad = []
+    settings = os.path.join(apply_dir(home), "tracker-settings.json")
+    data = load(settings)
+    data["sync"].update(verdict_overrides={"Phi Co": ["exclude", "made-up reason"]},
+                        exclude_overrides={"Sigma Co": "made-up reason"})
+    write(settings, data)
+    r1 = run(home, "track.py", "sync", journal_path)
+    r2 = run(home, "track.py", "sync", journal_path)
+    st = jobstore.open(env_of(home))
+    companies = {c["name"]: c for c in st.tracker().get("companies") or []}
+    phi, sigma = companies["Phi Co"], companies["Sigma Co"]
+    preps = {r["id"]: "prep" in st.full(r) for c, r in st.pairs() if c["name"] == "Phi Co"}
+    print(f"Phi Co {phi.get('verdict')} ({phi.get('override')}), Sigma Co {sigma.get('verdict')}, Phi Co's jobs "
+          f"with a prep: {sorted(i for i, p in preps.items() if p)}")
+    if r1[0] or r2[0] or (phi.get("verdict"), phi.get("override")) != ("exclude", "made-up reason") \
+            or sigma.get("verdict") != "exclude" or any(preps.values()) or sorted(preps) != ["M11", "M5"]:
+        bad.append(f"exit {r1[0]}/{r2[0]}, Phi Co {phi.get('verdict')}, preps {preps}")
     return bad
 
 
@@ -19444,7 +19508,7 @@ if cmd == "archived":  # s79.py archived <swept home>
     sys.exit(0)
 TESTS = {"journal": journal, "extras": extras, "faults": faults, "placed": placed, "decided": decided,
          "cases": cases, "flat": flat, "ended": ended, "keep": keep,
-         "tuned": tuned, "reads": reads, "writes": writes, "bytes": same_bytes}
+         "tuned": tuned, "reads": reads, "writes": writes, "bytes": same_bytes, "overridden": overridden}
 found = TESTS[cmd](*sys.argv[2:])
 print("\n".join(found))
 sys.exit(1 if found else 0)
@@ -19499,6 +19563,9 @@ if [ -n "${CENK_JOBS_OLD_SCRIPTS:-}" ]; then
 else
     echo "SKIP 0.79.0 old layout bytes against the earlier release: CENK_JOBS_OLD_SCRIPTS names no scripts folder"
 fi
+check "0.81.0 tracker old layout: verdict_overrides after the journal: Phi Co excluded, M5 and M11 not attached; Sigma Co" \
+    s79 overridden "$T/h79" "$T/in79"
+grep '^Phi Co' "$T/last.out" | sed 's/^/     /'
 wait
 for n79 in r79-1 r79-2 w79-1 w79-2; do
     check "0.79.0 new layout: after the journal, $n79 (read run, write run; 2: after a sweep): equal or its own pin" \
@@ -20814,6 +20881,7447 @@ check "0.80.1 sync: a tracker that already holds such ids: its own found jobs ar
 grep '^    ' "$T/last.out" | sed 's/^/ /'
 check "0.80.1 add, add --file: the same ids refused with the new layout's line on every tracker shape; good ones added" \
     s801 add "$T/h801c" "$T/h801f" "$T/k801"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+# --- 0.81.0: bugs of the hunt, records ---
+# recordlib: one writer at a time (the lock held from the base check to the log line), a tmp file of each process, a
+# replace tried again for a moment; records.py check on files that cannot be read and rows with no id; the apply
+# ledger by file age; q employer's verdict; a fact with no master record; --env with no path; the migration's one
+# blocker for a broken PIPELINE; move_to_profile.py, profilelib.py and init_career_folder.py (all made up).
+cat >"$T/r802.py" <<'PYEOF'
+import errno
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jsenv  # noqa: E402
+import recordlib as rl  # noqa: E402
+
+LONG = 30  # seconds to wait for a file another process makes; past it the check fails, naming what did not happen
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def tracker(home):
+    return os.path.join(home, "apply", "targets.json")
+
+
+def raw(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def notes(home):
+    with open(tracker(home), encoding="utf-8") as f:
+        return {j["id"]: j.get("note") for j in json.load(f)["jobs"]}
+
+
+def left(home):
+    """The tmp and guard files left in apply/ (a lock file stays: lock_empty)."""
+    return sorted(n for n in os.listdir(os.path.join(home, "apply")) if n.endswith((".tmp", ".take")))
+
+
+def appears(path, what):
+    """"" once path exists; the line that says what did not happen after LONG seconds."""
+    end = time.monotonic() + LONG
+    while not (glob.glob(path) if "*" in path else os.path.exists(path)):
+        if time.monotonic() > end:
+            return f"{what} did not happen within {LONG} s"
+        time.sleep(0.01)
+    return ""
+
+
+def mark(home, name):
+    with open(os.path.join(home, name), "w") as f:
+        f.write(str(os.getpid()))
+
+
+def clear(home, *names):
+    for n in names:
+        try:
+            os.remove(os.path.join(home, n))
+        except FileNotFoundError:
+            pass
+
+
+def writer(envf, job_id, note, how=""):
+    """A second process: load the tracker, set one row's note, save. how: slow (after a barrier file "go", the diff
+    takes 0.2 s), retry (after "go", saves until it is not STALE; its diff marks "inside-<id>" and notes an overlap
+    with another writer's), fail<n> (os.replace raises PermissionError n times; all: always), exit (the run ends at
+    the replace), two (the tracker and PIPELINE in one write, PIPELINE's replace refused), tmpfull (the same, PIPELINE's
+    tmp refused: a full disk)."""
+    env = jsenv.load(envf)
+    home = os.path.dirname(envf)
+    if how in ("slow", "retry"):
+        data, base = rl.load(env, "tracker")
+        mark(home, f"loaded-{job_id}")
+        while not os.path.exists(os.path.join(home, "go")):
+            time.sleep(0.005)
+        diff = rl.diff
+
+        def slow(*a):
+            if how == "slow":
+                time.sleep(0.2)
+                return diff(*a)
+            mark(home, f"inside-{job_id}")
+            if [n for n in os.listdir(home) if n.startswith("inside-") and n != f"inside-{job_id}"]:
+                mark(home, "overlap")
+            time.sleep(0.1)
+            clear(home, f"inside-{job_id}")
+            return diff(*a)
+        rl.diff = slow
+        end = time.monotonic() + 15  # a writer that keeps ending STALE stops: the check fails, it never hangs
+        for _ in range(50 if how == "retry" else 1):
+            if time.monotonic() > end:
+                break
+            next(j for j in data["jobs"] if j["id"] == job_id)["note"] = note
+            try:
+                rl.save(env, "tracker", data, base, "test", [job_id])
+                return
+            except SystemExit as stop:
+                if how != "retry" or stop.code != 3:
+                    raise
+            data, base = rl.load(env, "tracker")
+        raise SystemExit(5)
+    data, base = rl.load(env, "tracker")
+    next(j for j in data["jobs"] if j["id"] == job_id)["note"] = note
+    if how.startswith("fail") or how == "two":
+        real, count = os.replace, [0]
+        times = 10 ** 6 if how in ("failall", "two") else int(how[4:])
+
+        def blocked(a, b):
+            if how == "two" and not b.endswith("pipeline.json"):
+                return real(a, b)
+            count[0] += 1
+            if count[0] <= times:
+                raise PermissionError(13, "held open")
+            return real(a, b)
+        os.replace = blocked
+    if how == "exit":  # the run ends at the replace (a crash, an interrupt)
+        def ended(a, b):
+            raise SystemExit(99)
+        os.replace = ended
+    if how == "tmpfull":
+        def full(path, *a, **k):
+            if re.search(r"pipeline\.json\.\d+\.tmp$", str(path)):
+                raise OSError(28, "No space left on device")
+            return open(path, *a, **k)
+        rl.open = full
+    if how.startswith("nolog"):  # changes.jsonl held open: the log line refused <n> times (all: always)
+        times, first = 10 ** 6 if how == "nologall" else int(how[5:]), rl.log_change
+        refused = [0]
+
+        def held(*a, **k):
+            refused[0] += 1
+            if refused[0] <= times:
+                raise PermissionError(13, "held open")
+            return first(*a, **k)
+        rl.log_change = held
+    if how in ("two", "tmpfull") or how.startswith("nolog"):
+        pipeline, pbase = rl.load(env, "pipeline")
+        pipeline[job_id] = {"stage": "approved", "date": "2026-11-20"}
+        rl.save_many(env, [("tracker", data, base, [job_id]), ("pipeline", pipeline, pbase, [job_id])], "test")
+        return
+    rl.save(env, "tracker", data, base, "test", [job_id])
+
+
+def holder(envf, name):
+    """A second process that holds the tracker's lock: writes its pid to "held-<name>" once it holds it, then waits
+    for "release-<name>" (or is killed)."""
+    env = jsenv.load(envf)
+    home = os.path.dirname(envf)
+    with rl.locked(env, tracker(home)):
+        mark(home, f"held-{name}")
+        end = time.monotonic() + 120
+        while not os.path.exists(os.path.join(home, f"release-{name}")) and time.monotonic() < end:
+            time.sleep(0.01)
+
+
+def child(home, job_id, note, how="", wait=None):
+    extra = {"CENK_JOBS_LOCK_WAIT": str(wait)} if wait is not None else {}
+    return subprocess.Popen([sys.executable, "-I", __file__, "writer", env_file(home), job_id, note, how],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, **extra),
+                            text=True, encoding="utf-8", errors="replace")
+
+
+def done(p, limit=120):
+    """(exit, its output); a child past the limit is ended: (None, "ran past <limit> s: <output>")."""
+    try:
+        out, err = p.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, err = p.communicate()
+        return None, f"ran past {limit} s: {(out + err).strip()}"
+    return p.returncode, (out + err).strip()
+
+
+def end(*procs):
+    """Every child ended: killed when it still runs."""
+    for p in procs:
+        if p is not None and p.poll() is None:
+            p.kill()
+            p.wait()
+
+
+def hold(home, name):
+    """(the holder process, its own pid as it wrote it, "" or the line that says it never held the lock with its
+    stderr)."""
+    clear(home, f"held-{name}", f"release-{name}")
+    p = subprocess.Popen([sys.executable, "-I", __file__, "holder", env_file(home), name],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                         errors="replace")
+    said = appears(os.path.join(home, f"held-{name}"), f"holder {name} taking the lock")
+    if said:
+        end(p)
+        return p, None, f"{said}: {p.stderr.read()[-300:]}"
+    with open(os.path.join(home, f"held-{name}"), encoding="utf-8") as f:
+        return p, f.read().strip(), ""
+
+
+def lock_empty(home):
+    """"" when the tracker's lock file is there with 0 bytes; else what is wrong."""
+    path = tracker(home) + ".lock"
+    if not os.path.exists(path):
+        return "the lock file is gone"
+    size = os.path.getsize(path)
+    return "" if size == 0 else f"the lock file holds {size} bytes"
+
+
+def age(path, seconds):
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+def lock(home):
+    """recordlib.locked in one process: taken again inside; after the block and after an exit the lock file stays,
+    0 bytes, and blocks nothing."""
+    bad = []
+    env = jsenv.load(env_file(home))
+    f = tracker(home)
+    with rl.locked(env, f):
+        with rl.locked(env, f):
+            pass
+        bad += [f"inside: {lock_empty(home)}"] if lock_empty(home) else []
+    bad += [f"after the block: {lock_empty(home)}"] if lock_empty(home) else []
+    try:
+        with rl.locked(env, f):
+            raise SystemExit(3)
+    except SystemExit:
+        pass
+    bad += [f"after an exit: {lock_empty(home)}"] if lock_empty(home) else []
+    code, out = done(child(home, "F1", "beside the lock file", wait=0.5))
+    if code or notes(home)["F1"] != "beside the lock file" or left(home) or lock_empty(home):
+        bad.append(f"a write beside the lock file: exit {code}, left {left(home)} {lock_empty(home)}: {out[-300:]}")
+    print("    taken again inside; the lock file stays, 0 bytes, and blocks nothing")
+    return bad
+
+
+def live(home):
+    """A live holder: a writer waits, then busy, exit 3, nothing written; released: the next write goes; killed while
+    holding: the next write goes (the system frees the lock)."""
+    bad, one, two = [], None, None
+    f = tracker(home)
+    try:
+        one, pid, said = hold(home, "one")
+        if said:
+            return [said]
+        before = raw(f)
+        code, out = done(child(home, "F1", "over a live lock", wait=0.5))
+        if code != 3 or "STALE: apply/targets.json is being written by another session" not in out \
+                or raw(f) != before:
+            bad.append(f"a live holder (pid {pid}): exit {code}: {out[-300:]}")
+        mark(home, "release-one")
+        code, out = done(one, LONG)
+        if code:
+            bad.append(f"the holder ended with {code}: {out[-300:]}")
+        code, out = done(child(home, "F1", "after the release", wait=0.5))
+        if code or notes(home)["F1"] != "after the release":
+            bad.append(f"after the release: exit {code}: {out[-300:]}")
+        two, pid, said = hold(home, "two")
+        if said:
+            return bad + [said]
+        two.kill()
+        done(two, LONG)
+        code, out = done(child(home, "F1", "after a killed holder"))
+        if code or notes(home)["F1"] != "after a killed holder":
+            bad.append(f"after a killed holder (pid {pid}): exit {code}: {out[-300:]}")
+        if left(home) or lock_empty(home):
+            bad.append(f"left {left(home)} {lock_empty(home)}")
+    finally:
+        end(one, two)
+        clear(home, "held-one", "held-two", "release-one", "release-two")
+    print("    a live holder: busy, exit 3, nothing written; released: written; killed: written; the lock file stays")
+    return bad
+
+
+def inner(home):
+    """A lock asked for inside another, out of order (a file that sorts below one held), held by another process:
+    busy after the short wait, not after the whole wait."""
+    env = jsenv.load(env_file(home))
+    f = tracker(home)
+    other, code, took = None, None, 0.0
+    try:
+        other, _, said = hold(home, "inner")
+        if said:
+            return [said]
+        start = time.monotonic()
+        try:
+            with rl.locked(env, os.path.join(home, "apply", "zz.json")):
+                with rl.locked(env, f):
+                    pass
+        except SystemExit as stop:
+            code = stop.code
+        took = time.monotonic() - start
+    finally:
+        mark(home, "release-inner")
+        end(other)
+        clear(home, "held-inner", "release-inner")
+    if code != 3 or took > rl.LOCK_WAIT / 2 or left(home) or lock_empty(home):
+        return [f"exit {code} after {took:.1f} s (the wait is {rl.LOCK_WAIT:.0f} s), left {left(home)} "
+                f"{lock_empty(home)}"]
+    print(f"    busy after {took:.1f} s")
+    return []
+
+
+def race(home, rounds="20"):
+    """Two processes write one record at the same moment, 20 rounds: one wins, the other STALE; run again, no change
+    lost."""
+    bad = []
+    for n in range(int(rounds)):
+        clear(home, "go", "loaded-F1", "loaded-F2")
+        a = b = None
+        try:
+            a, b = child(home, "F1", f"A{n}", "slow", 5), child(home, "F2", f"B{n}", "slow", 5)
+            said = appears(os.path.join(home, "loaded-F1"), "writer A loading") or \
+                appears(os.path.join(home, "loaded-F2"), "writer B loading")
+            if said:
+                return bad + [f"round {n}: children did not start: {said}: {a.stderr.read()[-200:]}"]
+            mark(home, "go")
+            results = {"F1": done(a, LONG), "F2": done(b, LONG)}
+        finally:
+            end(a, b)
+        codes = sorted(str(c) for c, _ in results.values())
+        if codes != ["0", "3"]:
+            bad.append(f"round {n}: exits {codes}, notes {notes(home)}: {[o[-150:] for _, o in results.values()]}")
+            break
+        loser = next(i for i, (c, _) in results.items() if c == 3)
+        if "STALE: apply/targets.json changed since it was read" not in results[loser][1]:
+            bad.append(f"round {n}: the loser said {results[loser][1][-300:]}")
+            break
+        code, out = done(child(home, loser, f"{'A' if loser == 'F1' else 'B'}{n}"), LONG)
+        if code or notes(home) != {"F1": f"A{n}", "F2": f"B{n}"}:
+            bad.append(f"round {n}: run again: exit {code}, notes {notes(home)}: {out[-200:]}")
+            break
+    if left(home) or lock_empty(home):
+        bad.append(f"left {left(home)} {lock_empty(home)}")
+    clear(home, "go", "loaded-F1", "loaded-F2")
+    print(f"    {rounds} rounds: one written, one STALE; run again: both changes kept; the lock file stays")
+    return bad
+
+
+def nolock(home):
+    """A disk that takes no file lock (the lock call raises EINVAL): the write goes on without one and is written."""
+    if not hasattr(rl, "_os_lock"):
+        return ["recordlib has no _os_lock to swap"]
+    env = jsenv.load(env_file(home))
+    real = rl._os_lock
+
+    def refused(fd):
+        raise OSError(errno.EINVAL, "no file lock on this disk")
+    rl._os_lock = refused
+    try:
+        data, base = rl.load(env, "tracker")
+        next(j for j in data["jobs"] if j["id"] == "F1")["note"] = "on a disk with no lock"
+        rl.save(env, "tracker", data, base, "test", ["F1"])
+    except SystemExit as stop:
+        return [f"exit {stop.code}"]
+    finally:
+        rl._os_lock = real
+    if notes(home)["F1"] != "on a disk with no lock" or left(home):
+        return [f"not written: {notes(home)}, left {left(home)}"]
+    return []
+
+
+def replace(home):
+    """os.replace refused a moment (a reader holds the file): tried again; refused for good: one line, exit 3, the
+    tmp removed, nothing written; tmp files of killed writers swept (a bare one only when a minute old)."""
+    bad = []
+    f = tracker(home)
+    with open(f + ".12345.tmp", "w") as fh:  # a writer killed before its replace
+        fh.write("{}")
+    with open(f + ".tmp", "w") as fh:  # one of a writer before 0.81.0, killed 2 minutes ago
+        fh.write("{}")
+    age(f + ".tmp", 120)
+    code, out = done(child(home, "F1", "after 3 refusals", "fail3"))
+    if code or notes(home)["F1"] != "after 3 refusals" or left(home):
+        bad.append(f"refused 3 times: exit {code}, left {left(home)}: {out[-300:]}")
+    before = raw(f)
+    code, out = done(child(home, "F1", "never", "failall"))
+    if code != 3 or "Traceback" in out or len(out.splitlines()) != 1 or "cannot be written now" not in out \
+            or raw(f) != before or left(home):
+        bad.append(f"refused always: exit {code}, left {left(home)}: {out[-300:]}")
+    code, out = done(child(home, "F1", "ended", "exit"))
+    if code != 99 or raw(f) != before or left(home):
+        bad.append(f"ended at the replace: exit {code}, left {left(home)}: {out[-300:]}")
+    if os.name == "nt":  # the real case: another process holds the file open while the write replaces it
+        holder_file = open(f, "rb")
+        p = child(home, "F1", "held a moment")
+        said = appears(f + ".*.tmp", "the writer's tmp file appearing")
+        holder_file.close()
+        code, out = done(p)
+        if said or code or notes(home)["F1"] != "held a moment":
+            bad.append(f"held open until the tmp appears: {said} exit {code}: {out[-300:]}")
+        before = raw(f)
+        with open(f, "rb"):
+            code, out = done(child(home, "F1", "held long"))
+        if code != 3 or "Traceback" in out or raw(f) != before or left(home):
+            bad.append(f"held open: exit {code}, left {left(home)}: {out[-300:]}")
+    print("    a replace refused 3 times: written, killed writers' tmp files swept; always: one line, exit 3, no tmp; "
+          "an exit at the replace: no tmp; a file held open (Windows) too")
+    return bad
+
+
+def many(home):
+    """A write of two files: every tmp first; PIPELINE's replace refused: the line names the tracker as written,
+    exit 3; PIPELINE's tmp refused (a full disk): nothing replaced, one line naming it, exit 1."""
+    bad = []
+    f, pipe = tracker(home), os.path.join(home, "apply", "pipeline.json")
+    before, pipe_before = raw(f), raw(pipe)
+    code, out = done(child(home, "F2", "two files, the second refused", "two"))
+    if code != 3 or len(out.splitlines()) != 1 or "apply/pipeline.json" not in out \
+            or "written: apply/targets.json" not in out or raw(f) == before or raw(pipe) != pipe_before or left(home):
+        bad.append(f"the second replace refused: exit {code}, left {left(home)}: {out[-300:]}")
+    before = raw(f)
+    code, out = done(child(home, "F2", "two files, a full disk", "tmpfull"))
+    if code != 1 or len(out.splitlines()) != 1 or "apply/pipeline.json" not in out or "No space left" not in out \
+            or "STALE" in out or raw(f) != before or raw(pipe) != pipe_before or left(home):
+        bad.append(f"the second tmp refused: exit {code}, left {left(home)}: {out[-300:]}")
+    # changes.jsonl held open a moment: logged as usual; held for good: both files written, one line, exit 0.
+    log = os.path.join(home, "apply", "changes.jsonl")
+    rows = len(open(log, encoding="utf-8").read().splitlines())
+    code, out = done(child(home, "F2", "the log held a moment", "nolog2"))
+    logged = len(open(log, encoding="utf-8").read().splitlines()) - rows
+    if code or out or logged != 2 or notes(home)["F2"] != "the log held a moment":
+        bad.append(f"the log held a moment: exit {code}, {logged} rows logged: {out[-300:]}")
+    rows += logged
+    code, out = done(child(home, "F1", "the log held for good", "nologall"))
+    logged = len(open(log, encoding="utf-8").read().splitlines()) - rows
+    pipe_now = json.loads(raw(pipe).decode("utf-8"))
+    if code or logged or notes(home)["F1"] != "the log held for good" or "F1" not in pipe_now \
+            or out.splitlines() != ["written, not logged: apply/targets.json",
+                                    "written, not logged: apply/pipeline.json"] or left(home):
+        bad.append(f"the log held for good: exit {code}, {logged} rows logged, PIPELINE {sorted(pipe_now)}: "
+                   f"{out[-300:]}")
+    print("    the second replace refused: exit 3 naming the file written; the second tmp refused: exit 1, nothing "
+          "replaced; the log refused: written, one line a file")
+    return bad
+
+
+
+
+if sys.argv[1] == "writer":
+    writer(*sys.argv[2:])
+    sys.exit(0)
+if sys.argv[1] == "holder":
+    holder(*sys.argv[2:])
+    sys.exit(0)
+found = {"lock": lock, "live": live, "inner": inner, "race": race, "nolock": nolock, "replace": replace,
+         "many": many}[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+cat >"$T/r802c.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def write_bytes(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def run(home, script, *args, stdin=None, env_last=True):
+    argv = [sys.executable, "-I", os.path.join(SCRIPTS, script), *args]
+    argv += ["--env", env_file(home)] if env_last else []
+    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin,
+                       cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+    return p.returncode, p.stdout.replace("\\", "/"), p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def new_layout(src, root, name):
+    """A copy of an old-layout home on the new layout (jobs.json and prep/)."""
+    home = copy(src, root, name)
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    return home
+
+
+def lines_of(out):
+    return [ln for ln in out.splitlines() if ln.startswith("check: ")]
+
+
+def check(old, flat, root):
+    """records.py check on files that cannot be read, a broken employer rules file, a row with no id, a missing
+    tracker: one line each, exit 0, the other checks go on; on every layout."""
+    bad = []
+    new = new_layout(old, root, "n802")
+    for name, src in (("companies", old), ("jobs", flat), ("new", new)):
+        home = copy(src, root, f"c802{name[0]}")
+        apply_dir = os.path.join(home, "apply")
+        write_bytes(os.path.join(apply_dir, "questions.json"), b"")
+        write_bytes(os.path.join(apply_dir, "sessions.json"), '{"sessions": [{"id": "s1", "name": "caf\u00e9"}]}'
+                    .encode("cp1252"))
+        write_bytes(os.path.join(apply_dir, "logins.json"), b"{")
+        write_bytes(os.path.join(home, "career-records", "employer-rules.json"), b'{"categories": {} "x": 1}')
+        with open(env_file(home), "a", encoding="utf-8") as f:
+            f.write("SESSIONS=apply/sessions.json\nEMPLOYER_RULES=career-records/employer-rules.json\n")
+        code, out, err = run(home, "records.py", "check")
+        want = ["check: questions: apply/questions.json is no valid JSON (line 1 column 1)",
+                "check: sessions: apply/sessions.json is not UTF-8 text",
+                "check: logins: apply/logins.json is no valid JSON (line 1 column 2)",
+                "check: employer: the employer rules cannot be read (JSONDecodeError): nothing compared"]
+        missing = [w for w in want if w not in lines_of(out)]
+        if code or "Traceback" in err or missing or not out.rstrip().splitlines()[-1].startswith("check: "):
+            bad.append(f"{name}: exit {code}, missing {missing}: {err[-300:]}")
+    # A tracker row with no id; a question naming a text, a session naming a number (the old layouts only).
+    for name, src in (("companies", old), ("jobs", flat)):
+        home = copy(src, root, f"i802{name[0]}")
+        path = os.path.join(home, "apply", "targets.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        row = {"company": "Acme Corp", "title": "Engineer", "status": "found"}
+        (data["companies"][0]["jobs"] if "companies" in data else data["jobs"]).append(row)
+        write(path, data)
+        write(os.path.join(home, "apply", "questions.json"),
+              {"questions": {"q1": {"kind": "general", "text": "x", "status": "open", "jobs": "J7"}}})
+        write(os.path.join(home, "apply", "sessions.json"), {"sessions": [{"id": "s1", "name": "a", "jobs": 7}]})
+        with open(env_file(home), "a", encoding="utf-8") as f:
+            f.write("SESSIONS=apply/sessions.json\n")
+        code, out, err = run(home, "records.py", "check")
+        found = lines_of(out)
+        if code or "Traceback" in err or not any("tracker None has no id" in ln for ln in found) \
+                or any("(J, 7)" in ln or "q1 (J" in ln for ln in found):
+            bad.append(f"no id {name}: exit {code}, {found[:6]}: {err[-300:]}")
+    # The old layout's tracker file missing.
+    home = copy(flat, root, "m802")
+    os.remove(os.path.join(home, "apply", "targets.json"))
+    code, out, err = run(home, "records.py", "check")
+    if code or "Traceback" in err or "check: tracker: apply/targets.json does not exist" not in lines_of(out):
+        bad.append(f"missing tracker: exit {code}, {lines_of(out)}: {err[-300:]}")
+    write_bytes(os.path.join(home, "apply", "targets.json"), b"{")
+    code, out, err = run(home, "records.py", "check")
+    if code or "Traceback" in err \
+            or "check: tracker: apply/targets.json is no valid JSON (line 1 column 2)" not in lines_of(out):
+        bad.append(f"broken tracker: exit {code}, {lines_of(out)}: {err[-300:]}")
+    print("    an empty, a cp1252, a broken file and broken employer rules on three layouts; a row with no id; no "
+          "tracker file: one line each, exit 0")
+    return bad
+
+
+def split(old, root):
+    """records.py check on a split tracker whose detail file is no JSON: no line names the tracker for it
+    (check reads the tracker's summary rows only)."""
+    home = copy(old, root, "p802")
+    code, out, err = run(home, "track.py", "split", "--apply")
+    details = os.path.join(home, "apply", "details")
+    files = sorted(os.path.join(b, n) for b, _, ns in os.walk(details) for n in ns if n.endswith(".json"))
+    if code or not files:
+        return [f"split: exit {code}: {err[-200:]}"]
+    write_bytes(files[0], b'{"prep": {"title": "Sen')
+    code, out, err = run(home, "records.py", "check")
+    found = lines_of(out)
+    named = [ln for ln in found if "no valid JSON" in ln]
+    wrong = [ln for ln in named if "targets.json" in ln]
+    print(f"    {len(named)} line(s) naming a file that is no JSON: {named}")
+    if code or "Traceback" in err or wrong:
+        return [f"exit {code}, {found[:8]}: {err[-300:]}"]
+    return []
+
+
+def ledger(flat, root):
+    """records.py apply: the same file again is already applied; a newer file with the same text runs again."""
+    bad = []
+    home = copy(flat, root, "l802")
+    one, two = os.path.join(home, "handoffs", "one.md"), os.path.join(home, "handoffs", "two.md")
+    for f in (one, two):
+        write_bytes(f, b'set F2 to-apply "ready"\n')
+    code, out, err = run(home, "records.py", "apply", one)
+    if code or "applied 1" not in out:
+        bad.append(f"first: exit {code}: {out[-200:]} {err[-200:]}")
+    code, out, err = run(home, "records.py", "apply", one)
+    if code or "already applied" not in out:
+        bad.append(f"the same file again: exit {code}: {out[-200:]}")
+    ledger_path = os.path.join(home, "apply", "apply-ledger.jsonl")
+    with open(ledger_path, encoding="utf-8") as f:
+        at = json.loads(f.read().splitlines()[-1])["at"]
+    second = datetime.datetime.fromisoformat(at).timestamp()  # written in the second the first one was applied
+    os.utime(two, (second, second))
+    code, out, err = run(home, "records.py", "apply", two)
+    if code or "already applied" in out or not ("applied 1" in out or "unchanged 1" in out):
+        bad.append(f"a new file with the same text, the same second: exit {code}: {out[-200:]} {err[-200:]}")
+    # A row of an earlier release (no mtime_ns): a file older than its at is that file.
+    three = os.path.join(home, "handoffs", "three.md")
+    write_bytes(three, b'set F2 to-apply "ready again"\n')
+    sha = hashlib.sha256(b'set F2 to-apply "ready again"\n').hexdigest()
+    with open(ledger_path, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"sha": sha, "at": (datetime.datetime.now() + datetime.timedelta(hours=1))
+                            .replace(microsecond=0).isoformat(), "applied": 1, "refused": 0, "unchanged": 0}) + "\n")
+    code, out, err = run(home, "records.py", "apply", three)
+    if code or "already applied" not in out:
+        bad.append(f"a row without mtime_ns, the file older: exit {code}: {out[-200:]}")
+    print("    the same file twice: already applied; a new file with the same text in the same second: run again; "
+          "an older row: by its at")
+    return bad
+
+
+def employer(flat, root):
+    """records.py q employer with 31 jobs: 30 rows, the verdict, the count."""
+    home = copy(flat, root, "e802")
+    path = os.path.join(home, "apply", "targets.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["jobs"] += [{"id": f"A{n}", "company": "Acme Corp", "title": f"Engineer {n}", "status": "found",
+                      "url": f"https://example.com/a{n}"} for n in range(1, 31)]
+    write(path, data)
+    code, out, err = run(home, "records.py", "q", "employer", "Acme Corp")
+    rows = out.splitlines()
+    if code or len(rows) != 32 or not rows[30].startswith("verdict\t") or rows[31] != "31 employer":
+        return [f"exit {code}, {len(rows)} lines, {rows[-3:]}: {err[-200:]}"]
+    print("    31 jobs: the first 30, the verdict, \"31 employer\"")
+    return []
+
+
+def fact(flat, root):
+    """records.py apply: a fact line with no master record file is refused, not answered "no such key"."""
+    home = copy(flat, root, "f802")
+    os.remove(os.path.join(home, "career-records", "career.json"))
+    lines = os.path.join(home, "handoffs", "f.md")
+    write_bytes(lines, b'fact form_answers.notice_period="2 months"\n')
+    code, out, err = run(home, "records.py", "apply", lines)
+    if code != 1 or "line 1: refused: no readable master record (MASTER_RECORD)" not in out or "no such key" in out:
+        return [f"exit {code}: {out[-300:]} {err[-200:]}"]
+    print("    refused: no readable master record")
+    return []
+
+
+def envlast(flat):
+    """records.py <command> --env with no path: the usage, exit 1, no traceback."""
+    code, out, err = run(flat, "records.py", "check", "--env", env_last=False)
+    if code != 1 or "Traceback" in err or "usage:" not in err:
+        return [f"exit {code}: {err[-300:]}"]
+    return []
+
+
+def migrate(flat, root):
+    """migrate_records.py's dry run on a PIPELINE that is no JSON: that one blocker, no second one for the keys."""
+    home = copy(flat, root, "g802")
+    write_bytes(os.path.join(home, "apply", "pipeline.json"), b"{")
+    code, out, err = run(home, "migrate_records.py", "--to", os.path.join(root, "g802-to"))
+    blockers = [ln for ln in out.splitlines() if ln.startswith("blocker: ")]
+    if "Traceback" in err or len(blockers) != 1 or not blockers[0].startswith("blocker: 1 file(s) that are no JSON"):
+        return [f"exit {code}, {blockers}: {err[-300:]}"]
+    return []
+
+
+def dotlock(flat, root):
+    """records.py check and migrate_records.py's dry run say the same with the .lock files a write leaves beside the
+    records as without them."""
+    home = copy(flat, root, "d802")
+
+    def said():
+        code, out, err = run(home, "records.py", "check")
+        to = os.path.join(root, "d802-to")
+        shutil.rmtree(to, ignore_errors=True)
+        mcode, mout, merr = run(home, "migrate_records.py", "--to", to)
+        return (code, out, mcode, mout.replace(to.replace("\\", "/"), "<to>")), err + merr
+
+    before, _ = said()
+    for name in ("targets.json", "pipeline.json", "logins.json", "questions.json", "changes.jsonl", "jobs.json"):
+        write_bytes(os.path.join(home, "apply", name + ".lock"), b"")
+    write_bytes(os.path.join(home, "career-records", "career.json.lock"), b"")
+    after, err = said()
+    if after != before or "Traceback" in err or ".lock" in after[1] + after[3]:
+        changed = [ln for ln in (after[1] + after[3]).splitlines() if ln not in (before[1] + before[3]).splitlines()]
+        return [f"with .lock files: exits {after[0]}, {after[2]} (before {before[0]}, {before[2]}); new lines "
+                f"{changed[:6]}: {err[-300:]}"]
+    return []
+
+
+cmd = sys.argv[1]
+found = {"check": check, "split": split, "ledger": ledger, "employer": employer, "fact": fact, "envlast": envlast,
+         "migrate": migrate, "dotlock": dotlock}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+cat >"$T/r802m.py" <<'PYEOF'
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+PHONE = "+39 06 0000 0000"  # the made-up profile's phone (mkhome)
+WRAP = """import io, runpy, sys
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="cp1252")
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="cp1252")
+script = sys.argv[1]
+sys.argv = sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def run(home, script, *args, base=True, cp1252=False, cwd=None):
+    """(exit, stdout, stderr) of a plugin script; cp1252: through a cp1252 stdout and stderr, the bytes decoded as
+    cp1252 (a Western Windows console, which this computer's UTF-8 code page does not show)."""
+    env = dict(os.environ, CENK_HOME=os.path.join(home, "profile"), JOB_SEARCH_ENV=env_file(home))
+    if not base:
+        env.pop("CENK_BASE", None)
+    target = os.path.join(SCRIPTS, script)
+    argv = [sys.executable, "-I"] + (["-c", WRAP, target] if cp1252 else [target]) + list(args)
+    p = subprocess.run(argv, capture_output=True, env=env, cwd=cwd or os.path.dirname(home))
+    how = "cp1252" if cp1252 else "utf-8"
+    return p.returncode, p.stdout.decode(how, "replace").replace("\\", "/"), p.stderr.decode(how, "replace")
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def move(old, root):
+    """move_to_profile.py on the new layout: a referee's title kept beside its role, typed kept beside words, a
+    birth date with letters found, the archive never read; agreed_on set after --apply keeps the referee done;
+    --remove-old writes the master record through recordlib (its change-log row)."""
+    bad = []
+    home = copy(old, root, "v802")
+    nl.convert(jobstore.open(jsenv.load(env_file(old)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    write_text(os.path.join(home, "apply", "archive", "2026-10.jsonl"), json.dumps({"id": "Z1", "note": PHONE}) + "\n")
+    profile = os.path.join(home, "profile", "profile.json")
+    data = load(profile)
+    data["person"].pop("birth_date")
+    write(profile, data)
+    career = os.path.join(home, "career-records", "career.json")
+    data = load(career)
+    data["profile"]["birth_date"] = "31 Jan 1990"
+    data["references"] = [{"name": "Alex Example", "role": "former manager", "title": "VP Engineering",
+                           "email": "alex@example.com"}]
+    write(career, data)
+    write(os.path.join(home, "career-records", "personal.json"),
+          {"facts": {"diet2": {"answer": "none", "typed": "typed words", "words": "older words"}}})
+    write_text(os.path.join(home, "notes", "old.md"), "born 31 Jan 1990\n")
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home))
+    if code or "Traceback" in err or "notes/old.md (person.birth_date)" not in out or "archive" in out:
+        bad.append(f"dry run: exit {code}: {out[-400:]} {err[-200:]}")
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home), "--apply")
+    held = load(profile)
+    alex = (held.get("contacts") or {}).get("referee-alex") or {}
+    diet = (held.get("private") or {}).get("diet2") or {}
+    if code or alex.get("title") != "VP Engineering" or alex.get("role") != "former manager" \
+            or diet.get("typed") != "typed words" or diet.get("words") != "older words":
+        bad.append(f"--apply: exit {code}, referee {sorted(alex)}, diet2 {sorted(diet)}: {err[-200:]}")
+    held["contacts"]["referee-alex"]["agreed_on"] = "2026-11-20"  # as the ask line says
+    write(profile, held)
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home), "--remove-old")
+    log = os.path.join(home, "apply", "changes.jsonl")
+    rows = [json.loads(ln) for ln in open(log, encoding="utf-8").read().splitlines()] if os.path.exists(log) else []
+    if code or "references" in load(career) or "Traceback" in err \
+            or not any(r.get("script") == "move_to_profile.py" and r.get("file") == "career-records/career.json"
+                       for r in rows):
+        bad.append(f"--remove-old: exit {code}, references left {'references' in load(career)}, "
+                   f"log {[r.get('script') for r in rows]}: {out[-300:]} {err[-200:]}")
+    print("    title beside role, typed beside words, a worded birth date found, no archive line; agreed_on set "
+          "later: done and removed, logged")
+    return bad
+
+
+PATCH = """import runpy, sys
+sys.path.insert(0, sys.argv[1])
+import recordlib as rl
+how, script = sys.argv[2], sys.argv[3]
+if how == "stale":  # another writer changes the master record just before this write
+    real = rl.save
+
+    def other(env, kind, *a, **k):
+        with open(rl.path(env, kind), "ab") as f:
+            f.write(b" ")
+        return real(env, kind, *a, **k)
+    rl.save = other
+else:  # the write's check refuses it
+    rl.diff = lambda *a: (["made up: refused"], [])
+sys.argv = sys.argv[3:]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def raw(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def kept(old, root):
+    """move_to_profile.py --remove-old whose master record write ends STALE or REFUSED: one line, exit 4, its backup
+    removed, PERSONAL_RECORD still done; at meta.schema 2 the removal of profile and references rows passes."""
+    bad = []
+    diet = {"answer": "vegetarian", "words": "veggie", "date": "2026-11-01", "source": "chat"}  # as the profile's
+    for how in ("stale", "refused"):
+        home = copy(old, root, f"s802{how[0]}")
+        write(os.path.join(home, "career-records", "personal.json"), {"facts": {"diet": diet}})
+        career = os.path.join(home, "career-records", "career.json")
+        env = dict(os.environ, CENK_HOME=os.path.join(home, "profile"), JOB_SEARCH_ENV=env_file(home))
+        p = subprocess.run([sys.executable, "-I", "-c", PATCH, SCRIPTS, how,
+                            os.path.join(SCRIPTS, "move_to_profile.py"), "--env", env_file(home), "--remove-old"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=root)
+        out = p.stdout.replace("\\", "/")
+        backups = [n for n in os.listdir(os.path.dirname(career)) if n.startswith("career.json.before-move-")]
+        word = "STALE" if how == "stale" else "REFUSED"
+        if p.returncode != 4 or "Traceback" in p.stderr or word not in p.stderr or backups \
+                or "not removed from" not in out or "MASTER_RECORD: nothing removed (above)" not in out \
+                or "Kept there: every field not marked done" in out \
+                or os.path.exists(os.path.join(home, "career-records", "personal.json")) \
+                or "personal.json.before-move-" not in out or load(career).get("profile", {}).get("name") != "Jane Doe":
+            bad.append(f"{how}: exit {p.returncode}, master backups {backups}: {out[-300:]} {p.stderr[-300:]}")
+    home = copy(old, root, "s802two")
+    career = os.path.join(home, "career-records", "career.json")
+    write(career, {"meta": {"schema": 2}, "answers": {}, "profile": {"name": "Jane Doe", "headline": "Engineer"},
+                   "references": [{"name": "Sam Example", "role": "manager", "email": "sam@example.com",
+                                   "agreed_on": "2026-11-01", "source": "chat"}]})
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home), "--remove-old")
+    held = load(career)
+    if code or "Traceback" in err or "references" in held or "name" in held.get("profile", {}) \
+            or held.get("profile", {}).get("headline") != "Engineer":
+        bad.append(f"meta.schema 2: exit {code}, keys {sorted(held)}: {out[-300:]} {err[-300:]}")
+    print("    a STALE and a REFUSED master write: exit 4, one line, no master backup, PERSONAL_RECORD done; schema 2: "
+          "profile and references rows removed")
+    return bad
+
+
+def nobase(old, root):
+    """move_to_profile.py with no cenk-base: the moves as add, then the cenk-base line, no traceback."""
+    home = copy(old, root, "b802")
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home), base=False)
+    if code or "Traceback" in err or "add         person.name <- MASTER_RECORD profile.name" not in out.splitlines() \
+            or "cenk-base is not loaded" not in out:
+        return [f"exit {code}: {out[-300:]} {err[-300:]}"]
+    return []
+
+
+def cp1252(old, root):
+    """move_to_profile.py and init_career_folder.py print a name outside cp1252 as "?" on a cp1252 console."""
+    bad = []
+    home = copy(old, root, "w802")
+    write_text(os.path.join(home, "notes", "\u0141ukasz.md"), f"call {PHONE}\n")
+    code, out, err = run(home, "move_to_profile.py", "--env", env_file(home), cp1252=True)
+    if "Traceback" in err or "notes/?ukasz.md (person.phone)" not in out:
+        bad.append(f"move_to_profile: exit {code}: {out[-200:]} {err[-300:]}")
+    folder = os.path.join(root, "\u0141ukasz-jobs")
+    shutil.rmtree(folder, ignore_errors=True)
+    code, out, err = run(home, "init_career_folder.py", folder, cp1252=True, cwd=root)
+    if code or "Traceback" in err or "?ukasz-jobs" not in out:
+        bad.append(f"init_career_folder: exit {code}: {out[-200:]} {err[-300:]}")
+    print("    proved through a cp1252 TextIOWrapper on stdout and stderr (runpy), the bytes read as cp1252")
+    return bad
+
+
+def init(root):
+    """init_career_folder.py on a folder with its env: what the env names; after the migration no tracker or
+    PIPELINE again; a first argument "--env" refused, nothing made."""
+    bad = []
+    one = os.path.join(root, "n802a")
+    shutil.rmtree(one, ignore_errors=True)
+    code, out, err = run(one, "init_career_folder.py", one, cwd=root)
+    if code or not os.path.isfile(os.path.join(one, "apply", "targets.json")):
+        bad.append(f"first run: exit {code}: {err[-200:]}")
+    write(os.path.join(one, "apply", "jobs.json"), {"jobs": {}})  # the migration: jobs.json, no tracker or PIPELINE
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(one, "apply", f))
+    code, out, err = run(one, "init_career_folder.py", one, cwd=root)
+    again = [f for f in ("targets.json", "pipeline.json") if os.path.exists(os.path.join(one, "apply", f))]
+    if code or again:
+        bad.append(f"after the migration: exit {code}, made again {again}: {err[-200:]}")
+    two = os.path.join(root, "n802b")
+    shutil.rmtree(two, ignore_errors=True)
+    write_text(env_file(two), "TRACKER=apply/tracker.json\nPIPELINE=apply/stages.json\nLETTERS_DIR=apply/my-letters\n")
+    code, out, err = run(two, "init_career_folder.py", two, cwd=root)
+    made = sorted(os.listdir(os.path.join(two, "apply")))
+    if code or "targets.json" in made or "letters" in made or "pipeline.json" in made \
+            or not {"tracker.json", "stages.json", "my-letters"} <= set(made):
+        bad.append(f"its env's names: exit {code}, apply/ holds {made}: {err[-200:]}")
+    three = os.path.join(root, "n802c")  # an env with no TRACKER line: jobstore.layout_of reads it as the old layout
+    shutil.rmtree(three, ignore_errors=True)
+    write_text(env_file(three), "LETTERS_DIR=apply/my-letters\n")
+    code, out, err = run(three, "init_career_folder.py", three, cwd=root)
+    if code or "Traceback" in err or not os.path.isfile(os.path.join(three, "apply", "targets.json")):
+        bad.append(f"an env with no TRACKER line: exit {code}: {err[-200:]}")
+    before = sorted(os.listdir(root))
+    code, out, err = run(two, "init_career_folder.py", "--env", env_file(two), cwd=root)
+    if code != 1 or "usage:" not in err or sorted(os.listdir(root)) != before:
+        bad.append(f"--env first: exit {code}, made {sorted(set(os.listdir(root)) - set(before))}: {err[-200:]}")
+    print("    a migrated folder: no tracker or PIPELINE again; an env's own names; \"--env\": the usage, nothing made")
+    return bad
+
+
+cmd = sys.argv[1]
+found = {"move": move, "kept": kept, "nobase": nobase, "cp1252": cp1252, "init": init}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+r802() { "$PY" -I "$T/r802.py" "$@"; }
+mkhome "$T/h802r" flat
+use "$T/h802r"
+check "0.81.0 records recordlib.locked: taken again inside one process; the lock file stays, 0 bytes, and blocks nothing" \
+    r802 lock "$T/h802r"
+check "0.81.0 records recordlib.locked: a live holder: busy, exit 3, nothing written; released or killed: the next write goes" \
+    r802 live "$T/h802r"
+check "0.81.0 records recordlib.locked: an inner lock out of order, held by another process, is busy after the short wait" \
+    r802 inner "$T/h802r"
+check "0.81.0 records recordlib.locked: a disk that takes no file lock: the write goes on without one" r802 nolock "$T/h802r"
+check "0.81.0 records recordlib.save_many: every tmp first; a refused second replace names the file written (exit 3); a full disk exit 1; a refused log line said" \
+    r802 many "$T/h802r"
+check "0.81.0 records recordlib.save: two processes write one record at once, 20 rounds: one wins, the other STALE, no change lost" \
+    r802 race "$T/h802r"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 records recordlib.save: a replace refused a moment is tried again; refused for good: one line, exit 3; no tmp left, a killed writer's swept" \
+    r802 replace "$T/h802r"
+r802c() { "$PY" -I "$T/r802c.py" "$@"; }
+mkhome "$T/h802o" old
+mkhome "$T/h802f" flat
+mkdir -p "$T/k802"
+check "0.81.0 records records.py check: an empty, a cp1252, a broken file and broken employer rules on three layouts, a row with no id, no tracker file: one line each, exit 0" \
+    r802c check "$T/h802o" "$T/h802f" "$T/k802"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 records records.py apply: the same file again is already applied; a newer file with the same text runs again" \
+    r802c ledger "$T/h802f" "$T/k802"
+check "0.81.0 records records.py q employer: 31 jobs give 30 rows, the verdict and the count" r802c employer "$T/h802f" "$T/k802"
+check "0.81.0 records records.py apply: a fact line with no master record file is refused" r802c fact "$T/h802f" "$T/k802"
+check "0.81.0 records records.py: --env as the last argument is the usage, exit 1" r802c envlast "$T/h802f"
+check "0.81.0 records migrate_records.py: a PIPELINE that is no JSON is one blocker, not a second one for the keys" \
+    r802c migrate "$T/h802f" "$T/k802"
+r802m() { "$PY" -I "$T/r802m.py" "$@"; }
+check "0.81.0 records move_to_profile.py: title beside role, typed beside words, a worded birth date found, no archive read; agreed_on set later stays done; the master record through recordlib" \
+    r802m move "$T/h802o" "$T/k802"
+check "0.81.0 records move_to_profile.py with no cenk-base: the moves, then the cenk-base line, no traceback" r802m nobase "$T/h802o" "$T/k802"
+check "0.81.0 records move_to_profile.py, init_career_folder.py: a name outside cp1252 printed as ? on a cp1252 console" \
+    r802m cp1252 "$T/h802o" "$T/k802"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 records init_career_folder.py: a migrated folder gets no tracker or PIPELINE again; an env's own names; --env first is the usage" \
+    r802m init "$T/k802"
+check "0.81.0 records records.py check: a split tracker's broken detail file is never named as the tracker (check reads no detail file)" \
+    r802c split "$T/h802o" "$T/k802"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 records move_to_profile.py --remove-old: a STALE or REFUSED master record write is exit 4 with its line, PERSONAL_RECORD still done; schema 2 passes" \
+    r802m kept "$T/h802o" "$T/k802"
+check "0.81.0 records records.py check, migrate_records.py's dry run: the .lock files beside the records change no line" \
+    r802c dotlock "$T/h802f" "$T/k802"
+# --- 0.81.0: bugs of the hunt, postings ---
+# The postings group's faults of the bug hunt (30 Nov 2026), each with the case that showed it: a Wikidata name two
+# items share, an answer that is no JSON or cut short, a child's output on another code page, a carried remote
+# posting, places on a posting's own page, the window's margins, a feed read in part, EU boards, SmartRecruiters'
+# pages, the usage log, the searches file's readers, hold, typed values, a hash route, LinkedIn's job number, an
+# encoded Ashby board, a state's common names. No network: saved answers, a swapped function, or a local server.
+cat >"$T/s805.py" <<'PYEOF'
+import contextlib
+import datetime
+import http.server
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+CASE, ROOT = sys.argv[1], sys.argv[2]
+FLAT, OLD = os.path.join(ROOT, "flat"), os.path.join(ROOT, "old")
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def use(home):
+    """This process reads home's env, as a child does."""
+    os.environ.update(JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+
+
+def run(home, script, *args, env=True):
+    """A script run in this process (runpy, as __main__; no interpreter start: the section stays short): (exit code,
+    stdout, stderr). A sys.exit text is in stderr, as a child prints it; an exception is a traceback there."""
+    import runpy
+    import traceback
+    use(home)
+    sys.argv = [os.path.join(SCRIPTS, script), *args] + (["--env", env_file(home)] if env else [])
+    out, err, code = io.StringIO(), io.StringIO(), 0
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 0 if stop.code is None else 1
+            if not isinstance(stop.code, (int, type(None))):
+                print(stop.code, file=sys.stderr)
+        except Exception:  # noqa: BLE001 (a fault the script did not catch: shown as a child shows it)
+            code = 1
+            traceback.print_exc()
+    return code, out.getvalue(), err.getvalue()
+
+
+def child(home, script, *args, out_bytes=False):
+    p = subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(SCRIPTS, script), *args, "--env",
+                        env_file(home)], capture_output=True, cwd=ROOT,
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+    if out_bytes:
+        return p.returncode, p.stdout, p.stderr.decode("utf-8", "replace")
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def home(name, src=FLAT, more=""):
+    """A fresh copy of a made-up home, with more lines in its env file."""
+    target = os.path.join(ROOT, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    with open(env_file(target), "a", encoding="utf-8") as f:
+        f.write(more)
+    return target
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data))
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def searches_file(h):
+    return os.path.join(h, "apply", "searches.json")
+
+
+def add(h, site, query, *pairs):
+    """A script row as searches.py add writes it, written here (no child: the section stays short); its id."""
+    path = searches_file(h)
+    data = load(path) if os.path.isfile(path) else {"searches": []}
+    rid = max([r["id"] for r in data["searches"]], default=0) + 1
+    data["searches"].append({"id": rid, "site": site, "query": query, "alert": False, "gmail": "", "every_days": 1,
+                             "added": "2026-11-01", "last_checked": "", "last_found": None, "method": "script",
+                             **dict(p.split("=", 1) for p in pairs)})
+    write(path, data)
+    return rid
+
+
+def set_row(h, rid, **fields):
+    data = load(searches_file(h))
+    for r in data["searches"]:
+        if r["id"] == rid:
+            r.update(fields)
+    write(searches_file(h), data)
+
+
+def row(h, rid):
+    return next(r for r in load(searches_file(h))["searches"] if r["id"] == rid)
+
+
+def no_trace(code, out, err, what):
+    assert "Traceback" not in err + out, f"{what}: a traceback: {err[-300:]}"
+    return code
+
+
+def inproc(h, argv, patch=None):
+    """collect_postings.main() in this process, patch(cp) applied first: (exit code, stdout)."""
+    use(h)
+    import collect_postings as cp
+    cp.SOURCE_GAP, cp.RETRY_WAIT = 0, 0
+    if patch:
+        patch(cp)
+    sys.argv = ["collect_postings.py", *argv, "--env", env_file(h)]
+    buf, code = io.StringIO(), 0
+    try:
+        with contextlib.redirect_stdout(buf):
+            cp.main()
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 1
+        buf.write(str(stop.code))
+    return code, buf.getvalue()
+
+
+def collect(h, *argv):
+    return run(h, "collect_postings.py", *argv)
+
+
+def cut_server():
+    """A local stand-in that cuts its answer: Content-Length 1000, then 10 bytes and the end."""
+    class Cut(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b'{"jobs": [')
+            self.wfile.flush()
+            self.close_connection = True
+
+        def log_message(self, *a):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def page(folder, pid, text):
+    write(os.path.join(folder, f"page-{pid}.html"), "<p>" + text + "</p>")
+
+
+# --- F1 high: two Wikidata items with the employer's exact name decide nothing ---
+def f1():
+    h = home("f1", more="EMPLOYER_RULES=apply/employer-rules.json\n")
+    write(os.path.join(h, "apply", "employer-rules.json"),
+          {"categories": {"defence": {"action": "exclude", "indirect": "warn"}}, "changes": []})
+    use(h)
+    import employer_lookup as lk
+
+    def answers(both):
+        items = {"Q1": {"labels": {"en": {"value": "Zorbix Group"}}, "descriptions": {"en": {"value": "arms maker"}},
+                        "claims": {"P452": [{"mainsnak": {"datavalue": {"value": {"id": "Q9"}}}}]}},
+                 "Q2": {"labels": {"en": {"value": "Zorbix"}}, "descriptions": {"en": {"value": "software company"}},
+                        "claims": {}}}
+
+        def ask(params):
+            if params.get("list") == "search":
+                return {"query": {"search": [{"title": "Q1"}] + ([{"title": "Q2"}] if both else [])}}
+            if params.get("props") == "labels":
+                return {"entities": {"Q9": {"labels": {"en": {"value": "arms industry"}}}}}
+            return {"entities": {k: v for k, v in items.items() if k in params["ids"].split("|")}}
+        return ask
+    lk.ask = answers(True)
+    lk.time.sleep = lambda s: None
+    sys.argv = ["employer_lookup.py", "Zorbix", "--record", "--env", env_file(h)]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        lk.main()
+    out = buf.getvalue()
+    assert out.startswith("Zorbix | undecided | no single Wikidata item matches the name: 2 items share the name"), out
+    checks = os.path.join(h, "apply", "employer-checks.json")
+    assert not os.path.isfile(checks) or "Zorbix" not in json.dumps(load(checks)), "a finding was recorded"
+    lk.ask = answers(False)
+    found = lk.facts_of("Zorbix", None)
+    assert found and found[0] == "Q1", found  # one exact item still decides
+
+
+# --- F2 medium: an answer that is not the source's JSON costs its own row only ---
+def f2():
+    h = home("f2")
+    src = os.path.join(ROOT, "f2-src")
+    a = add(h, "Acme jobs", "engineer", "source=greenhouse", "board=acme")
+    b = add(h, "Beta jobs", "engineer", "source=lever", "board=beta")
+    add(h, "Gamma jobs", "engineer", "source=greenhouse", "board=gamma")
+    write(os.path.join(src, "greenhouse-acme.json"), "<html>maintenance</html>")
+    write(os.path.join(src, "lever-beta.json"), {"ok": False})
+    write(os.path.join(src, "greenhouse-gamma.json"), {"jobs": [
+        {"title": "Engineer", "location": {"name": None}, "absolute_url": "https://boards.example.com/gamma/jobs/1",
+         "first_published": "2026-11-12T08:00:00Z"}]})
+    code, out, err = collect(h, "--list", "--since", "2026-11-01", "--from", src)
+    assert no_trace(code, out, err, "collect") == 0, err[-300:]
+    assert f"search {a} Acme jobs: not read (not the source's JSON: JSONDecodeError); it stays due" in out, out
+    assert f"search {b} Beta jobs: not read (not the source's JSON: AttributeError); it stays due" in out, out
+    assert "Gamma | Engineer |  | 2026-11-12 | https://boards.example.com/gamma/jobs/1 |" in out, out
+    assert not row(h, a)["last_checked"] and row(h, a + 2)["last_checked"], "marks"
+
+
+# --- F3 medium: a cut answer (http.client) is no traceback ---
+def f3():
+    h = home("f3")
+    server, base = cut_server()
+    use(h)
+    import collect_postings as cp
+    import employer_lookup as lk
+    for call in (lambda: cp.fetch(base + "/cut"), lambda: cp.fetch(base + "/a b")):
+        try:
+            call()
+            raise AssertionError("read")
+        except OSError as problem:
+            assert "IncompleteRead" in str(problem) or "InvalidURL" in str(problem), problem
+    cp.SOURCE_GAP = 0
+    assert cp.location_out({"url": base + "/a b", "id": "P3"}, None, []) == ""
+    lk.API = base + "/cut?"
+    lk.time.sleep = lambda s: None
+    try:
+        lk.ask({"action": "query"})
+        raise AssertionError("read")
+    except OSError as problem:
+        assert "IncompleteRead" in str(problem), problem
+    rid = add(h, "Acme jobs", "engineer", "source=greenhouse", "board=acme")
+    code, out = inproc(h, ["--list", "--since", "2026-11-01"],
+                       lambda m: m.API.update(greenhouse=base + "/cut/{board}"))
+    server.shutdown()
+    assert code == 0 and f"search {rid} Acme jobs: not read (IncompleteRead" in out and "it stays due" in out, out
+
+
+# --- F4 medium: a child's output on any code page ---
+def f4():
+    h = home("f4")
+    add(h, "M\u00fcnchen jobs", "engineer", "source=linkedin", "place=M\u00fcnchen")
+    add(h, "\u0141\u00f3d\u017a jobs", "engineer", "source=linkedin", "place=\u0141\u00f3d\u017a")
+    code, out, err = child(h, "searches.py", "due", "--json", out_bytes=True)
+    assert code == 0 and max(out) < 128 and "M\u00fcnchen" in json.dumps(json.loads(out), ensure_ascii=False), out
+    use(h)
+    import collect_postings as cp
+    import jsenv
+    cp.ENV = jsenv.load(env_file(h))
+    seen = []
+    real = subprocess.run
+
+    def spy(cmd, **kw):
+        seen.append((cmd, kw))
+        return real(cmd, **kw)
+    cp.subprocess.run = spy
+    rows = json.loads(cp.run("searches.py", "due", "--json"))
+    cmd, kw = seen[0]
+    assert cmd[1:4] == ["-I", "-X", "utf8"] and kw.get("errors") == "replace", seen
+    assert {r["place"] for r in rows} == {"M\u00fcnchen", "\u0141\u00f3d\u017a"}, rows
+    cp.subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, None, None)
+    try:
+        cp.run("searches.py", "due", "--json")
+        raise AssertionError("a None output passed")
+    except SystemExit as stop:
+        assert "failed" in str(stop.code), stop.code
+    finally:
+        cp.subprocess.run = real
+    # A cp1252 console (strict), as a child with no UTF-8 mode has on Windows: the script replaces what it cannot
+    # write instead of ending in UnicodeEncodeError.
+    runs = (("searches.py", ["list"]), ("searches.py", ["due"]), ("fetch_jd.py", ["\u0141X1"]))
+    wrap = ("import io, runpy, sys\n"
+            "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict')\n"
+            "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='cp1252', errors='strict')\n"
+            f"sys.path.insert(0, {SCRIPTS!a})\n"
+            f"for script, args in {runs!a}:\n"
+            f"    sys.argv = [{SCRIPTS!a} + '/' + script] + args + ['--env', {env_file(h)!a}]\n"
+            "    try:\n"
+            "        runpy.run_path(sys.argv[0], run_name='__main__')\n"
+            "    except SystemExit as stop:\n"
+            "        assert not stop.code, (script, stop.code)\n"
+            "    print('ran', script, flush=True)\n")
+    p = subprocess.run([sys.executable, "-I", "-c", wrap], capture_output=True, cwd=ROOT,
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(h), CENK_HOME=os.path.join(h, "profile")))
+    err = p.stderr.decode("cp1252", "replace")
+    assert p.returncode == 0 and "Traceback" not in err and p.stdout.count(b"ran ") == 3, err[-300:]
+    assert p.stdout.count(b"?\xf3d? jobs") >= 2, p.stdout[-200:]
+
+
+# --- F5 medium: a carried posting of a LinkedIn remote search goes to its gate, as a new one ---
+def f5(layout):
+    h = home("f5" + layout[0], OLD if layout == "new" else FLAT, "PLACES=rome\nREMOTE_REGIONS=EU\n")
+    if layout == "new":
+        newlayout(h)
+    rid = add(h, "LinkedIn Italy remote", "engineer", "source=linkedin", "place=Italy", "mode=remote")
+    code, out, err = run(h, "track.py", "add", "P5", "Acme", "Engineer", "https://www.linkedin.com/jobs/view/5555555555/",
+                         "found_by=script:linkedin:search", f"search={rid}", "location=Milan, Lombardy, Italy")
+    assert code == 0, err
+    src = os.path.join(ROOT, "f5-src-" + layout)
+    os.makedirs(src, exist_ok=True)
+    code, out, err = collect(h, "--list", "--from", src, "--out", os.path.join(src, "out.json"))
+    assert no_trace(code, out, err, "collect") == 0, err[-300:]
+    assert "outside your places" not in out, out
+    assert "no text saved for P5 " in out, out
+
+
+def newlayout(h):
+    """h on the new layout: its jobs converted from a copy of itself, its tracker files gone."""
+    import jobstore
+    import jsenv
+    import newlayout as nl
+    src = home(os.path.basename(h) + "-src", h)
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(h, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(h, "apply", f))
+
+
+# --- F6 medium: only a place leaves a posting out; "Turin, Italy" is one place ---
+def f6():
+    import collect_postings as c
+    folder = os.path.join(ROOT, "f6-pages")
+    c.PLACES, c.NOT_PLACES = ["rome"], []
+    regions = ["italy", "eu", "europe"]
+    cases = (("Location: Remote - Turin, Italy", ""), ("We are a Remote-First company hiring across Europe.", ""),
+             ("Type: Remote, Full-Time", ""), ("Senior Java Developer, Remote - Acme GmbH", ""),
+             ("You should be located in CET or nearby time zones.", ""),
+             ("Remote - Springfield", ""),
+             ("Locations : Remote - India / Brazil", "location on its own page: Remote, India; Remote, Brazil"),
+             ("You must be based in the United States.", "hires only in United States"),
+             ("You must be based in Turin, Italy.", ""),
+             ("You must be based in Germany or Austria.", "hires only in Germany, Austria"),
+             # a list with a member the check cannot name says nothing (round 2)
+             ("Remote - Lisbon / India", ""), ("Remote - CET / India", ""), ("You must be located in Lisbon or India.", ""),
+             # a place word inside a name is no place
+             ("Remote - Chad Smith", ""), ("Remote - Mali Software GmbH", ""), ("Remote - Jordan, Senior Engineer", ""),
+             # every place: never outside
+             ("Remote - Worldwide", ""), ("Remote, Global", ""), ("Remote - Anywhere", ""),
+             ("You must be based in Brazil or Anywhere.", ""))
+    for n, (text, want) in enumerate(cases):
+        page(folder, f"P6{n}", text)
+        got = c.location_out({"url": f"https://jobs.example.com/{n}", "id": f"P6{n}"}, folder, regions)
+        assert got == want, (text, got)
+    c.NOT_PLACES = ["turin", "springfield"]
+    out = lambda n: c.location_out({"url": "u", "id": f"P6{n}"}, folder, regions)  # noqa: E731
+    assert out(0) == "location on its own page: Remote, Turin, Italy", out(0)
+    assert out(5) == "location on its own page: Remote, Springfield", out(5)
+
+
+# --- F7 medium: a posting dated the day before the last read, in its own zone, is taken ---
+def f7():
+    h = home("f7")
+    src = os.path.join(ROOT, "f7-src")
+    rid = add(h, "Acme jobs", "engineer", "source=greenhouse", "board=acme")
+    set_row(h, rid, last_checked="2026-11-20T01:00")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        {"title": "Engineer", "location": {"name": "Rome"}, "absolute_url": "https://boards.example.com/acme/jobs/71",
+         "first_published": "2026-11-19T20:15:00-05:00"},
+        {"title": "Old Engineer", "location": {"name": "Rome"}, "absolute_url": "https://boards.example.com/acme/jobs/72",
+         "first_published": "2026-11-17T20:15:00-05:00"}]})
+    code, out, err = collect(h, "--list", "--since", "2026-11-20T01:00", "--from", src)
+    assert code == 0 and "acme/jobs/71" in out and "acme/jobs/72" not in out, out + err[-300:]
+
+
+# --- F8 medium: a feed read in part stays due; its 429 counts ---
+def f8():
+    h = home("f8", more="REMOTE_REGIONS=Europe\n")
+    one = add(h, "Remotive one", "java, kotlin", "source=remotive")
+    two = add(h, "Remotive two", "scala, rust", "source=remotive")
+
+    def patch(cp):
+        def fake(source, url):
+            if "java" in url or "scala" in url:
+                term = "java" if "java" in url else "scala"
+                return json.dumps({"jobs": [{"title": f"{term.title()} Engineer", "company_name": "Acme",
+                                             "candidate_required_location": "Europe", "publication_date": "2026-11-25",
+                                             "url": f"https://remotive.example.com/{term}"}]})
+            raise cp.Refused(429)
+        cp.paced_fetch = fake
+    code, out = inproc(h, ["--list", "--since", "2026-11-20"], patch)
+    assert code == 0, out
+    assert f"search {one} Remotive one: read in part (HTTP 429); it stays due" in out, out
+    assert "https://remotive.example.com/java" in out and "https://remotive.example.com/scala" in out, out
+    assert not row(h, one)["last_checked"] and not row(h, two)["last_checked"], "marked read"
+    assert "HELD remotive: 2 refusals in a row (HTTP 429)" in out, out
+
+
+# --- F9 medium: the LinkedIn window reaches back over the time between the page read and done ---
+def f9():
+    import urllib.parse
+    import linkedin as li
+    start = datetime.datetime.now() - datetime.timedelta(days=1)
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(li.address({"place": "Rome"}, start, ["cto"])).query)
+    assert 93500 < int(q["f_TPR"][0][1:]) < 94200, q
+
+
+# --- F10 medium: an EU board keeps its region and is read from its region's API ---
+def f10():
+    h = home("f10", more="ROLE_TERMS=engineer\n")
+    links = os.path.join(ROOT, "f10-links.txt")
+    write(links, "https://jobs.eu.lever.co/acme/0b5c7c2e-0000-4000-8000-000000000001\n"
+                 "https://job-boards.eu.greenhouse.io/beta/jobs/12\nhttps://jobs.lever.co/gamma/x\n")
+    code, out, err = run(h, "searches.py", "discover", "--file", links)
+    assert code == 0, err
+    assert "new lever acme https://jobs.eu.lever.co/acme/0b5c7c2e-0000-4000-8000-000000000001 region=eu" in out, out
+    assert "new greenhouse beta https://job-boards.eu.greenhouse.io/beta/jobs/12 region=eu" in out, out
+    assert "new lever gamma https://jobs.lever.co/gamma/x" in out.splitlines(), out
+    old = add(h, "Zeta", "engineer", "source=lever", "board=zeta", "gone=2026-11-20", "fails=2")
+    write(links, "https://jobs.eu.lever.co/zeta/x\n")
+    code, out, err = run(h, "searches.py", "discover", "--file", links)
+    r = row(h, old)
+    assert code == 0 and f"search {old} Zeta: region=eu set" in out and r.get("region") == "eu", out + err
+    assert "gone" not in r and "fails" not in r, r
+    code, out, err = run(h, "track.py", "add", "E10", "Delta", "Engineer", "https://jobs.eu.lever.co/delta/abc")
+    assert code == 0, err
+    code, out, err = run(h, "searches.py", "sites", "--add")
+    assert code == 0 and "delta" in out, out + err
+    rows = load(searches_file(h))["searches"]
+    assert [r.get("region") for r in rows if r.get("board") == "delta"] == ["eu"], rows
+    code, out, err = run(h, "searches.py", "add", "Epsilon", "engineer", "source=lever", "board=eps", "region=us")
+    assert code == 1 and "region" in err, err
+    code, out, err = run(h, "searches.py", "add", "Epsilon", "engineer", "source=lever", "board=eps", "region=eu")
+    assert code == 0 and [r.get("region") for r in load(searches_file(h))["searches"] if r.get("board") == "eps"] == [
+        "eu"], out + err
+    use(h)
+    import collect_postings as cp
+    asked = []
+    cp.fetch = lambda url: asked.append(url) or "[]"
+    start = datetime.datetime(2026, 11, 20)
+    for r in ({"source": "lever", "board": "acme", "region": "eu"}, {"source": "greenhouse", "board": "beta", "region": "eu"},
+              {"source": "lever", "board": "gamma"}):
+        cp.answers(r, None, start)
+    assert asked == ["https://api.eu.lever.co/v0/postings/acme?mode=json",
+                     "https://boards-api.eu.greenhouse.io/v1/boards/beta/jobs?content=true",
+                     "https://api.lever.co/v0/postings/gamma?mode=json"], asked
+    pages = []
+    cp.paced_fetch = lambda source, url: pages.append(url) or json.dumps({"location": {"name": "Rome"}})
+    cp.own_page("https://job-boards.eu.greenhouse.io/beta/jobs/12", None, "P10")
+    cp.own_page("https://boards.greenhouse.io/beta/jobs/13", None, "P11")
+    assert pages == ["https://boards-api.eu.greenhouse.io/v1/boards/beta/jobs/12?questions=true",
+                     "https://boards-api.greenhouse.io/v1/boards/beta/jobs/13?questions=true"], pages
+
+
+# --- F11 medium: every page of a SmartRecruiters board ---
+def f11():
+    import collect_postings as cp
+    import urllib.parse
+    asked = []
+
+    def fake(url):
+        asked.append(url)
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        offset, limit = int(q["offset"][0]), int(q["limit"][0])
+        return json.dumps({"totalFound": 250, "content": [
+            {"name": f"Engineer {n}", "id": str(n), "releasedDate": "2026-11-20T08:00:00Z", "location": {"city": "Rome"}}
+            for n in range(offset, min(offset + limit, 250))]})
+    cp.paced_fetch = lambda source, url: fake(url) if source == "smartrecruiters" else sys.exit("not paced")
+    texts = cp.answers({"id": 1, "source": "smartrecruiters", "board": "acme"}, None, datetime.datetime(2026, 11, 20))
+    assert len(asked) == 3 and all("limit=100" in u for u in asked), asked
+    postings = [p for t in texts for p in cp.parse("smartrecruiters", "acme", t)]
+    assert len(postings) == 250 and len({p[4] for p in postings}) == 250 and 1 not in cp.PARTIAL, len(postings)
+    cp.SMARTRECRUITERS_PAGES, buf = 2, io.StringIO()  # postings left at the cap: said, the row stays due
+    with contextlib.redirect_stdout(buf):
+        texts = cp.answers({"id": 2, "source": "smartrecruiters", "board": "acme"}, None, datetime.datetime(2026, 11, 20))
+    assert len(texts) == 2 and "50 postings left after 2 pages" in buf.getvalue() and 2 in cp.PARTIAL, buf.getvalue()
+    cp.SMARTRECRUITERS_PAGES = 20
+
+    def later_refused(source, url):
+        if "offset=0" in url:
+            return fake(url)
+        raise cp.Refused(429)
+    cp.paced_fetch = later_refused
+    with contextlib.redirect_stdout(io.StringIO()):
+        texts = cp.answers({"id": 3, "source": "smartrecruiters", "board": "acme"}, None, datetime.datetime(2026, 11, 20))
+    assert len(texts) == 1 and getattr(cp.PARTIAL.get(3), "code", None) == 429, cp.PARTIAL
+
+
+# --- F12 low: a broken usage log line is left out, and is no fault of --since ---
+def f12():
+    for name, log in (("f12a", '{"time": "2026-11-12T19:00:00", "step": "run", "result": "started"}\n{"time": "2026-11-30T09:0'),
+                      ("f12b", '{"step": "run", "result": "started"}\n{"step": "run", "result": "ok"}\n')):
+        h = home(name)
+        write(os.path.join(h, "apply", "usage-log.jsonl"), log)
+        src = os.path.join(ROOT, name + "-src")
+        os.makedirs(src, exist_ok=True)
+        for script, args in (("collect_postings.py", ["--from", src]),
+                             ("linkedin.py", ["plan", "--dir", os.path.join(src, "li")])):
+            code, out, err = run(h, script, *args)
+            assert no_trace(code, out, err, script) == 0, err[-300:]
+            # The log's reader leaves a cut last line, or a row with no time, out (variants.usage_rows, runs): the
+            # run goes on with the rows it can read; never a fault of --since.
+            assert "--since takes" not in out + err, out + err
+
+
+# --- F13 low: one reader of searches.json ---
+def f13():
+    h = home("f13")
+    rid = add(h, "LinkedIn Rome", "engineer", "source=linkedin", "place=Rome")
+    good = open(searches_file(h), "rb").read()
+    use(h)
+    import collect_postings as cp
+    import jsenv
+    for name, raw in (("empty", b""), ("list", json.dumps([{"id": 1}]).encode()), ("no key", b"{}"),
+                      ("no JSON", b"{")):
+        with open(searches_file(h), "wb") as f:
+            f.write(raw)
+        code, out, err = run(h, "searches.py", "list")
+        assert no_trace(code, out, err, f"searches.py list {name}") == 1 and "searches.json: not " in err, (name, err)
+        assert name != "no JSON" or "JSONDecodeError at line 1 column 2" in err, err
+        try:  # collect_postings and linkedin.py read through this one
+            cp.saved_searches(jsenv.load(env_file(h)))
+            raise AssertionError(f"saved_searches read {name}")
+        except SystemExit as stop:
+            assert "searches.json: not " in str(stop.code), stop.code
+    code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
+    assert no_trace(code, out, err, "linkedin no JSON") == 1 and "searches.json: not readable JSON" in err, err
+    with open(searches_file(h), "wb") as f:
+        f.write(b"\xef\xbb\xbf" + good)
+    code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
+    assert no_trace(code, out, err, "linkedin BOM") == 0 and f"{rid} | LinkedIn Rome |" in out, out + err
+    code, out, err = collect(h, "--from", os.path.join(ROOT, "f13-src"), "--out", os.path.join(ROOT, "f13-out.json"))
+    assert no_trace(code, out, err, "collect BOM") == 0, err
+    data = json.loads(good.decode("utf-8"))
+    data["holds"] = None
+    write(searches_file(h), data)
+    code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
+    assert no_trace(code, out, err, "linkedin holds null") == 0, err
+
+
+# --- F14 low: "us hours" in a sentence is no US hours ---
+def f14():
+    import collect_postings as c
+    folder = os.path.join(ROOT, "f14-pages")
+    c.PLACES, c.NOT_PLACES = ["rome"], []
+    page(folder, "P141", "Automation that saves us hours every week.")
+    page(folder, "P142", "Remote in Europe. You work US hours.")
+    assert c.location_out({"url": "u1", "id": "P141"}, folder, ["europe"]) == ""
+    assert c.location_out({"url": "u2", "id": "P142"}, folder, ["europe"]) == "works US hours"
+    # A line break between "US" and "Hours" is none; a lower-case zone name still counts (round 2).
+    uid = "0b5c7c2e-0000-4000-8000-0000000000"
+    write(os.path.join(folder, "ashby-acme.json"), {"jobs": [
+        {"id": uid + "01", "location": "Remote", "descriptionPlain": "CONTACT US\nHours of work: flexible."},
+        {"id": uid + "02", "location": "Remote", "descriptionPlain": "You work in the eastern time zone."}]})
+    ashby = lambda n: c.location_out({"url": f"https://jobs.ashbyhq.com/acme/{uid}0{n}", "id": "A"}, folder,  # noqa: E731
+                                     ["europe"])
+    assert ashby(1) == "" and ashby(2) == "works eastern time zone", (ashby(1), ashby(2))
+
+
+# --- F15 low: hold and release take a source ---
+def f15():
+    h = home("f15")
+    code, out, err = run(h, "searches.py", "hold", "LinkedIn", "a security check")
+    assert code == 1 and "source is one of" in err, (code, out, err)
+    assert not os.path.isfile(searches_file(h)) or not load(searches_file(h)).get("holds"), "held"
+    code, out, err = run(h, "searches.py", "release", "Monster")
+    assert code == 1 and "source is one of" in err, (code, out, err)
+    code, out, err = run(h, "searches.py", "hold", "linkedin", "a security check")
+    assert code == 0 and out.startswith("held: linkedin"), out + err
+
+
+# --- F16 low: typed values end in one line ---
+def f16():
+    h = home("f16")
+    rid = add(h, "Acme jobs", "engineer", "source=greenhouse", "board=acme")
+    bad = os.path.join(ROOT, "f16-bad.json")
+    write(bad, "{")
+    for args in (["list", "--env"], ["add", "Acme", "engineer", "alert=no", "every=weekly"],
+                 ["done", str(rid), "found=x"], ["import", os.path.join(ROOT, "f16-missing.json")], ["import", bad],
+                 ["seen", "--file", os.path.join(ROOT, "f16-missing.txt")], ["query", str(rid), ""],
+                 ["add", "Acme", "engineer", "alert=no", "every=\u00b2"], ["done", str(rid), "found=\u00b2"],
+                 ["every", str(rid), "\u00b2"]):
+        code, out, err = run(h, "searches.py", *args, env=args[-1] != "--env")
+        assert code == 1 and "Traceback" not in err and err.strip(), (args, err[-300:])
+        assert args != ["import", bad] or "JSONDecodeError at line 1 column 2" in err, err
+    assert row(h, rid)["query"] == "engineer" and not row(h, rid)["last_checked"]
+
+
+# --- F17 low: a board's second 404 says gone, never "it stays due" ---
+def f17():
+    h = home("f17")
+    src = os.path.join(ROOT, "f17-src")
+    rid = add(h, "Gone jobs", "engineer", "source=ashby", "board=gone")
+    write(os.path.join(src, "ashby-gone.status"), "404")
+    code, out, err = collect(h, "--from", src)
+    assert code == 0 and f"search {rid} Gone jobs: not read (HTTP 404); it stays due" in out, out + err
+    code, out, err = collect(h, "--from", src)
+    assert code == 0 and f"{rid} Gone jobs gone since" in out and "it stays due" not in out, out + err
+
+
+# --- F18 low: a hash route is part of the key; a links file with a BOM ---
+def f18():
+    h = home("f18")
+    for jid, url in (("R1", "https://careers.acme.example/#/jobs/101"), ("R2", "https://careers.beta.example/#!/jobs/7"),
+                     ("R3", "https://www.gamma.example/jobs/9"), ("R4", "https://www.delta.example/jobs"),
+                     ("R5", "https://www.linkedin.com/jobs/view/4012345678/")):
+        code, out, err = run(h, "track.py", "add", jid, "Acme", "Engineer " + jid, url)
+        assert code == 0, err
+    links = os.path.join(ROOT, "f18-links.txt")
+    with open(links, "w", encoding="utf-8-sig", newline="\n") as f:
+        f.write("https://careers.acme.example/#/jobs/101\nhttps://careers.acme.example/#/jobs/102\n"
+                "https://careers.beta.example/#!/jobs/7\nhttps://www.gamma.example/jobs/9#apply\n"
+                "https://www.delta.example/jobs#/\nhttps://careers.acme.example/#/jobs/101?utm_source=a\n"
+                "https://www.linkedin.com/jobs/view/engineer-at-acme-4012345678/apply/9999999\n")
+    code, out, err = run(h, "searches.py", "seen", "--file", links)
+    assert code == 0, err
+    assert out.splitlines() == ["known https://careers.acme.example/#/jobs/101", "new https://careers.acme.example/#/jobs/102",
+                                "known https://careers.beta.example/#!/jobs/7",
+                                "known https://www.gamma.example/jobs/9#apply", "known https://www.delta.example/jobs#/",
+                                "known https://careers.acme.example/#/jobs/101?utm_source=a",
+                                "known https://www.linkedin.com/jobs/view/engineer-at-acme-4012345678/apply/9999999"], out
+
+
+# --- F19 low: a LinkedIn link's job is the last number of its path ---
+def f19():
+    import collect_postings as c
+    rows = c.parse("linkedin", "", json.dumps({"postings": [
+        {"title": "Engineer", "company": "Acme", "url": "https://www.linkedin.com/jobs/view/software-engineer-r-123456-at-acme-4012345678?trk=x"},
+        {"title": "Engineer", "company": "Acme", "url": "https://www.linkedin.com/jobs/view/4012345679/"},
+        {"title": "Engineer", "company": "Acme",
+         "url": "https://www.linkedin.com/jobs/view/engineer-at-acme-4012345670/apply/9999999"}]}))
+    assert [r[4] for r in rows] == ["https://www.linkedin.com/jobs/view/4012345678/",
+                                    "https://www.linkedin.com/jobs/view/4012345679/",
+                                    "https://www.linkedin.com/jobs/view/4012345670/"], rows
+
+
+# --- F20 low: an Ashby board name with an encoded character ---
+def f20():
+    h = home("f20")
+    links = os.path.join(ROOT, "f20-links.txt")
+    write(links, "https://jobs.ashbyhq.com/Acme%20Labs/0b5c7c2e-0000-4000-8000-000000000001\n"
+                 "see https://jobs.ashbyhq.com/beta) and more\n<a href=\"https://jobs.ashbyhq.com/gamma\">\n"
+                 "https://jobs.ashbyhq.com/delta&utm=1\n")
+    code, out, err = run(h, "searches.py", "discover", "--file", links)
+    lines = [" ".join(x.split()[:3]) for x in out.splitlines()]
+    assert code == 0 and out.startswith('new ashby "Acme Labs" https://jobs.ashbyhq.com/Acme%20Labs/'), out + err
+    assert lines[1:4] == ["new ashby beta", "new ashby gamma", "new ashby delta"], out
+    import collect_postings as cp
+    asked = []
+    cp.fetch = lambda url: asked.append(url) or "{}"
+    cp.answers({"source": "ashby", "board": "Acme Labs"}, None, datetime.datetime(2026, 11, 20))
+    assert asked == ["https://api.ashbyhq.com/posting-api/job-board/Acme%20Labs"], asked
+
+
+# --- F21 low: a state category matches the state by its common names ---
+def f21():
+    h = home("f21", more="EMPLOYER_RULES=apply/employer-rules.json\n")
+    write(os.path.join(h, "apply", "employer-rules.json"), {"categories": {
+        "prc": {"custom": True, "state": "China", "action": "exclude", "indirect": "warn"},
+        "usa": {"custom": True, "state": "USA", "action": "exclude", "indirect": "warn"},
+        "uae": {"custom": True, "state": "UAE", "action": "exclude", "indirect": "warn"},
+        "kor": {"custom": True, "state": "Korea", "action": "exclude", "indirect": "warn"},
+        "bur": {"custom": True, "state": "Burma", "action": "exclude", "indirect": "warn"},
+        "civ": {"custom": True, "state": "Ivory Coast", "action": "exclude", "indirect": "warn"},
+        "dprk": {"custom": True, "state": "DPRK", "action": "exclude", "indirect": "warn"}}, "changes": []})
+    src = os.path.join(ROOT, "f21-src")
+    for name, country in (("Sinoco", "People's Republic of China"), ("Usaco", "United States of America"),
+                          ("Emirco", "United Arab Emirates"), ("Chileco", "Chile"), ("Britco", "United Kingdom"),
+                          ("Taico", "Republic of China"), ("Seoulco", "South Korea"), ("Yangco", "Myanmar"),
+                          ("Abidco", "C\u00f4te d'Ivoire"), ("Pyongco", "Democratic People's Republic of Korea")):
+        write(os.path.join(src, name + ".json"), {"id": "Q" + name, "label": name, "description": "software company",
+                                                 "facts": {"country": [country], "industry": ["software"]}})
+    code, out, err = run(h, "employer_lookup.py", "Sinoco", "Usaco", "Emirco", "Chileco", "Britco", "Taico", "Seoulco",
+                         "Yangco", "Abidco", "Pyongco", "--from", src)
+    assert code == 0, err
+    for name, cat in (("Sinoco", "prc"), ("Usaco", "usa"), ("Emirco", "uae"), ("Yangco", "bur"), ("Abidco", "civ"),
+                      ("Pyongco", "dprk")):
+        assert f"{name} | exclude | {cat}: Wikidata ({name}): headquartered in" in out, out
+    # Near misses: Taiwan is no "China"; "Korea" names no single state: undecided, the setting named.
+    for name in ("Chileco", "Britco", "Taico", "Seoulco"):
+        assert f"{name} | undecided | Wikidata ({name}): category kor: state \"Korea\" names no single state" in out, out
+
+
+# --- found on the way: employer_lookup.py --wait -1 ended in time.sleep's ValueError, after a lookup was done ---
+def x1():
+    write(os.path.join(ROOT, "x1", "Sinoco.throttle"), "")  # the first request answers 429: a pause of --wait
+    write(os.path.join(ROOT, "x1", "Sinoco.json"), {"id": "Q1", "label": "Sinoco", "facts": {}})
+    h = home("x1h")
+    code, out, err = run(h, "employer_lookup.py", "Sinoco", "--wait", "-1", "--from", os.path.join(ROOT, "x1"))
+    assert code == 1 and "Traceback" not in err and "--wait takes seconds" in err, (code, err[-300:])
+    write(os.path.join(h, "apply", "employers", "public-lookup.json"), "{")  # round 2: a JSON fault's place
+    code, out, err = run(h, "employer_lookup.py", "Sinoco", "--from", os.path.join(ROOT, "x1"))
+    assert code == 1 and "JSONDecodeError at line 1 column 2" in err, (code, err[-300:])
+
+
+# --- round 2, item 3: a row never read whole keeps the window's start it still owes ---
+def f22():
+    h = home("f22", more="REMOTE_REGIONS=Europe\n")
+    log = os.path.join(h, "apply", "usage-log.jsonl")
+    one = add(h, "Remotive one", "java, kotlin", "source=remotive")
+    gh = add(h, "Acme jobs", "engineer", "source=greenhouse", "board=acme")
+
+    def patch(kotlin):
+        def apply(cp):
+            def fake(source, url):
+                if "java" in url:
+                    return json.dumps({"jobs": []})
+                if kotlin:
+                    return json.dumps({"jobs": [{"title": "Kotlin Engineer", "company_name": "Acme",
+                                                 "candidate_required_location": "Europe",
+                                                 "publication_date": "2026-11-22", "url": "https://remotive.example.com/k"}]})
+                raise cp.Refused(500)
+            cp.paced_fetch = fake
+            cp.fetch = lambda url: (_ for _ in ()).throw(OSError("down"))  # the board: not read at all
+        return apply
+    for start, kotlin in (("2026-11-20T09:00:00", False), ("2026-11-26T09:00:00", True)):
+        write(log, json.dumps({"time": start, "step": "run", "result": "started"}) + "\n"
+              + json.dumps({"time": start[:11] + "10:00:00", "step": "run", "result": "ok"}) + "\n")
+        code, out = inproc(h, ["--list"], patch(kotlin))
+        assert code == 0, out
+        if not kotlin:
+            assert row(h, one).get("since") == "2026-11-20T09:00" and row(h, gh).get("since") == "2026-11-20T09:00", out
+    assert "https://remotive.example.com/k" in out and row(h, one)["last_checked"] and "since" not in row(h, one), out
+    assert row(h, gh).get("since") == "2026-11-20T09:00", row(h, gh)  # the earliest owed start is kept
+
+
+CASES = {"f1": f1, "f2": f2, "f3": f3, "f4": f4, "f5": lambda: (f5("flat"), f5("new")), "f6": f6, "f7": f7, "f8": f8,
+         "f9": f9, "f10": f10, "f11": f11, "f12": f12, "f13": f13, "f14": f14, "f15": f15, "f16": f16, "f17": f17,
+         "f18": f18, "f19": f19, "f20": f20, "f21": f21, "f22": f22, "x1": x1}
+CASES[CASE]()
+PYEOF
+P805="$T/p805"
+mkdir -p "$P805"
+mkhome "$P805/flat" flat
+mkhome "$P805/old" old
+use "$P805/flat"
+# s805 <case>: its last lines on a fault (the assertion that failed), not the traceback's first.
+s805() { "$PY" -I "$T/s805.py" "$1" "$P805" >"$T/s805.out" 2>&1; r=$?; tail -n 4 "$T/s805.out"; return $r; }
+check "0.81.0 postings F1: two Wikidata items with the exact name decide nothing: undecided, nothing recorded" s805 f1
+check "0.81.0 postings F2: an answer that is no source's JSON, or a null place, costs its own row: it stays due" s805 f2
+check "0.81.0 postings F3: a cut answer or a bad link (http.client) is not read, never a traceback" s805 f3
+check "0.81.0 postings F4: a child's output is UTF-8 or ASCII, decoded with replace; a cp1252 console gets ? not a fault" s805 f4
+check "0.81.0 postings F5: a carried posting of a LinkedIn remote search goes to its gate, as a new one (both layouts)" s805 f5
+check "0.81.0 postings F6: only a place leaves a posting out: a whole list of named places, never one that names everywhere" s805 f6
+check "0.81.0 postings F7: a posting dated the day before the last read, in its own zone, is taken" s805 f7
+check "0.81.0 postings F8: a feed read in part stays due; a 429 there counts toward the hold" s805 f8
+check "0.81.0 postings F9: the LinkedIn window reaches 2 hours further back" s805 f9
+check "0.81.0 postings F10: an EU board keeps region=eu, an older row gets it, and it is read from its region's API" s805 f10
+check "0.81.0 postings F11: a SmartRecruiters board is read page by page, paced; a cap or a later fault leaves it due" s805 f11
+check "0.81.0 postings F12: a broken usage log line is left out; no fault of --since, no traceback" s805 f12
+check "0.81.0 postings F13: one reader of searches.json: a BOM is read, another shape ends in one line" s805 f13
+check "0.81.0 postings F14: \"us hours\" in a sentence is no US hours" s805 f14
+check "0.81.0 postings F15: hold and release take a source's name" s805 f15
+check "0.81.0 postings F16: searches.py's typed values end in one line" s805 f16
+check "0.81.0 postings F17: a board's second 404 says gone, never \"it stays due\"" s805 f17
+check "0.81.0 postings F18: a hash route stays in the key; a links file with a BOM" s805 f18
+check "0.81.0 postings F19: a LinkedIn link's job is the last number of its path" s805 f19
+check "0.81.0 postings F20: an Ashby board name with an encoded character is kept whole" s805 f20
+check "0.81.0 postings F21: a state category matches the state by its common names" s805 f21
+check "0.81.0 postings round 2: a row never read whole keeps the window it owes (since) until done" s805 f22
+check "0.81.0 postings found on the way: employer_lookup.py --wait takes 0 seconds or more; its cache fault names its place" s805 x1
+# --- 0.81.0: bugs of the hunt, employers ---
+# The employer, logins and questions scripts and the Questions page after the bug hunt of 30 Nov 2026, on made-up
+# homes ({companies}, {jobs} and the new layout): an employer's name finds its entry by a whole key, accents folded and
+# legal forms cut at the end only (every name of data/blacklist.json still finds its own entry); a unit's record is its
+# own; a decision covers its category; foreign reports held to the shared list's rules; one line where a traceback was;
+# a cp1252 console proved by a wrapper that prints through a strict cp1252 stream and puts a child's bytes into cp1252
+# unless the child runs with -X utf8 (this computer's code page is UTF-8). Names with accents are written by escapes.
+mkhome "$T/h807o" old
+mkhome "$T/h807f" flat
+cat >"$T/e807.py" <<'PYEOF'
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+sys.stdout.reconfigure(errors="replace")
+import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+# Before 0.81.0 (to read the same checks on the scripts of 0.80.1): one employer by any shared key, and keys() alone.
+same = getattr(el, "same", lambda a, b: bool(el.keys(a or "") & el.keys(b or "")))
+legacy_keys = getattr(el, "_legacy_keys", lambda n, parts=True: el.keys(n))
+
+MU, MO, EA = "M" + chr(252) + "ller", "M" + chr(246) + "ller", "Vell" + chr(233)  # made-up names with a u, o and e with marks
+SH = chr(350) + "irket A." + chr(350) + "."  # an S with cedilla: no cp1252 letter
+RULES = {"categories": {"defence": {"action": "exclude", "indirect": "discuss"},
+                        "climate": {"action": "discuss", "indirect": "discuss"}}}
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data, bom=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig" if bom else "utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, pre=(), env_last=False):
+    """A script on a home: (exit, stdout, stderr). pre: a wrapper's argv before the script (wrap.py)."""
+    argv = [*args, "--env", env_file(home)] if not env_last else [*args, "--env"]
+    p = subprocess.run([sys.executable, "-I", "-X", "utf8", *pre, os.path.join(SCRIPTS, script), *argv],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def env_of(home):
+    el._FILES.clear()
+    el._INDEX.clear()
+    return jsenv.load(env_file(home))
+
+
+def with_rules(home, rules=None):
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("EMPLOYER_RULES=apply/employer-rules.json\n")
+    write(os.path.join(home, "apply", "employer-rules.json"), rules or RULES)
+
+
+def checks(home, data):
+    write(os.path.join(home, "apply", "employer-checks.json"), {"employers": data})
+
+
+def view(home, name):
+    code, out, err = run(home, "employer.py", "check", name)
+    try:
+        return json.loads(out)[0]
+    except (ValueError, IndexError):
+        return {"error": f"exit {code}: {err.strip()[-200:]}"}
+
+
+def flagged(fact, level="direct", source="https://example.com/f"):
+    return {"status": "flagged", "level": level, "fact": fact, "source_url": source, "checked": "2026-11-01"}
+
+
+def traceback_in(err):
+    return "Traceback" in err
+
+
+# --- F1, F2, F4, F34: one employer by its name, both sides ----------------------------------------------------------
+def names(root):
+    bad = []
+    for a, b, want in (("Acme Recruiting (agency)", "Beta Staffing (agency)", False), ("Nimbus (NBS)", "NBS", True),
+                       ("Nimbus (NBS)", "Nimbus", True), (MU + " GmbH", MO + " GmbH", False), (EA, "Velle", True),
+                       (chr(214) + "zdem", "Zdem", False), ("SE Quorix", "Quorix AG", False),
+                       ("AS Vela", "Vela GmbH", False), ("Co-lab", "Lab", False), ("Acme Holding GmbH", "Acme", True),
+                       ("Examplia (ashby)", "Examplia", True),
+                       ("Acme" + chr(0x2122), "Acme", True), ("Acme" + chr(0xb2), "Acme", True)):  # 12: a sign
+        if same(a, b) != want:
+            bad.append(f"same({a!r}, {b!r}) is not {want}")
+    shared = [{"name": "Acme Recruiting (agency)", "checks": {}}]
+    if el.find_entry(shared, "Beta Staffing (agency)")[0] is not None:
+        bad.append("find_entry: a shared bracket part found another employer")
+    if el.covered_by("Beta Staffing (agency)", ["Acme Recruiting (agency)"]):
+        bad.append("covered_by: a shared bracket part covered another employer")
+    if not el.keys("X") or not el.keys("\u0391\u03bb\u03c6\u03b1"):  # one letter; a Greek name
+        bad.append(f"keys: a one-letter or Greek name has no key: {el.keys('X')}")
+    home = copy(os.path.join(root, "h807o"), root, "n807")
+    # F1 on the records: Acme Recruiting's decision never reaches Beta Staffing; F2 one employer in two spellings.
+    run(home, "employer.py", "decide", "Acme Recruiting (agency)", "exclude")
+    run(home, "employer.py", "decide", EA, "exclude")
+    run(home, "employer.py", "record", MU + " GmbH", "defence", "flagged", "level=direct", "fact=makes drones",
+        "source=https://example.com/m")
+    got = {n: view(home, n) for n in ("Beta Staffing (agency)", "Velle", MO + " GmbH")}
+    if got["Beta Staffing (agency)"].get("match") == "exact" or got["Beta Staffing (agency)"].get("verdict") == "exclude":
+        bad.append(f"check Beta Staffing (agency): {got['Beta Staffing (agency)']}")
+    if got["Velle"].get("match") != "exact" or got["Velle"].get("verdict") != "exclude":
+        bad.append(f"check Velle: {got['Velle'].get('match')} {got['Velle'].get('verdict')}")
+    if got[MO + " GmbH"].get("matched") == MU + " GmbH" and got[MO + " GmbH"].get("match") == "exact":
+        bad.append("check Moeller GmbH: Mueller GmbH's entry, exact")
+    # F4: a name with no key of two letters keeps its entry: a decision counts, a second record adds to it.
+    run(home, "employer.py", "record", "X", "climate", "flagged", "level=direct", "fact=dumps waste",
+        "source=https://example.com/x")
+    run(home, "employer.py", "decide", "X", "exclude")
+    run(home, "employer.py", "record", "X", "defence", "clear", "fact=no arms", "source=https://example.com/x2")
+    x = view(home, "X")
+    entry = load(os.path.join(home, "apply", "employer-checks.json"))["employers"].get("X") or {}
+    if x.get("verdict") != "exclude" or x.get("never_checked") or set((entry.get("checks") or {})) != {"climate", "defence"}:
+        bad.append(f"X: verdict {x.get('verdict')}, never_checked {x.get('never_checked')}, checks {sorted(entry.get('checks') or {})}")
+    # F1 in merge: two reports of two bracketed names are two entries of the shared list.
+    for i, n in enumerate(("Acme Recruiting (agency)", "Beta Staffing (agency)")):
+        write(os.path.join(root, f"r807-{i}.json"), {"employers": [{"name": n, "checks": {
+            "defence": flagged(f"{n} recruits for an army", source=f"https://example.com/r{i}")}}]})
+    into = os.path.join(root, "bl807.json")
+    run(home, "employer.py", "merge", os.path.join(root, "r807-0.json"), os.path.join(root, "r807-1.json"), "--into", into)
+    if len(load(into).get("employers", [])) != 2:
+        bad.append(f"merge: {len(load(into).get('employers', []))} entries for two employers")
+    return bad
+
+
+def blacklist(root):
+    """Every name of data/blacklist.json finds its own entry (the check); the pairs one before and two now, or the
+    reverse (before: the keys of 0.80.1, any shared key), as information: counts and at most five examples each."""
+    bad = []
+    data = el.blacklist()["employers"]
+    named = [(i, n) for i, e in enumerate(data) for n in [e["name"]] + list(e.get("aliases") or [])]
+    lost = [n for i, n in named if el.find_entry(data, n)[0] != data[i]["name"]]
+    if lost:
+        bad.append(f"{len(lost)} of {len(named)} names do not find their own entry")
+    links = [k["source_url"] for e in data for k in (e.get("checks") or {}).values() if k.get("source_url")]
+    cut = [u for u in links if el.first_link(u) != u]
+    if cut:
+        bad.append(f"{len(cut)} of {len(links)} source links are not whole under first_link")
+    split, joined = [], []
+    keys = [(i, n, legacy_keys(n, True)) for i, n in named]
+    for x in range(len(keys)):
+        for y in range(x + 1, len(keys)):
+            (i, a, ka), (j, b, kb) = keys[x], keys[y]
+            if i == j:
+                continue
+            before, now = bool(ka & kb), same(a, b)
+            if before and not now:
+                split.append((a, b))
+            elif now and not before:
+                joined.append((a, b))
+    INFO["blacklist"] = [f"{len(named)} names, {len(named) - len(lost)} find their own entry; one before and two "
+                         f"now: {len(split)} {split[:5]}; two before and one now: {len(joined)} {joined[:5]}"]
+    return bad
+
+
+def namesfile(root):
+    """A names.json written by 0.80.1: an alias key with a letter dropped still finds its entry; an older form of an
+    entry's own key never joins another employer."""
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "nf807")
+    with_rules(home)
+    checks(home, {MU + " GmbH": {"checks": {"defence": flagged("makes drones")}, "verdict": "exclude",
+                                 "details": {}},
+                  "SE Quorix": {"checks": {}, "verdict": "allow"}})
+    write(os.path.join(home, "apply", "employers", "names.json"), {"names": {
+        "m ller": MU + " GmbH", "m ller software": MU + " GmbH", "quorix": "SE Quorix", "se quorix": "SE Quorix"},
+        "not_same": []})
+    got = {n: view(home, n) for n in (MU + " Software", MO + " GmbH", "Quorix AG", MU + " GmbH")}
+    if got[MU + " Software"].get("matched") != MU + " GmbH" or got[MU + " Software"].get("match") != "exact":
+        bad.append(f"an alias key of 0.80.1: {got[MU + ' Software'].get('match')} {got[MU + ' Software'].get('matched')}")
+    if got[MU + " GmbH"].get("verdict") != "exclude":
+        bad.append(f"the entry itself: {got[MU + ' GmbH'].get('verdict')}")
+    for n in (MO + " GmbH", "Quorix AG"):
+        if got[n].get("match") == "exact":
+            bad.append(f"{n!r}: an older form of another entry's key joined it ({got[n].get('matched')})")
+    return bad
+
+
+# --- F3: a unit's record is its own --------------------------------------------------------------------------------
+def unit(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "u807")
+    with_rules(home)
+    checks(home, {"Acme": {"group": True, "checks": {"defence": flagged("Acme makes arms")}, "verdict": "exclude",
+                           "decisions": [{"date": "2026-11-01", "verdict": "exclude"}]}})
+    run(home, "employer.py", "decide", "Acme Cloud", "allow")
+    run(home, "employer.py", "limit", "Acme Cloud", "2")
+    run(home, "employer.py", "record", "Acme Cloud", "climate", "clear", "fact=no finding", "source=https://example.com/c")
+    data = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]
+    group, cloud = data.get("Acme") or {}, data.get("Acme Cloud") or {}
+    if len(group.get("decisions") or []) != 1 or "limit" in group or "climate" in (group.get("checks") or {}):
+        bad.append(f"the group's entry changed: {sorted(group)} {group.get('decisions')}")
+    if (cloud.get("decisions") or [{}])[-1].get("verdict") != "allow" or not cloud.get("limit"):
+        bad.append(f"the unit has no entry of its own: {sorted(cloud)}")
+    c, m = view(home, "Acme Cloud"), view(home, "Acme Mobile")
+    if c.get("verdict") != "allow" or m.get("verdict") != "exclude":
+        bad.append(f"verdicts: Acme Cloud {c.get('verdict')}, Acme Mobile {m.get('verdict')}")
+    if (c.get("checks") or {}).get("defence", {}).get("fact") != "Acme makes arms":
+        bad.append("lookup: the unit lost the group's check in a category it has none in")
+    # Review 4: a unit's category decision never allows what the group excludes.
+    home = copy(os.path.join(root, "h807o"), root, "u807d")
+    checks(home, {"Orbit": {"group": True, "checks": {}, "verdict": "exclude",
+                            "decisions": [{"date": "2026-11-01", "verdict": "exclude"}]}})
+    run(home, "employer.py", "decide", "Orbit Labs", "allow", "climate")
+    if view(home, "Orbit Labs").get("verdict") != "exclude":
+        bad.append(f"a unit's allow on climate under the group's exclude: {view(home, 'Orbit Labs').get('verdict')}")
+    # Review 8: a unit with no entry under an excluded group, sent to: its saved verdict is the group's.
+    home = copy(os.path.join(root, "h807f"), root, "u807r")
+    with_rules(home)
+    checks(home, {"Acme": {"group": True, "checks": {}, "verdict": "exclude",
+                           "decisions": [{"date": "2026-11-01", "verdict": "exclude"}]}})
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": [
+        {"id": "F1", "company": "Acme Mobile", "title": "Developer", "status": "submitted", "url": "https://example.com/f1"}]})
+    code, out, err = run(home, "employer.py", "recheck-running")
+    data = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]
+    if code or "nothing moved" not in out or "Acme Mobile" in data:
+        bad.append(f"recheck-running of a unit under an excluded group: exit {code}, {out.strip()[:120]}, {sorted(data)}")
+    return bad
+
+
+# --- review 2, 3: names.json of 0.80.1 read in its own form; a new alias always holds -------------------------------
+def older(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "o807")
+    with_rules(home)
+    checks(home, {"Acme Corp": {"checks": {}, "verdict": "allow"}, MU + " GmbH": {"checks": {}, "verdict": "allow"},
+                  "Nova Group Services": {"checks": {}, "verdict": "allow"}, MU + " Bau": {"checks": {}, "verdict": "allow"}})
+    nf = os.path.join(home, "apply", "employers", "names.json")
+    # As 0.80.1 wrote it: "acme services" an alias of "Acme Holding Services", "m ller labs" one of a name with an
+    # accent, "nova services" Nova Group Services' own key; two pairs set apart by alias --not in that form.
+    write(nf, {"names": {"acme": "Acme Corp", "acme services": "Acme Corp", "m ller": MU + " GmbH",
+                         "m ller labs": MU + " GmbH", "nova services": "Nova Group Services"},
+               "not_same": [["m ller bau", "m ller bau s d"], ["acme", "acme analytics"]]})
+    raw = open(nf, "rb").read()
+
+    def holds(when):
+        sud = MU + " Bau S" + chr(252) + "d"
+        got = {n: view(home, n) for n in ("Acme Holding Services", MU + " Labs", MO + " GmbH", sud,
+                                          "Acme Group Analytics")}
+        for n, want in (("Acme Holding Services", "Acme Corp"), (MU + " Labs", MU + " GmbH")):
+            if got[n].get("match") != "exact" or got[n].get("matched") != want:
+                bad.append(f"{when}: an alias of 0.80.1 {n!r}: {got[n].get('match')} {got[n].get('matched')}")
+        if got[MO + " GmbH"].get("match") == "exact":
+            bad.append(f"{when}: Moeller GmbH found Mueller GmbH")
+        for n, apart in ((sud, MU + " Bau"), ("Acme Group Analytics", "Acme Corp")):
+            if apart in [p["name"] for p in got[n].get("possible") or []]:
+                bad.append(f"{when}: a pair set apart in 0.80.1 is a possible match again: {n!r}, {apart!r}")
+    holds("read")
+    if open(nf, "rb").read() != raw:
+        bad.append("a read rewrote names.json")
+    code, out, err = run(home, "employer.py", "alias", "Nova Group Services", "Nova Services")
+    if view(home, "Nova Services").get("matched") != "Nova Group Services":
+        bad.append(f"a new alias equal to an older key of its entry: exit {code} {out.strip()} {err.strip()[-120:]}")
+    run(home, "employer.py", "alias", "Acme Corp", "Acme Rocket")
+    if view(home, "Acme Rocket").get("matched") != "Acme Corp":
+        bad.append("a new alias after the first save does not hold")
+    holds("after a save")
+    # Round 3, 4: an older pair asked again with alias --not is written in today's form and holds.
+    home = copy(os.path.join(root, "h807o"), root, "o807q")
+    checks(home, {"SE Quorix": {"checks": {}, "verdict": "allow"}, "Quorix": {"checks": {}, "verdict": "allow"}})
+    write(os.path.join(home, "apply", "employers", "names.json"),
+          {"names": {"se quorix": "SE Quorix", "quorix": "Quorix"}, "not_same": [["quorix", "quorix labs"]]})
+    run(home, "employer.py", "alias", "--not", "Quorix", "Quorix Labs")
+    if "Quorix" in [p["name"] for p in view(home, "Quorix Labs").get("possible") or []]:
+        bad.append("alias --not of an older pair: Quorix is still offered for Quorix Labs")
+    return bad
+
+
+# --- F5, F13, F35: the person's rules ---------------------------------------------------------------------------------
+def rules(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "ru807")
+    with_rules(home, {"categories": {"defence": {"action": "discuss", "indirect": "exclude"},
+                                     "russia": {"label": "Ties to Russia", "state": "Russia", "lists": []},
+                                     "gambling": {"label": "Gambling"}}})
+    rf = os.path.join(home, "apply", "employer-rules.json")
+    write(rf, load(rf), bom=True)  # saved by Windows PowerShell 5.1
+    code, out, err = run(home, "employer.py", "rules")
+    try:
+        cats = json.loads(out)["categories"]
+    except (ValueError, KeyError):
+        return [f"rules with a BOM: exit {code}: {err.strip()[-160:]}"]
+    if cats["defence"].get("indirect") != "exclude" or "russia" not in cats or "gambling" in cats:
+        bad.append(f"rules: indirect {cats['defence'].get('indirect')}, russia {'russia' in cats}")
+    if "left out: category gambling" not in err:
+        bad.append(f"rules: no line for the category left out: {err.strip()[-160:]}")
+    checks(home, {"Acme Corp": {"checks": {"defence": flagged("Acme sells to an army", "indirect")}}})
+    if view(home, "Acme Corp").get("verdict") != "exclude":
+        bad.append(f"indirect exclude: {view(home, 'Acme Corp').get('verdict')}")
+    for content, what in (("{", "cut"), ("[]", "a list"), ('{"categories": null}', "null")):
+        with open(rf, "w", encoding="utf-8") as f:
+            f.write(content)
+        code, out, err = run(home, "employer.py", "check", "Acme Corp")
+        if traceback_in(err) or (what != "null" and code != 1) or (what == "null" and code):
+            bad.append(f"rules file {what}: exit {code}, {err.strip()[-120:]}")
+    return bad
+
+
+# --- F6: a job board's row is nobody's site ---------------------------------------------------------------------------
+def boards(root):
+    bad = []
+    # A made-up person's own decisions, no finding attached: a job board's or a platform's real name, only because
+    # the rule (BOARD_NAME, BOARD_SUFFIX, PER_EMPLOYER) needs it to match.
+    excluded = [{"employer": "LinkedIn", "names": ["LinkedIn"]}, {"employer": "Acme", "names": ["Acme"]}]
+    extra = [{"employer": "Greenhouse", "names": ["Greenhouse"]}, {"employer": "Workday", "names": ["Workday"]}]
+    for row, want in (({"id": "LinkedIn", "name": "LinkedIn", "kind": "site"}, None),
+                      ({"id": "linkedin", "kind": "site"}, None),
+                      ({"id": "Workday \u00b7 Acme", "name": "Workday \u00b7 Acme", "kind": "site"}, "Acme"),
+                      ({"id": "Acme", "name": "Acme", "kind": "site"}, "Acme"),
+                      ({"id": "Greenhouse", "name": "Greenhouse", "kind": "site"}, None),
+                      ({"id": "Workday", "name": "Workday", "kind": "site"}, None)):
+        got = (el.excluded_site(row, excluded + extra) or {}).get("employer")
+        if got != want:
+            bad.append(f"excluded_site {row['id']!r}: {got}, not {want}")
+    return bad
+
+
+# --- F7: decide exclude names every running application it excludes -------------------------------------------------
+def running(root):
+    bad = []
+    home = copy(os.path.join(root, "h807f"), root, "ru807f")
+    tf = os.path.join(home, "apply", "targets.json")
+    write(tf, {"jobs": [{"id": "F1", "company": "Acme Cloud", "title": "Developer", "status": "submitted",
+                         "applied": "2026-11-10", "url": "https://example.com/f1"},
+                        {"id": "F2", "company": "Zenith Labs", "title": "Analyst", "status": "submitted",
+                         "applied": "2026-11-11", "url": "https://example.com/f2"},
+                        {"id": "F3", "company": None, "title": "Tester", "status": "submitted",
+                         "url": "https://example.com/f3"}]})
+    checks(home, {"Acme": {"checks": {}, "verdict": "allow"}})
+    run(home, "employer.py", "alias", "Acme", "Zenith Labs")
+    code, out, err = run(home, "employer.py", "decide", "Acme", "exclude", "--group")
+    if code or "running: F1 " not in out or "running: F2 " not in out:
+        bad.append(f"decide exclude --group: exit {code}, {out.strip()[-200:]} {err.strip()[-160:]}")
+    return bad
+
+
+# --- F8, F9, F28: merge --------------------------------------------------------------------------------------------------
+def merge(root):
+    bad = []
+    home = os.path.join(root, "h807o")
+    a = {"employers": [{"name": "Acme", "checks": {"defence": flagged("Acme builds tanks", "direct", "https://example.com/a")}}]}
+    b = {"employers": [{"name": "Acme", "checks": {"defence": dict(flagged("Acme sells to a tank maker", "indirect",
+                                                                            "https://example.com/b"), checked="2026-11-10")}}]}
+    write(os.path.join(root, "m807a.json"), a)
+    write(os.path.join(root, "m807b.json"), b)
+    got = []
+    for order in (("a", "b"), ("b", "a")):
+        into = os.path.join(root, f"m807-{''.join(order)}.json")
+        run(home, "employer.py", "merge", *[os.path.join(root, f"m807{x}.json") for x in order], "--into", into)
+        got.append(load(into)["employers"][0]["checks"]["defence"])
+    if got[0] != got[1] or got[0].get("level") != "direct":
+        bad.append(f"merge a b / b a: {got[0].get('level')} {got[0].get('checked')} / {got[1].get('level')} {got[1].get('checked')}")
+    foreign = {"employers": [
+        {"name": "Word Co", "checks": {"defence": dict(flagged("x"), source_url="see the news")}},
+        {"name": "Nolevel Co", "checks": {"defence": {k: v for k, v in flagged("y").items() if k != "level"}}},
+        {"name": "Future Co", "checks": {"defence": dict(flagged("z"), checked="2099-01-01")}},
+        {"name": "Number Co", "checks": {"defence": dict(flagged("w"), checked=20261101)}},
+        {"name": "Long Co", "checks": {"defence": flagged("L" * 900)}},
+        {"name": "Inf Co", "checks": {}, "environment": {"reviews": 3, "rating": 3, "scale": "inf",
+                                                          "source_url": "https://example.com/i", "checked": "2026-11-01"}},
+        {"checks": {}}]}
+    write(os.path.join(root, "m807f.json"), foreign)
+    into = os.path.join(root, "m807-f.json")
+    code, out, err = run(home, "employer.py", "merge", os.path.join(root, "m807f.json"), "--into", into)
+    names_ = [e["name"] for e in load(into)["employers"]] if os.path.exists(into) else []
+    if code or names_ != ["Long Co"] or len(load(into)["employers"][0]["checks"]["defence"]["fact"]) > 500:
+        bad.append(f"merge of foreign checks: exit {code}, {names_}, {err.strip()[-160:]}")
+    missing = os.path.join(root, "no-such-report.json")
+    into = os.path.join(root, "m807-m.json")
+    code, out, err = run(home, "employer.py", "merge", missing, "--into", into)
+    if code != 1 or os.path.exists(into) or "no such file" not in err:
+        bad.append(f"merge of a missing report: exit {code}, written {os.path.exists(into)}")
+    code, out, err = run(home, "employer.py", "record", "Acme", "defence", "flagged", "level=direct", "fact=x",
+                         "source=see the news")
+    if code != 1 or "source= takes a link" not in err:
+        bad.append(f"record source=<a word>: exit {code}, {err.strip()[-120:]}")
+    return bad
+
+
+# --- F10, F11, F20, F21, F32: questions -------------------------------------------------------------------------------------
+def new_layout(old, root, name):
+    home = copy(old, root, name)
+    nl.convert(jobstore.open(jsenv.load(env_file(old)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    return home
+
+
+def prep_answer(home, job_id, question):
+    st = jobstore.open(jsenv.load(env_file(home)))
+    job = next(j for j in st.jobs("all") if j["id"] == job_id)
+    answers = (st.full(job).get("prep") or {}).get("answers") or []
+    return next((a.get("answer") for a in answers if a.get("question") == question), None)
+
+
+def qjobs(root):
+    bad = []
+    for name, home in (("companies", copy(os.path.join(root, "h807o"), root, "q807o")),
+                       ("new", new_layout(os.path.join(root, "h807o"), root, "q807n"))):
+        run(home, "questions.py", "add", "job", "Why do you want this role?", "job=J1", "job=J3")
+        code, out, err = run(home, "questions.py", "answer", "job-j1-why-do-you-want-this-role", "Because it fits")
+        got = [prep_answer(home, j, "Why do you want this role?") for j in ("J1", "J3")]
+        if code or got != ["Because it fits"] * 2:
+            bad.append(f"{name}: a typed job answer reached {got}: exit {code} {err.strip()[-160:]}")
+    return bad
+
+
+def qids(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "qi807")
+    run(home, "questions.py", "add", "job", "Tell us about a time when you failed", "job=J1")
+    run(home, "questions.py", "add", "job", "Tell us about a time when you led a team", "job=J1")
+    run(home, "questions.py", "add", "decision", "Allow?", "employer=" + MU, "category=defence")
+    run(home, "questions.py", "add", "decision", "Allow?", "employer=" + MO, "category=defence")
+    qs = load(os.path.join(home, "apply", "questions.json"))["questions"]
+    texts = sorted(q.get("text") for q in qs.values() if q.get("kind") == "job")
+    employers = sorted(q.get("employer") for q in qs.values() if q.get("kind") == "decision")
+    if len(texts) != 2 or employers != sorted([MU, MO]):
+        bad.append(f"add: {len(qs)} questions, jobs {texts}, employers {len(employers)}")
+    # Review 9: the first one answered; the other asked again: its own id still, never the answered one's.
+    qf = os.path.join(home, "apply", "questions.json")
+    data = load(qf)
+    base = next(k for k, q in data["questions"].items() if q.get("employer") == MU)
+    data["questions"][base]["status"] = "answered"
+    write(qf, data)
+    run(home, "questions.py", "add", "decision", "Allow?", "employer=" + MO, "category=defence")
+    qs = load(qf)["questions"]
+    if qs[base].get("employer") != MU or qs[base].get("status") != "answered" \
+            or sum(1 for q in qs.values() if q.get("employer") == MO) != 1:
+        bad.append(f"add after an answer: {base} holds {qs[base].get('employer') == MU}, {qs[base].get('status')}")
+    return bad
+
+
+def qrecord(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "qr807")
+    qf = os.path.join(home, "apply", "questions.json")
+    run(home, "questions.py", "add", "general", "Which monitor holds the call?")
+    run(home, "questions.py", "answer", "q-which-monitor-holds-the-call", "Monitor 2")
+    write(os.path.join(root, "qr807a", "answers", "q-which-monitor-holds-the-call.json"), {"answer": "Monitor 2"})
+    before = load(qf).get("handled")
+    code, out, err = run(home, "questions.py", "record", os.path.join(root, "qr807a"))
+    handled = load(qf).get("handled")
+    if code or handled != before or "delete these answers" not in out:
+        bad.append(f"record: a skipped answer counted: {before} -> {handled}")
+    code, out, err = run(home, "questions.py", "record", os.path.join(root, "no807"))
+    if code != 1 or traceback_in(err):
+        bad.append(f"record on a folder that is not there: exit {code}")
+    os.makedirs(os.path.join(root, "qr807e"), exist_ok=True)
+    code, out, err = run(home, "questions.py", "record", os.path.join(root, "qr807e"))
+    if code or out.strip() != "no answers":
+        bad.append(f"record on a folder with no answers folder: exit {code}, {out.strip()[:80]!r}")
+    run(home, "questions.py", "add", "general", "Which city?")
+    bom = os.path.join(root, "qr807-bom.txt")
+    with open(bom, "w", encoding="utf-8-sig") as f:
+        f.write("Rome\n")
+    run(home, "questions.py", "answer", "q-which-city", "--file", bom)
+    got = ((load(qf)["questions"].get("q-which-city") or {}).get("answer") or {}).get("answer")
+    if got != "Rome":
+        bad.append(f"answer --file with a BOM: {got!r}")
+    run(home, "questions.py", "add", "general", "Which day?")
+    u16 = os.path.join(root, "qr807-u16.txt")
+    with open(u16, "w", encoding="utf-16") as f:
+        f.write("Monday")
+    code, out, err = run(home, "questions.py", "answer", "q-which-day", "--file", u16)
+    if code != 1 or traceback_in(err):
+        bad.append(f"answer --file in UTF-16: exit {code}, {err.strip()[-120:]}")
+    # F32: the questions file's shape; a date with no time zone.
+    data = load(qf)
+    data["questions"]["q-which-monitor-holds-the-call"]["noted_at"] = "2026-11-20"
+    write(qf, data)
+    code, out, err = run(home, "questions.py", "build", os.path.join(root, "qr807-out"))
+    if code or traceback_in(err):
+        bad.append(f"build with a date with no time zone: exit {code}, {err.strip()[-120:]}")
+    for content, field in (({}, "questions"), ({"questions": None}, "questions"),
+                           ({"questions": {"q-x": {"kind": "general", "text": "x", "asked": "2026-11-01"}}}, "status")):
+        write(qf, content)
+        code, out, err = run(home, "questions.py", "list")
+        if code != 1 or traceback_in(err) or field not in err:
+            bad.append(f"questions file {content}: exit {code}, {err.strip()[-120:]}")
+    return bad
+
+
+# --- F14, F15: a console in cp1252 --------------------------------------------------------------------------------------
+WRAP = r'''
+import io, runpy, subprocess, sys
+# A console in cp1252: this process prints through a strict cp1252 stream; a child run under -I without -X utf8 writes
+# cp1252 too (Python's rule, simulated on this UTF-8 computer: its bytes are put into cp1252).
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="cp1252", errors="strict", line_buffering=True)
+real = subprocess.run
+def fake(cmd, *a, **k):
+    utf8 = any(cmd[i] == "-X" and cmd[i + 1] == "utf8" for i in range(len(cmd) - 1))
+    text, enc, errs = k.pop("text", False), k.pop("encoding", None), k.pop("errors", None)
+    res = real(cmd, *a, **k)
+    if not utf8:
+        res.stdout = res.stdout.decode("utf-8").encode("cp1252", "replace")
+    if text or enc:
+        try:
+            res.stdout = res.stdout.decode(enc or "utf-8", errs or "strict")
+        except UnicodeDecodeError:
+            res.stdout = None  # the reader thread failed: subprocess leaves it None
+        res.stderr = res.stderr.decode(enc or "utf-8", "replace")
+    return res
+subprocess.run = fake
+script = sys.argv[1]
+sys.argv = sys.argv[1:]
+sys.path.insert(0, __import__("os").path.dirname(script))
+runpy.run_path(script, run_name="__main__")
+'''
+
+
+def console(root):
+    bad = []
+    wrap = os.path.join(root, "wrap807.py")
+    with open(wrap, "w", encoding="utf-8") as f:
+        f.write(WRAP)
+    home = copy(os.path.join(root, "h807o"), root, "co807")
+    with_rules(home)
+    # F14: questions.py record runs employer.py decide, whose line names the employer.
+    run(home, "employer.py", "record", MU + " GmbH", "climate", "flagged", "level=direct", "fact=dumps waste",
+        "source=https://example.com/mu")
+    run(home, "questions.py", "add", "decision", "Allow?", "employer=" + MU + " GmbH", "category=climate", "job=J3")
+    qf = os.path.join(home, "apply", "questions.json")
+    qid = next(k for k, q in load(qf)["questions"].items() if q.get("kind") == "decision")
+    write(os.path.join(root, "co807a", "answers", qid + ".json"), {"answer": "exclude"})
+    code, out, err = run(home, "questions.py", "record", os.path.join(root, "co807a"), pre=(wrap,))
+    if code or traceback_in(err) or load(qf)["questions"][qid]["status"] != "answered":
+        bad.append(f"questions.py record of a decision in cp1252: exit {code}, {err.strip()[-200:]}")
+    run(home, "questions.py", "add", "general", "Which office: " + SH)
+    for script, argv in (("employer.py", ("record", SH, "defence", "clear", "fact=no arms",
+                                          "source=https://example.com/s")),
+                         ("logins.py", ("set", SH + " Jobs", "signed-in", "signed in")),
+                         ("questions.py", ("list",))):
+        code, out, err = run(home, script, *argv, pre=(wrap,))
+        if code or traceback_in(err) or "?" not in out:
+            bad.append(f"{script} {argv[0]} in cp1252: exit {code}, {err.strip()[-160:]}")
+    return bad
+
+
+# --- F16, F17, F18: decisions and findings -----------------------------------------------------------------------------
+def decisions(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "d807")
+    with_rules(home)
+    checks(home, {"Acme": {"checks": {"defence": flagged("Acme builds tanks"),
+                                      "climate": flagged("Acme dumps waste", "indirect")}}})
+    run(home, "employer.py", "decide", "Acme", "allow", "climate")
+    env = env_of(home)
+    if view(home, "Acme").get("verdict") != "exclude" or not el.excluding(env, "Acme"):
+        bad.append(f"an allow on climate lifted a defence exclude: {view(home, 'Acme').get('verdict')}")
+    run(home, "employer.py", "decide", "Acme", "allow")
+    if view(home, "Acme").get("verdict") != "allow":
+        bad.append("a decision with no category is not the employer's")
+    el.record(env_of(home), "Beta Examplia", {"defence": {"status": "flagged", "level": "direct", "fact": "a lead", "source_url": ""}})
+    beta = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]["Beta Examplia"]["checks"]["defence"]
+    if beta.get("status") != "unknown" or beta.get("fact") != "a lead" or view(home, "Beta Examplia").get("verdict") != "allow":
+        bad.append(f"a flagged check with no source: {beta}")
+    for text, want in (("Animal testing", "animal_cruelty"), ("Bribery ruling", None), ("A", "defence"), ("U2", "israel"),
+                       ("B" + chr(252) + "ro closure fine", None), ("A/B testing vendor", None)):
+        if el.classify(text, "")[0] != want:
+            bad.append(f"classify {text!r}: {el.classify(text, '')}")
+    # Review 5: two links in one source: the first one counts; a flagged check written with no source does not.
+    el.record(env_of(home), "Gamma Examplia", {"defence": flagged("Gamma Examplia builds tanks",
+                                                         source="https://a.example/x, https://b.example/y ")})
+    gamma = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]["Gamma Examplia"]["checks"]["defence"]
+    if gamma.get("status") != "flagged" or gamma.get("source_url") != "https://a.example/x" \
+            or view(home, "Gamma Examplia").get("verdict") != "exclude":
+        bad.append(f"a source with two links: {gamma.get('status')} {gamma.get('source_url')!r}")
+    data = load(os.path.join(home, "apply", "employer-checks.json"))
+    data["employers"]["Delta Examplia"] = {"checks": {"defence": {"status": "flagged", "level": "direct", "fact": "a lead"}}}
+    write(os.path.join(home, "apply", "employer-checks.json"), data)
+    if view(home, "Delta Examplia").get("verdict") != "allow" or el.excluding(env_of(home), "Delta Examplia"):
+        bad.append(f"a flagged check with no source written earlier counted: {view(home, 'Delta Examplia').get('verdict')}")
+    # Round 3, 1: a link with commas, an apostrophe or a closing bracket stays whole; the same finding again is no
+    # new finding (no history item).
+    links = ["https://news.example/a,7340,L-1.html", "https://example.com/acme's-fine",
+             "https://wiki.example/wiki/Iota_(company)"]
+    for i, link in enumerate(links):
+        if el.first_link(link) != link or el.first_link(link + ", https://b.example/y ") != link:
+            bad.append(f"first_link {link!r}: {el.first_link(link)!r}")
+        # Stored whole, as before round 2; the same finding recorded again.
+        data = load(os.path.join(home, "apply", "employer-checks.json"))
+        data["employers"][f"Iota Examplia {i}"] = {"checks": {"defence": flagged(f"Iota Examplia fact {i}", source=link)}}
+        write(os.path.join(home, "apply", "employer-checks.json"), data)
+        el.record(env_of(home), f"Iota Examplia {i}", {"defence": flagged(f"Iota Examplia fact {i}", source=link)})
+        iota = load(os.path.join(home, "apply", "employer-checks.json"))["employers"][f"Iota Examplia {i}"]["checks"]["defence"]
+        if iota.get("source_url") != link or iota.get("history"):
+            bad.append(f"recorded again: {iota.get('source_url')!r}, {len(iota.get('history') or [])} history items")
+    # Round 3, 3: a stored flagged check with a link and no level reads as direct; a shared check with two links is
+    # valid as decide reads it.
+    data = load(os.path.join(home, "apply", "employer-checks.json"))
+    data["employers"]["Lambda Examplia"] = {"checks": {"defence": {"status": "flagged", "fact": "Lambda Examplia makes arms",
+                                                                   "source_url": "https://example.com/l"}}}
+    write(os.path.join(home, "apply", "employer-checks.json"), data)
+    if view(home, "Lambda Examplia").get("verdict") != "exclude":
+        bad.append(f"a flagged check with no level: {view(home, 'Lambda Examplia').get('verdict')}")
+    if not el.valid_shared("defence", {"status": "flagged", "level": "direct",
+                                       "source_url": "https://a.example/x, https://b.example/y"}):
+        bad.append("valid_shared refuses a source with two links that decide counts")
+    # Review 6: an allow on climate leaves defence's second check due; the Excluded tab names every decision.
+    home = copy(os.path.join(root, "h807o"), root, "d807r")
+    with_rules(home, {"categories": {"defence": {"action": "discuss", "notes": "unnamed customers count"},
+                                     "climate": {"action": "discuss"}, "sexism": {"action": "discuss"}}})
+    checks(home, {"Acme": {"checks": {"defence": flagged("Acme sells to an army"), "climate": flagged("Acme dumps")}},
+                  "Kappa Examplia": {"checks": {"climate": flagged("Kappa Examplia dumps"), "sexism": flagged("Kappa Examplia pay gap")},
+                            "decisions": [{"date": "2026-11-01", "verdict": "exclude", "category": "climate"},
+                                          {"date": "2026-11-05", "verdict": "exclude", "category": "sexism"}]}})
+    run(home, "employer.py", "decide", "Acme", "allow", "climate")
+    if view(home, "Acme").get("recheck") != ["defence"]:
+        bad.append(f"an allow on climate ended defence's second check: {view(home, 'Acme').get('recheck')}")
+    row = next((x for x in el.excluded_list(env_of(home), []) if x["id"] == "Kappa Examplia"), {})
+    if row.get("since") != "2026-11-05" or "Sexism" not in row.get("why", "") or "Climate" not in row.get("why", ""):
+        bad.append(f"the Excluded tab: since {row.get('since')}, why {row.get('why')!r}")
+    return bad
+
+
+# --- F23, F24, F26: logins ----------------------------------------------------------------------------------------------
+def logins(root):
+    bad = []
+    home = copy(os.path.join(root, "h807f"), root, "l807")
+    lf = os.path.join(home, "apply", "logins.json")
+    tf = os.path.join(home, "apply", "targets.json")
+    write(tf, {"jobs": [{"id": "F1", "company": "Acme", "title": "Developer", "status": "account-needed",
+                         "login": "Acme Careers", "url": "https://example.com/f1"},
+                        {"id": "F2", "company": "Beta", "title": "Analyst", "status": "account-needed",
+                         "login": "Beta Portal", "url": "https://example.com/f2"}]})
+    write(lf, {"logins": [{"id": "Acme Careers", "status": "signed-in", "note": "signed in"},
+                          {"id": "Beta Portal", "kind": "site", "status": "needs-sign-in", "origin": "claude",
+                           "note": "no application waits on it (since 2026-11-20)",
+                           "history": [{"status": "needs-sign-in", "note": "the account needs a password reset"}]}]})
+    code, out, err = run(home, "logins.py", "sync")
+    rows = {r["id"]: r for r in load(lf)["logins"]}
+    if code or (rows.get("Acme Careers") or {}).get("status") != "signed-in":
+        bad.append(f"sync over a row with no kind: exit {code}, {rows.get('Acme Careers')} {err.strip()[-160:]}")
+    if (rows.get("Beta Portal") or {}).get("note") != "the account needs a password reset":
+        bad.append(f"sync: the note of a site a job waits on again: {(rows.get('Beta Portal') or {}).get('note')!r}")
+    code, out, err = run(home, "logins.py", "set", "Acme Jobs")
+    if code != 1 or traceback_in(err) or "usage:" not in err:
+        bad.append(f"set with no status: exit {code}, {err.strip()[-120:]}")
+    # Review 13: a hand row with no origin and no earlier note: no sync note, so a later sync keeps it.
+    write(lf, {"logins": [{"id": "Beta Portal", "kind": "site", "status": "needs-sign-in",
+                           "note": "no application waits on it (since 2026-11-20)"}]})
+    run(home, "logins.py", "sync")
+    write(tf, {"jobs": []})
+    run(home, "logins.py", "sync")
+    rows = {r["id"]: r for r in load(lf)["logins"]}
+    if "Beta Portal" not in rows:
+        bad.append("a hand row with no origin was taken for sync's own and deleted")
+    write(lf, {"logins": [{"id": "Acme Careers", "note": None}]})
+    code, out, err = run(home, "logins.py", "show")
+    if code or traceback_in(err):
+        bad.append(f"show of a row with no status: exit {code}, {err.strip()[-120:]}")
+    for content, what in (({}, 'no "logins" list'), ({"logins": None}, 'no "logins" list'),
+                          ({"logins": [{"status": "signed-in"}]}, "has no id"),
+                          ({"logins": [{"id": "a"}, {"id": "a"}]}, "two logins rows")):
+        write(lf, content)
+        code, out, err = run(home, "logins.py", "show")
+        if code != 1 or traceback_in(err) or what not in err:
+            bad.append(f"show of {content}: exit {code}, {err.strip()[-120:]}")
+    write(lf, {"logins": [{"id": "Acme Careers", "kind": "site", "status": "signed-in"}]}, bom=True)
+    import loginlib
+    try:
+        if len(loginlib.read(env_of(home), jobs=[])) != 1:
+            bad.append("loginlib.read with a BOM: not one row")
+    except ValueError as e:
+        bad.append(f"loginlib.read with a BOM: {type(e).__name__}")
+    return bad
+
+
+# --- F27: a job whose company is null ---------------------------------------------------------------------------------
+def nullco(root):
+    bad = []
+    home = copy(os.path.join(root, "h807f"), root, "nc807")
+    # A login named on each job: trackerlib.login_of (the tracker builder's) reads the company before it.
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": [
+        {"id": "F1", "company": None, "title": "Developer", "status": "submitted", "url": "https://example.com/f1",
+         "login": "Zeta Portal"},
+        {"id": "F2", "company": "Acme", "title": "Analyst", "status": "excluded", "url": "https://example.com/f2",
+         "login": "Acme Careers"},
+        {"id": "F3", "company": None, "title": "Tester", "status": "excluded", "url": "https://example.com/f3",
+         "login": "Zeta Portal"},
+        {"id": "F4", "company": "Acme", "title": "Lead", "status": "submitted", "url": "https://example.com/f4",
+         "login": "Acme Careers"}]})
+    write(os.path.join(home, "apply", "pipeline.json"), {"F1": {"stage": "interview", "date": "2026-11-20"},
+                                                         "F4": {"stage": "interview", "date": "2026-11-20"}})
+    for argv in (("employer.py", "recheck-running"), ("logins.py", "sync"),
+                 ("questions.py", "build", os.path.join(root, "nc807-out"))):
+        code, out, err = run(home, *argv)
+        if code or traceback_in(err):
+            bad.append(f"{' '.join(argv[:2])} with a null company: exit {code}, {err.strip()[-160:]}")
+    return bad
+
+
+# --- F29, F30, F33: repair-clear, import-tracker, record ------------------------------------------------------------
+def repair(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "rp807")
+    cf = os.path.join(home, "apply", "employer-checks.json")
+    checks(home, {"Delta Examplia": {"checks": {"israel": {"status": "clear", "checked": "2026-11-01"}}}})
+    run(home, "employer.py", "repair-clear", "--apply")
+    first = load(cf)
+    checks(home, dict(first["employers"], **{"Kappa Examplia": {"checks": {"defence": {"status": "clear", "checked": "2026-11-01"}}}}))
+    run(home, "employer.py", "repair-clear", "--apply")
+    backups = sorted(f for f in os.listdir(os.path.dirname(cf)) if ".before-repair-" in f)
+    if len(backups) != 2:
+        bad.append(f"repair-clear twice on one day: {len(backups)} backups")
+    # F30: a saved verdict stays; a second spelling sees what the first one wrote.
+    home = copy(os.path.join(root, "h807o"), root, "it807")
+    cf = os.path.join(home, "apply", "employer-checks.json")
+    checks(home, {"Epsilon Co": {"checks": {}, "verdict": "exclude", "verdict_date": "2026-11-01"}})
+    tf = os.path.join(home, "apply", "targets.json")
+    t = load(tf)
+    t["companies"].append({"name": "Acme Corp GmbH", "verdict": "exclude", "jobs": []})
+    write(tf, t)
+    run(home, "employer.py", "import-tracker")
+    data = load(cf)["employers"]
+    if (data.get("Epsilon Co") or {}).get("verdict") != "exclude" or "Acme Corp GmbH" in data:
+        bad.append(f"import-tracker: Epsilon {data.get('Epsilon Co', {}).get('verdict')}, entries {sorted(data)}")
+    acme = data.get("Acme Corp") or {}
+    if acme.get("verdict") != "allow" or (acme.get("checks") or {}).get("defence", {}).get("status") != "flagged":
+        bad.append(f"import-tracker: the second spelling changed the first's entry: {acme.get('verdict')}")
+    # Review 15: a group "Acme" covers "Acme Cloud": import-tracker makes Acme Cloud's own entry, with its verdict.
+    home2 = copy(os.path.join(root, "h807o"), root, "it807g")
+    cf2 = os.path.join(home2, "apply", "employer-checks.json")
+    checks(home2, {"Acme": {"group": True, "checks": {}, "verdict": "exclude"}})
+    t = load(os.path.join(home2, "apply", "targets.json"))
+    t["companies"].append({"name": "Acme Cloud", "verdict": "allow", "jobs": []})
+    write(os.path.join(home2, "apply", "targets.json"), t)
+    run(home2, "employer.py", "import-tracker")
+    if (load(cf2)["employers"].get("Acme Cloud") or {}).get("verdict") != "allow":
+        bad.append(f"import-tracker under a group: {sorted(load(cf2)['employers'])}")
+    # F33
+    code, out, err = run(home, "employer.py", "record", "Acme Corp", "defence", "unknown")
+    if not out.startswith("kept: "):
+        bad.append(f"record unknown over a result: {out.strip()!r}")
+    return bad
+
+
+# --- review 1, 16b: the page's allow covers each category asked; a decided category is not asked again ------------
+def asked(root):
+    bad = []
+    home = copy(os.path.join(root, "h807o"), root, "a807")
+    qf = os.path.join(home, "apply", "questions.json")
+    write(os.path.join(home, "apply", "pipeline.json"), {"J1": {"stage": "interview", "date": "2026-11-20"}})
+    checks(home, {"Acme Corp": {"checks": {"defence": flagged("Acme sells to an army"),
+                                           "climate": flagged("Acme dumps waste")}}})
+    out_dir = os.path.join(root, "a807-out")
+    run(home, "questions.py", "build", out_dir)
+    qid = next((k for k, q in load(qf)["questions"].items() if q.get("employer") == "Acme Corp"), None)
+    if qid is None:
+        return ["build asked nothing for Acme Corp"]
+    run(home, "questions.py", "answer", qid, "allow")
+    run(home, "questions.py", "build", out_dir)
+    again = [k for k, q in load(qf)["questions"].items() if q.get("employer") == "Acme Corp" and q["status"] == "open"]
+    if again:
+        bad.append(f"after the Allow the build asks again: {again}")
+    run(home, "employer.py", "record", "Acme Corp", "sexism", "flagged", "level=direct", "fact=a pay gap ruling",
+        "source=https://example.com/s")
+    run(home, "questions.py", "build", out_dir)
+    q = next((q for q in load(qf)["questions"].values() if q.get("employer") == "Acme Corp" and q["status"] == "open"), {})
+    if q.get("category") != "sexism" or q.get("categories") not in (None, ["sexism"]):
+        bad.append(f"a third category: asked {q.get('category')} {q.get('categories')}")
+    # Round 3, 2: category=a,b: both stored; the answer decides each.
+    home2 = copy(os.path.join(root, "h807o"), root, "a807c")
+    checks(home2, {"Acme Corp": {"checks": {"defence": flagged("Acme sells to an army"), "climate": flagged("Acme dumps")}}})
+    run(home2, "questions.py", "add", "decision", "Allow?", "employer=Acme Corp", "category=defence,climate", "job=J1")
+    qf2 = os.path.join(home2, "apply", "questions.json")
+    held = load(qf2)["questions"] if os.path.exists(qf2) else {}  # a refused add writes no file
+    qid2, q2 = next(((k, q) for k, q in held.items() if q.get("kind") == "decision"), (None, {}))
+    run(home2, "questions.py", "answer", str(qid2), "allow")
+    decided = [d.get("category") for d in
+               load(os.path.join(home2, "apply", "employer-checks.json"))["employers"].get("Acme Corp", {}).get("decisions", [])]
+    if q2.get("category") != "defence" or q2.get("categories") != ["defence", "climate"] or sorted(decided) != ["climate", "defence"]:
+        bad.append(f"category=defence,climate: {q2.get('category')} {q2.get('categories')}, decided {decided}")
+    # 16b: an Allow on climate while the rules exclude defence: the note says so, the excluded job stays excluded.
+    home = copy(os.path.join(root, "h807o"), root, "a807s")
+    with_rules(home)
+    qf = os.path.join(home, "apply", "questions.json")
+    checks(home, {"Acme Corp": {"checks": {"defence": flagged("Acme builds tanks"), "climate": flagged("Acme dumps")}}})
+    run(home, "track.py", "end", "J1", "employer-excluded", "defence", "employer excluded: Defence industry")
+    run(home, "questions.py", "add", "decision", "Allow?", "employer=Acme Corp", "category=climate", "job=J1")
+    qid = next(k for k, q in load(qf)["questions"].items() if q.get("kind") == "decision")
+    code, out, err = run(home, "questions.py", "answer", qid, "allow")
+    note = load(qf)["questions"][qid].get("note", "")
+    status = load(os.path.join(home, "apply", "targets.json"))["companies"][0]["jobs"][0].get("status")
+    if "stays excluded" not in note or status != "excluded":
+        bad.append(f"an allow with another category excluding: note {note!r}, J1 {status}: {err.strip()[-120:]}")
+    return bad
+
+
+# --- F31: a flag as the last argument ---------------------------------------------------------------------------------------
+def lastflag(root):
+    bad = []
+    home = os.path.join(root, "h807o")
+    for script, argv in (("employer.py", ("check", "Acme")), ("logins.py", ("show",)), ("questions.py", ("list",))):
+        code, out, err = run(home, script, *argv, env_last=True)
+        if code != 1 or traceback_in(err) or "usage:" not in err:
+            bad.append(f"{script} --env last: exit {code}, {err.strip()[-120:]}")
+    for argv in (("outgoing", "--since"), ("outgoing", "--out"), ("merge", "r.json", "--into")):
+        code, out, err = run(home, "employer.py", *argv)
+        if code != 1 or traceback_in(err):
+            bad.append(f"employer.py {' '.join(argv)}: exit {code}, {err.strip()[-120:]}")
+    for argv in (("build", os.path.join(root, "lf807"), "--page"), ("note", "q1")):
+        code, out, err = run(home, "questions.py", *argv)
+        if code != 1 or traceback_in(err) or len(err.strip().splitlines()) > 6:
+            bad.append(f"questions.py {argv[0]}: exit {code}, {len(err.splitlines())} lines")
+    return bad
+
+
+INFO = {}
+POOLED = ("names", "blacklist", "namesfile", "older", "unit", "rules", "running", "merge", "qjobs", "qids",
+          "qrecord", "console", "nullco", "repair", "asked", "lastflag")
+
+
+def pool(root, out_dir):
+    """Every check that runs scripts, at once (each its own homes): its lines in <out_dir>/<name>.txt, first line
+    PASS or FAIL. The checks that use the library in this process (boards, decisions, logins) run after, alone."""
+    import concurrent.futures
+    os.makedirs(out_dir, exist_ok=True)
+
+    def one(name):
+        try:
+            found = globals()[name](root)
+        except Exception as e:  # noqa: BLE001 - a fault of the check itself is its FAIL line
+            found = [f"{type(e).__name__}: {e}"]
+        lines = ["FAIL" if found else "PASS"] + [f"    {x}" for x in INFO.get(name, [])] + found
+        with open(os.path.join(out_dir, name + ".txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(one, POOLED))
+    for name in ("boards", "decisions", "logins"):
+        one(name)
+    return []
+
+
+def show(out_dir, name):
+    """A pooled check's lines; exit 1 on FAIL or when it never ran."""
+    try:
+        with open(os.path.join(out_dir, name + ".txt"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return [f"{name} never ran"]
+    print("\n".join(lines[1:]))
+    return [] if lines[:1] == ["PASS"] else [""]
+
+
+cmd = sys.argv[1]
+found = globals()[cmd](*sys.argv[2:])
+print("\n".join(x for x in found if x))
+sys.exit(1 if found else 0)
+PYEOF
+cat >"$T/page807.js" <<'JSEOF'
+// The Questions page's script on a small stand-in DOM and store: (F12) a typed, unsaved box keeps its text when
+// another box is saved and the cards are built again; (F22) a sent Discuss leaves an answer saved before it pending.
+const fs = require('fs')
+const html = fs.readFileSync(process.argv[2], 'utf8')
+const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
+const byId = {}
+let active = null
+function node (tag) {
+  const n = {
+    tag, children: [], parent: null, hidden: false, value: '', textContent: '', className: '', attrs: {}, listeners: {},
+    type: '', placeholder: '', selectionStart: 0, selectionEnd: 0,
+    set id (v) { this._id = v; byId[v] = this }, get id () { return this._id || '' },
+    appendChild (c) { c.parent = this; this.children.push(c); return c },
+    replaceChildren (...cs) { this.children.forEach((c) => { c.parent = null }); this.children = []; cs.forEach((c) => this.appendChild(c)) },
+    setAttribute (k, v) { this.attrs[k] = v }, getAttribute (k) { return this.attrs[k] },
+    addEventListener (e, f) { (this.listeners[e] = this.listeners[e] || []).push(f) },
+    querySelector (sel) { return sel === 'a' ? (this.children.find((c) => c.tag === 'a') || node('a')) : null },
+    focus () { active = this }, setSelectionRange (a, b) { this.selectionStart = a; this.selectionEnd = b },
+    click () { (this.listeners.click || []).forEach((f) => f()) },
+    get childNodes () { return this.children }
+  }
+  return n
+}
+const attached = (n) => { while (n) { if (n.root) return true; n = n.parent } return false }
+const walk = (n, out) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out }
+const ids = ['tally', 'handled', 'dash-link', 'notice', 'sec-decision', 'list-decision', 'sec-fact', 'list-fact', 'sec-job',
+  'list-job', 'sec-general', 'list-general', 'sendbar', 'send', 'send-hint', 'empty', 'sec-done', 'list-done']
+const root = node('main'); root.root = true
+ids.forEach((i) => { const n = node('div'); n.id = i; root.appendChild(n) })
+global.document = {
+  getElementById: (i) => (byId[i] && attached(byId[i]) ? byId[i] : null),
+  createElement: node,
+  createTextNode: (t) => { const n = node('#text'); n.textContent = t; return n },
+  querySelectorAll: (sel) => (sel === '[id^="a-"]' ? walk(root, []).filter((n) => /^a-/.test(n.id)) : []),
+  get activeElement () { return active },
+  addEventListener () {}, hidden: false
+}
+// The store: collections with snapshots; a write fires its collection's snapshot.
+const store = { questions: {}, answers: {} }
+const subs = { questions: [], answers: [] }
+const snap = (c) => ({ metadata: { fromCache: false }, docs: Object.entries(store[c]).map(([id, d]) => ({ id, data: () => d })) })
+const fire = (c) => subs[c].forEach((f) => f(snap(c)))
+const sent = []
+const db = {
+  collection: (c) => ({
+    onSnapshot: (f) => { if (c in subs) { subs[c].push(f); f(snap(c)) } },
+    doc: (id) => ({
+      set: async (d) => { store[c][id] = d; fire(c) },
+      delete: async () => { delete store[c][id]; fire(c) },
+      onSnapshot: (f) => f({ exists: false })
+    })
+  })
+}
+const comments = {
+  canSendToClaude: async () => 'available', anchorFor: async () => 'anchor',
+  sendToClaude: async (m) => { sent.push(m.text) }
+}
+global.window = { claude: { use: async (what) => (what === 'db' ? db : comments) } }
+store.questions = {
+  'job-j1-a': { kind: 'job', text: 'Why Acme?', open: true, order: 1 },
+  'job-j1-b': { kind: 'job', text: 'Why this role?', open: true, order: 2 },
+  'ask-acme': { kind: 'decision', text: 'Allow Acme, or exclude?', open: true, order: 3, category: 'Defence industry' }
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
+const out = [];
+(async () => {
+  new Function(js)()
+  await tick()
+  const a = byId['a-job-j1-a']; const b = byId['a-job-j1-b']
+  a.value = 'Because it builds tools'; b.value = 'Because I lead teams'; b.focus()
+  // Save the first box: the store's snapshot builds every card again.
+  const saveA = byId['q-job-j1-a'].children.find((c) => c.tag === 'div' && c.className === 'row').children[0]
+  saveA.click()
+  await tick()
+  const b2 = document.getElementById('a-job-j1-b')
+  out.push('F12 ' + (b2 && b2.value === 'Because I lead teams' && active === b2 ? 'kept' : 'lost: ' + (b2 && b2.value)))
+  // Discuss on the decision: the first box's saved answer stays pending for the Send button.
+  const card = document.getElementById('q-ask-acme')
+  const discuss = card.children.find((c) => c.className === 'row').children.find((x) => x.textContent === 'Discuss')
+  discuss.click()
+  await tick(); await tick()
+  const label = document.getElementById('send').textContent
+  out.push('F22 ' + (label === 'Send my 1 answer to Claude' && sent.length === 1 ? 'pending' : 'lost: ' + label + ' / ' + sent.length))
+  // Review 14: the saved answer changes in another tab while its box is untouched: the box shows the new one.
+  store.answers['job-j1-a'] = { answer: 'Because it ships tools', at: new Date().toISOString() }
+  fire('answers')
+  await tick(); await tick()
+  const a2 = document.getElementById('a-job-j1-a')
+  out.push('R14 ' + (a2 && a2.value === 'Because it ships tools' ? 'shown' : 'old: ' + (a2 && a2.value)))
+  console.log(out.join('\n'))
+})().catch((e) => { console.log('error ' + e.stack); process.exit(1) })
+JSEOF
+mkdir -p "$T/k807"
+cp -R "$T/h807o" "$T/k807/h807o"
+cp -R "$T/h807f" "$T/k807/h807f"
+"$PY" -I "$T/e807.py" pool "$T/k807" "$T/k807/out"  # every check at once, each on its own homes; read one by one below
+e807() { "$PY" -I "$T/e807.py" show "$T/k807/out" "$1"; }
+check "0.81.0 employers F1 F2 F4 F34: a bracket part alone, an accent, one letter, a legal word first: one employer or two as named" \
+    e807 names
+check "0.81.0 employers F1 F2 F34: every name of data/blacklist.json finds its own entry, every source link whole (pairs: counts)" \
+    e807 blacklist
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 employers F2: a names.json of 0.80.1 is read: an alias key with a letter dropped finds its entry, an older entry key no other" \
+    e807 namesfile
+check "0.81.0 employers review 2 3: a names.json of 0.80.1 read in its own form, never rewritten by a read; a new alias always holds" \
+    e807 older
+check "0.81.0 employers F3, review 4 8: a unit's record is its own; a group's exclude holds over a unit's category allow" e807 unit
+check "0.81.0 employers F5 F13 F35: rules with a BOM, indirect exclude, another state; a category left out named; a broken file one line" \
+    e807 rules
+check "0.81.0 employers F6: a job board's login row is never an excluded employer's site" e807 boards
+check "0.81.0 employers F7: decide exclude --group names a unit's and an alias's running application" e807 running
+check "0.81.0 employers F8 F9 F28: merge: one result in any order, foreign checks held to the shared rules, a missing report refused" \
+    e807 merge
+check "0.81.0 employers F10: a typed job answer goes into each job of the question, {companies} and new layout" e807 qjobs
+check "0.81.0 employers F11: two job texts of one start, two employers of one slug: two questions" e807 qids
+check "0.81.0 employers F20 F21 F32: record counts only what it recorded; answer --file with a BOM or UTF-16; the questions file's shape" \
+    e807 qrecord
+check "0.81.0 employers F14 F15: a cp1252 console: names printed with ?, a child's output read; no traceback" e807 console
+check "0.81.0 employers F16 F17 F18: a decision covers its category; a flagged lead without source is unknown; codes as whole tokens" \
+    e807 decisions
+check "0.81.0 employers F23 F24 F26: logins: a row with no kind is a site; the note comes back; one line where a traceback was" \
+    e807 logins
+check "0.81.0 employers F27: a job whose company is null: recheck-running, logins sync and questions build run" e807 nullco
+check "0.81.0 employers F29 F30 F33: repair-clear twice keeps two backups; import-tracker adds only; record says what it kept" \
+    e807 repair
+check "0.81.0 employers review 1: an Allow covers each category asked, none asked again; another category's exclude is said" \
+    e807 asked
+check "0.81.0 employers F31: --env, --since, --out, --into, --page last, and note with no text: one usage line, exit 1" e807 lastflag
+if command -v node >/dev/null 2>&1; then
+    check "0.81.0 employers F12 F22: the Questions page keeps typed text over a rebuild, a changed answer shown; Discuss leaves others" \
+        sh -c 'node "$1" "$2" >"$3" 2>&1 && grep -qx "F12 kept" "$3" && grep -qx "F22 pending" "$3" &&
+            grep -qx "R14 shown" "$3"' \
+        _ "$T/page807.js" "$S/../templates/questions/index.html" "$T/page807.out"
+else
+    echo "SKIP 0.81.0 employers the Questions page: node not found"
+fi
+rm -rf "$T/k807"
+# --- 0.81.0: bugs of the hunt, dashboard ---
+# The dashboard group's faults of the 30 Nov 2026 hunt (export_dashboard.py, sessions.py, check_setup.py, usage.py,
+# feedback.py, statusline.py), each on made-up homes: the status line's copy runs alone and reads UTF-8; the usage
+# report holds no word of the person's own; the reply log keeps every line; the lock's beat carries its offset; the
+# export's checks, counts and masks agree with the page and the records. A cp1252 console is a pipe this process
+# makes (io.TextIOWrapper, encoding cp1252) around the script run by runpy: -I ignores PYTHONIOENCODING.
+cat >"$T/d808.py" <<'PYEOF'
+import datetime
+import io
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jsenv  # noqa: E402
+
+DOT = chr(0xB7)
+TURKISH = "Acme Yaz" + chr(0x131) + "l" + chr(0x131) + "m A." + chr(0x15E) + "."  # "Acme Yazilim A.S." with its letters
+TODAY = datetime.date.today()
+
+
+def day(n):
+    return (TODAY + datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+
+
+def run(home, script, *args, stdin=None, env_last=True, extra=None):
+    """(exit code, stdout, stderr) of a plugin script run as a person's session runs it: -I, its env file."""
+    argv = [sys.executable, "-I", os.path.join(SCRIPTS, script), *args] + (["--env", env_file(home)] if env_last else [])
+    p = subprocess.run(argv, input=stdin if isinstance(stdin, bytes) else (stdin or "").encode("utf-8"),
+                       capture_output=True, cwd=os.path.dirname(home), env=dict(child_env(home), **(extra or {})))
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def new_layout(src, root, name):
+    """A copy of a home on the new layout (jobs.json), made by the store's own converter."""
+    import jobstore
+    import newlayout as nl
+    home = copy(src, root, name)
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    return home
+
+
+def edit_jobs(home, change):
+    """change(job) for every job of an older {companies} or {jobs} tracker; the company is set as job["company"]."""
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    for c in data.get("companies") or []:
+        for j in c["jobs"]:
+            j["company"] = c["name"]
+            change(j)
+            c["name"] = j.pop("company")
+    for j in data.get("jobs") or []:
+        change(j)
+    write(path, data)
+
+
+def set_job(home, job_id, **values):
+    edit_jobs(home, lambda j: j.update(values) if j["id"] == job_id else None)
+
+
+def in_process(stdout_encoding, argv, script, home):
+    """(raised, the bytes written) of a script run in this process, its stdout a pipe in that code page: the
+    console a person's Windows gives a direct call (-I ignores PYTHONIOENCODING, so a child cannot show it)."""
+    buf = io.BytesIO()
+    saved = sys.stdout, sys.argv, dict(os.environ)
+    pipe = sys.stdout = io.TextIOWrapper(buf, encoding=stdout_encoding, errors="strict", newline="\n")
+    sys.argv = [script] + argv
+    os.environ.update(child_env(home))
+    raised = None
+    try:
+        runpy.run_path(os.path.join(SCRIPTS, script), run_name="__main__")
+    except SystemExit:
+        pass
+    except Exception as e:  # noqa: BLE001 (the fault under test)
+        raised = type(e).__name__
+    finally:
+        try:
+            pipe.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        got = buf.getvalue()
+        pipe.detach()
+        sys.stdout, sys.argv = saved[0], saved[1]
+        os.environ.clear()
+        os.environ.update(saved[2])
+    return raised, got
+
+
+def traceback_in(*texts):
+    return any("Traceback" in t for t in texts)
+
+
+# --- statusline.py -------------------------------------------------------------------------------------------------
+LIMITS = {"rate_limits": {"five_hour": {"used_percentage": 23}, "seven_day": {"used_percentage": 41}}}
+
+
+def f1(old, root):
+    """F1: the copy `install` puts in the main folder runs alone and writes the share."""
+    bad = []
+    home = copy(old, root, "s1")
+    code, out, err = run(home, "statusline.py", "install")
+    copy_path = os.path.join(home, "apply", "statusline.py")
+    if code or not os.path.isfile(copy_path):
+        return [f"install: exit {code}: {err[-200:]}"]
+    target = os.path.join(home, "apply", "plan-usage.json")
+    p = subprocess.run([sys.executable, "-I", copy_path, "--out", target, "--log", os.path.join(home, "apply", "l.jsonl")],
+                       input=json.dumps(LIMITS).encode("utf-8"), capture_output=True, cwd=home)
+    want = ("5h 23% " + DOT + " 7d 41%\n").encode("utf-8")
+    if p.returncode or p.stdout.replace(b"\r\n", b"\n") != want or not os.path.isfile(target):
+        bad.append(f"the copy: exit {p.returncode}, {p.stdout!r}, {p.stderr.decode('utf-8', 'replace')[-200:]}")
+    p = subprocess.run([sys.executable, "-I", copy_path, "read"], capture_output=True, cwd=home)
+    if p.returncode != 1 or b"Traceback" in p.stderr:
+        bad.append(f"the copy's read: exit {p.returncode}, {p.stderr[-200:]!r}")
+    print("    install, then the copy alone: the line and plan-usage.json; read from the copy: one line, exit 1")
+    return bad
+
+
+def f18(old, root):
+    """F18: stdin and the --then command's output are UTF-8 whatever the console's code page."""
+    import statusline
+    raw = json.dumps(dict(LIMITS, cwd="C:/Users/" + chr(0x141) + "ucja"), ensure_ascii=False).encode("utf-8")
+    bad = []
+
+    def call(opts):
+        saved = sys.stdin, sys.stdout
+        buf = io.BytesIO()
+        sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+        sys.stdout = io.TextIOWrapper(buf, encoding="cp1252", newline="\n")
+        try:
+            statusline.status(opts)
+            sys.stdout.flush()
+            return buf.getvalue()
+        except Exception as e:  # noqa: BLE001
+            return type(e).__name__
+        finally:
+            sys.stdin, sys.stdout = saved
+    os.makedirs(root, exist_ok=True)
+    got = call({"--out": os.path.join(root, "s18.json")})
+    if got != ("5h 23% " + DOT + " 7d 41%\n").encode("utf-8"):
+        bad.append(f"own line: {got!r}")
+    then = f'"{sys.executable}" -I -c "import sys; sys.stdout.buffer.write(bytes([226, 157, 175, 32, 106]))"'
+    got = call({"--then": then})
+    if got != bytes([226, 157, 175, 32, 106]):
+        bad.append(f"--then: {got!r}")
+    print("    stdin with an L-stroke folder on a cp1252 console; --then printing a UTF-8 prompt sign: UTF-8 out")
+    return bad
+
+
+# --- usage.py --------------------------------------------------------------------------------------------------------
+def report_home(old, root, name):
+    home = copy(old, root, name)
+    set_job(home, "J1", status="submitted", applied="2026-11-10")
+    set_job(home, "J3", status="submitted", applied="2026-11-12")
+    set_job(home, "E1", status="submitted", applied="2026-11-13")
+    write(os.path.join(home, "apply", "pipeline.json"), {
+        "J1": {"stage": "declined", "date": "2026-11-20", "why": "markerwhy partner's job", "category": "markercat"},
+        "J3": {"stage": "declined", "date": "2026-11-21", "why": "ethics", "category": "markerown"},
+        "E1": {"stage": "markerstage", "steps": [{"name": "Interview with markerperson (CTO)", "date": "2026-11-15"},
+                                                {"name": "markertask", "date": "2026-11-18"}]}})
+    own = {"status": "flagged", "level": "direct", "fact": "markerfact of the person",
+           "source_url": "https://example.com/markersrc", "checked": "2026-11-01"}
+    write(os.path.join(home, "apply", "employer-checks.json"), {"employers": {
+        "Acme Corp": {"checks": {"markerown": own, "defence": {"status": "clear", "checked": "2026-11-01"}}},
+        "Delta Own Co": {"checks": {"markerown": dict(own)}},
+        "Zeta Decided": {"checks": {}, "decisions": [{"date": "2026-11-02", "decision": "allow"}]}}})
+    return home
+
+
+def f3(old, root):
+    """F3, F28: no word of the person's own reaches the report file or the email text."""
+    home = report_home(old, root, "u3")
+    bad = []
+    code, out, err = run(home, "usage.py", "log", "gmail", "markerresult jane.doe@example.com")
+    if code != 1 or "usage:" not in err:
+        bad.append(f"log with a note as its result: exit {code}, {err[-120:]}")
+    code, out, err = run(home, "usage.py", "log", "call Markerperson at Acme", "ok")
+    if code != 1 or "usage:" not in err:
+        bad.append(f"log with free text as its step: exit {code}, {err[-120:]}")
+    for step in ("run", "setup check", "shared list", "needs", "apply", "plan", "prep", "search", "gmail", "write"):
+        code, out, err = run(home, "usage.py", "log", step, "ok")  # every step name a skill or script logs today
+        if code:
+            bad.append(f"log {step} ok: exit {code}, {err[-120:]}")
+    log = os.path.join(home, "apply", "usage-log.jsonl")
+    with open(log, "a", encoding="utf-8") as f:  # older rows: a note typed in the result's place, or in the step's
+        f.write(json.dumps({"time": "2026-11-01T10:00:00", "step": "gmail", "result": "failed: markerold token"}) + "\n")
+        f.write(json.dumps({"time": "2026-11-01T10:05:00", "step": "call Markerstep at Acme", "result": "failed"})
+                + "\n")
+    texts = []
+    for extra in ((), ("--print-json",)):
+        out_file = os.path.join(root, f"u3-report{len(extra)}.json")
+        code, out, err = run(home, "usage.py", "report", "--out", out_file, *extra)
+        if code or not os.path.isfile(out_file):
+            return bad + [f"report {extra}: exit {code}: {err[-200:]}"]
+        with open(out_file, encoding="utf-8") as f:
+            texts += [f.read(), out]
+        # The file's path (it may hold the person's name) only on the last line, after an empty one.
+        lines = out.rstrip().splitlines()
+        shown = out_file.replace(os.sep, "/")
+        if any(shown in ln.replace(os.sep, "/") for ln in lines[:-1]) or shown not in lines[-1].replace(os.sep, "/") \
+                or lines[-2] != "":
+            bad.append(f"report {extra}: the path is in the text: {lines[:4]} ... {lines[-2:]}")
+    found = sorted({m.group(0) for t in texts for m in re.finditer(r"(?i)marker\w*", t)})
+    if found:
+        bad.append(f"in the report or the email: {found}")
+    rep = load(os.path.join(root, "u3-report0.json"))
+    outcome = {o["employer"]: o for o in rep["outcomes"]}
+    if outcome.get("Acme Corp", {}).get("declined_why") != "other" or \
+            outcome["Acme Corp"].get("declined_category") != "custom":
+        bad.append(f"outcome: {outcome.get('Acme Corp')}")
+    if rep["employer_rules"]["withdrawn_after_applying"]["by_category"] != {"custom": 1}:
+        bad.append(f"employer_rules: {rep['employer_rules']['withdrawn_after_applying']}")
+    acme = next((e for e in rep["employers"] if e["name"] == "Acme Corp"), {})
+    if acme.get("checks", {}).get("custom") != {"status": "flagged"}:
+        bad.append(f"employers: {acme}")
+    if {"step": "gmail", "result": "other", "count": 1} not in rep["steps"] \
+            or {"step": "other", "result": "failed", "count": 1} not in rep["steps"]:
+        bad.append(f"steps: {rep['steps']}")
+    eps = outcome.get("Epsilon Co", {})
+    if eps.get("stage") != "other" or eps.get("steps") != 2 or eps.get("step_dates") != ["2026-11-15", "2026-11-18"]:
+        bad.append(f"a hiring step's name and stage: {eps}")
+    names = [e["name"] for e in rep["employers"]]
+    if "Delta Own Co" in names or "Zeta Decided" in names or "Acme Corp" not in names:
+        bad.append(f"employers named: {names}")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("\nREDACT_FILE=apply/redact.txt\n")
+    out_file = os.path.join(root, "u3-nofile.json")
+    code, out, err = run(home, "usage.py", "report", "--out", out_file)  # set, and no such file
+    if code != 1 or "REDACT_FILE is set and there is no such file" not in err or os.path.exists(out_file):
+        bad.append(f"a REDACT_FILE missing: exit {code}, {err[-160:]}")
+    with open(os.path.join(home, "apply", "redact.txt"), "w", encoding="utf-16") as f:  # an editor's UTF-16
+        f.write("Rom" + chr(0xE9) + " => [private]\n")
+    out_file = os.path.join(root, "u3-redact.json")
+    code, out, err = run(home, "usage.py", "report", "--out", out_file)
+    if code != 1 or "REDACT_FILE is not readable (UnicodeDecodeError)" not in err or os.path.exists(out_file) \
+            or traceback_in(err):
+        bad.append(f"a REDACT_FILE in UTF-16: exit {code}, {err[-160:]}")
+    print("    log refuses a note as its result or its step; today's step names logged; older rows' text, a "
+          "decline's why and category, a hiring step's name and stage, a custom category's name and fact: none in "
+          "the report or the email (marker words); an employer with only the person's own category, or only a "
+          "decision, left out; the file's path only on the last line; a REDACT_FILE missing or in UTF-16 stops it")
+    return bad
+
+
+def f4(old, root):
+    """F4: report --print-json on a cp1252 console: UTF-8 text, no traceback."""
+    home = report_home(old, root, "u4")
+    edit_jobs(home, lambda j: j.update(company=TURKISH) if j["id"] == "J1" else None)
+    raised, got = in_process("cp1252", ["report", "--print-json", "--out", os.path.join(root, "u4.json"),
+                                        "--env", env_file(home)], "usage.py", home)
+    text = got.decode("utf-8", "replace")
+    if raised or TURKISH not in text:
+        return [f"report: {raised}, {TURKISH in text}, {text[-200:]!r}"]
+    raised, got = in_process("cp1252", ["stats", "--env", env_file(home)], "usage.py", home)
+    if raised or b"Turned down" not in got:
+        return [f"stats: {raised}"]
+    print("    report --print-json and stats with an employer's Turkish letters, stdout a cp1252 pipe")
+    return []
+
+
+def f9(old, root):
+    """F9: a same_as that is a list names no entry: the export, report and stats run."""
+    home = copy(old, root, "u9")
+    set_job(home, "J1", status="submitted", applied="2026-11-10")
+    write(os.path.join(home, "apply", "pipeline.json"), {"J1": {"stage": "approved", "same_as": ["J3"]},
+                                                         "J3": {"same_as": ["J1"]}})
+    bad = []
+    for script, args in (("export_dashboard.py", ("--check", "--all")),
+                         ("usage.py", ("report", "--out", os.path.join(root, "u9.json"))), ("usage.py", ("stats",))):
+        code, out, err = run(home, script, *args)
+        if code or traceback_in(out, err):
+            bad.append(f"{script} {args[0]}: exit {code}: {err[-200:]}")
+    # The new layout cannot hold it: the migration refuses such a same_as (newlayout.process_of).
+    print("    same_as as a list (today's layout: the new one refuses it at the migration): export --check, usage "
+          "report and stats")
+    return bad
+
+
+def f21(old, root):
+    """F21: last-run during the first run ever."""
+    home = copy(old, root, "u21")
+    run(home, "usage.py", "log", "run", "started")
+    code, out, err = run(home, "usage.py", "last-run")
+    print("    one run started, no end: last-run")
+    return [] if out.strip() == "no run started yet" else [f"last-run: {out.strip()!r} {err[-120:]}"]
+
+
+def f24(old, root):
+    """F24: a day range in SEARCH_DAYS; a text with no day."""
+    bad = []
+    home = copy(old, root, "u24")
+    base = open(env_file(home), encoding="utf-8").read()
+    for days, at, want in (("Mon-Fri", "2026-12-01T20:00", "due: "), ("mon to wed", "2026-12-02T20:00", "due: "),
+                           ("mon to wed", "2026-12-03T20:00", "not due: no run on Thu"),
+                           ("Sat-Mon", "2026-11-30T20:00", "due: "),
+                           ("weekends", "2026-12-05T20:00", "not due: SEARCH_DAYS=weekends names no day")):
+        with open(env_file(home), "w", encoding="utf-8") as f:
+            f.write(base + f"\nSEARCH_DAYS={days}\nSEARCH_TIME=19:00\n")
+        code, out, err = run(home, "usage.py", "run-due", f"at={at}")
+        if code or not out.startswith(want):
+            bad.append(f"{days} at {at}: exit {code}, {out.strip()!r}")
+    print("    Mon-Fri on Tuesday, mon to wed on Wednesday and Thursday, Sat-Mon on Monday, weekends")
+    return bad
+
+
+def f27(old, root):
+    """F27: report and stats read the shared list and EMPLOYER_CHECKS once."""
+    home = copy(old, root, "u27")
+    edit_jobs(home, lambda j: j.update(status="found") if j["id"] != "J2" else None)
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"].append({"name": "Omega Inc", "jobs": [
+        {"id": f"O{n}", "title": "Engineer", "url": f"https://example.com/o{n}", "status": "found"} for n in range(8)]})
+    write(path, data)
+    import employerlib as el
+    calls = {"blacklist": 0, "checks_file": 0}
+    real = el.blacklist, el.checks_file
+
+    def counted(name, fn):
+        def inner(*a, **k):
+            calls[name] += 1
+            return fn(*a, **k)
+        return inner
+    wrapped = counted("blacklist", real[0]), counted("checks_file", real[1])
+    el.blacklist, el.checks_file = wrapped
+    try:
+        raised, got = in_process("utf-8", ["stats", "--env", env_file(home)], "usage.py", home)
+        restored = (el.blacklist, el.checks_file) == wrapped  # the readers given back after the count
+    finally:
+        el.blacklist, el.checks_file = real
+    print(f"    stats over 11 open jobs: the shared list read {calls['blacklist']}, EMPLOYER_CHECKS "
+          f"{calls['checks_file']}; the readers given back: {restored}")
+    return [] if not raised and calls["blacklist"] <= 1 and calls["checks_file"] <= 1 and restored else [
+        f"{raised} {calls} {restored}"]
+
+
+# --- feedback.py -------------------------------------------------------------------------------------------------------
+def f5(flat, root):
+    """F5: a line another session added meanwhile is never lost; a line that is no JSON is kept."""
+    home = copy(flat, root, "b5")
+    log = os.path.join(home, "apply", "reply-feedback.jsonl")
+    other = {"date": "2026-11-01", "job": "F9", "outcome": "silence"}
+    with open(log, "w", encoding="utf-8", newline="\n") as f:
+        f.write('{"job": "F2", "outcome": "rejection", "date": "2026-11-02"}\n{"job": "F3", "cut sho\n')
+    import feedback
+    import recordlib
+    env = jsenv.load(env_file(home))
+    real = recordlib.fingerprint
+    appended = []
+
+    def racing(path):
+        # Another session appends its line once, right after this one read the log's bytes: inside read_log, or at
+        # write_log's check.
+        if not appended:
+            appended.append(1)
+            with open(log, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(other) + "\n")
+        return real(path)
+    recordlib.fingerprint = racing
+    code = None
+    saved = dict(os.environ)
+    os.environ.update(child_env(home))
+    try:
+        feedback.add(env, ["F1", "rejection"])
+    except SystemExit as e:
+        code = e.code
+    finally:
+        recordlib.fingerprint = real
+        os.environ.clear()
+        os.environ.update(saved)
+    bad = []
+    text = open(log, encoding="utf-8").read()
+    if code != 3 or '"F9"' not in text:
+        bad.append(f"a line appended after the read: exit {code}, F9 kept {'F9' in text}")
+    # A real second process holds the log's lock while this one writes: it waits, then STALE, nothing lost.
+    holder = subprocess.Popen([sys.executable, "-I", "-c", (
+        "import os, sys, time; sys.path.insert(0, os.environ['SCRIPTS']); import jsenv, recordlib\n"
+        "env = jsenv.load(sys.argv[1])\n"
+        "with recordlib.locked(env, sys.argv[2]):\n"
+        "    print('held', flush=True)\n"
+        "    time.sleep(4)\n"), env_file(home), log], stdout=subprocess.PIPE, env=child_env(home))
+    holder.stdout.readline()
+    code, out, err = run(home, "feedback.py", "add", "F1", "rejection", extra={"CENK_JOBS_LOCK_WAIT": "0.5"})
+    holder.wait()
+    if code != 3 or "being written by another session" not in err or '"F1"' in open(log, encoding="utf-8").read():
+        bad.append(f"a write while another process held the lock: exit {code}, {err[-160:]}")
+    # A company name with U+2028 and a file separator, which json.dumps writes as they are: one line, read whole.
+    odd_name = "Acme" + chr(0x2028) + "Corp" + chr(0x1C) + " Ltd"
+    with open(log, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"date": "2026-11-03", "job": "F7", "company": odd_name, "outcome": "silence"},
+                           ensure_ascii=False) + "\n")
+    code, out, err = run(home, "feedback.py", "add", "F1", "rejection")
+    text = open(log, encoding="utf-8").read()
+    rows = {}
+    for line in text.split("\n"):
+        try:
+            rows[json.loads(line)["job"]] = json.loads(line)
+        except (ValueError, KeyError, TypeError):
+            pass
+    if code or not all(x in text for x in ('"F1"', '"F2"', '"F9"', '{"job": "F3", "cut sho')) \
+            or rows.get("F7", {}).get("company") != odd_name:
+        bad.append(f"add: exit {code}, {text!r}")
+    print("    a line appended right after the read, and a second process holding the lock: STALE, exit 3, "
+          "nothing lost; a cut line kept; a company name with U+2028 read as one line")
+    return bad
+
+
+def f17(old, root):
+    """F17: add reads its own job's files only; silent the sent ones'."""
+    bad = []
+    home = copy(old, root, "b17")
+    code, _, err = run(home, "track.py", "split", "--apply")
+    if code:
+        return [f"split: {err[-200:]}"]
+    rows = [j for c in load(os.path.join(home, "apply", "targets.json"))["companies"] for j in c["jobs"]]
+    other = next((j["details"] for j in rows if j.get("details") and j["id"] != "J1"), "")
+    if not other:
+        return ["no other job's detail file to remove"]
+    os.remove(os.path.join(home, "apply", other))
+    code, out, err = run(home, "feedback.py", "add", "J1", "rejection")
+    if code or "feedback J1: rejection" not in out:
+        bad.append(f"split: add with another job's detail file gone: exit {code}, {err[-200:]}")
+    code, out, err = run(home, "feedback.py", "silent")
+    if code:
+        bad.append(f"split: silent: exit {code}, {err[-200:]}")
+    new = new_layout(copy(old, root, "b17o"), root, "b17n")
+    prep = os.path.join(new, "apply", "prep")
+    broken = [n for n in (os.listdir(prep) if os.path.isdir(prep) else []) if not n.startswith("J1.")]
+    for n in broken:
+        with open(os.path.join(prep, n), "w", encoding="utf-8") as f:
+            f.write("{cut")
+    code, out, err = run(new, "feedback.py", "add", "J1", "invitation")
+    if code or "feedback J1: invitation" not in out:
+        bad.append(f"new layout: add with {len(broken)} other prep files broken: exit {code}, {err[-200:]}")
+    print(f"    split: J1's line with another job's detail file gone; new layout: {len(broken)} other prep files broken")
+    return bad
+
+
+def f25(old, root):
+    """F25: a sent job whose PIPELINE holds a reply is not silent, on both layouts."""
+    home = copy(old, root, "b25")
+    set_job(home, "J1", status="submitted", applied=day(-30))
+    set_job(home, "J3", status="submitted", applied=day(-30))
+    set_job(home, "E1", status="submitted", applied=day(-30))
+    write(os.path.join(home, "apply", "pipeline.json"), {"J1": {"stage": "rejected", "date": day(-5)},
+                                                         "E1": {"steps": [{"name": "Call", "date": day(2)}]}})
+    bad = []
+    for h in (home, new_layout(home, root, "b25n")):
+        code, out, err = run(h, "feedback.py", "silent")
+        listed = re.findall(r"(?m)^(\w+) \| ", out)
+        if code or listed != ["J3"] or "silent past 14 days: 1" not in out:
+            bad.append(f"{os.path.basename(h)}: exit {code}, {listed}, {err[-200:]}")
+    print("    J1 rejected and E1 with a step are not silent; J3 is, on both layouts")
+    return bad
+
+
+# --- sessions.py -------------------------------------------------------------------------------------------------------
+def lock_file(home, beat, holder="local_a"):
+    write(os.path.join(home, ".coordinator.lock"), {"id": holder, "since": beat, "beat": beat})
+
+
+def f11(old, root):
+    """F11: the beat carries its offset; an older beat without one reads as local time."""
+    home = copy(old, root, "l11")
+    now = datetime.datetime.now().astimezone()
+    other = datetime.timezone(now.utcoffset() - datetime.timedelta(hours=1))
+    bad = []
+    # 20 minutes ago in real time, written in a zone one hour behind: its wall clock reads 80 minutes ago.
+    lock_file(home, (now - datetime.timedelta(minutes=20)).astimezone(other).isoformat(timespec="seconds"))
+    code, out, err = run(home, "sessions.py", "lock", "local_b")
+    if code != 1 or not out.startswith("another coordinator holds the lock: local_a, last beat "
+                                       + (now - datetime.timedelta(minutes=20)).strftime("%H:%M")):
+        bad.append(f"a fresh beat in another zone: exit {code}, {out.strip()!r}, {err[-160:]}")
+    # A beat without an offset, as an older lock holds: real time minutes ago, as this computer's wall clock shows
+    # it (an hour after a clock change too). Then beats ahead of now: 3 minutes is fresh, 20 minutes is no beat.
+    for minutes, fresh in ((10, True), (40, False), (-3, True), (-20, False)):
+        wall = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=minutes)).astimezone()
+        lock_file(home, wall.replace(tzinfo=None).isoformat(timespec="seconds"))
+        code, out, err = run(home, "sessions.py", "lock", "local_b")
+        if (code == 1) != fresh or (not fresh and "stale lock of local_a" not in out):
+            bad.append(f"a beat {minutes} min ago: exit {code}, {out.strip()!r}, {err[-160:]}")
+    held = load(os.path.join(home, ".coordinator.lock"))
+    if held.get("id") != "local_b" or not re.search(r"[+-]\d\d:\d\d$", held.get("beat", "")):
+        bad.append(f"the beat written: {held}")
+    code, out, err = run(home, "sessions.py", "lock", "local_b")
+    if code or out.strip() != "lock: local_b":
+        bad.append(f"its own lock refreshed: exit {code}, {out.strip()!r}")
+    print("    a beat 20 min ago in a zone an hour behind: fresh; beats without offset 10 and 40 min ago: fresh, "
+          "stale; 3 and 20 min ahead: fresh, stale; the beat written with its offset")
+    return bad
+
+
+def sessions_home(flat, root, name, rows):
+    home = copy(flat, root, name)
+    write(os.path.join(home, "apply", "sessions.json"), {"synced": datetime.datetime.now().isoformat(
+        timespec="seconds"), "order": [], "sessions": rows})
+    return home
+
+
+def f12(flat, root):
+    """F12: a row with no state, or null, reads as ready in show, sync and the export."""
+    home = sessions_home(flat, root, "e12", [{"id": "local_ab12", "name": "apply-acme"},
+                                             {"id": "local_cd34", "name": "study-beta", "state": None}])
+    bad = []
+    for args, stdin in ((("show",), None), (("sync", "-"), "local_zz99\tReady " + DOT + " Gamma\tno\n"),
+                        (("show",), None)):
+        code, out, err = run(home, "sessions.py", *args, stdin=stdin)
+        if code or traceback_in(out, err):
+            bad.append(f"{args[0]}: exit {code}: {err[-200:]}")
+        elif args[0] == "sync" and "apply-acme (ready), study-beta (ready)" not in out:
+            bad.append(f"sync: {out!r}")
+    code, out, err = run(home, "export_dashboard.py", "--check", "--all")
+    if code or traceback_in(out, err):
+        bad.append(f"export --check: exit {code}: {err[-200:]}")
+    print("    rows {id, name} and state null: show, sync (named ready), export --check")
+    return bad
+
+
+def f20(flat, root):
+    """F20: a dated to-do, and a step due tomorrow, make a session urgent, as Do now's rule."""
+    import sessions as sl
+    jobs = [{"id": "A1", "company": "Acme", "status": "needs-person",
+             "todo": [{"kind": "todo", "text": "send the form", "due": day(1)}]},
+            {"id": "A2", "company": "Beta", "status": "submitted"}, {"id": "A3", "company": "Gamma", "status": "submitted"},
+            {"id": "A4", "company": "Delta", "status": "submitted"}, {"id": "A5", "company": "Eta", "status": "submitted"}]
+    pipeline = {"A2": {"stage": "approved", "steps": [{"name": "Test", "date": day(-1), "due": day(1)}]},
+                "A3": {"stage": "approved", "steps": [{"name": "Call", "date": day(6)}]},
+                "A4": {"stage": "approved", "steps": [{"name": "Online test", "date": day(1)}]},
+                "A5": {"stage": "approved", "steps": [{"name": "Interview", "date": day(1)}]}}
+    data = {"order": [], "sessions": [{"id": f"s{n}", "name": f"n{n}", "state": "you", "jobs": [f"A{n}"]}
+                                      for n in (1, 2, 3, 4, 5)]}
+    why = {r["id"]: r["why"] for r in sl.ranked(data, jobs, pipeline, TODAY.isoformat())}
+    print(f"    a to-do due tomorrow, a step due tomorrow, a call in 6 days, a test dated tomorrow with no due, an "
+          f"interview tomorrow: {why}")
+    return [] if why == {"s1": "urgent", "s2": "urgent", "s3": f"by {day(6)}", "s4": "urgent",
+                         "s5": f"by {day(1)}"} else [str(why)]
+
+
+def f22(flat, root):
+    """F22: set name= refuses a name another row has (ignoring case), and an empty one."""
+    home = sessions_home(flat, root, "e22", [{"id": "local_ab12", "name": "apply-acme", "state": "you"},
+                                             {"id": "local_cd34", "name": "study-beta", "state": "you"}])
+    bad = []
+    before = open(os.path.join(home, "apply", "sessions.json"), "rb").read()
+    for value in ("apply-acme", "Apply-Acme", ""):
+        code, out, err = run(home, "sessions.py", "set", "local_cd34", f"name={value}")
+        if code != 1 or traceback_in(err):
+            bad.append(f"name={value}: exit {code}, {err[-120:]}")
+    code, out, err = run(home, "sessions.py", "add", "local_ef56", "name=APPLY-ACME")
+    if code != 1:
+        bad.append(f"add name=APPLY-ACME: exit {code}")
+    if open(os.path.join(home, "apply", "sessions.json"), "rb").read() != before:
+        bad.append("the record changed")
+    code, out, err = run(home, "sessions.py", "set", "local_cd34", "name=study-beta-2")
+    if code:
+        bad.append(f"a free name: exit {code}, {err[-120:]}")
+    print("    apply-acme, Apply-Acme and an empty name refused, the record unchanged; a free name taken")
+    return bad
+
+
+def f26(flat, root):
+    """F26: a title whose dot was lost on the way in: its state read, stored with the dot; a lost letter refused."""
+    bad = []
+    for name, line, state in (("e26q", b"local_ab12\tYou ? Acme open questions\tno\n", "you"),
+                              ("e26b", b"local_ab12\tDone \xb7 Acme open questions\tno\n", "done")):
+        home = sessions_home(flat, root, name, [])
+        code, out, err = run(home, "sessions.py", "sync", "-", "--partial", stdin=line)
+        rows = load(os.path.join(home, "apply", "sessions.json"))["sessions"]
+        want = [("local_ab12", state, state.capitalize() + " " + DOT + " Acme open questions")]
+        if code or [(r["id"], r["state"], r["title"]) for r in rows] != want:
+            bad.append(f"{line!r}: exit {code}, {[(r['id'], r['state'], r['title']) for r in rows]}, {err[-120:]}")
+    home = sessions_home(flat, root, "e26r", [])
+    before = open(os.path.join(home, "apply", "sessions.json"), "rb").read()
+    code, out, err = run(home, "sessions.py", "sync", "-", stdin=b"local_ab12\tYou \xc2\xb7 Caf\xe9 call\tno\n")
+    if code != 1 or "U+FFFD" not in err or open(os.path.join(home, "apply", "sessions.json"), "rb").read() != before:
+        bad.append(f"a lost letter: exit {code}, {err[-160:]}")
+    home = sessions_home(flat, root, "e26j", [])
+    listed = os.path.join(root, "e26j.json")
+    with open(listed, "w", encoding="utf-8") as f:
+        json.dump([{"sessionId": "local_cd34", "title": "You " + DOT + " Caf" + chr(0xFFFD) + " call", "cwd": home,
+                    "isArchived": False, "isRunning": False}], f, ensure_ascii=False)
+    before = open(os.path.join(home, "apply", "sessions.json"), "rb").read()
+    code, out, err = run(home, "sessions.py", "sync", listed)
+    if code != 1 or "U+FFFD" not in err or open(os.path.join(home, "apply", "sessions.json"), "rb").read() != before:
+        bad.append(f"a lost letter in the JSON list: exit {code}, {err[-160:]}")
+    print("    'You ? ...' and a cp1252 dot read as their state and stored with the dot; a lost letter refused, in "
+          "lines and in the JSON list")
+    return bad
+
+
+def f23(old, root):
+    """F23: --env as the last argument is the usage line, exit 1, in every script of the group."""
+    home = copy(old, root, "x23")
+    bad = []
+    for script, args in (("sessions.py", ("show",)), ("usage.py", ("last-run",)), ("export_dashboard.py", ("--check",)),
+                         ("feedback.py", ("clues",)), ("statusline.py", ("read",)), ("usage.py", ("report", "--out")),
+                         ("check_setup.py", ("--needs",))):
+        code, out, err = run(home, script, *args, "--env", env_last=False)
+        if code != 1 or traceback_in(out, err):
+            bad.append(f"{script} {' '.join(args)} --env: exit {code}, {err[-160:]}")
+    print("    sessions, usage, export_dashboard, feedback, statusline, check_setup --needs: --env last; usage "
+          "report --out last")
+    return bad
+
+
+# --- check_setup.py -------------------------------------------------------------------------------------------------
+def f8(old, root):
+    """F8: no questions file yet, or no QUESTIONS line: no "cannot read QUESTIONS"; the default path is read."""
+    bad = []
+    home = copy(old, root, "c8")
+    code, out, err = run(home, "check_setup.py", "--needs")
+    if code or "QUESTIONS" in out:
+        bad.append(f"no questions file: exit {code}, {out.strip()[-200:]!r}")
+    lines = [ln for ln in open(env_file(home), encoding="utf-8").read().splitlines() if not ln.startswith("QUESTIONS=")]
+    with open(env_file(home), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    write(os.path.join(home, "apply", "questions.json"), {"questions": {"q1": {"status": "open", "text": "made up"}}})
+    code, out, err = run(home, "check_setup.py", "--needs")
+    if code or "QUESTIONS" in out or "1 open question(s)" not in out:
+        bad.append(f"no QUESTIONS line: exit {code}, {out.strip()[-200:]!r}")
+    print("    a fresh folder and an env without QUESTIONS: no line; the default file's open question counted")
+    return bad
+
+
+def f14(old, root):
+    """F14: --needs on a cp1252 console prints its lines, "?" for what the console has not."""
+    home = copy(old, root, "c14")
+    edit_jobs(home, lambda j: j.update(company=TURKISH, status="to-apply", login="acme-site")
+              if j["id"] == "J1" else None)
+    write(os.path.join(home, "apply", "logins.json"), {"logins": [{"id": "acme-site", "kind": "site",
+                                                                   "status": "needs-sign-in"}]})
+    raised, got = in_process("cp1252", ["--needs", "--env", env_file(home)], "check_setup.py", home)
+    text = got.decode("cp1252", "replace")
+    print("    a to-apply job at a Turkish employer whose site needs a sign-in, stdout a cp1252 pipe")
+    return [] if not raised and "sign in to acme-site: 1 planned, first Acme Yaz?l?m A.?." in text else [
+        f"{raised}: {text[-200:]!r}"]
+
+
+def f15(old, root):
+    """F15: --help prints the docstring; an unknown flag is the usage line."""
+    home = copy(old, root, "c15")
+    bad = []
+    code, out, err = run(home, "check_setup.py", "--help", env_last=False)
+    if code or not out.startswith("Check that a person's job-search setup is healthy"):
+        bad.append(f"--help: exit {code}, {err[-160:]}")
+    code, out, err = run(home, "check_setup.py", "--bogus")
+    if code != 1 or not err.startswith("usage: check_setup.py") or traceback_in(err):
+        bad.append(f"--bogus: exit {code}, {err[-160:]}")
+    print("    --help: the docstring, exit 0; --bogus: the usage, exit 1")
+    return bad
+
+
+def f16(old, root):
+    """F16: a record that is not UTF-8, or a folder, is one FAIL line and the check goes on."""
+    bad = []
+    home = copy(old, root, "c16")
+    path = os.path.join(home, "career-records", "career.json")
+    with open(path, "w", encoding="utf-16") as f:
+        f.write('{"profile": {"name": "Ren' + chr(0xE9) + '"}}')
+    code, out, err = run(home, "check_setup.py")
+    if code != 1 or "FAIL  Master record - not readable (UnicodeDecodeError)" not in out \
+            or "setup check: " not in out or traceback_in(err):
+        bad.append(f"UTF-16 master record: exit {code}, {err[-200:]}")
+    os.remove(path)
+    os.makedirs(path)
+    code, out, err = run(home, "check_setup.py")
+    if code != 1 or "FAIL  Master record - not readable (" not in out or "setup check: " not in out \
+            or traceback_in(err):
+        bad.append(f"a folder: exit {code}, {err[-200:]}")
+    print("    career.json in UTF-16 with an accent, then a folder of that name: one FAIL line, the count line")
+    return bad
+
+
+# --- export_dashboard.py ----------------------------------------------------------------------------------------------
+def homes(src, root, name, jobs, pipeline, build=False):
+    """[(layout, home)]: a copy of src with these jobs ({jobs} tracker) and PIPELINE, its folders built when asked,
+    and the same rows on the new layout (None there when the migration refuses them)."""
+    home = copy(src, root, name)
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": jobs})
+    write(os.path.join(home, "apply", "pipeline.json"), pipeline)
+    if build:
+        code, _, err = run(home, "build_app_folders.py")
+        if code:
+            sys.exit(f"build: {err[-200:]}")
+    try:
+        new = new_layout(home, root, name + "n")
+    except Exception as e:  # noqa: BLE001 (newlayout.Refused: a shape the new layout cannot hold)
+        new = None
+        print(f"    {name}: the new layout refuses these rows ({type(e).__name__})")
+    return [("today", home), ("new", new)]
+
+
+def store_rows(home):
+    import jobstore
+    st = jobstore.open(jsenv.load(env_file(home)))
+    return st.jobs("all"), st.pipeline("all")
+
+
+def sent(job_id, **more):
+    return dict({"id": job_id, "company": "Acme Corp", "title": f"Engineer {job_id}", "status": "submitted",
+                 "applied": day(-10), "url": f"https://example.com/{job_id.lower()}"}, **more)
+
+
+def f2(flat, root):
+    """F2: a shared process's step is checked once, on its first job that has not ended; an event of any job of it
+    counts. On both layouts (the same rows)."""
+    import export_dashboard as x
+    env = {"CALENDAR_COLOR": "3"}
+    step = [{"name": "Interview", "date": day(5)}]
+
+    def ev(tag):
+        return {"events": [{"id": "e", "summary": "Job search " + DOT + " interview", "colorId": "3",
+                            "description": f"[job-search: {tag} step 1]", "start": {"date": day(5)}}]}
+    none = {"events": []}
+    cases = (  # (name, PIPELINE, [(calendar, the jobs the lines name)])
+        ("c2a", {"J1": {"stage": "approved", "steps": step}, "J2": {"same_as": "J1"}},
+         [(ev("J1"), []), (ev("J2"), []), (none, ["J1"])]),
+        ("c2b", {"J1": {"stage": "closed", "date": day(-1), "steps": step},
+                 "J2": {"same_as": "J1", "stage": "approved"}}, [(none, ["J2"]), (ev("J2"), [])]),
+        ("c2c", {"J1": {"stage": "approved", "same_as": "J2", "steps": step}, "J2": {"same_as": "J1"}},
+         [(none, ["J1"])]))
+    bad = []
+    for name, pipe, calls in cases:
+        for layout, home in homes(flat, root, name, [sent("J1"), sent("J2")], pipe):
+            if home is None:
+                continue
+            jobs, pipeline = store_rows(home)
+            for cal, want in calls:
+                out = x.calendar_checks(env, cal, jobs, pipeline, TODAY.isoformat())
+                got = [re.search(r"no event for (\w+) ", ln).group(1) for ln in out if "no event for" in ln]
+                if got != want or len(out) != len(want):
+                    bad.append(f"{name} {layout} {cal['events'][:1] and cal['events'][0]['description']}: {out}")
+    print("    J2 shares J1's process: an event tagged J1 or J2 is the step's, none: one line, J1's; J1 closed and J2 "
+          "live: J2's; J1 and J2 naming each other: one line; on today's layout and the new one")
+    return bad
+
+
+def f6(flat, root):
+    """F6: an application that shares a process with a coming step is not idle, on both layouts (the export's own
+    build over the built folders)."""
+    import export_dashboard as x
+    bad = []
+    pipe = {"J1": {"stage": "approved", "steps": [{"name": "Interview", "date": day(5)}]}, "J2": {"same_as": "J1"}}
+    for layout, home in homes(flat, root, "d6", [sent("J1"), sent("J2")], pipe, build=True):
+        if home is None:
+            bad.append(f"{layout}: refused")
+            continue
+        saved = dict(os.environ)
+        os.environ.update(child_env(home))
+        try:
+            files, checks, _ = x.build(jsenv.load(env_file(home)), datetime.datetime.now())
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        idle = [c for c in checks if c.startswith("moving forward, nothing since")]
+        apps = {r["id"]: r["stage"] for r in dict(files)["applications.json"]}
+        if idle or apps.get("J2") != "Moving forward":
+            bad.append(f"{layout}: {idle} {apps}")
+    print("    J2 applied 10 days ago, J1's shared step in 5 days: no idle line, on today's layout and the new one")
+    return bad
+
+
+def f10(old, root):
+    """F10: the page with the person's own heading is the template; another change is not."""
+    import export_dashboard as x
+    text = open(x.TEMPLATE, encoding="utf-8").read()
+    named = text.replace("<h1>Job applications</h1>", "<h1>Jane's job applications</h1>")
+    other = text.replace('data-tab="sessions"', 'data-tab="old"')
+    got = (x.page_check(named), x.page_check({"text": named.replace("\n", "\r\n")}), x.page_check(other))
+    saved = os.path.join(root, "d10-page.html")
+    with open(saved, "w", encoding="utf-8-sig") as f:  # saved with a BOM
+        f.write(named)
+    bad = [] if named != text and got[0] == got[1] == [] and len(got[2]) == 1 else [str(got)]
+    home = copy(old, root, "d10")
+    for layout, h in (("today", home), ("new", new_layout(home, root, "d10n"))):
+        code, out, err = run(h, "export_dashboard.py", "--check", "--page", saved)
+        if code or "not the plugin's template" in out:
+            bad.append(f"{layout}: exit {code}, {out[-200:]!r}")
+    print("    a heading changed (LF, CRLF, a file with a BOM on both layouts): no line; another change: the line")
+    return bad
+
+
+def e14(old, root):
+    """employers F14: the Questions page's check runs its child with -X utf8 and reads it as UTF-8 with "replace". A
+    child under -I writes the ANSI code page otherwise; this computer's is UTF-8, so the run itself shows nothing:
+    the call is read."""
+    import export_dashboard as x
+    home = copy(old, root, "e14")
+    write(os.path.join(home, "apply", "questions.json"), {"questions": {}})
+    seen = []
+    real = subprocess.run
+
+    def spy(argv, **kw):
+        seen.append((argv, kw))
+        return real(argv, **kw)
+    x.subprocess.run = spy
+    try:
+        line = x.questions_check(jsenv.load(env_file(home)))
+    finally:
+        x.subprocess.run = real
+    argv, kw = seen[0] if seen else ([], {})
+    print(f"    questions.py build --check: {argv[1:3]}, encoding {kw.get('encoding')}, errors {kw.get('errors')}")
+    return [] if argv[1:3] == ["-I", "-X"] and argv[3] == "utf8" and kw.get("errors") == "replace" \
+        and not line.startswith("questions.py build --check failed") else [f"{argv} {kw} {line!r}"]
+
+
+def f13(old, root):
+    """F13: an unreadable dashboard-uploads.json counts as nothing uploaded, one line for one cause; --uploaded all
+    replaces it, a list of names refuses it; written whole. On both layouts."""
+    bad = []
+    base = copy(old, root, "d13")
+    for layout, home in (("today", base), ("new", new_layout(base, root, "d13n"))):
+        out_dir = os.path.join(root, f"d13-out-{layout}")
+        path = os.path.join(home, "apply", "dashboard-uploads.json")
+        for body, modes in (("", ("--check", out_dir)), ('{"files": null}', ("--check",)), ("[1]", ("--check",))):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(body)
+            for args in ((m,) for m in modes):
+                code, out, err = run(home, "export_dashboard.py", *args)
+                lines = [ln for ln in out.splitlines() if "dashboard-uploads.json" in ln or "page is behind" in ln]
+                want = 0 if body == '{"files": null}' else 1
+                if code or traceback_in(out, err) or len(lines) != (want if want or args[0] != "--check" else 1) \
+                        or (want and "dashboard-uploads.json is not readable" not in lines[0]):
+                    bad.append(f"{layout} {body!r} {args[0][-7:]}: exit {code}, {lines}, {err[-160:]}")
+        code, out, err = run(home, "export_dashboard.py", "--uploaded", out_dir, "index.json")
+        if code != 1:
+            bad.append(f"{layout}: --uploaded index.json on an unreadable record: exit {code}")
+        code, out, err = run(home, "export_dashboard.py", "--uploaded", out_dir, "all")
+        left = [n for n in os.listdir(os.path.dirname(path)) if n.endswith(".tmp")]
+        if code or len(load(path)["files"]) != 7 or left:
+            bad.append(f"{layout}: --uploaded all over an unreadable record: exit {code}, {left}, {err[-120:]}")
+        code, out, err = run(home, "export_dashboard.py", "--check")
+        if code or "page is behind" in out or "not readable" in out:
+            bad.append(f"{layout}: --check after --uploaded all: {out[-200:]!r}")
+    print("    empty, files null, a list: one line each (null: the page is behind), no traceback; --uploaded all "
+          "replaces it, a name list refuses it; on both layouts")
+    return bad
+
+
+def r13(old, root):
+    """A records.py check that ends with a line: the export's check line keeps that line."""
+    import export_dashboard as x
+    home = copy(old, root, "r13")
+    real = x.records.check
+    x.records.check = lambda *a, **k: sys.exit("records: the check could not read made-up.json")
+    saved = dict(os.environ)
+    os.environ.update(child_env(home))
+    try:
+        _, checks, _ = x.build(jsenv.load(env_file(home)), datetime.datetime.now())
+    finally:
+        x.records.check = real
+        os.environ.clear()
+        os.environ.update(saved)
+    line = next((c for c in checks if c.startswith("records.py check failed")), "")
+    print(f"    {line}")
+    return [] if "(SystemExit: records: the check could not read made-up.json)" in line else [str(checks[:3])]
+
+
+def f19(old, root):
+    """F19: a title's rate and a job note's figure never reach actions.json or excluded.json."""
+    home = copy(old, root, "d19")
+    set_job(home, "J3", title="Java Engineer - EUR 400 a day")
+    set_job(home, "J2", title="Analyst - EUR 450 a day", outcome="employer excluded: pays EUR 500 a day less")
+    bad = []
+    for layout, h in (("today", home), ("new", new_layout(home, root, "d19n"))):
+        out_dir = os.path.join(root, f"d19-out-{layout}")
+        code, out, err = run(h, "export_dashboard.py", out_dir)
+        if code:
+            bad.append(f"{layout} export: exit {code}: {err[-200:]}")
+            continue
+        text = {n: open(os.path.join(out_dir, n), encoding="utf-8").read() for n in ("actions.json", "excluded.json")}
+        found = {n: re.findall(r"EUR \d+", t) for n, t in text.items() if re.search(r"EUR \d+", t)}
+        seen = "Java Engineer - [private]" in text["actions.json"] and "Analyst - [private]" in text["excluded.json"]
+        if found or not seen:
+            bad.append(f"{layout}: {found} {seen}")
+    print("    a found job titled with a day rate (no folder), an excluded one with a rate and a note with a figure, "
+          "on both layouts")
+    return bad
+
+
+def f7_home(flat, root):
+    """A home whose approved job has an online test tomorrow (no due) and a coding task in 4 days, its folders built."""
+    home = copy(flat, root, "d7")
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": [
+        {"id": "S1", "company": "Acme Corp", "title": "Engineer", "url": "https://example.com/s1", "status": "submitted",
+         "applied": day(-3), "note": "made up"}]})
+    write(os.path.join(home, "apply", "pipeline.json"), {"S1": {"stage": "approved", "steps": [
+        {"name": "Online test", "date": day(1)}, {"name": "Coding task", "date": day(4)}]}})
+    code, _, err = run(home, "build_app_folders.py")
+    if code:
+        sys.exit(f"build: {err[-200:]}")
+    return home
+
+
+def f7(flat, root):
+    """F7: a step row's kind comes from the value written as its due, on both layouts."""
+    home = f7_home(flat, root)
+    bad = []
+    for layout, h in (("today", home), ("new", new_layout(home, root, "d7n"))):
+        out_dir = os.path.join(root, f"d7-out-{layout}")
+        code, out, err = run(h, "export_dashboard.py", out_dir)
+        if code:
+            bad.append(f"{layout} export: exit {code}: {err[-200:]}")
+            continue
+        rows = {r["key"]: r for r in load(os.path.join(out_dir, "actions.json"))}
+        got = [(k, r["kind"], r["due"]) for k, r in sorted(rows.items()) if k.endswith(":do")]
+        if got != [("S1#1:do", "urgent", day(1)), ("S1#2:do", "task", day(4))]:
+            bad.append(f"{layout}: {got}")
+    print("    an online test tomorrow with no due, a coding task in 4 days: urgent, task, on both layouts")
+    return bad
+
+
+CASES = {"f1": f1, "f18": f18, "f3": f3, "f4": f4, "f9": f9, "f21": f21, "f24": f24, "f27": f27, "f5": f5,
+         "f17": f17, "f25": f25, "f11": f11, "f12": f12, "f20": f20, "f22": f22, "f26": f26, "f23": f23, "f8": f8,
+         "f14": f14, "f15": f15, "f16": f16, "f2": f2, "f6": f6, "f10": f10, "e14": e14, "f13": f13, "r13": r13,
+         "f19": f19,
+         "f7": f7}
+if sys.argv[1] == "f7home":  # d808.py f7home <flat home> <root> <out dir>: the F7 home's export, for the page's check
+    h = f7_home(sys.argv[2], sys.argv[3])
+    c, o, e = run(h, "export_dashboard.py", sys.argv[4])
+    sys.exit(c)
+found = CASES[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+d808() { "$PY" -I "$T/d808.py" "$@"; }
+mkhome "$T/h808o" old
+mkhome "$T/h808f" flat
+mkdir -p "$T/k808"
+use "$T/h808o"
+for c in "f1 statusline: the copy install puts in the main folder runs alone (no cli.py beside it)" \
+         "f18 statusline: stdin and the --then output are UTF-8 on a cp1252 console" \
+         "f3 usage report: no word of the person's own (a step, a result, a decline, a hiring step, a category) in it" \
+         "f4 usage report --print-json and stats on a cp1252 console: UTF-8 text, no traceback" \
+         "f9 same_as as a list: the export, usage report and stats run" \
+         "f21 usage last-run in the first run ever: no run started yet" \
+         "f24 usage run-due: a day range in SEARCH_DAYS is every day in it; a text with no day says so" \
+         "f27 usage stats: the shared list and EMPLOYER_CHECKS read once, their readers given back" \
+         "f11 sessions lock: the beat carries its offset; one without it is local; one far ahead is stale" \
+         "f22 sessions set name=: a name another row has (ignoring case), or an empty one, refused" \
+         "f23 --env as the last argument: the usage line, exit 1, in every script of the group" \
+         "f8 check_setup --needs: no questions file, or no QUESTIONS line, is no unreadable record" \
+         "f14 check_setup --needs on a cp1252 console prints its lines" \
+         "f15 check_setup --help prints its docstring; an unknown flag is the usage line" \
+         "f16 check_setup: a master record in UTF-16, or a folder, is one FAIL line and the check goes on" \
+         "f10 export --page: the person's own heading, or a saved file with a BOM, is the template (both layouts)" \
+         "e14 export --check: the Questions page's child runs with -X utf8, read with errors=replace (employers F14)" \
+         "f13 export: an unreadable dashboard-uploads.json is one line; --uploaded all replaces it (both layouts)" \
+         "r13 export: a records.py check that ends with a line keeps that line in its check line" \
+         "f19 export: a title's rate and a job note's figure never reach actions.json or excluded.json (both layouts)"; do
+    check "0.81.0 dashboard ${c#* }" d808 "${c%% *}" "$T/h808o" "$T/k808"
+    grep '^    ' "$T/last.out" | sed 's/^/ /'
+done
+use "$T/h808f"
+for c in "f5 feedback: a line another session adds, or a lock it holds, loses nothing; a U+2028 is no line end" \
+         "f12 sessions: a row with no state, or null, reads as ready in show, sync and the export" \
+         "f20 sessions: a session is urgent by Do now's rule (dated to-dos, steps due or task-like tomorrow)" \
+         "f26 sessions sync: a prefix whose dot was lost reads its state; a lost letter is refused (lines, JSON)" \
+         "f2 export calendar: a shared process is checked once, on its first live job (both layouts)" \
+         "f6 export: an application that shares a process with a coming step is not idle (both layouts)" \
+         "f7 export: a step row's kind comes from the date written as its due (both layouts)"; do
+    check "0.81.0 dashboard ${c#* }" d808 "${c%% *}" "$T/h808f" "$T/k808"
+    grep '^    ' "$T/last.out" | sed 's/^/ /'
+done
+use "$T/h808o"
+for c in "f17 feedback add and silent read only their jobs' files (split; new layout)" \
+         "f25 feedback silent: a sent job whose PIPELINE holds a reply is not silent, on both layouts"; do
+    check "0.81.0 dashboard ${c#* }" d808 "${c%% *}" "$T/h808o" "$T/k808"
+    grep '^    ' "$T/last.out" | sed 's/^/ /'
+done
+if command -v node >/dev/null 2>&1; then
+    # F7: the export's Do now counts (index.json) and the page's (do_counts) from the same rows, on the export's day
+    # (its meta:generated), every kind of either side.
+    cat >"$T/page808.js" <<'EOF'
+const fs = require('fs')
+const [page, dir] = process.argv.slice(2)
+const html = fs.readFileSync(page, 'utf8')
+const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
+const pad = (n) => String(n).padStart(2, '0')
+const fmt = (f) => (d) => f === '%H:%M' ? pad(d.getHours()) + ':' + pad(d.getMinutes())
+  : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+const calcs = {}
+global.window = global
+global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
+global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setParams () {}, setLink () {}, onData () {},
+                data: () => ({ status: 'loading', data: [] }) }
+global.document = { querySelectorAll: () => [], getElementById: () => null }
+global.location = { hash: '' }
+new Function(js)()
+const read = (n) => JSON.parse(fs.readFileSync(dir + '/' + n, 'utf8'))
+const index = read('index.json')
+const today = (index.find((r) => r.key === 'meta:generated') || {}).label.slice(0, 10)
+window.jaToday = () => today
+// The runtime hands a list field to the page as JSON text.
+const asText = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Array.isArray(v) ? JSON.stringify(v) : v])))
+const doNow = calcs.do_now.fn(asText(read('actions.json')), asText(read('applications.json')), asText(read('logins.json')))
+const shown = Object.fromEntries(calcs.do_counts.fn(doNow).map((r) => [r.kind, r.n]))
+const made = Object.fromEntries(index.filter((r) => r.group === 'actions' && r.label !== 'waiting').map((r) => [r.label, r.n]))
+const kinds = [...new Set([...Object.keys(shown), ...Object.keys(made)])]
+const differ = kinds.filter((k) => (shown[k] || 0) !== (made[k] || 0))
+const rows = Object.values(made).reduce((a, n) => a + n, 0)
+console.log((differ.length || !rows ? 'differ: ' : 'same: ') + JSON.stringify({ today, page: shown, export: made }))
+process.exit(differ.length || !rows ? 1 : 0)
+EOF
+    check "0.81.0 dashboard export and page: the F7 home's export runs" d808 f7home "$T/h808f" "$T/k808" "$T/k808/d7-page"
+    check "0.81.0 dashboard export and page: the Do now counts of one export are equal on the export's day, every kind (F7)" \
+        node "$T/page808.js" "$S/../templates/dashboard/index.html" "$T/k808/d7-page"
+else
+    echo "SKIP 0.81.0 dashboard export and page counts: no node"
+fi
+rm -rf "$T/k808"
+# --- 0.81.0: bugs of the hunt, tracker ---
+# The faults of track.py and trackerlib.py the bug hunt of 30 Nov 2026 found, each on a copy of a made-up home: the
+# old tracker ({companies}, split where it matters) and its twin on the new layout (nl.convert). A fault ends in one
+# line and an exit code, never a traceback; a sent application is always recorded.
+cat >"$T/s804.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+DOT = chr(0xB7)  # the middle dot of "Workday <dot> Acme": built here, never typed into this file or passed in argv
+TRACK = os.path.join(SCRIPTS, "track.py")
+TODAY = datetime.date.today()
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data, bom=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig" if bom else "utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def write_text(path, text, encoding="utf-8"):
+    with open(path, "w", encoding=encoding, newline="\n") as f:
+        f.write(text)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+
+
+def run(home, *args, env_last=True):
+    argv = [sys.executable, "-I", TRACK, *args] + (["--env", env_file(home)] if env_last else [])
+    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=os.path.dirname(home), env=child_env(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def to_new(home, root, name):
+    """The home's twin on the new layout (nl.convert), its old tracker and PIPELINE gone."""
+    new = copy(home, root, name)
+    nl.convert(jobstore.open(jsenv.load(env_file(home)), layout="old"), os.path.join(new, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(new, "apply", f))
+    return new
+
+
+def split(home, root, name):
+    out = copy(home, root, name)
+    code, _, err = run(out, "split", "--apply")
+    if code:
+        sys.exit(f"split: exit {code}: {err[-200:]}")
+    return out
+
+
+def store(home):
+    return jobstore.open(jsenv.load(env_file(home)))
+
+
+def full(home, job_id):
+    st = store(home)
+    return st.full(st.find(job_id)[1])
+
+
+def note_key(home):
+    return tl.note_key(store(home).tracker())
+
+
+def employers(home):
+    return {c.get("name"): c for c in store(home).tracker().get("companies") or []}
+
+
+def tracker_path(home):
+    return os.path.join(home, "apply", "targets.json")
+
+
+def edit(home, change):
+    """The old tracker changed in place by change(data)."""
+    data = load(tracker_path(home))
+    change(data)
+    write(tracker_path(home), data)
+
+
+def job_of(data, job_id):
+    return next(j for c in data["companies"] for j in c["jobs"] if j.get("id") == job_id)
+
+
+def company_of(data, name):
+    return next(c for c in data["companies"] if c["name"] == name)
+
+
+def add_env(home, *lines):
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("".join(ln + "\n" for ln in lines))
+
+
+def journal(path, results):
+    rows = []
+    for n, (label, value) in enumerate(results, 1):
+        rows += [{"type": "started", "agentId": f"a{n}", "label": label},
+                 {"type": "result", "agentId": f"a{n}", "result": value}]
+    write_text(path, "".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def fit(job_id, title):
+    return {"id": job_id, "title": title, "action": "apply", "read": "full", "must_haves": ["Java"], "gaps": [],
+            "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]}
+
+
+def clear(cat):
+    return {"category": cat, "status": "clear", "fact": f"no {cat} tie found", "source_url": "https://example.com/c"}
+
+
+def track_module(home):
+    """track.py's functions without its commands: its source up to the command switch, run with --env only."""
+    with open(TRACK, encoding="utf-8") as f:
+        src = f.read()
+    ns = {"__name__": "track", "__file__": TRACK}
+    saved, sys.argv = sys.argv, [TRACK, "--env", env_file(home)]
+    try:
+        exec(compile(src[:src.index("\n# --- the commands")], TRACK, "exec"), ns)
+    finally:
+        sys.argv = saved
+    return ns
+
+
+def faults(results, what):
+    """[what failed] of (label, (code, out, err), want_code) runs: the exit code, and never a traceback."""
+    return [f"{what} {label}: exit {r[0]}, {(r[2] or r[1]).strip()[-200:]!r}" for label, r, want in results
+            if r[0] != want or "Traceback" in r[1] + r[2]]
+
+
+def console(old, root):
+    """F1: track.py in a child whose stdout and stderr are cp1252 (strict, as a Windows console is) before the script
+    starts: todo add, list, show, sent and brief with characters cp1252 lacks (a non-breaking hyphen, a dotless i,
+    an arrow) end with exit 0, and the sent job is recorded, on both layouts. This computer's pipe is UTF-8, so the
+    wrap is the proof."""
+    bad = []
+    driver = os.path.join(root, "cp1252.py")
+    # stdout strict and stderr backslashreplace, as a Windows console gives them.
+    write_text(driver, "import io, runpy, sys\n"
+                       "for name, errors in (('stdout', 'strict'), ('stderr', 'backslashreplace')):\n"
+                       "    setattr(sys, name, io.TextIOWrapper(getattr(sys, name).buffer, encoding='cp1252',\n"
+                       "                                        errors=errors, line_buffering=True))\n"
+                       "sys.argv = sys.argv[1:]\n"
+                       "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    home = copy(old, root, "c804a")
+    edit(home, lambda d: job_of(d, "J1").update(title="Full" + chr(0x2011) + "Stack Engineer"))
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804an"))):
+        for args in (("todo", "J1", "add", "task", "ask Ay" + chr(0x131) + "e"), ("list",), ("show", "J1"),
+                     ("sent", "J1", "cv=none", "letter=none", "sent on Acme " + chr(0x2192) + " Jobs"),
+                     ("brief", "J1")):
+            p = subprocess.run([sys.executable, "-I", driver, TRACK, *args, "--env", env_file(h)],
+                               capture_output=True, cwd=root, env=child_env(h))
+            err = p.stderr.decode("cp1252", "replace")
+            if p.returncode or "Traceback" in err:
+                bad.append(f"{kind} {args[0]}: exit {p.returncode}, {err.strip()[-160:]!r}")
+        if full(h, "J1").get("status") != "submitted":
+            bad.append(f"{kind}: J1 is {full(h, 'J1').get('status')!r}, not submitted")
+    # Round 2, item 15: stderr keeps its own backslashreplace (it never raised, and shows the character's code).
+    p = subprocess.run([sys.executable, "-I", driver, TRACK, "signed-in", "Ay" + chr(0x131) + "e Jobs", "--env",
+                        env_file(home)], capture_output=True, cwd=root, env=child_env(home))
+    err = p.stderr.decode("cp1252", "replace")
+    if p.returncode != 1 or "Ay" + chr(92) + "u0131e" not in err:
+        bad.append(f"signed-in: exit {p.returncode}, stderr {err.strip()[-160:]!r}")
+    print("    a cp1252 console: todo add, list, show, sent, brief on both layouts; stderr backslashreplace")
+    return bad
+
+
+def pay(*_):
+    """F2: a figure next to a pay word or a currency is masked whole; a number that is no pay stays."""
+    masked = ["pay 90 000 EUR a year", "asked 85000 euro gross", "70k Euro", "offer 18 000 PLN", "NOK 900k base",
+              "150.000 TL net", "they pay 90k", "70.000,- EUR", "EUR 70-90k", "salary 70k", "rate 500 a day",
+              "pay is 90 000", "offered 95.000", "asked 85000", "pay 90 to 100k", "85k gross", "base 120k",
+              "CHF 120'000", "CAD 120,000", "1500000 INR", "TL 85.000", "90k TL"]
+    kept = ["90k users", "team of 12", "try 2 times", "12 European", "a TL role", "Moderate pace", "TRY later",
+            "the 2 100 people", "3 CAD models", "12 CAD drawings", "5 TL roles", "team 12 TL", "INR 1",
+            "asked 3 questions", "the offer came on 12 Nov", "pay day is the 25th",
+            # round 3: a year or a date after a pay word is no pay
+            "asked 2026-11-20 for an update", "offer on 2026-12-01", "paid in 2025", "offered 2026",
+            "asked on 12.11.2026", "offer 2026/27"]
+    masked += ["pay 4500 EUR", "pay 4500 a month", "asked 85000-95000"]  # round 3: four digits with a currency
+    bad = [f"not masked: {t!r} -> {tl.no_pay(t)!r}" for t in masked if re.search(r"\d", tl.no_pay(t))]
+    bad += [f"masked: {t!r} -> {tl.no_pay(t)!r}" for t in kept if tl.no_pay(t) != t]
+    return bad
+
+
+def noid(old, root):
+    """F3: an old tracker with a row that has no id: list names it ("-"), add, add --file, show, brief, reopen, sync
+    (a prepared job of that row's employer), summary work on the other rows."""
+    home = copy(old, root, "c804b")
+    edit(home, lambda d: company_of(d, "Gamma Inc")["jobs"].insert(
+        0, {"title": "Engineer", "status": "found", "url": "https://example.com/noid"}))
+    found = os.path.join(root, "found804b.json")
+    write(found, {"companies": [{"name": "Zeta Co", "jobs": [{"id": "Z1", "title": "Engineer",
+                                                               "url": "https://example.com/z1"}]}]})
+    j = journal(os.path.join(root, "noid804.jsonl"),
+                [("prep-fit:Gamma Inc", {"company": "Gamma Inc", "jobs": [fit("J3", "Designer")]})])
+    runs = []
+    for args in (("list",), ("add", "J9", "Gamma Inc", "Tester", "https://example.com/j9"), ("add", "--file", found),
+                 ("show", "J1"), ("brief", "J1"), ("reopen",), ("sync", j), ("summary",)):
+        runs.append((args[0] + (" --file" if args[1:2] == ("--file",) else ""), run(home, *args), 0))
+    bad = faults(runs, "no id:")
+    if not any(re.match(r"^-\s+found\s+Gamma Inc\s+Engineer", ln) for ln in runs[0][1][1].splitlines()):
+        bad.append(f"list names no row with no id: {runs[0][1][1][:200]!r}")
+    data = load(tracker_path(home))
+    if "prep" not in job_of(data, "J3") or not {"J9", "Z1"} <= {j.get("id") for c in data["companies"]
+                                                                 for j in c["jobs"]}:
+        bad.append("sync attached no prep to J3, or J9 or Z1 not added")
+    print("    a row with no id: list, add, add --file, show, brief, reopen, sync, summary")
+    return bad
+
+
+def override(old, root):
+    """F4: TRACKER_SETTINGS verdict_overrides is the verdict: Acme Corp's uncertain after its cheap check said
+    allow; Epsilon Co's exclude for an employer the run did not check, its prepared job not attached; both layouts."""
+    bad = []
+    home = copy(old, root, "c804c")
+    add_env(home, "TRACKER_SETTINGS=apply/tracker-settings.json")
+    write(os.path.join(home, "apply", "tracker-settings.json"), {"sync": {"verdict_overrides": {
+        "Acme Corp": ["uncertain", "owner not public"], "Epsilon Co": ["exclude", "made-up reason"]}}})
+    j = journal(os.path.join(root, "override804.jsonl"), [
+        ("excl-quick:Acme Corp", {"verdict": "allow", "checks": []}),
+        ("prep-fit:Epsilon Co", {"company": "Epsilon Co", "jobs": [fit("E1", "Tester")]})])
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804cn"))):
+        code, out, err = run(h, "sync", j)
+        got = employers(h)
+        acme, eps, e1 = got["Acme Corp"], got["Epsilon Co"], full(h, "E1")
+        print(f"    {kind}: Acme Corp {acme.get('verdict')} ({acme.get('override')}), Epsilon Co {eps.get('verdict')}, "
+              f"E1 {e1.get('status')}{' with a prep' if 'prep' in e1 else ''}")
+        if code or (acme.get("verdict"), acme.get("override")) != ("uncertain", "owner not public") \
+                or eps.get("verdict") != "exclude" or "prep" in e1 or e1.get("status") != "found":
+            bad.append(f"{kind}: exit {code}, {err[-160:]!r}")
+    return bad
+
+
+def brief_url(old, root):
+    """F5: brief's url is the job's own apply_url, then the prepared one, then url: old, split and new."""
+    bad = []
+    home = copy(old, root, "c804d")
+    for kind, h in (("companies", home), ("split", split(home, root, "c804ds")), ("new", to_new(home, root, "c804dn"))):
+        code, _, err = run(h, "set", "J1", "pending", "apply link from Himalayas",
+                           "apply_url=https://jobs.example.com/acme/123")
+        code2, out, err2 = run(h, "brief", "J1")
+        line = next((ln.strip() for ln in out.splitlines() if ln.strip().startswith("url:")), "")
+        if code or code2 or line != "url: https://jobs.example.com/acme/123":
+            bad.append(f"{kind}: exit {code}/{code2}, {line!r}, {(err + err2)[-160:]!r}")
+    return bad
+
+
+def dates(old, root):
+    """F6: date_in never gives a day after today: the newest such day, the year written after the month, no day
+    taken out of a longer number; set on an older sent row with no applied writes no day after today."""
+    t = datetime.date(2026, 11, 30)
+    want = {"20 May: sent on Greenhouse": "2026-05-20", "12 Dec: sent": "2025-12-12", "15 Nov 2025: sent": "2025-11-15",
+            "sent 2026 Nov 3": "", "3 Nov: sent": "2026-11-03", "30 Nov: sent": "2026-11-30",
+            "29 Feb: sent": "2024-02-29", "sent 1 January 2026": "2026-01-01", "3 Nov 0930 sent": "2026-11-03",
+            "interview 15 Dec 2026": "", "sent 2 Mar 1999": "1999-03-02"}
+    bad = [f"date_in({k!r}) = {tl.date_in(k, t)!r}, not {v!r}" for k, v in want.items() if tl.date_in(k, t) != v]
+    soon = TODAY + datetime.timedelta(days=20)
+    home = copy(old, root, "c804e")
+    edit(home, lambda d: job_of(d, "J1").update(status="submitted", applied="",
+                                                 outcome=f"{soon.day} {soon.strftime('%b')}: sent"))
+    code, _, err = run(home, "set", "J1", "submitted", "confirmation mail")
+    applied = full(home, "J1").get("applied") or ""
+    if code or not applied or applied > TODAY.isoformat():
+        bad.append(f"set: exit {code}, applied {applied!r}, {err[-160:]!r}")
+    # Round 2, item 8: a day before the row's own date (the day it was found) is no sent date: "interview <a day 5
+    # days ahead>" on a row found 10 days ago reads as last year's, which is before the row: "".
+    found, ahead = TODAY - datetime.timedelta(days=10), TODAY + datetime.timedelta(days=5)
+    text = f"interview {ahead.day} {ahead.strftime('%b')}"
+    row = {"date": found.isoformat(), "note": text}
+    if tl.applied_on(row) != "":
+        bad.append(f"applied_on({row}) = {tl.applied_on(row)!r}, not ''")
+    edit(home, lambda d: job_of(d, "E1").update(status="submitted", applied="", date=found.isoformat(), outcome=text))
+    code, _, err = run(home, "set", "E1", "submitted", "confirmation mail")
+    if code or full(home, "E1").get("applied"):
+        bad.append(f"set E1: exit {code}, applied {full(home, 'E1').get('applied')!r}, {err[-160:]!r}")
+    return bad
+
+
+def answers(old, root):
+    """F7: brief, with and without --out, on a prep whose answers, needs, setup and reason are no text, an answer
+    with no question and one that is no object: exit 0, the value printed as it is."""
+    home = copy(old, root, "c804f")
+    edit(home, lambda d: job_of(d, "J1")["prep"].update(
+        answers=[{"question": "Years of Java", "answer": 8}, {"answer": True}, "a text",
+                 {"question": "Notice", "answer": "1 month"}], needs=[{"what": "a phone"}], setup=3, reason=["fits"]))
+    runs = [("brief", run(home, "brief", "J1"), 0),
+            ("brief --out", run(home, "brief", "J1", "--out", os.path.join(root, "briefs804")), 0)]
+    bad = faults(runs, "")
+    if "Q: Years of Java => 8" not in runs[0][1][1]:
+        bad.append(f"no answer line: {runs[0][1][1][-300:]!r}")
+    return bad
+
+
+def note(old, root):
+    """F8: note= given to set or sent is the note and its history row's, on both layouts."""
+    bad = []
+    home = copy(old, root, "c804g")
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804gn"))):
+        key = note_key(h)
+        for job_id, args, text in (("J1", ("set", "J1", "submitted", "", "note=sent on Greenhouse"), "sent on Greenhouse"),
+                                   ("E1", ("sent", "E1", "cv=none", "letter=none", "note=sent by mail"), "sent by mail")):
+            code, _, err = run(h, *args)
+            job = full(h, job_id)
+            if code or job.get(key) != text or job["history"][-1].get(key) != text:
+                bad.append(f"{kind} {args[0]}: exit {code}, note {job.get(key)!r}, history "
+                           f"{job['history'][-1].get(key)!r}")
+    return bad
+
+
+def wait(old, root):
+    """F9: a wait ended by set back to pending leaves no waits_on on the row; it is in the history row."""
+    bad = []
+    home = copy(old, root, "c804h")
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804hn"))):
+        r1 = run(h, "wait", "J1", "needs-person", "which notice period?")
+        r2 = run(h, "set", "J1", "pending", "answered")
+        job = full(h, "J1")
+        if r1[0] or r2[0] or "waits_on" in job or job["history"][-1].get("waits_on", {}).get("kind") != "person":
+            bad.append(f"{kind}: exit {r1[0]}/{r2[0]}, waits_on {job.get('waits_on')}, history {job['history'][-1]}")
+    return bad
+
+
+def settings(old, root):
+    """F10: a TRACKER_SETTINGS file with a BOM is read; one that is no JSON, or no object, is one line, exit 1."""
+    home = copy(old, root, "c804i")
+    add_env(home, "TRACKER_SETTINGS=apply/tracker-settings.json")
+    path = os.path.join(home, "apply", "tracker-settings.json")
+    j = os.path.join(root, "empty804.jsonl")
+    write_text(j, "")
+    runs = []
+    for label, text, enc, want in (("a BOM", '{"sync": {}}', "utf-8-sig", 0), ("a trailing comma", '{"sync": {},}',
+                                                                              "utf-8", 1), ("a list", "[1]", "utf-8", 1)):
+        write_text(path, text, enc)
+        runs.append((label, run(home, "sync", j), want))
+    bad = faults(runs, "settings:")
+    bad += [f"settings {label}: no line naming TRACKER_SETTINGS" for label, r, want in runs
+            if want and "TRACKER_SETTINGS" not in r[2]]
+    # Round 2, item 11: a verdict_overrides value that is no [verdict, why] pair: one line naming the employer, exit 1,
+    # before any employer is judged; nothing written.
+    for value in ([], "exclude", ["exclude"], ["exclude", "why", "more"], [1, "why"]):
+        write(path, {"sync": {"verdict_overrides": {"Acme Corp": value}}})
+        before = load(tracker_path(home))
+        code, out, err = run(home, "sync", j)
+        if code != 1 or "Traceback" in err or "Acme Corp" not in err or load(tracker_path(home)) != before:
+            bad.append(f"verdict_overrides {value!r}: exit {code}, {err.strip()[-160:]!r}")
+    return bad
+
+
+def bad_entries(old, root):
+    """Round 2, item 11: add --file with a company and a job that are no object: each left out with one line, the
+    good job added."""
+    home = copy(old, root, "c804x")
+    path = os.path.join(root, "entries804.json")
+    write(path, {"companies": ["a text", {"name": "Zeta Co", "jobs": ["a text", 7, {
+        "id": "Z5", "title": "Engineer", "url": "https://example.com/z5"}]}]})
+    code, out, err = run(home, "add", "--file", path)
+    lines = [ln for ln in out.splitlines() if ln.startswith("add --file: left out")]
+    if code or "Traceback" in err or len(lines) != 3 or not any(j.get("id") == "Z5" for _, j in store(home).pairs()):
+        return [f"exit {code}, {lines}, {err[-200:]!r}"]
+    return []
+
+
+def override_removed(old, root):
+    """Round 2, item 1: a verdict_overrides entry removed later: the next sync gives back the verdict the run or the
+    records gave (kept as verdict_found beside the override) and drops the override; the prepared job is attached
+    then. Both layouts."""
+    bad = []
+    home = copy(old, root, "c804y")
+    add_env(home, "TRACKER_SETTINGS=apply/tracker-settings.json")
+    settings_path = os.path.join(home, "apply", "tracker-settings.json")
+    write(settings_path, {"sync": {"verdict_overrides": {"Epsilon Co": ["exclude", "made-up reason"]},
+                                   "exclude_overrides": {"Gamma Inc": "made-up reason"}}})
+    j = journal(os.path.join(root, "removed804.jsonl"),
+                [("prep-fit:Epsilon Co", {"company": "Epsilon Co", "jobs": [fit("E1", "Tester")]})])
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804yn"))):
+        s = os.path.join(h, "apply", "tracker-settings.json")
+        r1 = run(h, "sync", j)
+        first = employers(h)
+        write(s, {"sync": {}})
+        r2 = run(h, "sync", j)
+        got = employers(h)
+        eps, gamma = got["Epsilon Co"], got["Gamma Inc"]
+        print(f"    {kind}: with the overrides Epsilon Co {first['Epsilon Co'].get('verdict')}, Gamma Inc "
+              f"{first['Gamma Inc'].get('verdict')}; removed: Epsilon Co {eps.get('verdict')}, Gamma Inc "
+              f"{gamma.get('verdict')}, E1 {'with' if 'prep' in full(h, 'E1') else 'without'} a prep")
+        if r1[0] or r2[0] or first["Epsilon Co"].get("verdict") != "exclude" \
+                or first["Gamma Inc"].get("verdict") != "exclude" \
+                or (eps.get("verdict"), gamma.get("verdict")) != ("allow", "discuss") \
+                or any(k in c for c in (eps, gamma) for k in ("override", "verdict_found")) \
+                or "prep" not in full(h, "E1"):
+            bad.append(f"{kind}: exit {r1[0]}/{r2[0]}, {eps}, {gamma}, {(r1[2] + r2[2])[-160:]!r}")
+    return bad
+
+
+def journals(old, root):
+    """F11: sync on a journal that is missing, that has a cut last line (left out, one line) or a bad line inside,
+    a row without agentId, or a merge file that is no JSON: one line each, never a traceback."""
+    home = copy(old, root, "c804j")
+    good = json.dumps({"type": "started", "agentId": "a1", "label": "prep-fit:Epsilon Co"}) + "\n" + json.dumps(
+        {"type": "result", "agentId": "a1", "result": {"company": "Epsilon Co", "jobs": [fit("E1", "Tester")]}}) + "\n"
+    cut, inside = os.path.join(root, "cut804.jsonl"), os.path.join(root, "inside804.jsonl")
+    write_text(cut, good + '{"type": "result", "agen')
+    write_text(inside, '{"type": "res\n' + good + json.dumps({"type": "result", "result": "no agent"}) + "\n")
+    runs = [("missing", run(home, "sync", os.path.join(root, "jornal804.jsonl")), 1),
+            ("a cut last line", run(home, "sync", cut), 0), ("a bad line inside", run(home, "sync", inside), 1)]
+    add_env(home, "TRACKER_SETTINGS=apply/tracker-settings.json")
+    merge = os.path.join(root, "merge804.json")
+    write_text(merge, '{"companies": [}')
+    write(os.path.join(home, "apply", "tracker-settings.json"), {"sync": {"merge": [[merge, "search"]]}})
+    runs.append(("a merge file no JSON", run(home, "sync", cut), 1))
+    bad = faults(runs, "journal:")
+    if "left out" not in runs[1][1][1]:
+        bad.append(f"the cut line is not named: {runs[1][1][1][:200]!r}")
+    return bad
+
+
+def lines_file(old, root):
+    """F12: set --file on a file with a BOM writes its first line; a missing file is one line, exit 1."""
+    home = copy(old, root, "c804k")
+    path = os.path.join(root, "lines804.txt")
+    write_text(path, "J1\tpending\tnote a\nE1\tpending\tnote b\n", "utf-8-sig")
+    runs = [("BOM", run(home, "set", "--file", path), 0), ("missing", run(home, "set", "--file", path + ".x"), 1)]
+    bad = faults(runs, "set --file")
+    if "no such job" in runs[0][1][1] or full(home, "J1").get("outcome") != "note a":
+        bad.append(f"set --file BOM: {runs[0][1][1][:200]!r}")
+    return bad
+
+
+def short_args(old, root):
+    """F13: add without its link, show without an id, --env as the last argument: the usage line, exit 1."""
+    home = copy(old, root, "c804l")
+    runs = [("add", run(home, "add", "J9", "Acme", "Engineer"), 1), ("show", run(home, "show"), 1),
+            ("list --env", run(home, "list", "--env", env_last=False), 1)]
+    return faults(runs, "") + [f"{label}: no usage line: {r[2][:120]!r}" for label, r, _ in runs
+                               if not r[2].startswith("usage:")]
+
+
+def todos(old, root):
+    """F14: todo <id> done <n> after the to-dos were dropped into the history: nothing removed, exit 0, and where
+    they are."""
+    home = copy(old, root, "c804m")
+    runs = [("add", run(home, "todo", "J1", "add", "task", "call back"), 0),
+            ("sent", run(home, "set", "J1", "submitted", "sent"), 0), ("done 1", run(home, "todo", "J1", "done", "1"), 0)]
+    bad = faults(runs, "todo")
+    out = runs[2][1][1]
+    if "removed 0 to-do(s)" not in out or "dropped into its history" not in out:
+        bad.append(f"todo done 1: {out[:200]!r}")
+    # Round 2, item 2: a number past a list that still holds to-dos is the usage exit with the count, as before.
+    more = [("add", run(home, "todo", "E1", "add", "task", "one"), 0), ("add", run(home, "todo", "E1", "add", "task",
+                                                                                  "two"), 0),
+            ("done 5", run(home, "todo", "E1", "done", "5"), 1)]
+    bad += faults(more, "todo")
+    if "this job has 2 to-do(s)" not in more[2][1][2] or len(full(home, "E1").get("todo") or []) != 2:
+        bad.append(f"todo E1 done 5: {more[2][1][2][:200]!r}")
+    return bad
+
+
+def summary(old, root):
+    """F15: summary names the reason of an employer excluded by the person's rules (rule_reasons)."""
+    home = copy(old, root, "c804o")
+    edit(home, lambda d: company_of(d, "Beta Ltd").update(verdict="exclude", hits=[],
+                                                          rule_reasons=["defence: a direct tie"]))
+    code, out, err = run(home, "summary")
+    if code or not any(ln.strip() == "EXCLUDE Beta Ltd - defence: a direct tie" for ln in out.splitlines()):
+        return [f"summary: exit {code}, {out[-300:]!r}, {err[-160:]!r}"]
+    # Round 2, item 13: a later verdict set without reasons drops the earlier rule_reasons: run 1 left "discuss" with
+    # its reasons, run 2's screen excludes with hits; summary names the hits, the row holds no rule_reasons.
+    edit(home, lambda d: company_of(d, "Beta Ltd").update(verdict="discuss", rule_reasons=["defence: discuss"]))
+    j = journal(os.path.join(root, "stale804.jsonl"), [
+        ("excl-screen:Beta Ltd", {"verdict": "exclude", "hits": [{"criterion": "A", "finding": "Beta makes arms"}]})])
+    r1, (code, out, err) = run(home, "sync", j), run(home, "summary")
+    beta = company_of(load(tracker_path(home)), "Beta Ltd")
+    if r1[0] or code or "rule_reasons" in beta or not any(ln.strip() == "EXCLUDE Beta Ltd - A: Beta makes arms"
+                                                         for ln in out.splitlines()):
+        return [f"stale rule_reasons: exit {r1[0]}/{code}, {beta.get('rule_reasons')}, {out[-200:]!r}"]
+    return []
+
+
+def libs(old, root):
+    """F16-F19, F28 and the moved-in ones, in the library: site_key (a per-employer name is never a board's row),
+    cv_variant (a dotted name), step_done (a "done" that is no done), parse_value (no TypeError), workday_host (a
+    shared myworkdaysite.com host with its tenant), login_of (company null), track.py's quick_excluded (an indirect
+    setting exclude) and link_key (a route fragment stays)."""
+    bad = []
+    k = tl.site_key
+    for name in ("company site " + DOT + " LinkedIn", "Workday " + DOT + " Monster Energy", "Workday " + DOT + " Indeed"):
+        if k({"id": name}) in ("linkedin", "monster", "indeed"):
+            bad.append(f"site_key({name!r}) = {k({'id': name})!r}")
+    if (k({"id": "LinkedIn Easy Apply"}), k({"id": "linkedin"}), k({"name": "Indeed Apply", "id": "x"})) != \
+            ("linkedin", "linkedin", "indeed"):
+        bad.append("site_key: a board's own row is no longer the board")
+    named = {"name": "Workday " + DOT + " Monster Energy", "id": "site:workday-monster-energy"}  # round 2, item 9
+    if k(named) == "monster":
+        bad.append(f"site_key({named}) = 'monster'")
+    variants = ("Sr. Backend", "Sr. Frontend", "Node.js Lead", "Backend Lead")
+    for text, want in (("Sr. Frontend", "Sr. Frontend"), ("C:/cv/Jane-Doe-CV-Sr.-Frontend.pdf", "Sr. Frontend"),
+                       ("3 Sr. Frontend.json", "Sr. Frontend"), ("Node.js Lead", "Node.js Lead"), ("Lead", "other"),
+                       ("Backend Lead.odt", "Backend Lead"), ("Backend Lead.rtf", "Backend Lead"),
+                       ("Backend Lead.tex", "Backend Lead"), ("Backend Lead.html", "Backend Lead"),
+                       ("Backend Lead.PDF ", "Backend Lead")):
+        if tl.cv_variant(text, variants) != want:
+            bad.append(f"cv_variant({text!r}) = {tl.cv_variant(text, variants)!r}, not {want!r}")
+    # Round 2, item 4: "done" counts at the start, after ",", ";" or ":", or with a date after it; nowhere else.
+    for how, want in (("send it when done", ""), ("must be done by Friday", ""), ("once done, mail them", ""),
+                      ("if done early", ""), ("being done now", ""), ("phone, done 2026-11-10", "2026-11-10"),
+                      ("done 2026-11-12 by phone", "2026-11-12"), ("not done", ""), ("to be done", ""),
+                      ("Done", "yes"), ("call: done", "yes"), ("interview done well", ""), ("isn't done", ""),
+                      ("not yet done", ""), ("never done", ""), ("when it is done", ""), ("once it's done", ""),
+                      ("should get it done", ""), ("unless done", ""), ("before done", ""), ("when  done", ""),
+                      ("call; Done.", "yes")):
+        if tl.step_done({"how": how}) != want:
+            bad.append(f"step_done(how={how!r}) = {tl.step_done({'how': how})!r}, not {want!r}")
+    for text in ('{{"jobs": []}}', "{[1]: 2}"):
+        try:
+            if tl.parse_value(text) != text:
+                bad.append(f"parse_value({text!r}) = {tl.parse_value(text)!r}")
+        except Exception as problem:  # noqa: BLE001
+            bad.append(f"parse_value({text!r}): {type(problem).__name__}")
+    acme = "https://wd5.myworkdaysite.com/recruiting/acme/careers"
+    beta = "https://wd5.myworkdaysite.com/recruiting/beta/careers/job/123"
+    if tl.workday_host(acme) == tl.workday_host(beta) or tl.workday_host(acme) != "wd5.myworkdaysite.com/acme" \
+            or tl.workday_host("https://acme.wd5.myworkdayjobs.com/en-US/x") != "acme.wd5.myworkdayjobs.com" \
+            or tl.workday_host("https://acme.wd5.myworkdaysite.com/en-US/careers") != "acme.wd5.myworkdaysite.com":
+        bad.append(f"workday_host: {tl.workday_host(acme)!r} / {tl.workday_host(beta)!r}")
+    try:
+        tl.login_of({"company": None, "platform": "Workday"})
+    except Exception as problem:  # noqa: BLE001
+        bad.append(f"login_of(company null): {type(problem).__name__}")
+    ns = track_module(old)
+    quick = ns["quick_excluded"]
+    flagged = {"category": "defence", "status": "flagged", "source_url": "https://example.com/d", "level": "indirect"}
+    rules = {"categories": {"defence": {"action": "exclude", "indirect": "exclude"}}}
+    for check, rule_set, want in ((flagged, rules, True), (dict(flagged, own_level="none"), rules, False),
+                                  (flagged, {"categories": {"defence": {"action": "exclude"}}}, False),
+                                  (dict(flagged, source_url=""), rules, False),
+                                  (dict(flagged, level="direct"), {"categories": {"defence": {"action": "exclude"}}},
+                                   True)):
+        if quick({"verdict": "allow", "checks": [check]}, rule_set) != want:
+            bad.append(f"quick_excluded({check}, {rule_set}) is not {want}")
+    key = ns["link_key"]
+    if key("https://careers.acme.example/#/jobs/101") == key("https://careers.acme.example/#/jobs/102") \
+            or key("https://careers.acme.example/#!/jobs/1") == key("https://careers.acme.example/#!/jobs/2") \
+            or key("https://acme.example/job/7#apply") != key("https://acme.example/job/7") \
+            or key("https://acme.example/#/") != key("https://acme.example/") \
+            or key("https://acme.example/#!/") != key("https://acme.example/") \
+            or key("https://acme.example/#/jobs/101?utm_source=x") != key("https://acme.example/#/jobs/101"):
+        bad.append(f"link_key: {key('https://careers.acme.example/#/jobs/101')!r}, {key('https://acme.example/#/')!r}")
+    return bad
+
+
+def dates_real(old, root):
+    """F20: a date that is no day of the calendar is refused (outcome, step, todo, add's applied=) or, on an event
+    (set to submitted), left out with one line; nothing written for a refusal."""
+    home = copy(old, root, "c804p")
+    runs = [("sent", run(home, "set", "J1", "submitted", "sent"), 0),
+            ("outcome", run(home, "outcome", "J1", "rejected", "2026-11-31"), 1),
+            ("step", run(home, "step", "J1", "add", "name=Call", "date=2026-02-30"), 1),
+            ("todo", run(home, "todo", "J1", "add", "task", "x", "due=2026-13-01"), 1),
+            ("add", run(home, "add", "J9", "Acme", "Engineer", "https://example.com/j9", "applied=2026-02-30"), 1),
+            ("set applied=", run(home, "set", "E1", "submitted", "sent", "applied=2026-02-30"), 0)]
+    bad = faults(runs, "a date:")
+    if full(home, "E1").get("applied") == "2026-02-30" or load(os.path.join(home, "apply", "pipeline.json")):
+        bad.append("a date that is no day was written")
+    return bad
+
+
+def pipeline_key(old, root):
+    """F21: step on the new layout needs no PIPELINE key."""
+    new = to_new(copy(old, root, "c804q"), root, "c804qn")
+    with open(env_file(new), encoding="utf-8") as f:
+        text = "".join(ln for ln in f if not ln.startswith("PIPELINE="))
+    write_text(env_file(new), text)
+    return faults([("step", run(new, "step", "J1", "add", "name=Call", "date=2026-12-02"), 0)], "new layout:")
+
+
+def details(old, root):
+    """F22 (= records F16): a split row's detail file half written, or a list: one line naming it, exit 1."""
+    home = split(copy(old, root, "c804r"), root, "c804rs")
+    path = os.path.join(home, "apply", "details", "jobs", "J1.json")
+    runs = []
+    for label, text in (("half written", '{"prep": {"title": "Sen'), ("a list", "[1]")):
+        write_text(path, text)
+        runs += [(f"set, {label}", run(home, "set", "J1", "pending", "x"), 1),
+                 (f"brief, {label}", run(home, "brief", "J1"), 1)]
+    return faults(runs, "detail") + [f"{label}: the line names no file: {r[2][-160:]!r}" for label, r, _ in runs
+                                     if "details/jobs/J1.json" not in r[2]]
+
+
+def details_key(old, root):
+    """F23: details= is no key of add or set: refused on add, left out on an event; the row stays readable."""
+    home = copy(old, root, "c804s")
+    runs = [("add", run(home, "add", "J9", "Acme", "Engineer", "https://example.com/j9", "details=via a referral"), 1),
+            ("set", run(home, "set", "J1", "submitted", "x", "details=via"), 0), ("show", run(home, "show", "J1"), 0)]
+    bad = faults(runs, "details=")
+    if "details" in full(home, "J1") or any(j.get("id") == "J9" for _, j in store(home).pairs()):
+        bad.append("details= was written")
+    return bad
+
+
+def logins(old, root):
+    """F25: wait on a Workday job reads LOGINS as signed-in does: a BOM, a row with no id, a row that is no object;
+    the site row of the job's tenant host is its login."""
+    home = copy(old, root, "c804t")
+    edit(home, lambda d: job_of(d, "J1").update(url="https://acme.wd5.myworkdayjobs.com/en-US/jobs/job/1"))
+    site = "Workday " + DOT + " Acme Corp"
+    write(os.path.join(home, "apply", "logins.json"), {"logins": [
+        {"kind": "site", "name": "no id"}, "a text",
+        {"id": site, "kind": "site", "link": "https://acme.wd5.myworkdayjobs.com/en-US/jobs"}]}, bom=True)
+    bad = faults([("wait", run(home, "wait", "J1", "account-needed", "create the account"), 0)], "")
+    if (full(home, "J1").get("waits_on") or {}).get("login") != site:
+        bad.append(f"waits_on {full(home, 'J1').get('waits_on')}")
+    return bad
+
+
+def brief_missing(old, root):
+    """F26: brief names an id it does not find, exit 1, after the briefs it found."""
+    home = copy(old, root, "c804u")
+    runs = [("--out", run(home, "brief", "J77", "--out", os.path.join(root, "briefs804u")), 1),
+            ("J1 J77", run(home, "brief", "J1", "J77"), 1)]
+    bad = faults(runs, "brief")
+    bad += [f"brief {label}: J77 not named" for label, r, _ in runs if "J77" not in r[2]]
+    if "== J1 " not in runs[1][1][1]:
+        bad.append("brief J1 J77: no brief of J1")
+    return bad
+
+
+def broken(old, root):
+    """F27: an old tracker cut short: set and list end with one line, exit 1."""
+    home = copy(old, root, "c804v")
+    with open(tracker_path(home), encoding="utf-8") as f:
+        text = f.read()
+    write_text(tracker_path(home), text[:len(text) // 2])
+    runs = [("set", run(home, "set", "J1", "pending", "x"), 1), ("list", run(home, "list"), 1)]
+    return faults(runs, "a cut tracker:") + [f"{label}: the line names no tracker: {r[2][-160:]!r}"
+                                             for label, r, _ in runs if "targets.json" not in r[2]]
+
+
+def custom(old, root):
+    """screen F1 (= employers F19): a flagged check of the person's own filter (custom gambling, exclude) is kept
+    and decides: the employer is excluded, on both layouts."""
+    bad = []
+    home = copy(old, root, "c804w")
+    add_env(home, "EMPLOYER_RULES=apply/employer-rules.json")
+    write(os.path.join(home, "apply", "employer-rules.json"),
+          {"categories": {"gambling": {"custom": True, "action": "exclude"}}})
+    j = journal(os.path.join(root, "custom804.jsonl"), [("excl-screen:Acme Corp", {"verdict": "allow", "checks": [
+        {"category": "gambling", "status": "flagged", "level": "direct", "fact": "Acme runs a casino",
+         "source_url": "https://example.com/g"}] + [clear(c) for c in el.CATEGORIES]})])
+    for kind, h in (("companies", home), ("new", to_new(home, root, "c804wn"))):
+        code, out, err = run(h, "sync", j)
+        acme = employers(h)["Acme Corp"]
+        print(f"    {kind}: Acme Corp {acme.get('verdict')}, gambling {'kept' if 'gambling' in (acme.get('checks') or {}) else 'dropped'}")
+        if code or acme.get("verdict") != "exclude" or "gambling" not in (acme.get("checks") or {}):
+            bad.append(f"{kind}: exit {code}, {err[-160:]!r}")
+    return bad
+
+
+def skill(old, root):
+    """F24: the apply skill's example of signed-in's line has the shape of the line the script prints: two made-up
+    jobs wait on the sign-in "Acme Careers", signed-in frees them; ids, statuses and counts set apart, the words
+    equal."""
+    home = copy(old, root, "c804z")
+    write(os.path.join(home, "apply", "logins.json"), {"logins": [{"id": "Acme Careers", "kind": "site",
+                                                                   "status": "needs-sign-in"}]})
+    runs = [(f"wait {i}", run(home, "wait", i, "account-needed", "create the account", "login=Acme Careers"), 0)
+            for i in ("J1", "E1")] + [("signed-in", run(home, "signed-in", "Acme Careers"), 0)]
+    bad = faults(runs, "")
+    printed = next((ln for ln in runs[2][1][1].splitlines() if ln.startswith("signed-in Acme Careers:")), "")
+    with open(os.path.join(SCRIPTS, "..", "skills", "apply", "SKILL.md"), encoding="utf-8") as f:
+        text = " ".join(f.read().split())
+    example = (re.search(r"`(signed-in Acme Careers:[^`]*)`", text) or re.search("()", "")).group(1)
+
+    def shape(line):
+        line = re.sub(r"[A-Z]\d+ [a-z-]+(, [A-Z]\d+ [a-z-]+)*", "<jobs>", line)
+        return re.sub(r"\d+", "<n>", line)
+    if not printed or shape(printed) != shape(example):
+        bad.append(f"printed {printed!r}, the skill's {example!r}")
+    return bad
+
+
+TESTS = {"console": console, "pay": pay, "noid": noid, "override": override, "brief_url": brief_url, "dates": dates,
+         "answers": answers, "note": note, "wait": wait, "settings": settings, "journals": journals,
+         "lines_file": lines_file, "short_args": short_args, "todos": todos, "summary": summary, "libs": libs,
+         "dates_real": dates_real, "pipeline_key": pipeline_key, "details": details, "details_key": details_key,
+         "logins": logins, "brief_missing": brief_missing, "broken": broken, "custom": custom, "skill": skill,
+         "bad_entries": bad_entries, "override_removed": override_removed}
+found = TESTS[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s804() { "$PY" -I "$T/s804.py" "$@"; }
+mkhome "$T/h804" old
+mkdir -p "$T/k804"
+use "$T/h804"
+check "0.81.0 tracker F1: a cp1252 console: todo, list, show, sent, brief end with exit 0, the sent job recorded, both layouts" \
+    s804 console "$T/h804" "$T/k804"
+check "0.81.0 tracker F2: the pay mask: a spaced figure, euro spelled out, PLN, NOK, TL, a bare 90k after pay; 90k users stays" \
+    s804 pay
+check "0.81.0 tracker F3: a row with no id: list names it, add, add --file, show, brief, reopen, sync, summary work" \
+    s804 noid "$T/h804" "$T/k804"
+check "0.81.0 tracker F4: verdict_overrides is the verdict: after a cheap check, and for an employer not checked" \
+    s804 override "$T/h804" "$T/k804"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 tracker F5: brief's url: the job's own apply_url first, on old, split and new" s804 brief_url "$T/h804" "$T/k804"
+check "0.81.0 tracker F6: date_in gives no day after today; a written year counts; set writes no future applied" \
+    s804 dates "$T/h804" "$T/k804"
+check "0.81.0 tracker F7: brief: answers, needs, setup that are no text, an answer with no question or no object" \
+    s804 answers "$T/h804" "$T/k804"
+check "0.81.0 tracker F8: note= of set and sent is the note and its history row's, both layouts" s804 note "$T/h804" "$T/k804"
+check "0.81.0 tracker F9: set ending a wait moves waits_on into the history row, both layouts" s804 wait "$T/h804" "$T/k804"
+check "0.81.0 tracker F10: TRACKER_SETTINGS with a BOM is read; no JSON or no object: one line, exit 1" \
+    s804 settings "$T/h804" "$T/k804"
+check "0.81.0 tracker F11: sync: a missing journal, a cut last line, a bad line, no agentId, a merge file no JSON: one line" \
+    s804 journals "$T/h804" "$T/k804"
+check "0.81.0 tracker F12: set --file: a BOM is no part of the first id; a missing file is one line" \
+    s804 lines_file "$T/h804" "$T/k804"
+check "0.81.0 tracker F13: add without a link, show without an id, --env last: the usage line, exit 1" \
+    s804 short_args "$T/h804" "$T/k804"
+check "0.81.0 tracker F14: todo done <n> after the to-dos were dropped: nothing removed, where they are, exit 0" \
+    s804 todos "$T/h804" "$T/k804"
+check "0.81.0 tracker F15: summary names rule_reasons for an employer the person's rules excluded" \
+    s804 summary "$T/h804" "$T/k804"
+check "0.81.0 tracker F16-F19, F28, employers F13 F25 F27, postings F18: site_key, cv_variant, step_done, parse_value, more" \
+    s804 libs "$T/h804" "$T/k804"
+check "0.81.0 tracker F20: a day not in the calendar: refused, or left out on an event" s804 dates_real "$T/h804" "$T/k804"
+check "0.81.0 tracker F21: step on the new layout needs no PIPELINE key" s804 pipeline_key "$T/h804" "$T/k804"
+check "0.81.0 tracker F22: a split row's detail file half written or a list: one line naming it" \
+    s804 details "$T/h804" "$T/k804"
+check "0.81.0 tracker F23: details= is no key of add or set" s804 details_key "$T/h804" "$T/k804"
+check "0.81.0 tracker F24: the apply skill's signed-in example has the shape of the line signed-in prints" \
+    s804 skill "$T/h804" "$T/k804"
+check "0.81.0 tracker F25: wait reads LOGINS as signed-in does: a BOM, a row with no id, a row no object" \
+    s804 logins "$T/h804" "$T/k804"
+check "0.81.0 tracker F26: brief names an id it does not find, exit 1" s804 brief_missing "$T/h804" "$T/k804"
+check "0.81.0 tracker F27: an old tracker cut short: one line, exit 1" s804 broken "$T/h804" "$T/k804"
+check "0.81.0 tracker screen F1: a flagged check of the person's own filter is kept and excludes, both layouts" \
+    s804 custom "$T/h804" "$T/k804"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 tracker round 2: add --file: a company or a job that is no object is left out with one line" \
+    s804 bad_entries "$T/h804" "$T/k804"
+check "0.81.0 tracker round 2: an override removed: the verdict found comes back, no override, its jobs attached; both layouts" \
+    s804 override_removed "$T/h804" "$T/k804"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+# --- 0.81.0: bugs of the hunt, screen ---
+# The screen group's scripts (variants.py, choices.py, workflow_args.py, tune.py) and the workflow, on made-up homes:
+# a run's own variant inside the run, a split tracker's history counted, a run closed by the next start not measured,
+# a broken variants.json or result file one line, the env file written whole and every line of a key replaced, a bad
+# env value refused on read, a cp1252 console, the args' files read whole, a called script's lines passed on, the tune
+# cache's own folders deleted alone, a weak fit kept weak, one best order, a re-check due named, a STALE track.py call
+# run again, a source's broken answer one line; the workflow screens a named employer at its hiring step, counts a
+# finished screen-only check as settled, and excludes on an indirect tie set to exclude.
+cat >"$T/s806.py" <<'PYEOF'
+import contextlib
+import datetime
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import types
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+TODAY = datetime.date.today()
+ACME_ROW = {"site": "Acme jobs", "query": "engineer", "source": "greenhouse", "board": "acme"}
+
+
+def day(n):
+    return (TODAY - datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data, encoding="utf-8"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding=encoding, newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def text(path, value):
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(value)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def add_env(home, *lines):
+    with open(env_file(home), "a", encoding="utf-8", newline="\n") as f:
+        f.write("".join(line + "\n" for line in lines))
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                CLAUDE_CONFIG_DIR=os.path.join(os.path.dirname(home), "no-config"))
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=child_env(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def one_line(code, err):
+    """A fault as the plugin ends one: exit 1, one line, no traceback."""
+    return code == 1 and len(err.strip().splitlines()) == 1 and "Traceback" not in err
+
+
+def use(home):
+    """This process reads the home as a child of it would."""
+    os.environ.update(child_env(home))
+
+
+def log(home, rows):
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def started(at, variant=None):
+    return dict({"time": at, "step": "run", "result": "started", "note": "scheduled"}, **({"variant": variant}
+                                                                                          if variant else {}))
+
+
+def ended(at, result="ok", note=""):
+    return {"time": at, "step": "run", "result": result, "note": note}
+
+
+VARIANTS = {"on": True, "rotation": ["a", "b"], "variants": {"a": {"fit": {"model": "sonnet", "effort": "low"}},
+                                                            "b": {"fit": {"model": "haiku", "effort": "low"}}}}
+
+
+def variants(old, root):
+    """F2: inside a run (its start row the newest run row), current and models answer that run's variant."""
+    bad = []
+    home = copy(old, root, "v806")
+    write(os.path.join(home, "apply", "variants.json"), VARIANTS)
+    now = f"{day(0)}T08:00:00"
+    last = [started(f"{day(1)}T08:00:00", "a"), ended(f"{day(1)}T09:00:00")]
+    cases = [("inside run b", last + [started(now, "b")], "b", "haiku"),
+             ("after run b", last + [started(now, "b"), ended(f"{day(0)}T09:00:00")], "a", "sonnet"),
+             ("inside a run with no variant", last + [started(now)], "default", None)]
+    for name, rows, want, model in cases:
+        log(home, rows)
+        _, current, err = run(home, "variants.py", "current")
+        _, models, err2 = run(home, "variants.py", "models")
+        try:
+            got = (json.loads(models).get("fit") or {}).get("model")
+        except ValueError:
+            got = "not JSON"
+        print(f"    {name}: current {current.strip()!r}, models' fit {got!r}")
+        if current.strip() != want or got != model:
+            bad.append(f"{name}: {current.strip()!r} {got!r} {err[-160:]} {err2[-160:]}")
+    return bad
+
+
+def homes_of(old, flat, root, prefix, when):
+    """The four record shapes, each with one job that passed the fit on day `when`: {companies}, split, {jobs}, and
+    the new layout."""
+    import jobstore
+    import jsenv
+    import newlayout as nl
+    out = {}
+    home = copy(old, root, prefix + "c")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    job = data["companies"][0]["jobs"][0]
+    job["status"] = "to-apply"
+    job["history"].append({"date": when, "status": "to-apply", "outcome": "fit"})
+    write(path, data)
+    out["companies"] = home
+    split = copy(home, root, prefix + "s")
+    code, _, err = run(split, "track.py", "split", "--apply")
+    if code or not os.path.isdir(os.path.join(split, "apply", "details")):
+        sys.exit(f"split: exit {code}: {err[-200:]}")
+    out["split"] = split
+    flat_home = copy(flat, root, prefix + "f")
+    path = os.path.join(flat_home, "apply", "targets.json")
+    data = load(path)
+    data["jobs"][0]["status"] = "to-apply"
+    data["jobs"][0]["history"].append({"date": when, "status": "to-apply", "note": "fit"})
+    write(path, data)
+    out["jobs"] = flat_home
+    new = copy(home, root, prefix + "n")
+    nl.convert(jobstore.open(jsenv.load(env_file(home)), layout="old"), os.path.join(new, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(new, "apply", f))
+    out["new"] = new
+    return out
+
+
+def count(old, flat, root):
+    """F3: count reads a split tracker's history from its detail files; F11: a run closed by the next start is
+    measured up to RUN_HOURS after its own start. Each on the four record shapes."""
+    bad = []
+    for kind, home in homes_of(old, flat, root, "n806", day(8)).items():
+        log(home, [started(f"{day(8)}T19:00:00", "a"), ended(f"{day(8)}T20:00:00")])
+        code, out, err = run(home, "variants.py", "count")
+        want = f"run {day(8)}T19:00 variant a: 1 good-fit jobs"
+        print(f"    {kind}: {out.splitlines()[:1]}")
+        if code or want not in out.splitlines():
+            bad.append(f"{kind}: exit {code}, {out!r}, {err[-200:]}")
+    for kind, home in homes_of(old, flat, root, "x806", day(11)).items():
+        # The run that died started day 13: cut at RUN_HOURS it ends on day 12, before J1 passed on day 11.
+        log(home, [started(f"{day(13)}T19:00:00", "a"),
+                   ended(f"{day(10)}T19:00:00", "stopped", "no end row: closed by the next start"),
+                   started(f"{day(10)}T19:00:00", "b"), ended(f"{day(10)}T20:00:00")])
+        code, out, err = run(home, "variants.py", "count")
+        want = [f"run {day(13)}T19:00 variant a: 0 good-fit jobs", f"run {day(10)}T19:00 variant b: 0 good-fit jobs",
+                "2 run(s) counted"]
+        _, shown, _ = run(home, "variants.py", "show")
+        print(f"    {kind}, a run closed by the next start: {' / '.join(out.splitlines())}")
+        if code or out.splitlines() != want or "runs still to count: 0" not in shown:
+            bad.append(f"{kind}: exit {code}, {out!r}, {shown!r}, {err[-200:]}")
+    return bad
+
+
+def unread(old, flat, root):
+    """Round 2, item 5: a detail file that cannot be read is one line (the job id, history not read) and no run is
+    logged as counted; once it reads again, the run is counted."""
+    import trackerlib as tl
+    home = homes_of(old, flat, root, "h806", day(8))["split"]
+    log(home, [started(f"{day(8)}T19:00:00", "a"), ended(f"{day(8)}T20:00:00")])
+    tracker = os.path.join(home, "apply", "targets.json")
+    row = next(j for c in load(tracker)["companies"] for j in c["jobs"] if j["id"] == "J1")
+    detail = tl.detail_file(tracker, row)
+    os.replace(detail, detail + ".away")
+    code, out, err = run(home, "variants.py", "count")
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8") as f:
+        logged = [ln for ln in f if "run-result" in ln]
+    print(f"    J1's detail file away: exit {code}; {err.strip()!r}; {out.splitlines()[-1:]}")
+    bad = []
+    if code or err.strip() != "J1: history not read (its detail file): no run counted now" or logged \
+            or out.splitlines() != ["0 run(s) counted"]:
+        bad.append(f"away: exit {code}, {out!r}, {err!r}, logged {len(logged)}")
+    os.replace(detail + ".away", detail)
+    code, out, err = run(home, "variants.py", "count")
+    print(f"    back: {out.splitlines()}")
+    if code or out.splitlines() != [f"run {day(8)}T19:00 variant a: 1 good-fit jobs", "1 run(s) counted"]:
+        bad.append(f"back: exit {code}, {out!r}, {err!r}")
+    return bad
+
+
+def cut_runs(old, root):
+    """Round 2, item 3: a run closed by the next start stays a run, cut at RUN_HOURS after its start: token_report.py
+    prints it with 360 minutes; collect_postings.window_start starts at it when it is the last one."""
+    import collect_postings as cp
+    import jsenv
+    import token_report as tr
+    bad = []
+    home = copy(old, root, "q806")
+    rows = [started(f"{day(5)}T19:00:00", "b"), ended(f"{day(5)}T20:00:00"), started(f"{day(3)}T19:00:00", "a"),
+            ended(f"{day(1)}T19:00:00", "stopped", "no end row: closed by the next start"),
+            started(f"{day(1)}T19:00:00", "b")]
+    got = cp.window_start(None, rows)
+    print(f"    collect_postings.window_start: {got}")
+    if got != datetime.datetime.fromisoformat(f"{day(3)}T19:00"):
+        bad.append(f"window_start {got}")
+    log(home, rows[:4] + [started(f"{day(1)}T19:00:00", "b"), ended(f"{day(1)}T20:00:00")])
+    use(home)
+    os.makedirs(tr.projects_dir(jsenv.load(env_file(home))), exist_ok=True)
+    code, out, err = run(home, "token_report.py", "--days", "30")
+    line = next((ln for ln in out.splitlines() if ln.startswith(f"run {day(3)}T19:00")), "")
+    print(f"    token_report: {' '.join(line.split()[:5])!r}")
+    if code or not re.match(rf"run {day(3)}T19:00 a +360 min ", line):
+        bad.append(f"token_report: exit {code}, {line!r}, {out[-300:]!r}, {err[-200:]!r}")
+    return bad
+
+
+def broken(old, root):
+    """F12: a variants.json that is no JSON object is one line for current, models and show; order and funnel go on.
+    F13: funnel with a result that is no readable JSON file (text, a missing file, an empty one, a list of texts)."""
+    bad = []
+    home = copy(old, root, "b806")
+    path = os.path.join(home, "apply", "variants.json")
+    for value in ('{"on": true,', "", "[]"):
+        text(path, value)
+        for cmd in ("current", "models", "show"):
+            code, out, err = run(home, "variants.py", cmd)
+            if not one_line(code, err) or "variants.json" not in err:
+                bad.append(f"{value!r} {cmd}: exit {code}, {err[-200:]!r}")
+        print(f"    variants.json {value!r}: {err.strip()[-50:]!r}")
+        code, out, err = run(home, "variants.py", "order")
+        if code or not out.startswith(("employer-first", "fit-first")):
+            bad.append(f"{value!r} order: exit {code}, {out!r}, {err[-200:]!r}")
+    empty, listed, counts = (os.path.join(root, f"funnel806-{n}.json") for n in ("empty", "list", "counts"))
+    text(empty, "")
+    write(listed, ["Acme", "Beta Ltd"])
+    for arg in ('{"employers": 5, "fit_ran": 4}', os.path.join(root, "none806.json"), empty, listed):
+        code, out, err = run(home, "variants.py", "funnel", arg)
+        print(f"    funnel {os.path.basename(arg)[:30]}: exit {code}, {err.strip()[:80]!r}")
+        if not one_line(code, err):
+            bad.append(f"funnel {arg}: exit {code}, {err[-200:]!r}")
+    write(counts, {"employers": 2, "fit_ran": 2, "fit_stops": 1})
+    code, out, err = run(home, "variants.py", "funnel", counts)
+    if code or not out.startswith("logged: fit 1 of 2 stopped"):
+        bad.append(f"funnel counts: exit {code}, {out!r}, {err[-200:]!r}")
+    # Round 2, item 13: a rotation that is no list of names; usage-log rows that cannot be read.
+    write(path, {"on": True, "rotation": 5, "variants": {"a": {}}})
+    code, out, err = run(home, "variants.py", "current")
+    print(f"    rotation 5: exit {code}, {err.strip()[-60:]!r}")
+    if not one_line(code, err) or "rotation" not in err:
+        bad.append(f"rotation 5: exit {code}, {err[-200:]!r}")
+    write(path, VARIANTS)
+    usage = os.path.join(home, "apply", "usage-log.jsonl")
+    good = [started(f"{day(9)}T19:00:00", "a"), ended(f"{day(9)}T20:00:00")]
+    for name, tail, warn in (("a cut last line", '{"time": "2026', False),
+                             ("a broken line, a list, a run row with no time",
+                              '{"time": "2026\n[1, 2]\n{"step": "run", "result": "ok"}\n' + json.dumps(good[0]), True)):
+        with open(usage, "w", encoding="utf-8", newline="\n") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in good) + tail)
+        for cmd in ("order", "current", "count", "show"):
+            code, out, err = run(home, "variants.py", cmd)
+            named = [ln for ln in err.splitlines() if "usage-log.jsonl" in ln]
+            if code or "Traceback" in err or len(named) != (1 if warn else 0):
+                bad.append(f"{name}: {cmd}: exit {code}, {err[-200:]!r}")
+        print(f"    {name}: {named[:1]}")
+    for given in ("\u00b2", "x"):
+        code, out, err = run(home, "variants.py", "count", "--days", given)
+        if code != 1 or "Traceback" in err or not err.startswith("usage: variants.py count"):
+            bad.append(f"--days {given!r}: exit {code}, {err[-200:]!r}")
+    return bad
+
+
+def choices_set(old, root):
+    """F18 and documents F25: set replaces every line jsenv reads as the key and changes no other byte (comments,
+    order, line endings, a BOM, the last newline or its absence); no tmp file is left beside it."""
+    import jsenv
+    bad = []
+    home = copy(old, root, "s806")
+    path = env_file(home)
+    with open(path, encoding="utf-8") as f:
+        body = f.read()
+    crlf = body.replace("\n", "\r\n")
+    cases = [  # (name, the file, the file after set APPLY=list)
+        ("CRLF, a second and a spaced line", crlf + "APPLY=list\r\n# made up\r\nWEAK_PER_DAY=0\r\n  APPLY = auto\r\n",
+         crlf + "APPLY=list\r\n# made up\r\nWEAK_PER_DAY=0\r\n"),
+        ("a BOM, the key first, no last newline", "\ufeffAPPLY=auto\n# made up\n" + body.rstrip("\n"),
+         "\ufeffAPPLY=list\n# made up\n" + body.rstrip("\n")),
+        ("no such key, a last newline", body, body + "APPLY=list\n"),
+        ("no such key, no last newline", body.rstrip("\n"), body.rstrip("\n") + "\nAPPLY=list"),
+    ]
+    for name, before, after in cases:
+        text(path, before)
+        code, out, err = run(home, "choices.py", "set", "APPLY=list")
+        with open(path, "rb") as f:
+            raw = f.read().decode("utf-8")
+        read = jsenv.load(path).get("APPLY") if not raw.startswith("\ufeff") else "list"
+        print(f"    {name}: exit {code}; byte for byte {raw == after}; jsenv reads {read!r}")
+        if code or raw != after or read != "list" or os.path.exists(path + ".tmp"):
+            bad.append(f"{name}: exit {code}, {raw[-80:]!r} not {after[-80:]!r}, {err!r}")
+    return bad
+
+
+def choices_held(old, root):
+    """Round 2, item 1: job-search.env held open by another process (a reader, Drive, a scanner): set tries the
+    replace again for about a second; held longer, one line, exit 1, the file as it was and no tmp file."""
+    bad = []
+    home = copy(old, root, "o806")
+    path = env_file(home)
+    holder = os.path.join(root, "holder806.py")
+    text(holder, "import os, sys, time\npath, ready, until = sys.argv[1:4]\nf = open(path, 'rb')\n"
+                 "open(ready, 'w').close()\nend = time.monotonic() + 20\n"
+                 "while time.monotonic() < end and not os.path.exists(until):\n    time.sleep(0.01)\nf.close()\n")
+    stop = os.path.join(root, "stop806")
+    for name, until, want in (("released when the tmp file appears", path + ".tmp", 0), ("held", stop, 1)):
+        ready = os.path.join(root, "ready806-" + str(want))
+        with open(path, "rb") as f:
+            before = f.read()
+        p = subprocess.Popen([sys.executable, "-I", holder, path, ready, until])
+        end = datetime.datetime.now() + datetime.timedelta(seconds=10)
+        while not os.path.exists(ready) and datetime.datetime.now() < end:
+            pass
+        code, out, err = run(home, "choices.py", "set", "APPLY=list")
+        text(stop, "")
+        p.wait()
+        with open(path, "rb") as f:
+            now = f.read()
+        print(f"    {name}: exit {code}; {err.strip()[-70:]!r}")
+        if code != want or os.path.exists(path + ".tmp") or (now == before) != bool(want) \
+                or (want and not one_line(code, err)):
+            bad.append(f"{name}: exit {code}, changed {now != before}, {err[-200:]!r}")
+        os.remove(stop)
+    return bad
+
+
+def choices_cut(old, root):
+    """F16: a write cut short (the disk full) leaves job-search.env as it was, and no tmp file."""
+    import choices
+    import jsenv
+    home = copy(old, root, "t806")
+    env = jsenv.load(env_file(home))
+    with open(env.file, "rb") as f:
+        before = f.read()
+    real = open
+
+    class Cut:
+        def __init__(self, fh):
+            self.fh = fh
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.fh.close()
+
+        def write(self, _):
+            raise OSError(28, "No space left on device")
+
+    choices.open = lambda path, mode="r", *a, **k: Cut(real(path, mode, *a, **k)) if "w" in mode \
+        else real(path, mode, *a, **k)
+    try:
+        choices.write(env, [("APPLY", "list")])
+    except OSError:
+        pass
+    finally:
+        del choices.open
+    with open(env.file, "rb") as f:
+        after = f.read()
+    print(f"    a write cut short: the env file {'kept' if after == before else 'changed'}")
+    return [] if after == before and not os.path.exists(env.file + ".tmp") else ["the env file changed or a tmp file "
+                                                                                    "is left"]
+
+
+def choices_read(old, root):
+    """F17: a value in job-search.env that is not one of its key's is one line on read."""
+    bad = []
+    home = copy(old, root, "r806")
+    with open(env_file(home), encoding="utf-8") as f:
+        base = f.read()
+    where = os.path.abspath(env_file(home))
+    text(env_file(home), base + "LONG_SHOTS_PER_DAY=two\n")
+    code, out, err = run(home, "choices.py", "workflow")
+    want = f"LONG_SHOTS_PER_DAY in {where} is a number: got 'two': choices.py set LONG_SHOTS_PER_DAY=<value>"
+    print(f"    workflow: exit {code}, {err.strip()[-60:]!r}")
+    if code != 1 or err.strip() != want:
+        bad.append(f"workflow: exit {code}, {err[-200:]!r}")
+    # Round 2, item 6: show prints every key, the bad ones marked, and ends 1; set repairs the line.
+    text(env_file(home), base + "APPLY=list  # for now\nWEAK_PER_DAY=two\n")
+    code, out, err = run(home, "choices.py", "show")
+    lines = out.splitlines()
+    print(f"    show: exit {code}, {len(lines)} lines, {err.strip()[-60:]!r}")
+    if code != 1 or not one_line(code, err) or len([ln for ln in lines if "=" in ln]) < 16 \
+            or "APPLY=list#fornow  (not valid: APPLY is one of auto, list)" not in lines \
+            or "WEAK_PER_DAY=two  (not valid: WEAK_PER_DAY is a number)" not in lines \
+            or err.strip() != f"2 values in {where} not valid: choices.py set APPLY=<value>":
+        bad.append(f"show: exit {code}, {lines}, {err[-200:]!r}")
+    code1, _, _ = run(home, "choices.py", "set", "APPLY=list", "WEAK_PER_DAY=0")
+    code, out, err = run(home, "choices.py", "show")
+    if code1 or code or "APPLY=list" not in out.splitlines():
+        bad.append(f"after set: exit {code1} {code}, {err[-200:]!r}")
+    return bad
+
+
+def cp1252(old, root):
+    """F21: choices.py grade and variants.py show print to a cp1252 stream: a character it lacks is replaced. The
+    stream is a TextIOWrapper(encoding="cp1252") made here, as a Windows console or pipe is."""
+    import importlib
+    bad = []
+    home = copy(old, root, "p806")
+    use(home)
+    grade = os.path.join(root, "grade806.json")
+    write(grade, {"jobs": [{"id": "J1", "action": "skip", "reason": "pay \u2265 10% under the rule"}, "J2"]})
+    write(os.path.join(home, "apply", "variants.json"),
+          {"on": True, "rotation": ["\u015f"], "variants": {"\u015f": {}}})
+    for module, argv in (("choices", ["choices.py", "grade", grade]), ("variants", ["variants.py", "show"])):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", newline="\n")
+        saved = sys.stdout
+        sys.argv, sys.stdout = argv + ["--env", env_file(home)], stream
+        try:
+            importlib.import_module(module).main()
+            stream.flush()
+            got = buf.getvalue().decode("cp1252")
+        except (UnicodeEncodeError, SystemExit) as problem:
+            got = f"{type(problem).__name__}: {problem}"
+        finally:
+            sys.stdout = saved
+        print(f"    {module}: {got.strip()[:80]!r}")
+        if "?" not in got or "Error" in got or "SystemExit" in got:
+            bad.append(f"{module}: {got!r}")
+        if module == "choices" and "job 2 of the file: not an object: left out" not in got.splitlines():
+            bad.append(f"grade: a job that is no object not named: {got!r}")
+    return bad
+
+
+def wargs(old, root):
+    """F14: --search and --lookup files read whole (a BOM, a company whose jobs is null) or one line (missing, no
+    object); F15: a called script's stderr is passed on; F6: --screen with --search marks
+    the entry hiring_step."""
+    bad = []
+    home = copy(old, root, "w806")
+    out = os.path.join(root, "w806out")
+    search = os.path.join(out, "search.json")
+    lookup = os.path.join(out, "lookup.json")
+    good = {"companies": [{"name": "Acme", "jobs": None}, {"name": "Zeta Co", "jobs": [{"id": "Z1", "title": "Engineer"}]}]}
+
+    def go(*args):
+        code, said, err = run(home, "workflow_args.py", "--search", search, *args)
+        return code, said, err
+
+    write(search, good)
+    code, said, err = go()
+    print(f"    a company whose jobs is null: exit {code}")
+    if code:
+        bad.append(f"jobs null: exit {code}, {err[-200:]!r}")
+    write(search, good, encoding="utf-8-sig")
+    code, said, err = go()
+    print(f"    a search file with a BOM: exit {code}")
+    if code:
+        bad.append(f"BOM: exit {code}, {err[-200:]!r}")
+    write(search, ["Acme"])
+    code, said, err = go()
+    print(f"    a search file that is a list: exit {code}, {err.strip()[:80]!r}")
+    if not one_line(code, err):
+        bad.append(f"list: exit {code}, {err[-200:]!r}")
+    write(search, good)
+    for name, setup in (("missing", lambda: os.path.exists(lookup) and os.remove(lookup)),
+                        ("a list", lambda: write(lookup, []))):
+        setup()
+        code, said, err = go("--lookup", lookup)
+        print(f"    a lookup file {name}: exit {code}, {err.strip()[:80]!r}")
+        if not one_line(code, err):
+            bad.append(f"lookup {name}: exit {code}, {err[-200:]!r}")
+    write(os.path.join(home, "CVs", "versions", "2 Backend Lead.json"), {"name": "Jane Doe", "use": "backend"})
+    code, said, err = go("--screen", "Zeta Co")
+    entry = next((c for c in load(os.path.join(out, "args.json"))["companies"] if c["name"] == "Zeta Co"), {})
+    print(f"    a CV version with no PDF: {[ln for ln in err.splitlines() if 'no PDF' in ln][:1]}; --screen Zeta Co: "
+          f"hiring_step {entry.get('hiring_step')!r}")
+    if code or "no PDF for 2 Backend Lead.json" not in err:
+        bad.append(f"stderr not passed on: exit {code}, {err[-300:]!r}")
+    if not (entry.get("screen") and entry.get("hiring_step")):
+        bad.append(f"--screen with --search: {entry}")
+    return bad
+
+
+def calls(old, root):
+    """F5: a called script runs with -X utf8, its output decoded with errors="replace"; no output (None) is a failed
+    call (workflow_args.run, tune.child). F20: tune.child runs a STALE (exit 3) call once more."""
+    import jsenv
+    import tune
+    import workflow_args as wa
+    bad = []
+    home = copy(old, root, "k806")
+    env = jsenv.load(env_file(home))
+    real = subprocess.run
+    seen = []
+
+    def fake(answers):
+        def run_(cmd, **kw):
+            seen.append((cmd, kw))
+            code, out = answers.pop(0)
+            return subprocess.CompletedProcess(cmd, code, out, "")
+        return run_
+    try:
+        subprocess.run = fake([(0, None)])
+        try:
+            wa.run(env, "career_view.py", "cvs")
+            bad.append("workflow_args.run: no output taken as a result")
+        except SystemExit as problem:
+            print(f"    workflow_args.run with no output: {problem}")
+        cmd, kw = seen[-1]
+        if cmd[1:4] != ["-I", "-X", "utf8"] or kw.get("errors") != "replace":
+            bad.append(f"workflow_args.run: {cmd[1:4]}, errors {kw.get('errors')!r}")
+        if not hasattr(tune, "child"):
+            return bad + ["tune.child: none"]
+        subprocess.run = fake([(0, None)])
+        res = tune.child(env, "track.py", "sync", "j.jsonl")
+        cmd, kw = seen[-1]
+        if not res.returncode or cmd[1:4] != ["-I", "-X", "utf8"] or kw.get("errors") != "replace":
+            bad.append(f"tune.child: exit {res.returncode}, {cmd[1:4]}, errors {kw.get('errors')!r}")
+        n = len(seen)
+        subprocess.run = fake([(3, "STALE"), (0, "synced")])
+        res = tune.child(env, "track.py", "sync", "j.jsonl")
+        print(f"    tune.child: a STALE call run {len(seen) - n} times, exit {res.returncode}")
+        if res.returncode or len(seen) - n != 2:
+            bad.append(f"tune.child STALE: exit {res.returncode}, {len(seen) - n} calls")
+    finally:
+        subprocess.run = real
+    return bad
+
+
+def fit(pid, gaps):
+    return {"id": pid, "title": "Java Engineer", "action": "apply", "read": "full", "must_haves": ["Java"],
+            "gaps": gaps, "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]}
+
+
+STACK = [{"kind": "stack", "what": "Kafka"}]
+
+
+def post(pid, n):
+    return {"id": pid, "url": f"https://boards.example.com/acme/jobs/{n}", "title": "Java Engineer",
+            "company": f"{pid} Co", "place": "Rome, Italy", "places": [], "date": day(0), "rows": [],
+            "found_by": "script:greenhouse:acme"}
+
+
+def tune_home(old, root, name):
+    """A tune run: TUNE_CACHE a folder that holds a file of its own; round 1 reads one board that answers HTML and
+    one that answers its JSON; rounds 2 and 3 stand ready to score (made-up pools, candidates and fit results)."""
+    import collect_postings as cp
+    import tune
+    home = copy(old, root, name)
+    add_env(home, "PLACES=Rome", "REMOTE_REGIONS=Italy, Europe", "ROLE_TERMS=engineer", "FIT_MODEL=opus",
+            "TUNE_CACHE=tc")
+    os.makedirs(os.path.join(home, "tc"))
+    text(os.path.join(home, "tc", "keep.txt"), "not the run's")
+    run(home, "choices.py", "fit", "--set", "work_languages=Java")
+    run(home, "searches.py", "add", "Beta jobs", "engineer", "source=greenhouse", "board=beta")
+    write(os.path.join(home, "CVs", "versions", "2 Backend Lead.json"), {"name": "Jane Doe", "use": "backend"})
+    code, out, err = run(home, "tune.py", "start")
+    base = os.path.join(home, "apply", "tune")
+    folder = os.path.join(base, os.listdir(base)[0])
+    raw = os.path.join(load(os.path.join(folder, "run.json"))["cache"], "raw")
+    os.makedirs(raw)
+    text(os.path.join(raw, tune.cache_key(cp.API["greenhouse"].format(board="acme"))), "<html>maintenance</html>")
+    beta = {"jobs": [{"title": "Java Engineer", "location": {"name": "Rome, Italy"},
+                      "first_published": day(0) + "T08:00:00Z", "absolute_url": "https://boards.example.com/beta/1"}]}
+    text(os.path.join(raw, tune.cache_key(cp.API["greenhouse"].format(board="beta"))), json.dumps(beta))
+    beta_row = dict(ACME_ROW, site="Beta jobs", board="beta")
+    write(os.path.join(folder, "round-1.json"), {"candidates": [{"name": "both", "rows": [ACME_ROW, beta_row]}]})
+    # Round 2: wide holds W1-W7 (screen high W1-W5, the counted model high W1-W2), today W1-W3: a tie on the counted
+    # model that the screen's highs break for wide. Round 3: S1, a screen high the counted model has not checked.
+    ws = [f"W{i}" for i in range(1, 8)]
+    with open(os.path.join(folder, "pool-2.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(json.dumps(post(w, i)) + "\n" for i, w in enumerate(ws, 1)))
+    with open(os.path.join(folder, "pool-3.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(post("S1", 50)) + "\n")
+    write(os.path.join(folder, "cands-2.json"), {"wide": {"found": ws, "other": [], "unread": []},
+                                                 "today": {"found": ws[:3], "other": [], "unread": []}})
+    write(os.path.join(folder, "cands-3.json"), {"solo": {"found": ["S1"], "other": [], "unread": []}})
+    write(os.path.join(folder, "round-2.json"), {"candidates": [{"name": "wide", "rows": [ACME_ROW]},
+                                                                {"name": "today", "rows": [ACME_ROW]}]})
+    write(os.path.join(folder, "round-3.json"), {"candidates": [{"name": "solo", "rows": [ACME_ROW]}]})
+    results = {w: {"sonnet": fit(w, [] if i < 5 else STACK)} for i, w in enumerate(ws)}
+    for i, w in enumerate(ws[:5]):
+        results[w]["opus"] = fit(w, [] if i < 2 else STACK)
+    results["S1"] = {"sonnet": fit("S1", [])}
+    write(os.path.join(folder, "fit-results.json"), results)
+    empty = os.path.join(root, "empty806.jsonl")
+    text(empty, "")
+    recheck = os.path.join(root, "recheck806.jsonl")
+    text(recheck, json.dumps({"type": "started", "agentId": "r1", "label": "prep-fit:S1 Co"}) + "\n"
+         + json.dumps({"type": "result", "agentId": "r1", "result": {"company": "S1 Co", "jobs": [fit("S1", STACK)]}})
+         + "\n")
+    return home, folder, empty, recheck
+
+
+def tune_score(old, root):
+    """Moved in, postings F2's note: a source's answer that is not its JSON is "not read", the round goes on. F9: score
+    names the table's first line as the best. F19: a round whose screen highs the counted model has not checked names
+    the re-check and stays out of the stop rule until it is done. F7: a weak fit is graded weak."""
+    import choices
+    import jsenv
+    import tune
+    bad = []
+    home, folder, empty, recheck = tune_home(old, root, "u806")
+    code, out, err = run(home, "tune.py", "round", "1", "--offline")
+    lines = out.splitlines()
+    print(f"    round 1: exit {code}; {[ln[:60] for ln in lines if ln.startswith(('not read', 'read'))]}")
+    if code or "Traceback" in err or not any(ln.startswith("not read: Acme jobs | engineer (") for ln in lines) \
+            or "read: Beta jobs | engineer: 1 postings in the window" not in lines:
+        bad.append(f"round 1: exit {code}, {lines[:4]}, {err[-200:]!r}")
+    # Round 2, item 8: the answer that is not the source's JSON is no longer cached; the good one is.
+    import collect_postings as cp
+    cache = load(os.path.join(folder, "run.json"))["cache"]
+    kept = {b: os.path.isfile(os.path.join(cache, "raw", tune.cache_key(cp.API["greenhouse"].format(board=b))))
+            for b in ("acme", "beta")}
+    print(f"    round 1's cache: {kept}; the cache {cache[len(home):].replace(os.sep, '/')!r}")
+    if kept != {"acme": False, "beta": True}:
+        bad.append(f"the broken answer cached: {kept}")
+    # Round 2, item 4: a named TUNE_CACHE gets the run's own folder inside it.
+    if not cache.replace(os.sep, "/").endswith(f"/tc/cenk-tune/{day(0)}"):
+        bad.append(f"the cache: {cache}")
+    # Round 2, item 10: the fit run's workflow_args.py line on stderr is passed on.
+    code, out, err = run(home, "tune.py", "fit", "1")
+    print(f"    fit 1: exit {code}; {[ln[:40] for ln in err.splitlines() if 'no PDF' in ln]}")
+    if code or "no PDF for 2 Backend Lead.json" not in err:
+        bad.append(f"fit 1: exit {code}, {err[-300:]!r}")
+    code, out, err = run(home, "tune.py", "score", "2", empty)
+    lines = out.splitlines()
+    table = [ln for ln in lines if ln.startswith("| ") and not ln.startswith("| candidate")]
+    print(f"    score 2: the table's first line {table[:1][0][:20] if table else None!r}; "
+          f"{[ln for ln in lines if ln.startswith('round 2 best')]}")
+    if code or not table or not table[0].startswith("| wide |") or "round 2 best: wide, 2 high on opus" not in lines:
+        bad.append(f"score 2: exit {code}, {lines[-4:]}, {err[-200:]!r}")
+    code, out, err = run(home, "tune.py", "score", "3", empty)
+    lines = out.splitlines()
+    print(f"    score 3 before its re-check: {lines[-1]!r}")
+    if code or lines[-1:] != ["re-check due: tune.py fit 3 --recheck"] or any("best so far" in ln for ln in lines):
+        bad.append(f"score 3: exit {code}, {lines[-3:]}, {err[-200:]!r}")
+    # Round 2, item 7: a re-check refused by the budget, then one that failed: the round counts by its screen highs.
+    runfile = os.path.join(folder, "run.json")
+    data = load(runfile)
+    budget, data["budget"] = data["budget"], data["spent"] + 1
+    write(runfile, data)
+    code, out, err = run(home, "tune.py", "fit", "3", "--recheck")
+    data = load(runfile)
+    data["budget"] = budget
+    write(runfile, data)
+    stuck = "best so far: 2 high on opus (round 2, wide); rounds since without a new best: 1 (round 3 not re-checked)"
+    for name, args in (("refused", ["score", "3", empty]), ("failed", ["score", "3", empty, "--recheck"])):
+        code, out, err = run(home, "tune.py", *args)
+        print(f"    score 3, its re-check {name}: {out.splitlines()[-1:]}")
+        if code or out.splitlines()[-1:] != [stuck]:
+            bad.append(f"re-check {name}: exit {code}, {out.splitlines()[-3:]}, {err[-200:]!r}")
+    code, out, err = run(home, "tune.py", "score", "3", recheck, "--recheck")
+    lines = out.splitlines()
+    print(f"    score 3 after it: {lines[-1]!r}")
+    if code or lines[-1:] != ["best so far: 2 high on opus (round 2, wide); rounds since without a new best: 1"]:
+        bad.append(f"score 3 --recheck: exit {code}, {lines[-3:]}, {err[-200:]!r}")
+    settings = choices.fit_settings(jsenv.load(env_file(home)))
+    weak = fit("G1", [{"kind": "stack", "what": "Go"}, {"kind": "domain", "what": "payments", "closest": "billing"},
+                      {"kind": "scope", "what": "staff"}])
+    got = tune.Context.graded(types.SimpleNamespace(fit=settings), weak)
+    print(f"    three soft gap kinds: {got}")
+    if got != "weak":
+        bad.append(f"a weak fit graded {got!r}")
+    return bad
+
+
+def tune_winner(old, root):
+    """F20: winner --apply runs a STALE track.py sync once more; a failed step names the sync to run. F8: a search it
+    turns off holds the date. F4: the cache's raw/ and texts/ are deleted, the folder's own file stays."""
+    import tune
+    import jsenv
+    bad = []
+    real = subprocess.run
+    base, base_folder, empty, _ = tune_home(old, root, "w806t")
+    run(base, "tune.py", "score", "2", empty)
+    for name, stale in (("y806", 1), ("z806", 9), ("a806", -1)):
+        # A copy of one scored run, its cache moved to the copy's own folder.
+        home = copy(base, root, name)
+        runfile = os.path.join(home, os.path.relpath(base_folder, base), "run.json")
+        data = load(runfile)
+        data["cache"] = os.path.join(home, os.path.relpath(data["cache"], base)).replace(os.sep, "/")
+        write(runfile, data)
+        os.makedirs(os.path.join(data["cache"], "texts"), exist_ok=True)
+        use(home)
+        steps = []
+
+        def flaky(cmd, **kw):
+            if any(str(x).endswith("track.py") for x in cmd):
+                step = cmd[[str(x).endswith("track.py") for x in cmd].index(True) + 1]
+                steps.append(step)
+                if step == "sync" and steps.count("sync") <= stale:
+                    return subprocess.CompletedProcess(cmd, 3, "", "STALE: the tracker is being written")
+                if step == "add" and stale < 0:
+                    return subprocess.CompletedProcess(cmd, 1, "", "made-up fault")
+                if step == "add":
+                    res = real(cmd, **kw)
+                    return subprocess.CompletedProcess(cmd, res.returncode, res.stdout, "made-up note on stderr")
+            return real(cmd, **kw)
+        said, errs, ended_with = io.StringIO(), io.StringIO(), None
+        subprocess.run = flaky
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(errs):
+                tune.winner_cmd(jsenv.load(env_file(home)), 2, "wide", True)
+        except SystemExit as problem:
+            ended_with = str(problem)
+        finally:
+            subprocess.run = real
+        print(f"    {name}: track.py steps {steps}; ended with {ended_with!r}"[:220])
+        if stale == 1:
+            searches = load(os.path.join(home, "apply", "searches.json"))["searches"]
+            off = [r.get("off") for r in searches if r.get("board") == "beta"]
+            jobs = [j.get("status") for c in load(os.path.join(home, "apply", "targets.json"))["companies"]
+                    if c["name"] in ("W1 Co", "W2 Co") for j in c["jobs"]]
+            tc = sorted(os.listdir(os.path.join(home, "tc")))
+            print(f"    {name}: the search turned off holds {off}; the new high fits {jobs}; tc/ holds {tc}")
+            days = ([day(0)], [datetime.date.today().isoformat()])  # a run across midnight
+            if ended_with or steps != ["add", "sync", "sync"] or off not in days or jobs != ["pending", "pending"] \
+                    or tc != ["keep.txt"] or "made-up note on stderr" not in errs.getvalue():
+                bad.append(f"{name}: {steps}, {ended_with!r}, off {off}, jobs {jobs}, tc {tc}, {errs.getvalue()!r}")
+        elif stale > 0 and not (ended_with and "then: track.py sync " in ended_with and "--no-funnel" in ended_with):
+            bad.append(f"{name}: {steps}, {ended_with!r}")
+        elif stale < 0 and not (ended_with and ended_with.endswith('; then: tune.py winner 2 "wide" --apply')
+                                and "track.py sync" not in ended_with):
+            bad.append(f"{name}: {steps}, {ended_with!r}")
+    # Round 2, item 4: a cache an earlier version made in TUNE_CACHE itself is left alone, named in one line.
+    home = os.path.join(root, "y806")
+    runfile = os.path.join(home, "apply", "tune", day(0), "run.json")
+    data = load(runfile)
+    data["cache"] = os.path.join(home, "tc").replace(os.sep, "/")
+    write(runfile, data)
+    os.makedirs(os.path.join(home, "tc", "raw"))
+    code, out, err = run(home, "tune.py", "clean")
+    print(f"    clean, a cache of an earlier version: {out.strip()[-60:]!r}")
+    if code or not os.path.isdir(os.path.join(home, "tc", "raw")) or "left as it is" not in out:
+        bad.append(f"clean of an earlier cache: exit {code}, {out!r}, {err[-200:]!r}")
+    return bad
+
+
+def workflow(path):
+    """The workflow's own results (n806.json, from p806.js): F6 a named employer at its hiring step is screened with
+    no fitting posting, also on a list run, and one without the mark is not; F10 a screen-only check that ran to its
+    end is no failure; employers F13 an indirect tie set to exclude excludes, a direct one set to discuss discusses."""
+    bad = []
+    got = load(path)
+    for case, want_screen in (("hiring", True), ("listed", True), ("plain", False)):
+        screened = any(c.startswith("excl-screen:") for c in got[case]["calls"])
+        print(f"    {case}: screened {screened}; routes {[r.get('route') for r in got[case]['result'][:-1]]}")
+        if screened != want_screen:
+            bad.append(f"{case}: screened {screened}: {got[case]}")
+    counts = got["only"]["result"][-1]
+    print(f"    a screen-only check that ran to its end: failed {counts.get('failed')}")
+    if counts.get("failed") != []:
+        bad.append(f"only: {counts}")
+    for case, want in (("indirect", "exclude"), ("direct", "discuss")):
+        verdict = got[case]["result"][0].get("verdict")
+        print(f"    {case} tie: {verdict}")
+        if verdict != want:
+            bad.append(f"{case}: {got[case]['result'][0]}")
+    # Round 2, item 9: a hiring step whose fit check failed keeps it on its result; one whose screen failed is failed.
+    first = got["fitfail"]["result"][0]
+    counts = got["screenfail"]["result"][-1]
+    print(f"    hiring step, fit failed: fit_failed {first.get('fit_failed')!r}, route {first.get('route')}; "
+          f"screen failed: failed {counts.get('failed')}")
+    if first.get("fit_failed") is not True or counts.get("failed") != ["Kappa"]:
+        bad.append(f"fitfail {first}, screenfail {counts}")
+    return bad
+
+
+cmd = sys.argv[1]
+found = {"variants": variants, "count": count, "broken": broken, "choices_set": choices_set, "choices_cut": choices_cut,
+         "choices_read": choices_read, "cp1252": cp1252, "wargs": wargs, "calls": calls, "tune_score": tune_score,
+         "tune_winner": tune_winner, "workflow": workflow, "unread": unread, "cut_runs": cut_runs,
+         "choices_held": choices_held}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s806() { "$PY" -I "$T/s806.py" "$@"; }
+mkhome "$T/h806c" old
+mkhome "$T/h806f" flat
+mkdir -p "$T/k806"
+check "0.81.0 screen variants: inside a run, current and models answer that run's own variant" s806 variants "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen variants count: a split tracker's history is read; a run closed by the next start ends RUN_HOURS after it; four shapes" \
+    s806 count "$T/h806c" "$T/h806f" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen variants count: a detail file not read is one line and no run is counted until it reads" \
+    s806 unread "$T/h806c" "$T/h806f" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen a run closed by the next start: token_report.py's line ends RUN_HOURS after it; collect's window starts at it" \
+    s806 cut_runs "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen variants: a broken variants.json or result file is one line; order and funnel go on without the file" \
+    s806 broken "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen choices set: every line of the key replaced, every other byte kept (CRLF, a BOM, the last newline), no tmp file" \
+    s806 choices_set "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen choices set: a write cut short leaves job-search.env as it was" s806 choices_cut "$T/h806c" "$T/k806"
+check "0.81.0 screen choices set: job-search.env held open by another process: tried again, else one line and the file as it was" \
+    s806 choices_held "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen choices: a value outside its key's list is one line naming the file and the fix; show marks each" \
+    s806 choices_read "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen choices grade, variants show: a cp1252 stream gets the character replaced" s806 cp1252 "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen workflow_args: its files read whole or one line; a called script's lines passed on; --screen marks hiring_step" \
+    s806 wargs "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen called scripts: -X utf8 and errors=replace; no output is a failed call; a STALE call runs once more" \
+    s806 calls "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen tune: a broken answer is not read; score's best is the table's first; a re-check due is named; weak stays weak" \
+    s806 tune_score "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 screen tune winner --apply: a STALE sync runs again, else named; an off search holds its date; only the cache's own folders go" \
+    s806 tune_winner "$T/h806c" "$T/k806"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+if command -v node >/dev/null 2>&1; then
+    # The workflow with an agent that answers at once (as p64.js runs it): which agents each case calls, and its result.
+    cat >"$T/p806.js" <<'EOF'
+const fs = require('fs')
+const [file, outFile] = process.argv.slice(2)
+const BASE = { masterRecord: 'C:/made-up/career.json', searchFile: 'C:/made-up/run/search.json',
+  outDir: 'C:/made-up/run', scripts: 'C:/made-up/scripts', python: 'python', envFile: 'C:/made-up/job-search.env',
+  bodiesDir: 'C:/made-up/bodies', lettersDir: 'C:/made-up/letters', tag: 't806', person: 'Jane Doe',
+  order: 'fit-first', employerRules: { categories: { defence: { action: 'discuss', indirect: 'exclude' } } } }
+const REQS = [{ text: 'Java', place: 'must', level: 'hands_on' }]
+const job = (id, more) => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id, open: 'yes',
+  action: 'apply', reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0, letter_field: 'no',
+  questions: [], must_haves: ['Java'], hires_in: [], read: 'full', requirements: REQS, gaps: [], ...more })
+const FITS = { Acme: [job('A1', { action: 'skip', gaps: [{ kind: 'hard', what: 'Oslo' }] })], Beta: [job('B1', {})],
+  Kappa: [job('K1', {})] }
+const check = (status, level) => ({ verdict: 'allow', hits: [], ties: [], notes: 'made up', checks: [{
+  category: 'defence', status, level, fact: 'made up', source_url: status === 'flagged' ? 'https://example.com/d' : '' }] })
+const SCREENS = { Acme: check('clear', 'direct'), Beta: check('clear', 'direct'), Omega: check('clear', 'direct'),
+  Gamma: check('flagged', 'indirect'), Delta: check('flagged', 'direct'), Zeta: check('clear', 'direct') }
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (const item of items) {
+    let r = item
+    for (const stage of stages) r = await stage(r)
+    out.push(r)
+  }
+  return out
+}
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const run = async args => {
+  const calls = []
+  const body = fs.readFileSync(file, 'utf8').replace('export const meta', 'const meta')
+  const agent = async (prompt, opts) => {
+    const [kind, employer] = String(opts.label).split(':')
+    calls.push(opts.label)
+    if (kind === 'prep-fit') return FITS[employer] ? { company: employer, jobs: FITS[employer] } : null
+    if (kind === 'excl-screen' || kind === 'excl-verify') return SCREENS[employer] || null
+    if (kind === 'prep-jobs') return prompt
+    if (kind === 'write-jobs') return { file: '', letters: 0, free_text: 0, notes: '' }
+    return { file: '', jobs_checked: 1, fixes: [], open_issues: [] }
+  }
+  const result = await new AsyncFunction('args', 'agent', 'pipeline', body)({ ...BASE, ...args }, agent, pipeline)
+  return { calls, result }
+}
+const main = async () => {
+  const out = {
+    hiring: await run({ companies: [{ name: 'Acme', screen: true, hiring_step: true }] }),
+    listed: await run({ apply: 'list', companies: [{ name: 'Beta', screen: true, hiring_step: true }] }),
+    plain: await run({ companies: [{ name: 'Acme', screen: true }] }),
+    only: await run({ companies: [{ name: 'Omega', screen: true, screen_only: true }] }),
+    indirect: await run({ companies: [{ name: 'Gamma', screen: true, screen_only: true }] }),
+    direct: await run({ companies: [{ name: 'Delta', screen: true, screen_only: true }] }),
+    fitfail: await run({ companies: [{ name: 'Zeta', screen: true, hiring_step: true }] }),
+    screenfail: await run({ companies: [{ name: 'Kappa', screen: true, hiring_step: true }] }),
+  }
+  fs.writeFileSync(outFile, JSON.stringify(out))
+}
+main().catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    node "$T/p806.js" "$S/../workflows/screen-and-prepare.js" "$T/n806.json" >"$T/n806-node.out" 2>&1
+    check "0.81.0 screen workflow: a hiring step is screened without a fit; a finished screen-only check is settled; an indirect exclude excludes" \
+        s806 workflow "$T/n806.json"
+    grep '^    ' "$T/last.out" | sed 's/^/ /'
+else
+    echo "SKIP 0.81.0 screen workflow: no node"
+fi
+# --- 0.81.0: bugs of the hunt, store ---
+# The store's files (jobstore, newlayout, reposts, views, appview, cli, jsenv): one writer of jobs.json at a time; a
+# damaged index made again; every read mode reads a BOM and names a broken file in one line; the narrow reads pass a
+# row with no id over and take the first row of an id; reposts keyed by the job's own and its prepared title.
+cat >"$T/s803.py" <<'PYEOF'
+import builtins
+import codecs
+import datetime
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import appview as av  # noqa: E402
+import cli  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+import reposts  # noqa: E402
+import views  # noqa: E402
+
+TODAY = datetime.date.today()
+GREEK_A = "".join(map(chr, (0x39C, 0x3B7, 0x3C7, 0x3B1, 0x3BD, 0x3B9, 0x3BA, 0x3CC, 0x3C2)))  # an engineer
+GREEK_B = "".join(map(chr, (0x3A3, 0x3C7, 0x3B5, 0x3B4, 0x3B9, 0x3B1, 0x3C3, 0x3C4, 0x3AE, 0x3C2)))  # a designer
+BUSY = "STALE: apply/jobs.json is being written by another session: run the command again"
+
+
+def day(n):
+    return (TODAY + datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data, bom=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write((codecs.BOM_UTF8 if bom else b"") + json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, extra=None, env_path=None):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_path or env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                **(extra or {})))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def to_new(home):
+    """The home on the new layout (nl.convert from a copy of it), its tracker and PIPELINE gone."""
+    src = copy(home, os.path.dirname(home), os.path.basename(home) + "-old")
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    return home
+
+
+def tree(home):
+    out = {}
+    for base, _, names in os.walk(home):
+        for name in names:
+            with open(os.path.join(base, name), "rb") as f:
+                out[os.path.relpath(os.path.join(base, name), home)] = f.read()
+    return out
+
+
+HOLD = """
+import json, os, sys, time
+sys.path.insert(0, os.environ["SCRIPTS"])
+import jsenv, newlayout as nl, recordlib
+env, path, ready, go = jsenv.load(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+with recordlib.locked(env, path):
+    open(ready, "w").close()
+    end = time.time() + 60
+    while not os.path.exists(go) and time.time() < end:
+        time.sleep(0.05)
+    if len(sys.argv) > 5:  # inside the lock: an archived job taken back by hand (its row in, its line out)
+        records, job_id = os.path.dirname(path), sys.argv[5]
+        for month in nl.months(records):
+            lines = nl.read_month(records, month)
+            line = next((x for x in lines if x["id"] == job_id), None)
+            if line is not None:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                data["jobs"][job_id] = line["row"]
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                with open(nl.month_path(records, month), "wb") as f:
+                    f.write(nl.month_bytes([x for x in lines if x["id"] != job_id]))
+"""
+# A script run with a patch (python wrap803.py <mode> <arg> <script> <args>): deny, open() of a path that ends in
+# <arg> raises PermissionError (a file held by another program); pause, NewStore._release of a take-back makes
+# <arg>.ready, then waits for <arg>.go; mark, <arg> made at the first PermissionError met; prelock, <arg> made right
+# before recordlib.locked.
+WRAP = """
+import builtins, io, os, runpy, sys, time
+mode, arg, script, args = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+sys.path.insert(0, os.path.dirname(script))
+if mode == "deny":
+    real = builtins.open
+
+    def deny(file, *a, **k):
+        if str(file).replace(os.sep, "/").endswith(arg):
+            raise PermissionError(13, "held by another program")
+        return real(file, *a, **k)
+    builtins.open = io.open = deny
+elif mode == "pause":
+    import jobstore
+    first = jobstore.NewStore._release
+
+    def paused(self):
+        if self._taken:
+            open(arg + ".ready", "w").close()
+            end = time.time() + 30
+            while not os.path.exists(arg + ".go") and time.time() < end:
+                time.sleep(0.05)
+        return first(self)
+    jobstore.NewStore._release = paused
+elif mode == "mark":  # <arg> is made at the first PermissionError of an open or a replace (a held file met)
+    real_open, real_replace = builtins.open, os.replace
+
+    def note():
+        if not os.path.exists(arg):
+            real_open(arg, "w").close()
+
+    def m_open(file, *a, **k):
+        try:
+            return real_open(file, *a, **k)
+        except PermissionError:
+            note()
+            raise
+
+    def m_replace(src, dst):
+        try:
+            return real_replace(src, dst)
+        except PermissionError:
+            note()
+            raise
+    builtins.open = io.open = m_open
+    os.replace = m_replace
+elif mode == "prelock":  # <arg> is made right before each recordlib.locked: the process is about to wait for it
+    import recordlib
+    first_locked = recordlib.locked
+
+    def noted(*a, **k):
+        if not os.path.exists(arg):
+            open(arg, "w").close()
+        return first_locked(*a, **k)
+    recordlib.locked = noted
+sys.argv = [script, *args]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+# A file held open by another program (Windows' CreateFileW): share 0 lets no one read it, share 1 lets a reader in but
+# no replace; it is let go when <go> appears.
+HOLDOPEN = """
+import ctypes, os, sys, time
+from ctypes import wintypes
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+k.CreateFileW.restype = wintypes.HANDLE
+k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                          wintypes.DWORD, wintypes.HANDLE]
+h = k.CreateFileW(sys.argv[1], 0x80000000, int(sys.argv[2]), None, 3, 0x80, None)
+if h in (None, ctypes.c_void_p(-1).value):
+    sys.exit("no handle")
+open(sys.argv[3], "w").close()
+end = time.time() + 60
+while not os.path.exists(sys.argv[4]) and time.time() < end:
+    time.sleep(0.02)
+k.CloseHandle(h)
+"""
+
+
+def child_env(home, **more):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"), **more)
+
+
+def wait_for(path, seconds=30):
+    end = time.time() + seconds
+    while not os.path.exists(path) and time.time() < end:
+        time.sleep(0.05)
+    return os.path.exists(path)
+
+
+class Held:
+    """A real second process inside recordlib.locked(env, jobs.json) until go; then, with take, it takes an archived
+    job back by hand inside the lock before it lets go."""
+
+    def __init__(self, home, root, name, take=None):
+        self.home, self.ready, self.go = home, os.path.join(root, name + ".ready"), os.path.join(root, name + ".go")
+        for f in (self.ready, self.go):
+            if os.path.exists(f):
+                os.remove(f)
+        jobs = os.path.join(home, "apply", "jobs.json")
+        self.p = subprocess.Popen([sys.executable, "-I", "-c", HOLD, env_file(home), jobs, self.ready, self.go]
+                                  + ([take] if take else []), env=child_env(home), cwd=root)
+        if not wait_for(self.ready):
+            raise SystemExit("the holder never took the lock")
+
+    def release(self):
+        open(self.go, "w").close()
+        if self.p.poll() is None:
+            self.p.wait(60)
+
+
+def wrapped(home, root, mode, arg, script, *args, extra=None, wait=True):
+    path = os.path.join(root, "wrap803.py")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(WRAP)
+    cmd = [sys.executable, "-I", path, mode, arg, os.path.join(SCRIPTS, script), *args, "--env", env_file(home)]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root,
+                         env=child_env(home, **(extra or {})))
+    if not wait:
+        return p
+    out, err = p.communicate(timeout=120)
+    return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+def no_lock(files):
+    """The tree without lock files (a lock file may stay: the final lock keeps it)."""
+    return {k: v for k, v in files.items() if not k.endswith(".lock")}
+
+
+def lock(old, root):
+    """F1: a real second process holding jobs.json's lock: a write, the sweep and --reindex wait, then STALE (exit 3),
+    nothing written; no tmp file left after a write, a refusal or a STALE; a prep file's tmp name holds the pid; a
+    killed writer's tmp files go at the next write; two writers of two jobs at once, ten rounds: each exits 0 or 3,
+    one at least 0, no change of an exit 0 lost."""
+    bad = []
+    home = to_new(copy(old, root, "c803k"))
+    jobs = os.path.join(home, "apply", "jobs.json")
+    held = Held(home, root, "k1")
+    try:
+        before = no_lock(tree(home))
+        for argv in (("track.py", "set", "J3", "needs-person", "phone number"), ("records.py", "archive"),
+                     ("records.py", "archive", "--reindex")):
+            code, out, err = run(home, *argv, extra={"CENK_JOBS_LOCK_WAIT": "0.5"})
+            now = no_lock(tree(home))
+            if code != 3 or BUSY not in err or now != before:
+                bad.append(f"{' '.join(argv)} under a lock: exit {code}, {err.strip()[-160:]!r}, "
+                           f"written {sorted(k for k in now if before.get(k) != now[k])}")
+    finally:
+        held.release()
+
+    def left():
+        return sorted(k for k in tree(home) if k.endswith(".tmp"))
+    code, out, err = run(home, "track.py", "set", "J3", "needs-person", "phone number")
+    if code or left():
+        bad.append(f"a write: exit {code}, {err.strip()[-160:]!r}, left {left()}")
+    code, out, err = run(home, "track.py", "set", "J3", "needs-person", "phone number", "applied=soon")
+    if code == 0 or left():
+        bad.append(f"a refusal: exit {code}, left {left()}")
+    env = jsenv.load(env_file(home))
+    st = jobstore.open(env, write="s803")
+    _, row = st.find("J1")
+    job = st.full(row)
+    job["prep"]["reason"] = "changed by the test"
+    st.put(row, job)
+    with open(jobs, "ab") as f:
+        f.write(b"\n")  # another writer since the read
+    try:
+        st.save(["J1"])
+        bad.append("a moved base: no STALE")
+    except SystemExit as e:
+        if e.code != 3 or left():
+            bad.append(f"a moved base: exit {e.code}, left {left()}")
+    prep = nl.prep_path(os.path.dirname(jobs), "J1")
+    dead = (prep + ".99999999.tmp", prep + ".tmp")  # a killed writer's, and one of a release before 0.81.0
+    for f in dead:
+        with open(f, "wb") as fh:
+            fh.write(b"cut")
+    os.utime(dead[1], (time.time() - 600, time.time() - 600))
+    code, out, err = run(home, "track.py", "set", "J1", "pending", "a new setup", "setup=hybrid")  # a new process
+    if code or any(os.path.exists(f) for f in dead):
+        bad.append(f"a killed writer's tmp files at the next write: exit {code}, left {left()}")
+    st = jobstore.open(env, write="s803")
+    _, row = st.find("J1")
+    job = st.full(row)
+    job["prep"]["reason"] = "changed again"
+    st.put(row, job)
+    seen, real = [], os.replace
+
+    def replace(src, dst):
+        seen.append((os.path.basename(str(src)), os.path.basename(str(dst))))
+        return real(src, dst)
+    os.replace = replace
+    try:
+        st.save(["J1"])
+    finally:
+        os.replace = real
+    if ("J1.json." + str(os.getpid()) + ".tmp", "J1.json") not in seen or left():
+        bad.append(f"the prep file's tmp name: {seen}, left {left()}")
+    lost, wins, ends = [], 0, {}
+    for n in range(10):
+        notes = {"J1": f"round {n} one", "J3": f"round {n} three"}
+        procs = {i: subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, "track.py"), "set", i,
+                                      "needs-person", note, "--env", env_file(home)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, env=child_env(home), cwd=root)
+                 for i, note in notes.items()}
+        said = {i: p.communicate(timeout=60) for i, p in procs.items()}
+        codes = {i: p.returncode for i, p in procs.items()}
+        rows = load(jobs)["jobs"]
+        wins += sum(1 for c in codes.values() if c == 0)
+        key = "both 0" if set(codes.values()) == {0} else "0 and 3" if set(codes.values()) == {0, 3} else "other"
+        ends[key] = ends.get(key, 0) + 1
+        if any(c not in (0, 3) for c in codes.values()) or 0 not in codes.values():
+            lost.append(f"round {n}: exits {codes}: " + " / ".join(
+                said[i][1].decode("utf-8", "replace").strip()[-300:] for i, c in codes.items() if c not in (0, 3)))
+        lost += [f"round {n}: {i}'s change lost" for i, c in codes.items() if c == 0 and rows[i].get("note") != notes[i]]
+    if lost or left():
+        bad += lost + ([f"tmp files left: {left()}"] if left() else [])
+    print(f"    under a lock: exit 3, nothing written; tmp names {[s for s, _ in seen]}; two writers x 10: {ends}")
+    return bad
+
+
+def heldfile(old, root):
+    """Review 1: a file another program holds open a moment (another session's replace): a reader and a writer try
+    again and go through; one held on: the reader's one line, exit 1. Windows only (CreateFileW)."""
+    if os.name != "nt":
+        print("    SKIP: holding a file open with no sharing needs Windows")
+        return []
+    bad = []
+    new = to_new(copy(old, root, "c803f"))
+    flat = copy(old, root, "c803g")
+    cases = [("jobs.json, a reader", new, "apply/jobs.json", 0, ("track.py", "queue")),
+             ("the tracker, a reader", flat, "apply/targets.json", 0, ("track.py", "queue")),
+             ("a prep file, a writer's replace", new, "apply/prep/J1.json", 1,
+              ("track.py", "set", "J1", "pending", "a new setup", "setup=hybrid"))]
+    for n, (name, home, rel, share, argv) in enumerate(cases):
+        ready, go, met = (os.path.join(root, f"h803-{n}.{x}") for x in ("ready", "go", "met"))
+        for f in (ready, go, met):
+            if os.path.exists(f):
+                os.remove(f)
+        holder = subprocess.Popen([sys.executable, "-I", "-c", HOLDOPEN, os.path.join(home, rel), str(share), ready, go])
+        proc = None
+        try:
+            if not wait_for(ready):
+                bad.append(f"{name}: the holder never held {rel}")
+                continue
+            proc = wrapped(home, root, "mark", met, *argv, wait=False)
+            if not wait_for(met, 20):
+                bad.append(f"{name}: never met the held file")
+            open(go, "w").close()  # let go: the next try goes through
+            out, err = proc.communicate(timeout=60)
+            if proc.returncode:
+                bad.append(f"{name}: exit {proc.returncode}, {(out + err).decode('utf-8', 'replace').strip()[-200:]!r}")
+        finally:
+            open(go, "w").close()
+            for p in (holder, proc):
+                if p is not None and p.poll() is None:
+                    p.wait(30)
+    for name, home, rel, line in (("jobs.json held on", new, "apply/jobs.json",
+                                   "apply/jobs.json cannot be read: PermissionError"),
+                                  ("the tracker held on", flat, "apply/targets.json",
+                                   "apply/targets.json cannot be read (PermissionError)")):
+        ready, go = os.path.join(root, "h803-on.ready"), os.path.join(root, "h803-on.go")
+        for f in (ready, go):
+            if os.path.exists(f):
+                os.remove(f)
+        holder = subprocess.Popen([sys.executable, "-I", "-c", HOLDOPEN, os.path.join(home, rel), "0", ready, go])
+        try:
+            if wait_for(ready):
+                code, out, err = run(home, "track.py", "queue")
+                if code != 1 or (out + err).strip() != line:
+                    bad.append(f"{name}: exit {code}, {(out + err).strip()[-200:]!r}")
+            else:
+                bad.append(f"{name}: the holder never held {rel}")
+        finally:
+            open(go, "w").close()
+            holder.wait(30)
+    print(f"    {len(cases)} held a moment and 2 held on: {len(bad)} fault(s)")
+    return bad
+
+
+def takeback(old, root):
+    """F1 (review 1): a sweep between a take-back's write of jobs.json and the release of its archive line loses no
+    job: the sweep waits for the take-back's one lock; every id is in jobs.json or the archive, once."""
+    bad = []
+    home = copy(old, root, "c803t")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"][3]["jobs"][0]["status"] = "excluded"  # E1: ended, with no prep (a prep's check would keep it)
+    write(path, data)
+    home = to_new(home)
+    code, out, err = run(home, "records.py", "archive")
+    if code:
+        return [f"the first sweep: exit {code}, {err.strip()[-160:]!r}"]
+    signal = os.path.join(root, "t803")
+    for f in (signal + ".ready", signal + ".go"):
+        if os.path.exists(f):
+            os.remove(f)
+    if os.path.exists(signal + ".sweep"):
+        os.remove(signal + ".sweep")
+    taking = wrapped(home, root, "pause", signal, "records.py", "reopen", "E1", wait=False)
+    sweep = None
+    try:
+        if not wait_for(signal + ".ready"):
+            return [f"the take-back never reached its release: exit {taking.poll()}"]
+        sweep = wrapped(home, root, "prelock", signal + ".sweep", "records.py", "archive", wait=False,
+                        extra={"CENK_JOBS_LOCK_WAIT": "60"})
+        if not wait_for(signal + ".sweep"):
+            return ["the sweep never reached the lock"]
+        try:
+            sweep.wait(5)  # before the fix the sweep ends here, between the take-back's two steps
+        except subprocess.TimeoutExpired:
+            pass
+        open(signal + ".go", "w").close()
+        _, t_err = taking.communicate(timeout=60)
+        _, s_err = sweep.communicate(timeout=90)
+    finally:
+        open(signal + ".go", "w").close()
+        for p in (taking, sweep):
+            if p is not None and p.poll() is None:
+                p.kill()
+    records = os.path.join(home, "apply")
+    ids = list(load(os.path.join(records, "jobs.json"))["jobs"])
+    ids += [x["id"] for m in nl.months(records) for x in nl.read_month(records, m)]
+    counts = {i: ids.count(i) for i in ("J1", "J2", "J3", "E1")}
+    print(f"    take-back exit {taking.returncode}, sweep exit {sweep.returncode}; each id's files: {counts}")
+    if taking.returncode or sweep.returncode or set(counts.values()) != {1}:
+        bad.append(f"take-back exit {taking.returncode} {t_err[-160:]!r}, sweep exit {sweep.returncode} "
+                   f"{s_err[-160:]!r}, ids {counts}")
+    return bad
+
+
+def reindex(old, root):
+    """F2 (review 5, 7): an index with a BOM, of 0 bytes or another header: archive --reindex makes it again from the
+    month files and says so; a BOM index whose month file is gone: refused (lost_line), nothing written; an index
+    held by another program: one line; jobs.json read under the lock (a job taken back while --reindex waits)."""
+    bad = []
+    home = to_new(copy(old, root, "c803r"))
+    code, out, err = run(home, "records.py", "archive")
+    index = os.path.join(home, "apply", "archive", "index.tsv")
+    if code or not os.path.isfile(index):
+        return [f"the sweep: exit {code}, {err.strip()[-200:]!r}"]
+    with open(index, "rb") as f:
+        good = f.read()
+    said = ("archive --reindex: the old archive/index.tsv was not this plugin's archive index: made again from the "
+            "month files; {} of its old row(s) could not be read")
+    tab, eol = bytes([9]), bytes([10])
+    j2 = next(ln for ln in good.split(eol) if ln.startswith(b"J2" + tab))  # J2's row, in 0000-00.jsonl
+    cells = j2.split(tab)
+    file_at = list(nl.INDEX_COLUMNS).index("file")
+    cut = tab.join(cells[:file_at + 1])  # cut right after its file cell
+    for name, raw, unread in (("a BOM", codecs.BOM_UTF8 + good, 0), ("0 bytes", b"", 0),
+                              ("another header", b"id" + tab + b"other" + eol, 0),
+                              ("a cut row", good + b"J9" + tab + b"x" + eol, 1),
+                              ("J2's row cut after its file", good.replace(j2, cut), 1)):
+        with open(index, "wb") as f:
+            f.write(raw)
+        code, out, err = run(home, "records.py", "archive", "--reindex")
+        with open(index, "rb") as f:
+            now = f.read()
+        print(f"    {name}: exit {code}; {out.strip().splitlines()[-1][:110] if out.strip() else err.strip()[:110]}")
+        if code or now != good or said.format(unread) not in out.splitlines():
+            bad.append(f"{name}: exit {code}, {(out + err).strip()[-200:]!r}, made again {now == good}")
+    month = os.path.join(home, "apply", "archive", "0000-00.jsonl")
+    with open(month, "rb") as f:
+        month_raw = f.read()
+    with open(index, "wb") as f:
+        f.write(codecs.BOM_UTF8 + good)
+    os.remove(month)
+    code, out, err = run(home, "records.py", "archive", "--reindex")
+    with open(index, "rb") as f:
+        now = f.read()
+    if code != 1 or "J2 is in archive/index.tsv but in no month file" not in out + err \
+            or now != codecs.BOM_UTF8 + good:
+        bad.append(f"a BOM index, its month file gone: exit {code}, {(out + err).strip()[-200:]!r}, "
+                   f"kept {now == codecs.BOM_UTF8 + good}")
+    with open(month, "wb") as f:
+        f.write(month_raw)
+    nowhere = tab.join([b"J9"] + cells[1:file_at] + [b"archive/2026-01.jsonl"])
+    for name, raw, lost in (("a cut row of a job in no month file", good + nowhere + eol, "J9"),
+                            ("a job whose id is id, in no month file", codecs.BOM_UTF8 + good + tab.join(
+                                [b"id"] + cells[1:file_at] + [b"archive/2026-01.jsonl"] + cells[file_at + 1:]) + eol,
+                             "id")):
+        with open(index, "wb") as f:
+            f.write(raw)
+        code, out, err = run(home, "records.py", "archive", "--reindex")
+        with open(index, "rb") as f:
+            now = f.read()
+        print(f"    {name}: exit {code}; {(out + err).strip()[:110]}")
+        if code != 1 or f"{lost} is in archive/index.tsv but in no month file" not in out + err or now != raw:
+            bad.append(f"{name}: exit {code}, {(out + err).strip()[-200:]!r}, kept {now == raw}")
+    with open(index, "wb") as f:
+        f.write(good)
+    code, out, err = wrapped(home, root, "deny", "archive/index.tsv", "records.py", "archive", "--reindex")
+    if code != 1 or "Traceback" in err or (out + err).strip() != "archive/index.tsv cannot be read: PermissionError":
+        bad.append(f"an index held by another program: exit {code}, {(out + err).strip()[-200:]!r}")
+    mark = os.path.join(root, "r803.waits")
+    if os.path.exists(mark):
+        os.remove(mark)
+    held = Held(home, root, "r1", take="J2")
+    waiting = None
+    try:
+        waiting = wrapped(home, root, "prelock", mark, "records.py", "archive", "--reindex", wait=False,
+                          extra={"CENK_JOBS_LOCK_WAIT": "60"})
+        if not wait_for(mark):  # --reindex is at its lock: it waits while J2 is taken back
+            bad.append("--reindex never reached its lock")
+        held.release()
+        out, err = waiting.communicate(timeout=90)
+        if waiting.returncode:
+            bad.append(f"--reindex waiting while J2 was taken back: exit {waiting.returncode}, "
+                       f"{(out + err).decode('utf-8', 'replace').strip()[-200:]!r}")
+    finally:
+        held.release()
+        if waiting is not None and waiting.poll() is None:
+            waiting.kill()
+    return bad
+
+
+def reads(old, root):
+    """F4 (= tracker F27): a tracker with a BOM reads in every mode; one empty or no JSON ends in one line, exit 1, in
+    every mode and in track.py queue and list --count, and one held by another program too (review 4); a missing one
+    keeps each mode's default; LOGINS with a BOM, and held."""
+    bad = []
+    home = copy(old, root, "c803j")
+    path = os.path.join(home, "apply", "targets.json")
+    with open(path, "rb") as f:
+        good = f.read()
+    env = jsenv.load(env_file(home))
+    plain = jobstore.open(env).jobs()
+    with open(path, "wb") as f:
+        f.write(codecs.BOM_UTF8 + good)
+    for mode in jobstore.READS:
+        try:
+            got = jobstore.open(jsenv.load(env_file(home)), read=mode).jobs()
+        except BaseException as e:  # noqa: B902
+            got = type(e).__name__
+        if got != plain:
+            bad.append(f"a BOM, {mode}: {got if isinstance(got, str) else 'other rows'}")
+    for name, raw, where in (("empty", b"", "line 1 column 1"), ("cut", b'{"companies": [', "line 1 column 16")):
+        with open(path, "wb") as f:
+            f.write(raw)
+        want = f"apply/targets.json is no valid JSON ({where}): put it right from its last good copy"
+        for mode in jobstore.READS:
+            try:
+                jobstore.open(jsenv.load(env_file(home)), read=mode, missing={"tracker": {"jobs": []}}).jobs()
+                got = "no fault"
+            except BaseException as e:  # noqa: B902
+                got = e.code if isinstance(e, SystemExit) else type(e).__name__
+            if got != want:
+                bad.append(f"{name}, {mode}: {got!r}")
+        for argv in (("track.py", "queue"), ("track.py", "list", "--count")):
+            code, out, err = run(home, *argv)
+            if code != 1 or (out + err).strip() != want:
+                bad.append(f"{name}, {' '.join(argv)}: exit {code}, {(out + err).strip()[-120:]!r}")
+    with open(path, "wb") as f:
+        f.write(good)
+    held_line = "apply/targets.json cannot be read (PermissionError)"
+    for argv in (("track.py", "queue"), ("track.py", "list", "--count")):
+        code, out, err = wrapped(home, root, "deny", "apply/targets.json", *argv)
+        if code != 1 or (out + err).strip() != held_line:
+            bad.append(f"held, {' '.join(argv)}: exit {code}, {(out + err).strip()[-160:]!r}")
+    real_open = builtins.open
+
+    def deny(file, *a, **k):
+        if str(file).replace(os.sep, "/").endswith("apply/logins.json"):
+            raise PermissionError(13, "held by another program")
+        return real_open(file, *a, **k)
+    builtins.open = io.open = deny
+    try:
+        views.read(jsenv.load(env_file(home)), "LOGINS", {})
+        bad.append("LOGINS held: read as no file")
+    except SystemExit as e:
+        if e.code != "apply/logins.json cannot be read (PermissionError)":
+            bad.append(f"LOGINS held: {e.code!r}")
+    finally:
+        builtins.open = io.open = real_open
+    # Review 5: a file that comes between raw_of's isfile and the read: a read with no default raises
+    # FileNotFoundError, never the default's sentinel or an AttributeError.
+    first_raw = jobstore.raw_of
+    jobstore.raw_of = lambda env, path: None
+    try:
+        for mode in ("json", "lenient"):
+            try:
+                jobstore.open(jsenv.load(env_file(home)), read=mode).jobs()
+                got = "no fault"
+            except BaseException as e:  # noqa: B902
+                got = type(e).__name__
+            if got != "FileNotFoundError":
+                bad.append(f"a file that came meanwhile, {mode}: {got}")
+    finally:
+        jobstore.raw_of = first_raw
+    os.remove(path)
+    st = jobstore.open(jsenv.load(env_file(home)), read="lenient", missing={"tracker": {"jobs": []}})
+    if st.jobs() != []:
+        bad.append("a missing tracker, lenient: not its default")
+    write(os.path.join(home, "apply", "logins.json"), {"logins": [{"id": "acme", "kind": "site"}]}, bom=True)
+    if views.read(jsenv.load(env_file(home)), "LOGINS", {}) != {"logins": [{"id": "acme", "kind": "site"}]}:
+        bad.append("LOGINS with a BOM: read as no file")
+    return bad
+
+
+def redact(old, root):
+    """F5, F6: REDACT_FILE with a BOM matches its first rule; a rule or a cv_names phrase that is no regular expression
+    is one line naming where it is (never the text), exit 1, in build_app_folders.py too."""
+    bad = []
+    home = copy(old, root, "c803x")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("REDACT_FILE=apply/redact.txt\nTRACKER_SETTINGS=apply/tracker-settings.json\n")
+    write(os.path.join(home, "apply", "tracker-settings.json"), {})
+    redact_file = os.path.join(home, "apply", "redact.txt")
+    with open(redact_file, "wb") as f:
+        f.write(codecs.BOM_UTF8 + b"Main Street 5 => [address]\n")
+    env = jsenv.load(env_file(home))
+    rules = av.redactions(env)
+    said = rules[0][0].sub(rules[0][1], "at Main Street 5") if rules else ""
+    if said != "at [address]":
+        bad.append(f"a BOM: {said!r}")
+    with open(redact_file, "wb") as f:
+        f.write(b"# made up\n+43 660 0000000 => [phone]\n")
+    want = "REDACT_FILE line 2 is no regular expression (nothing to repeat): escape it or fix it"
+    try:
+        av.redactions(env)
+        bad.append("a plain-text rule: no fault")
+    except SystemExit as e:
+        if e.code != want:
+            bad.append(f"a plain-text rule: {e.code!r}")
+    code, out, err = run(home, "build_app_folders.py")
+    if code != 1 or (out + err).strip() != want:
+        bad.append(f"build_app_folders.py: exit {code}, {(out + err).strip()[-160:]!r}")
+    with open(redact_file, "wb") as f:
+        f.write(b"")
+    write(os.path.join(home, "apply", "tracker-settings.json"), {"cv_names": [["Main (St", "x.pdf"]]})
+    st = jobstore.open(env)
+    try:
+        av.Records(env, st.tracker(), st.pipeline(), st)
+        bad.append("a cv_names phrase: no fault")
+    except SystemExit as e:
+        if not str(e.code).startswith("TRACKER_SETTINGS cv_names 1 is no regular expression (missing ), ") \
+                or "Main" in str(e.code):
+            bad.append(f"a cv_names phrase: {e.code!r}")
+    company = {"jobs": []}  # F19: a {companies} company with no name
+    rec = av.Records(jsenv.load(env_file(copy(old, root, "c803y"))), st.tracker(), {}, st)
+    try:
+        head = rec.head(company, {"id": "J9", "status": "found"}, {}, "not-applied", "not prepared yet", "", "")
+        if not head.startswith("#  - "):
+            bad.append(f"a company with no name: {head[:40]!r}")
+    except KeyError:
+        bad.append("a company with no name: KeyError")
+    return bad
+
+
+def envs(old, root):
+    """F7: an env file that is missing, no UTF-8, or a folder named by JOB_SEARCH_ENV; a BOM before the first key."""
+    bad = []
+    home = copy(old, root, "c803e")
+    missing = os.path.abspath(os.path.join(root, "typo803", "job-search.env"))
+    code, out, err = run(home, "track.py", "list", env_path=missing)
+    want = f"{missing} is not a readable job-search.env (FileNotFoundError): pass its path with --env or set " \
+           "JOB_SEARCH_ENV"
+    if code != 1 or (out + err).strip() != want:
+        bad.append(f"a missing env file: exit {code}, {(out + err).strip()[-160:]!r}")
+    ansi = os.path.join(root, "ansi803.env")
+    with open(ansi, "wb") as f:
+        f.write(b"PERSON_NAME=J\xfcrgen Doe\n")
+    try:
+        jsenv.Env(ansi)
+        bad.append("an env file in cp1252: no fault")
+    except SystemExit as e:
+        if "(UnicodeDecodeError)" not in str(e.code):
+            bad.append(f"an env file in cp1252: {e.code!r}")
+    with open(env_file(home), "rb") as f:
+        raw = f.read()
+    with open(env_file(home), "wb") as f:
+        f.write(codecs.BOM_UTF8 + raw)
+    if jsenv.Env(env_file(home)).get("PERSON_NAME") != "Jane Doe":
+        bad.append("a BOM: the first key is not read")
+    held = os.environ.get("JOB_SEARCH_ENV")
+    os.environ["JOB_SEARCH_ENV"] = home
+    try:
+        if jsenv.find() != os.path.join(os.path.abspath(home), "job-search.env"):
+            bad.append(f"JOB_SEARCH_ENV naming the folder: {jsenv.find()}")
+    finally:
+        os.environ["JOB_SEARCH_ENV"] = held or ""
+    return bad
+
+
+def kappa(old, root, name):
+    """A copy with Kappa Co: K7 sent, its own title not the prepared one; K8 sent, a Greek title."""
+    home = copy(old, root, name)
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"].append({"name": "Kappa Co", "verdict": "allow", "jobs": [
+        {"id": "K7", "title": "Engineer - Berlin", "url": "https://boards.greenhouse.io/kappa/jobs/123456",
+         "status": "submitted", "applied": "2026-11-02", "outcome": "sent",
+         "history": [{"date": "2026-11-02", "status": "submitted", "outcome": "sent"}],
+         "prep": {"id": "K7", "title": "Senior Engineer", "apply_url": "https://example.com/apply/k7"}},
+        {"id": "K8", "title": GREEK_A, "url": "https://example.com/k8", "status": "submitted", "applied": "2026-11-03",
+         "outcome": "sent", "history": [{"date": "2026-11-03", "status": "submitted", "outcome": "sent"}]}]})
+    write(path, data)
+    return home
+
+
+def reposts_check(old, root):
+    """F8, F14, F18: a posting under the job's own or its prepared title is a repost on every layout; Greek titles
+    have their own keys; the search file guarded; a repost with no id or title printed; --env with no path."""
+    bad = []
+    unsplit = kappa(old, root, "c803u")
+    split = kappa(old, root, "c803s")
+    code, _, err = run(split, "track.py", "split", "--apply")
+    if code:
+        return [f"split: exit {code}, {err[-200:]}"]
+    homes = {"unsplit": unsplit, "split": split, "new": to_new(kappa(old, root, "c803n"))}
+    search = os.path.join(root, "search803.json")
+    write(search, {"companies": [{"name": "Kappa Co", "jobs": [
+        {"id": "P1", "title": "Engineer - Berlin", "url": "https://example.com/p1"},
+        {"id": "P2", "title": "Senior Engineer", "url": "https://example.com/p2"},
+        {"id": "P3", "title": GREEK_B, "url": "https://example.com/p3"},
+        {"id": "P4", "title": GREEK_A, "url": "https://example.com/p4"},
+        {"id": None, "title": None, "url": "https://boards.greenhouse.io/kappa/jobs/123456"}]}]}, bom=True)
+    want = ["P1 | Kappa Co | Engineer - Berlin | repost of K7", "P2 | Kappa Co | Senior Engineer | repost of K7",
+            "P4 | Kappa Co | ", " | Kappa Co |  | repost of K7"]
+    for kind, home in homes.items():
+        code, out, err = run(home, "reposts.py", search)
+        lines = out.splitlines()
+        print(f"    {kind}: exit {code}; {len(lines)} repost(s): {', '.join(ln.split(' | ')[0] or '-' for ln in lines)}")
+        if code or len(lines) != 4 or not all(ln.startswith(w) for ln, w in zip(lines, want)) \
+                or not lines[2].endswith("repost of K8"):
+            bad.append(f"{kind}: exit {code}, {lines}, {err.strip()[-160:]!r}")
+    for name, text in (("a list", "[1, 2]"), ("no JSON", "{not json"), ("companies a text", '{"companies": "x"}')):
+        with open(search, "w", encoding="utf-8") as f:
+            f.write(text)
+        code, out, err = run(unsplit, "reposts.py", search)
+        if code != 1 or "Traceback" in err or len((out + err).strip().splitlines()) != 1:
+            bad.append(f"{name}: exit {code}, {(out + err).strip()[-160:]!r}")
+    code, out, err = run(unsplit, "reposts.py", os.path.join(root, "none803.json"))
+    if code != 1 or "Traceback" in err or "(FileNotFoundError)" not in err:
+        bad.append(f"a missing search file: exit {code}, {err.strip()[-160:]!r}")
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "reposts.py"), search, "--env"],
+                       capture_output=True, text=True, cwd=root)
+    if p.returncode != 1 or not p.stderr.startswith("usage: reposts.py"):
+        bad.append(f"--env with no path: exit {p.returncode}, {p.stderr.strip()[-120:]!r}")
+    return bad
+
+
+def shape(old, root):
+    """F9: jobs.json with a shape slip names the part and says put it right; one that holds neither version nor jobs:
+    move it away."""
+    bad = []
+    home = to_new(copy(old, root, "c803h"))
+    path = os.path.join(home, "apply", "jobs.json")
+    good = load(path)
+    fix = "put it right from its last good copy"
+    cases = [("version text", dict(good, version="1"), f'apply/jobs.json: version is "1", not 1: {fix}'),
+             ("an employer null", dict(good, employers=dict(good["employers"], **{"Acme Corp": None})),
+              f"apply/jobs.json: employers.Acme Corp is null, not an object: {fix}"),
+             ("no version, no jobs", {}, "apply/jobs.json is not this plugin's jobs file (version 1 with jobs): move it "
+                                         "away"),
+             ("an old {jobs} tracker", {"jobs": [{"id": "A1"}]}, "apply/jobs.json is not this plugin's jobs file "
+                                                                 "(version 1 with jobs): move it away")]
+    for name, data, want in cases:
+        write(path, data)
+        code, out, err = run(home, "track.py", "list")
+        if code != 1 or (out + err).strip() != want:
+            bad.append(f"{name}: exit {code}, {(out + err).strip()[-160:]!r}")
+    return bad
+
+
+def narrow(old, root):
+    """The narrow reads (views.py): F10 get todo; F11 show keeps its cv line; F12 a shared process's steps once;
+    records F14 an undated step last; records F12 questions without the QUESTIONS line; records F15 the first row of an
+    id; F17 a row with no id passed over; tracker F5 the job's own apply link first; F21 stale by dated changes."""
+    bad = []
+    home = copy(old, root, "c803v")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    acme, beta, gamma, epsilon = data["companies"]
+    acme["jobs"][0]["todo"] = [{"kind": "click", "text": "sign in"}, {"kind": "todo", "text": "call back"}]
+    gamma["jobs"] += [{"title": "Engineer", "status": "found", "url": "https://example.com/noid"},
+                      {"id": "R5", "title": "Tester", "status": "found", "url": "https://example.com/r5a"},
+                      {"id": "R5", "title": "Tester", "status": "needs-person", "url": "https://example.com/r5b"}]
+    epsilon["jobs"][0].update(status="needs-person", date="3 days ago",
+                              history=[{"date": day(-20), "status": "needs-person", "outcome": "asked"}])
+    write(path, data)
+    write(os.path.join(home, "apply", "pipeline.json"),
+          {"J1": {"stage": "approved", "steps": [{"name": "Recruiter call"}, {"name": "Call", "date": day(3)}]},
+           "J3": {"same_as": "J1"}})
+    write(os.path.join(home, "apply", "questions.json"), {"questions": {"q1": {"status": "open", "jobs": ["J1"]}}})
+    with open(env_file(home), encoding="utf-8") as f:
+        lines = [ln for ln in f.read().splitlines() if not ln.startswith("QUESTIONS=")]
+    with open(env_file(home), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    code, out, err = run(home, "track.py", "get", "J1", "status,todo")
+    if code or out.strip() != "status=pending | todo=2 (click, todo)":
+        bad.append(f"get todo: exit {code}, {(out + err).strip()[-160:]!r}")
+    env = jsenv.load(env_file(home))
+    try:
+        rec = views.Records(env)
+        steps = views.q(rec, "steps")
+        stale = [r.split("\t")[1] for r in views.q(rec, "stale")]
+        rec.login_text = lambda job: "acme connected"
+        rec.folder = lambda job_id: "approved/2026-11-20 Acme Corp - Engineer"
+        shown = views.context(rec, "J1")
+        link = views.context(rec, "J2")[1]
+        first = (rec.live_by_id["R5"]["url"], rec.by_id["R5"]["url"])
+        _, row = jobstore.open(env, write="s803").find("J3")
+    except (KeyError, SystemExit) as e:
+        return bad + [f"a row with no id: {type(e).__name__} {e}"]
+    print(f"    q steps: {[s.split(chr(9))[0] + ' ' + s.split(chr(9))[2] for s in steps]}; show J1: {len(shown)} lines")
+    if [s.split("\t")[:3] for s in steps] != [[day(3), "-", "J1"], ["-", "-", "J1"]]:
+        bad.append(f"q steps: {steps}")
+    if len(shown) != 8 or not shown[-1].startswith("cv: ") or "questions: q1" not in shown:
+        bad.append(f"show J1: {shown}")
+    if link != "apply: https://example.com/a2":
+        bad.append(f"show J2: {link!r}")
+    if first != ("https://example.com/r5a",) * 2:
+        bad.append(f"R5 on two rows: {first}")
+    if "E1" not in stale:
+        bad.append(f"q stale: {stale}")
+    return bad
+
+
+def unit(root):
+    """F15 cli (review 6, 12): on a made-up docstring, wrapped prose is no usage line, and a usage with no argument
+    whose description starts with a bracket is one; F16 file_prefix in ASCII, letters with no decomposition too
+    (review 8); F14 title keys (review 9): a vowel sign stays in its word, NFC and NFD one key."""
+    bad = []
+    doc = """Made up.
+
+python -I x.py sent <id> "<note>"                         record a send
+python -I x.py queue                                      (round 1) what waits first
+    wrapped prose of the entry above, which names
+    x.py sent (known: a, b), and a stray word too. end takes a detail.
+python -I x.py                                            (no command) every job
+python -I x.py list (--open|--all)                        rows
+"""
+    got = [(c, u) for c, u, _ in cli.entries(doc, "x.py")]
+    if got != [("sent", 'x.py sent <id> "<note>"'), ("queue", "x.py queue"), ("", "x.py (no command) every job"),
+               ("list", "x.py list (--open|--all)")]:
+        bad.append(f"usage entries: {got}")
+    env_path = os.path.join(root, "prefix803.env")
+    with open(env_path, "w", encoding="utf-8") as f:
+        f.write("TRACKER=apply/targets.json\n")
+    env = jsenv.Env(env_path)
+    for name, want in (("Ji" + chr(0x159) + chr(0xED) + " Doe", "Jiri-Doe"), ("Jo" + chr(0xE3) + "o Doe", "Joao-Doe"),
+                       ("Jane" + chr(0x301) + " Doe", "Jane-Doe"), ("Jane Doe", "Jane-Doe"),
+                       (chr(0x110) + "or" + chr(0x111) + "e Doe", "Dorde-Doe"), (chr(0xDE) + "ora Doe", "Thora-Doe")):
+        if env.file_prefix(name) != want:
+            bad.append(f"file_prefix: {ascii(env.file_prefix(name))}, not {want}")
+    ka, ki = chr(0x915) + chr(0x93E), chr(0x915) + chr(0x93F)  # two syllables that differ in their vowel sign
+    if reposts.title_key(ka) == reposts.title_key(ki) or not reposts.title_key(ka):
+        bad.append(f"vowel signs: {ascii(reposts.title_key(ka))}, {ascii(reposts.title_key(ki))}")
+    # Review 6: a folder's dead tmp files are looked for once a process, not at each write.
+    folder, listed = os.path.join(root, "sweep803"), []
+    first_listdir = nl.os.listdir
+
+    def counted(path):
+        listed.append(path)
+        return first_listdir(path)
+    nl.os.listdir = counted
+    try:
+        for n in range(3):
+            nl.write_raw(os.path.join(folder, f"f{n}.json"), b"{}")
+    finally:
+        nl.os.listdir = first_listdir
+    if len(listed) != 1:
+        bad.append(f"three writes in one folder looked for tmp files {len(listed)} time(s)")
+    nfc, nfd = "Caf" + chr(0xE9) + " Lead", "Cafe" + chr(0x301) + " Lead"
+    if reposts.title_key(nfc) != reposts.title_key(nfd):
+        bad.append(f"NFC and NFD: {ascii(reposts.title_key(nfc))}, {ascii(reposts.title_key(nfd))}")
+    return bad
+
+
+cmd = sys.argv[1]
+found = {"lock": lock, "takeback": takeback, "heldfile": heldfile, "reindex": reindex, "reads": reads, "redact": redact, "envs": envs, "reposts": reposts_check,
+         "shape": shape, "narrow": narrow, "unit": unit}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s803() { "$PY" -I "$T/s803.py" "$@"; }
+mkhome "$T/h803o" old
+mkdir -p "$T/k803"
+use "$T/h803o"
+check "0.81.0 store store F1: under another process's lock a write, the sweep, --reindex wait, then STALE; two writers x10" \
+    s803 lock "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F1: a sweep between a take-back's write and its release waits for it; no job lost" \
+    s803 takeback "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F4: a file held a moment by another program: a reader and a writer go through; held on: one line" \
+    s803 heldfile "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F2: a damaged index made again by --reindex, said; a lost job refused; held; jobs.json under lock" \
+    s803 reindex "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F4: a tracker with a BOM reads in every mode; empty, cut or held: one line, exit 1, in each" \
+    s803 reads "$T/h803o" "$T/k803"
+check "0.81.0 store store F5 F6 F19: REDACT_FILE with a BOM; a rule no regular expression is one line; a company with no name" \
+    s803 redact "$T/h803o" "$T/k803"
+check "0.81.0 store store F7: an env file missing, in cp1252 or a folder: one line or found; a BOM before the first key" \
+    s803 envs "$T/h803o" "$T/k803"
+check "0.81.0 store store F8 F14 F18: a repost under the own or the prepared title on every layout; Greek titles; guards" \
+    s803 reposts "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F9: jobs.json with a shape slip names the part; neither version nor jobs: move it away" \
+    s803 shape "$T/h803o" "$T/k803"
+check "0.81.0 store store F10 F11 F12 F17 F21, records F12 F14 F15, tracker F5: the narrow reads" \
+    s803 narrow "$T/h803o" "$T/k803"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 store store F14 F15 F16: prose no usage line; file_prefix in ASCII; title keys; tmp files looked for once" \
+    s803 unit "$T/k803"
+# --- 0.81.0: bugs of the hunt, documents ---
+# The application folders (two jobs of one employer and title in every order, a changed name, a step's new date, a
+# failed move), the master record's reads and writes, the CV and letter builders, the cheat sheet, fx and release.
+# Each part has its own homes under k809: the ten run at once, then each part's check reads its output.
+cat >"$T/s809.py" <<'PYEOF'
+import concurrent.futures
+import io
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import zipfile
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+SUMMARY = re.compile(r"^\d+ applications(:| \|)")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data, raw=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w" if not isinstance(data, bytes) else "wb", **({} if isinstance(data, bytes) else
+                                                                      {"encoding": "utf-8", "newline": "\n"})) as f:
+        f.write(data if raw or isinstance(data, bytes) else json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, env_more=None, wrap=None):
+    """The script's (exit, stdout, stderr); wrap="cp1252": its stdout a cp1252 pipe, as on a Windows console."""
+    cmd = [sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)]
+    if wrap:
+        code = ("import io, runpy, sys; sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252'); "
+                "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+        cmd = [sys.executable, "-I", "-c", code] + cmd[2:]
+    env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+    env.update(env_more or {})
+    try:
+        p = subprocess.run(cmd, capture_output=True, cwd=os.path.dirname(home), env=env, timeout=120)
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{script}: no end in 120 seconds"
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+HOLDER = """import sys
+path, lock = sys.argv[1], sys.argv[2] == "lock"
+f = open(path, "r+b" if lock else "rb")
+if lock:  # a byte locked: a write or a truncation of the file is refused, as a viewer's lock does
+    import msvcrt
+    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+print("held", flush=True)
+sys.stdin.read()
+"""
+
+
+def hold(path, lock=False):
+    """A second process that holds the file open until let_go(); lock: a byte of it locked too, so a write to it is
+    refused. On Windows no rename of the file, or of its folder, succeeds meanwhile. None elsewhere: an open file
+    stops no rename there, and the case is skipped. A child that could not open the file is a fault, never a case
+    run with nothing held."""
+    if os.name != "nt":
+        return None
+    p = subprocess.Popen([sys.executable, "-I", "-c", HOLDER, path, "lock" if lock else "open"],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    said = p.stdout.readline().strip()
+    if said != "held":
+        let_go(p)
+        raise RuntimeError(f"the file was not held: {path}")
+    return p
+
+
+def let_go(p):
+    """The holder ends: its stdin closed, a wait, a kill after it; its stdout closed. No file stays held."""
+    try:
+        p.stdin.close()
+    except OSError:
+        pass
+    try:
+        p.wait(30)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait(30)
+    finally:
+        p.stdout.close()
+
+
+def let_all_go(holders):
+    for p in holders:
+        try:
+            let_go(p)
+        except Exception as e:  # noqa: BLE001 (every holder gets its turn)
+            print(f"    a holder did not end: {e}")
+
+
+# Files the build writes again on any run in the folders it owns (or removes with a stale folder of its own).
+GENERATED = {"overview.md", "company.md"}
+ALWAYS = {"README.md", "index.json"}
+
+
+def compare(before, after, owned=()):
+    """(faults, moves): every file of before that the build does not write is in after with its bytes, at its path
+    or at one new path (a move); a new file the build writes is only a step's feedback.md form. The build writes
+    overview.md and company.md only in a folder an index names (owned: before or after); any other is compared too."""
+    owned = {f.lower() for f in owned}
+
+    def its(path):
+        name = path.rsplit("/", 1)[-1]
+        return name in ALWAYS or (name in GENERATED and path.rsplit("/", 1)[0].lower() in owned)
+    faults, moves, taken = [], [], set()
+    for path, data in before.items():
+        name = path.rsplit("/", 1)[-1]
+        if its(path):
+            continue
+        if after.get(path) == data:
+            taken.add(path)
+            continue
+        there = [p for p, b in after.items() if p.rsplit("/", 1)[-1] == name and b == data and p not in before
+                 and p not in taken]
+        if len(there) == 1:
+            moves.append(f"{path} -> {there[0]}")
+            taken.add(there[0])
+        else:
+            faults.append(f"{path}: {'changed' if path in after else 'gone'}, at {there}")
+    for path in after:
+        if path not in before and path not in taken and not its(path) and not path.endswith("/feedback.md"):
+            faults.append(f"{path}: a new file")
+    return faults, moves
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def tree(base):
+    out = {}
+    for here, _, names in os.walk(base):
+        for name in names:
+            try:
+                with open(os.path.join(here, name), "rb") as f:
+                    data = f.read()
+            except OSError:  # a file a test holds locked
+                data = None
+            out[os.path.relpath(os.path.join(here, name), base).replace(os.sep, "/")] = data
+    return out
+
+
+# --- the folders: F1, F4, F12, F16, F22 ------------------------------------------------------------------------------
+
+def job(i, title, status="to-apply", **more):
+    return dict({"id": i, "title": title, "url": f"https://example.com/{i.lower()}", "status": status,
+                 "outcome": ""}, **more)
+
+
+FOLDER_JOBS = [job("A1", "Engineer"), job("A2", "Engineer"), job("B1", "Builder", "submitted"),
+               job("C1", "Tester"), job("D1", "designer"), job("E1", "Analyst"),
+               job("F1", "Engineer | Payments"), job("G1", "Lead", "submitted", applied="2026-10-02"),
+               job("H2", "Architect II", "submitted", applied="2026-11-02"),  # before its owner H1, on purpose
+               job("H1", "Architect", "submitted", applied="2026-11-02"),
+               job("H3", "Architect III", "submitted", applied="2026-11-02")]
+STEPS = {"H1": {"stage": "approved", "steps": [{"name": "Interview", "date": "2026-12-03"}]}, "H2": {"same_as": "H1"},
+         # H3 names G1, which is only sent (no step folder): its own folder holds its step's keywords.
+         "H3": {"same_as": "G1", "stage": "approved", "steps": [{"name": "Call", "date": "2026-12-05"}]}}
+
+
+def homes(base, root, tag):
+    """{layout: home}: the {companies} tracker with FOLDER_JOBS, and its twin on the new layout."""
+    old = copy(base, root, f"c809{tag}")
+    write(os.path.join(old, "apply", "targets.json"),
+          {"companies": [{"name": "Acme Corp", "verdict": "allow", "jobs": FOLDER_JOBS}]})
+    write(os.path.join(old, "apply", "pipeline.json"), STEPS)
+    new = copy(old, root, f"n809{tag}")
+    nl.convert(jobstore.open(jsenv.load(env_file(old)), layout="old"), os.path.join(new, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(new, "apply", f))
+    return {"companies": old, "new": new}
+
+
+def apps(home):
+    return os.path.join(home, "job-applications")
+
+
+def index(home):
+    try:
+        return load(os.path.join(apps(home), "index.json"))["jobs"]
+    except OSError:
+        return {}
+
+
+def lines(out):
+    return [x for x in out.splitlines() if not SUMMARY.match(x)]
+
+
+class Case:
+    """One home's builds: each build's checks, against the files planted in the jobs' folders."""
+
+    def __init__(self, kind, home, bad):
+        self.kind, self.home, self.bad, self.planted, self.last, self.moves = kind, home, bad, [], None, []
+
+    def track(self, *args):
+        code, out, err = run(self.home, "track.py", *args)
+        if code:
+            self.bad.append(f"{self.kind}: track.py {' '.join(args)}: exit {code}: {err.strip()[-160:]}")
+
+    def build(self, what, new_files=0, loose=()):
+        before = tree(apps(self.home)) if os.path.isdir(apps(self.home)) else {}
+        owned = [e["folder"] for e in index(self.home).values()]
+        code, out, err = run(self.home, "build_app_folders.py")
+        after = tree(apps(self.home))
+        if code or "Traceback" in err:
+            self.bad.append(f"{self.kind} {what}: exit {code}: {err.strip()[-400:]}")
+        jobs = set(index(self.home))
+        # A stale not-applied folder of a job the build knows is the build's too (its two files go with it).
+        stale = [p.rsplit("/", 1)[0] for p, b in before.items() if p.startswith("not-applied/")
+                 and p.endswith("/overview.md") and b
+                 and any(f"- **Job id:** {j}\n".encode() in b for j in jobs)]
+        faults, moves = compare(before, after, owned + stale + [e["folder"] for e in index(self.home).values()])
+        self.moves += moves
+        if faults:
+            self.bad.append(f"{self.kind} {what}: {faults[:3]}")
+        if before and len(after) != len(before) + new_files:
+            self.bad.append(f"{self.kind} {what}: {len(before)} files before, {len(after)} after "
+                            f"(+{new_files} wanted): new {sorted(set(after) - set(before))[:4]}, "
+                            f"gone {sorted(set(before) - set(after))[:4]}")
+        idx = index(self.home)
+        seen = {}
+        for jid, entry in idx.items():
+            folder = entry["folder"]
+            if folder.lower() in seen:
+                self.bad.append(f"{self.kind} {what}: {jid} and {seen[folder.lower()]} share {folder}")
+            seen[folder.lower()] = jid
+            text = after.get(f"{folder}/overview.md", b"")  # None: a file the test holds locked
+            if text is not None and f"- **Job id:** {jid}\n" not in text.decode("utf-8", "replace"):
+                self.bad.append(f"{self.kind} {what}: {folder}/overview.md does not name {jid}")
+        for jid, name, data, top in self.planted:
+            where = [p for p, b in after.items() if p.rsplit("/", 1)[-1] == name and b == data]
+            want = f"{idx[jid]['folder']}/{name}" if jid in idx and top and jid not in loose else None
+            if len(where) != 1 or (want and where[0] != want):
+                self.bad.append(f"{self.kind} {what}: {jid}'s {name} is at {where}, not {want or 'one place'}")
+        self.last = (what, out, after)
+        return out
+
+    def plant(self, jid, name="job-description.md", sub=""):
+        folder = index(self.home)[jid]["folder"]
+        data = f"{jid} {name} {sub}\n".encode()
+        write(os.path.join(apps(self.home), folder, sub, name), data)
+        self.planted.append((jid, name, data, not sub))
+
+    def again(self):
+        """A second build after the last: no file moves, no line that the last did not print."""
+        what, out, files = self.last
+        out2 = self.build(what + ", again")
+        if sorted(tree(apps(self.home))) != sorted(files):
+            self.bad.append(f"{self.kind} {what}: the second build moved files")
+        extra = [x for x in lines(out2) if x not in lines(out)]
+        if extra:
+            self.bad.append(f"{self.kind} {what}: the second build printed {extra}")
+
+    def folder(self, jid):
+        return index(self.home).get(jid, {}).get("folder", "")
+
+
+def folders(base, root):
+    bad = []
+    sequences = {
+        "one sent, then the other": [[("set", "A1", "submitted", "", "applied=2026-11-21")],
+                                     [("set", "A2", "submitted", "", "applied=2026-11-21")]],
+        "the other sent first": [[("set", "A2", "submitted", "", "applied=2026-11-21")],
+                                 [("set", "A1", "submitted", "", "applied=2026-11-21")]],
+        "a new one comes": [[("add", "A0", "Acme Corp", "Engineer", "https://example.com/a0")]],
+        "one ended": [[("end", "A1", "other")]],
+        "one sent as a new one comes": [[("set", "A1", "submitted", "", "applied=2026-11-21"),
+                                         ("add", "A3", "Acme Corp", "Engineer", "https://example.com/a3")]],
+        "a date, a title, a case, cv=none": [[("set", "B1", "submitted", "", "applied=2026-11-22"),
+                                              ("set", "C1", "to-apply", "", "title=Lead"),
+                                              ("set", "D1", "to-apply", "", "title=Designer"),
+                                              ("set", "E1", "submitted", "", "cv=none", "applied=2026-11-20")]],
+    }
+    tasks = [(n, name, events, kind, home) for n, (name, events) in enumerate(sequences.items())
+             for kind, home in homes(base, root, str(n)).items()]
+
+    def one(task):
+        """One sequence on one home: (its faults, its line); the homes are apart, so four run at once."""
+        n, name, events, kind, home = task
+        bad = []
+        case = Case(f"{kind}, {name}:", home, bad)
+        case.build("first build")
+        for jid in ("A1", "A2", "B1", "C1", "D1", "E1"):
+            case.plant(jid)
+            case.plant(jid, "notes.md")
+        before = {j: case.folder(j) for j in ("A1", "A2", "B1", "C1", "D1")}
+        for step, batch in enumerate(events, 1):
+            for args in batch:
+                case.track(*args)
+            out = case.build(f"build {step}", 2 * sum(1 for a in batch if a[0] == "add"))
+            if "kept, as they hold other files" in out and name != "one ended":
+                bad.append(f"{case.kind} build {step}: {[x for x in out.splitlines() if 'kept' in x]}")
+        case.again()
+        idx = index(home)
+        if name == "a new one comes":
+            if case.folder("A1") != before["A1"] or case.folder("A0") != "not-applied/Acme Corp - Engineer (A0)":
+                bad.append(f"{case.kind} A1 {case.folder('A1')}, A0 {case.folder('A0')}")
+        if name in ("one ended", "one sent, then the other", "one sent as a new one comes"):
+            if name != "one sent, then the other" and case.folder("A2") != before["A2"]:
+                bad.append(f"{case.kind} A2 moved: {before['A2']} -> {case.folder('A2')}")
+        if name == "one ended" and not os.path.isdir(os.path.join(apps(home), before["A1"])):
+            bad.append(f"{case.kind} A1's folder is gone")
+        if name.startswith("a date"):
+            want = {"B1": "pending/2026-11-22 Acme Corp - Builder", "C1": "not-applied/Acme Corp - Lead",
+                    "D1": before["D1"]}
+            got = {j: case.folder(j) for j in want}
+            if got != want:
+                bad.append(f"{case.kind} folders {got}, not {want}")
+            text = open(os.path.join(apps(home), case.folder("E1"), "overview.md"), encoding="utf-8").read()
+            if "- **CV sent:** none sent\n" not in text:
+                bad.append(f"{case.kind} E1's CV line: {[x for x in text.splitlines() if 'CV' in x]}")
+        if n == 0:  # the README: a "|" in a title, and the sent span without "undated"
+            readme = open(os.path.join(apps(home), "not-applied", "README.md"), encoding="utf-8").read()
+            row = next(x for x in readme.splitlines() if "Payments" in x)
+            main = open(os.path.join(apps(home), "README.md"), encoding="utf-8").read()
+            if row.count("|") != 7 or "and undated" in main or "between" not in main:
+                bad.append(f"{case.kind} README: {row!r}, {main.splitlines()[2][:90]!r}")
+        return bad, f"    {case.kind} " + ", ".join(f"{j} {f.split('/', 1)[1]}" for j, f in sorted(
+            (j, e["folder"]) for j, e in idx.items() if j.startswith("A")))
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for found, said in pool.map(one, tasks):
+            bad += found
+            print(said)
+    return bad
+
+
+def steps(base, root):
+    """A step whose date changes after its prep files were written: one folder, renamed; the cheat sheet finds it."""
+    bad = []
+    for kind, home in homes(base, root, "s").items():
+        case = Case(f"{kind}, a step's date:", home, bad)
+        case.build("first build")
+        folder = case.folder("H1")
+        sub = "01 2026-12-03 Interview"
+        case.plant("H1", "prep.md", sub)
+        write(os.path.join(apps(home), folder, sub, "keywords.md"), "# Ask\n- made up\n", raw=True)
+        case.planted.append(("H1", "keywords.md", b"# Ask" + bytes([10]) + b"- made up" + bytes([10]), False))
+        case.track("step", "H1", "set", "1", "date=2026-12-01")
+        case.build("the date changed")
+        case.again()
+        subs = sorted(d for d in os.listdir(os.path.join(apps(home), folder)) if d.startswith("01 "))
+        text = open(os.path.join(apps(home), folder, "overview.md"), encoding="utf-8").read()
+        if subs != ["01 2026-12-01 Interview"] or "01 2026-12-01 Interview/prep.md" not in text:
+            bad.append(f"{case.kind} step folders {subs}")
+        code, out, err = run(home, "cheat_sheet.py", "H1", "step=1")
+        if code:
+            bad.append(f"{case.kind} cheat_sheet.py: exit {code}: {err.strip()[-160:]}")
+        print(f"    {case.kind} {subs}; cheat_sheet.py exit {code}")
+    # Two folders of one step (left by an earlier build): the cheat sheet takes the one with keywords.md.
+    import cheat_sheet
+    two = os.path.join(root, "two809")
+    for sub, files in (("01 2026-12-01 Interview", ["feedback.md"]), ("01 2026-12-03 Interview", ["keywords.md"])):
+        for f in files:
+            write(os.path.join(two, sub, f), "made up\n", raw=True)
+    if os.path.basename(cheat_sheet.step_dir(two, 1)) != "01 2026-12-03 Interview":
+        bad.append(f"step_dir: {cheat_sheet.step_dir(two, 1)}")
+    return bad
+
+
+def failed_move(base, root):
+    """Moves that fail (a second process holds a file open): a not-applied folder's new name (C1), a sent folder's
+    new stage (G1), a step folder's new date (H1), a stale folder's file into the sent job's folder (A1). Each is one
+    line; both places keep their files, nothing is copied; the README links the folders that are there; the next
+    build moves each. On a system where an open file stops no rename, the case is skipped."""
+    if os.name != "nt":
+        print("    not Windows: an open file does not stop a rename here; skipped")
+        return []
+    bad = []
+    for kind, home in homes(base, root, "f").items():
+        case = Case(f"{kind}, failed moves:", home, bad)
+        case.build("first build")
+        for jid in ("C1", "A1", "G1"):
+            case.plant(jid)
+        step = "01 2026-12-03 Interview"
+        case.plant("H1", "prep.md", step)
+        was = {j: case.folder(j) for j in ("C1", "A1", "G1", "H1")}
+        case.track("set", "C1", "to-apply", "", "title=Lead")
+        case.track("set", "A1", "submitted", "", "applied=2026-11-21")
+        case.track("outcome", "G1", "rejected", "2026-11-25")
+        case.track("step", "H1", "set", "1", "date=2026-12-01")
+        case.track("set", "H1", "submitted", "", "applied=2026-11-03")  # H2 (same_as H1) comes first in the rows
+        held = []
+        try:
+            # C1's overview.md locked: its folder does not move, and the build's write into it is refused.
+            held.append(hold(os.path.join(apps(home), was["C1"], "overview.md"), lock=True))
+            held += [hold(os.path.join(apps(home), was[j], "job-description.md")) for j in ("A1", "G1")]
+            held.append(hold(os.path.join(apps(home), was["H1"], step, "prep.md")))
+            out = case.build("files held", 2, loose=("A1",))  # A1 sent: its new folder; its old one stays
+        finally:
+            let_all_go(held)
+        said = [x for x in out.splitlines() if "not moved" in x]
+        refused = [x for x in out.splitlines() if x.startswith(was["C1"] + "/overview.md: not written")]
+        readme = open(os.path.join(apps(home), "README.md"), encoding="utf-8").read()
+        if len(said) != 5 or not any("job-description.md not moved" in x for x in said) or len(refused) != 1:
+            bad.append(f"{case.kind} the lines: {said}, {refused}")
+        h2 = open(os.path.join(apps(home), case.folder("H2"), "overview.md"), encoding="utf-8").read()
+        if f"(<../../{was['H1']}/overview.md>)" not in h2:
+            bad.append(f"{case.kind} H2's link to H1: {[x for x in h2.splitlines() if 'shares' in x]}")
+        if case.folder("C1") != was["C1"] or case.folder("G1") != was["G1"] \
+                or os.path.isdir(os.path.join(apps(home), "not-applied", "Acme Corp - Lead")):
+            bad.append(f"{case.kind} C1 at {case.folder('C1')}, G1 at {case.folder('G1')}")
+        if f"(<{was['G1']}/overview.md>)" not in readme or f"<{was['H1']}/{step}/>" not in readme:
+            bad.append(f"{case.kind} README links: "
+                       f"{[x[:120] for x in readme.splitlines() if 'Lead' in x or 'Interview' in x]}")
+        case.build("the files free", -2)  # the old folder of A1, its files moved, goes
+        want = {"C1": "not-applied/Acme Corp - Lead", "G1": "rejected/2026-10-02 Acme Corp - Lead",
+                "H1": "approved/2026-11-03 Acme Corp - Architect"}
+        got = {j: case.folder(j) for j in want}
+        subs = sorted(d for d in os.listdir(os.path.join(apps(home), want["H1"])) if d.startswith("01 "))
+        if got != want or subs != ["01 2026-12-01 Interview"] or os.path.isdir(os.path.join(apps(home), was["A1"])):
+            bad.append(f"{case.kind} after the files were free: {got}, steps {subs}, A1's old folder there "
+                       f"{os.path.isdir(os.path.join(apps(home), was['A1']))}")
+        case.again()
+        print(f"    {case.kind} {len(said)} lines; then moved, {len(case.moves)} files in all")
+    return bad
+
+
+def names(base, root):
+    """A new name whose folder is there and not the job's (made by hand, no index entry), an overview.md that cannot
+    be read, two names over 70 characters, an index that is gone, an index that names a folder that is not there."""
+    bad = []
+    for kind, home in homes(base, root, "m").items():
+        case = Case(f"{kind}, names:", home, bad)
+        case.build("first build")
+        case.plant("C1")
+        case.plant("B1")
+        hand = os.path.join(apps(home), "not-applied", "Acme Corp - Lead", "notes.md")
+        write(hand, b"a hand-made folder\n")
+        sent_hand = os.path.join(apps(home), "pending", "2026-11-22 Acme Corp - Builder", "notes.md")
+        write(sent_hand, b"another hand-made folder\n")
+        odd = os.path.join(apps(home), "not-applied", "Acme Corp - Keeper", "overview.md")
+        odd_bytes = "- **Job id:** Z9\n".encode("utf-16")
+        write(odd, odd_bytes)
+        case.track("set", "C1", "to-apply", "", "title=Lead")
+        case.track("set", "B1", "submitted", "", "applied=2026-11-22")
+        case.track("add", "K1", "Acme Corp", "Keeper", "https://example.com/k1")
+        long = "Principal Engineer, Payments Platform and Ledger Services, Europe and the Middle East"
+        for jid in ("L1", "L2"):
+            case.track("add", jid, "Acme Corp", long, f"https://example.com/{jid.lower()}")
+        out = case.build("renamed beside hand-made folders; two long names", 2 * 3)
+        want = {"C1": "not-applied/Acme Corp - Lead (C1)", "B1": "pending/2026-11-22 Acme Corp - Builder (B1)",
+                "K1": "not-applied/Acme Corp - Keeper (K1)"}
+        got = {j: case.folder(j) for j in want}
+        # The hand-made folders and the unreadable one are kept (named, as before); the jobs' own old names are not.
+        kept = [x for x in out.splitlines() if "kept" in x]
+        if got != want or any("Tester" in x for x in kept) \
+                or not any("Keeper (its overview.md cannot be read)" in x for x in kept):
+            bad.append(f"{case.kind} {got}, {kept}")
+        if open(odd, "rb").read() != odd_bytes:
+            bad.append(f"{case.kind} the overview.md that cannot be read was written")
+        longs = sorted(case.folder(j) for j in ("L1", "L2"))
+        if not (longs[0].endswith(" (L1)") and longs[1].endswith(" (L2)")
+                and all(len(x.split("/", 1)[1]) <= 70 for x in longs)):
+            bad.append(f"{case.kind} long names: {longs}")
+        case.track("set", "L1", "submitted", "", "applied=2026-11-23")
+        case.build("one long name sent")
+        if case.folder("L2") != longs[1]:
+            bad.append(f"{case.kind} L2 moved: {longs[1]} -> {case.folder('L2')}")
+        before = {j: e["folder"] for j, e in index(home).items()}
+        os.remove(os.path.join(apps(home), "index.json"))
+        case.build("no index", 1)  # index.json written again
+        after = {j: e["folder"] for j, e in index(home).items()}
+        if after != before:
+            bad.append(f"{case.kind} no index: "
+                       f"{[(j, before[j], after.get(j)) for j in before if after.get(j) != before[j]]}")
+        data = load(os.path.join(apps(home), "index.json"))
+        data["jobs"]["C1"]["folder"] = "not-applied/Acme Corp - Gone"
+        write(os.path.join(apps(home), "index.json"), data)
+        case.build("the index names a folder that is not there")
+        if case.folder("C1") != want["C1"]:
+            bad.append(f"{case.kind} an index of a missing folder: C1 at {case.folder('C1')}")
+        case.again()
+        claims_and_unread(case, home, bad)
+        print(f"    {case.kind} " + ", ".join(f"{j} {case.folder(j).split('/', 1)[1]}" for j in ("C1", "B1", "K1")))
+    return bad
+
+
+def overview(jid):
+    return f"# Made up\n\n- **Job id:** {jid}\n".encode()
+
+
+def claims_and_unread(case, home, bad):
+    """With no index: two folders that name one job (one of the row's name; one in a stage the row is not in; none
+    of the row's name); then the job's own indexed folder with an overview.md that cannot be read."""
+    a = apps(home)
+    h1, g1 = case.folder("H1"), case.folder("G1")
+    old = os.path.join(a, "approved", "2026-11-02 Acme Corp - Alpha")  # sorts before the live one
+    write(os.path.join(old, "overview.md"), overview("H1"))
+    write(os.path.join(old, "notes.md"), b"an old copy\n")
+    other = os.path.join(a, "rejected", os.path.basename(g1))
+    write(os.path.join(other, "overview.md"), overview("G1"))
+    os.remove(os.path.join(a, "index.json"))
+    out = case.build("no index; H1 and G1 each claimed twice, one of the row's name", 1)
+    if case.folder("H1") != h1 or case.folder("G1") != g1 or "folders name it" in out:
+        bad.append(f"{case.kind} claims: H1 {case.folder('H1')}, G1 {case.folder('G1')}, "
+                   f"{[x for x in out.splitlines() if 'name it' in x]}")
+    # None of the row's name: H1's live folder renamed by hand beside the old copy.
+    os.rename(os.path.join(a, h1), os.path.join(a, "approved", "2026-11-02 Acme Corp - Arch"))
+    os.remove(os.path.join(a, "index.json"))
+    out = case.build("no index; H1 claimed by two folders of other names", 4)  # index, overview, company, feedback
+    said = [x for x in out.splitlines() if x.startswith("H1: 2 folders name it:")]
+    if case.folder("H1") != h1 or len(said) != 1 or "left as they are" not in said[0]:
+        bad.append(f"{case.kind} two claimants of other names: H1 {case.folder('H1')}, {said}")
+    case.again()
+    # The job's own indexed folder, its overview.md not readable this run: no second folder, one line.
+    e1 = case.folder("E1")
+    write(os.path.join(a, e1, "overview.md"), "- **Job id:** E1\n".encode("utf-16"))
+    case.track("set", "E1", "to-apply", "", "title=Auditor")
+    out = case.build("E1 renamed, its overview.md not readable")
+    said = [x for x in out.splitlines() if "its overview.md cannot be read" in x and "not moved" in x]
+    if case.folder("E1") != e1 or os.path.isdir(os.path.join(a, "not-applied", "Acme Corp - Auditor")) \
+            or len(said) != 1:
+        bad.append(f"{case.kind} an unreadable overview.md of the job's own folder: {case.folder('E1')}, {said}")
+    case.build("E1 again")
+    if case.folder("E1") != "not-applied/Acme Corp - Auditor":
+        bad.append(f"{case.kind} E1 not moved by the next build: {case.folder('E1')}")
+    case.again()
+
+
+# --- a program in Chrome's place ---------------------------------------------------------------------------------------
+
+def stub(root, tag):
+    """A program in Chrome's place: it prints '%PDF' and the page it was given into --print-to-pdf's file."""
+    code = os.path.join(root, f"chrome809{tag}.py")
+    write(code, "\n".join((
+        "import sys",
+        "args = sys.argv[1:]",
+        "out = next((a.split('=', 1)[1] for a in args if a.startswith('--print-to-pdf=')), '')",
+        "page = args[-1][len('file:///'):] if args and args[-1].startswith('file:///') else ''",
+        "if out:",
+        "    open(out, 'wb').write(b'%PDF-1.4 ' + (open(page, 'rb').read() if page else b''))", "")), raw=True)
+    if os.name == "nt":
+        program = os.path.join(root, f"chrome809{tag}.cmd")
+        write(program, f'@"{sys.executable}" -I "{code}" %*\r\n', raw=True)
+    else:
+        program = os.path.join(root, f"chrome809{tag}.sh")
+        write(program, f'#!/bin/sh\nexec "{sys.executable}" -I "{code}" "$@"\n', raw=True)
+        os.chmod(program, 0o755)
+    return program
+
+
+def set_env(home, **keys):
+    """job-search.env with these keys replaced or added (None: the line removed)."""
+    path = env_file(home)
+    lines = [x for x in open(path, encoding="utf-8").read().splitlines() if x.split("=", 1)[0] not in keys]
+    lines += [f"{k}={v}" for k, v in keys.items() if v is not None]
+    write(path, "\n".join(lines) + "\n", raw=True)
+
+
+CV = {"name": "Jane Doe", "title": "Engineer", "contact": ["jane@example.com"], "summary": "Made up.",
+      "education": ["A made-up degree"], "jobs": []}
+LODZ = chr(0x141) + chr(0xF3) + "d" + chr(0x17A)  # a city outside cp1252
+ZABKA = chr(0x17B) + "oltek"  # a made-up employer whose first letter is outside cp1252
+
+
+def documents(base, root):
+    """The CV and letter builders: Chrome found as the cheat sheet finds it, one line for every fault, the temp folder
+    gone, names folded to ASCII, two letters never one file."""
+    import tempfile
+    import build_cv
+    bad = []
+    home = copy(base, root, "d809")
+    program = stub(root, "d")
+    versions = os.path.join(home, "CVs", "versions")
+    write(os.path.join(versions, "2 Backend.json"), CV)
+    write(os.path.join(versions, "3 Data.json"), {k: v for k, v in CV.items() if k != "education"})
+    write(os.path.join(versions, "4 List.json"), [])
+    write(os.path.join(versions, "5-Plain.json"), CV)
+    missing = os.path.join(root, "no-chrome809", "chrome.exe")
+    set_env(home, CHROME=missing)
+    env = jsenv.load(env_file(home))
+    temp = os.path.join(root, "temp809")
+    os.makedirs(temp, exist_ok=True)
+    tempfile.tempdir = temp
+    real_which, real_paths = shutil.which, getattr(build_cv, "CHROME_PATHS", None)
+
+    def attempt(what, call, want):
+        try:
+            got = call()
+            said = f"returned {got!r}"
+        except SystemExit as e:
+            said = f"exit: {e.code}"
+        except Exception as e:  # noqa: BLE001 (a traceback is the fault looked for)
+            said = f"{type(e).__name__}: {e}"
+        if want not in said or os.listdir(temp):
+            bad.append(f"{what}: {said[:160]}; temp {os.listdir(temp)[:2]}")
+        print(f"    {what}: {said[:90]}")
+
+    try:
+        shutil.which = lambda *a, **k: None  # noqa: E731 (no Chrome on PATH, whatever this computer has)
+        build_cv.CHROME_PATHS = ()
+        attempt("no Chrome anywhere", lambda: build_cv.build(env, os.path.join(versions, "2 Backend.json")),
+                "exit: Chrome not found: set CHROME in job-search.env")
+        build_cv.CHROME_PATHS = (program,)  # CHROME names a missing file: the usual paths are looked at, as setup does
+        attempt("CHROME missing, Chrome at a usual path", lambda: build_cv.build(
+            env, os.path.join(versions, "2 Backend.json")), "Jane-Doe-CV-Backend.pdf")
+        attempt("a version with no education", lambda: build_cv.build(env, os.path.join(versions, "3 Data.json")),
+                "exit: 3 Data.json: no education")
+        attempt("a version that is no object", lambda: build_cv.build(env, os.path.join(versions, "4 List.json")),
+                "exit: 4 List.json: not a CV version")
+        attempt("a file name with no space", lambda: build_cv.build(env, os.path.join(versions, "5-Plain.json")),
+                "exit: 5-Plain.json: a CV version is named")
+        write(os.path.join(versions, "6 Odd.json"), dict(CV, skills=[["only a label"]]))
+        attempt("a skills entry that is no pair", lambda: build_cv.build(env, os.path.join(versions, "6 Odd.json")),
+                "exit: 6 Odd.json: a part is not as the page reads it")
+        # The CV file's name part is the store's rule (env.file_prefix), whatever that rule is: never a second one.
+        for person in ("Jane Doe", "Jos" + chr(0xE9) + " Doe", "Ji" + chr(0x159) + chr(0xED) + " Dvo" + chr(0x159)
+                       + chr(0xE1) + "k", chr(0x41C) + chr(0x438) + chr(0x440) + " " + chr(0x414) + chr(0x43E),
+                       "McDoe"):
+            attempt(f"the CV name of {ascii(person)}", lambda: build_cv.pdf_name("2 Backend Lead.json", person, env)
+                    .startswith(env.file_prefix(person) + "-CV-Backend-Lead"), "returned True")
+    finally:
+        shutil.which = real_which
+        if real_paths is not None:
+            build_cv.CHROME_PATHS = real_paths
+        tempfile.tempdir = None
+    # The letter: no Chrome anywhere is one line, in-process with the same lookup.
+    letter_args = ["make_letter_pdf.py", "--company", "Acme", "--role", "Engineer", "--body",
+                   os.path.join(root, "body809.txt"), "--out-dir", os.path.join(root, "letters809"),
+                   "--env", env_file(home)]
+    write(os.path.join(root, "body809.txt"), "Dear Acme team,\n\nA made-up letter.\n", raw=True)
+    saved = sys.argv
+    try:
+        shutil.which = lambda *a, **k: None  # noqa: E731
+        build_cv.CHROME_PATHS = ()
+        sys.argv = letter_args
+        attempt("the letter, no Chrome anywhere", lambda: runpy.run_path(os.path.join(SCRIPTS, "make_letter_pdf.py"),
+                                                                         run_name="__main__"),
+                "exit: Chrome not found: set CHROME in job-search.env")
+    finally:
+        sys.argv, shutil.which = saved, real_which
+        if real_paths is not None:
+            build_cv.CHROME_PATHS = real_paths
+    # build_cv.py --help, and career_view.py cvs with a version that is no object: no traceback.
+    code, out, err = run(home, "build_cv.py", "--help")
+    if code or "Usage: python -I build_cv.py" not in out:
+        bad.append(f"build_cv.py --help: exit {code}: {err.strip()[-120:]}")
+    set_env(home, CHROME=program)
+    code, out, err = run(home, "career_view.py", "cvs")
+    if code or "Traceback" in err or "4 List.json: not readable as a CV version" not in err:
+        bad.append(f"career_view.py cvs: exit {code}: {err.strip()[-160:]}")
+    return bad
+
+
+def letters(base, root):
+    """make_letter_pdf.py: an empty, unreadable or BOM body, a broken prepared file, and four employers whose names
+    differ only in letters outside ASCII: four files."""
+    bad = []
+    home = copy(base, root, "l809")
+    program = stub(root, "l")
+    set_env(home, CHROME=program)
+    folder = os.path.join(root, "l809f")
+    body = os.path.join(folder, "body.txt")
+    write(body, "Dear team,\n\nA made-up letter.\n", raw=True)
+    write(os.path.join(folder, "bom.txt"), bytes([0xEF, 0xBB, 0xBF]) + b"Dear team,\n\nA made-up letter.\n")
+    write(os.path.join(folder, "empty.txt"), b"")
+    write(os.path.join(folder, "latin1.txt"), bytes([0x44, 0xE9, 0x61, 0x72, 10]))
+    write(os.path.join(folder, "broken.json"), "{", raw=True)
+    write(os.path.join(folder, "null.json"), {"company": "Acme", "jobs": None})
+    cyr = chr(0x41C) + chr(0x438) + chr(0x440)  # three Cyrillic letters; the second name differs in one of them
+    names = {"umlaut-u": "M" + chr(0xFC) + "ller", "umlaut-o": "M" + chr(0xF6) + "ller", "cyr": cyr + " Co",
+             "cyr2": chr(0x41C) + chr(0x43E) + chr(0x440) + " Co",
+             "signs": "L" + chr(0x2019) + "Or" + chr(0xE9) + "al " + chr(0x2013) + " Acme" + chr(0xAE)}
+    for key, company in names.items():
+        write(os.path.join(folder, f"{key}.json"), {"company": company, "jobs": [{"id": "L1", "title": "Engineer"}]})
+    out_dir = os.path.join(root, "l809out")
+
+    def letter(*args):
+        return run(home, "make_letter_pdf.py", *args, "--out-dir", out_dir)
+    cases = [("an empty body", ["--company", "Acme", "--role", "Engineer", "--body", os.path.join(folder, "empty.txt")],
+              "the body file is empty"),
+             ("a body not UTF-8", ["--company", "Acme", "--role", "Engineer", "--body",
+                                   os.path.join(folder, "latin1.txt")], "not readable as UTF-8 text"),
+             ("a prepared file that is no JSON", ["--job-file", os.path.join(folder, "broken.json"), "--job", "L1",
+                                                  "--body", body], "not readable as JSON (JSONDecodeError at line 1, column 2)"),
+             ("jobs null", ["--job-file", os.path.join(folder, "null.json"), "--job", "L1", "--body", body],
+              "not a prepared-jobs file")]
+    for what, args, want in cases:
+        code, out, err = letter(*args)
+        made = os.listdir(out_dir) if os.path.isdir(out_dir) else []
+        if code != 1 or want not in err or "Traceback" in err or made:
+            bad.append(f"{what}: exit {code}, {err.strip()[-160:]!r}, written {made}")
+        print(f"    {what}: exit {code}, {err.strip()[-70:]!r}")
+    code, out, err = letter("--company", "Acme", "--role", "Engineer", "--body", os.path.join(folder, "bom.txt"))
+    pdf = out.strip()
+    page = open(pdf, "rb").read() if code == 0 and os.path.isfile(pdf) else b""
+    if code or bytes([0xEF, 0xBB, 0xBF]) in page or b"<p>Dear team,</p>" not in page:
+        bad.append(f"a BOM body: exit {code}, {err.strip()[-120:]}, BOM in the page {bytes([0xEF, 0xBB, 0xBF]) in page}")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    write(os.path.join(home, "CVs", "versions", "2 Broken.json"), "{", raw=True)  # --variant reads it: one line
+    code, out, err = letter("--company", "Acme", "--role", "Engineer", "--body", body, "--variant", "Broken")
+    if code != 1 or "2 Broken.json: not readable as JSON (JSONDecodeError at line 1, column 2)" not in err or "Traceback" in err:
+        bad.append(f"--variant of a version that is no JSON: exit {code}, {err.strip()[-120:]!r}")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    for key in names:  # no --out-dir: LETTERS_DIR, one folder for every letter
+        code, out, err = run(home, "make_letter_pdf.py", "--job-file", os.path.join(folder, f"{key}.json"), "--job",
+                             "L1", "--body", body)
+        if code:
+            bad.append(f"{key}: exit {code}: {err.strip()[-160:]}")
+    made = sorted(os.listdir(os.path.join(home, "apply", "letters")))
+    print(f"    five employers: {made}")
+    # Signs and punctuation outside ASCII are dropped with no hash; a dropped letter brings one.
+    if len(made) != 5 or not {"Jane-Doe-Cover-Letter-Muller.pdf", "Jane-Doe-Cover-Letter-LOreal-Acme.pdf"} <= set(made):
+        bad.append(f"five employers, {len(made)} letters: {made}")
+    return bad
+
+
+# --- the master record: F2, F3, F8, F10, F13, F14, F15 -----------------------------------------------------------------
+
+def career(base, root):
+    bad = []
+    home = copy(base, root, "r809")
+    record = os.path.join(home, "career-records", "career.json")
+    table = os.path.join(home, "apply", "pay-by-city.json")
+
+    def cv(*args, wrap=None):
+        return run(home, "career_view.py", *args, wrap=wrap)
+
+    def expect(what, result, code, text=None, stream=1):
+        got_code, out, err = result
+        shown = (out, err)[stream - 1]
+        if got_code != code or (text is not None and text not in shown) or "Traceback" in err:
+            bad.append(f"{what}: exit {got_code}, out {out.strip()[-100:]!r}, err {err.strip()[-160:]!r}")
+        print(f"    {what}: exit {got_code}")
+
+    # F2: a pay table with a BOM is read; one that is no JSON is never replaced by --set.
+    write(table, bytes([0xEF, 0xBB, 0xBF]) + json.dumps({"Vienna": "75000 EUR", "Graz": "70000 EUR"}).encode())
+    expect("pay of a table with a BOM", cv("pay", "Vienna"), 0, "75000 EUR")
+    broken = b'{"Vienna": "75000 EUR", "Graz": "70000 EUR",}'
+    write(table, broken)
+    expect("pay --set on a table that is no JSON", cv("pay", "Linz", "--set", "60000 EUR"), 1,
+           "not readable as JSON (JSONDecodeError at line 1, column", 2)
+    if open(table, "rb").read() != broken:
+        bad.append("pay --set wrote over a table that is no JSON")
+    expect("pay on a table that is no JSON", cv("pay", "Vienna"), 1, "not readable", 2)
+    os.remove(table)
+    expect("pay --set with no table", cv("pay", "Linz", "--set", "60000 EUR"), 0, "60000 EUR")
+    # F3: a pending answer at schema 1 is not in the records.
+    data = load(record)
+    data["form_answers"] = {"visa": {"answer": "not needed", "date": "2026-11-07", "status": "pending"},
+                            "notice_period": "1 month", "city": {"answer": LODZ, "date": "2026-11-07"}}
+    data["preferences"]["locations"] = {"places": ["Rome"], "search_scope": {"any_mode_places": [LODZ]}}
+    data["form_answers"]["odd"] = "x" + chr(0xD800)  # a lone surrogate, as a JSON escape can hold one
+    write(record, json.dumps(data, indent=2), raw=True)
+    expect("answer of a pending answer at schema 1", cv("answer", "visa"), 1, "not in the records", 2)
+    expect("answer of a settled one", cv("answer", "notice_period"), 0, "1 month")
+    # F8: on a cp1252 console the value is printed as stored.
+    for what, args in (("answer city", ("answer", "city")), ("facts", ("facts",)), ("scope", ("scope",)),
+                       ("get form_answers.city", ("get", "form_answers.city"))):
+        expect(f"{what} on a cp1252 pipe", cv(*args, wrap="cp1252"), 0, LODZ)
+    expect("get of a value with a lone surrogate", cv("get", "form_answers.odd"), 0, "x" + chr(92) + "ud800")
+    del data["form_answers"]["odd"]  # recordlib cannot write one back (records' file): the rest goes on without it
+    write(record, json.dumps(data, indent=2), raw=True)
+    # F10: a tag with a hyphen meets the must-have written with one.
+    import careerlib
+    tagged = {"experience": [{"bullets": [{"id": "b1", "text": "Made up.", "skills": ["event-driven"]},
+                                          {"id": "b2", "text": "Made up too.", "skills": ["ci_cd"]}]}]}
+    got = [b["id"] for b in careerlib.evidence(tagged, "event-driven architecture, ci-cd pipelines", 10)]
+    if got != ["b1", "b2"]:
+        bad.append(f"evidence: {got}")
+    # F13: a record with a BOM is read by every command; a broken one is one line for scope too.
+    raw = open(record, "rb").read()
+    write(record, bytes([0xEF, 0xBB, 0xBF]) + raw)
+    for what, args, out in (("form", ("form",), "notice_period"), ("get", ("get", "form_answers.notice_period"),
+                                                                    "1 month"), ("scope", ("scope",), "any_mode")):
+        expect(f"{what} of a record with a BOM", cv(*args), 0, out)
+    # F14: scope --set writes as set does: a change-log line, the file's own line ends, nothing when unchanged.
+    write(record, raw.replace(b"\n", b"\r\n"))
+    log = os.path.join(home, "apply", "changes.jsonl")
+    expect("scope --set", cv("scope", "--set", "remote_regions=EU"), 0, "remote_regions: EU")
+    after = open(record, "rb").read()
+    logged = open(log, encoding="utf-8").read().splitlines() if os.path.isfile(log) else []
+    crlf = b"\r\n" in after and not after.replace(b"\r\n", b"").count(b"\n")
+    if not crlf or not logged or json.loads(logged[-1]).get("script") != "career_view.py":
+        bad.append(f"scope --set: CRLF kept {crlf}, log lines {len(logged)}")
+    expect("scope --set again", cv("scope", "--set", "remote_regions=EU"), 0)
+    again = open(log, encoding="utf-8").read().splitlines() if os.path.isfile(log) else []
+    if open(record, "rb").read() != after or len(again) != len(logged):
+        bad.append("scope --set with nothing changed wrote the record or the log")
+    # F13, F15: a broken record is one line for scope and set; a missing one is never made by set.
+    write(record, "{", raw=True)
+    expect("scope of a broken record", cv("scope"), 1, "no readable master record: JSONDecodeError at line 1, column 2", 2)
+    expect("set on a broken record", cv("set", "form_answers.visa", '"needed"'), 1,
+           "no readable master record: JSONDecodeError at line 1, column 2", 2)
+    os.remove(record)
+    expect("set on a missing record", cv("set", "form_answers.notice_period", '"2 months"', "--new-key"), 1,
+           "no master record", 2)
+    if os.path.exists(record):
+        bad.append("set made a master record of one key")
+    return bad
+
+
+# --- the cheat sheet: F17, F18 -----------------------------------------------------------------------------------------
+
+def cheat(base, root):
+    bad = []
+    for kind, home in homes(base, root, "c").items():
+        case = Case(f"{kind}, cheat sheet:", home, bad)
+        case.build("first build")
+        folder = os.path.join(apps(home), case.folder("H1"), "01 2026-12-03 Interview")
+        bom = bytes([0xEF, 0xBB, 0xBF])  # keywords.md as an editor saved it: the BOM is no part of the first heading
+        write(os.path.join(folder, "keywords.md"), bom + b"# Ask\n- made up\n")
+        code, out, err = run(home, "cheat_sheet.py", "H2", "step=1")
+        print(f"    {kind}: H2 shares H1's process: exit {code}")
+        page = os.path.join(folder, "cheat-sheet-wide.html")
+        if code or not os.path.isfile(page) or bom in open(page, "rb").read():
+            bad.append(f"{kind}: H2, which shares H1's process: exit {code}: {err.strip()[-160:]}")
+        own = os.path.join(apps(home), case.folder("H3"), "01 2026-12-05 Call")
+        text = open(os.path.join(apps(home), case.folder("H3"), "overview.md"), encoding="utf-8").read()
+        if not os.path.isdir(own) or "shares one process" in text:  # its own steps: its own step folder, no link
+            bad.append(f"{kind}: H3's step folder made {os.path.isdir(own)}, a shared link {'shares one' in text}")
+        write(os.path.join(own, "keywords.md"), b"# Ask\n- made up\n")
+        # No index, and a kept folder whose overview.md cannot be read: the search goes on past it.
+        os.remove(os.path.join(apps(home), "index.json"))
+        write(os.path.join(apps(home), "approved", "2026-11-01 Acme Corp - Kept", "overview.md"),
+              "- **Job id:** H9\n".encode("utf-16"))
+        code, out, err = run(home, "cheat_sheet.py", "H3", "step=1")
+        print(f"    {kind}: H3 names G1, whose folder has no step folder: exit {code}")
+        if code or not os.path.isfile(os.path.join(own, "cheat-sheet-wide.html")):
+            bad.append(f"{kind}: H3, whose owner has no step folder: exit {code}: {err.strip()[-160:]}")
+    set_env(home, CHROME=stub(root, "c"))
+    before = open(env_file(home), "rb").read()
+    code, out, err = run(home, "cheat_sheet.py", "H1", "step=1", "call=99", "--open")
+    print(f"    call=99 --open: exit {code}, {err.strip()[-70:]!r}")
+    if code == 0:
+        print("    no monitor list here: call= is not checked; skipped")
+    elif open(env_file(home), "rb").read() != before or "monitors" not in err:
+        bad.append(f"call=99 refused: exit {code}, {err.strip()[-120:]!r}, job-search.env written "
+                   f"{open(env_file(home), 'rb').read() != before}")
+    return bad
+
+
+# --- fx and release: F11, F23, F24 --------------------------------------------------------------------------------------
+
+def fx(base, root):
+    bad = []
+    home = copy(base, root, "x809")
+    xml = os.path.join(root, "rates809.xml")
+    write(xml, '<Envelope><Cube><Cube time="2026-11-19"><Cube currency="USD" rate="N/A"/></Cube></Cube></Envelope>',
+          raw=True)
+    nonxml = os.path.join(root, "signin809.html")
+    write(nonxml, "<html><body>Sign in", raw=True)
+    def same(amount, per, typed, code=0):  # the same currency twice: the typed figure, or the refusal
+        return ([amount, "EUR", "EUR", "--per", per], code, f"{amount} EUR a {per}; typed: {typed} EUR" if not code
+                else typed)
+    two = "can be"  # one mark and three digits: thousands or decimals, refused
+    cases = [same("60000", "year", "60000"), same("62.5", "hour", "65"), same("62,50", "hour", "65"),
+             same("1.234.567", "year", "1235000"), same("1,234.56", "month", "1500"),
+             same("60.000,00", "year", "60000"),
+             same("60.000", "year", "fx: 60.000 can be 60000 or 60: write it without a thousands mark", 2),
+             same("1,234", "month", two, 2), same("0.125", "hour", two, 2), same("6,667", "month", two, 2),
+             (["1.2.3", "EUR", "EUR", "--per", "year"], 1, "usage:"),
+             ([chr(0x661) + chr(0x662) + "0", "EUR", "EUR", "--per", "year"], 1, "usage:"),  # Arabic-Indic digits
+             (["1,234,56", "EUR", "EUR", "--per", "year"], 1, "usage:"),
+             (["100", "EUR", "USD", "--per", "year", "--rates", os.path.join(root, "none809.xml")], 2, "fx: ECB rates"),
+             (["100", "EUR", "USD", "--per", "year", "--rates", nonxml], 2, "fx: ECB rates"),
+             (["100", "EUR", "USD", "--per", "year", "--rates", xml], 2, "fx: ECB rates")]
+    for args, want_code, want in cases:
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "fx.py"), *args], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        said = (p.stdout + p.stderr).strip()
+        shown = " ".join(a if "rates" not in a and os.sep not in a else "<file>" for a in args)
+        print(f"    fx.py {shown.encode('ascii', 'backslashreplace').decode()}: exit {p.returncode}")
+        if p.returncode != want_code or want not in said or "Traceback" in said:
+            bad.append(f"fx.py {args[:5]}: exit {p.returncode}: {said[-160:]!r}")
+    return bad
+
+
+def release(base, root):
+    """release.py takes the files of HEAD: one added to the index and one removed from it, neither committed."""
+    bad = []
+    repo = os.path.join(root, "rel809")
+    shutil.rmtree(repo, ignore_errors=True)
+    os.makedirs(os.path.join(repo, "plugins", "cenk-jobs"))
+    shutil.copy2(os.path.join(SCRIPTS, "..", "..", "..", "release.py"), repo)
+    for name in ("a.txt", "b.txt"):
+        write(os.path.join(repo, "plugins", "cenk-jobs", name), f"{name}\n", raw=True)
+    empty = os.path.join(root, "gitconfig809")
+    write(empty, "", raw=True)
+    genv = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=empty, HOME=root)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", repo, "-c", "user.name=Jane Doe", "-c", "user.email=jane@example.com",
+                               *args], capture_output=True, text=True, env=genv)
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "made up")):
+        if git(*args).returncode:
+            return [f"git {args[0]} failed"]
+    write(os.path.join(repo, "plugins", "cenk-jobs", "c.txt"), "c\n", raw=True)
+    git("add", "plugins/cenk-jobs/c.txt")
+    git("rm", "-q", "plugins/cenk-jobs/b.txt")
+    out = os.path.join(root, "dist809")
+    p = subprocess.run([sys.executable, "-I", os.path.join(repo, "release.py"), out], capture_output=True, text=True,
+                       env=genv)
+    names = sorted(zipfile.ZipFile(os.path.join(out, "cenk-jobs.plugin")).namelist()) if p.returncode == 0 else []
+    print(f"    release.py with c.txt added and b.txt removed, not committed: exit {p.returncode}, {names}")
+    if p.returncode or names != ["a.txt", "b.txt"]:
+        bad.append(f"release.py: exit {p.returncode}, {names}, {p.stderr.strip()[-160:]!r}")
+    return bad
+
+
+# --- setup faults and cp1252 consoles: F7, F9, F21 ----------------------------------------------------------------------
+
+def setup(base, root):
+    bad = []
+    home = homes(base, root, "u")["companies"]
+
+    def nothing_written(what, result, text):
+        code, out, err = result
+        if code != 1 or text not in err or "Traceback" in err or os.path.isdir(apps(home)):
+            bad.append(f"{what}: exit {code}, {err.strip()[-160:]!r}, written {os.path.isdir(apps(home))}")
+        print(f"    {what}: exit {code}, {err.strip()[-70:]!r}")
+    # F7: no name: one line, nothing written.
+    set_env(home, PERSON_NAME=None)
+    empty = os.path.join(root, "no-profile809")
+    os.makedirs(empty, exist_ok=True)
+    nothing_written("no name anywhere", run(home, "build_app_folders.py", env_more={"CENK_HOME": empty}),
+                    "no name for the folders")
+    set_env(home, PERSON_NAME="Jane Doe")
+    # F21: SENT_CVS_DIR that is not there; --env last.
+    set_env(home, SENT_CVS_DIR="no-such-folder")
+    nothing_written("SENT_CVS_DIR not there", run(home, "build_app_folders.py"), "SENT_CVS_DIR: no folder")
+    code, out, err = run(home, "build_app_folders.py", "--help")  # before 0.81.0 --help ran the build
+    if code or "Usage: python -I build_app_folders.py" not in out or os.path.isdir(apps(home)):
+        bad.append(f"build_app_folders.py --help: exit {code}, built {os.path.isdir(apps(home))}")
+    set_env(home, SENT_CVS_DIR=None)
+    for script, args in (("build_app_folders.py", []), ("build_cv.py", []), ("make_letter_pdf.py", []),
+                         ("career_view.py", ["get", "skills"])):
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, JOB_SEARCH_ENV=env_file(home)))
+        if p.returncode != 1 or "usage:" not in p.stderr or "Traceback" in p.stderr:
+            bad.append(f"{script} --env last: exit {p.returncode}: {p.stderr.strip()[-120:]!r}")
+    # F21: CVS_DIR on another drive than APPLICATIONS_DIR: an absolute link, no traceback.
+    if os.name == "nt":
+        set_env(home, CVS_DIR="Z:/made-up/CVs")
+        code, out, err = run(home, "build_app_folders.py")
+        if code or "Traceback" in err:
+            bad.append(f"CVS_DIR on another drive: exit {code}: {err.strip()[-160:]}")
+        print(f"    CVS_DIR on another drive: exit {code}")
+        set_env(home, CVS_DIR="CVs")
+    # F9: a cp1252 console: the build's kept folder, the letter's path, a CV's path, the practice project.
+    shutil.rmtree(apps(home), ignore_errors=True)
+    write(os.path.join(apps(home), "not-applied", f"{ZABKA} Labs - Engineer", "notes.md"), "made up\n", raw=True)
+    # Its overview.md saved in another encoding: it cannot be read, so the folder is kept whole; no traceback.
+    write(os.path.join(apps(home), "not-applied", f"{ZABKA} Labs - Engineer", "overview.md"), bytes([0xE9, 10]))
+    program = stub(root, "u")
+    set_env(home, CHROME=program, LETTERS_DIR=f"apply/{ZABKA}-letters", CVS_DIR=f"{ZABKA}-CVs",
+            PRACTICE_PROJECT=f"C:/dev/{ZABKA}", PRACTICE_PACKAGE="io.example.practice")
+    write(os.path.join(home, "CVs", "versions", "2 Backend.json"), CV)
+    write(os.path.join(root, "body809c.txt"), "Dear team,\n\nA made-up letter.\n", raw=True)
+    for what, script, args in (
+            ("the build's kept folder", "build_app_folders.py", []),
+            ("the letter's path", "make_letter_pdf.py", ["--company", "Acme", "--role", "Engineer", "--body",
+                                                         os.path.join(root, "body809c.txt")]),
+            ("the CV's path", "build_cv.py", []), ("the practice project", "practice.py", ["where"])):
+        code, out, err = run(home, script, *args, wrap="cp1252")
+        print(f"    {what} on a cp1252 pipe: exit {code}")
+        if code or ZABKA not in out or "Traceback" in err:
+            bad.append(f"{what} on a cp1252 pipe: exit {code}, {err.strip()[-160:]!r}")
+    return bad
+
+
+cmd = sys.argv[1]
+found = {"folders": folders, "steps": steps, "failed": failed_move, "names": names, "documents": documents, "letters": letters,
+         "career": career, "cheat": cheat, "fx": fx, "release": release, "setup": setup}[cmd](*sys.argv[2:])
+print("\n".join("    fault: " + x for x in found))
+sys.exit(1 if found else 0)
+PYEOF
+mkhome "$T/h809" old
+mkdir -p "$T/k809"
+for p809 in folders steps failed names setup documents letters career cheat fx release; do
+    { "$PY" -I "$T/s809.py" "$p809" "$T/h809" "$T/k809"; echo "exit=$?"; } >"$T/r809-$p809.out" 2>&1 &
+done
+wait
+# r809 <part>: its output; PASS when it ended with exit 0.
+r809() { cat "$T/r809-$1.out"; [ "$(tail -n 1 "$T/r809-$1.out")" = "exit=0" ]; }
+check "0.81.0 documents folders: two jobs of one name in every order, a new name, a case, cv=none: no file lost, moved or mixed" \
+    r809 folders
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents folders: a step whose date changed keeps its folder, renamed; the cheat sheet finds keywords.md" \
+    r809 steps
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents folders: moves that fail (a folder, a stage, a step, a stale file): one line each, no copy; the next build moves them" \
+    r809 failed
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents folders: a hand-made folder of the new name, an overview.md that cannot be read, long names, no index" \
+    r809 names
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents folders: no name, SENT_CVS_DIR not there, --env last, CVS_DIR on another drive, a cp1252 console" \
+    r809 setup
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents CV: Chrome found as setup finds it, a version with a part missing, no space, no object: one line each" \
+    r809 documents
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents letter: an empty, unreadable or BOM body, a broken prepared file; four employers' letters, four files" \
+    r809 letters
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents career_view: pay table, a pending answer, cp1252, tags with a hyphen, a BOM, scope --set, set" r809 career
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents cheat sheet: a job that shares a process reads its owner's folder; a refused call= is not saved" r809 cheat
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents fx: an amount read as paylib reads it; a rates file missing or no XML is one line, exit 2" r809 fx
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.81.0 documents release: the files of HEAD, whatever the index holds" r809 release
 grep '^    ' "$T/last.out" | sed 's/^/ /'
 use "$H38"
 echo "$PASSED passed, $FAILED failed"

@@ -5,8 +5,9 @@ python -I employer_lookup.py <name> [<name> ...] [--file <search file>] [--recor
       exclude      a finding the person's rules exclude (example: its industry is the arms industry and they exclude
                    direct defence ties): the job stops before any token is spent
       go on        a finding that does not exclude, or the item was found with nothing that touches a rule
-      undecided    no single item matches the name, or a fact needs the person's own rules (example: its country is
-                   a state category's state): the cheap check decides, if a posting fits
+      undecided    no single item matches the name (none, or two with the same name), or a fact needs the person's
+                   own rules (example: its country is a state category's state): the cheap check decides, if a
+                   posting fits
       known        the employer is in the records already: nothing is fetched
     An employer looked up before (the cache) gets its earlier verdict without a request.
     --file: the employers of a search file (collect_postings.py --out). --record: write each finding with its source
@@ -21,13 +22,15 @@ pause of 60 seconds (--wait <seconds>), at most 5 pauses a run; only then is the
 What it reads: the item's industry (P452), country (P17), country of origin (P495), parent (P749) and owner (P127).
 What it finds: defence by the industry or the item's description (arms, defence, military, weapons, munitions),
 a direct tie; a state category's state as the item's country (where it is headquartered) or country of origin
-(where it was founded), a direct tie by the plugin's levels. The person's settings then decide: an exclusion stops
+(where it was founded), a direct tie by the plugin's levels; a state's common names count as one (STATES: "China"
+is "People's Republic of China", "USA" is "United States"). The person's settings then decide: an exclusion stops
 the job here. A finding the settings do not exclude, in a category with the person's own notes (example: "Western
 arms producers are excluded"), is left to the cheap check, since only a model reads the notes. Everything else
 stays unknown: the lookup never writes "clear".
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import datetime
+import http.client
 import json
 import os
 import re
@@ -57,6 +60,11 @@ class Throttled(Exception):
     pass
 
 
+class Shared(Exception):
+    """More than one Wikidata item has the employer's exact name: none of them decides (seen in the 30 Nov 2026 bug
+    hunt: the first of two took an arms maker's industry for a software firm of the same name)."""
+
+
 throttled_once = set()
 PAUSES = 5
 
@@ -75,6 +83,8 @@ def ask(params):
             if problem.code != 429 or attempt == 2:
                 raise Throttled(f"HTTP {problem.code}") from problem
             time.sleep(30)
+        except http.client.HTTPException as problem:  # a cut answer or a bad link: no OSError of its own
+            raise OSError(f"{type(problem).__name__} {problem}"[:200]) from problem
     return {}
 
 
@@ -110,7 +120,9 @@ def facts_of(name, from_dir):
     label = lambda e: (e.get("labels", {}).get("en") or {}).get("value", "")  # noqa: E731
     exact = [i for i in ids if plain(label(items.get(i, {}))) == base]
     starts = [i for i in ids if re.match(re.escape(base) + r"\b", label(items.get(i, {})).lower())]
-    pick = exact[:1] or (starts if len(starts) == 1 else [])
+    if len(exact) > 1:
+        raise Shared(f"{len(exact)} items share the name")
+    pick = exact or (starts if len(starts) == 1 else [])
     if not pick:
         return None
     item = items.get(pick[0])
@@ -128,6 +140,46 @@ def facts_of(name, from_dir):
     return pick[0], label(item), (item.get("descriptions", {}).get("en") or {}).get("value", ""), facts, bool(exact)
 
 
+# A state's common names, read as one (30 Nov 2026): a category's "China" is Wikidata's "People's Republic of China".
+# Whole names only: a word inside a label is no match (a false flag is a wrong sourced finding).
+STATES = {"usa": "united states", "us": "united states", "u.s.": "united states", "u.s.a.": "united states",
+          "united states of america": "united states", "america": "united states",
+          "china": "people's republic of china", "prc": "people's republic of china",
+          "p.r.c.": "people's republic of china",
+          "mainland china": "people's republic of china",
+          "uae": "united arab emirates", "u.a.e.": "united arab emirates", "emirates": "united arab emirates",
+          "uk": "united kingdom", "u.k.": "united kingdom", "britain": "united kingdom",
+          "great britain": "united kingdom",
+          "united kingdom of great britain and northern ireland": "united kingdom",
+          "holland": "netherlands", "kingdom of the netherlands": "netherlands",
+          "russian federation": "russia", "republic of korea": "south korea", "rok": "south korea",
+          "north korea": "democratic people's republic of korea", "dprk": "democratic people's republic of korea",
+          "burma": "myanmar", "ivory coast": "cote d'ivoire",
+          "czech republic": "czechia", "turkiye": "turkey", "republic of turkey": "turkey",
+          "republic of ireland": "ireland", "islamic republic of iran": "iran", "viet nam": "vietnam",
+          "state of israel": "israel", "ksa": "saudi arabia", "kingdom of saudi arabia": "saudi arabia",
+          "state of palestine": "palestine", "palestinian territories": "palestine"}
+
+
+# A state setting that names no single state matches nothing: the lookup says undecided and names the setting.
+AMBIGUOUS = {"korea": "South Korea or North Korea"}
+
+
+def state_name(text):
+    """A state's name as the state check compares it: accents folded, lowercase, a leading "the" and spare spaces
+    dropped, then a common name read as one (STATES). Example: "The USA" -> "united states"."""
+    name = " ".join(jsenv.fold(str(text or "")).replace("\u2019", "'").lower().split())
+    name = name[4:] if name.startswith("the ") else name
+    return STATES.get(name, name)
+
+
+def fault(problem):
+    """A file's fault in a line: its type, and a JSONDecodeError's line and column."""
+    if isinstance(problem, json.JSONDecodeError):
+        return f"{type(problem).__name__} at line {problem.lineno} column {problem.colno}"
+    return type(problem).__name__
+
+
 def judge(env, name, found, rule_set):
     """(verdict, why, checks to record) from the facts against the person's rules."""
     if not found:
@@ -141,10 +193,15 @@ def judge(env, name, found, rule_set):
         checks["defence"] = {"status": "flagged", "level": "direct", "source_url": source,
                              "fact": f"Wikidata ({label}): {'; '.join(defence)[:200]}"}
     # Founded in a state or headquartered there: a direct tie to that state (the plugin's levels).
+    unnamed = []
     for cat, s in rule_set["categories"].items():
-        state = str(s.get("state") or "")
+        state = state_name(s.get("state"))
+        if state in AMBIGUOUS:
+            unnamed.append(f'category {cat}: state "{s.get("state")}" names no single state ({AMBIGUOUS[state]}): set '
+                           "it in the employer rules")
+            continue
         hits = [f"{how} {p}" for how, key in (("headquartered in", "country"), ("founded in", "origin"))
-                for p in facts.get(key, []) if state and p.lower() == state.lower()]
+                for p in facts.get(key, []) if state and state_name(p) == state]
         if hits:
             checks[cat] = {"status": "flagged", "level": "direct", "source_url": source,
                            "fact": f"Wikidata ({label}): {'; '.join(hits)}"}
@@ -152,6 +209,8 @@ def judge(env, name, found, rule_set):
         # Only a prefix match ("Gamma" and "Gamma Defence Systems"): never a finding of its own, only a lead.
         lead = "; ".join(f"{c}: {k['fact']}" for c, k in checks.items()) or "nothing that touches a rule"
         return "undecided", f"not certain it is the same employer: Wikidata {qid} ({label}): {lead}"[:300], {}
+    if not checks and unnamed:
+        return "undecided", f"Wikidata ({label}): " + "; ".join(unnamed)[:250], checks
     if not checks:
         return "go on", f"Wikidata ({label}): nothing that touches a rule", checks
     why = "; ".join(f"{c}: {k['fact']}" for c, k in checks.items())[:300]
@@ -160,6 +219,8 @@ def judge(env, name, found, rule_set):
     # Not excluded by the settings, but the person's own notes for that category may exclude it: a model reads them.
     if any(str(rule_set["categories"].get(c, {}).get("notes") or "").strip() for c in checks):
         return "undecided", why + " | the person's notes for the category decide", checks
+    if unnamed:
+        return "undecided", (why + " | " + "; ".join(unnamed))[:300], checks
     return "go on", why, checks
 
 
@@ -183,22 +244,33 @@ def main():
         sys.exit(f"unknown option {unknown[0]}: employer_lookup.py --help lists them")
     env = jsenv.load(opts.get("--env"), __file__)
     if opts.get("--file"):
-        with open(opts["--file"], encoding="utf-8") as fh:
-            names += [c["name"] for c in json.load(fh).get("companies", [])]
+        try:
+            with open(opts["--file"], encoding="utf-8-sig") as fh:
+                names += [str(c["name"]) for c in json.load(fh).get("companies", []) if c.get("name")]
+        except (OSError, ValueError, AttributeError, TypeError) as problem:
+            sys.exit(f"--file {opts['--file']}: not a search file ({fault(problem)})")
     if not names:
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     cache_path = os.path.join(el.employers_dir(env), "public-lookup.json") if el.employers_dir(env) else ""
     cache = {}
     if cache_path and os.path.isfile(cache_path):
-        with open(cache_path, encoding="utf-8") as fh:
-            cache = json.load(fh)
+        try:
+            with open(cache_path, encoding="utf-8-sig") as fh:
+                cache = json.load(fh)
+        except (OSError, ValueError) as problem:
+            sys.exit(f"{cache_path}: not readable JSON ({fault(problem)})")
+        if not isinstance(cache, dict):
+            sys.exit(f"{cache_path}: not the lookup cache (a JSON object)")
     rule_set = el.rules(env)
     out, throttled, pauses = {}, "", 0
     try:
         wait = float(opts.get("--wait", 60))
     except ValueError:
+        sys.exit("--wait takes seconds")
+    if not 0 <= wait < float("inf"):  # time.sleep refuses a negative or endless pause, after a lookup was done
         sys.exit("--wait takes seconds")
     queue = list(dict.fromkeys(names))
     while queue:
@@ -235,6 +307,10 @@ def main():
                 out[name] = {"verdict": "undecided", "why": f"not looked up: Wikidata {problem}"}
             except (OSError, ValueError) as problem:
                 out[name] = {"verdict": "undecided", "why": f"not looked up: Wikidata {problem}"}
+            except Shared as problem:
+                out[name] = {"verdict": "undecided", "why": f"no single Wikidata item matches the name: {problem}"}
+                if record:
+                    cache[name] = {"date": datetime.date.today().isoformat(), "found": None, **out[name]}
             else:
                 verdict, why, checks = judge(env, name, found, rule_set)
                 out[name] = {"verdict": verdict, "why": why, "item": found[0] if found else ""}

@@ -79,7 +79,7 @@ textarea { min-height: 7rem; resize: vertical; }
 
   <section id="sec-decision" hidden>
     <h2>Allow, or exclude?</h2>
-    <p class="lede">A finding your rules leave to you, or one where your rule is unclear. Your answer covers the whole employer: Allow, and its jobs go on; Exclude, and it joins your excluded employers. Discuss sends the question to Claude, to talk it through in your main session.</p>
+    <p class="lede">A finding your rules leave to you, or one where your rule is unclear. Your answer covers the employer in this finding's category: Allow, and its jobs go on unless another category of it excludes it; Exclude, and it joins your excluded employers. Discuss sends the question to Claude, to talk it through in your main session.</p>
     <div class="list" id="list-decision"></div>
   </section>
 
@@ -123,6 +123,7 @@ textarea { min-height: 7rem; resize: vertical; }
   let db = null;
   let comments = null;
   let sendState = 'off';
+  let drafts = {};  // {question id: text typed and not saved}, kept across a re-render (render)
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -213,9 +214,13 @@ textarea { min-height: 7rem; resize: vertical; }
     }
     if (answer !== 'discuss') { status.textContent = 'Saved. Send your answers to Claude when you are done.'; return; }
     try {
-      // The question's id only (see sendAll); it is counted as sent, so the batch does not list it again.
+      // The question's id only (see sendAll). This answer alone is marked sent, so the batch does not list it again;
+      // the answers saved before it stay unsent, for the Send button.
       const sent = !q.personal && await send(card, `Questions page: please discuss question ${q.id}.`);
-      if (sent) state.sentAt = new Date().toISOString();
+      if (sent) {
+        await db.collection('answers').doc(q.id).set({ answer: 'discuss', at: new Date().toISOString(),
+          sent: new Date().toISOString() }).catch((err) => console.warn('answer not marked sent', q.id, err));
+      }
       status.textContent = sent ? 'Sent to Claude: talk it through in your main session.'
         : 'Saved: Discuss. Claude brings it up in your main session at the next run.';
     } catch (e) {
@@ -301,6 +306,8 @@ textarea { min-height: 7rem; resize: vertical; }
       box.setAttribute('aria-label', q.text || 'Answer');
       box.placeholder = q.placeholder || (q.kind === 'job' ? 'Your answer, in your words' : 'Your answer');
       if (ans) box.value = ans.answer;
+      box.built = box.value;  // the saved answer it shows: render tells a draft by it
+      if (Object.prototype.hasOwnProperty.call(drafts, q.id)) box.value = drafts[q.id];  // typed, not saved yet
       const row = el('div', 'row');
       const b = el('button', 'save', 'Save');
       b.type = 'button';
@@ -309,7 +316,7 @@ textarea { min-height: 7rem; resize: vertical; }
       if (ans) {
         const x = el('button', null, 'Clear');
         x.type = 'button';
-        x.addEventListener('click', () => clear(q, status));
+        x.addEventListener('click', () => { box.value = ''; clear(q, status); });
         row.appendChild(x);
       }
       c.appendChild(box);
@@ -366,6 +373,17 @@ textarea { min-height: 7rem; resize: vertical; }
     const dash = s && /^https:\/\/claude\.ai\//.test(s.dashboard || '') ? s.dashboard : '';
     $('dash-link').hidden = !dash;
     if (dash) $('dash-link').querySelector('a').href = dash;
+    // A snapshot rebuilds every card: what the person typed and did not save yet goes back into its box, with the
+    // focus and the cursor, so a save of one box or a build by Claude never loses another box's text.
+    drafts = {};
+    document.querySelectorAll('[id^="a-"]').forEach((box) => {
+      const id = box.id.slice(2);
+      // Compared with what the box was built with: an answer changed in another tab, or removed, is no draft.
+      if (box.value !== (box.built || '')) drafts[id] = box.value;
+    });
+    const active = document.activeElement;
+    const focus = active && /^a-/.test(active.id || '')
+      ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
     Object.entries(groups).forEach(([kind, qs]) => {
       const list = $('list-' + kind);
       list.replaceChildren();
@@ -380,6 +398,11 @@ textarea { min-height: 7rem; resize: vertical; }
     $('list-done').replaceChildren(...done.map(doneCard));
     $('sec-done').hidden = !done.length;
     $('empty').hidden = open.length > 0;
+    const box = focus && $(focus.id);
+    if (box) {
+      box.focus();
+      try { box.setSelectionRange(focus.start, focus.end); } catch (e) { /* a box with no cursor */ }
+    }
     renderSend();
   }
 

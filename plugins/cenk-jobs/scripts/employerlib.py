@@ -12,8 +12,8 @@ category (its notes) judged it:
   own_level  direct | indirect | none: the level under the person's own rules; none = not counted for them. It never
              leaves the person's files (the usage report and merge copy only the fields as found).
 What a flagged check does comes from the person's EMPLOYER_RULES: action for a direct tie (exclude | discuss |
-allow), indirect for an indirect one (discuss | warn | allow). The default is "discuss" for both: Claude shows the
-finding and the person decides (allow or exclude). The level that counts is own_level when there is one (level_of).
+allow), indirect for an indirect one (exclude | discuss | warn | allow). The default is "discuss" for both: Claude
+shows the finding and the person decides (allow or exclude). The level that counts is own_level when there is one (level_of).
 An employer may also hold "environment": what employee reviews say, {rating, scale, reviews, complaints, source_url,
 checked}, apart from the categories: it is shown to the person and never changes a verdict. "reviews": 0 means someone
 looked and found none, so nobody looks again.
@@ -43,14 +43,18 @@ review finding), history.json ({category: earlier checks}). An entry with no "de
 import copy
 import datetime
 import difflib
+import functools
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
+import unicodedata
 
+import jsenv
 import recordlib
-from trackerlib import PER_EMPLOYER, file_name, write_detail, write_json
+from trackerlib import BOARD_NAME, PER_EMPLOYER, file_name, write_detail, write_json
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLACKLIST = os.path.join(PLUGIN, "data", "blacklist.json")
@@ -72,7 +76,7 @@ SHARED_FIELDS = FOUND_FIELDS + ("checked",)
 OWN_FIELDS = ("own_level", "own_why", "own_checked", "own_rules")  # the second check's: the person's only, never shared
 ENDED = ("rejected", "closed", "declined")  # PIPELINE stages after which an application no longer runs
 ACTIONS = ("exclude", "discuss", "allow")
-INDIRECT_ACTIONS = ("discuss", "warn", "allow")
+INDIRECT_ACTIONS = ("exclude", "discuss", "warn", "allow")
 DECISIONS = ("exclude", "allow")
 ENVIRONMENT_FIELDS = ("rating", "scale", "reviews", "complaints", "source_url", "checked")
 MAX_COMPLAINTS = 6
@@ -83,6 +87,8 @@ LEGAL = re.compile(r"\b(inc|incorporated|ltd|limited|llc|plc|gmbh|ag|bv|nv|sa|sp
                    r"aps|kg|co|corp|corporation|company|se|group|holding|holdings)\b")
 # A board search's site name ends in its source in brackets ("Examplia (ashby)"): never part of the employer's name.
 BOARD_SUFFIX = re.compile(r"\s*\((greenhouse|lever|ashby|smartrecruiters|workable|linkedin)\)\s*$", re.I)
+# The same platforms by their bare name: a login row of one is nobody's own site (excluded_site).
+PLATFORM = re.compile(r"(?i)greenhouse|lever|ashby|smartrecruiters|workable|linkedin")
 
 
 def today():
@@ -90,10 +96,18 @@ def today():
 
 
 def load_json(path, default):
+    """A JSON file, else default when it does not exist. A BOM is read (a file saved by Windows PowerShell 5.1);
+    a file that is no JSON, or not the default's kind (an object for a dict default), ends in one line, exit 1."""
     if not path or not os.path.exists(path):
         return default
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as problem:
+        raise SystemExit(f"{path} is not readable JSON ({type(problem).__name__})")
+    if isinstance(default, dict) and not isinstance(data, dict):
+        raise SystemExit(f"{path} is no JSON object")
+    return data
 
 
 def save_json(path, data):
@@ -104,17 +118,86 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
+def _words(text):
+    """A text as lookup words: accents folded (jsenv.fold: "Müller" -> "muller", never "m ller"), lower case, dots
+    dropped ("N.V." -> "nv"), every run of characters that are no letter or digit one space. A sign or a superscript
+    goes before the fold, which would make letters of it ("Acme" + trade mark sign -> "acmetm")."""
+    text = "".join(" " if unicodedata.category(c).startswith("S")
+                   or unicodedata.decomposition(c).startswith("<super>") else c for c in str(text))
+    return " ".join(re.sub(r"[\W_]+", " ", jsenv.fold(text).lower().replace(".", "")).split())
+
+
+def _cut(words):
+    """Words without the legal forms at their end: "acme holding gmbh" -> "acme". A legal word first or inside the
+    name stays: "se ranking" and "ranking ag" are two employers."""
+    out = words.split()
+    while out and LEGAL.fullmatch(out[-1]):
+        out.pop()
+    return " ".join(out)
+
+
+def _name_keys(name, words):
+    name = BOARD_SUFFIX.sub("", str(name or ""))
+    whole = set()
+    for texts in (re.split(r"[()]", name), [re.sub(r"\([^)]*\)", " ", name)]):
+        k = " ".join(filter(None, (_cut(words(t)) for t in texts)))
+        if len(k) < 2:
+            k = " ".join(filter(None, (words(t) for t in texts)))
+        if len(k) >= 2:
+            whole.add(k)
+    parts = {k for k in (_cut(words(p)) for p in re.findall(r"\(([^)]*)\)", name)) if len(k) >= 2} - whole
+    if not whole and not parts and name.strip():
+        whole.add(" ".join(name.lower().split()))
+    return frozenset(whole), frozenset(parts)
+
+
+@functools.lru_cache(maxsize=8192)
+def name_keys(name):
+    """(whole keys, bracket keys) of an employer name, as frozensets. Whole: the name with its brackets' words
+    ("amazon aws") and without them ("amazon"); bracket: each part in brackets ("aws"). Legal forms are cut at the
+    end of the name and of each part. A whole name that would reduce below 2 characters keeps its legal form ("A Co"
+    -> "a co"); a name with no key so (one letter: "X") is its own key in lower case. A job board's name in brackets
+    is not a part: "Examplia (ashby)" -> "examplia"."""
+    return _name_keys(name, _words)
+
+
 def keys(name):
-    """Lookup keys for an employer name: the name without punctuation and legal forms, plus each part in brackets
-    ("Amazon (AWS)" -> "amazon aws", "amazon", "aws"). A name that would reduce below 2 characters keeps its legal
-    form ("A Co" -> "a co"). A job board's name in brackets is not a part: "Examplia (ashby)" -> "examplia"."""
+    """Every lookup key of an employer name: name_keys' whole and bracket keys ("Amazon (AWS)" -> "amazon aws",
+    "amazon", "aws"). Two names are one employer only by same(): a bracket key alone never joins them."""
+    whole, parts = name_keys(name)
+    return set(whole | parts)
+
+
+def _one(a, b):
+    """Whether two name_keys pairs are one employer: a shared key that is a whole key on at least one side. "Amazon
+    (AWS)" is "AWS" and "Amazon"; "Acme Recruiting (agency)" is not "Beta Staffing (agency)"."""
+    return bool(a[0] & (b[0] | b[1]) or a[1] & b[0])
+
+
+def same(a, b):
+    """Whether two employer names are one employer (see _one)."""
+    return _one(name_keys(a or ""), name_keys(b or ""))
+
+
+def _covers(group, unit):
+    """Whether a group's name_keys pair covers a name's: a key of the name equal to or starting with a group key as
+    whole words, a whole key on at least one side ("Acme" covers "Acme Cloud Services")."""
+    def starts(ks, ms):
+        return any(m == k or m.startswith(k + " ") for k in ks for m in ms)
+    return starts(group[0], unit[0] | unit[1]) or starts(group[1], unit[0])
+
+
+def _legacy_keys(name, parts=False):
+    """The keys as 0.80.1 and earlier made them (a non-ASCII letter dropped, a legal form cut anywhere), the whole
+    name's (with parts=True each bracket part's too): only to read a names.json key written in that form."""
+    name = BOARD_SUFFIX.sub("", str(name or ""))
     out = set()
-    name = BOARD_SUFFIX.sub("", name)
-    parts = [name] + re.findall(r"\(([^)]*)\)", name) + [re.sub(r"\([^)]*\)", " ", name)]
-    for i, part in enumerate(parts):
-        plain = re.sub(r"[^a-z0-9]+", " ", part.lower().replace(".", ""))  # "N.V." -> "nv"
+    texts = [(name, True), (re.sub(r"\([^)]*\)", " ", name), True)]
+    texts += [(p, False) for p in re.findall(r"\(([^)]*)\)", name)] if parts else []
+    for part, whole in texts:
+        plain = re.sub(r"[^a-z0-9]+", " ", part.lower().replace(".", ""))
         k = re.sub(r"\s+", " ", LEGAL.sub(" ", plain)).strip()
-        if len(k) < 2 and (i == 0 or i == len(parts) - 1):  # the whole name, not a part in brackets
+        if len(k) < 2 and whole:
             k = re.sub(r"\s+", " ", plain).strip()
         if len(k) >= 2:
             out.add(k)
@@ -137,13 +220,14 @@ def rules(env):
             merged[key] = default[key]
     state = merged.get("state_category") or {}
     merged["categories"] = {}
+    own_cats = own.get("categories") if isinstance(own.get("categories"), dict) else {}
     for c in CATEGORIES:
         plugin = default.get("categories", {}).get(c, {})
-        s = {k: v for k, v in dict(plugin, **own.get("categories", {}).get(c, {})).items() if k not in ("what", "levels")}
+        mine = own_cats.get(c) if isinstance(own_cats.get(c), dict) else {}  # no object: the plugin's setting
+        s = {k: v for k, v in dict(plugin, **mine).items() if k not in ("what", "levels")}
         merged["categories"][c] = dict(s, **{k: plugin[k] for k in ("what", "levels") if k in plugin})
-    # The person's own filters (example: gambling) count like the shared categories, for them only.
-    merged["categories"].update({c: dict(s) for c, s in own.get("categories", {}).items()
-                                 if c not in CATEGORIES and isinstance(s, dict) and s.get("custom")})
+    # The person's own filters (example: gambling) and another state count like the shared categories, for them only.
+    merged["categories"].update({c: dict(s) for c, s in own_cats.items() if c not in CATEGORIES and _own_category(s)})
     # A state category (israel, or one the person named) takes its what and levels from the state category.
     for s in merged["categories"].values():
         if s.get("state"):
@@ -158,6 +242,21 @@ def rules(env):
     return merged
 
 
+def _own_category(setting):
+    """Whether a category of the person's that the plugin does not know counts: "custom": true, or another state
+    ("state": "<its name>")."""
+    return isinstance(setting, dict) and bool(setting.get("custom") or setting.get("state"))
+
+
+def left_out(env):
+    """The person's categories that count for nothing, with why: [(id, why)]; employer.py rules names each."""
+    own = load_json(env_path(env, "EMPLOYER_RULES"), {})
+    cats = own.get("categories") if isinstance(own.get("categories"), dict) else {}
+    return [(c, "no object" if not isinstance(s, dict) else 'neither "custom": true nor "state"')
+            for c, s in cats.items() if c not in CATEGORIES and not _own_category(s)] + \
+        [(c, "no object") for c, s in cats.items() if c in CATEGORIES and not isinstance(s, dict)]
+
+
 def categories(env):
     """Every category the person's rules check: the shared ones, then their own filters."""
     return list(rules(env)["categories"])
@@ -167,6 +266,22 @@ def level_of(check):
     """The level that counts for the person: the second check's own_level when there is one, else the level as found."""
     own = check.get("own_level")
     return own if own in OWN_LEVELS else (check.get("level") or "direct")
+
+
+def first_link(source):
+    """The first link of a source text, whole, else "": up to the first space, a comma or semicolon after it dropped
+    ("https://a.example/x, https://b.example/y" -> the first one). Commas, apostrophes and a closing bracket inside a
+    link stay ("https://en.wikipedia.org/wiki/Acme_(company)")."""
+    found = re.search(r"https?://\S{1,500}", str(source or ""))
+    return found.group(0).rstrip(",;") if found else ""
+
+
+def counts(check):
+    """Whether a check is a finding that counts: flagged, with a source link and a level as found. The one test of
+    record (which keeps any other flagged check as unknown), decide and excluding; a flagged check with no source
+    written before 0.81.0 counts for nothing either. A missing level reads as direct, as level_of reads it."""
+    return isinstance(check, dict) and check.get("status") == "flagged" \
+        and bool(first_link(check.get("source_url"))) and (check.get("level") or "direct") in FOUND_LEVELS
 
 
 def act_for(setting, level):
@@ -217,7 +332,8 @@ SIMILAR = 0.85  # two lookup keys this alike (difflib ratio) are a possible matc
 MAX_POSSIBLE = 5
 NAMES_ABOUT = ("Lookup table of the cenk-jobs employer records (employer.py): every lookup key of every saved "
                "employer name and alias maps to its entry in EMPLOYER_CHECKS; not_same lists key pairs that are "
-               "different employers, so they are never offered as a possible match again.")
+               "different employers, so they are never offered as a possible match again; older_form lists the keys "
+               "and pairs written before 0.81.0, read in that version's form.")
 
 
 def employers_dir(env):
@@ -248,8 +364,11 @@ def _read_cached(path):
     hit = _FILES.get(path)
     if hit and hit[0] == sig:
         return hit[1]
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as problem:
+        raise SystemExit(f"{path} is not readable JSON ({type(problem).__name__})")
     _FILES[path] = (sig, data)
     return data
 
@@ -282,10 +401,33 @@ def load_names(env):
             {frozenset(p) for p in data.get("not_same") or [] if isinstance(p, list) and len(p) == 2})
 
 
-def save_names(env, names, not_same):
+def load_older(env):
+    """(keys, pairs) of names.json in the form of 0.80.1 and earlier (_legacy_keys): those its "older_form" lists; a
+    file with no "older_form" (one 0.80.1 wrote) is all of that form; none when it does not exist. A read never
+    rewrites the file."""
     path = names_path(env)
+    data = _read_cached(path) if path else None
+    if not isinstance(data, dict):
+        return set(), set()
+    names, pairs = load_names(env)
+    held = data.get("older_form")
+    if not isinstance(held, dict):
+        return set(names), set(pairs)
+    return ({k for k in held.get("names") or [] if isinstance(k, str)},
+            {frozenset(p) for p in held.get("not_same") or [] if isinstance(p, list) and len(p) == 2})
+
+
+def save_names(env, names, not_same, fresh=(), fresh_pairs=()):
+    """Write names.json. Its keys and pairs in the older form stay listed under "older_form" (a file of 0.80.1: all
+    it held before this save); fresh, fresh_pairs: keys and pairs written again now (alias, alias --not), in today's
+    form from now on."""
+    path = names_path(env)
+    older, older_pairs = load_older(env)
+    keep = sorted((older - set(fresh)) & set(names))
+    pairs = sorted(sorted(p) for p in (older_pairs - set(fresh_pairs)) & set(not_same))
     write_json(path, {"_about": NAMES_ABOUT, "names": dict(sorted(names.items())),
-                      "not_same": sorted(sorted(p) for p in not_same)}, 1)
+                      "not_same": sorted(sorted(p) for p in not_same),
+                      "older_form": {"names": keep, "not_same": pairs}}, 1)
     _FILES.pop(path, None)
 
 
@@ -294,47 +436,87 @@ def entry_keys(name, entry):
     return {k for n in [name] + list(entry.get("aliases") or []) for k in keys(n)}
 
 
+def entry_name_keys(name, entry):
+    """(whole keys, bracket keys) of an entry: its name's and its aliases' (name_keys); a key whole for one is whole."""
+    pairs = [name_keys(n) for n in [name] + list(entry.get("aliases") or [])]
+    whole = frozenset().union(*(w for w, _ in pairs))
+    return whole, frozenset().union(*(p for _, p in pairs)) - whole
+
+
 class _Index:
     """The lookup keys of the person's entries and how a name matches them. Built from names.json (when there is one)
-    and the entries' own names and aliases, so a hand-added entry is found too."""
+    and the entries' own names and aliases, so a hand-added entry is found too. A key is whole or a bracket key
+    (name_keys); a match needs a whole key on one side (_one). A names.json key that is neither key of its entry is
+    an alias's (employer.py alias). A key or pair in the older form (load_older) is matched with that form's keys of
+    the name (_legacy_keys); an older form of the entry's own key is left out (its keys today find it)."""
 
-    def __init__(self, employers, names, not_same):
+    def __init__(self, employers, names, not_same, older=(), older_pairs=()):
         self.employers = employers
         self.pos = {n: i for i, n in enumerate(employers)}
-        self.not_same = not_same
-        self.key_to = {k: n for k, n in names.items() if n in employers}
-        for n, e in employers.items():
-            for k in entry_keys(n, e):
-                self.key_to.setdefault(k, n)
-        self.groups = [(n, entry_keys(n, e)) for n, e in employers.items() if e.get("group")]
+        self.older_pairs = set(older_pairs)
+        self.not_same = set(not_same) - self.older_pairs
+        own = {n: entry_name_keys(n, e) for n, e in employers.items()}
+        legacy = {n: {x for m in [n] + list(e.get("aliases") or []) for x in _legacy_keys(m, True)}
+                  for n, e in employers.items()}
+        self.whole_to, self.part_to, self.old_alias_to = {}, {}, {}
+        for k, n in names.items():
+            if n not in employers:
+                continue
+            whole, parts = own[n]
+            if k in parts:
+                self.part_to.setdefault(k, n)
+            elif k in whole or k not in older:
+                self.whole_to.setdefault(k, n)  # an entry's key, or an alias's written in today's form
+            elif k not in legacy[n]:
+                self.old_alias_to.setdefault(k, n)  # an alias's key in the older form
+        for n, (whole, parts) in own.items():
+            for k in whole:
+                self.whole_to.setdefault(k, n)
+            for k in parts:
+                self.part_to.setdefault(k, n)
+        self.key_to = dict(self.old_alias_to, **self.part_to, **self.whole_to)
+        # Who an older-form key is: for a pair written by alias --not before 0.81.0.
+        self.legacy_to = dict(self.old_alias_to)
+        for n, ks in legacy.items():
+            for k in ks:
+                self.legacy_to.setdefault(k, n)
+        self.groups = [(n, own[n]) for n, e in employers.items() if e.get("group")]
         self.memo = {}
 
     def match(self, name):
-        """(entry name, how, possible): exact (a key of the name is a key of an entry), group (a group entry covers the
-        name), possible (see _possible; entry name None) or none."""
+        """(entry name, how, possible): exact (a key of the name is a key of an entry, whole on one side), group (a
+        group entry covers the name), possible (see _possible; entry name None) or none."""
         if name in self.memo:
             return self.memo[name]
-        wanted = keys(name)
-        exact = {self.key_to[k] for k in wanted if k in self.key_to}
+        pair = name_keys(name)
+        wanted = pair[0] | pair[1]
+        exact = {self.whole_to[k] for k in wanted if k in self.whole_to} | \
+            {self.part_to[k] for k in pair[0] if k in self.part_to}
+        old = _legacy_keys(name, True)
+        if not exact:
+            # An alias saved before 0.81.0: its key in that form, matched with the name's keys in that form.
+            exact = {self.old_alias_to[k] for k in old if k in self.old_alias_to}
         if exact:
             out = (min(exact, key=self.pos.get), "exact", [])
         else:
-            cover = [n for n, ks in self.groups if any(m == k or m.startswith(k + " ") for k in ks for m in wanted)]
+            cover = [n for n, ks in self.groups if _covers(ks, pair)]
             if cover:
                 out = (min(cover, key=self.pos.get), "group", [])
             else:
-                possible = self._possible(wanted)
+                possible = self._possible(wanted, old)
                 out = (None, "possible" if possible else "none", possible)
         self.memo[name] = out
         return out
 
-    def _possible(self, wanted):
+    def _possible(self, wanted, old=()):
         """Entries with a key that holds all words of a key of the name as whole words, or the other way round, or is
-        at least SIMILAR alike; pairs in not_same left out. Sorted by name, at most MAX_POSSIBLE."""
+        at least SIMILAR alike; pairs in not_same left out (an older-form pair by the name's older-form keys, old).
+        Sorted by name, at most MAX_POSSIBLE."""
         found = set()
         # A saved employer marked different (alias --not) is never offered, by any of its keys: the pairs are whole
         # names, while a name in brackets adds keys of its own. Seen: after alias --not, check still named it.
         apart = {self.key_to.get(k) for p in self.not_same if p & set(wanted) for k in p if k not in wanted}
+        apart |= {self.legacy_to.get(k) for p in self.older_pairs if p & set(old) for k in p if k not in old}
         sm = difflib.SequenceMatcher(autojunk=False)
         for wk in sorted(wanted):
             ww = set(wk.split())
@@ -360,7 +542,8 @@ def own_index(env, employers):
     sig = (_signature(names_path(env)), len(employers))
     if _INDEX.get("employers") is not employers or _INDEX.get("sig") != sig:
         names, not_same = load_names(env)
-        _INDEX.update(employers=employers, sig=sig, index=_Index(employers, names, not_same))
+        older, older_pairs = load_older(env)
+        _INDEX.update(employers=employers, sig=sig, index=_Index(employers, names, not_same, older, older_pairs))
     return _INDEX["index"]
 
 
@@ -382,23 +565,25 @@ def find_entry(entries, name):
     """The entry of a [{name, aliases}] list (the shared blacklist) or a {name: entry} dict that matches the name, else
     None. An exact match wins; then an entry marked "group": true matches every name that starts with its own (its
     units: "Acme" covers "Acme Cloud Services"). The person's own entries go through find_own."""
-    wanted = keys(name)
-    items = list(entries.items()) if isinstance(entries, dict) else [(e.get("name", ""), e) for e in entries]
+    wanted = name_keys(name or "")
+    items = list(entries.items()) if isinstance(entries, dict) else \
+        [(e.get("name", ""), e) for e in entries if isinstance(e, dict)]
     for entry_name, entry in items:
-        names = [entry_name] + list(entry.get("aliases", []))
-        if any(wanted & keys(n) for n in names):
+        names = [entry_name] + list(entry.get("aliases") or [])
+        if any(_one(wanted, name_keys(n)) for n in names):
             return entry_name, entry
     for entry_name, entry in items:
-        if entry.get("group") and covered_by(name, [entry_name] + list(entry.get("aliases", []))):
+        if entry.get("group") and covered_by(name, [entry_name] + list(entry.get("aliases") or [])):
             return entry_name, entry
     return None, None
 
 
 def covered_by(name, names):
     """A group's name covers the employer's name, a part of it in brackets, or any of them that starts with it as
-    whole words: "Acme" covers "Acme Cloud Services" (and "Nova" also "Nova Path", another company)."""
-    mine = keys(name)
-    return any(m == k or m.startswith(k + " ") for n in names for k in keys(n) for m in mine)
+    whole words: "Acme" covers "Acme Cloud Services" (and "Nova" also "Nova Path", another company). A bracket part
+    on both sides alone never covers (_covers)."""
+    mine = name_keys(name or "")
+    return any(_covers(name_keys(n), mine) for n in names)
 
 
 def status_text(check):
@@ -616,38 +801,88 @@ def apply_repair(env, path, data, changed, base):
     """Write repair-clear's changed merged entries ({name: entry}): the summary backed up, and each split employer's
     checks.json beside itself, then the entries and the summary. base: as in apply_split."""
     recordlib.check_base(env, "employer-checks", base)
-    shutil.copy2(path, f"{path}.before-repair-{today()}.json")
+    backup_checks(path, "repair")  # numbered: a second run on one day keeps the first run's copy
     for name, entry in changed.items():
         old = data["employers"][name]
         if (old.get("details") or {}).get("checks"):
-            detail = detail_path(env, old["details"]["checks"], "checks")
-            shutil.copy2(detail, f"{detail}.before-repair-{today()}.json")
+            backup_checks(detail_path(env, old["details"]["checks"], "checks"), "repair")
         write_entry(env, data, name, entry)
     recordlib.save(env, "employer-checks", data, base, recordlib.caller(), list(changed), indent=1)
 
 
-def decision_for(env, name):
-    """The person's last decision for an employer: its own entry's, else that of a group entry covering it ("Acme",
-    "group": true, covers "Acme Cloud" even when that has an entry of its own). Reads the summary only."""
+def _decision_lists(env, name):
+    """(the decisions of the first group entry covering the name, other than its own entry; its own entry's)."""
     employers = checks_file(env).get("employers", {})
-    _, own = find_own(env, name, employers)
-    if (own or {}).get("decisions"):
-        return own["decisions"][-1]
+    own_name, own = find_own(env, name, employers)
     for entry_name, entry in employers.items():
-        if entry.get("group") and entry.get("decisions") and covered_by(name, [entry_name] + list(entry.get("aliases", []))):
-            return entry["decisions"][-1]
-    return None
+        if entry_name != own_name and entry.get("group") and entry.get("decisions")                 and covered_by(name, [entry_name] + list(entry.get("aliases", []))):
+            return entry["decisions"], (own or {}).get("decisions") or []
+    return [], (own or {}).get("decisions") or []
+
+
+def _in_force(decisions):
+    whole, per = None, {}
+    for d in decisions:
+        if not isinstance(d, dict) or d.get("verdict") not in DECISIONS:
+            continue
+        if d.get("category"):
+            per[d["category"]] = d
+        else:
+            whole, per = d, {}
+    return whole, per
+
+
+def decisions_in_force(env, name):
+    """(employer decision or None, {category: decision}): a decision that names a category covers that category; one
+    with none covers the employer, and replaces every earlier one. Example: exclude (defence), then allow (climate):
+    defence is excluded, climate allowed, any other category judged by the rules. A covering group's decisions come
+    first, then the unit's own: the unit's decision with no category wins (the person allows one unit), its category
+    decision never allows what the group excludes."""
+    group, own = _decision_lists(env, name)
+    whole, per = _in_force(own)
+    if whole:
+        return whole, per
+    whole, out = _in_force(group)
+    for cat, d in per.items():
+        if d["verdict"] == "allow" and ((whole or {}).get("verdict") == "exclude"
+                                        or (out.get(cat) or {}).get("verdict") == "exclude"):
+            continue  # the group excludes it: a unit's category allow does not lift that
+        out[cat] = d
+    return whole, out
+
+
+def _decided(d):
+    why = f" ({d['category']})" if d.get("category") else ""
+    return f"the person decided {d['verdict']} on {d.get('date', '?')}{why}"
+
+
+def group_cover(env, name, employers=None, but=None):
+    """(entry name, summary entry) of the first group entry covering a name, other than the entry named but, else
+    (None, None)."""
+    employers = checks_file(env).get("employers", {}) if employers is None else employers
+    mine = name_keys(name or "")
+    found = [n for n, ks in own_index(env, employers).groups if n != but and _covers(ks, mine)]
+    return (found[0], employers[found[0]]) if found else (None, None)
 
 
 def lookup(env, name, facts=True, history=False, employers=None):
     """Every known check for an employer: {category: dict(check, origin=shared|own)}; own results win. Opens only that
-    employer's checks.json (and history.json with history=True). facts="flagged": see entry_checks."""
+    employer's checks.json (and history.json with history=True). facts="flagged": see entry_checks. A unit with an
+    entry of its own (example: "Acme Cloud" beside the group "Acme") takes the group's check for a category it has
+    no result in."""
     out = {}
     _, shared = find_entry(blacklist().get("employers", []), name)
     for cat, check in (shared or {}).get("checks", {}).items():
         out[cat] = dict(check, origin="shared")
-    _, own = find_own(env, name, employers)
-    for cat, check in entry_checks(env, own or {}, facts, history).items():
+    employers = checks_file(env).get("employers", {}) if employers is None else employers
+    entry_name, own, how, _ = own_match(env, name, employers)
+    mine = dict(entry_checks(env, own or {}, facts, history))
+    if how == "exact" and not (own or {}).get("group"):
+        _, group = group_cover(env, name, employers, entry_name)
+        for cat, check in entry_checks(env, group or {}, facts, history).items():
+            if cat not in mine or (mine[cat].get("status") == "unknown" and check.get("status") != "unknown"):
+                mine[cat] = check
+    for cat, check in mine.items():
         if cat not in out or check.get("status") != "unknown":
             out[cat] = dict(check, origin="own")
     return out
@@ -687,10 +922,13 @@ def check_view(env, name, rule_set=None, full=False, employers=None):
 
 
 def recheck_of(env, name, checks, rule_set):
-    """The categories of an employer whose second check is due; none when the person decided on the employer."""
-    if decision_for(env, name):
+    """The categories of an employer whose second check is due; none when the person decided on the employer, and
+    none in a category they decided (decisions_in_force)."""
+    whole, per = decisions_in_force(env, name)
+    if whole:
         return []
-    return [c for c, k in checks.items() if c in rule_set["categories"] and second_check_due(rule_set, c, k)]
+    return [c for c, k in checks.items() if c in rule_set["categories"] and c not in per
+            and second_check_due(rule_set, c, k)]
 
 
 def decide_due(env, name, checks, rule_set=None):
@@ -723,6 +961,7 @@ def set_own(env, name, cat, own_level, why=""):
     if not found or found.get("status") != "flagged":
         raise SystemExit(f"{name} has no finding in {cat}: a second check judges a finding")
     check = {k: v for k, v in found.items() if k not in ("origin", "history")}
+    check.setdefault("level", level_of({"level": found.get("level")}))  # a shared check with no level reads as direct
     check.update(own_fields(rules(env), cat, own_level, why))
     record(env, name, {cat: check})
     return check
@@ -735,7 +974,7 @@ def running(jobs, pipeline):
     for job in jobs:
         p = pipeline_row(pipeline, job.get("id"))
         if (job.get("status") == "submitted" or job.get("id") in pipeline) and p.get("stage") not in ENDED:
-            out.setdefault(job.get("company", ""), []).append(job)
+            out.setdefault(job.get("company") or "", []).append(job)  # a job with "company": null counts under ""
     return out
 
 
@@ -752,8 +991,8 @@ def at_limit(env, jobs):
         if not isinstance(cap, int) or cap < 1:
             continue
         since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat() if isinstance(days, int) else ""
-        mine = keys(name)
-        sent = sum(1 for j in jobs if j.get("status") == "submitted" and keys(j.get("company") or "") & mine
+        mine = name_keys(name)
+        sent = sum(1 for j in jobs if j.get("status") == "submitted" and _one(name_keys(j.get("company") or ""), mine)
                    and (not since or not j.get("applied") or str(j["applied"])[:10] >= since))
         if sent >= cap:
             out[name] = (cap, sent)
@@ -762,8 +1001,7 @@ def at_limit(env, jobs):
 
 def limit_hit(name, reached):
     """The at_limit() line for an employer name, or "": "Acme: 3 of 3 applications sent (its limit)"."""
-    mine = keys(name or "")
-    hit = next((k for k in reached if keys(k) & mine), "")
+    hit = next((k for k in reached if same(k, name or "")), "")
     return f"{hit}: {reached[hit][1]} of {reached[hit][0]} applications sent (its limit)" if hit else ""
 
 
@@ -780,13 +1018,17 @@ def recheck_running(env, jobs, pipeline, write=True):
     for name, jobs_of in sorted(running(jobs, pipeline).items()):
         if not name:
             continue
-        entry_name, entry = find_own(env, name, employers)
+        entry_name, entry, how, _ = own_match(env, name, employers)
+        # A unit a group covers with no entry of its own: the group's verdict is the one saved for it; a moved one
+        # is saved under the unit's name (the group's changes only under its own).
+        saved = (entry or {}).get("verdict") or "allow"  # a sent application was allowed when it was sent
+        if how != "exact":
+            entry_name, entry = None, None
         checks = lookup(env, name, employers=employers)
         verdict, reasons = decide(env, name, checks, rule_set)
         recheck = recheck_of(env, name, checks, rule_set)
         if recheck:
             reasons = reasons + ["second check due: " + ", ".join(recheck)]
-        saved = (entry or {}).get("verdict") or "allow"  # a sent application was allowed when it was sent
         if verdict != saved and write:
             record(env, entry_name or name, verdict=verdict)
             employers = checks_file(env).get("employers", {})
@@ -866,7 +1108,7 @@ def valid_shared(cat, check):
     if cat not in CATEGORIES or not isinstance(check, dict) or check.get("status") not in ("flagged", "clear"):
         return False
     return check["status"] == "clear" or (check.get("level", "direct") in LEVELS
-                                          and bool(SOURCE_URL.fullmatch(str(check.get("source_url") or ""))))
+                                          and bool(first_link(check.get("source_url"))))  # as counts() reads it
 
 
 def shared_update(env, new=None, apply=False):
@@ -930,7 +1172,10 @@ def shared_update(env, new=None, apply=False):
         if now is None:
             out["dropped"] += 1  # the shared list says nothing now: their own check stays
             continue
-        updates.setdefault(entry_name, {})[cat] = dict(_found(now), checked=now.get("checked") or today())
+        update = dict(_found(now), checked=now.get("checked") or today())
+        if update["status"] == "flagged":
+            update.setdefault("level", "direct")  # valid_shared reads a shared check with no level as direct
+        updates.setdefault(entry_name, {})[cat] = update
         out["updated"].append(item)
     # One question per employer with their opinion, naming every changed category: the page keeps one per employer.
     for entry_name, (entry, items) in asks.items():
@@ -940,7 +1185,8 @@ def shared_update(env, new=None, apply=False):
                    else f"a finding you stated on {entry.get('opinion', '?')}")
         changes = "; ".join(f"{labels.get(i['category'], i['category'])}: {i['was']} -> {i['now']}"
                             + (" (from a quick check)" if i.get("quick") else "") for i in items)
-        out["ask"].append({"employer": entry_name, "category": items[0]["category"], "changes": items,
+        out["ask"].append({"employer": entry_name, "category": items[0]["category"],
+                           "categories": list(dict.fromkeys(i["category"] for i in items)), "changes": items,
                            "setting": setting, "fact": items[0]["fact"], "source": items[0]["source"],
                            "question": f"Shared list update for {entry_name}: {changes}. Your setting: {setting}. "
                                        f"Allow, or exclude?"})
@@ -956,7 +1202,7 @@ def shared_update(env, new=None, apply=False):
 def whole_keys(name):
     """The keys of the whole name only, never of a part in brackets: "Acme Mobile (Examplia)" -> "acme mobile",
     "acme mobile examplia" (not "examplia", which may be another employer's name)."""
-    return keys(re.sub(r"\([^)]*\)", " ", name)) | keys(name.replace("(", " ").replace(")", " "))
+    return set(name_keys(name)[0])
 
 
 def alias(env, saved, other):
@@ -980,7 +1226,7 @@ def alias(env, saved, other):
                              f"(alias or alias --not): nothing changed")
     names, not_same = load_names(env)
     added = sorted(k for k in wanted | entry_keys(name, employers[name]) if names.get(k) != name)
-    save_names(env, dict(names, **{k: name for k in added}), not_same)
+    save_names(env, dict(names, **{k: name for k in added}), not_same, fresh=wanted)  # today's form from now on
     return name, sorted(wanted)
 
 
@@ -996,8 +1242,9 @@ def not_same(env, a, b):
     if ma[1] == mb[1] == "exact" and ma[0] == mb[0]:
         raise SystemExit(f"{a!r} and {b!r} are the same saved employer: nothing changed")
     names, pairs = load_names(env)
-    new = {frozenset((x, y)) for x in ka for y in kb if x != y} - pairs
-    save_names(env, names, pairs | new)
+    asked = {frozenset((x, y)) for x in ka for y in kb if x != y}
+    new = asked - pairs
+    save_names(env, names, pairs | new, fresh_pairs=asked)
     return len(new)
 
 
@@ -1011,6 +1258,8 @@ def environment_finding(reviews, rating=None, scale=5, complaints="", source_url
     if rating in (None, "") or not SOURCE_URL.fullmatch(str(source_url)):
         raise ValueError("a finding with reviews needs rating= and source=<url>")
     rating, scale = float(rating), float(scale)
+    if not (math.isfinite(rating) and math.isfinite(scale)):  # "inf" would be written as Infinity, no JSON
+        raise ValueError("rating and scale are numbers")
     if not 0 < rating <= scale:
         raise ValueError(f"rating {rating:g} is not between 0 and {scale:g}")
     topics = [t.strip() for t in (complaints.split(";") if isinstance(complaints, str) else complaints) if t.strip()]
@@ -1057,12 +1306,13 @@ def excluding(env, name, rule_set=None):
     """What makes the person's rules exclude an employer: [{category, origin, level}], empty when they do not.
     origin: decision (their answer: exclude), shared (a finding from the shared blacklist) or own (their own check)."""
     r = rule_set or rules(env)
-    last = decision_for(env, name)
-    if last:
-        return [{"category": last.get("category", ""), "origin": "decision"}] if last["verdict"] == "exclude" else []
-    out = []
+    whole, per = decisions_in_force(env, name)  # a decision on a category covers that category alone
+    out = ([{"category": "", "origin": "decision"}] if whole and whole["verdict"] == "exclude" else []) + \
+        [{"category": c, "origin": "decision"} for c, d in per.items() if d["verdict"] == "exclude"]
+    if whole:
+        return out
     for cat, check in lookup(env, name, facts="flagged").items():
-        if check.get("status") != "flagged" or cat not in r["categories"]:
+        if not counts(check) or cat not in r["categories"] or cat in per:
             continue
         level = level_of(check)
         if level != "none" and act_for(r["categories"][cat], level) == "exclude":
@@ -1107,7 +1357,7 @@ def _excluded_list(env, jobs, pipeline, employers):
         withdrawn = p.get("stage") == "declined" and p.get("why") == "ethics"
         if job.get("status") != "excluded" and not withdrawn:
             continue
-        row = row_for(job.get("company", ""))
+        row = row_for(job.get("company") or "")
         row["jobs"].append(job.get("title") or job["id"])
         row["withdrawn"] = row["withdrawn"] or withdrawn
         row["note"] = row["note"] or (job.get("outcome") or "").removeprefix("employer excluded: ")
@@ -1129,10 +1379,14 @@ def _excluded_list(env, jobs, pipeline, employers):
     for name, row in rows.items():
         found = excluding(env, name, r)
         checks = lookup(env, name)
-        flagged = [c for c, k in checks.items() if k.get("status") == "flagged"]
-        last = decision_for(env, name) or {}
-        if found and found[0]["origin"] == "decision":
-            by, wanted, since = "your decision", [found[0]["category"]] if found[0]["category"] else flagged, last.get("date", "")
+        flagged = [c for c, k in checks.items() if counts(k)]
+        decided = [f for f in found if f["origin"] == "decision"]
+        if decided:
+            # Every decision that excludes it: each one's category, the findings for one with none; since: the last.
+            whole, per = decisions_in_force(env, name)
+            dates = [d.get("date", "") for d in [whole] + list(per.values()) if d and d["verdict"] == "exclude"]
+            wanted = [c for f in found for c in ([f["category"]] if f["category"] else flagged)]
+            by, wanted, since = "your decision", list(dict.fromkeys(wanted)), max(dates, default="")
         elif found:
             by, wanted, since = "your rules", [f["category"] for f in found], ""
         else:
@@ -1166,9 +1420,18 @@ def excluded_site(site, excluded, companies=()):
     when every employer of the tracker's jobs on it is excluded. A shared platform ("Greenhouse") is nobody's.
     site: a LOGINS row; excluded: excluded_list's rows; companies: the employers of the tracker's jobs on that login."""
     def hit(name):
-        mine = keys(name or "")
-        return next((x for x in excluded if any(mine & keys(n) for n in x["names"])), None) if mine else None
+        mine = name_keys(name or "")
+        return next((x for x in excluded if any(_one(mine, name_keys(n)) for n in x["names"])), None) \
+            if mine[0] or mine[1] else None
     name = site.get("name") or site.get("id") or ""
+    # A job board's row is nobody's own site, even when an excluded employer has the board's name (jobs at LinkedIn
+    # itself): its sign-in serves every employer's jobs on it.
+    # A board search's platform ("Greenhouse") or an employer-site platform's bare name ("Workday") is nobody's too.
+    # A bare platform name is read as the platform: an excluded employer named so ("Lever") has its row left as it is.
+    bare = name.strip()
+    if "·" not in name and (BOARD_NAME.search(name) or BOARD_NAME.search(str(site.get("id") or ""))
+                            or PLATFORM.fullmatch(bare) or PER_EMPLOYER.fullmatch(bare)):
+        return None
     found = hit(name) or (hit(name.split("·")[-1]) if "·" in name else None)
     if found or not companies or not PER_EMPLOYER.search(site.get("id") or name):
         return found
@@ -1178,15 +1441,20 @@ def excluded_site(site, excluded, companies=()):
 
 def decide(env, name, checks, rule_set=None):
     """(verdict, reasons) from the person's rules: exclude | discuss | allow. A 'warn' reason comes with allow, and
-    so does an 'ask' reason (a finding whose level is undecided): the person is asked, nothing waits."""
+    so does an 'ask' reason (a finding whose level is undecided): the person is asked, nothing waits. The person's
+    decisions come first (decisions_in_force): one on a category decides that category, one with none the employer;
+    the other categories go by the rules."""
     r = rule_set or rules(env)
-    last = decision_for(env, name)
-    if last:
-        why = f" ({last['category']})" if last.get("category") else ""
-        return last["verdict"], [f"the person decided {last['verdict']} on {last['date']}{why}"]
-    verdict, reasons = "allow", []
+    whole, per = decisions_in_force(env, name)
+    if whole and not per:
+        return whole["verdict"], [_decided(whole)]
+    decided = ([whole] if whole else []) + list(per.values())
+    verdict = "exclude" if any(d["verdict"] == "exclude" for d in decided) else "allow"
+    reasons = [_decided(d) for d in decided]
+    if whole:
+        return verdict, reasons
     for cat, check in checks.items():
-        if check.get("status") != "flagged" or cat not in r["categories"]:
+        if not counts(check) or cat not in r["categories"] or cat in per:
             continue
         setting = r["categories"][cat]
         label = setting.get("label", cat)
@@ -1218,7 +1486,11 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
         raise SystemExit("EMPLOYER_CHECKS is not set in job-search.env")
     data, base = recordlib.load(env, "employer-checks", {"employers": {}})
     data.setdefault("employers", {})
-    found, summary = find_own(env, name, data["employers"])
+    found, summary, how, _ = own_match(env, name, data["employers"])
+    if how != "exact":
+        # What is said about a unit a group covers ("Acme Cloud" beside the group "Acme") is the unit's own entry;
+        # the group's record changes only under its own name.
+        found, summary = None, None
     entry = expand_entry(env, summary, SCOPES) if summary else {}
     entry.setdefault("checks", {})
     known = categories(env) if checks else []
@@ -1226,6 +1498,15 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
         if cat not in known:
             raise SystemExit(f"unknown category {cat!r}: one of {', '.join(known)}")
         check = {k: v for k, v in check.items() if k != "origin" and v not in (None, "")}
+        if check.get("status") == "flagged" and check.get("source_url"):
+            check["source_url"] = first_link(check["source_url"])  # a list or a trailing space: its first link
+            if not check["source_url"]:
+                del check["source_url"]
+        if check.get("status") == "flagged" and not counts(check):
+            # A flagged check always has its source link and a level: without them it is a lead, kept as unknown
+            # with its fact, and never counts.
+            check = {k: v for k, v in check.items() if k in ("fact", "basis", "quick", "checked")}
+            check["status"] = "unknown"
         check.setdefault("checked", today())
         old = entry["checks"].get(cat)
         # An "unknown" never replaces a result someone already found (flagged or clear).
@@ -1290,7 +1571,7 @@ def classify(criterion, finding):
     head = (criterion or "").strip()
     if NOT_A_FLAG.search(head):
         return None, None
-    m = re.match(r"([ABU])(\d)?", head)
+    m = re.match(r"([ABU])(\d)?(?![\w/-])", head)  # a code as a whole token: "Animal testing", "A/B" are words
     if m:
         code = m.group(1) + (m.group(2) or "") if m.group(1) == "U" else m.group(1)
         if code in CODES:

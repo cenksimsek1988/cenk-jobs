@@ -45,6 +45,8 @@ def segment(job):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
+        sys.stdout.reconfigure(encoding="utf-8")  # a folder path is read by the caller: as it is, never a traceback
     args = sys.argv[1:]
     explicit = None
     if "--env" in args:

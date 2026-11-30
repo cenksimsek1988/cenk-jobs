@@ -29,15 +29,21 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib  # noqa: E402
+from build_cv import file_words, print_pdf, why  # noqa: E402  (one Chrome lookup and one file-name rule with the CVs)
 
+cli.helped(__doc__, __file__)
+if hasattr(sys.stdout, 'reconfigure'):  # the PDF's path is read by the caller: as it is, never a traceback
+    sys.stdout.reconfigure(encoding='utf-8')
 _ARGS = sys.argv[1:]
+if '--env' in _ARGS and _ARGS.index('--env') + 1 >= len(_ARGS):
+    sys.exit(cli.usage(__doc__, __file__))
 ENV = jsenv.load(_ARGS[_ARGS.index('--env') + 1] if '--env' in _ARGS else None, __file__)
 WHO = profilelib.person(ENV)
 if not WHO['name']:
@@ -46,7 +52,6 @@ if not WHO['name']:
 PERSON = WHO['name']
 FILE_PREFIX = ENV.file_prefix(PERSON)
 
-CHROME = ENV.get('CHROME') or r'C:\Program Files\Google\Chrome\Application\chrome.exe'
 OUT_DIR = ENV.path('LETTERS_DIR')
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -82,8 +87,12 @@ def variant_title(variant):
     folder = ENV.path('CV_VERSIONS_DIR')
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith('.json') and name[0].isdigit() and key(name) == key(variant):
-            with open(os.path.join(folder, name), encoding='utf-8') as f:
-                return json.load(f).get('title', '')
+            try:
+                with open(os.path.join(folder, name), encoding='utf-8-sig') as f:
+                    data = json.load(f)
+            except (OSError, ValueError) as problem:
+                raise SystemExit(f'{name}: not readable as JSON ({why(problem)})') from None
+            return data.get('title', '') if isinstance(data, dict) else ''
     raise SystemExit(f'No CV version matches --variant {variant!r} in {folder}')
 
 
@@ -97,7 +106,7 @@ def write_back(path, job_id, paths):
         try:
             with open(path, 'rb') as f:
                 raw = f.read()
-            prepared = json.loads(raw.decode('utf-8'))
+            prepared = json.loads(raw.decode('utf-8-sig'))
         except (OSError, ValueError) as problem:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
             raise SystemExit(f'{path}: not readable as JSON any more ({type(problem).__name__}): the PDF is '
                              'written, letter_txt and letter_pdf are not written back') from None
@@ -111,7 +120,7 @@ def write_back(path, job_id, paths):
         if all(job.get(key) == value for key, value in paths.items()):
             return False
         job.update(paths)
-        lines = raw.decode('utf-8').splitlines()
+        lines = raw.decode('utf-8-sig').splitlines()
         indent = (len(lines[1]) - len(lines[1].lstrip(' '))) if len(lines) > 1 else 0
         with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
             json.dump(prepared, f, ensure_ascii=False, indent=indent or 1)
@@ -147,12 +156,18 @@ def main():
     if a.job_file or a.job:
         if not (a.job_file and a.job) or a.company or a.role:
             raise SystemExit('--job-file <prepared json> --job <id> together, without --company and --role')
-        with open(from_home(a.job_file), encoding='utf-8') as f:
-            prepared = json.load(f)
-        if not isinstance(prepared, dict):
+        try:
+            with open(from_home(a.job_file), encoding='utf-8-sig') as f:
+                prepared = json.load(f)
+        except (OSError, ValueError) as problem:
+            raise SystemExit(f'{a.job_file}: not readable as JSON ({why(problem)}): no letter built') \
+                from None
+        jobs = prepared.get('jobs') if isinstance(prepared, dict) else None
+        if not isinstance(jobs, list):
             raise SystemExit(f'{a.job_file}: not a prepared-jobs file')
-        job = next((j for j in prepared.get('jobs', []) if str(j.get('id')) == a.job), None)
-        if job is None or not prepared.get('company') or not job.get('title'):
+        job = next((j for j in jobs if isinstance(j, dict) and str(j.get('id')) == a.job), None)
+        if job is None or not isinstance(prepared.get('company'), str) or not prepared['company'] \
+                or not isinstance(job.get('title'), str) or not job['title']:
             raise SystemExit(f'{a.job_file}: no job {a.job!r} with a title, or no company name')
         a.company, a.role = prepared['company'], job['title']
     elif a.write_back:
@@ -160,16 +175,27 @@ def main():
     elif not (a.company and a.role):
         raise SystemExit('--company and --role, or --job-file and --job')
     title = a.title if a.title is not None else (variant_title(a.variant) if a.variant else ENV.get('LETTER_TITLE', ''))
-    with open(from_home(a.body), encoding='utf-8') as f:
-        text = f.read().strip()
+    try:
+        with open(from_home(a.body), encoding='utf-8-sig') as f:
+            text = f.read().strip()
+    except (OSError, ValueError) as problem:
+        raise SystemExit(f'{a.body}: the body is not readable as UTF-8 text ({type(problem).__name__}): no letter '
+                         'built') from None
     paras = [p.strip() for p in re.split(r'\n\s*\n', text) if p.strip()]
+    if not paras:
+        raise SystemExit(f'{a.body}: the body file is empty: no letter built')
     body = '\n'.join('<p>' + html.escape(p).replace('\n', '<br>') + '</p>' for p in paras)
     page = PAGE.format(date=datetime.date.today().strftime('%d %B %Y'), title=html.escape(title), company=html.escape(a.company),
                        role=html.escape(a.role), body=body, name_on_cv=html.escape(WHO['name_on_cv']),
                        contact=html.escape(WHO['contact_line']), person=html.escape(PERSON))
     out_dir = from_home(a.out_dir)
     os.makedirs(out_dir, exist_ok=True)
-    slug = re.sub(r'[^A-Za-z0-9]+', '-', a.company).strip('-')[:40] or 'Company'
+    # Accents folded to their plain letters (an umlaut-u name gives the same slug as its plain-u twin); a name that
+    # loses a letter or digit with no plain form (Cyrillic, Greek) gets a short hash of itself, so two such names
+    # never share a file. Punctuation and signs outside ASCII are dropped with no hash.
+    slug = re.sub(r'[^A-Za-z0-9]+', '-', ' '.join(file_words(a.company))).strip('-')[:40] or 'Company'
+    if any(c.isalnum() and not c.isascii() for c in jsenv.fold(a.company)):
+        slug += '-' + hashlib.sha256(a.company.encode('utf-8')).hexdigest()[:8]
     out = os.path.join(out_dir, FILE_PREFIX + '-Cover-Letter-' + slug + '.pdf')
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, 'letter.html')
@@ -178,9 +204,7 @@ def main():
             f.write(page)
         # Chrome gets an absolute path in its own temp folder: a relative one is resolved from Chrome's working
         # folder, not ours, so the PDF could land elsewhere while an old file at the target looked fine.
-        subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + os.path.join(tmp, 'p'),
-                        '--no-pdf-header-footer', '--print-to-pdf=' + made, 'file:///' + src.replace('\\', '/')],
-                       check=True, timeout=120, capture_output=True)
+        print_pdf(ENV, src, made)
         with open(made, 'rb') if os.path.isfile(made) else open(os.devnull, 'rb') as f:
             printed = f.read()
         if printed[:4] != b'%PDF':

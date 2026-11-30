@@ -29,7 +29,8 @@ sys.path.insert(0, HERE)
 import choices  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import capped, companies, expand_row, known_pairs  # noqa: E402
+import recordlib  # noqa: E402
+from trackerlib import ENDED_STAGE, capped, companies, expand_row, known_pairs, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -61,34 +62,58 @@ def log_path(env):
                                                                                  "reply-feedback.jsonl")
 
 
+_READ = {}  # the log's fingerprint and the lines it could not read, as read_log found them (write_log keeps both)
+
+
 def read_log(env):
-    """{job id: line}, the newest line per job."""
-    out = {}
+    """{job id: line}, the newest line per job. A line that is no JSON, or no job's line, is kept as it is for the
+    next write, never dropped."""
+    out, odd = {}, []
+    path = log_path(env)
     try:
-        with open(log_path(env), encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict) and row.get("job"):
-                    out[row["job"]] = row
-    except OSError:
-        pass
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except FileNotFoundError:
+        raw = None
+    except OSError as e:
+        sys.exit(f"{path} is not readable ({type(e).__name__})")
+    # Lines end at "\n" only: a company name may hold U+2028 or \x1c, which json.dumps writes as they are.
+    for line in (raw or b"").decode("utf-8-sig", errors="replace").split("\n"):
+        line = line.removesuffix("\r")
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        if isinstance(row, dict) and row.get("job"):
+            out[row["job"]] = row
+        elif line.strip():
+            odd.append(line)
+    _READ[path] = (recordlib._sha(raw), odd)  # the bytes read above: a line appended after them moves it
     return out
 
 
 def write_log(env, rows):
+    """The log written whole through a tmp file and one replace; refused (STALE, exit 3) when it changed since
+    read_log read it: another session's line is never lost."""
     path = log_path(env)
+    base, odd = _READ.get(path, ("", []))
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        for row in sorted(rows.values(), key=lambda r: (r.get("date", ""), r["job"])):
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    with recordlib.locked(env, path):  # one writer from the check to the replace
+        if recordlib.fingerprint(path) != base:
+            recordlib.stale(env, path)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            for line in odd:
+                fh.write(line + "\n")
+            for row in sorted(rows.values(), key=lambda r: (r.get("date", ""), r["job"])):
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        os.replace(tmp, path)
 
 
-def tracker_jobs(env):
+def tracker_rows(env):
+    """(the store, {job id: (company, the summary row)}): no job's detail or prep file is read here."""
     st = jobstore.open(env)
-    return {j["id"]: (c.get("name", ""), st.full(j)) for c, j in st.pairs("all") if j.get("id")}
+    return st, {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("all") if j.get("id")}
 
 
 def line_of(job_id, company, job, outcome, not_fit):
@@ -106,12 +131,12 @@ def add(env, rest):
     # The one key add takes; another is refused, and a not_fit over 120 characters too (0.68.0): nothing written.
     pairs = known_pairs(rest[2:], ("not_fit",), False, "feedback.py add")
     not_fit = capped("not_fit text", next((v for k, v in pairs if k == "not_fit"), ""), False)
-    jobs = tracker_jobs(env)
+    st, jobs = tracker_rows(env)
     if rest[0] not in jobs:
         sys.exit(f"{rest[0]}: not in the tracker")
     rows = read_log(env)
-    company, job = jobs[rest[0]]
-    rows[rest[0]] = line_of(rest[0], company, job, rest[1], not_fit)
+    company, row = jobs[rest[0]]
+    rows[rest[0]] = line_of(rest[0], company, st.full(row), rest[1], not_fit)  # this job's files only
     write_log(env, rows)
     print(f"feedback {rest[0]}: {rest[1]} ({rows[rest[0]]['role_type']}, {rows[rest[0]]['variant'] or 'no variant'})")
 
@@ -125,8 +150,17 @@ def silent(env, rest):
         days = int(rest[i + 1])
     cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
     rows = read_log(env)
-    quiet = [(i, c, j) for i, (c, j) in tracker_jobs(env).items()
-             if j.get("status") == "submitted" and str(j.get("applied") or "9999") <= cutoff and i not in rows]
+    st, jobs = tracker_rows(env)
+    pipeline = st.pipeline("all")
+
+    def replied(job_id):
+        """A reply recorded without a line here: an outcome, Moving forward, or a hiring step."""
+        entry = pipeline_entry(pipeline, job_id)
+        return entry.get("stage") in ENDED_STAGE + ("approved",) or bool(entry.get("steps"))
+    # The summary row says sent and when; only those jobs' files are read.
+    quiet = [(i, c, st.full(j)) for i, (c, j) in jobs.items()
+             if j.get("status") == "submitted" and str(j.get("applied") or "9999") <= cutoff and i not in rows
+             and not replied(i)]
     for i, c, j in quiet:
         print(f"{i} | {c} | {j.get('title', '')} | applied {j.get('applied')}")
         if "--add" in rest:

@@ -1,13 +1,15 @@
 """Variants: which model and effort each step of a run uses, rotated over runs to compare their token cost, and the
 good-fit count each run is judged by. Off until the person turns it on.
 
-python -I variants.py current            the variant for this run: the one after the last run's in the rotation, or
+python -I variants.py current            the variant for this run: inside a run (its start row the newest run row)
+                                         that run's own, else the one after the last run's in the rotation, or
                                          "default" when variants are off or not set up
 python -I variants.py models [<name>]    {step: {model, effort}} of that variant (default: this run's) as JSON, for
                                          screen-and-prepare.js's args.models; "{}" for default; a fit step's
                                          "prompt" (below) goes with them
 python -I variants.py count [--days 7]   for each finished run at least <days> days old and not counted yet: its
-                                         good-fit jobs, logged once as a "run-result" row (variant, good_fit)
+                                         good-fit jobs, logged once as a "run-result" row (variant, good_fit); a run
+                                         closed by the next start is not measured
 python -I variants.py show               each variant's runs, good-fit jobs and the runs still to count
 python -I variants.py funnel <result>    log one run's funnel numbers from the workflow's result (JSON): how many
                                          employers each of the fit check and the cheap employer check ran on and
@@ -47,7 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import flat_jobs  # noqa: E402
+from trackerlib import DETAILS, flat_jobs  # noqa: E402,F401
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -62,45 +64,102 @@ DROPPED = ("skipped", "excluded")
 
 
 def load_json(path, default):
+    """The file's JSON object, or default when there is none; one that is no JSON object is one line and exit 1."""
     if not os.path.isfile(path):
         return default
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        sys.exit(f"{path}: not a readable JSON object")
+    return data
 
 
 def variants_file(env):
     return env.path("VARIANTS") if env.get("VARIANTS") else os.path.join(env.home, "apply", "variants.json")
 
 
-def usage_rows(env):
+def usage_rows(env, strict=False):
+    """(path, rows) of the usage log. A line that is no JSON object is left out: a cut last line (a write stopped
+    mid-line) silently, any other named once on stderr. strict (run.py start, which cannot tell then whether a run is
+    open): a line that is no JSON raises ValueError, as before."""
     path = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
     if not os.path.isfile(path):
         return path, []
     with open(path, encoding="utf-8") as fh:
-        return path, [json.loads(line) for line in fh if line.strip()]
+        lines = [line for line in fh if line.strip()]
+    if strict:
+        return path, [json.loads(line) for line in lines]
+    rows, broken = [], 0
+    for n, line in enumerate(lines, 1):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+            if n == len(lines):
+                continue  # a cut last line
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            broken += 1
+    if broken:
+        print(f"{path}: {broken} line(s) not a JSON object: left out", file=sys.stderr)
+    return path, rows
+
+
+CLOSED_BY_NEXT = "no end row: closed by the next start"  # run.py start's note on the stopped row it logs
 
 
 def runs(rows):
-    """[(start, end, variant)]: each run from its "started" row to its ok, failed or stopped row."""
+    """[(start, end, variant)]: each run from its "started" row to its ok, failed or stopped row. A run that died
+    (its end row run.py start's "closed by the next start") ends RUN_HOURS after its own start: its measures stop
+    there. Example: started Monday 19:02, closed by the start of Wednesday 19:00: Monday 19:02 to Tuesday 01:02. A run
+    row with no time is left out."""
     out, start = [], None
     for r in rows:
-        if r.get("step") != "run":
+        if r.get("step") != "run" or not isinstance(r.get("time"), str):
             continue
         if r.get("result") == "started":
             start = r
         elif start:
-            out.append((start["time"], r["time"], start.get("variant") or "default"))
+            end = r["time"]
+            if r.get("note") == CLOSED_BY_NEXT:
+                from export_dashboard import RUN_HOURS  # a start this old with no end row did not finish
+                try:
+                    cut = datetime.datetime.fromisoformat(start["time"][:19]) + datetime.timedelta(hours=RUN_HOURS)
+                    end = min(end, cut.isoformat(timespec="seconds"))
+                except ValueError:
+                    pass
+            out.append((start["time"], end, start.get("variant") or "default"))
             start = None
     return out
 
 
 def current(conf, rows):
+    """This run's variant: inside a run (the newest run row is its "started" one), that row's; else the one after the
+    last run's in the rotation. Example: rotation a, b; the run that started with b asks: b."""
     rotation = [v for v in conf.get("rotation") or [] if v in (conf.get("variants") or {})]
     if not conf.get("on") or not rotation:
         return "default"
+    newest = next((r for r in reversed(rows) if r.get("step") == "run"), None)
+    if newest and newest.get("result") == "started":
+        return newest.get("variant") if newest.get("variant") in rotation else "default"
     used = [r.get("variant") for r in rows if r.get("step") == "run" and r.get("result") == "started"]
     last = next((v for v in reversed(used) if v in rotation), None)
     return rotation[(rotation.index(last) + 1) % len(rotation)] if last else rotation[0]
+
+
+def with_history(st, job):
+    """(the job with its history, read): a split tracker's summary row holds none, its detail file does (as
+    reposts.Index reads it). A detail file that cannot be read: the row as it is, and False."""
+    if job.get("history") or not job.get(DETAILS):
+        return job, True
+    try:
+        return dict(job, history=st.full(job).get("history") or []), True
+    except jobstore.UNREADABLE:
+        return job, False
 
 
 def good_fit(jobs, start, end):
@@ -182,14 +241,32 @@ def main():
         del args[i:i + 2]
     if not args or args[0] not in ("current", "models", "count", "show", "funnel", "order"):
         sys.exit(cli.usage(__doc__, __file__))
+    days = 7
+    if args[0] == "count" and "--days" in args:  # checked before any file is read
+        given = args[args.index("--days") + 1:][:1]
+        if not given or not given[0].isdecimal() or not given[0].isascii():
+            sys.exit(cli.usage(__doc__, __file__))
+        days = int(given[0])
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # a variant's name is the person's own text
     env = jsenv.load(env_arg, __file__)
-    conf = load_json(variants_file(env), {})
+    # Only current, models and show use the variants file: order and funnel go on without it.
+    conf = load_json(variants_file(env), {}) if args[0] in ("current", "models", "show") else {}
+    rotation, named = conf.get("rotation"), conf.get("variants")
+    if rotation is not None and not (isinstance(rotation, list) and all(isinstance(v, str) for v in rotation)):
+        sys.exit(f"{variants_file(env)}: rotation is a list of variant names: got {rotation!r}"[:300])
+    if named is not None and not isinstance(named, dict):
+        sys.exit(f"{variants_file(env)}: variants is an object of variant names")
     log_path, rows = usage_rows(env)
     if args[0] == "funnel":
         if len(args) < 2:
             sys.exit("variants.py funnel <the workflow's result, a JSON file>")
-        with open(args[1], encoding="utf-8") as fh:
-            result = json.load(fh)
+        try:
+            with open(args[1], encoding="utf-8-sig") as fh:
+                result = json.load(fh)
+        except (OSError, ValueError):
+            sys.exit(f"variants.py funnel: {args[1][:80]} is not a readable JSON file")
         result = result.get("result", result) if isinstance(result, dict) else result
         now = datetime.datetime.now().replace(microsecond=0).isoformat()
         if isinstance(result, dict) and isinstance(result.get("fit_ran"), int):
@@ -200,9 +277,9 @@ def main():
             row = {"time": now, "step": "funnel", "result": "ok", "fit_runs": result["fit_ran"],
                    "fit_stops": result["fit_stops"], "quick_runs": int(result.get("quick_ran") or 0),
                    "quick_stops": int(result.get("quick_stops") or 0)}
-        elif isinstance(result, list):
+        elif isinstance(result, list) and all(isinstance(r, dict) for r in result):
             # 0.64.0: the list ends with the run's counts (counts: true), which is no employer.
-            result = [r for r in result if not (isinstance(r, dict) and r.get("counts") is True)]
+            result = [r for r in result if r.get("counts") is not True]
             row = {"time": now, "step": "funnel", "result": "ok",
                    "fit_runs": sum(1 for r in result if r.get("fit_ran")),
                    "fit_stops": sum(1 for r in result if r.get("fit_ran") and not r.get("fits")),
@@ -237,8 +314,19 @@ def main():
                          f"prompt, {' or '.join(FIT_PROMPTS)}")
         print(json.dumps(steps))
     elif args[0] == "count":
-        days = int(args[args.index("--days") + 1]) if "--days" in args else 7
-        jobs = jobstore.open(env).jobs("all")
+        st = jobstore.open(env)
+        jobs, unread = [], []
+        for j in st.jobs("all"):
+            job, read = with_history(st, j)
+            jobs.append(job)
+            if not read:
+                unread.append(str(j.get("id", "")))
+        if unread:
+            # A run counted now would be logged once with too few good-fit jobs: none is counted until they read.
+            for job_id in unread:
+                print(f"{job_id}: history not read (its detail file): no run counted now", file=sys.stderr)
+            print("0 run(s) counted")
+            return
         counted = {r.get("run") for r in rows if r.get("step") == "run-result"}
         today = datetime.date.today()
         new = []

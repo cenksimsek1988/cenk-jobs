@@ -9,6 +9,8 @@ Examples: 87,920 USD a year -> 87.92 thousand -> 88 -> 90 -> 90,000; 6,667 EUR a
 Used by fx.py, which prints the typed figure for the session, the funnel and the brief.
 figure() reads a pay figure's own text (a job's pay, from PAY_TABLE) and typed_of() rounds it in its own currency and
 period: workflow_args.py writes that as the job's pay_typed, and track.py sync checks a prepared salary against it.
+That reading takes a posting's text as written: groups of three after "." or "," are thousands ("75.000" is 75000).
+fx.py takes an amount typed for a form by its own, stricter rule: such a form is refused there.
 """
 import math
 import re

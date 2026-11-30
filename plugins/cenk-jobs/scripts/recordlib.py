@@ -22,20 +22,31 @@ save reads the file's fingerprint (the sha256 of its bytes) again. When it moved
 the rows the command changed, so an older row never blocks a write (records.py check names those): a value outside
 its vocabulary or of the wrong type, a job made submitted with no applied date, a job made waiting with no waits_on.
 A fault refuses the write: "REFUSED: apply/targets.json: J7 status: 'sent' is not one of ...", exit 1. Else it
-writes a tmp file plus os.replace (which keeps the file's Drive id), in the file's own indent, line endings and final
-newline, and appends {rev, at, script, file, ids} to the change log: ids are the rows that changed (the first 50, with
-"more": <n> past them). A write whose data equals the file's is no write: nothing is written or logged. A command that
-writes two files saves them with save_many: every base and every change is checked before the first write. A writer
-that writes detail files before the main file calls check_base first. rev counts the log's lines; two sessions
-writing at the same moment may log one rev twice (the log is a record of writes, not a lock).
+writes a tmp file of its own process plus os.replace (which keeps the file's Drive id), in the file's own indent, line
+endings and final newline, and appends {rev, at, script, file, ids} to the change log: ids are the rows that changed
+(the first 50, with "more": <n> past them). Every tmp of a write is made before its first replace: a tmp that
+cannot be made (a full disk, a read-only folder) writes nothing: "<file>: cannot be written (<fault>): nothing
+written", exit 1. A replace another program blocks (Windows: the file held open) is tried for about a second, then
+"STALE: ... cannot be written now ...: not written; written: <the files of this write already replaced>", exit 3;
+another fault of a replace: its line, exit 1. A killed writer's tmp is removed by the next write of the file. The
+check and the write hold the file's lock (locked, below): a second writer waits, then reads the moved base and ends
+STALE; the system frees a killed writer's lock; the empty <file>.lock stays beside the record. A changes.jsonl held
+open for about a second: "written, not logged: <file>", and the write goes on. A write whose data
+equals the file's is no write: nothing is written or logged. A command that writes two files saves them with
+save_many: every base and every change is checked before the first write. A writer that writes detail files before
+the main file calls check_base first. rev counts the log's lines; two writers of different files at the same moment
+may log one rev twice.
 """
+import contextlib
 import copy
 import datetime
+import errno
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMAS = os.path.normpath(os.path.join(HERE, "..", "templates", "schemas"))
@@ -83,11 +94,18 @@ def shown(env, file):
 
 
 def _read(file):
-    try:
-        with open(file, "rb") as f:
-            return f.read()
-    except FileNotFoundError:
-        return None
+    """A file's bytes, None when it does not exist. Windows refuses the open for the moment another writer replaces
+    the file: tried again for about a second (seen: one of two writers of one record ended in a traceback here)."""
+    for n in range(REPLACE_TRIES):
+        try:
+            with open(file, "rb") as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if n + 1 == REPLACE_TRIES:
+                raise
+            time.sleep(0.05)
 
 
 def _sha(raw):
@@ -128,6 +146,123 @@ def check_base(env, kind, base):
         stale(env, file)
 
 
+# One writer at a time (0.81.0): the seconds a writer waits for another's write (CENK_JOBS_LOCK_WAIT: a test's
+# shorter wait), and the wait of an inner lock taken out of order. A write holds its lock for milliseconds, the
+# archive's sweep for a few seconds.
+LOCK_WAIT = float(os.environ.get("CENK_JOBS_LOCK_WAIT") or 10)
+LOCK_INNER_WAIT = 1.0
+_held = {}  # a lock file's path, case folded: [how many times this process holds it, its open fd; None: no lock]
+_REFUSED = {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}  # another process holds the lock
+# Windows locks a byte, and a locked byte cannot be read: the byte locked is far past the empty file's end, so a
+# copy, a backup or the sync client reads the lock file while it is held (measured on NTFS and on Drive's disk,
+# 30 Nov 2026: with byte 0 locked a read was a PermissionError).
+_LOCK_AT = 1 << 30
+
+
+def busy(env, file):
+    sys.stderr.write(f"STALE: {shown(env, file)} is being written by another session: run the command again\n")
+    raise SystemExit(STALE_EXIT)
+
+
+def _os_lock(fd):
+    """The operating system's lock on the open lock file, without waiting: OSError when it is refused."""
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, _LOCK_AT, 0)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _os_unlock(fd):
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, _LOCK_AT, 0)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass  # the close below frees it
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def _take_lock(env, file, wait):
+    """The open fd of <file>.lock, locked; None when this disk or folder takes no lock (the base check alone, as
+    before 0.81.0: the write itself says what is wrong with a folder it cannot write)."""
+    lock = file + ".lock"
+    try:
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR)
+    except OSError:
+        return None
+    end = time.monotonic() + wait
+    while True:
+        try:
+            _os_lock(fd)
+            return fd
+        except OSError as problem:
+            if problem.errno not in _REFUSED:  # a disk that takes no file lock
+                _os_unlock(fd)
+                return None
+        if time.monotonic() >= end:
+            _os_unlock(fd)
+            busy(env, file)
+        time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def locked(env, *files):
+    """Hold each file's lock for one check-and-replace, so two writers never both pass the base check: the second
+    waits, then reads a moved base and ends STALE. The lock is the operating system's on <file>.lock beside the
+    record, an empty file that stays: removing it would let a writer waiting on the old file and one that made a new
+    file both hold "the" lock. The system frees it when its holder ends, killed or not. One still held after
+    LOCK_WAIT seconds ends "STALE: ... is being written by another session", exit 3. The locks are taken in sorted
+    order and may be taken again inside (a write within a write of this process). The outer locked names every file
+    of the write: an inner one asking for a file that sorts below one held waits LOCK_INNER_WAIT only, so two writers
+    never wait on each other for the whole wait.
+
+        with recordlib.locked(env, recordlib.path(env, "jobs")):
+            ...  # read the base again, check it, write every file of this write
+    """
+    taken = []
+    try:
+        for file in sorted({os.path.abspath(f) for f in files}, key=os.path.normcase):
+            key = os.path.normcase(file)
+            if key in _held:
+                _held[key][0] += 1
+            else:
+                wait = min(LOCK_WAIT, LOCK_INNER_WAIT) if any(k > key for k in _held) else LOCK_WAIT
+                _held[key] = [1, _take_lock(env, file, wait)]
+            taken.append(file)
+        yield
+    finally:
+        for file in reversed(taken):
+            key = os.path.normcase(file)
+            _held[key][0] -= 1
+            if not _held[key][0]:
+                fd = _held.pop(key)[1]
+                if fd is not None:
+                    _os_unlock(fd)
+
+
+def _remove(path):
+    for _ in range(20):  # Windows: a scanner or Drive's sync may hold it open for a moment
+        try:
+            os.remove(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
 def _style(raw, fallback_indent=2):
     """(indent, newline, final newline) of a file's own text, so a rewrite changes only what changed."""
     if not raw:
@@ -154,8 +289,18 @@ def save(env, kind, data, base, script, ids=(), indent=2):
     return save_many(env, [(kind, data, base, ids)], script, indent)[0]
 
 
+BARE_TMP_AGE = 60.0  # see _sweep
+REPLACE_TRIES = 20  # Windows: a reader, a scanner or Drive's sync holding the file open makes os.replace fail a moment
+
+
 def save_many(env, writes, script, indent=2):
-    """writes: [(kind, data, base, ids)]. Every base and every change is checked before the first write."""
+    """writes: [(kind, data, base, ids)]. Every base and every change is checked before the first write. Each file's
+    lock is held from the base check to its log line (0.81.0: two writers that overlapped both passed the check)."""
+    with locked(env, *(path(env, kind) for kind, *_ in writes)):
+        return _save_many(env, writes, script, indent)
+
+
+def _save_many(env, writes, script, indent):
     plans = []
     for kind, data, base, ids in writes:
         file = path(env, kind)
@@ -173,19 +318,99 @@ def save_many(env, writes, script, indent=2):
             raise SystemExit(1)
         every = sorted({str(i) for i in ids} | set(changed_ids))
         plans.append((file, _text(data, _style(raw, indent)), every))
-    done = []
-    for file, text, every in plans:
-        if text is None:
-            done.append(every)  # the unchanged file's base
-            continue
-        os.makedirs(os.path.dirname(file), exist_ok=True)
-        tmp = file + ".tmp"
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-        os.replace(tmp, file)
-        log_change(env, script, shown(env, file), every)
-        done.append(hashlib.sha256(text.encode("utf-8")).hexdigest())
+    # Every tmp first, then the replaces one after another: a fault before the first replace writes nothing.
+    writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, _ in plans if text is not None]
+    made = []
+    try:
+        for file, text, tmp in writing:
+            _sweep(file)
+            os.makedirs(os.path.dirname(file), exist_ok=True)
+            made.append(tmp)
+            with open(tmp, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+    except OSError as problem:  # a read-only folder, a full disk, a path too long: not a moment's lock
+        _drop_tmps(made)
+        sys.stderr.write(f"{shown(env, file)}: cannot be written ({type(problem).__name__}: "
+                         f"{problem.strerror or problem}): nothing written\n")
+        raise SystemExit(1)
+    except BaseException:  # an exit or an interrupt: the tmp files hold the rows
+        _drop_tmps(made)
+        raise
+    done, written = [], []
+    by_file = {file: tmp for file, _, tmp in writing}
+    try:
+        for file, text, every in plans:
+            if text is None:
+                done.append(every)  # the unchanged file's base
+                continue
+            _replace(env, by_file[file], file, written)
+            written.append(file)
+            _log(env, script, file, every)
+            done.append(hashlib.sha256(text.encode("utf-8")).hexdigest())
+    finally:
+        _drop_tmps([tmp for file, tmp in by_file.items() if file not in written])
     return done
+
+
+def _log(env, script, file, every):
+    """The change-log line of a file just written, tried for about a second (changes.jsonl held open); then one line,
+    and the write goes on: the file is written, only its log line is missing."""
+    for n in range(REPLACE_TRIES):
+        try:
+            log_change(env, script, shown(env, file), every)
+            return
+        except OSError:
+            if n + 1 < REPLACE_TRIES:
+                time.sleep(0.05)
+    sys.stderr.write(f"written, not logged: {shown(env, file)}\n")
+
+
+def _drop_tmps(tmps):
+    for tmp in tmps:
+        _remove(tmp)
+
+
+def _replace(env, tmp, file, written):
+    """os.replace, tried for about a second while another program holds the file open (Windows); then STALE, exit 3,
+    naming the files of this write already written. Another fault: one line naming it, exit 1."""
+    for n in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, file)
+            return
+        except PermissionError as problem:
+            if n + 1 < REPLACE_TRIES:
+                time.sleep(0.05)
+                continue
+            fault, code = problem, STALE_EXIT
+        except OSError as problem:
+            fault, code = problem, 1
+        already = f"; written: {', '.join(shown(env, f) for f in written)}" if written else ""
+        if code == STALE_EXIT:
+            sys.stderr.write(f"STALE: {shown(env, file)} cannot be written now ({type(fault).__name__}; another "
+                             f"program may hold it open): not written{already}: run the command again\n")
+        else:
+            sys.stderr.write(f"{shown(env, file)}: cannot be written ({type(fault).__name__}: "
+                             f"{fault.strerror or fault}): not written{already}\n")
+        raise SystemExit(code)
+
+
+def _sweep(file):
+    """The tmp files of earlier writers of this file that were killed before their replace: <file>.<pid>.tmp (run
+    under its lock, so no other writer's own tmp is in use), and a bare <file>.tmp once BARE_TMP_AGE seconds old: a
+    release before 0.81.0 wrote one, and scripts that write outside recordlib and its lock (employerlib.save_json,
+    trackerlib, questions.py) still do, so a fresh one may be another script's write this moment."""
+    folder, name = os.path.split(file)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for other in names:
+        try:
+            if re.fullmatch(re.escape(name) + r"\.\d+\.tmp", other) or other == name + ".tmp" \
+                    and time.time() - os.path.getmtime(os.path.join(folder, other)) > BARE_TMP_AGE:
+                os.remove(os.path.join(folder, other))
+        except OSError:
+            pass
 
 
 def rev(env):

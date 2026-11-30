@@ -403,6 +403,7 @@ def evidence(data, words, limit):
     def named(tag):
         tag = re.sub(r"[_-]+", " ", str(tag).strip().lower())
         return bool(tag) and re.search(r"(?<![a-z0-9])" + re.escape(tag) + r"(?![a-z0-9])", words) is not None
+    words = re.sub(r"[_-]+", " ", words)  # the tags' form: "event-driven" in a must-have meets the tag event_driven
     found = []
     for _, items in bullets(data):
         for b in items:
@@ -567,7 +568,7 @@ def record(env):
     """The master record; a file that is not one ends the script with its path, never a traceback."""
     path = env.path("MASTER_RECORD")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:  # a BOM, as recordlib reads it
             data = json.load(f)
     except (OSError, ValueError) as problem:
         raise SystemExit(f"{path}: no readable master record: {type(problem).__name__}") from None

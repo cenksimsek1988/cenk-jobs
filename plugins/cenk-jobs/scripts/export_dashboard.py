@@ -144,9 +144,7 @@ FIELD = re.compile(r"^- \*\*(.+?):\*\*\s*(.*)$")
 STEP = re.compile(r"^\d+\.\s+\*\*(.+?)\*\*\s*-\s*(.+)$")
 # A markdown link; a target in <...> may hold spaces and parentheses (step folders such as "01 ... (45 min)").
 LINK = re.compile(r"\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)")
-# Whole words: "Platform architecture interview" is no form, "Performance chat" no task.
-TASKLIKE = re.compile(r"(?i)\b(?:tasks?|tests?|assessments?|assignments?|questionnaires?|ai interview|video interview"
-                      r"|forms?|challenges?)\b")
+TASKLIKE = sl.TASKLIKE  # a step that is a task by its name: one rule with the sessions' order
 DONE_NOTE = re.compile(r"\bdone \d{4}-\d{2}-\d{2}")  # the overview's "done <date>" is not the step's own date
 OK_LOGIN = ("connected", "signed-in")
 # An excluded employer (by the person's rules) needs no sign-in, so it is never in Do now.
@@ -165,6 +163,7 @@ CLOSED_WORDS = re.compile(r"(?i)\b(?:filled|no longer (?:open|available|hiring)|
                           r" (?:has been |was |is )?(?:closed|cancell?ed|withdrawn|put on hold|on hold|paused))\b")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "dashboard", "index.html")
 JOB_TAG = re.compile(r"\[job-search:\s*([^\s\]]+)")
+HEADING = re.compile(r"(?m)^[ \t]*<h1>[^\n]*</h1>[ \t]*$")
 FOLDER_IDS = 8  # under --check a grouped folder line names this many jobs and counts the rest
 # With the page lines, the lines --check prints at every call: the setup check's step reads this one each run.
 EVERY_CALL = ("connectors not checked",)
@@ -580,7 +579,8 @@ def idle_checks(apps, steps, today):
     for a in apps:
         if a["stage"] != "Moving forward":
             continue
-        mine = [s for s in steps if s["app"] == a["id"]]
+        # A shared process's steps are on the job that owns them: they count for every job of the process.
+        mine = [s for s in steps if s["app"] == a["id"] or a["id"] in (s.get("also") or [])]
         if any(s["state"] in ("upcoming", "proposed", "waiting") or s.get("awaits") for s in mine):
             continue
         last = max([s["done"] or s["date"] for s in mine] + [a["applied"][:10]], default="")
@@ -688,6 +688,19 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
         title = " " + " ".join(re.findall(r"[a-z0-9]+", e["title"].lower())) + " "
         return any(len(k) > 3 and f" {k} " in title for k in el.keys(job.get("company") or ""))
 
+    # A shared process (PIPELINE "same_as"): its steps are checked once, on the job that owns them, and an event of
+    # any job of the process is theirs. Seen: the step's event tagged with J1 read as missing for J2. The process is
+    # checked on its first job that has not ended: J1 closed and J2 live checks the steps on J2; J1 and J2 naming
+    # each other is one process.
+    group = {j["id"]: {j["id"]} for j in jobs}  # job id -> the ids of its process (one set, shared)
+    for job in jobs:
+        own = pipeline.get(job["id"]) if isinstance(pipeline.get(job["id"]), dict) else {}
+        head = own.get("same_as") if isinstance(own.get("same_as"), str) and own.get("same_as") in by_id else ""
+        if head and group[head] is not group[job["id"]]:
+            merged = group[head] | group[job["id"]]
+            for i in merged:
+                group[i] = merged
+    order = {j["id"]: n for n, j in enumerate(jobs)}
     out = []
     for e in events:
         if e["day"] < today:
@@ -700,9 +713,11 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
                        f"which ended ({how}{' ' + end if end else ''}) -> after the person's yes, delete the event "
                        "(an invitation: remove its colour)")
     for job in jobs:
-        if ended(job, pipeline)[0]:
+        family = sorted((by_id[i] for i in group[job["id"]]), key=lambda j: order[j["id"]])
+        first = next((j for j in family if not ended(j, pipeline)[0]), None)
+        if ended(job, pipeline)[0] or first is None or first["id"] != job["id"]:
             continue
-        mine = [e for e in events if job in owner(e, [job])]
+        mine = [e for e in events if any(j in owner(e, [j]) for j in family)]
         for n, step in enumerate(pipeline_entry(pipeline, job["id"]).get("steps") or [], 1):
             day = str(step.get("date") or "")[:10]
             if not ISO_DATE.fullmatch(day) or not today <= day <= until or step.get("cancelled") or step_done(step):
@@ -731,7 +746,9 @@ def page_check(saved):
     text = saved["text"] if isinstance(saved, dict) else str(saved)
     with open(TEMPLATE, encoding="utf-8") as fh:
         want = fh.read()
-    same = text.replace("\r\n", "\n").strip() == want.replace("\r\n", "\n").strip()
+    # The heading may be the person's own (templates/dashboard/datasets.json offers it): left out of both texts.
+    bare = lambda t: HEADING.sub("", t.replace("\r\n", "\n"), count=1).strip()  # noqa: E731
+    same = bare(text) == bare(want)
     return [] if same else ["the dashboard page is not the plugin's template: write files/index.html from "
                             "templates/dashboard/index.html (RULES/run.md, Dashboard)"]
 
@@ -765,7 +782,12 @@ def build(env, now, calendar=None, cap=None):
     # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
     st = jobstore.open(env)  # PIPELINE unset or missing: {}
     tracker = st.tracker(scope="all")
-    pipeline = st.pipeline("all")
+    stored = st.pipeline("all")
+    # A same_as that is no job id (a list: a hand edit) names no entry, as trackerlib.pipeline_entry reads it: every
+    # reader below takes it so (seen: a TypeError ended the export); records.py check reads the record as stored.
+    pipeline = {k: ({n: v for n, v in e.items() if n != "same_as"}
+                    if isinstance(e, dict) and not isinstance(e.get("same_as", ""), str) else e)
+                for k, e in stored.items()}
     jobs = st.jobs("all")
     by_id = {j["id"]: j for j in jobs}
 
@@ -796,11 +818,16 @@ def build(env, now, calendar=None, cap=None):
                               "-> build_app_folders.py")
     known = {c[0] for c in chosen}
     again = repeat_flags(jobs, pipeline)
-    checks += records.check(env, today, {"tracker": tracker, "pipeline": pipeline})  # check: <id>: lines
+    try:  # check: <id>: lines; a fault of the check itself is one line, never the export's end
+        checks += records.check(env, today, {"tracker": tracker, "pipeline": stored})
+    except (SystemExit, Exception) as e:  # noqa: BLE001 (its kind, never a value)
+        said = f": {e.code}" if isinstance(e, SystemExit) and isinstance(e.code, str) else ""  # its one line
+        checks.append(f"records.py check failed ({type(e).__name__}{said}): the records' own faults are not listed "
+                      "here")
     shared_by = {}  # the job whose steps are shared -> the applications that share them (PIPELINE "same_as")
     for job_id in sorted(known):
         own = pipeline.get(job_id)
-        if isinstance(own, dict) and own.get("same_as"):
+        if isinstance(own, dict) and own.get("same_as") and isinstance(own["same_as"], str):  # a list names none
             shared_by.setdefault(own["same_as"], []).append(job_id)
     apps, steps = [], []
     for job_id, stage_dir, rel, o in chosen:
@@ -829,9 +856,15 @@ def build(env, now, calendar=None, cap=None):
     view = employer_view(env)
     import employerlib as el
     excluded_rows = el.excluded_list(env, jobs, pipeline)
-    # Findings are public facts about the employer, never the person's pay: plain text, not pay-masked.
-    excluded = [{k: (re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else v) for k, v in x.items() if k != "names"}
+    # Findings are public facts about the employer, never the person's pay: plain text, not pay-masked. The job
+    # titles are masked, and so is a fact that is a job's own note or a withdrawal's reason (no finding recorded).
+    notes = {str(j.get("outcome") or "").removeprefix("employer excluded: ") for j in jobs} | {
+        str(p.get("reason") or "") for p in pipeline.values() if isinstance(p, dict)}
+    notes.discard("")
+    excluded = [{k: (no_pay(v) if k == "jobs" or (k == "fact" and v in notes) else v) for k, v in x.items()}
                 for x in excluded_rows]
+    excluded = [{k: (re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else v) for k, v in x.items() if k != "names"}
+                for x in excluded]
 
     logins_path = env.path("LOGINS") if env.get("LOGINS") else ""
     all_logins = []
@@ -1013,10 +1046,11 @@ def build(env, now, calendar=None, cap=None):
         # A step's email link (PIPELINE "mail"), never its own page: that may be a personal access link.
         p_steps = pipeline_entry(pipeline, s["app"]).get("steps") or []
         mail = p_steps[s["n"] - 1].get("mail", "") if len(p_steps) >= s["n"] else ""
+        due = s["due"] or s["date"]  # the row's due: the page works its kind out from it, so the export does too
         actions.append({"key": f"{s['key']}:do", "app": s["app"], "login": "",
-                        "kind": "late" if late else kind_by_due("task", s["due"], today),
+                        "kind": "late" if late else kind_by_due("task", due, today),
                         "text": s["step"] + (f" - {'was due' if late else 'due'} {s['due']}" if s["due"] else ""),
-                        "link": mail or job_links.get(s["app"], ""), "due": s["due"] or s["date"], "since": ""})
+                        "link": mail or job_links.get(s["app"], ""), "due": due, "since": ""})
     for r in logins:
         if needs(r):
             verb = {"needs-reconnect": "Reconnect", "blocked": "Clear the check on", "needs-sign-up": "Create an account on",
@@ -1118,7 +1152,7 @@ def build(env, now, calendar=None, cap=None):
     for a in actions:
         job = by_id.get(row_job.get(a["key"], ""))
         if not a.get("app") and job:
-            a["for"] = f"{job.get('company', '')} – {job.get('title', '')}"
+            a["for"] = no_pay(f"{job.get('company', '')} – {job.get('title', '')}")  # a title may carry a rate
 
     # The rest of the cross-check: what the records say and no row shows, or shows as something it is not.
     if undated:
@@ -1190,6 +1224,29 @@ def uploads_path(env):
     return os.path.join(jobstore.records_dir(env), "dashboard-uploads.json")
 
 
+def read_uploads(env):
+    """({file name: sha256} on the page, the fault's name or ""): a record that is missing gives {}; one that is
+    empty, no JSON or not {"files": {...}} gives {} and its fault, so it counts as nothing uploaded."""
+    path = uploads_path(env)
+    if not os.path.isfile(path):
+        return {}, ""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            files = json.load(fh).get("files")
+        if files is None:
+            files = {}
+        if not isinstance(files, dict):
+            raise TypeError("files is no object")
+        return dict(files), ""
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        return {}, type(e).__name__
+
+
+def uploads_line(problem):
+    return (f"dashboard-uploads.json is not readable ({problem}): every file counts as not uploaded -> upload all, "
+            "then --uploaded <out dir> all")
+
+
 def seen_path(env):
     """Beside dashboard-uploads.json: the check lines of the last --check ({"at", "lines": [...]}), so the next one
     of the same day prints only the new ones. Not a record: no script reads it but this one."""
@@ -1253,8 +1310,11 @@ def questions_check(env):
     qpath = env.path("QUESTIONS") if env.get("QUESTIONS") else os.path.join(env.home, "apply", "questions.json")
     if not os.path.isfile(qpath):
         return ""
-    res = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"),
-                          "build", "--check", "--env", env.file], capture_output=True, text=True, encoding="utf-8")
+    # -X utf8: a child under -I writes the ANSI code page otherwise, and an employer's "ü" ends the read.
+    res = subprocess.run([sys.executable, "-I", "-X", "utf8",
+                          os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"),
+                          "build", "--check", "--env", env.file], capture_output=True, text=True, encoding="utf-8",
+                         errors="replace")
     out = (res.stdout or "").strip().splitlines()
     if res.returncode or not out:
         return f"questions.py build --check failed: {((res.stderr or '').strip().splitlines() or ['no output'])[-1]}"
@@ -1266,6 +1326,8 @@ def main():
     env_arg = None
     if "--env" in args:
         i = args.index("--env")
+        if i + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))
         env_arg = args[i + 1]
         del args[i:i + 2]
     given = {}
@@ -1276,7 +1338,7 @@ def main():
                 sys.exit(f"{opt} takes a saved file: " + ("a Google Calendar list_events answer (JSON, or lines)"
                          if opt == "--calendar" else "the dashboard store's files/index.html (JSON or HTML)"))
             try:
-                with open(args[i + 1], encoding="utf-8-sig" if opt == "--calendar" else "utf-8") as fh:
+                with open(args[i + 1], encoding="utf-8-sig") as fh:  # a BOM never makes the page "not the template"
                     raw = fh.read()
                 if opt == "--calendar":
                     given[opt] = calendar_file(raw)
@@ -1310,21 +1372,23 @@ def main():
         if unknown or missing:
             sys.exit((f"not a file of the export: {', '.join(unknown)}. " if unknown else "")
                      + (f"not in {rest[0]}: {', '.join(missing)}. " if missing else "") + "Nothing recorded.")
-        have = {}
-        if os.path.isfile(uploads_path(env)):
-            try:
-                with open(uploads_path(env), encoding="utf-8") as fh:
-                    have = dict(json.load(fh).get("files") or {})
-            except (OSError, ValueError, AttributeError, TypeError) as e:
-                sys.exit(f"{uploads_path(env)} is not readable ({e}): delete it, then run --uploaded <out dir> all "
-                         "after uploading every file")
+        have, problem = read_uploads(env)
+        if problem and names != list(FILES):  # "all" replaces an unreadable record whole
+            sys.exit(f"{uploads_path(env)} is not readable ({problem}): upload every file, then --uploaded <out dir> "
+                     "all. Nothing recorded.")
         try:
             have.update({name: digest_file(os.path.join(rest[0], name)) for name in names})
         except (OSError, ValueError) as e:
             sys.exit(f"an exported file is not readable ({e}): export again, then --uploaded. Nothing recorded.")
         have = {name: have[name] for name in FILES if name in have}
-        with open(uploads_path(env), "w", encoding="utf-8", newline="\n") as fh:
-            json.dump({"at": now.replace(microsecond=0).isoformat(), "files": have}, fh, indent=1)
+        # A tmp file, then one replace: a write cut short never leaves half a record.
+        tmp = uploads_path(env) + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+                json.dump({"at": now.replace(microsecond=0).isoformat(), "files": have}, fh, indent=1)
+            os.replace(tmp, uploads_path(env))
+        except OSError as e:
+            sys.exit(f"{uploads_path(env)} was not written ({type(e).__name__}): nothing recorded")
         print(f"recorded as on the page: {' '.join(names)}")
         kept = [name for name in have if name not in names]
         print(f"earlier record kept: {' '.join(kept) or 'none'}")
@@ -1337,10 +1401,11 @@ def main():
     # The lines that name a page come first, and --check prints them at every call: each asks for a refresh.
     pages = page_check(given["--page"]) if "--page" in given else []
     behind = []
-    if "--check" in flags and os.path.isfile(uploads_path(env)):
+    on_page, problem = read_uploads(env)
+    if problem:
+        pages.insert(0, uploads_line(problem))
+    if "--check" in flags and os.path.isfile(uploads_path(env)) and not problem:  # one line for one cause
         # The records against what is on the page, without writing: each file as the export would write it.
-        with open(uploads_path(env), encoding="utf-8") as fh:
-            on_page = json.load(fh).get("files", {})
         behind = [name for name, rows in files if digest(name, rows) != on_page.get(name)]
         if behind:
             pages.insert(0, f"the page is behind the records: {' '.join(behind)} -> export, upload them, then "
@@ -1358,10 +1423,6 @@ def main():
                 json.dump(rows, fh, ensure_ascii=False, indent=1)
         print(f"{summary} -> {out_dir}")
         # Only a file that differs from the one on the page needs a new upload (--uploaded records what is there).
-        on_page = {}
-        if os.path.isfile(uploads_path(env)):
-            with open(uploads_path(env), encoding="utf-8") as fh:
-                on_page = json.load(fh).get("files", {})
         changed = [name for name in FILES if digest_file(os.path.join(out_dir, name)) != on_page.get(name)]
         print("upload:", " ".join(changed) or "none")
         print("unchanged:", " ".join(name for name in FILES if name not in changed) or "none")

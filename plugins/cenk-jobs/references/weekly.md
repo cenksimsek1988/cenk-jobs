@@ -22,10 +22,13 @@ search tool often ignores (seen 20 Nov): `job-boards.greenhouse.io` and `boards.
 `jobs.lever.co`; `apply.workable.com`. Example: query `"backend engineer" remote Europe`, `allowed_domains:
 ["jobs.ashbyhq.com"]`.
 - The result links go into a file, one per line; `searches.py discover --file <links file>` prints each board
-  not saved yet: `new <kind> <board> <link>`.
+  not saved yet: `new <kind> <board> <link>`, and ` region=eu` after an EU board's link (job-boards.eu.greenhouse.io,
+  jobs.eu.lever.co). A board name with a space is printed quoted (`new ashby "Acme Labs" <link>`) and goes into the
+  add line as it is printed (`board="Acme Labs"`). A saved EU board without its region gets it: one line, due again.
 - For each: the employer's name from its board page, `employer.py check "<name>"` and `employer_lookup.py
   "<name>" --record` (both free). Excluded: no row. Else `searches.py add "<name>" "<role terms>" source=<kind>
-  board=<board> employer="<name>"`, read weekly by the script from then on.
+  board=<board> employer="<name>"` (and `region=eu` when the line ends with it), read weekly by the script from then
+  on.
 - An agent row that did this by hand is turned off after the person's yes: `searches.py every <id> off`.
 - Cost: 8 web searches and about 50-100k W a week (1-2% of a 3.6-8.4M W run). The new boards' postings share
   `MAX_NEW_PER_RUN`: more choice per run, not more postings.

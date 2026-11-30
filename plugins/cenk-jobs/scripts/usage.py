@@ -17,14 +17,14 @@ python -I usage.py run-due [at=<YYYY-MM-DDTHH:MM>]             "due" when today 
                                                                it (example: the scheduled session stood aside),
                                                                else "not due: <why>"
 python -I usage.py report [--out <file>] [--print-json]        write the report JSON (default: next to USAGE_LOG) and
-                                                               print To, Subject, the report file's path and the
-                                                               email's text, the summary lines: the draft gets
-                                                               the file attached. Its last line, after an empty
-                                                               one, is no part of the email: "attach: <name> (the
-                                                               Report file above); a mail tool that takes no
-                                                               file: usage.py report --print-json, and draft that
-                                                               text". --print-json: the JSON under the summary
-                                                               lines, and no attach line
+                                                               print To, Subject and the email's text, the summary
+                                                               lines: the draft gets the file attached. Its last
+                                                               line, after an empty one, is no part of the email:
+                                                               "attach: <name>; Report file: <path>; a mail tool
+                                                               that takes no file: usage.py report --print-json,
+                                                               and draft that text". --print-json: the JSON under
+                                                               the summary lines; the last line "Report file:
+                                                               <path> (no part of the email ...)"
 python -I usage.py mark-drafted                                record that this week's report email was drafted
 python -I usage.py stats                                       print the employer_rules block below, for the person
                                                                (works whatever USAGE_SHARING says; sends nothing)
@@ -32,17 +32,21 @@ python -I usage.py stats                                       print the employe
 The report holds no personal data: never the person's name, contact details, accounts, CV or letter text, notes,
 pay figures or addresses (masked if they appear). It holds:
   applications  how many were sent each week (and the average), by platform and by status
-  outcomes      per sent application: employer, role, platform, sent date, stage, the hiring steps reached with their
-                dates, the first "yes" (the first step) and the days it took, or the rejection date
+  outcomes      per sent application: employer, role, platform, sent date, stage (pending, approved, rejected,
+                closed, declined, else "other"), how many hiring steps and their dates (never their names), the
+                first "yes" (the first step) and the days it took, or the rejection date
   sites         each connector and job site with its login state (no account names)
   employers     every employer checked, with its verdict and each category's result (flagged with the fact and
-                source, clear, or left out when unknown); flagged employers are reported whatever the person decided;
+                source, clear, or left out when unknown; the person's own categories as one "custom", its status
+                only); flagged employers are reported whatever the person decided;
                 what employee reviews say (rating, number of reviews, complaint topics, source, date)
   employer_rules  jobs turned down because of the employer rules: excluded before applying, withdrawn after
                 applying (before or after a hiring step) and waiting on the person's answer to a "discuss", each
                 by category and by where the finding came from (shared list, own check, decision);
                 the person's own filters count as "custom"
-  steps         how often each routine step ran and how it ended
+  steps         how often each routine step ran and how it ended (log takes only a step of one or two short
+                lower-case words and the four result words; an older row's other text counts as "other")
+A decline's why is one of ethics, relocation, pay, other, and its category one of the plugin's or "custom".
 The email goes to DEVELOPER_EMAIL as a Gmail draft; the person reads it and sends it.
 Add --env <job-search.env> anywhere to pick the env file.
 """
@@ -55,6 +59,7 @@ import sys
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appview  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
@@ -73,10 +78,15 @@ args = sys.argv[1:]
 env_arg = None
 if "--env" in args:
     i = args.index("--env")
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[i + 1]
     del args[i:i + 2]
 if not args or args[0] not in ("log", "due", "run-due", "report", "mark-drafted", "stats", "last-run"):
     sys.exit(cli.usage(__doc__, __file__))
+# The report's text goes into an email as UTF-8; every other command prints what the console can ("?" else).
+sys.stdout.reconfigure(**({"encoding": "utf-8"} if args[0] == "report" else {"errors": "replace"}))
+sys.stderr.reconfigure(errors="replace")
 env = jsenv.load(env_arg, __file__)
 LOG = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
 now = datetime.datetime.now().replace(microsecond=0)
@@ -123,12 +133,17 @@ def masker():
     parts = {p for n in names for w in n.split() if len(w) >= 3 for p in (w, w.translate(jsenv.ASCII))}
     name = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, sorted(parts))) + r")(?![\w-])") if parts else None
     pairs = []
-    if env.get("REDACT_FILE") and os.path.exists(env.path("REDACT_FILE")):
-        with open(env.path("REDACT_FILE"), encoding="utf-8") as f:
-            for line in f:
-                if "=>" in line and not line.lstrip().startswith("#"):
-                    pattern, repl = line.rstrip("\n").split("=>", 1)
-                    pairs.append((re.compile(pattern.strip()), "[private]"))
+    if env.get("REDACT_FILE"):
+        if not os.path.isfile(env.path("REDACT_FILE")):  # a typo, a drive not mounted: its masks would be missing
+            sys.exit("usage report: REDACT_FILE is set and there is no such file: nothing was written")
+        try:  # the person's own file: a fault in it is one line, and no report it cannot mask is written
+            with open(env.path("REDACT_FILE"), encoding="utf-8-sig") as f:
+                for line in f:
+                    if "=>" in line and not line.lstrip().startswith("#"):
+                        pattern, repl = line.rstrip("\n").split("=>", 1)
+                        pairs.append((re.compile(pattern.strip()), "[private]"))
+        except (OSError, ValueError, re.error) as e:
+            sys.exit(f"usage report: REDACT_FILE is not readable ({type(e).__name__}): nothing was written")
 
     def mask(text):
         for e in exact:
@@ -152,6 +167,31 @@ def scrub(value, mask, pay=False):
     return value
 
 
+RESULTS = ("started", "ok", "failed", "stopped")  # a step's result: only these words reach a report
+# A step's name: one or two short words, lower-case ("run", "setup check", "shared list"); free text ("call Jane at
+# Acme") is refused by log, and an older row's counts as "other" in a report.
+STEP = re.compile(r"[a-z][a-z0-9-]*( [a-z0-9-]+)?")
+STAGES = ("pending", "approved", "rejected", "closed", "declined")  # a PIPELINE stage as a report names it
+
+
+def step_word(step):
+    return step if isinstance(step, str) and len(step) <= 30 and STEP.fullmatch(step) else "other"
+
+
+def entry_of(pipeline, job_id):
+    """A job's PIPELINE entry, or the shared process's entry (same_as) in its place; {} for none. A same_as that is
+    no job id (a list) names no entry, and a line that is no object is none."""
+    p = pipeline.get(job_id) if isinstance(pipeline.get(job_id), dict) else {}
+    same = p.get("same_as")
+    shared = pipeline.get(same) if isinstance(same, str) and same else None
+    return shared if isinstance(shared, dict) and shared else p
+
+
+def category_word(category):
+    """A category as a report names it: one of the plugin's, else "custom" (a person's own filter is never named)."""
+    return category if category in el.CATEGORIES else "custom"
+
+
 def week(day):
     y, w, _ = datetime.date.fromisoformat(day).isocalendar()
     return f"{y}-W{w:02d}"
@@ -161,17 +201,35 @@ def turned_down(jobs, pipeline):
     """Jobs the employer rules turned down: before applying, withdrawn after applying, and waiting on a discuss."""
     rule_set = el.rules(env)
     custom = {c for c, s in rule_set["categories"].items() if s.get("custom")}
-    memo = {}
+    memo, decided = {}, {}
+    # The shared list and EMPLOYER_CHECKS read once, as export_dashboard.employer_view does: each lookup read and
+    # indexed both files again, for every open job.
+    shared, own = el.blacklist(), el.checks_file(env)
+    readers = el.blacklist, el.checks_file
+    el.blacklist, el.checks_file = (lambda: shared), (lambda e: own)
+    try:
+        return _turned_down(jobs, pipeline, rule_set, custom, memo, decided)
+    finally:
+        el.blacklist, el.checks_file = readers
 
+
+def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
+    """turned_down's count, with the employer files read once."""
     def why(company):
         if company not in memo:
             memo[company] = el.excluding(env, company, rule_set)
         return memo[company]
 
+    def flagged(company):
+        if company not in decided:
+            checks = el.lookup(env, company, facts="flagged")
+            decided[company] = (el.decide(env, company, checks, rule_set)[0], checks)
+        return decided[company]
+
     def label(found):
         if found["origin"] == "unknown":
             return "unknown"  # the tracker says excluded, but the rules no longer exclude the employer
-        if found["category"] in custom:
+        if found["category"] in custom or (found["category"] and found["category"] not in el.CATEGORIES):
             return "custom"
         return found["category"] or ("named_list" if found["origin"] == "list" else "unspecified")
 
@@ -182,9 +240,7 @@ def turned_down(jobs, pipeline):
     after.update(before_a_step=0, after_a_step=0)
     for job in jobs:
         company = job.get("company", "")
-        p = pipeline.get(job.get("id")) or {}
-        if p.get("same_as"):
-            p = pipeline.get(p["same_as"]) or p
+        p = entry_of(pipeline, job.get("id"))
         sent = job.get("status") == "submitted" or bool(p)
         if p.get("stage") == "declined" and p.get("why") == "ethics":
             target = after
@@ -195,11 +251,12 @@ def turned_down(jobs, pipeline):
         elif job.get("status") == "excluded" and not sent:
             target, found = before, why(company)
         elif not sent and not is_over(job.get("status")):
-            if el.decide(env, company, el.lookup(env, company, facts="flagged"), rule_set)[0] != "discuss":
+            verdict, checks = flagged(company)
+            if verdict != "discuss":
                 continue
             target = discuss
             found = []
-            for c, k in el.lookup(env, company, facts="flagged").items():
+            for c, k in checks.items():
                 s = rule_set["categories"].get(c)
                 if k.get("status") != "flagged" or s is None:
                     continue
@@ -246,15 +303,15 @@ def report():
         span = 0
     outcomes, yes = [], 0
     for job, day in sorted(sent, key=lambda x: x[1]):
-        p = pipeline.get(job["id"]) or {}
-        if p.get("same_as"):
-            p = pipeline.get(p["same_as"]) or p
-        steps = [{"name": s.get("name", ""), "date": s.get("date", "")} for s in p.get("steps", [])]
+        p = entry_of(pipeline, job["id"])
+        # The steps' dates and their count only: a step's name may name a person ("Interview with Jane Doe").
+        listed = [s for s in p.get("steps") or [] if isinstance(s, dict)]
+        dated = sorted(str(s.get("date") or "")[:10] for s in listed if s.get("date"))
+        stage = p.get("stage", "pending")
         row = {"employer": job.get("company", ""), "role": job.get("title", ""),
                "platform": job.get("platform") or site_of(job.get("apply_url")), "sent": day,
-               "stage": p.get("stage", "pending"), "steps": steps}
-        dated = sorted(s["date"] for s in steps if s["date"])
-        if p.get("stage") == "approved" or steps:
+               "stage": stage if stage in STAGES else "other", "steps": len(listed), "step_dates": dated}
+        if p.get("stage") == "approved" or listed:
             yes += 1
             row["first_yes"] = dated[0] if dated else ""
             if dated:
@@ -263,9 +320,10 @@ def report():
         if p.get("stage") in ("rejected", "closed", "declined"):
             row[f"{p['stage']}_on"] = p.get("date", "")
         if p.get("stage") == "declined":
-            row["declined_why"] = p.get("why", "other")
+            # Only the plugin's words: a why or a category in the person's own words stays out of a report.
+            row["declined_why"] = p.get("why") if p.get("why") in appview.DECLINED_WHY else "other"
             if p.get("category"):
-                row["declined_category"] = p["category"]
+                row["declined_category"] = category_word(p["category"])
         outcomes.append(row)
     employers = []
     for name, entry in sorted(el.merged_entries(env), key=lambda x: x[0]):
@@ -273,12 +331,19 @@ def report():
                 for c, chk in entry.get("checks", {}).items() if chk.get("status") in ("flagged", "clear")
                 # A finding whose level is undecided stays out of a report: only a settled level is shared.
                 and not (chk.get("status") == "flagged" and chk.get("level") == "undecided")}
+        # The person's own categories: one "custom" with its status only, never their names or facts.
+        own = [cats.pop(c)["status"] for c in list(cats) if c not in el.CATEGORIES]
+        if own:
+            cats["custom"] = {"status": "flagged" if "flagged" in own else "clear"}
         row = {"name": name, "verdict": entry.get("verdict", ""), "checks": cats}
         if entry.get("environment"):
             row["environment"] = {k: v for k, v in entry["environment"].items() if k in el.ENVIRONMENT_FIELDS}
-        employers.append(row)
+        if set(cats) - {"custom"} or row.get("environment"):  # none of the plugin's: the person's own, left out
+            employers.append(row)
     log = events()
-    steps = collections.Counter((e.get("step"), e.get("result")) for e in log if e.get("step"))
+    # A result outside the four words (an older row with a note in its place) counts as "other".
+    steps = collections.Counter((step_word(e.get("step")), e.get("result") if e.get("result") in RESULTS
+                                 else "other") for e in log if e.get("step"))
     install = next((e["id"] for e in log if e.get("event") == "install"), "")
     mask = masker()
     out = {
@@ -302,8 +367,8 @@ def report():
                          "status": r.get("status", "")}
                         for r in loginlib.rows_of(env, logins, [], st.jobs("live"))], mask),  # either version
         "employers": scrub(employers, mask),
-        "employer_rules": turned_down(jobs, pipeline),
-        "steps": [{"step": s, "result": r, "count": n} for (s, r), n in sorted(steps.items())],
+        "employer_rules": scrub(turned_down(jobs, pipeline), mask),
+        "steps": scrub([{"step": s, "result": r, "count": n} for (s, r), n in sorted(steps.items())], mask),
     }
     return out
 
@@ -336,7 +401,7 @@ def email_text(rep, attached=""):
 
 cmd = args[0]
 if cmd == "log":
-    if len(args) < 3:
+    if len(args) < 3 or args[2] not in RESULTS or step_word(args[1]) != args[1]:
         sys.exit(cli.usage(__doc__, __file__))
     # session: the id of the session that does the step (the lock holder's): token_report.py --by step reads the
     # rows, and a "started" row opens a step's time.
@@ -350,7 +415,9 @@ elif cmd == "last-run":
     runs_logged = [e for e in events() if e.get("step") == "run"]
     started = [e["time"] for e in runs_logged if e.get("result") == "started"]
     is_open = bool(runs_logged) and runs_logged[-1].get("result") == "started"
-    print(started[-2] if is_open and len(started) > 1 else started[-1] if started else "no run started yet")
+    # Open with one start only: that start is this run's own, and no run came before it.
+    print(started[-2] if is_open and len(started) > 1 else "no run started yet" if is_open or not started
+          else started[-1])
 elif cmd == "due":
     sharing = env.get("USAGE_SHARING", "").lower()
     if sharing not in ("yes", "no"):
@@ -369,8 +436,20 @@ elif cmd == "run-due":
             sys.exit(f"at= takes a time like 2026-11-16T19:05: got {args[1][3:]!r}")
     days = (env.get("SEARCH_DAYS") or "weekdays").strip().lower()
     names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-    wanted = {"daily": names, "weekdays": names[:5], "none": ()}.get(
-        days, tuple(d for d in names if d in re.findall(r"[a-z]{3}", days)))
+    wanted = {"daily": names, "weekdays": names[:5], "none": ()}.get(days)
+    if wanted is None:
+        # The days as text: "Mon, Wed", and a range "Mon-Fri" or "mon to fri" as every day in it.
+        found = set()
+        for a, b in re.findall(r"\b([a-z]{3})[a-z]*\s*(?:-|–|\bto\b)\s*([a-z]{3})", days):
+            if a in names and b in names:
+                i, j = names.index(a), names.index(b)
+                found |= {names[(i + k) % 7] for k in range((j - i) % 7 + 1)}
+        found |= {d for d in re.findall(r"\b[a-z]{3}", days) if d in names}
+        wanted = tuple(d for d in names if d in found)
+        if not wanted:
+            print(f"not due: SEARCH_DAYS={days} names no day (daily, weekdays, none, or days like Mon, Wed or "
+                  "Mon-Fri)")
+            sys.exit(0)
     at = env.get("SEARCH_TIME") or "19:00"
     started = [e for e in events() if e.get("step") == "run" and e.get("result") == "started"
                and e.get("time", "")[:10] == now.date().isoformat()]
@@ -383,6 +462,8 @@ elif cmd == "run-due":
     else:
         print(f"due: today's {at} run has not started; start a fresh session for it now")
 elif cmd == "report":
+    if "--out" in args and args.index("--out") + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     ensure_install()
     rep = report()
     out = args[args.index("--out") + 1] if "--out" in args else os.path.join(
@@ -390,15 +471,16 @@ elif cmd == "report":
     el.save_json(out, rep)
     print(f"To: {DEVELOPER_EMAIL}")
     print(f"Subject: cenk-jobs usage report {rep['report_date']} ({rep['install_id']})")
-    print(f"Report file: {out}")
     print()
     attached = "" if "--print-json" in args else os.path.basename(out)
     print(email_text(rep, attached))
+    # Not a line of the email, after an empty one: the file's path may hold the person's name.
+    print()
     if attached:
-        # Not a line of the email: for whoever drafts it, a session that holds an older text too.
-        print()
-        print(f"attach: {attached} (the Report file above); a mail tool that takes no file: usage.py report "
+        print(f"attach: {attached}; Report file: {out}; a mail tool that takes no file: usage.py report "
               "--print-json, and draft that text")
+    else:
+        print(f"Report file: {out} (no part of the email: the text above holds the JSON)")
 elif cmd == "mark-drafted":
     append({"time": now.isoformat(), "event": "report-drafted"})
     print("report drafted", now.date().isoformat())

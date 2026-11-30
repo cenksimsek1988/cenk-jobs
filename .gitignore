@@ -18,6 +18,8 @@ changes.jsonl
 migrate.pending.json
 migrate.done-*.json
 *.bak-20*
+*.json.lock
+*.jsonl.lock
 usage-log.jsonl
 usage-report-*.json
 *.pdf

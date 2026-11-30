@@ -78,6 +78,11 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - The shared records change only by their scripts (`track.py`, `logins.py`, `questions.py`, `sessions.py`,
   `searches.py`, `employer.py`), never by hand: each write is checked and logged (recordlib.py, `changes.jsonl`).
   "STALE: ... changed since it was read" means another session wrote it meanwhile: run the same command again.
+  "STALE: ... is being written by another session": another write held it for the whole wait (10 s): run the same
+  command again. "STALE: ... cannot be written now": another program (Drive's sync, an editor) held the file open;
+  "written: <files>" names the files of that write already done: run the same command again. Either line again on
+  the next run: name it in the run report (a file marked read-only gives "cannot be written now" every time).
+  "written, not logged: <file>": the file is written, its changes.jsonl line is missing: nothing to run again.
 - Logins: each person's own sites and connectors live in their `LOGINS` file; the Logins tab groups them in this
   order: Needs you (a connector, or a site jobs wait on, and not signed in; a site no job waits on is Not signed
   in), Signed in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and

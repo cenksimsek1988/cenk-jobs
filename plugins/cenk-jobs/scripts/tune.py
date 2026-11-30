@@ -5,7 +5,7 @@ decides which candidate finds the most high fits. No model reads a search; the f
 python -I tune.py start [--days <n>]
     the run's folder, apply/tune/<YYYY-MM-DD>/ with run.json: the window (now minus n days, default 7, fixed for every
     round), the counted fit model (FIT_MODEL), the token budget (TUNE_TOKENS, default 35000000) and the cache of raw
-    answers (TUNE_CACHE, default cenk-tune/<date> in the system's temp folder). A second start on the same day keeps
+    answers (<TUNE_CACHE>/cenk-tune/<date>, default in the system's temp folder). A second start on the same day keeps
     that run.
 python -I tune.py round <n> [--offline]
     reads round-<n>.json in the run's folder ({"candidates": [{"name", "rows": [saved-search rows], "rules": title
@@ -22,8 +22,10 @@ python -I tune.py fit <n> [--recheck]
     that model (fit/<n>r/). Refused when its estimate passes the budget left.
 python -I tune.py score <n> <journal> [<journal> ...] [--recheck]
     each fit result of the journals kept whole by posting (fit-results.json; the screen's and the counted model's
-    apart, --recheck for the latter), then round n's table again, its best candidate and the stop rule: 3 rounds in a
-    row without a new best on the counted model.
+    apart, --recheck for the latter), then round n's table again, its best candidate (the table's first line) and the
+    stop rule: 3 rounds in a row without a new best on the counted model. While a screen high of the round waits for
+    the counted model, "re-check due: tune.py fit <n> --recheck" in place of the stop rule, which leaves the round out
+    until then.
 python -I tune.py winner <n> <candidate> [--apply]
     what the candidate changes: its rows as the saved searches (a saved script row with the same search keeps its id
     and history; one the candidate lacks is turned off), its title rules as SEARCH_RULES (the old file kept beside it
@@ -32,7 +34,8 @@ python -I tune.py winner <n> <candidate> [--apply]
     tracker): each then stands as a pending high fit. A dry run without --apply; --apply writes it and deletes the
     cache.
 python -I tune.py clean
-    deletes the cache of raw answers.
+    deletes the cache of raw answers, the run's own cenk-tune/<date>; one an earlier version kept in TUNE_CACHE
+    itself is left as it is, named in one line.
 Calls: a network call waits 3 s after the last one to its host; a run makes at most 650 Himalayas calls (seen 23 Nov
 2026: refused after about 700), and a refusal stops that source for the round. LinkedIn is never read by a script
 (0.50.3): a candidate's LinkedIn rows are named "not read", and a LinkedIn remote posting counts as unread. Tokens: a fit run's estimate is its employers times the model's cost of one fit check (Sonnet 38k, measured 23
@@ -130,6 +133,20 @@ def read_json(path, default=None):
         return json.load(fh)
 
 
+def child(env, script, *more):
+    """One of the plugin's scripts on this env file: it prints UTF-8 (-X utf8) whatever the code page, read with
+    errors="replace"; a STALE answer (exit 3: another session wrote the records meanwhile) is run once more, as
+    records.run_script does; no output read is a failed call."""
+    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", env.file]
+    how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
+    res = subprocess.run(cmd, **how)
+    if res.returncode == recordlib.STALE_EXIT:
+        res = subprocess.run(cmd, **how)
+    if res.stdout is None:
+        return subprocess.CompletedProcess(cmd, res.returncode or 1, "", (res.stderr or "") + "no output read")
+    return res
+
+
 class Run:
     """The run's folder and its run.json."""
 
@@ -175,7 +192,8 @@ def start(env, days):
         sys.exit(f"TUNE_TOKENS is a number of tokens: got {raw!r}")
     model = choices.value(env, "FIT_MODEL")[0]
     begin = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="minutes")
-    cache = env.path("TUNE_CACHE") if env.get("TUNE_CACHE") else os.path.join(tempfile.gettempdir(), "cenk-tune", today)
+    # The run's own folder, inside TUNE_CACHE as in the system's temp folder: clean removes that folder alone.
+    cache = os.path.join(env.path("TUNE_CACHE") if env.get("TUNE_CACHE") else tempfile.gettempdir(), "cenk-tune", today)
     os.makedirs(folder, exist_ok=True)
     write_json(os.path.join(folder, "run.json"), {
         "window_start": begin, "model": model, "budget": int(raw), "spent": 0, "cache": cache.replace(os.sep, "/"),
@@ -185,6 +203,9 @@ def start(env, days):
 
 
 # --- reading: raw answers cached by link, paced and counted by source --------------------------------------------
+READ_NOW = []  # the cache files the row being read has read or saved (read_round)
+
+
 def install_cache(run, offline):
     """collect_postings reads through a cache: a cached answer is read from disk with no wait; a new one waits its
     host's gap, counts against the run's limit and is saved. offline: a missing answer is an error."""
@@ -194,6 +215,7 @@ def install_cache(run, offline):
 
     def get(url):
         path = os.path.join(raw_dir, cache_key(url))
+        READ_NOW.append(path)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as fh:
                 return fh.read()
@@ -290,7 +312,7 @@ class Context:
     def graded(self, fit):
         """A stored fit graded again under today's rules, every grade kept (no setting cuts it): high, normal,
         long-shot, weak, unread or skip."""
-        out = choices.regraded(fit, "normal", self.fit, 999)
+        out = choices.regraded(fit, "normal", self.fit, 999, 999)
         if out.get("grade") == "unread":
             return "unread"
         return (out.get("grade") or "skip") if out.get("action") == "apply" else "skip"
@@ -342,6 +364,7 @@ def read_round(run, ctx, cands, offline):
         if fam in stopped or not words:
             print(f"not read: {site} | {row.get('query', '')} ({stopped.get(fam) or 'no terms and no ROLE_TERMS'})")
             continue
+        READ_NOW.clear()
         try:
             texts = cp.answers(row, None, begin, words)
         except (cp.Refused, OSError, ValueError) as problem:
@@ -349,8 +372,17 @@ def read_round(run, ctx, cands, offline):
                 stopped[fam] = str(problem)  # refused or out of calls: the source rests for this round
             print(f"not read: {site} | {row.get('query', '')} ({problem})")
             continue
+        try:  # an answer that is not the source's JSON (a maintenance page): this row is not read, the round goes on
+            parsed = [x for text in texts for x in cp.parse(source, row.get("board", ""), text)]
+        except (ValueError, AttributeError, TypeError, KeyError, IndexError) as problem:
+            # Not kept: every later round, --offline too, would read the same page again.
+            for path in READ_NOW:
+                if os.path.isfile(path):
+                    os.remove(path)
+            print(f"not read: {site} | {row.get('query', '')} (not the source's JSON: {type(problem).__name__})")
+            continue
         n = 0
-        for t, c, p, d, u in (x for text in texts for x in cp.parse(source, row.get("board", ""), text)):
+        for t, c, p, d, u in parsed:
             if not u or not t or (d and d < since):
                 continue
             post = pool.setdefault(pid_of(u), {"id": pid_of(u), "url": u, "title": t,
@@ -426,7 +458,8 @@ def job_grades(ctx, posts):
 
 
 def table(run, ctx, n, pool, found_sets):
-    """One line per candidate, the best first; returns {name: row} and writes cands-<n>.json."""
+    """One line per candidate, the best first; returns the rows in that order (score names the first) and writes
+    cands-<n>.json."""
     out = {}
     for name, (found, other, unread) in found_sets.items():
         jobs = collections.OrderedDict()
@@ -452,7 +485,7 @@ def table(run, ctx, n, pool, found_sets):
     print("|" + "---|" * len(TABLE))
     for r in rows:
         print("| " + " | ".join(str(r[k]) for k in TABLE) + " |")
-    return out
+    return rows
 
 
 def load_pool(run, n):
@@ -539,14 +572,16 @@ def fit_cmd(env, n, recheck):
     run.data["fit_runs"] = [r for r in run.data["fit_runs"] if r not in again]
     left = run.data["budget"] - run.data["spent"]
     if estimate > left:
+        if recheck and str(n) in run.data["rounds"]:
+            run.data["rounds"][str(n)]["recheck"] = "refused"  # score counts the round by its screen highs then
+            run.save()
         sys.exit(f"round {n}: {len(by_employer)} employers on {model} are about {estimate} tokens, {left} left of "
                  f"TUNE_TOKENS={run.data['budget']}: the run stops here with its best so far")
     os.makedirs(folder, exist_ok=True)
     search = os.path.join(folder, "search.json")
     write_json(search, {"companies": [{"name": k, "jobs": v} for k, v in by_employer.items()]})
-    res = subprocess.run([sys.executable, "-I", os.path.join(HERE, "workflow_args.py"), "--search", search, "--list",
-                          "--fit-model", model, "--script", script, "--tag", f"tune{n}{'r' if recheck else ''}",
-                          "--env", env.file], capture_output=True, text=True, encoding="utf-8")
+    res = child(env, "workflow_args.py", "--search", search, "--list", "--fit-model", model, "--script", script,
+                "--tag", f"tune{n}{'r' if recheck else ''}")
     if res.returncode:
         sys.exit(f"workflow_args.py failed: {res.stderr.strip()[-300:]}")
     run.data["spent"] += estimate
@@ -554,6 +589,8 @@ def fit_cmd(env, n, recheck):
                                  "postings": [p["id"] for p in todo], "script": script.replace(os.sep, "/")})
     run.save()
     print(res.stdout.strip())
+    if res.stderr.strip():
+        print(res.stderr.strip(), file=sys.stderr)  # workflow_args.py's lines (example: a CV version with no PDF)
     print(f"round {n}: {len(todo)} jobs at {len(by_employer)} employers on {model}, about {estimate} tokens "
           f"({run.data['spent']} of {run.data['budget']} spent); run the Workflow tool with scriptPath "
           f"{script.replace(os.sep, '/')}, then tune.py score {n} <its journal>{' --recheck' if recheck else ''}")
@@ -582,16 +619,22 @@ def journal_results(path):
 
 
 def best_line(run):
-    """The best round so far and the rounds since, on the counted model; 3 without a new best end the run."""
-    best, since, which = -1, 0, ""
+    """The best round so far and the rounds since, on the counted model; 3 without a new best end the run. A round
+    whose re-check is due (its screen highs not yet checked by the counted model) is left out until it is done."""
+    best, since, which, notes = -1, 0, "", ""
     for k in sorted(run.data["rounds"], key=int):
         r = run.data["rounds"][k]
+        if r.get("due"):
+            continue
+        if r.get("not_rechecked"):
+            notes += f" (round {k} not re-checked)"
         if r["count"] > best:
             best, since, which = r["count"], 0, f"round {k}, {r['name']}"
         else:
             since += 1
     stop = "; stop: 3 rounds in a row without a new best" if since >= 3 else ""
-    return f"best so far: {best} high on {run.model} ({which}); rounds since without a new best: {since}{stop}"
+    return (f"best so far: {best} high on {run.model} ({which}); rounds since without a new best: {since}{stop}"
+            f"{notes}")
 
 
 def score_cmd(env, n, journals, recheck):
@@ -609,13 +652,29 @@ def score_cmd(env, n, journals, recheck):
     write_json(run.file("fit-results.json"), results)
     ctx, pool = Context(env, run), load_pool(run, n)
     print(f"round {n}: {got} fit results on {model} kept")
-    out = table(run, ctx, n, pool, found_sets(run, n))
-    top = max(out.values(), key=lambda r: (r["high (counted)"], -r["jobs"]))
-    run.data["rounds"][str(n)] = {"name": top["candidate"], "count": top["high (counted)"],
-                                  "screen": top["high (screen)"]}
+    sets = found_sets(run, n)
+    top = table(run, ctx, n, pool, sets)[0]  # the table's first line: one order for both
+    # A screen high the counted model has not checked yet: the round's count is not final, so the stop rule waits.
+    jobs = collections.OrderedDict()
+    for found, _, _ in sets.values():
+        for i in found:
+            jobs.setdefault(ctx.job_of(pool[i]), {})[i] = pool[i]
+    due = run.model != SCREEN and any(screen == "high" and counted == "" and how == "checked" for screen, counted, how
+                                      in (job_grades(ctx, list(posts.values())) for posts in jobs.values()))
+    # A re-check that cannot run (refused by the budget) or that ran and left the highs unchecked (its fit failed):
+    # the round is counted by its screen highs, and the line says so.
+    refused = run.data["rounds"].get(str(n), {}).get("recheck") == "refused"
+    stuck = due and (recheck or refused)
+    row = {"name": top["candidate"], "count": top["high (screen)"] if stuck else top["high (counted)"],
+           "screen": top["high (screen)"]}
+    if stuck:
+        row.update({"not_rechecked": True, **({"recheck": "refused"} if refused else {})})
+    elif due:
+        row["due"] = True
+    run.data["rounds"][str(n)] = row
     run.save()
     print(f"round {n} best: {top['candidate']}, {top['high (counted)']} high on {run.model}")
-    print(best_line(run))
+    print(f"re-check due: tune.py fit {n} --recheck" if due and not stuck else best_line(run))
 
 
 def winner_cmd(env, n, name, apply):
@@ -667,7 +726,7 @@ def winner_cmd(env, n, name, apply):
                      "added": today, "last_checked": "", "last_found": None, "method": "script",
                      **{f: r[f] for f in KEY_FIELDS + ("employer",) if f != "query" and r.get(f)}})
     for r in off:
-        r["off"] = True
+        r["off"] = today  # the date, as searches.py every <id> off writes it
         r["note"] = "; ".join(x for x in (r.get("note"), f"off: tune-search {today}") if x)
     for r in back:
         r.pop("off", None)
@@ -706,26 +765,43 @@ def winner_cmd(env, n, name, apply):
         else:
             print(f"their fit results stay in {journal.replace(os.sep, '/')}: a flat tracker takes no sync")
         for cmd in steps:
-            res = subprocess.run([sys.executable, "-I", os.path.join(HERE, "track.py"), *cmd, "--env", env.file],
-                                 capture_output=True, text=True, encoding="utf-8")
+            res = child(env, "track.py", *cmd)
             said = res.stdout.strip()
             tail = said[-1500:]
             # A job that was left out or not added (0.80.1) is named whole, also when the tail cuts its line off.
             cut = [ln for ln in said.splitlines() if ("left out:" in ln or ": not added" in ln) and ln not in tail]
             print("\n".join(cut + [tail]))
             if res.returncode:
-                sys.exit(f"track.py {cmd[0]} failed: {res.stderr.strip()[-300:]}")
+                # After add, a second --apply finds these jobs in the tracker and syncs nothing: the sync is named.
+                # A failed add wrote nothing: the winner is applied again.
+                then = (f"; then: track.py sync {journal.replace(os.sep, '/')} --no-funnel" if cmd[0] == "sync"
+                        else f'; then: tune.py winner {n} "{name}" --apply')
+                sys.exit(f"track.py {cmd[0]} failed: {res.stderr.strip()[-300:]}{then}")
+            if res.stderr.strip():
+                print(res.stderr.strip(), file=sys.stderr)
     clean_cmd(env)
 
 
 def clean_cmd(env):
+    """Deletes the run's own cache folder, cenk-tune/<date> (in TUNE_CACHE or the system's temp folder), then
+    cenk-tune when that leaves it empty. A cache an earlier version kept in TUNE_CACHE itself is left as it is, named
+    in one line: that folder may hold the person's own files."""
     run = Run.latest(env)
     cache = run.data["cache"]
-    if os.path.isdir(cache):
-        shutil.rmtree(cache)
-        print(f"deleted the cache of raw answers: {cache}")
-    else:
+    if not os.path.isdir(cache):
         print(f"no cache at {cache}")
+        return
+    parts = cache.replace(os.sep, "/").rstrip("/").split("/")
+    if len(parts) < 2 or parts[-2] != "cenk-tune":
+        print(f"{cache}: the cache of an earlier version, in TUNE_CACHE itself: left as it is (its raw/ and texts/ "
+              "are the run's)")
+        return
+    shutil.rmtree(cache)
+    try:
+        os.rmdir(os.path.dirname(cache))  # cenk-tune, when no other run's cache is in it
+    except OSError:
+        pass
+    print(f"deleted the cache of raw answers: {cache}")
 
 
 def main():

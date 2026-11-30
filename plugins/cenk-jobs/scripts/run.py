@@ -170,7 +170,7 @@ def logged(env, sid, step, result, note="", *more):
 def last_run(env):
     """The usage log's last "run" row, or None. A log that cannot be read (a line that is no JSON) raises
     ValueError or OSError: unreadable() names it, and each command says what it does then."""
-    rows = usage_rows(env)[1]
+    rows = usage_rows(env, strict=True)[1]
     return next((r for r in reversed(rows) if isinstance(r, dict) and r.get("step") == "run"), None)
 
 

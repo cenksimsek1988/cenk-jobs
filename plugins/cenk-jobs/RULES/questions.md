@@ -20,8 +20,9 @@ What an application needs and the records do not answer is asked once, on the pe
     `options="apply:Apply,decline:Don't apply"` asks whether to apply to that job (pay below target, a weak fit).
     A question about several postings names each one's job (`job=J1 job=J2`): several links and one `job=` are
     refused.
-  - `questions.py add decision "<question>" employer="<name>" category=<category> job=<id>`: allow or exclude, for
-    an employer whose rule is unclear (example: excluded only through an investor-owner's office).
+  - `questions.py add decision "<question>" employer="<name>" category=<category>[,<category>] job=<id>`: allow or
+    exclude, for an employer whose rule is unclear (example: excluded only through an investor-owner's office). The
+    answer decides each category listed: Allow on `category=defence,climate` is two decisions, one per category.
   - `questions.py add general "<question>" [job=<id>] [options=...]`: any other question, with no answer key.
     Example: "Which monitor holds the call?". `record` prints its answer under "act on": Claude does what it says,
     then `questions.py note`.

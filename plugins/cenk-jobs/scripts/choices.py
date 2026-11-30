@@ -56,6 +56,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -176,9 +177,15 @@ def problem(key, value):
 
 
 def value(env, key):
-    """(value, from_file): the file's value, else the default. ASK_FIRST without its key follows APPLY_MODE."""
+    """(value, from_file): the file's value, else the default. ASK_FIRST without its key follows APPLY_MODE. A file's
+    value that is not one of the key's is one line naming the file and the fix, exit 1. Example: "APPLY=list  # for
+    now" -> "APPLY in <env file> is one of auto, list: got 'list#fornow': choices.py set APPLY=<value>"."""
     if key in env and (env[key] or key == "ASK_FIRST"):
-        return env[key].strip().lower().replace(" ", ""), True
+        got = env[key].strip().lower().replace(" ", "")
+        why = problem(key, got)
+        if why:
+            sys.exit(f"{key} in {env.file}{why[len(key):]}: choices.py set {key}=<value>")
+        return got, True
     if key == "ASK_FIRST":  # a folder set up before 0.35.0 keeps what it did: drafts wait for approval; send alone
         return ("send,free_text" if env.get("APPLY_MODE", "").strip().lower() == "review" else "free_text"), False
     return KEYS[key][1], False
@@ -222,9 +229,9 @@ def set_work_languages(env, value):
     own = {}
     if os.path.isfile(path):
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 own = json.load(fh)
-        except ValueError as problem:
+        except (OSError, ValueError) as problem:
             sys.exit(f"{path}: not readable as JSON: {problem}")
     own["work_languages"] = names
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -242,9 +249,9 @@ def fit_settings(env):
     own = {}
     if os.path.isfile(path):
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 own = json.load(fh)
-        except ValueError as problem:
+        except (OSError, ValueError) as problem:
             sys.exit(f"{path}: not readable as JSON: {problem}")
     if not isinstance(own, dict) or any(not isinstance(own.get(k) or {}, dict)
                                         for k, v in FIT_DEFAULTS.items() if isinstance(v, dict)):
@@ -531,19 +538,46 @@ def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0, cod
 
 
 def write(env, pairs):
-    """Each KEY=value into the env file: the key's line replaced where it has one, else appended."""
+    """Each KEY=value into the env file: every line jsenv reads as the key ("KEY=", " KEY = ") replaced by the first,
+    the others removed, else appended; a CRLF line keeps its CR. Written to a tmp file, then replaced: a write cut short
+    leaves the file as it was. No other byte changes: comments, order, line endings, a BOM, the last newline or its
+    absence. Example: "APPLY=list" and a lower "APPLY = auto" -> one line "APPLY=auto". Another program that holds
+    the file open (a reader, Drive, a scanner): the replace is tried again for about a second, then one line, exit 1."""
     with open(env.file, encoding="utf-8", newline="") as fh:
         text = fh.read()
+    bom = chr(0xFEFF) if text.startswith(chr(0xFEFF)) else ""
+    text = text[len(bom):]
     nl = "\r\n" if "\r\n" in text else "\n"
     for key, val in pairs:
         line = f"{key}={val}"
-        pattern = re.compile(rf"^{key}=.*$", re.M)
-        if pattern.search(text):
-            text = pattern.sub(lambda _: line, text, count=1)
-        else:
-            text = text.rstrip("\r\n") + nl + line + nl
-    with open(env.file, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
+        pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*=[^\r\n]*(\r?\n|$)", re.M)
+        found = list(pattern.finditer(text))
+        if found:
+            parts, at = [], 0
+            for n, m in enumerate(found):
+                parts.append(text[at:m.start()] + (line + m.group(1) if n == 0 else ""))
+                at = m.end()
+            text = "".join(parts) + text[at:]
+        else:  # appended; the file's last newline, or its absence, stays as it was
+            text = text + line + nl if not text or text.endswith("\n") else text + nl + line
+    tmp = env.file + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            fh.write(bom + text)
+        for attempt in range(20):  # about a second: Windows refuses the replace while another program holds the file
+            try:
+                os.replace(tmp, env.file)
+                break
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+    except OSError as problem:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        if isinstance(problem, PermissionError):
+            sys.exit(f"{env.file}: held open by another program for a second: not written; run choices.py set again")
+        raise
 
 
 def main():
@@ -557,6 +591,9 @@ def main():
         del args[i:i + 2]
     if not args:
         sys.exit(cli.usage(__doc__, __file__))
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # grade prints a job's reason, the fit check's own text
     cmd, rest = args[0], args[1:]
     if cmd == "grade":
         if not rest:
@@ -564,11 +601,20 @@ def main():
         env = jsenv.load(explicit, __file__)
         level, settings = value(env, "APPLY_FITS")[0], fit_settings(env)
         long_shots, weak = per_day(env)
-        with open(rest[0], encoding="utf-8") as fh:
-            for j in json.load(fh).get("jobs", []):
+        try:
+            with open(rest[0], encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("jobs", []), list):
+            sys.exit(f"{rest[0]}: not a readable prepared-jobs file ({{\"jobs\": [...]}})")
+        for n, j in enumerate(data.get("jobs", []), 1):
+            if not isinstance(j, dict):
+                print(f"job {n} of the file: not an object: left out")
+            else:
                 g = graded(j, level, settings, long_shots, weak)
                 print(" | ".join((str(j.get("id", "")), g.get("action", ""), g.get("grade") or "-",
-                                  str(g.get("score", "-")), g.get("reason", ""))))
+                                  str(g.get("score", "-")), str(g.get("reason", "")))))
         return
     env = jsenv.load(explicit, __file__)
     if cmd == "fit":
@@ -582,12 +628,24 @@ def main():
         print(json.dumps(fit_settings(env)))
         return
     if cmd == "show":
+        # Every key, a value that is not one of its key's marked; such a value ends the command with exit 1.
+        wrong = []
         for key in KEYS:
+            got = env.get(key, "").strip().lower().replace(" ", "") if key in env else ""
+            why = problem(key, got) if key in env and (env[key] or key == "ASK_FIRST") else None
+            if why:
+                wrong.append(key)
+                print(f"{key}={got}  (not valid: {why.rsplit(': got ', 1)[0]})")
+                continue
             val, own = value(env, key)
             older = key == "ASK_FIRST" and "ASK_FIRST" not in env
             print(f"{key}={val}" + ("" if own else "  (older folder: from APPLY_MODE)" if older else "  (default)"))
         # Essays are no key of their own: ASK_FIRST with free_text asks first, without it writes alone.
-        print(f"essays: {'ask' if 'free_text' in ask_first(env) else 'auto'}  (ASK_FIRST free_text)")
+        if "ASK_FIRST" not in wrong:
+            print(f"essays: {'ask' if 'free_text' in ask_first(env) else 'auto'}  (ASK_FIRST free_text)")
+        if wrong:
+            sys.exit(f"{len(wrong)} value{'s' if len(wrong) > 1 else ''} in {env.file} not valid: choices.py set "
+                     f"{wrong[0]}=<value>")
     elif cmd == "workflow":
         print(json.dumps(workflow_args(env)))
     elif cmd == "suggest":

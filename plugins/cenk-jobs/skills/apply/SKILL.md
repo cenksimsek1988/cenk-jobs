@@ -43,8 +43,8 @@ question on AI.
   nothing from the person (RULES.md, "Apply order"). Ask them to tick "Keep me signed in" or "Remember me" where
   the site offers it, and to keep Chrome's "clear cookies when you close all windows" off. A sign-in that expired
   before its site's turn is asked again in the last list. Once the person is signed in: `track.py signed-in
-  "<site>"`, which frees the jobs waiting on it. Example: `signed-in Acme Careers: 2 jobs back in the queue (J7,
-  J9), 2 to-dos removed`.
+  "<site>"`, which frees the jobs waiting on it. Example: `signed-in Acme Careers: 2 jobs back: J7 pending, J9
+  found, 2 to-dos removed`.
 - Every fitting role at one employer is applied to at the same time: never wait for one application there to
   finish before sending the next. An employer that states an application limit (its careers page or form: "up to
   3 applications in 60 days"): count its sent jobs in that window, apply to the best-graded roles within it, and

@@ -14,19 +14,23 @@ What moves:
     with --confirm person.pronouns (a LinkedIn setting: the person confirms it first)
   MASTER_RECORD references (a list, {rows: [...]}, or entries by id) -> contacts.referee-<name>
   MASTER_RECORD employment or employment_timeline rows with an employer and a start -> employment.<employer>-<year>
-  PERSONAL_RECORD (default career-records/personal.json) facts: an answer -> private.<key> (typed -> words); a
-    person with an email or phone and no answer -> contacts.<key>
+  PERSONAL_RECORD (default career-records/personal.json) facts: an answer -> private.<key> (typed -> words; both
+    kept when both are there); a person with an email or phone and no answer -> contacts.<key>
 Listed for a hand move with the person: experience rows (their true start and end belong in employment; experience
 keeps the CV's own wording and dates), a location of another shape, referees without agreed_on, MASTER_RECORD history
 entries about moved fields, and every text file in the main folder that repeats a profile value (with a PDF of the same
 name): rebuilding or deleting it is the person's call. Application folders, letters, CVs, the tracker (with its
-details/; in the new layout jobs.json and prep/) and REDACT_FILE are never read.
-Statuses: add (the profile has no value), done (it holds the same), different (it holds another: never overwritten;
+details/; in the new layout jobs.json, prep/ and archive/) and REDACT_FILE are never read.
+Statuses: add (the profile has no value), done (it holds the same; an entry: every key the old row gave, so a
+referee's agreed_on set later keeps it done), different (it holds another: never overwritten;
 show the person both values and ask), confirm (needs --confirm <key>), left (a second source for one key).
 Exit: 0 done, 1 refused (no profile, an unreadable file), 2 bad arguments, 3 a field holds another value in the
-profile (--apply and --remove-old still do the rest).
+profile (--apply and --remove-old still do the rest), 4 --remove-old changed nothing in MASTER_RECORD (it changed
+since it was read, or its write was refused: the line says which; PERSONAL_RECORD was still done): run it again;
+a field marked different (exit 3) may be among them.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -37,7 +41,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
+import recordlib as rl  # noqa: E402
 from trackerlib import json_indent  # noqa: E402
+
+if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder or file name outside it (0.81.0)
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
 
 PERSON_KEYS = ("name", "pronouns", "email", "phone", "address", "birth_date", "work_authorisation")
 LINKS = ("linkedin", "github")
@@ -76,11 +85,13 @@ personal_path = env.path("PERSONAL_RECORD") if env.get("PERSONAL_RECORD") else \
 
 
 def read(path):
+    """(data, the sha256 of its bytes: recordlib's base); (None, "") for a missing file."""
     if not os.path.exists(path):
-        return None
+        return None, ""
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            return json.load(f)
+        with open(path, "rb") as f:
+            raw = f.read()
+        return json.loads(raw.decode("utf-8-sig")), hashlib.sha256(raw).hexdigest()
     except (OSError, ValueError) as e:
         print(f"cannot read {path} ({e}): nothing was changed", file=sys.stderr)
         sys.exit(1)
@@ -90,10 +101,11 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", str(text).translate(jsenv.ASCII).lower()).strip("-")[:40] or "x"
 
 
-master = read(master_path) or {}
+master, master_base = read(master_path)
+master = master or {}
 import careerlib  # noqa: E402
 careerlib.schema_of(master)  # the keys it moves are the same in both shapes; another shape ends here, in one line
-personal = read(personal_path)
+personal = read(personal_path)[0]
 moves = []  # {key, value, source: (file label, [path parts]), confirm}
 by_hand = []  # lines
 taken = {}
@@ -168,7 +180,8 @@ for parts, row in rows:
     while cid in used_ids:
         cid, n = f"referee-{slug(row['name'])}-{n}", n + 1
     used_ids.add(cid)
-    entry = {k: v for k, v in row.items() if k not in ("worked_together_since", "title")}
+    # A title stays beside a role; it is left out only when it became the role (0.81.0: --remove-old lost it).
+    entry = {k: v for k, v in row.items() if k != "worked_together_since" and (k != "title" or row.get("role"))}
     entry["role"] = row.get("role") or row.get("title") or "referee"
     if row.get("worked_together_since"):
         entry["since"] = row["worked_together_since"]
@@ -208,8 +221,8 @@ for k, v in facts.items():
         move(f"contacts.{k}", dict(v, source=v.get("source") or "PERSONAL_RECORD"), PR, ["facts", k])
         continue
     entry = dict(v) if isinstance(v, dict) else {"answer": v}
-    if "typed" in entry:
-        entry.setdefault("words", entry.pop("typed"))
+    if "typed" in entry and "words" not in entry:  # both: both kept (0.81.0: typed was dropped)
+        entry["words"] = entry.pop("typed")
     entry.setdefault("source", "PERSONAL_RECORD")
     move(f"private.{k}", entry, PR, ["facts", k])
 
@@ -225,9 +238,17 @@ if not prof["exists"] and (apply or remove_old):
     sys.exit(1)
 
 
+def holds(current, value):
+    """The profile holds the moved value: equal, or an object with every key the old row gave, each equal (0.81.0:
+    a referee's agreed_on set after --apply, as the ask line says, made it "different" for good)."""
+    if isinstance(current, dict) and isinstance(value, dict):
+        return all(k in current and pl.same(current[k], v) for k, v in value.items())
+    return pl.same(current, value)
+
+
 def status(m):
     current = pl.get(m["key"], env) if prof["exists"] else pl.ABSENT
-    if pl.same(current, m["value"]):
+    if current is not pl.ABSENT and holds(current, m["value"]):  # no profile (no cenk-base): nothing to compare
         return "done"
     if current is not pl.ABSENT:
         return "different"
@@ -294,7 +315,7 @@ def save(path, data):
         raise
 
 
-backups, removed = [], 0
+backups, removed, master_kept = [], 0, False
 if remove_old:
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     gone = {MR: [], PR: []}
@@ -308,11 +329,22 @@ if remove_old:
         backup = f"{path}.before-move-{stamp}.json"
         shutil.copy2(path, backup)
         backups.append(backup)
-        removed += sum(remove_at(data, parts) for parts in todo)
+        count = sum(remove_at(data, parts) for parts in todo)
+        removed += count
         if label == PR and not data.get("facts") and set(data) <= {"_about", "facts"}:
             os.remove(path)
             print(f"deleted {path}: everything in it is in the profile; the PERSONAL_RECORD line in "
                   f"{env.file} is no longer used")
+        elif label == MR:  # a shared record: through recordlib (a moved base is STALE; the change log) (0.81.0)
+            try:
+                rl.save(env, "career", data, master_base, "move_to_profile.py")
+            except SystemExit as stop:  # STALE or REFUSED, its line above: nothing written; the other record goes on
+                removed -= count
+                backups.remove(backup)
+                os.remove(backup)
+                master_kept = True
+                print(f"not removed from {master_path}: its write ended (exit {stop.code}, the line above): nothing "
+                      "changed there; run --remove-old again")
         else:
             save(path, data)
 
@@ -347,7 +379,8 @@ def needles():
             texts.append(("digits", re.sub(r"\D", "", value)[-8:]))
         elif key == "person.birth_date" and isinstance(value, str):
             d = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value)
-            texts += [value] + ([f"{d[3]}.{d[2]}.{d[1]}", f"{d[3]}/{d[2]}/{d[1]}"] if d else [])
+            # Lower case, as the file's text is read ("31 Jan 1990"; 0.81.0: never found).
+            texts += [value.lower()] + ([f"{d[3]}.{d[2]}.{d[1]}", f"{d[3]}/{d[2]}/{d[1]}"] if d else [])
         elif key.startswith("contacts.") and isinstance(value, dict):
             texts += [str(value["email"]).lower()] if value.get("email") else []
             texts += [("digits", re.sub(r"\D", "", str(value["phone"]))[-8:])] if value.get("phone") else []
@@ -369,6 +402,8 @@ def skipped_paths():
     if jobstore.layout_of(env) == "new":  # 0.74.0: jobs.json and prep/ hold what the tracker and details/ held
         skip.add(os.path.normcase(jobstore.jobs_path(env)))
         skip.add(os.path.normcase(os.path.join(os.path.dirname(jobstore.jobs_path(env)), "prep")))
+        # 0.78.0: archive/ holds the ended jobs (0.81.0: its month files were listed)
+        skip.add(os.path.normcase(os.path.join(os.path.dirname(jobstore.jobs_path(env)), jobstore.nl.ARCHIVE_DIR)))
     return skip
 
 
@@ -426,7 +461,9 @@ summary = ", ".join(f"{n} {s}" for s, n in counts.items() if n) or "nothing to m
 if apply:
     print(f"Written: {written} field(s) added to the profile. Now: {summary}.")
 elif remove_old:
-    print(f"Removed {removed} moved field(s) from the old files. Kept there: every field not marked done.")
+    print(f"Removed {removed} moved field(s) from the old files. "
+          + ("MASTER_RECORD: nothing removed (above)." if master_kept
+             else "Kept there: every field not marked done."))
 else:
     print(f"Dry run, nothing written: {summary}. --apply adds the fields marked add.")
-sys.exit(3 if counts["different"] else 0)
+sys.exit(4 if master_kept else 3 if counts["different"] else 0)

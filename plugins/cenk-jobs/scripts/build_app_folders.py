@@ -19,7 +19,10 @@ written again only where their text changed (an unchanged file keeps its time, s
 row's detail file is read only for a job that gets a folder. role.md and the application-level prep.md are no longer
 written (0.69.0); existing ones stay. Files written later (job-description.md, notes.md and every file inside a step
 folder) are never overwritten, and a folder whose stage changed is moved, not recreated; so is one named by a title
-`track.py role` replaced. The run prints "<n> applications: <k> written, <m> unchanged".
+`track.py role` replaced, the one the index names for a job whose title, employer or applied date changed, and a step
+folder whose date or name changed (0.81.0). A job keeps its folder when another job of its name comes or goes; a
+folder another job holds is never written into (the job's name gets its id). A move that fails (a file open in a
+viewer) leaves both folders and prints one line. The run prints "<n> applications: <k> written, <m> unchanged".
 A step folder gets a feedback.md form once; Claude writes prep.md and cheat-sheet.md there before the step, and the
 overview links them once they exist. A sent job's CV and letter are copied into its folder once, so the folder keeps
 what was really sent. When a not-applied job is sent or dropped, the files the person or Claude wrote in its folder
@@ -60,13 +63,20 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
+import cli  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from appview import DECLINED_WHY, STAGES  # noqa: E402
 from trackerlib import DETAILS, applied_on, no_pay, step_done  # noqa: E402
 
+cli.helped(__doc__, __file__)
+# Folder names are record text: a cp1252 console would end the run in a traceback after every write.
+if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
+    sys.stdout.reconfigure(encoding="utf-8")
 args = sys.argv[1:]
+if "--env" in args and args.index("--env") + 1 >= len(args):
+    sys.exit(cli.usage(__doc__, __file__))
 env = jsenv.load(args[args.index("--env") + 1] if "--env" in args else None, __file__)
 out = env.path("APPLICATIONS_DIR")
 # Every job, ended ones too: a sent job keeps its folder after it ended. PIPELINE unset stops the run, as before.
@@ -75,6 +85,9 @@ data = ST.tracker()  # summary rows: a row's detail (prep, history, ties) is rea
 pipeline = ST.pipeline("all")
 today = datetime.date.today().isoformat()
 REC = av.Records(env, data, pipeline, ST)  # the overview's head and step lines, the CV and place, from the records
+if not REC.first_name:  # every folder would be built again for "Candidate", and back on the next run with the name
+    sys.exit("no name for the folders: set person.name in the profile (profilelib.py set person.name '\"<name>\"'), "
+             "or PERSON_NAME in job-search.env; nothing written")
 settings = REC.settings
 NOTE = REC.note
 full = REC.full
@@ -119,8 +132,14 @@ def resolve(path):
 
 
 LIVE_CVS = env.path("CVS_DIR")
-LIVE_LINK = os.path.relpath(LIVE_CVS, out).replace(os.sep, "/")
+try:
+    LIVE_LINK = os.path.relpath(LIVE_CVS, out).replace(os.sep, "/")
+    LIVE_FROM = "../../" + LIVE_LINK  # from an application folder
+except ValueError:  # CVS_DIR on another drive than APPLICATIONS_DIR: an absolute link
+    LIVE_LINK = LIVE_FROM = LIVE_CVS.replace(os.sep, "/")
 SENT_CVS = env.path("SENT_CVS_DIR") if env.get("SENT_CVS_DIR") else ""
+if SENT_CVS and not os.path.isdir(SENT_CVS):
+    sys.exit(f"SENT_CVS_DIR: no folder {SENT_CVS}: fix the line in job-search.env; nothing written")
 SENT_BEFORE = [resolve(p) for p in (env.get("SENT_CVS_BEFORE_DIRS") or "").split(";") if p.strip()]
 NEW_CV_MARK = settings.get("cv_copied_when_note_has", "")
 PREFIX = CV_PREFIX[:-len("-CV-")]  # "<First>-<Last>": the start of the person's CV and letter file names
@@ -136,6 +155,11 @@ def safe(name, limit=70):
 
 def applied(job):
     return applied_on(job, NOTE) or "undated"
+
+
+def cell(text):
+    """A README table cell: a "|" in a title or a name would split the row."""
+    return clean(text).replace("|", "/")
 
 
 EMPLOYERS_SHARED, EMPLOYERS_OWN = el.blacklist(), el.checks_file(env)
@@ -162,15 +186,15 @@ def cv_link(cv, sent, job, path):
     if sent and job.get("cv"):
         src = resolve(job["cv"])
         if not os.path.exists(own) and os.path.isfile(src):
-            shutil.copy2(src, own)
+            copy_in(src, own)
         return f"[{cv}](<{cv}>)"
     if sent and SENT_CVS and not (NEW_CV_MARK and NEW_CV_MARK in note_of(job)):
         return f"[{cv}](<../../_cv-versions/{cv}>)"
     if sent:
         if not os.path.exists(own) and os.path.exists(os.path.join(LIVE_CVS, cv)):
-            shutil.copy2(os.path.join(LIVE_CVS, cv), own)
+            copy_in(os.path.join(LIVE_CVS, cv), own)
         return f"[{cv}](<{cv}>)"
-    return f"[{cv}](<../../{LIVE_LINK}/{cv}>)"
+    return f"[{cv}](<{LIVE_FROM}/{cv}>)"
 
 
 def step_folder(n, step):
@@ -185,31 +209,97 @@ def write(path, text):
                 return
     except (OSError, UnicodeDecodeError):
         pass
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except OSError as exc:
+        refused(path, exc)
+
+
+FAULTS = []  # the files this run could not write or copy (a file open in a viewer): one line each, the run goes on
+
+
+def refused(path, exc):
+    """One line for a file not written or copied; its job's stored fingerprint will not match, so the next build
+    tries again."""
+    FAULTS.append(path)
+    print(f"{os.path.relpath(path, out)}: not written ({exc.strerror or exc}): the next build tries again"
+          .replace(os.sep, "/"))
+
+
+def copy_in(src, dest):
+    """src copied to dest (a CV or letter into a folder); a refusal is one line."""
+    try:
+        shutil.copy2(src, dest)
+    except OSError as exc:
+        refused(dest, exc)
+
+
+UNREAD = "?"  # id_in of an overview.md that is there and cannot be read: no job's, and not free either
 
 
 def id_in(overview):
+    """The job id an overview.md names; "" when there is none or it names none; UNREAD when it is there and cannot
+    be read (a Drive file not on disk, a lock, another encoding)."""
+    if not os.path.isfile(overview):
+        return ""
     try:
         with open(overview, encoding="utf-8") as f:
             m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
         return m.group(1) if m else ""
-    except OSError:
-        return ""
+    except (OSError, ValueError):
+        return UNREAD
+
+
+def own(folder, job_id):
+    """True when the folder may hold this job: its overview.md names this id, or no id."""
+    return id_in(os.path.join(folder, "overview.md")) in ("", job_id)
+
+
+def moved(old, target):
+    """old renamed to target, which does not exist: True; False when the rename fails (a file open in a viewer, a
+    synced drive): both stay as they are, one line says so and the run goes on. A rename, never a copy: nothing is
+    half moved, nothing overwritten."""
+    try:
+        os.rename(old, target)
+        return True
+    except OSError as exc:
+        print(f"{os.path.relpath(old, out)}: not moved to {os.path.relpath(target, out)} ({exc.strerror or exc}): "
+              "its files stay; the next build tries again".replace(os.sep, "/"))
+        return False
+
+
+def unread(indexed, target):
+    """True, with one line, when the folder the index names for a job has an overview.md that cannot be read (a
+    lock, a Drive file not on disk): a move that failed. The job keeps that folder for this run and the next build
+    tries again; never a second folder."""
+    if id_in(os.path.join(indexed, "overview.md")) != UNREAD:
+        return False
+    print(f"{os.path.relpath(indexed, out)}: not moved to {os.path.relpath(target, out)} (its overview.md cannot be "
+          "read): its files stay; the next build tries again".replace(os.sep, "/"))
+    return True
 
 
 def place_folder(folder, target_dir, olds=(), job_id=""):
-    """Move an existing folder of this application into its stage directory; create it if new. olds: the names its
-    earlier titles gave it (old_names); such a folder moves only when its overview names this job, so another row's
-    folder of the same old title stays where it is."""
+    """The application's folder in its stage directory: an existing folder of this job moved there, else a new one.
+    Candidates, each only when its overview names this job or no id: the folder the index names for it (a title,
+    employer or applied date changed), then the same name in another stage (the stage changed), then the names its
+    earlier titles gave it (old_names), whose overview must name this job. Returns the folder's path: the old one when
+    the move failed."""
     target = os.path.join(target_dir, folder)
     if not os.path.isdir(target):
         dirs = [out] + [os.path.join(out, s) for s in STAGES]
-        old = next((os.path.join(d, name) for name in (folder, *olds) for d in dirs
-                    if os.path.join(d, name) != target and os.path.isdir(os.path.join(d, name))
-                    and (name == folder or id_in(os.path.join(d, name, "overview.md")) == job_id)), "")
-        if old:
-            shutil.move(old, target)
+        indexed = indexed_folder(job_id, STAGES)  # a not-applied one is the stale pass's: only its own files move
+        if indexed and unread(indexed, target):
+            return indexed
+        old = next((p for p in [indexed] if p and os.path.normcase(p) != os.path.normcase(target)
+                    and own(p, job_id)), "") or next(
+            (os.path.join(d, name) for name in (folder, *olds) for d in dirs
+             if os.path.join(d, name) != target and os.path.isdir(os.path.join(d, name))
+             and (own(os.path.join(d, name), job_id) if name == folder
+                  else id_in(os.path.join(d, name, "overview.md")) == job_id)), "")
+        if old and not moved(old, target):
+            return old
     os.makedirs(target, exist_ok=True)
     return target
 
@@ -277,6 +367,24 @@ os.makedirs(out, exist_ok=True)
 kept_jobs, problem = av.load_index(out)  # the old index's jobs
 if problem:
     print(f"{av.INDEX}: not readable ({problem}): every folder is built again")
+# Where each job's folder is: the index's entry while its folder is there; for a job with none (no index, an entry
+# whose folder is gone), the first folder the index does not name whose overview.md names the job. Only those
+# folders are opened: a hand-made one, a stale one, all of them when the index is gone.
+_there = {}  # "<stage>/<name>", lower case -> it is a folder: one listing per stage folder, no stat per job
+for _stage in ("not-applied",) + STAGES:
+    if os.path.isdir(os.path.join(out, _stage)):
+        with os.scandir(os.path.join(out, _stage)) as _entries:
+            _there.update({f"{_stage}/{e.name}".lower(): e.is_dir() for e in _entries})
+known = {jid: e for jid, e in (kept_jobs or {}).items() if _there.get(str(e.get("folder", "")).lower())}
+_named = {e["folder"].lower() for e in known.values()}
+claims = {}  # job id -> [(stage, name)] of the folders the index does not name whose overview.md names it
+for stage in ("not-applied",) + STAGES:
+    base = os.path.join(out, stage)
+    for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if _there.get(f"{stage}/{name}".lower()) and f"{stage}/{name}".lower() not in _named:
+            found = id_in(os.path.join(base, name, "overview.md"))
+            if found not in ("", UNREAD) and found not in known:
+                claims.setdefault(found, []).append((stage, name))
 if SENT_CVS:
     versions = os.path.join(out, "_cv-versions")
     os.makedirs(versions, exist_ok=True)
@@ -285,15 +393,24 @@ if SENT_CVS:
         if name.endswith(".pdf") and not os.path.exists(os.path.join(versions, name)):
             src = next((os.path.join(d, name) for d in SENT_BEFORE if os.path.isfile(os.path.join(d, name))),
                        os.path.join(SENT_CVS, name))
-            shutil.copy2(src, os.path.join(versions, name))
+            copy_in(src, os.path.join(versions, name))
 for stage in STAGES:
     os.makedirs(os.path.join(out, stage), exist_ok=True)
 pending_dir = os.path.join(out, "not-applied")
 os.makedirs(pending_dir, exist_ok=True)
 before = set(os.listdir(pending_dir))
 
+def named_pairs():
+    """Every (company, job) of the store; a company row with no name reads as "", as the records' view reads it
+    (0.81.0: such a row ended the build in a KeyError)."""
+    for company, job in ST.pairs("all"):
+        if not isinstance(company.get("name"), str):
+            company["name"] = ""
+        yield company, job
+
+
 folders = {}  # job id -> (stage, folder), for links between applications that share one process
-for company, job in ST.pairs("all"):
+for company, job in named_pairs():
     if job.get("status") == "submitted":
         company, job = full(company, job)
         # An application that shares another's process ("same_as") is in that one's stage unless it has its own.
@@ -301,18 +418,99 @@ for company, job in ST.pairs("all"):
                                        safe(f"{applied(job)} {company['name']} - {job.get('title') or ''}", FULL)))
 
 
+def with_id(name, jid):
+    return f"{safe(name, max(0, 70 - len(jid) - 3))} ({jid})"
+
+
 def unique(names):
     """{job id: folder name} from the full names: a name over 70 characters is cut and always gets its id at the end,
     so a cut never makes two jobs' names one, now or in a later run (0.51.0); of two equal names (case aside, as
     Windows and Drive read them), the first by id keeps it and the other gets its id (0.46.7; seen 21 Nov: four roles
     at one employer in one folder). Example: "2026-11-21 Acme Holding ... - Engin (I1121b07)"."""
-    def with_id(name, jid):
-        return f"{safe(name, max(0, 70 - len(jid) - 3))} ({jid})"
     names = {jid: name if len(name) <= 70 else with_id(name, jid) for jid, name in names.items()}
     first = {}
     for jid in sorted(names):
         first.setdefault(names[jid].lower(), jid)
     return {jid: name if first[name.lower()] == jid else with_id(name, jid) for jid, name in names.items()}
+
+
+def indexed_folder(job_id, stages):
+    """The folder the last build's index names for this job, when it is under one of these stage folders and there."""
+    entry = known.get(job_id) or {}
+    return av.folder_of(out, known, job_id) if str(entry.get("folder", "")).split("/")[0] in stages else ""
+
+
+def forms(full, jid):
+    """The names unique() can give a row of this full name, lower case: the name itself (70 characters or fewer)
+    and the name with the id."""
+    return {n.lower() for n in ([full] if len(full) <= 70 else []) + [with_id(full, jid)]}
+
+
+def claimed(jid, full, stages, first=""):
+    """The folder of a job the index does not place, from the folders whose overview.md names it (claims), in these
+    stages, the row's own stage first: the one of the row's name (or its id-suffixed form); else the only one; with
+    two or more and none of that name, none: one line names them and nothing of them moves. cheat_sheet.job_folder
+    holds the same rule. Example: "H1: 2 folders name it: approved/A, approved/B: left as they are"."""
+    mine = sorted((c for c in claims.get(jid, []) if c[0] in stages), key=lambda c: c[0] != first)
+    named = [c for c in mine if c[1].lower() in forms(full, jid)]
+    if named or len(mine) == 1:
+        return (named or mine)[0]
+    if mine:
+        print(f"{jid}: {len(mine)} folders name it: {', '.join(f'{s}/{n}' for s, n in mine)}: left as they are")
+    return None
+
+
+def settle(full_names, stages, first=None):
+    """{job id: folder name}: unique()'s names, with two rules over them (0.81.0). A job keeps the folder the index
+    names for it while that folder is there, is its own and its name is one unique() can give its row (with or
+    without the id, case aside): no folder is renamed because another job of that name came or went. A name whose
+    folder another job holds (by the index, else by its overview.md) is never written into: this job gets its id.
+    A job the index does not place takes the folder claimed() finds (first: {job id: the row's stage}).
+    Example: of "Acme - Engineer" (L10) and "Acme - Engineer (L12)", L10 sent: L12 keeps its folder."""
+    for jid, full in full_names.items():
+        if jid not in known:
+            found = claimed(jid, full, stages, (first or {}).get(jid, ""))
+            if found:
+                known[jid] = {"folder": f"{found[0]}/{found[1]}"}
+    # One listing per stage folder, and an overview.md opened only for a folder the index does not name: a job left
+    # alone stays unopened.
+    owner = {}  # "<stage>/<name>", lower case -> the job the last build put there
+    for jid, entry in known.items():
+        owner.setdefault(str(entry.get("folder", "")).lower(), jid)
+    present = {}
+    for stage in stages:
+        base = os.path.join(out, stage) if stage else out
+        present[stage] = {n.lower() for n in (os.listdir(base) if os.path.isdir(base) else [])
+                          if os.path.isdir(os.path.join(base, n))}
+
+    def held(name, jid, elsewhere):
+        """True when a folder of this name is another's. One the index names for nobody counts as another's too when
+        the job's own folder (the index's) is elsewhere: that folder moves to the job's id-suffixed name, and no job
+        gets two folders (a hand-made "Acme - Lead" beside the job's indexed "Acme - Tester")."""
+        for stage in stages:
+            if name.lower() in present[stage]:
+                who = owner.get(f"{stage}/{name}".lower())
+                if who != jid and (who is not None or elsewhere or not own(os.path.join(out, stage, name), jid)):
+                    return True
+        return False
+
+    names, done = unique(full_names), {}
+    for jid, full in full_names.items():
+        entry = known.get(jid) or {}
+        stage, _, name = str(entry.get("folder", "")).partition("/")
+        if stage in stages and name.lower() in present[stage]:
+            if name.lower() == names[jid].lower() or (
+                    name.lower() in forms(full, jid) and own(os.path.join(out, stage, name), jid)):
+                done[jid] = name
+    for jid in sorted(full_names):
+        if jid not in done:
+            name = names[jid]
+            stage, _, mine = str((known.get(jid) or {}).get("folder", "")).partition("/")
+            elsewhere = stage in stages and mine.lower() in present[stage] and mine.lower() != name.lower()
+            if held(name, jid, elsewhere) or name.lower() in {n.lower() for n in done.values()}:
+                name = with_id(full_names[jid], jid)
+            done[jid] = name
+    return done
 
 
 def title_of(company, job):
@@ -321,15 +519,16 @@ def title_of(company, job):
     return company, job.get("title") or REC.prep_of(job).get("title") or ""
 
 
-sent_names = unique({jid: name for jid, (_, name) in folders.items()})
+sent_names = settle({jid: name for jid, (_, name) in folders.items()}, ("",) + STAGES,
+                    {jid: stage for jid, (stage, _) in folders.items()})
 folders = {jid: (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
 # The not-applied folders, named the same way: the jobs the loop below keeps (open, the employer not ruled out).
 open_names = {}
-for company, job in ST.pairs("all"):
+for company, job in named_pairs():
     if REC.label(company, job)[1] and job["id"] not in open_names:  # one id on two rows: the first row's name
         merged, title = title_of(company, job)
         open_names[job["id"]] = safe(f"{merged['name']} - {title}", FULL)
-pending_names = unique(open_names)
+pending_names = settle(open_names, ("not-applied",))
 
 
 def code_print():
@@ -350,7 +549,10 @@ rows = {s: [] for s in STAGES}
 open_rows, upcoming = [], []
 built_jobs = {}  # the new index's jobs: id -> (folder under out, the fingerprint's records part, the listing)
 written = unchanged = 0
-for company, job in ST.pairs("all"):
+# An owner of a shared process first: a job that names it (same_as) links the owner's folder where it now is.
+OWNERS = {e.get("same_as") for e in pipeline.values() if isinstance(e, dict) and isinstance(e.get("same_as"), str)}
+for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not in OWNERS):
+    faults_at = len(FAULTS)
     sent, label = REC.label(company, job)
     if not (sent or label) or job["id"] in built_jobs:  # one id on two rows: the first row's folder only
         continue
@@ -368,25 +570,24 @@ for company, job in ST.pairs("all"):
         path = os.path.join(pending_dir, folder)
     rel = f"{stage}/{folder}"
 
-    cv = cv_sent(job, prep)
+    # cv=none in the record: no CV went out (0.80.0), so none is linked or copied in.
+    no_cv = str(job.get("cv") or "").strip().lower() == "none"
+    cv = "" if no_cv else cv_sent(job, prep)
     place = where(job, prep)
     # letter=none in the record: no letter went out (a form without a letter field), so a prepared one is neither
     # listed nor copied in. Without that word, a sent job keeps the prepared letter as before: most older records
     # name no letter although one was sent.
     no_letter = str(job.get("letter") or "").strip().lower() == "none"
     letter_src = "" if no_letter else resolve(job.get("letter") or prep.get("letter_pdf") or "")
-    shared = info.get("same_as")
+    # A job with steps of its own keeps them in its own folder, same_as or not; only one with none links the owner's.
+    entry = pipeline.get(job["id"]) if isinstance(pipeline.get(job["id"]), dict) else {}
+    own_steps = entry.get("steps") if isinstance(entry.get("steps"), list) and entry.get("steps") else []
+    shared = None if own_steps else info.get("same_as")
     s_folder = folders[shared][1] if stage == "approved" and shared and shared in folders else ""
-    # The coming steps for README.md's Next steps: from the records alone, for a job left alone too.
-    for n, step in REC.steps(stage, info) if not s_folder else []:
-        sf = step_folder(n, step)
-        # A step that is done or cancelled is no next step, whatever its date.
-        if not (step.get("cancelled") or step_done(step)) and (step.get("due") or step.get("date", "")) >= today:
-            how = step.get("how", "") + (f" **Reminder: {info['reminder']}**" if info.get("reminder") else "")
-            upcoming.append((step.get("due") or step.get("date", ""),
-                             "deadline" if step.get("due") else step.get("time", ""), company["name"],
-                             step.get("name", "Step"), step.get("with", ""), how, f"approved/{folder}/{sf}"))
-    made_of = [SETTINGS_PRINT, rel, verdict, bare(company), bare(job), pipeline.get(job["id"]), info, s_folder,
+    steps_here = list(enumerate(own_steps, 1)) if own_steps and stage == "approved" else REC.steps(stage, info)
+    actual = {}  # step number -> its folder's name, when a rename to the step's new name failed
+    made_of = [SETTINGS_PRINT, rel, verdict, bare(company), bare(job), pipeline.get(job["id"]), info,
+               [s_folder, list(folders[shared])] if s_folder else "",
                environment_section(company["name"]),
                [stat_of(p) for p in (letter_src, resolve(job.get("cv") or ""), os.path.join(LIVE_CVS, cv) if cv else "")
                 if p]]
@@ -400,19 +601,32 @@ for company, job in ST.pairs("all"):
             path = place_folder(folder, os.path.join(out, stage),
                                 old_names(job, f"{date} {company['name']} - ", job.get("title") or ""), job["id"])
         else:
-            if not os.path.isdir(path):  # a title track.py role changed: the job's own folder of the old one moves
-                old = next((os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ", title)
-                            if os.path.isdir(os.path.join(pending_dir, n))
-                            and id_in(os.path.join(pending_dir, n, "overview.md")) == job["id"]), "")
-                if old:
-                    shutil.move(old, path)
+            if not os.path.isdir(path):
+                # The job's own folder of an earlier name moves: the one the index names (a title or employer
+                # changed), else one of a title track.py role replaced.
+                indexed = indexed_folder(job["id"], ("not-applied",))
+                if indexed and unread(indexed, path):
+                    path = indexed
+                else:
+                    old = indexed if indexed and own(indexed, job["id"]) else next(
+                        (os.path.join(pending_dir, n) for n in old_names(job, f"{company['name']} - ", title)
+                         if os.path.isdir(os.path.join(pending_dir, n))
+                         and id_in(os.path.join(pending_dir, n, "overview.md")) == job["id"]), "")
+                    if old and not moved(old, path):
+                        path = old
             os.makedirs(path, exist_ok=True)
+        if os.path.normcase(path) != os.path.normcase(os.path.join(out, stage, folder)):  # a move failed
+            # The links (README, a shared process's, the stale pass's) name the folder where it is.
+            folder = os.path.basename(path)
+            rel = os.path.relpath(path, out).replace(os.sep, "/")
+            if sent:
+                folders[job["id"]] = (rel.rsplit("/", 1)[0] if "/" in rel else "", folder)
         letter = os.path.basename(letter_src) if letter_src else ""
         if letter:
             dest = os.path.join(path, letter)
             # A sent letter is copied once (the folder keeps what was sent); an unsent one follows its latest build.
             if os.path.isfile(letter_src) and not (sent and os.path.exists(dest)):
-                shutil.copy2(letter_src, dest)
+                copy_in(letter_src, dest)
             if not os.path.isfile(dest):
                 letter = ""
         has_jd = os.path.isfile(os.path.join(path, "job-description.md"))
@@ -421,11 +635,18 @@ for company, job in ST.pairs("all"):
         steps_md = ""
         if s_folder:
             steps_md = (f"\n## Hiring steps\n\nThis application shares one process with "
-                        f"[{s_folder}](<../{s_folder}/overview.md>); its steps, prep and feedback are kept there.\n")
+                        f"[{s_folder}](<../../{'/'.join(x for x in folders[shared] if x)}/overview.md>); its steps, "
+                        "prep and feedback are kept there.\n")
         else:
             lines = []
-            for n, step in REC.steps(stage, info):
+            for n, step in steps_here:
                 sf = step_folder(n, step)
+                if not os.path.isdir(os.path.join(path, sf)):
+                    # One folder per step number: a step whose date or name changed keeps its prep and feedback.
+                    same = [d for d in os.listdir(path)
+                            if d.startswith(f"{n:02d} ") and os.path.isdir(os.path.join(path, d))]
+                    if len(same) == 1 and not moved(os.path.join(path, same[0]), os.path.join(path, sf)):
+                        sf = actual[n] = same[0]
                 os.makedirs(os.path.join(path, sf), exist_ok=True)
                 fb = os.path.join(path, sf, "feedback.md")
                 when = f"{step.get('date', '')} {step.get('time', '')}".strip()
@@ -444,7 +665,8 @@ for company, job in ST.pairs("all"):
             steps_md = "\n## Hiring steps\n\n" + "\n".join(lines) + "\n" if lines else ""
 
         write(os.path.join(path, "overview.md"),
-              REC.head(company, job, prep, stage, label, cv_link(cv, sent, job, path) if cv else "",
+              REC.head(company, job, prep, stage, label,
+                       cv_link(cv, sent, job, path) if cv else "none sent" if no_cv else "",
                        f"[{letter}](<{letter}>)" if letter
                        else "none sent (the form had no letter field)" if no_letter else "none sent or not kept")
               + steps_md
@@ -475,11 +697,24 @@ for company, job in ST.pairs("all"):
               + environment_section(company["name"]))
         # The folder as its files were written: a file moved in later (the stale move below) builds it once more.
         listed = av.listing(path)
-    built_jobs[job["id"]] = (rel, made_of, listed)
+    # A file not written or a step folder not renamed: the stored fingerprint cannot match; the next build tries again.
+    marks = ([["not renamed", sorted(actual.items())]] if actual else []) + (
+        [["not written", len(FAULTS) - faults_at]] if len(FAULTS) > faults_at else [])
+    built_jobs[job["id"]] = (rel, made_of + marks, listed)
+    # The coming steps for README.md's Next steps: from the records alone, for a job left alone too; the link names
+    # the step folder that is there.
+    for n, step in steps_here if not s_folder else []:
+        sf = actual.get(n) or step_folder(n, step)
+        # A step that is done or cancelled is no next step, whatever its date.
+        if not (step.get("cancelled") or step_done(step)) and (step.get("due") or step.get("date", "")) >= today:
+            how = step.get("how", "") + (f" **Reminder: {info['reminder']}**" if info.get("reminder") else "")
+            upcoming.append((step.get("due") or step.get("date", ""),
+                             "deadline" if step.get("due") else step.get("time", ""), company["name"],
+                             step.get("name", "Step"), step.get("with", ""), how, f"{rel}/{sf}"))
 
-    short = cv.replace(CV_PREFIX, "").replace(".pdf", "") or "-"
+    short = "none" if no_cv else cv.replace(CV_PREFIX, "").replace(".pdf", "") or "-"
     if sent:
-        rows[stage].append((date, company["name"], title, place, short, info, folder))
+        rows[stage].append((date, company["name"], title, place, short, info, rel))
     else:
         # A note's leading "<day> <month> ...: " is dropped from the table, where the date adds nothing.
         blocker = re.sub(r"^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[^:]*: ", "",
@@ -541,20 +776,31 @@ def regenerable(folder, name):
 
 
 removed_stale, kept_stale = 0, []
-for gone in sorted(before - {r[5] for r in open_rows}):
+live = {os.path.normcase(r[5]) for r in open_rows}  # case aside: Windows and Drive read "Acme - engineer" as it
+for gone in sorted(n for n in before if os.path.normcase(n) not in live):
     stale = os.path.join(pending_dir, gone)
     if not os.path.isdir(stale):
         continue
     try:
-        sent_to = folders.get(id_in(os.path.join(stale, "overview.md")))
+        named = id_in(os.path.join(stale, "overview.md"))
+        if named == UNREAD:  # whose it is cannot be told: nothing in it is moved or removed
+            kept_stale.append(f"{gone} (its overview.md cannot be read)")
+            continue
+        sent_to = folders.get(named)
+        not_moved = []
         if sent_to:
             dest = os.path.join(out, sent_to[0], sent_to[1])
             for name in os.listdir(stale):
                 if not regenerable(stale, name) and os.path.isdir(dest) and not os.path.exists(os.path.join(dest, name)):
-                    shutil.move(os.path.join(stale, name), os.path.join(dest, name))
+                    # A rename, never a copy: a file open in a viewer stays where it is, once, and the next build
+                    # tries again (shutil.move copied it and left the source: two copies, the folder kept for good).
+                    try:
+                        os.rename(os.path.join(stale, name), os.path.join(dest, name))
+                    except OSError as exc:
+                        not_moved.append(f"{name} not moved: {exc.strerror or exc}")
         left = os.listdir(stale)
         if not all(regenerable(stale, name) for name in left):
-            kept_stale.append(gone)
+            kept_stale.append(gone + (f" ({'; '.join(not_moved)})" if not_moved else ""))
             continue
         for name in left:
             os.chmod(os.path.join(stale, name), stat.S_IWRITE)  # a read-only desktop.ini refuses os.remove
@@ -570,14 +816,14 @@ write(os.path.join(pending_dir, "README.md"),
       "(overview with what blocks it and the fit check, company, cover letter if one was written). When one is "
       "sent, its folder moves to pending on the next daily run.\n\n"
       "| Blocked by | Company | Role | Where | What is missing | Folder |\n|---|---|---|---|---|---|\n"
-      + "\n".join(f"| {r[0]} | {clean(r[1])} | {clean(r[2])} | {clean(r[3]) or '-'} | {r[4].replace('|', '/')} | "
+      + "\n".join(f"| {r[0]} | {cell(r[1])} | {cell(r[2])} | {cell(r[3]) or '-'} | {r[4].replace('|', '/')} | "
                   f"[open](<{r[5]}/overview.md>) |" for r in open_rows) + "\n")
 
 for stage in STAGES:
     rows[stage].sort(key=lambda r: (r[0], r[1]), reverse=True)
 upcoming.sort()
 total = sum(len(v) for v in rows.values())
-sent_dates = [r[0] for v in rows.values() for r in v]
+sent_dates = [r[0] for v in rows.values() for r in v if r[0] != "undated"]
 
 
 def table(stage, extra):
@@ -592,8 +838,8 @@ def table(stage, extra):
                "rejected": when_why, "closed": when_why,
                "declined": f"{info.get('why') if info.get('why') in DECLINED_WHY else 'other'}, {when_why}",
                "pending": "-"}[stage]
-        body.append(f"| {r[0]} | {clean(r[1])} | {clean(r[2])} | {clean(r[3]) or '-'} | {r[4]} | {col} | "
-                    f"[open](<{stage}/{r[6]}/overview.md>) |")
+        body.append(f"| {r[0]} | {cell(r[1])} | {cell(r[2])} | {cell(r[3]) or '-'} | {r[4]} | {col.replace('|', '/')} | "
+                    f"[open](<{r[6]}/overview.md>) |")
     return head + "\n".join(body) + "\n"
 
 

@@ -15,6 +15,8 @@ Creates in the main folder:
   apply/targets.json, apply/pipeline.json, apply/letters/, apply/bodies/   tracker, hiring stages, cover letters
   career-records/employer-rules.json, apply/employer-checks.json   employer rules (defaults) and the person's checks
   career-records/interview-lessons/{technical,screening,roadmap}.md   interview study notes, empty (study only)
+A folder that has its job-search.env gets only what that env names and lacks; on the new layout (jobs.json) no
+tracker or PIPELINE file. A first argument that starts with "-" is the usage, exit 1.
 The scripts stay in the plugin; the main folder holds only the person's own files.
 """
 import json
@@ -28,19 +30,38 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
-if len(sys.argv) < 2:
+    if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder named "Łukasz" (0.81.0)
+        sys.stdout.reconfigure(errors="replace")
+        sys.stderr.reconfigure(errors="replace")
+if len(sys.argv) < 2 or sys.argv[1].startswith("-"):  # 0.81.0: "--env" was made as a folder
     sys.exit(cli.usage(__doc__, __file__))
 home = os.path.abspath(sys.argv[1])
 if len(sys.argv) > 2:
     print("The name given is not written here: the profile holds it (profilelib.py set person.name).")
 made = []
 
+# A folder that has its job-search.env (a second run): the paths it names, and on the new layout (jobs.json) no
+# tracker or PIPELINE file: the migration renamed them away (0.81.0: the default-named files were made again).
+import jsenv  # noqa: E402
+import jobstore  # noqa: E402
+ENV = jsenv.Env(os.path.join(home, "job-search.env")) if os.path.isfile(os.path.join(home, "job-search.env")) else None
+NEW = ENV is not None and jobstore.layout_of(ENV) == "new"
+
+
+def at(key, default):
+    """The path a key of the folder's env names, else the default under the main folder."""
+    return ENV.path(key) if ENV is not None and ENV.get(key) else os.path.join(home, default)
+
+
 LESSONS = os.path.join("career-records", "interview-lessons")  # INTERVIEW_LESSONS_DIR's default
-for d in ("documents-inbox", "career-records", os.path.join("career-records", "previous-documents"), LESSONS,
-          os.path.join("CVs", "versions"), "certificates", "diplomas", "portfolio",
-          os.path.join("apply", "letters"), os.path.join("apply", "bodies"),
-          *(os.path.join("job-applications", s) for s in ("pending", "approved", "rejected", "closed", "declined", "not-applied"))):
-    path = os.path.join(home, d)
+for path in (at("DOCUMENTS_INBOX_DIR", "documents-inbox"), at("RECORDS_DIR", "career-records"),
+             os.path.join(at("RECORDS_DIR", "career-records"), "previous-documents"),
+             at("INTERVIEW_LESSONS_DIR", LESSONS), at("CV_VERSIONS_DIR", os.path.join("CVs", "versions")),
+             at("CERTIFICATES_DIR", "certificates"), at("DIPLOMAS_DIR", "diplomas"), at("PORTFOLIO_DIR", "portfolio"),
+             at("LETTERS_DIR", os.path.join("apply", "letters")),
+             at("LETTER_BODIES_DIR", os.path.join("apply", "bodies")),
+             *(os.path.join(at("APPLICATIONS_DIR", "job-applications"), s)
+               for s in ("pending", "approved", "rejected", "closed", "declined", "not-applied"))):
     if not os.path.isdir(path):
         os.makedirs(path)
         made.append(path)
@@ -63,39 +84,44 @@ SKELETON = {
     "learnings": [], "sources": [],
 }
 FILES = {
-    os.path.join(home, "career-records", "career.json"): SKELETON,
-    os.path.join(home, "apply", "targets.json"): {
+    at("MASTER_RECORD", os.path.join("career-records", "career.json")): SKELETON,
+    at("TRACKER", os.path.join("apply", "targets.json")): {
         "_about": "One row per job: id, company, title, url, location, work_mode, cv, letter, status, applied, note, "
                   "history. Statuses: found, pending, to-apply, account-needed, needs-person, needs-captcha, "
                   "submitted, skipped, excluded, failed, closed (posting closed before sending), declined (the person chose "
                   "not to apply).",
         "jobs": []},
-    os.path.join(home, "apply", "logins.json"): {
+    at("LOGINS", os.path.join("apply", "logins.json")): {
         "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check (logins.py).",
         "logins": []},
-    os.path.join(home, "apply", "pipeline.json"): {
+    at("PIPELINE", os.path.join("apply", "pipeline.json")): {
         "_about": "Hiring stage per sent job (key = job id), written only by track.py step and track.py outcome. "
                   "stage: approved | rejected | closed | declined (missing = pending). "
                   "approved: steps in order, each {date, time, name, with, how, due, link, mail, done, cancelled} "
                   "(link: the step's own page; mail: the Gmail link of the email that set it); same_as: another "
                   "job id whose process this one shares; reminder. rejected and closed: date and reason. declined: "
                   "date, why (ethics | relocation | pay | other) and reason."},
-    os.path.join(home, "apply", "employer-checks.json"): {
+    at("EMPLOYER_CHECKS", os.path.join("apply", "employer-checks.json")): {
         "_about": "The person's own employer checks per category (employer.py): {employers: {name: {checks, verdict, "
                   "decisions}}}.",
         "employers": {}},
     # The person's employer rules start as the plugin's defaults: every category "warn and ask".
-    os.path.join(home, "career-records", "employer-rules.json"):
+    at("EMPLOYER_RULES", os.path.join("career-records", "employer-rules.json")):
         json.load(open(os.path.join(HERE, "..", "templates", "employer-rules.json"), encoding="utf-8")),
 }
+OLD_ONLY = {at("TRACKER", os.path.join("apply", "targets.json")),
+            at("PIPELINE", os.path.join("apply", "pipeline.json"))}
 for path, content in FILES.items():
+    if NEW and path in OLD_ONLY:
+        continue
     if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(content, f, ensure_ascii=False, indent=2)
         made.append(path)
 # Empty: a prep session reads them first, so a missing file would fail on the first interview.
 for name_md in ("technical.md", "screening.md", "roadmap.md"):
-    path = os.path.join(home, LESSONS, name_md)
+    path = os.path.join(at("INTERVIEW_LESSONS_DIR", LESSONS), name_md)
     if not os.path.exists(path):
         open(path, "w", encoding="utf-8").close()
         made.append(path)

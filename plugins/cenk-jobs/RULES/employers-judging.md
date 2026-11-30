@@ -39,7 +39,7 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   the notes it judged against (`own_rules`); other notes make it due again, and the earlier one counts until then.
   `employer.py check` lists the due ones in `recheck` and says "discuss" instead of "allow" while one is due.
 - **What happens** is the person's choice per category, in `EMPLOYER_RULES`: direct `exclude` / `discuss` (default) /
-  `allow`; indirect `discuss` (default) / `warn` / `allow`; or a whole category allowed. They change any of them by
+  `allow`; indirect `exclude` / `discuss` (default) / `warn` / `allow`; or a whole category allowed. They change any of them by
   saying so ("exclude defence companies", "indirect ties are fine there, just warn me"): write it there at
   once, with `{date, field, new}` in `changes` (field example: `defence.notes`).
 - **One list** of the person's employers: `EMPLOYER_CHECKS`, each employer with its findings and the person's

@@ -11,7 +11,10 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     out ("left out: <id> | ..."), and one per search read, as before 0.64.0.
     --rows <id,id>: only these due searches (a widening round's new rows); a listed one not due is named, not read.
     --since: where the window starts for a search never read; default the start of the last finished run in the
-    usage log, else 7 days back. A search read before starts at its own last read. Postings dated before the start are left out.
+    usage log, else 7 days back (a log that cannot be read: said in one line, 7 days back). A search read before
+    starts at its own last read; one left due before it was ever read whole (read in part, or not read) at the
+    window's start it still owes (its since, searches.py owe). Postings dated before the start's day, less one day
+    of margin (a source's date is its own zone's), are left out.
     --out: also writes the postings for workflows/screen-and-prepare.js ({companies: [{name, jobs: [{id, title, url,
     apply_url, location, date, found_by, text_file?, questions_file?}]}]}): at most MAX_NEW_PER_RUN (default 30)
     jobs, newest first, then the tracker's found jobs from earlier runs that were never prepared, whoever found them
@@ -58,7 +61,10 @@ of PLACES (or the scope's any_mode_places). Example: a LinkedIn row "Berlin" wit
 from a Berlin office.
 Feeds, 3 s apart per source; a 429 is tried once more after 20 s; 2 refusals (429) in a row hold the source
 (searches.py hold): a "HELD" line, for the session to tell the person at once in the chat and on the Questions page;
-its searches wait until release. While it runs, stderr gets one line per source as its first search starts
+its searches wait until release. A search read in part (a later page not read) keeps the pages read and stays due:
+"search 12 Remotive: read in part (HTTP 429); it stays due"; its 429 counts as a refusal. An answer that is no
+source's JSON costs its own row only. A row with region=eu (searches.py board_of) is read from the board's EU API;
+SmartRecruiters page by page to its totalFound. While it runs, stderr gets one line per source as its first search starts
 ("reading himalayas-search: 3 searches (2 of 5 sources)") and one per 429 wait. New
 sources: remoterocketship (board=<country slug>, a term is a title slug, optional tech=<stack>; the 20 newest per
 page, so daily), himalayas-search (board=<country>; up to 3 pages a term while a page holds postings from the
@@ -68,7 +74,8 @@ weworkremotely (board=<category>, else the whole feed; its region is the place),
 region and tag). Before the funnel, each posting's own page is read (LOCATION_CHECKS a run, default
 60; Ashby and Greenhouse from their APIs): one whose every place is outside the person's places, that must be based
 in another country, or works US hours is left out ("some overlap with US hours" is no reason; a list of places
-counts whole: "Remote - India / Europe" passes with Europe). A found job in the tracker that no
+counts whole: "Remote - India / Europe" passes with Europe; "Turin, Italy" is one place; a word the check cannot name
+as a place, such as "Remote-First" or "located in CET", says nothing). A found job in the tracker that no
 script found (added by hand, from a file, by an agent) is never left out by its place label: the fit check reads
 where the posting itself hires. A posting whose
 employer and title are already in the tracker under another link is left out, unless that job closed or was skipped
@@ -105,6 +112,7 @@ import datetime
 import email.utils
 import hashlib
 import html
+import http.client
 import json
 import os
 import re
@@ -148,7 +156,8 @@ API = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{board}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{board}",
-    "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{board}/postings",
+    # Read page by page to its totalFound (SMARTRECRUITERS_PAGE a page, at most SMARTRECRUITERS_PAGES pages).
+    "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{board}/postings?limit={limit}&offset={n}",
     "workable": "https://apply.workable.com/api/v1/widget/accounts/{board}",
 }
 # Remote job feeds: public JSON, each posting with its own location field. {term}, {geo}, {n}: filled per page.
@@ -169,6 +178,11 @@ FEED_API = {
     # whole feed. Its region is the posting's place; its description is the text.
     "weworkremotely": "https://weworkremotely.com/categories/{board}.rss",
 }
+# A board's EU host (a row's region=eu: searches.py board_of keeps it from jobs.eu.lever.co or
+# job-boards.eu.greenhouse.io); fetch_jd.py reads the same two.
+API_EU = {"greenhouse": "https://boards-api.eu.greenhouse.io/v1/boards/{board}/jobs?content=true",
+          "lever": "https://api.eu.lever.co/v0/postings/{board}?mode=json"}
+SMARTRECRUITERS_PAGE, SMARTRECRUITERS_PAGES = 100, 20
 FEEDS = tuple(FEED_API)
 WWR_ALL = "https://weworkremotely.com/remote-jobs.rss"
 # Jobicy by tag (0.48.0): a row's tag=<tags> reads one page per region and tag instead of the dev industry's page.
@@ -193,16 +207,59 @@ WIDE = re.compile(r"(?i)\b(EU|EMEA|Europe|European Union|worldwide|anywhere)\b")
 FULL_REMOTE = re.compile(r"(?i)(?:\b(?:full|fully|completely|entirely)|\b100\s*%)[\s-]+remote\b")
 # Hiring only in another country (18 Nov gate): the person's places decide whether it is "another" one. Each takes a
 # list of places (0.48.0; seen 23 Nov: "Locations : Remote - India / Europe" read as India alone left out a high fit):
-# "India / Europe", "Germany or Austria"; places_in splits it. A comma never joins two places here: "Turin, Italy" is
-# one place, and "Brazil, EU candidates welcome" no list.
+# "India / Europe", "Germany or Austria"; places_in splits it. A comma never joins two places here, it runs one on:
+# "Turin, Italy" is one place (30 Nov 2026: "Remote - Turin, Italy" was read as Turin alone and left out).
+# A found word counts only when it is a place the check can name (nameable): "Remote-First", "Remote, Full-Time",
+# "Remote - Acme GmbH" or "located in CET" say nothing, and the fit check reads the posting.
 _ONLY_WORD, _REMOTE_WORD = r"[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)*", r"[A-Z][A-Za-z]+(?: [A-Z][a-z]+)?"
+_ONLY_PLACE, _REMOTE_PLACE = rf"{_ONLY_WORD}(?:, {_ONLY_WORD})*", rf"{_REMOTE_WORD}(?:, {_REMOTE_WORD})*"
 _AND = r"[ \t]*(?:/|&|\bor\b|\band\b)[ \t]*"
 ONLY_IN = re.compile(r"\b(?i:must|need to|needs to|required to|should|have to)\s+(?i:be\s+)?(?i:based|located|"
                      r"reside|residing|resident|live|living)\s+(?i:in)\s+(?:the\s+)?"
-                     rf"({_ONLY_WORD}(?:{_AND}{_ONLY_WORD})*)")
-REMOTE_IN = re.compile(rf"\b(?i:remote)\s*[-–(,]\s*({_REMOTE_WORD}(?:{_AND}{_REMOTE_WORD})*)")
-TIME_ZONES = re.compile(r"(?i)\b(?:US|U\.S\.|North American?|EST|PST|CST|Pacific|Eastern|Central)\s+(?:time\s*zones?|"
-                        r"hours|business hours)\b")
+                     rf"({_ONLY_PLACE}(?:{_AND}{_ONLY_PLACE})*)")
+REMOTE_IN = re.compile(rf"\b(?i:remote)\s*[-–(,]\s*({_REMOTE_PLACE}(?:{_AND}{_REMOTE_PLACE})*)")
+# "US" and "U.S." in capitals only: "saves us hours" is no US hours (30 Nov 2026); the other zone names in any case.
+# Between the zone and its word only spaces: "CONTACT US<line break>Hours of work" is none.
+TIME_ZONES = re.compile(r"\b(?:US|U\.S\.|(?i:North American?|EST|PST|CST|Pacific|Eastern|Central))[ \t]+"
+                        r"(?i:time\s*zones?|hours|business hours)\b")
+# The places the location check can name besides the person's own (PLACES, NOT_PLACES, the remote regions): every
+# country, the world's regions and the US states, lowercase; ABBREVIATIONS in capitals only ("Join Us" names none).
+COUNTRIES = (
+    "afghanistan, albania, algeria, andorra, angola, antigua and barbuda, argentina, armenia, australia, austria, "
+    "azerbaijan, bahamas, bahrain, bangladesh, barbados, belarus, belgium, belize, benin, bhutan, bolivia, bosnia, "
+    "bosnia and herzegovina, botswana, brazil, brunei, bulgaria, burkina faso, burundi, cabo verde, cape verde, "
+    "cambodia, cameroon, canada, central african republic, chad, chile, china, colombia, comoros, congo, costa rica, "
+    "croatia, cuba, cyprus, czechia, czech republic, denmark, djibouti, dominica, dominican republic, ecuador, egypt, "
+    "el salvador, equatorial guinea, eritrea, estonia, eswatini, ethiopia, fiji, finland, france, gabon, gambia, "
+    "georgia, germany, ghana, greece, grenada, guatemala, guinea, guinea-bissau, guyana, haiti, honduras, hong kong, "
+    "hungary, iceland, india, indonesia, iran, iraq, ireland, israel, italy, ivory coast, jamaica, japan, jordan, "
+    "kazakhstan, kenya, kiribati, kosovo, kuwait, kyrgyzstan, laos, latvia, lebanon, lesotho, liberia, libya, "
+    "liechtenstein, lithuania, luxembourg, macau, madagascar, malawi, malaysia, maldives, mali, malta, "
+    "marshall islands, mauritania, mauritius, mexico, micronesia, moldova, monaco, mongolia, montenegro, morocco, "
+    "mozambique, myanmar, namibia, nauru, nepal, netherlands, the netherlands, holland, new zealand, nicaragua, niger, "
+    "nigeria, north korea, north macedonia, macedonia, norway, oman, pakistan, palau, palestine, panama, "
+    "papua new guinea, paraguay, peru, philippines, poland, portugal, puerto rico, qatar, romania, russia, rwanda, "
+    "saint lucia, samoa, san marino, saudi arabia, senegal, serbia, seychelles, sierra leone, singapore, slovakia, "
+    "slovenia, solomon islands, somalia, south africa, south korea, korea, south sudan, spain, sri lanka, sudan, "
+    "suriname, sweden, switzerland, syria, taiwan, tajikistan, tanzania, thailand, timor-leste, togo, tonga, "
+    "trinidad and tobago, tunisia, turkey, turkiye, turkmenistan, tuvalu, uganda, ukraine, united arab emirates, "
+    "united kingdom, great britain, britain, england, scotland, wales, northern ireland, united states, "
+    "united states of america, america, uruguay, uzbekistan, vanuatu, vatican, venezuela, vietnam, yemen, zambia, "
+    "zimbabwe")
+WORLD_REGIONS = (
+    "europe, european union, european economic area, eea, emea, americas, north america, south america, "
+    "latin america, central america, caribbean, asia, asia pacific, southeast asia, east asia, middle east, africa, "
+    "oceania, nordics, nordic countries, scandinavia, baltics, balkans, benelux, iberia, central europe, "
+    "eastern europe, western europe, northern europe, southern europe, worldwide, anywhere, global")
+US_STATES = (
+    "alabama, alaska, arizona, arkansas, california, colorado, connecticut, delaware, florida, hawaii, idaho, "
+    "illinois, indiana, iowa, kansas, kentucky, louisiana, maine, maryland, massachusetts, michigan, minnesota, "
+    "mississippi, missouri, montana, nebraska, nevada, new hampshire, new jersey, new mexico, new york, "
+    "north carolina, north dakota, ohio, oklahoma, oregon, pennsylvania, rhode island, south carolina, south dakota, "
+    "tennessee, texas, utah, vermont, virginia, washington, west virginia, wisconsin, wyoming")
+NAMED_PLACES = {w.strip() for w in ", ".join((COUNTRIES, WORLD_REGIONS, US_STATES)).split(",") if w.strip()}
+EVERYWHERE = ("worldwide", "anywhere", "global")  # a match that names one of these is never outside the person's places
+ABBREVIATIONS = re.compile(r"\b(?:US|USA|U\.S\.|UK|EU|EEA|EMEA|APAC|LATAM|UAE|DACH|CEE|MENA|ANZ)(?![A-Za-z])")
 LOCATION_CHECKS = 60  # postings whose own page is read for the location check, per run (LOCATION_CHECKS)
 # A remote LinkedIn search returns city hybrid jobs too (18 Nov: 73 of 82): its posting goes to the funnel only when
 # its own text speaks of remote work.
@@ -211,8 +268,13 @@ REMOTE_WORDS = re.compile(r"(?i)\b(remote|remotely|fully[- ]remote|da remoto|in 
 
 
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-        return r.read().decode("utf-8", errors="replace")
+    """A page's text. A cut answer or a bad link (http.client: IncompleteRead, InvalidURL, BadStatusLine) is no
+    OSError of its own: raised as one, so every caller's "not read" holds it."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+            return r.read().decode("utf-8", errors="replace")
+    except http.client.HTTPException as problem:
+        raise OSError(f"{type(problem).__name__} {problem}"[:200]) from problem
 
 
 def day(value):
@@ -240,8 +302,12 @@ def parse(source, board, text):
         out = []
         for j in json.loads(text).get("postings", []):
             url = str(j.get("url") or "")
-            m = re.search(r"currentJobId=(\d{6,})", url) or re.search(r"/view/(?:[^/?#]*?-)?(\d{6,})", url)
-            url = f"https://www.linkedin.com/jobs/view/{m.group(1)}/" if m else url.split("?")[0]
+            # The last number of the path, as searches.py key_of reads it: a slug's title may hold another one
+            # ("software-engineer-r-123456-at-acme-4012345678").
+            m = re.search(r"currentJobId=(\d{6,})", url)
+            view = urllib.parse.urlparse(url).path.partition("/view/")[2].split("/")[0]
+            found = [m.group(1)] if m else re.findall(r"\d{6,}", view)
+            url = f"https://www.linkedin.com/jobs/view/{found[-1]}/" if found else url.split("?")[0]
             keep_text(url, str(j.get("text") or ""))
             out.append((str(j.get("title") or "").strip(), str(j.get("company") or "").strip(),
                         str(j.get("place") or "").strip(), day(j.get("date")), url))
@@ -379,7 +445,7 @@ def known_languages():
         own = (profile.get("data") or {}).get("person") if not problem else None
         items = own.get("languages") if isinstance(own, dict) and isinstance(own.get("languages"), list) else []
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 record = json.load(fh) or {}
         except (OSError, ValueError, AttributeError):
             record = {}
@@ -518,6 +584,9 @@ def feed_urls(row, words):
 
 
 SEEN_STATUS = {}  # a saved answer's ".status" codes used so far (tests): "429 200" answers 429, then the page
+# A row whose pages were read in part (row id -> the fault of the first page not read): it stays due, so the next
+# read starts at its own last read and nothing is skipped (30 Nov 2026: a feed's later terms were lost).
+PARTIAL = {}
 
 
 def saved_status(base):
@@ -637,11 +706,13 @@ def rocketship_pages(row, words, from_dir=None):
             if not out:
                 raise
             print(f"remoterocketship: {url} not read ({problem}); {len(out)} page(s) kept")
+            PARTIAL[row.get("id")] = problem
             break
         except (OSError, ValueError) as problem:
             if not out:
                 raise
             print(f"remoterocketship: {url} not read ({problem}); {len(out)} page(s) kept")
+            PARTIAL[row.get("id")] = problem
             break
     if urls and missing == len(urls):
         raise Refused(404)
@@ -657,7 +728,8 @@ def older_than(text, start):
     except (ValueError, AttributeError):
         return True
     dates = [d for d in (day(j.get("pubDate")) for j in jobs if isinstance(j, dict)) if d]
-    return not jobs or (bool(dates) and min(dates) < start.date().isoformat())
+    # One day of margin, as main's own date test: a posting's date is its source's day.
+    return not jobs or (bool(dates) and min(dates) < (start - datetime.timedelta(days=1)).date().isoformat())
 
 
 def linkedin_keywords(words):
@@ -672,11 +744,12 @@ def answers(row, from_dir, start, words=(), chrome=None):
     """The source's answer texts for this search: one for a board or a LinkedIn row (its page saved from Chrome in
     the chrome folder, never fetched), a feed's pages."""
     source, board = row["source"], row.get("board", "")
+    PARTIAL.pop(row.get("id"), None)
     if source == "linkedin" and not from_dir:
         path = os.path.join(chrome, f"{row['id']}.json") if chrome else ""
         if not path or not os.path.isfile(path):
             raise OSError("not read in Chrome (linkedin.py plan; references/sites/linkedin-search.md)")
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             text = fh.read()
         try:  # a page written by hand: a broken one costs only its own row, never the run
             page = json.loads(text)
@@ -713,7 +786,8 @@ def answers(row, from_dir, start, words=(), chrome=None):
                 if not out:
                     raise
                 print(f"{source}: {url} not read ({problem}); {len(out)} page(s) kept")
-                break  # a later page that fails ends the feed; the pages read are kept
+                PARTIAL[row.get("id")] = problem
+                break  # a later page that fails ends the feed; the pages read are kept, the row stays due
             out.append(text)
             n = 1  # a Himalayas search reads on while a page is new enough (HIMALAYAS_PAGES)
             while source == "himalayas-search" and n < HIMALAYAS_PAGES and not older_than(text, start):
@@ -723,12 +797,48 @@ def answers(row, from_dir, start, words=(), chrome=None):
                 except (Refused, OSError, ValueError) as problem:
                     # A deeper page ends this term only; a refusal ends the feed, as on a first page.
                     print(f"{source}: {url}&page={n} not read ({problem}); {len(out)} page(s) kept")
+                    PARTIAL[row.get("id")] = problem
                     if isinstance(problem, Refused) and problem.code == 429:
                         return out
                     break
                 out.append(text)
         return out
-    return [fetch(API[source].format(board=urllib.parse.quote(board)))]
+    if source == "smartrecruiters":
+        return smartrecruiters_pages(row)
+    return [fetch((API_EU if row.get("region") == "eu" and source in API_EU else API)[source].format(
+        board=urllib.parse.quote(board)))]
+
+
+def smartrecruiters_pages(row):
+    """A SmartRecruiters board's answers, page by page until its totalFound (30 Nov 2026: one call read the first page
+    only), SOURCE_GAP apart. A later page not read, or postings left at SMARTRECRUITERS_PAGES, keep the pages read,
+    and the row stays due (PARTIAL)."""
+    out, offset = [], 0
+    while True:
+        if len(out) >= SMARTRECRUITERS_PAGES:
+            print(f"smartrecruiters: {row.get('board', '')}: {total - offset} postings left after "
+                  f"{SMARTRECRUITERS_PAGES} pages; {len(out)} page(s) kept")
+            PARTIAL[row.get("id")] = f"{SMARTRECRUITERS_PAGES} pages read of {total} postings"
+            break
+        url = API["smartrecruiters"].format(board=urllib.parse.quote(row.get("board", "")), limit=SMARTRECRUITERS_PAGE,
+                                            n=offset)
+        try:
+            text = paced_fetch("smartrecruiters", url)
+        except (Refused, OSError, ValueError) as problem:
+            if not out:
+                raise
+            print(f"smartrecruiters: {url} not read ({problem}); {len(out)} page(s) kept")
+            PARTIAL[row.get("id")] = problem
+            break
+        out.append(text)
+        try:
+            total = int(json.loads(text).get("totalFound") or 0)
+        except (ValueError, AttributeError, TypeError):
+            break  # no page of the source's: parse says so
+        offset += SMARTRECRUITERS_PAGE
+        if offset >= total:
+            break
+    return out
 
 
 def own_page(url, from_dir, pid):
@@ -753,10 +863,12 @@ def own_page(url, from_dir, pid):
         return places, job.get("descriptionPlain") or ""
     m = re.search(r"greenhouse\.io/([^/?#]+)/jobs/(\d+)", url)
     if m:
-        # ?questions=true: the same answer also holds the form's questions (FORMS), at no other call.
+        # ?questions=true: the same answer also holds the form's questions (FORMS), at no other call. An EU board
+        # answers on the EU host.
+        host = "boards-api.eu.greenhouse.io" if ".eu." in urllib.parse.urlparse(url).netloc.lower() \
+            else "boards-api.greenhouse.io"
         d = json.loads(read(f"greenhouse-job-{m.group(2)}.json",
-                            f"https://boards-api.greenhouse.io/v1/boards/{m.group(1)}/jobs/{m.group(2)}"
-                            "?questions=true"))
+                            f"https://{host}/v1/boards/{m.group(1)}/jobs/{m.group(2)}?questions=true"))
         try:
             found = greenhouse_form(d)
         except Exception:  # noqa: BLE001 (a form in a shape nobody expects: no form, and the location check goes on)
@@ -774,6 +886,34 @@ def places_in(found):
     return [x for x in re.split(_AND, found) if x.strip()]
 
 
+def nameable(place, regions):
+    """True when a place ONLY_IN or REMOTE_IN found names one the check knows: its last comma part, whole, is a
+    country, region or US state (NAMED_PLACES, ABBREVIATIONS), or one of PLACES, NOT_PLACES or the remote regions. A
+    false "outside your places" loses a job unseen; a false pass costs one fit check. Examples: "Turin, Italy" ->
+    True; "Full", "Chad Smith", "Mali Software" and "Jordan, Senior Engineer" -> False."""
+    last = place.split(",")[-1].strip(" .")
+    if ABBREVIATIONS.fullmatch(last):
+        return True
+    return " ".join(jsenv.fold(last).lower().split()) in NAMED_PLACES | set(PLACES) | set(NOT_PLACES) | {
+        r.lower() for r in regions}
+
+
+def named_matches(pattern, text, regions):
+    """The places of each match of pattern in text, a match left out whole when one of its members is no place the
+    check can name (nameable): "Remote - Lisbon / India" says nothing, as "Lisbon" alone would. Each match a list."""
+    out = []
+    for m in pattern.finditer(text):
+        members = [x.strip().rstrip(".") for x in places_in(m.group(1))]
+        if members and all(nameable(x, regions) for x in members):
+            out.append(members)
+    return out
+
+
+def everywhere(place):
+    """True when a place names every place ("Remote, Worldwide", "Global", "Anywhere"): never outside."""
+    return title_has(place, list(EVERYWHERE))
+
+
 def location_out(p, from_dir, regions):
     """Why the posting's own page puts it outside the person's places, or "": every place it names is outside them
     (Ashby, Greenhouse, "Remote - Poland" in its text), it must be based in another country, or it works US hours.
@@ -782,11 +922,12 @@ def location_out(p, from_dir, regions):
         places, text = own_page(p["url"], from_dir, p["id"])
     except (Refused, OSError, ValueError):
         return ""
-    named = [x for x in places if x] + ["Remote, " + x for m in REMOTE_IN.finditer(text) for x in places_in(m.group(1))]
-    if named and not any(place_ok(x, PLACES, regions) for x in named):
+    named = [x for x in places if x] + ["Remote, " + x for found in named_matches(REMOTE_IN, text, regions)
+                                        for x in found]
+    if named and not any(place_ok(x, PLACES, regions) or everywhere(x) for x in named):
         return "location on its own page: " + "; ".join(dict.fromkeys(named))
-    only = [x.rstrip(".") for m in ONLY_IN.finditer(text) for x in places_in(m.group(1))]
-    if only and not any(place_ok("Remote, " + x, PLACES, regions) for x in only):
+    only = [x for found in named_matches(ONLY_IN, text, regions) for x in found]
+    if only and not any(place_ok("Remote, " + x, PLACES, regions) or everywhere(x) for x in only):
         return "hires only in " + ", ".join(dict.fromkeys(only))
     zones = TIME_ZONES.search(text)
     # "some overlap with US hours" asks for a few shared hours, not US working hours; "full overlap" asks for them.
@@ -812,10 +953,10 @@ def title_rules(env):
     if not os.path.isfile(path):
         return {}
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             raw = json.load(fh)
         return {k: re.compile(raw[k], re.I) for k in RULE_KEYS if raw.get(k)}
-    except (ValueError, TypeError, AttributeError, re.error) as problem:
+    except (OSError, ValueError, TypeError, AttributeError, re.error) as problem:
         sys.exit(f"{path}: not readable as title rules (a JSON object of regular expressions): {problem}")
 
 
@@ -852,18 +993,32 @@ def rank(row):
     return 2 if row.get("mode") == "remote" else 1
 
 
+def fault(problem):
+    """A file's fault in a line: its type, and a JSONDecodeError's line and column. Example: "JSONDecodeError at
+    line 3 column 5"."""
+    if isinstance(problem, json.JSONDecodeError):
+        return f"{type(problem).__name__} at line {problem.lineno} column {problem.colno}"
+    return type(problem).__name__
+
+
+def saved_searches(env):
+    """(rows, holds) of the saved searches (SEARCHES), read as searches.py reads them (recordlib: a BOM is read);
+    ([], {}) when there is no file. A file that is no JSON, or holds no "searches" list, ends in one line."""
+    import recordlib
+    try:
+        data, _ = recordlib.load(env, "searches", {"searches": []})
+    except ValueError as problem:
+        sys.exit(f"{recordlib.shown(env, recordlib.path(env, 'searches'))}: not readable JSON ({fault(problem)})")
+    if not isinstance(data, dict) or not isinstance(data.get("searches"), list):
+        sys.exit(f'{recordlib.shown(env, recordlib.path(env, "searches"))}: not saved searches (a JSON object with a '
+                 '"searches" list)')
+    holds = data.get("holds")
+    return [r for r in data["searches"] if isinstance(r, dict)], holds if isinstance(holds, dict) else {}
+
+
 def saved_rows(env):
     """Every saved search row (SEARCHES), for the rank and remote check of postings carried from earlier runs."""
-    path = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
-    if not os.path.isfile(path):
-        return []
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except ValueError as problem:
-        sys.exit(f"{path}: not readable JSON ({problem})")
-    rows = data.get("searches", []) if isinstance(data, dict) else data
-    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    return saved_searches(env)[0]
 
 
 PLACES, NOT_PLACES = [], []  # from job-search.env in main()
@@ -963,14 +1118,15 @@ def place_ok(place, places, regions):
 def run(script, *more, none_written_ok=False):
     """The script's output; its failure ends this script. none_written_ok: a --file command that could write no line
     (each line named in its output) is no failure."""
-    cmd = [sys.executable, "-I", os.path.join(HERE, script), *more, "--env", ENV.file]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    # -X utf8: the child writes UTF-8 on any code page (seen: a cp1252 child's "München" read as no output at all).
+    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", ENV.file]
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode == 3:  # STALE (recordlib): another command wrote the file meanwhile; once more, on the new one
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-    if res.returncode and none_written_ok and "no line could be written" in res.stderr:
-        return res.stdout
-    if res.returncode:
-        sys.exit(f"{script} {' '.join(more[:2])} failed: {res.stderr.strip()[-300:]}")
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode and none_written_ok and "no line could be written" in (res.stderr or ""):
+        return res.stdout or ""
+    if res.returncode or res.stdout is None:
+        sys.exit(f"{script} {' '.join(more[:2])} failed: {(res.stderr or 'no output').strip()[-300:]}")
     return res.stdout
 
 
@@ -1006,6 +1162,27 @@ def formed_ids(printed):
     return {line.partition(" form saved: ")[0] for line in printed.splitlines() if " form saved: " in line}
 
 
+def owed_start(row):
+    """The window's start a row never read whole still owes (its since, written by searches.py owe; cleared by done),
+    or None. A row without it, or with a value that is no date, starts as before."""
+    try:
+        return datetime.datetime.fromisoformat(str(row.get("since") or "")[:16]) if row.get("since") else None
+    except ValueError:
+        return None
+
+
+def log_rows(env):
+    """The usage log's rows for the window's start. A log that cannot be read (a half-written line, a row that is no
+    object or has no time) is said in one line, and the window takes its default: never a fault of --since."""
+    try:
+        rows = usage_rows(env)[1]
+        runs(rows)
+        return rows
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as problem:
+        print(f"usage log: not readable ({type(problem).__name__}): the window starts 7 days back")
+        return []
+
+
 def window_start(since, rows_of_log):
     """The window's start: --since, else the start of the last finished run, else 7 days back."""
     if since:
@@ -1014,6 +1191,16 @@ def window_start(since, rows_of_log):
     if done:
         return datetime.datetime.fromisoformat(done[-1][0][:16])
     return datetime.datetime.now() - datetime.timedelta(days=7)
+
+
+def refused(row, refusals):
+    """Counts a 429 of the row's source; SOURCE_REFUSALS in a row hold it: not tried again each run, and the person is
+    asked at once (0.50.3; seen 27 Nov: LinkedIn answered 429 on every row, run after run)."""
+    refusals[row["source"]] = refusals.get(row["source"], 0) + 1
+    if refusals[row["source"]] == SOURCE_REFUSALS:
+        cause = f"{SOURCE_REFUSALS} refusals in a row (HTTP 429), {datetime.date.today().isoformat()}"
+        run("searches.py", "hold", row["source"], cause)
+        print(f"HELD {row['source']}: {cause}: tell the person now, in the chat and on the Questions page")
 
 
 def main():
@@ -1031,11 +1218,13 @@ def main():
     listing = "--list" in args  # every posting's line, as before 0.64.0; the default prints counts
     if [a for a in args if a not in ("--add", "--list")]:
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     ENV = jsenv.load(opts.get("--env"), __file__)
+    rows_of_log = [] if opts.get("--since") else log_rows(ENV)
     try:
-        run_start = window_start(opts.get("--since"), usage_rows(ENV)[1])
+        run_start = window_start(opts.get("--since"), rows_of_log)
     except ValueError:
         sys.exit("--since takes a date, YYYY-MM-DD or YYYY-MM-DDTHH:MM")
     role_terms, regions = terms(ENV.get("ROLE_TERMS")), load_places(ENV)
@@ -1052,7 +1241,7 @@ def main():
         # A widening round reads only its own new rows, not every due row again (0.46.6; seen 21 Nov: about 160
         # rows, 30-40 minutes a round). Example: --rows 181,182.
         ids = [x.strip() for x in opts["--rows"].split(",") if x.strip()]
-        if not ids or not all(x.isdigit() for x in ids):
+        if not ids or not all(x.isdecimal() for x in ids):
             sys.exit(f"--rows takes search ids, comma-separated: got {opts['--rows']!r}")
         wanted_ids = {int(x) for x in ids}  # numbers: "0181" is row 181
         not_due = sorted(wanted_ids - {int(r["id"]) for r in rows})
@@ -1061,6 +1250,11 @@ def main():
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
     rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
     found, read, refusals = [], [], {}
+    owed = {}  # row id -> the window's start a row left due without a read still owes (searches.py owe)
+
+    def owe(row, start):
+        if not (row.get("last_checked") or "")[:10] and not owed_start(row):
+            owed[row["id"]] = start.strftime("%Y-%m-%dT%H:%M")
     # A line per source as its first search starts (0.52.0; seen 24 Nov: 17 minutes with nothing printed).
     per_source, started = {}, set()
     for row in rows:
@@ -1079,36 +1273,51 @@ def main():
                         "row); it waits for the person's fix or skip")
             continue
         last = row.get("last_checked") or ""
-        # A search that stayed due over runs (refused, down) starts at its own last read, so nothing is skipped.
-        start = datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start
-        if opts.get("--since") and last[:10] and start > run_start:
+        # A search that stayed due over runs (refused, down) starts at its own last read, so nothing is skipped; one
+        # never read whole starts at the window it still owes (since, searches.py owe).
+        start = owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start)
+        if opts.get("--since") and (last[:10] or row.get("since")) and start > run_start:
             start = run_start  # read again by hand: the window given wins over the row's own last read
         try:
             texts = answers(row, opts.get("--from"), start, terms(row.get("query")) or role_terms,
                             opts.get("--linkedin"))
         except Refused as problem:
+            gone = False
             if problem.code == 404:
-                print(run("searches.py", "fail", str(row["id"]), "404").strip())
+                said = run("searches.py", "fail", str(row["id"]), "404").strip()
+                print(said)
+                gone = " gone since " in said  # no longer due: "it stays due" would be false (30 Nov 2026)
             if problem.code == 429:
-                refusals[row["source"]] = refusals.get(row["source"], 0) + 1
-                if refusals[row["source"]] == SOURCE_REFUSALS:
-                    # A blocked source is held, not tried again each run, and the person is asked at once (0.50.3;
-                    # seen 27 Nov: LinkedIn answered 429 on every row, run after run).
-                    cause = f"{SOURCE_REFUSALS} refusals in a row (HTTP 429), {datetime.date.today().isoformat()}"
-                    run("searches.py", "hold", row["source"], cause)
-                    print(f"HELD {row['source']}: {cause}: tell the person now, in the chat and on the Questions page")
-            read.append(f"search {row['id']} {row['site']}: not read ({problem}); it stays due")
+                refused(row, refusals)
+            read.append(f"search {row['id']} {row['site']}: not read ({problem})" + ("" if gone else "; it stays due"))
+            owe(row, start)
             continue
         except (OSError, ValueError) as problem:
             read.append(f"search {row['id']} {row['site']}: not read ({problem}); it stays due")
+            owe(row, start)
             continue
-        refusals[row["source"]] = 0  # an answer ends a run of refusals
-        postings = [p for text in texts for p in parse(row["source"], row.get("board", ""), text)]
+        part = PARTIAL.get(row.get("id"))
+        if isinstance(part, Refused) and part.code == 429:
+            refused(row, refusals)  # its last page refused: the source still refuses
+        else:
+            refusals[row["source"]] = 0  # an answer ends a run of refusals
+        try:
+            # An answer that is no source's JSON (a maintenance page, another shape) costs its own row, never the run.
+            postings = [p for text in texts for p in parse(row["source"], row.get("board", ""), text)]
+        except (ValueError, AttributeError, TypeError, KeyError) as problem:
+            read.append(f"search {row['id']} {row['site']}: not read (not the source's JSON: "
+                        f"{type(problem).__name__}); it stays due")
+            owe(row, start)
+            continue
         # A board lists only open postings: its first read takes them all, so the posting that led to the board is
         # never lost to the window (0.46.0); later reads start at the row's last read.
-        since = "" if row["source"] in BOARDS and not last[:10] else start.date().isoformat()
+        # One day of margin: a posting's date is its source's day (UTC, US offsets), the last read the local time
+        # (30 Nov 2026: a night read lost what was published between local midnight and it). seen drops the known.
+        since = "" if row["source"] in BOARDS and not last[:10] else \
+            (start - datetime.timedelta(days=1)).date().isoformat()
         kept, dropped = [], {}
         for t, c, p, d, u in postings:
+            t, c, p, u = (str(x or "") for x in (t, c, p, u))  # a null title or place ("name": null) is ""
             if not u or (d and since and d < since):
                 continue
             # Every place the board names (PLACES_OF): the first one that passes is the posting's place.
@@ -1130,6 +1339,10 @@ def main():
         found += [dict(title=t, company=employer_of(row, c), location=p, date=d, url=u, found_by=by, search=row["id"],
                        rank=rank(row), gate=remote_gate(row, p))
                   for t, c, p, d, u in kept]
+        if part is not None:
+            read.append(f"search {row['id']} {row['site']}: read in part ({part}); it stays due")
+            owe(row, start)
+            continue
         read.append((row, len(kept), by))
     links = os.path.join(jobstore.records_dir(ENV), ".collect-links.txt")
     with open(links, "w", encoding="utf-8") as fh:
@@ -1162,7 +1375,7 @@ def main():
             first.update({k: p["id"] for k in keys})
     if opts.get("--out"):
         raw = (ENV.get("MAX_NEW_PER_RUN") or "30").strip().lower()
-        if raw != "unlimited" and not raw.isdigit():
+        if raw != "unlimited" and not raw.isdecimal():
             sys.exit(f"MAX_NEW_PER_RUN is a number or unlimited: got {raw!r}")
         cap = None if raw == "unlimited" else int(raw)
         rows_by_id = {r["id"]: r for r in saved_rows(ENV)}
@@ -1178,13 +1391,16 @@ def main():
                    and (not j.get("reopened") or str(j["reopened"]) <= datetime.date.today().isoformat())
                    and not held.held_prep(j, True) and j["id"] not in {p["id"] for p in new}]
         for p in backlog:
-            row = rows_by_id.get(int(p["search"])) if str(p["search"]).isdigit() else None
+            row = rows_by_id.get(int(p["search"])) if str(p["search"]).isdecimal() else None
             p["rank"] = rank(row) if row else (2 if p["found_by"].startswith("script:linkedin") else 0)
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
+            # A remote search's posting passes the row's places as when it was new (wanted); its text decides.
+            p["places"] = terms(row.get("place")) or PLACES if row and row.get("mode") == "remote" else None
         # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
         # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
         store = jobstore.open(ENV)
-        index = reposts.Index(ENV, store.tracker(scope="all"), store.full)
+        index = reposts.Index(ENV, store.tracker(scope="all"), store.full,
+                              store.title if store.layout == "new" else None)
         repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
         skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
@@ -1205,7 +1421,7 @@ def main():
         # added as "Remote, <country>" was cut while the same employer's "Remote, European Union" postings passed).
         left.update({p["id"]: "outside your places: " + p["location"] for p in backlog
                      if p["id"] not in left and p["location"] and p["found_by"].startswith("script:")
-                     and not place_ok(p["location"], PLACES, regions)})
+                     and not place_ok(p["location"], PLACES if p["places"] is None else p["places"], regions)})
         try:
             fit = choices.fit_settings(ENV)
             left.update(language_left([p for p in new + backlog if p["id"] not in left], fit))
@@ -1230,7 +1446,7 @@ def main():
         order.sort(key=lambda p: p["rank"])
         postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
         checks_raw = (ENV.get("LOCATION_CHECKS") or str(LOCATION_CHECKS)).strip()
-        if not checks_raw.isdigit():
+        if not checks_raw.isdecimal():
             sys.exit(f"LOCATION_CHECKS is a number: got {checks_raw!r}")
         checks = int(checks_raw)
         chosen, unread = [], 0
@@ -1242,7 +1458,7 @@ def main():
                 text_file = os.path.join(postings, p["id"] + ".md")
                 text = TEXTS.get(p["url"], "")
                 if not text and os.path.isfile(text_file):
-                    with open(text_file, encoding="utf-8") as fh:
+                    with open(text_file, encoding="utf-8-sig") as fh:
                         text = fh.read()
                 if not text:
                     print(f"no text saved for {p['id']} ({p['url']}): save it from Chrome as "
@@ -1349,6 +1565,9 @@ def main():
                     print(line)
         finally:
             os.remove(batch)
+    # A row left due without a read keeps the window's start it owes, so a later run's window does not skip it.
+    for rid, owed_from in owed.items():
+        run("searches.py", "owe", str(rid), owed_from)
     # Marked read only now: a search whose postings failed to be written stays due, so none is lost to its date.
     sources = {}
     for item in read:

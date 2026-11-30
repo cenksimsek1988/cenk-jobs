@@ -36,7 +36,7 @@ import recordlib  # noqa: E402
 from trackerlib import BOARD_NAME, job_urls, login_of, made_by_sync, site_key, workday_host  # noqa: E402
 
 VERSIONS = (1, 2)
-RAISE = object()  # absent=RAISE: a file with no "logins" key raises KeyError, as data["logins"] did
+RAISE = object()  # absent=RAISE: a file with no "logins" list ends in one line, exit 1 (logins.py)
 UNKNOWN = object()  # what a jobs function gives when it cannot read the jobs: every listed job counts as waiting
 DERIVED = ("site", "jobs")  # keys a version 2 row gets at the read and never stores
 STATE = ("status", "checked", "note", "fix", "link")  # what export_dashboard.merge_logins takes from the last check
@@ -196,8 +196,9 @@ def _shown(stored):
             out[i] = stored[i]["id"]
 
 
-def _view(env, stored, jobs):
-    """Today's rows of a version 2 file's rows, each with the jobs that wait on it."""
+def checked_ids(env, stored):
+    """The rows when each is an object with an id and no id is twice, else one line naming the row, exit 1: both
+    versions the same answer (logins.py reads a version 1 file through it)."""
     for n, s in enumerate(stored, 1):
         if not isinstance(s, dict):
             sys.exit(f"{_where(env)}: logins row {n} is no object: nothing read")
@@ -207,6 +208,12 @@ def _view(env, stored, jobs):
     twice = sorted({i for i in ids if ids.count(i) > 1})
     if twice:
         sys.exit(f"{_where(env)}: two logins rows have the id {twice[0]!r}: nothing read")
+    return stored
+
+
+def _view(env, stored, jobs):
+    """Today's rows of a version 2 file's rows, each with the jobs that wait on it."""
+    checked_ids(env, stored)
     out = Rows(version=2)
     for s, shown in zip(stored, _shown(stored)):
         row = {"id": shown}
@@ -256,13 +263,15 @@ def _view(env, stored, jobs):
 
 
 def rows_of(env, data, absent=RAISE, jobs=None):
-    """The rows of parsed file content in today's shape. A file with no "logins" key gives absent (RAISE: KeyError,
-    as data["logins"] raised), one whose "logins" is no list gives it as it is, on both versions; content that is no
-    object raises as before. Version 1: the file's own list; version 2: its rows as the module doc says; jobs: the
-    live tracker rows, or a function giving them (version 2 only)."""
+    """The rows of parsed file content in today's shape. A file with no "logins" key gives absent, one whose "logins"
+    is no list gives it as it is, on both versions; with absent=RAISE either ends in one line, exit 1 (logins.py);
+    content that is no object raises as before. Version 1: the file's own list; version 2: its rows as the module
+    doc says; jobs: the live tracker rows, or a function giving them (version 2 only)."""
+    v = version(env, data) if isinstance(data, dict) else 1
+    if absent is RAISE and not (isinstance(data, dict) and isinstance(data.get("logins"), list)):
+        sys.exit(f"{_where(env)}: no \"logins\" list: nothing read")
     if not isinstance(data, dict):
-        return data["logins"] if absent is RAISE else data.get("logins", absent)
-    v = version(env, data)
+        return data.get("logins", absent)
     got = data["logins"] if absent is RAISE else data.get("logins", absent)
     if "logins" not in data or not isinstance(got, list):
         return got
@@ -280,14 +289,14 @@ def content(env, data, jobs=None):
 def read(env, absent=(), jobs=None):
     """The rows of LOGINS as a plain reader read it: open, json.load (a missing or broken file raises as before), a
     file with no "logins" key: absent (default [])."""
-    with open(env.path("LOGINS"), encoding="utf-8") as fh:
+    with open(env.path("LOGINS"), encoding="utf-8-sig") as fh:  # a BOM, as recordlib.load reads it
         data = json.load(fh)
     return rows_of(env, data, [] if absent == () else absent, jobs)
 
 
 def load(env, default=None, absent=None, jobs=None):
     """(rows, base) through recordlib.load: base is the file's fingerprint ("" for a missing file, which gives
-    default's rows). absent: what a file with no "logins" key gives (RAISE: KeyError)."""
+    default's rows). absent: what a file with no "logins" key gives (RAISE: one line, exit 1)."""
     data, base = recordlib.load(env, "logins", default if default is not None else {"logins": []})
     return rows_of(env, data, absent, jobs), base
 

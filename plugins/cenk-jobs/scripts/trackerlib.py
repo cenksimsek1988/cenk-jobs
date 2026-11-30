@@ -13,8 +13,9 @@ as_result(value)     a workflow journal's result: JSON text, a Python dict's tex
                      agent wrote (result_file(value) gives that path); read alike by track.py sync and tune.py.
 waits_on_person(s)   True for statuses where the person must act: account-needed, needs-person, needs-captcha and
                      any other "needs-<word>" (an older tracker may name the person, e.g. "needs-jane").
-date_in(text)        the first "<day> <month>" in a note as YYYY-MM-DD, the year nearest to today (notes such as
-                     "3 Nov: sent on Greenhouse" carry no year); "" when there is none.
+date_in(text)        the first "<day> <month> [<year>]" in a note as YYYY-MM-DD: the year written, else the newest such
+                     day not after today (notes such as "3 Nov: sent on Greenhouse" carry no year); "" when there is
+                     none.
 applied_on(job, note) the job's "applied" date, else the first date in its note.
 login_of(job)        the id of the sign-in a job waits on: its waits_on login when set (track.py wait), else an
                      older row's own "login" field, else its platform
@@ -72,14 +73,43 @@ import recordlib
 
 # Pay figures and salary or rate phrases: masked in every file other people may read (dashboard, usage report).
 # A range is one match, so "EUR 70-90k" leaves no "-90k" behind (seen: a posted range in a note, 6 Nov 2026).
-# Currency codes stand alone ("12 European" is not pay); TRY only in capitals ("try 2 times" is not pay).
-_CUR = r"(?:(?<![A-Za-z])(?:EUR|USD|GBP|SEK|CHF|(?-i:TRY))(?![A-Za-z])|€|\$|£)"
-_NUM = r"\d[\d.,]*(?:\s?[kK](?![a-z]))?"
-_RANGE = _NUM + r"(?:\s?(?:-|–|—|to)\s?(?:" + _CUR + r"\s?)?" + _NUM + r")?"
+# Currency codes stand alone ("12 European" is not pay); TRY and the other newer codes only in capitals ("try 2
+# times" is not pay); "euro" and "euros" spelled out. CAD, TL and INR also name other things ("3 CAD models", "a TL
+# role"): they count only beside a figure of four digits or more, or one with k. A figure's thousands may be spaced
+# ("90 000", also a no-break space) or marked with "'" ("120'000"), and end in ",-". After a pay word (pay, paid,
+# offer, ask, band) a figure counts with k, or with four digits or more; "<n>k gross|net|base" counts alone. Seen in
+# the hunt of 30 Nov 2026: "pay 90 [private]" left "90" readable.
+_SEP = r"[' \u00a0\u202f]"  # a thousands mark between groups of three digits
+_CUR = (r"(?:(?<![A-Za-z])(?:EUR|USD|GBP|SEK|CHF|euros?|(?-i:TRY|PLN|NOK|DKK|CZK|HUF|AUD|JPY))(?![A-Za-z])"
+        r"|€|\$|£|₺|₹|¥|zł)")
+_WEAK = r"(?<![A-Za-z])(?-i:CAD|TL|INR)(?![A-Za-z])"
+_NUM = r"\d[\d.,]*(?:" + _SEP + r"\d{3}(?!\d))*(?:,-)?(?:\s?[kK](?![a-z]))?"
+_BIG = (r"(?:(?:\d{1,3}(?:[.,]|" + _SEP + r")\d{3}(?!\d)(?:(?:[.,]|" + _SEP + r")\d{3}(?!\d))*|\d{4,})(?:[.,]\d{1,2}(?!\d))?"
+        r"(?:,-)?(?:\s?[kK](?![a-z]))?|\d[\d.,]*\s?[kK](?![a-z]))")
+_TO = r"\s?(?:-|–|—|to)\s?"
+_RANGE = _NUM + r"(?:" + _TO + r"(?:" + _CUR + r"\s?)?" + _NUM + r")?"
 _UNIT = r"(?:\s?(?:/|per\s|a\s)\s?(?:h|hr|hour|day|month|year|yr|annum)\b)?"
+_TAIL = r"(?:\s?(?:k€|" + _CUR + r"|" + _WEAK + r"))?" + _UNIT  # a currency or unit after a pay word's figure
+# The pay word is PAY's one kind of group: no_pay keeps it ("the posting pays EUR 80,000 a year" -> "the posting pays
+# [private]").
+_WORD = r"(\b(?:pays?|paid|offer(?:s|ed)?|ask(?:s|ed|ing)?|band)\b)[^.;\d]{0,20}?"
+# A figure after a pay word: one with a thousands mark ("90 000", "95.000", "120'000"), five digits or more ("asked
+# 85000"), or four when k, a currency or a unit follows ("pay 4500 EUR"); never a date or a year ("asked 2026-11-20",
+# "offered 2026", "offer 2026/27": the dashboard shows such notes).
+_PAYBIG = (r"(?:\d{1,3}(?:(?:[.,]|" + _SEP + r")\d{3}(?!\d))+(?:[.,]\d{1,2}(?!\d))?(?:,-)?(?:\s?[kK](?![a-z]))?"
+           r"|(?:\d{5,}(?:[.,]\d{1,2}(?!\d))?(?:,-)?(?:\s?[kK](?![a-z]))?"
+           r"|\d{4}(?:\s?[kK](?![a-z])|(?=\s?(?:k€|" + _CUR + r"|" + _WEAK
+           + r"|(?:/|per\s|a\s)\s?(?:h|hr|hour|day|month|year|yr|annum)\b))))(?![-/]\d{2}(?!\d)))")
 PAY = re.compile(r"(?i)" + _CUR + r"\s?" + _RANGE + r"(?:\s?" + _CUR + r")?" + _UNIT
                  + r"|" + _RANGE + r"\s?(?:k€|" + _CUR + r")" + _UNIT
+                 + r"|" + _WEAK + r"\s?" + _BIG + r"(?:" + _TO + _BIG + r")?" + _UNIT
+                 + r"|" + _BIG + r"(?:" + _TO + _BIG + r")?\s?" + _WEAK + _UNIT
                  + r"|" + _RANGE + r"\s?/\s?(?:h|hr|hour|day|month|year)\b"
+                 # after a pay word: "they pay 90k", "pay 90 to 100k", "base 120k", "pay is 90 000" ("90k users" stays)
+                 + r"|" + _WORD.replace("band)", "band|base)") + r"(?:\d[\d.,]*" + _TO + r")?\d[\d.,]*\s?[kK](?![a-z])"
+                 + _TAIL
+                 + r"|" + _WORD + _PAYBIG + r"(?:" + _TO + _PAYBIG + r")?" + _TAIL
+                 + r"|\d[\d.,]*\s?[kK]\s+(?:gross|net|base)\b"
                  + r"|\bsalary\b[^.;]*|\brate\b[^.;]*\d[^.;]*")  # whole words: "Moderate" is not pay
 PER_EMPLOYER = re.compile(r"(?i)workday|successfactors|cornerstone|taleo|icims|oracle|phenom|company site|careers site")
 # Job boards: their posting only forwards to the employer's own site, where the person signs in and applies
@@ -99,7 +129,8 @@ def made_by_sync(row):
 # Printed by every script that changes a record the two pages show (RULES/run.md, "Dashboard").
 PAGES_BEHIND = 'pages behind: refresh both (RULES/run.md, "Dashboard")'
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-DAY_MONTH = re.compile(r"(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?(?![a-z])")
+# A day is never taken out of a longer number ("2026 Nov 3" holds none); a year written after the month is read.
+DAY_MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?(?![a-z])(?:,?\s+((?:19|20)\d\d)(?!\d))?")
 
 
 DETAILS = "details"
@@ -142,7 +173,7 @@ def parse_value(value):
     for reader in (json.loads, ast.literal_eval):
         try:
             return reader(value)
-        except (ValueError, SyntaxError):
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):  # TypeError: "{[1]: 2}"
             continue
     return value
 
@@ -178,7 +209,9 @@ def as_result(value):
 
 
 def no_pay(text):
-    return re.sub(r"\s{2,}", " ", PAY.sub("[private]", text or "")).strip()
+    """The text with each pay figure or phrase as "[private]"; a pay word before a figure stays."""
+    masked = PAY.sub(lambda m: " ".join([g for g in m.groups() if g] + ["[private]"]), text or "")
+    return re.sub(r"\s{2,}", " ", masked).strip()
 
 
 # --- caps on free text (0.68.0), counted in characters at the write ----------------------------------------------
@@ -424,7 +457,9 @@ def mode_key(text):
 def _variant_key(text):
     """A CV variant's name, file or PDF as make_letter_pdf.py reads it. Example: "Jane-Doe-CV-Backend-Lead.pdf",
     "2 Backend Lead.json" and "backend lead" -> "backend lead"."""
-    text = os.path.splitext(os.path.basename(str(text or "").replace("\\", "/")))[0]
+    # Only a file's extension goes: "Sr. Frontend" keeps its dot (splitext cut it to "Sr").
+    text = re.sub(r"(?i)\.(pdf|json|docx?|odt|rtf|txt|md|tex|html?)$", "",
+                  os.path.basename(str(text or "").strip().replace("\\", "/")))
     text = text.split("-CV-", 1)[-1]
     text = re.sub(r"^\d+\s+", "", text)
     return re.sub(r"[\s_-]+", " ", text).strip().lower()
@@ -445,8 +480,11 @@ def cv_variant(text, variants):
 
 
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# "done" as a word in a step's "how" (older records), not "not done" or "to be done".
-_DONE_WORD = re.compile(r"(?i)(?<!not )(?<!to be )\bdone\b")
+# "done" in a step's "how" (older records) only at its start, right after ",", ";" or ":", or with a date after it:
+# "phone, done 2026-11-10", "Done", "call: done". A plan's "send it when done", "must be done by Friday" is open
+# (the hunt of 30 Nov 2026: a new step's how ended it the day it was added). A step read open by mistake is seen and
+# closed with track.py step done; one read done by mistake leaves Do now unseen.
+_DONE_WORD = re.compile(r"(?i)(?:^|[,;:])\s*done\b|\bdone\s+\d{4}-\d{2}-\d{2}")
 
 
 def pipeline_entry(pipeline, job_id):
@@ -510,19 +548,39 @@ def date_in(text, today=None):
         return ""
     day, month = int(m.group(1)), MONTHS.index(m.group(2).lower()) + 1
     today = today or datetime.date.today()
-    best = None
-    for year in (today.year - 1, today.year, today.year + 1):
+    # A note tells what happened: its day is the newest one not after today (before 30 Nov 2026 the nearest, so
+    # "20 May: sent" read in November was next May), or the year the note writes (19xx or 20xx); a written day after
+    # today is none ("interview 15 Dec 2026" read in November).
+    for year in [int(m.group(3))] if m.group(3) else range(today.year, today.year - 5, -1):
         try:
             d = datetime.date(year, month, day)
         except ValueError:
             continue
-        if best is None or abs((d - today).days) < abs((best - today).days):
-            best = d
-    return best.isoformat() if best else ""
+        if d <= today:
+            return d.isoformat()
+    return ""
 
 
 def applied_on(job, note_field="note"):
-    return (job.get("applied") or "")[:10] or date_in(job.get(note_field) or "")
+    """The job's applied date, else the first date in its note; a note's day before the row's own date (the day it
+    was found) is no sent date: "". Example: a row found on 2026-11-20 whose note is "interview 5 Dec", read on 30
+    Nov 2026 (2025-12-05): ""."""
+    own = (job.get("applied") or "")[:10]
+    if own:
+        return own
+    found = date_in(job.get(note_field) or "")
+    return "" if found and found < str(job.get("date") or "")[:10] else found
+
+
+def route_key(fragment):
+    """The part of a link's fragment that names a job, for a link's key: the one rule of searches.py key_of and
+    track.py link_key. A fragment that starts with "/" or "!/" is a route (a page drawn by script); it is cut at "?",
+    its trailing "/" dropped, and kept as "#<route>" when something is left after its "/" or "!/"; any other fragment
+    names no job: "". Examples: "/jobs/101?utm_source=a" -> "#/jobs/101"; "/" -> ""; "apply" -> ""."""
+    route = fragment.split("?", 1)[0].rstrip("/")
+    if not fragment.startswith(("/", "!/")) or not route.removeprefix("!").strip("/"):
+        return ""
+    return "#" + route
 
 
 def site_of(url):
@@ -531,11 +589,24 @@ def site_of(url):
 
 
 def workday_host(*urls):
-    """The Workday tenant host among the URLs or bare hosts, or "". Example: "acme.wd5.myworkdayjobs.com"."""
+    """The Workday tenant host among the URLs or bare hosts, or "". Example: "acme.wd5.myworkdayjobs.com". A shared
+    wd<N>.myworkdaysite.com host serves many employers, each under /recruiting/<tenant>: there the tenant is part of
+    the site ("wd5.myworkdaysite.com/acme"), and the host alone names none (before 30 Nov 2026 it named every
+    employer on it)."""
     for u in urls:
-        host = (site_of(u) if "://" in (u or "") else ((u or "").split() or [""])[-1].split("/")[0]).lower()
-        if re.search(r"\.myworkday(jobs|site)\.com$", host):
+        text = str(u or "")
+        word = text if "://" in text else (text.split() or [""])[-1]
+        host = (site_of(text) if "://" in text else word.split("/")[0]).lower()
+        # A tenant host: on myworkdayjobs.com, or a label before wd<N> on the shared domain (acme.wd5.myworkdaysite.com)
+        if re.search(r"\.myworkdayjobs\.com$|^[^.]+\.wd\d+\.myworkdaysite\.com$", host):
             return host
+        if re.search(r"\.myworkdaysite\.com$", host):
+            parts = [p.lower() for p in (urllib.parse.urlparse(text).path if "://" in text
+                                         else word.partition("/")[2]).split("/") if p]
+            tenant = parts[parts.index("recruiting") + 1] if "recruiting" in parts[:-1] \
+                else parts[0] if parts and "://" not in text else ""
+            if tenant:
+                return f"{host}/{tenant}"
     return ""
 
 
@@ -571,7 +642,7 @@ def login_of(job):
     if waits.get("login") or job.get("login"):
         return waits.get("login") or job["login"]
     platform = re.split(r"[(;,]", job.get("platform") or "")[0].strip()
-    company = job.get("company", "").split(" (")[0].strip()
+    company = str(job.get("company") or "").split(" (")[0].strip()  # an old row's company may be null
     if platform and PER_EMPLOYER.search(platform):
         name = "company site" if re.search(r"(?i)company site|careers site", platform) else platform
         return f"{name} · {company}"
@@ -590,9 +661,15 @@ def site_key(row):
     """One site, however its rows are named: a job board by the board's name in the row's name or id (one sign-in
     serves all its pages), any other site by its name in lower case; the link's host only for a row with no name.
     The link never decides: a row may hold a posting's link on a board. Example: "LinkedIn Easy Apply" and
-    "linkedin" are one site; "Beta Co" with a LinkedIn posting's link is its own."""
+    "linkedin" are one site; "Beta Co" with a LinkedIn posting's link is its own. A board's name counts only before
+    a " · ", and not in a per-employer platform's name: "company site · LinkedIn" (a job at the employer LinkedIn)
+    and "Workday · Monster Energy" are their employers' own sites."""
     name = str(row.get("name") or row.get("id") or "")
-    board = BOARD_NAME.search(name) or BOARD_NAME.search(str(row.get("id") or ""))
+
+    def board_of(text):
+        head = text.split("·")[0]
+        return BOARD_NAME.search(head) if not ("·" in text and PER_EMPLOYER.search(head)) else None
+    board = board_of(name)  # the id only when the row has no name: "site:workday-monster-energy" names no board
     if board:
         return board.group(0).lower()
     host = re.sub(r"^www\.", "", re.sub(r"^https?://", "", str(row.get("link") or "")).split("/")[0].lower())
@@ -621,10 +698,15 @@ def load_settings(env):
         return {}
     path = env.path("TRACKER_SETTINGS")
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        with open(path, encoding="utf-8-sig") as f:  # a file saved by Notepad or PowerShell starts with a BOM
+            data = json.load(f)
     except FileNotFoundError:
         raise SystemExit(f"TRACKER_SETTINGS names {path}, which does not exist")
+    except (OSError, ValueError) as problem:
+        raise SystemExit(f"TRACKER_SETTINGS {path}: not readable JSON ({problem})")
+    if not isinstance(data, dict):
+        raise SystemExit(f"TRACKER_SETTINGS {path}: not readable JSON (a {type(data).__name__}, not an object)")
+    return data
 
 
 def json_indent(path, default=2):
@@ -752,9 +834,16 @@ def read_detail(tracker_path, row):
         return {}
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            detail = json.load(f)
     except FileNotFoundError:
         raise SystemExit(f"the row names {row[DETAILS]}, which does not exist beside {tracker_path}")
+    except ValueError as problem:  # empty, cut, or no UTF-8 (a sync conflict copy put back)
+        raise SystemExit(f"the detail file {row[DETAILS]} of {row.get('id') or row.get('name')} is no JSON object "
+                         f"({problem})")
+    if not isinstance(detail, dict):
+        raise SystemExit(f"the detail file {row[DETAILS]} of {row.get('id') or row.get('name')} is no JSON object "
+                         f"(a {type(detail).__name__})")
+    return detail
 
 
 def write_json(path, data, indent=2):

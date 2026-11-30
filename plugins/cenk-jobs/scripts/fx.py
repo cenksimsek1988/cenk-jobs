@@ -10,6 +10,11 @@ gets. Examples:
 The same currency twice needs no rate and no network. The rates are the ECB's daily reference rates against the euro
 (eurofxref-daily.xml); a pair without the euro goes through it. --rates <file>: that XML saved before (tests, or no
 network). A currency the ECB does not list exits 1.
+The amount is typed for a form, so only a form with one reading is taken (paylib.py reads a posting's own pay text,
+by its own rule): digits alone (60000); a decimal part of one or two digits after "." or ","
+(62.5, 62,50); thousands marks in two groups or more, or with a decimal part after them (1.234.567, 1,234.56,
+60.000,00). One mark followed by exactly three digits (60.000, 1,234, 0.125) can be thousands or decimals: refused,
+exit 2; write it without a thousands mark. Any other text: the usage line, exit 1.
 """
 import math
 import os
@@ -52,30 +57,54 @@ def option(args, name):
     return value
 
 
+def amount_of(text):
+    """The amount, from a form with one reading only (see the module doc); "two" for one mark and three digits, which
+    reads as thousands or as decimals; None for any other text. Example: "1,234.56" -> 1234.56."""
+    # [0-9], not \d: an Arabic-Indic or full-width digit is no amount a form takes.
+    if re.fullmatch(r"[0-9]+", text):
+        return float(text)
+    if re.fullmatch(r"[0-9]+[.,][0-9]{1,2}", text):
+        return float(text.replace(",", "."))
+    if re.fullmatch(r"[0-9]+[.,][0-9]{3}", text):
+        return "two"
+    found = re.fullmatch(r"([0-9]{1,3})((?:([.,])[0-9]{3})+)(?:([.,])([0-9]{1,2}))?", text)
+    if not found or (found.group(4) is None and found.group(2).count(found.group(3)) < 2) \
+            or found.group(4) == found.group(3) or len(set(re.findall(r"[.,]", found.group(2)))) != 1:
+        return None
+    whole = found.group(1) + re.sub(r"[.,]", "", found.group(2))
+    return float(whole + "." + found.group(5)) if found.group(4) else float(whole)
+
+
 def main():
     args = sys.argv[1:]
     path, per = option(args, "--rates"), option(args, "--per").lower()
-    if len(args) != 3 or not re.fullmatch(r"\d+(\.\d+)?", args[0].replace(",", "")):
+    # The workflow hands over a JSON number; a posting's own text may come too. Only a form with one reading is read.
+    amount = amount_of(args[0]) if len(args) == 3 else None
+    if amount == "two":
+        print(f"fx: {args[0]} can be {int(args[0].replace('.', '').replace(',', ''))} or "
+              f"{float(args[0].replace(',', '.')):g}: write it without a thousands mark", file=sys.stderr)
+        sys.exit(2)
+    if amount is None:
         sys.exit(cli.usage(__doc__, __file__))
     if per not in paylib.PERIODS:
         sys.exit(f"--per {'|'.join(paylib.PERIODS)}: the typed figure's rounding depends on it (0.46.5)\n" + __doc__)
-    amount, src, dst = float(args[0].replace(",", "")), args[1].upper(), args[2].upper()
+    src, dst = args[1].upper(), args[2].upper()
     if src == dst:
         print(f"{args[0]} {src} a {per}; typed: {paylib.typed(amount, dst, per)} {dst}")
         return
-    if path:
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-    else:
-        req = urllib.request.Request(ECB, headers={"User-Agent": "cenk-jobs fx"})
-        try:
+    try:
+        if path:
+            with open(path, encoding="utf-8-sig") as fh:
+                text = fh.read()
+        else:
+            req = urllib.request.Request(ECB, headers={"User-Agent": "cenk-jobs fx"})
             with urllib.request.urlopen(req, timeout=20) as resp:
                 text = resp.read().decode("utf-8")
-        except OSError as e:  # URLError and TLS failures are OSErrors
-            print(f"fx: ECB rates not fetched from {ECB}: {e} -> save it with curl, then pass --rates <file>",
-                  file=sys.stderr)
-            sys.exit(2)
-    rates, day = rates_from(text)
+        rates, day = rates_from(text)
+    except (OSError, ET.ParseError, ValueError) as e:  # URLError and TLS failures are OSErrors; a sign-in page no XML
+        print(f"fx: ECB rates not read from {path or ECB}: {type(e).__name__}: {e} -> save it with curl, then pass "
+              "--rates <file>", file=sys.stderr)
+        sys.exit(2)
     missing = [c for c in (src, dst) if c not in rates]
     if missing:
         print(f"no ECB rate for {', '.join(missing)} on {day or 'that day'}", file=sys.stderr)

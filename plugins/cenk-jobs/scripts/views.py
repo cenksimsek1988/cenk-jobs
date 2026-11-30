@@ -14,7 +14,8 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
-from trackerlib import (ENDED_STAGE, ENDED_STATUS, JOB_DETAIL_KEYS, login_of,  # noqa: E402
+import recordlib  # noqa: E402
+from trackerlib import (ENDED_STAGE, ENDED_STATUS, ISO_DATE, JOB_DETAIL_KEYS, login_of,  # noqa: E402
                         is_to_send, needs_of, pipeline_entry, site_key, step_done, waits_on_person)
 
 OK_LOGIN = ("connected", "signed-in")
@@ -24,11 +25,22 @@ LIMIT = 30  # lines a list prints before its count
 
 
 def read(env, key, default):
-    try:
-        with open(env.path(key), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError, KeyError, TypeError):
-        return default
+    return read_file(env, env.path(key), default)
+
+
+def read_file(env, path, default):
+    """A record file's JSON, a BOM read away; default for no file; one that is there and cannot be read or is no JSON
+    ends in one line, exit 1 (0.81.0: before, the default, so such a file read as one with no rows)."""
+    raw = jobstore.raw_of(env, path)
+    return default if raw is None else jobstore.parsed(env, path, raw)
+
+
+def first_by_id(rows):
+    """{id: row}, the first row of an id on two (0.81.0: the last before), as Store.job and the export take it."""
+    out = {}
+    for j in rows:
+        out.setdefault(j["id"], j)
+    return out
 
 
 def cut(text, n):
@@ -48,26 +60,29 @@ class Records:
         # open no archive file; the archived jobs' rows (jobs, by_id, pipeline) are read at their first use, and
         # counts, q outcomes and q employer take them from the index alone (archived). On the old layout both are
         # every job.
-        self.live = self.st.jobs()
-        self.live_by_id = {j["id"]: j for j in self.live}
+        # A row with no id (one added by hand) is passed over: records.py check names it (0.81.0: a KeyError before).
+        self.live = [j for j in self.st.jobs() if j.get("id")]
+        self.live_by_id = first_by_id(self.live)
         self.live_pipeline = self.st.pipeline()
         self._jobs = self._by_id = self._pipeline = None
-        # Through loginlib (either version of the file); a missing or broken file gives no rows, as before.
+        # Through loginlib (either version of the file); a missing file gives no rows, a broken one its line.
         self.logins = loginlib.rows_of(env, read(env, "LOGINS", {}) if env.get("LOGINS") else {}, None,
                                       self.st.jobs("live")) or []
-        self.questions = (read(env, "QUESTIONS", {}) if env.get("QUESTIONS") else {}).get("questions") or {}
+        # The file every other reader takes: QUESTIONS, else apply/questions.json (0.81.0: none without the key).
+        held = read_file(env, recordlib.path(env, "questions"), {})
+        self.questions = (held.get("questions") if isinstance(held, dict) else None) or {}
         self._folders = None
 
     @property
     def jobs(self):
         if self._jobs is None:
-            self._jobs = self.st.jobs("all")
+            self._jobs = [j for j in self.st.jobs("all") if j.get("id")]
         return self._jobs
 
     @property
     def by_id(self):
         if self._by_id is None:
-            self._by_id = {j["id"]: j for j in self.jobs}
+            self._by_id = first_by_id(self.jobs)
         return self._by_id
 
     @property
@@ -161,7 +176,7 @@ def state(rec, limit=1500):
     steps = q(rec, "steps")
     import recordlib
     try:
-        with open(recordlib.path(rec.env, "sessions"), encoding="utf-8") as fh:
+        with open(recordlib.path(rec.env, "sessions"), encoding="utf-8-sig") as fh:
             held = json.load(fh)
         sessions = [s for s in (held.get("sessions") if isinstance(held, dict) else None) or []
                     if isinstance(s, dict) and s.get("state") != "done"]
@@ -212,7 +227,9 @@ def get(rec, job, fields):
               "login": lambda: rec.login_text(job), "folder": lambda: rec.folder(job["id"]) or "-"}
 
     def value(field):
-        if field in worked and field not in job:
+        # The worked value first (0.81.0): a row's own todo list or login site is no "count and kinds" or "state";
+        # folder: the row's own when it has one.
+        if field in worked and (field != "folder" or field not in job):
             return worked[field]()
         v = job[field]
         return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
@@ -228,7 +245,10 @@ def context(rec, job_id):
     prep = job.get("prep") or {}
     lines = [" | ".join((job_id, str(job.get("status") or ""), rec.grade(job), str(job.get("company") or ""),
                          cut(job.get("title") or prep.get("title"), 60)))]
-    link = prep.get("apply_url") or job.get("apply_url") or job.get("url")
+    # The job's own apply link first, then the prepared one (0.81.0), as flat_jobs and the dashboard take it. A flat
+    # {jobs} row's apply_url falls back to its url (flat_jobs): that one is no own link.
+    own = job.get("apply_url") if job.get("apply_url") != job.get("url") else ""
+    link = own or prep.get("apply_url") or job.get("url")
     if link:
         lines.append(f"apply: {link}")
     if rec.pipeline_text(job) != "-":
@@ -246,8 +266,8 @@ def context(rec, job_id):
     cv = job.get("cv") or prep.get("cv_pdf") or ""
     variant = prep.get("variant") or os.path.basename(str(cv).replace("\\", "/")) or "-"
     letter = str(job.get("letter") or prep.get("letter_pdf") or "").strip()
-    lines.append(f"cv: {variant} | letter: {'yes' if letter and letter.lower() != 'none' else 'none'}")
-    return lines[:8]
+    # The cv line is kept: the cut takes the line before it (0.81.0: the ninth line, always the cv one, was cut).
+    return lines[:7] + [f"cv: {variant} | letter: {'yes' if letter and letter.lower() != 'none' else 'none'}"]
 
 
 def open_rows(rec, employer=None):
@@ -367,15 +387,24 @@ def q(rec, name, arg=""):
                              j.get("company"), cut(j.get("title"), 50)))
     elif name == "steps":
         # The live jobs: a job with a step to come is never archived (0.78.0).
+        listed = set()  # the entries whose steps are listed: a shared process's once (0.81.0)
         for job_id in rec.live_pipeline:
             entry = pipeline_entry(rec.live_pipeline, job_id)
             if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE or job_id not in rec.live_by_id:
                 continue
+            # A same_as entry's steps are its owner's: listed under the owner, or, when the owner is no live job (a
+            # processes item), under the first live job that shares it.
+            own = rec.live_pipeline.get(job_id)
+            owner = own.get("same_as") if isinstance(own, dict) and isinstance(own.get("same_as"), str) \
+                and "steps" not in own else job_id
+            if (owner != job_id and owner in rec.live_by_id and owner in rec.live_pipeline) or owner in listed:
+                continue
+            listed.add(owner)
             for s in entry.get("steps") or []:
                 if isinstance(s, dict) and not step_done(s) and not s.get("cancelled"):
                     rows.append((str(s.get("date") or s.get("due") or ""), str(s.get("time") or "-"), job_id,
                                  rec.live_by_id[job_id].get("company"), cut(s.get("name"), 50)))
-        rows.sort()
+        rows.sort(key=lambda r: (r[0] == "", r))  # a step with no date last, printed "-" (0.81.0: first before)
     elif name == "outcomes":
         since = (today - datetime.timedelta(days=14)).isoformat()
         for job_id, own in rec.live_pipeline.items():
@@ -405,13 +434,15 @@ def q(rec, name, arg=""):
             if rec.over(j) or j.get("status") in ("found",):
                 continue
             waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
-            dates = [str(j.get(k) or "")[:10] for k in ("applied", "date", "unread")]
+            # Dated changes of the job alone, each a YYYY-MM-DD (0.81.0): the posting's own date is none, and a date
+            # in words ("3 days ago") sorted above every ISO date, so the job was never stale.
+            dates = [str(j.get(k) or "")[:10] for k in ("applied", "unread")]
             dates.append(str(waits.get("since") or "")[:10])
             dates += [str(t.get("since") or "")[:10] for t in j.get("todo") or [] if isinstance(t, dict)]
             # queue --plan's row is no change of the job's own (0.68.0): a planned job not sent can still be stale.
             dates += [str(h.get("date") or "")[:10] for h in j.get("history") or [] if isinstance(h, dict)
                       and not h.get("planned")]
-            last = max(d for d in dates + [""])
+            last = max((d for d in dates if ISO_DATE.fullmatch(d)), default="")
             if last and last < limit:
                 rows.append((last, j["id"], j.get("status"), j.get("company"), cut(j.get("title"), 50)))
         rows.sort()

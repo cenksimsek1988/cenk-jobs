@@ -119,9 +119,13 @@ import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import cli  # noqa: E402
 import careerlib  # noqa: E402
+from build_cv import why  # noqa: E402  (a JSON fault with its line and column)
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
+# A value is typed into a form as printed: never "?" for a letter outside the console's code page, never a traceback.
+if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # a lone surrogate in a value: no traceback
 
 args = sys.argv[1:]
 
@@ -130,6 +134,8 @@ def option(name):
     if name not in args:
         return None
     i = args.index(name)
+    if i + 1 >= len(args):
+        sys.exit(cli.usage(__doc__, __file__))
     value = args[i + 1]
     del args[i:i + 2]
     return value
@@ -145,23 +151,33 @@ if args == ["migrate"]:
     sys.exit(migratelib.main(jsenv.load(env_arg, __file__), apply_arg, steps_arg))
 if len(args) == 2 and args[0] == "pay":
     # One city's pay figure from PAY_TABLE; --set adds or changes it (worked out once from the pay rule).
-    from trackerlib import pay_table
     env = jsenv.load(env_arg, __file__)
-    path, table = pay_table(env)
+    path = env.path("PAY_TABLE") if env.get("PAY_TABLE") else os.path.join(env.home, "apply", "pay-by-city.json")
+    # A table that is there but not readable is never taken for an empty one: a --set would replace every city.
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            table = json.load(f)
+    except FileNotFoundError:
+        table = {}
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{path}: not readable as JSON ({why(problem)}): fix or move the file; nothing written")
+    if not isinstance(table, dict):
+        sys.exit(f"{path}: not a pay table ({{city: figure}}): fix or move the file; nothing written")
     if set_to is not None:
         for key in [k for k in table if k.lower() == args[1].lower()]:
             del table[key]  # one key per city, whatever its case
         table[args[1]] = set_to
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
+        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
             json.dump(table, f, ensure_ascii=False, indent=1)
+        os.replace(path + ".tmp", path)
     figure = next((v for k, v in table.items() if k.lower() == args[1].lower()), "")
     print(figure or f"no figure for {args[1]}: work it out from the pay rule, then --set it")
     sys.exit(0)
 if args and args[0] == "scope":
     # The scope a person states reaches the scripts only through these two keys (seen 20 Nov: never written, so 89 of
     # 103 postings of one run were out of scope).
-    from trackerlib import json_indent
+    import recordlib
     SCOPE_KEYS = ("remote_regions", "any_mode_places")
     env = jsenv.load(env_arg, __file__)
     path = env.path("MASTER_RECORD")
@@ -169,8 +185,13 @@ if args and args[0] == "scope":
         sys.exit(f"{path}: no master record (MASTER_RECORD in job-search.env)")
     if args[1:] and set_to is None:
         sys.exit("scope alone prints the scope; scope --set <key>=<a,b> ... writes it")
-    with open(path, encoding="utf-8") as f:
-        record = json.load(f)
+    # Read and written as set writes: a moved base is refused, the change is logged, the file keeps its style.
+    try:
+        record, base = recordlib.load(env, "career", None)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{path}: no readable master record: {why(problem)}")
+    if not isinstance(record, dict):
+        sys.exit(f"{path}: no readable master record: not a JSON object")
     careerlib.schema_of(record)  # the scope is the same key in both shapes; another shape ends here
     pairs = [set_to] + args[1:] if set_to is not None else []
     prefs = record.setdefault("preferences", {})
@@ -189,11 +210,7 @@ if args and args[0] == "scope":
                 scope[key] = values
             else:
                 scope.pop(key, None)
-        indent = json_indent(path)
-        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-            json.dump(record, f, ensure_ascii=False, indent=indent)
-            f.write("\n")
-        os.replace(path + ".tmp", path)
+        recordlib.save(env, "career", record, base, "career_view.py", ["preferences"])
     locations = prefs.get("locations")
     scope = (locations.get("search_scope") if isinstance(locations, dict) else None) or {}
     fallback = {"remote_regions": "REMOTE_REGIONS", "any_mode_places": "PLACES"}
@@ -211,9 +228,15 @@ if args == ["cvs"]:
         name = os.path.basename(path)
         if " " not in os.path.splitext(name)[0]:
             continue  # not "<n> <Variant>.json"
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        pdf = env.path("CVS_DIR", pdf_name(name, data.get("name") or person_name))
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as problem:
+            data = problem
+        if not isinstance(data, dict):
+            print(f"{name}: not readable as a CV version ({why(data)}); left out", file=sys.stderr)
+            continue
+        pdf = env.path("CVS_DIR", pdf_name(name, data.get("name") or person_name, env))
         if not os.path.isfile(pdf):
             print(f"no PDF for {name}: build it with build_cv.py; left out", file=sys.stderr)
             continue
@@ -248,7 +271,12 @@ if len(args) == 3 and args[0] == "set":
     if parts[0] == "meta" and (len(parts) == 1 or parts[1] == "schema"):
         sys.exit("meta.schema is set by career_view.py migrate only")  # the record's shape: no hand edit
     env = jsenv.load(env_arg, __file__)
-    record, base = recordlib.load(env, "career", None)
+    try:
+        record, base = recordlib.load(env, "career", None)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {why(problem)}")
+    if not base:  # a typo in MASTER_RECORD, a folder not synced yet: never a new record of one key
+        sys.exit(f"{env.path('MASTER_RECORD')}: no master record (MASTER_RECORD in job-search.env)")
     if not isinstance(record, dict):
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record")
     history = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), "career-history.jsonl")
@@ -321,7 +349,7 @@ if len(args) == 2 and args[0] in ("get", "answer"):
     # One fact, one call (0.55.0): no view of 30 to 90 KB is read for a single key.
     env = jsenv.load(env_arg, __file__)
     try:
-        with open(env.path("MASTER_RECORD"), encoding="utf-8") as f:
+        with open(env.path("MASTER_RECORD"), encoding="utf-8-sig") as f:
             value = json.load(f)
     except (OSError, ValueError) as problem:
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {problem}")
@@ -330,7 +358,6 @@ if len(args) == 2 and args[0] in ("get", "answer"):
     if careerlib.schema_of(value) == 2 and (args[0] == "answer" or args[1].split(".")[0] == "form_answers"):
         # form_answers names answers at schema 2: the answers' texts, as answer reads them.
         given, names = careerlib.answers_given(value), args[1].split(".")
-        sys.stdout.reconfigure(errors="replace")
         if args[0] == "answer" or len(names) == 2:
             name = args[1] if args[0] == "answer" else names[1]
             if name not in given:
@@ -343,6 +370,8 @@ if len(args) == 2 and args[0] in ("get", "answer"):
         else:
             sys.exit(f"no such key: {args[1]}: at schema 2 an answer is answers.{names[1]}")
         sys.exit(0)
+    if args[0] == "answer" and args[1] not in careerlib.answers_given(value):
+        sys.exit("not in the records")  # none given, or one nobody confirmed (status pending): never used
     for part in (["form_answers", args[1]] if args[0] == "answer" else args[1].split(".")):
         if not isinstance(value, dict) or part not in value:
             sys.exit("not in the records" if args[0] == "answer" else f"no such key: {args[1]}")
@@ -351,7 +380,6 @@ if len(args) == 2 and args[0] in ("get", "answer"):
         value = value.get("answer", "") if isinstance(value, dict) else value
         if value in ("", None):
             sys.exit("not in the records")
-    sys.stdout.reconfigure(errors="replace")
     print(value if isinstance(value, str) and args[0] == "answer" else json.dumps(value, ensure_ascii=False))
     sys.exit(0)
 if args == ["check"]:

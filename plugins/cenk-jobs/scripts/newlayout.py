@@ -22,7 +22,8 @@ archive/<yyyy-mm>.jsonl  one line a job (the month of its end date): {"id", "row
 archive/index.tsv  a header (INDEX_COLUMNS), then one line a job, in the month files' order: what jobstore's known()
                gives for it; tabs, newlines and backslashes escaped; made from the month files alone.
 A file of another shape ends a read with one line, exit 1: "apply/jobs.json is not this plugin's jobs file (version 1
-with jobs): move it away".
+with jobs): move it away"; one that holds version or jobs is this plugin's with a fault: the line names the part.
+Example: "apply/jobs.json: employers.Acme is null, not an object: put it right from its last good copy".
 
 The form of a row (to_form): today's key names (outcome for the note, date, found_by, search, found_date), the
 resolved title, apply_url, platform and needs, its history, and "details": "prep/<id>.json" when a prep file exists;
@@ -48,6 +49,7 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recordlib  # noqa: E402
@@ -109,14 +111,70 @@ def write(path, data):
     return write_raw(path, raw)
 
 
-def write_raw(path, raw):
-    """Write raw bytes whole: a tmp file, then a replace. A write or a replace that fails leaves no tmp file."""
+BARE_TMP_AGE = 60  # seconds: a bare <file>.tmp this old is a killed writer's (before 0.81.0), not a write this moment
+# Windows: another program (a reader, a scanner, Drive's sync, a writer's replace) may hold a file a moment; a read or a
+# replace is tried again for about a second, as recordlib._replace does (0.81.0).
+TRIES, TRY_GAP = 20, 0.05
+_swept = set()  # the folders whose dead tmp files this process removed: each folder once (a migration writes thousands)
+
+
+def read_bytes(path):
+    """A file's bytes; a PermissionError (another program holds the file this moment) tried again for about a second,
+    then raised; FileNotFoundError and other faults at once."""
+    for n in range(TRIES):
+        try:
+            with open(path, "rb") as fh:
+                return fh.read()
+        except PermissionError:
+            if n + 1 == TRIES:
+                raise
+            time.sleep(TRY_GAP)
+
+
+def sweep_tmp(path):
+    """The tmp files of earlier writers in this file's folder that were killed before their replace: <name>.<pid>.tmp
+    of another process, and a bare <name>.tmp once BARE_TMP_AGE seconds old (as recordlib's own); each folder once a
+    process. Only for a caller that holds the lock of what it writes (jobs.json's, for the prep files and the archive),
+    so no other writer's tmp is in use."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder in _swept:
+        return
+    _swept.add(folder)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    mine = f".{os.getpid()}.tmp"
+    for other in names:
+        try:
+            if not other.endswith(mine) and (re.fullmatch(r".+\.\d+\.tmp", other) or other.endswith(".tmp")
+                                             and time.time() - os.path.getmtime(os.path.join(folder, other))
+                                             > BARE_TMP_AGE):
+                os.remove(os.path.join(folder, other))
+        except OSError:
+            pass
+
+
+def write_raw(path, raw, sweep=True):
+    """Write raw bytes whole: a tmp file, then a replace (tried again for about a second while another program holds
+    the file). A write or a replace that fails leaves no tmp file. sweep: the caller holds the lock of what it writes,
+    so a killed writer's tmp files in that folder are removed first (sweep_tmp); a caller with no lock (the
+    migration's own folder) passes sweep=False."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
+    if sweep:
+        sweep_tmp(path)
+    tmp = f"{path}.{os.getpid()}.tmp"  # one tmp file a writer: two writers of one file never share it (0.81.0)
     try:
         with open(tmp, "wb") as fh:
             fh.write(raw)
-        os.replace(tmp, path)
+        for n in range(TRIES):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if n + 1 == TRIES:
+                    raise
+                time.sleep(TRY_GAP)
     except BaseException:
         try:
             os.remove(tmp)
@@ -149,16 +207,31 @@ def _objects(value):
 def jobs_fault(data, shown):
     """The one line for a jobs.json of another shape; "" for this plugin's."""
     other = f"{shown} is not this plugin's jobs file (version {VERSION} with jobs): move it away"
-    if not isinstance(data, dict):
-        return other
+    # "move it away" only for a file that holds neither version nor jobs (0.81.0): one that holds either is this
+    # plugin's with a fault, and on a migrated folder moving it away would read the old files, which hold no tracker.
+    if not isinstance(data, dict) or ("version" not in data and not isinstance(data.get("jobs"), dict)):
+        return other  # also an old {"jobs": [...]} tracker at this path
     version = data.get("version")
     if isinstance(version, int) and not isinstance(version, bool) and version > VERSION:
         return (f"{shown} is version {version}: this plugin reads version {VERSION}, it is older than the file: "
                 "update it")
-    if version != VERSION or isinstance(version, bool) or any(k not in JOBS_TOP for k in data) \
-            or not _objects(data.get("jobs")) or any(p in data and not _objects(data[p]) for p in ("employers",
-                                                                                                    "processes")):
-        return other
+    fix = "put it right from its last good copy"
+    if version != VERSION or isinstance(version, bool):
+        return f"{shown}: version is {json.dumps(version)}, not {VERSION}: {fix}"
+    extra = [k for k in data if k not in JOBS_TOP]
+    if extra:
+        return f"{shown}: {extra[0]} is no part of this plugin's jobs file ({', '.join(JOBS_TOP)}): {fix}"
+    for part in ("jobs", "employers", "processes"):
+        if part not in data:
+            if part == "jobs":
+                return f"{shown}: jobs is missing: {fix}"
+            continue
+        value = data[part]
+        if not isinstance(value, dict):
+            return f"{shown}: {part} is {recordlib.type_name(value)}, not an object: {fix}"
+        for key, item in value.items():
+            if not isinstance(item, dict):
+                return f"{shown}: {part}.{key} is {recordlib.type_name(item)}, not an object: {fix}"
     return ""
 
 
@@ -167,8 +240,7 @@ def read_jobs(path, shown=None):
     line, exit 1, on every read mode."""
     shown = shown or path
     try:
-        with open(path, "rb") as fh:
-            raw = fh.read()
+        raw = read_bytes(path)  # a replace this moment by another session: tried again (0.81.0)
     except OSError as problem:
         raise SystemExit(f"{shown} cannot be read: {type(problem).__name__}")
     try:
@@ -242,8 +314,7 @@ def read_prep(records, job_id):
     or one of another shape, ends with one line."""
     path = prep_path(records, job_id)
     try:
-        with open(path, "rb") as fh:
-            raw = fh.read()
+        raw = read_bytes(path)
     except FileNotFoundError:
         raise SystemExit(f"the row of {job_id} names {prep_rel(job_id)}, which does not exist in {records}")
     except OSError as problem:
@@ -880,21 +951,23 @@ def save(env, base, old, new, preps, script, ids=(), write=True):
     its row: every read goes on, records.py check names it (prep), and the command run again heals it. Returns the
     new fingerprint; write=False: the prep files only, and jobs.json's write for recordlib.save_many (plan)."""
     path = recordlib.path(env, "jobs")
-    recordlib.check_base(env, "jobs", base)
-    if new != old:
-        problems, _ = recordlib.diff("jobs", old, new)
-        if problems:
-            for problem in problems:
-                sys.stderr.write(f"REFUSED: {recordlib.shown(env, path)}: {problem}\n")
-            raise SystemExit(1)
-    for prep_file, raw, note in preps.values():
-        if note:
-            print(note, file=sys.stderr)
-        if raw is not None:
-            write_raw(prep_file, raw)
-    if not write:
-        return ("jobs", new, base, ids)
-    return recordlib.save(env, "jobs", new, base, script, ids)
+    # One writer at a time (0.81.0): the base check and the last file are one step; another writer waits, then STALE.
+    with recordlib.locked(env, path):
+        recordlib.check_base(env, "jobs", base)
+        if new != old:
+            problems, _ = recordlib.diff("jobs", old, new)
+            if problems:
+                for problem in problems:
+                    sys.stderr.write(f"REFUSED: {recordlib.shown(env, path)}: {problem}\n")
+                raise SystemExit(1)
+        for prep_file, raw, note in preps.values():
+            if note:
+                print(note, file=sys.stderr)
+            if raw is not None:
+                write_raw(prep_file, raw)
+        if not write:
+            return ("jobs", new, base, ids)
+        return recordlib.save(env, "jobs", new, base, script, ids)
 
 
 # --- the archive (0.78.0): ended jobs out of jobs.json ----------------------------------------------------------------
@@ -907,8 +980,10 @@ INDEX_COLUMNS = ("id", "employer", "company", "title", "own_title", "url", "appl
                  "status", "reason", "reason_detail", "applied", "grade", "repeat_of", "search", "last", "in_pipeline",
                  "stage", "stage_date", "urls")
 NO_DATE = "0000-00-00"
+NOT_INDEX = f"{ARCHIVE_DIR}/{INDEX} is not this plugin's archive index: records.py archive --reindex makes it again"
 KEEP_DAYS = 7  # a sent job's outcome this many days old or newer keeps the job live
 MONTH_FILE = re.compile(r"(\d{4}-\d{2})\.jsonl")  # fullmatch
+MONTH_REL = re.compile(r"archive/\d{4}-\d{2}\.jsonl")  # fullmatch: an index row's file cell
 LINE_KEYS = ("id", "row", "prep", "end", "archived")
 ESCAPES = (("\\", "\\\\"), ("\t", "\\t"), ("\n", "\\n"), ("\r", "\\r"))
 MISSING_INDEX = (f"{ARCHIVE_DIR}/{INDEX} is missing while {ARCHIVE_DIR}/ holds month files: records.py archive "
@@ -1036,8 +1111,7 @@ def read_month_raw(records, month):
     one line."""
     rel = month_rel(month)
     try:
-        with open(month_path(records, month), "rb") as fh:
-            raw = fh.read()
+        raw = read_bytes(month_path(records, month))
     except FileNotFoundError:
         return [], None
     except OSError as problem:
@@ -1127,10 +1201,9 @@ def read_index(records):
     """The index rows (INDEX_COLUMNS, in_pipeline a bool, urls a list), in the file's order; [] when there is no
     index. One that cannot be read, is not UTF-8 or of another shape ends with one line."""
     rel = f"{ARCHIVE_DIR}/{INDEX}"
-    fault = f"{rel} is not this plugin's archive index: records.py archive --reindex makes it again"
+    fault = NOT_INDEX
     try:
-        with open(index_path(records), "rb") as fh:
-            raw = fh.read().decode("utf-8")
+        raw = read_bytes(index_path(records)).decode("utf-8")
     except FileNotFoundError:
         return []
     except UnicodeDecodeError:
@@ -1412,14 +1485,55 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
 
 
 def reindex(records, live):
-    """index.tsv made again from the month files alone; returns its rows' count. Refused (lost_line) while the index
-    names a job that is not live and that no month file holds."""
+    """index.tsv made again from the month files alone; returns (its rows' count, None), or (count, the old rows that
+    could not be read) for an old index that was not this plugin's (0.81.0: --reindex refused it with its own line).
+    Refused (lost_line) while the index names a job that is not live and that no month file holds: an index that is
+    not this plugin's takes part with each row that can still be read. An index that cannot be read at all (held by
+    another program) ends with its own line."""
     back = read_months(records)
-    lost = lost_ids(read_index(records), back, live)
+    unread = None
+    try:
+        index = read_index(records)
+    except SystemExit as problem:
+        if problem.code != NOT_INDEX:
+            raise
+        index, unread = salvage_index(records)
+    lost = lost_ids(index, back, live)
     if lost:
         raise SystemExit(lost_line(lost))
     write_index(records, back)
-    return sum(len(v) for v in back.values())
+    return sum(len(v) for v in back.values()), unread
+
+
+def salvage_index(records):
+    """(rows, how many could not be read) of an index that is not this plugin's: a BOM and CRLF read away, a header
+    first line left out when it is a header, each line of INDEX_COLUMNS' cell count whose urls cell reads taken. A
+    line that cannot be read whole but holds a valid id and file cell is counted and still takes part (with those
+    two cells: the lost check reads no more)."""
+    text_index = read_bytes(index_path(records)).decode("utf-8-sig", errors="replace")
+    rows, unread, first = [], 0, True
+    file_at = INDEX_COLUMNS.index("file")
+    for ln in text_index.split("\n"):
+        ln = ln.rstrip("\r")
+        if not ln:
+            continue
+        cells = [_uncell(c) for c in ln.split("\t")]
+        if first:
+            first = False
+            if cells[0] == INDEX_COLUMNS[0]:  # only the first line can be a header: a job may have the id "id"
+                continue
+        try:
+            row = dict(zip(INDEX_COLUMNS, cells), urls=json.loads(cells[-1]))
+        except (ValueError, IndexError):
+            row = None
+        if row is None or len(cells) != len(INDEX_COLUMNS) or not row["id"]:
+            unread += 1
+            if len(cells) > file_at and WRITE_ID.fullmatch(cells[0]) and MONTH_REL.fullmatch(cells[file_at]):
+                rows.append({"id": cells[0], "file": cells[file_at]})
+            continue
+        row["in_pipeline"] = row["in_pipeline"] == "yes"
+        rows.append(row)
+    return rows, unread
 
 
 def release(records, taken):

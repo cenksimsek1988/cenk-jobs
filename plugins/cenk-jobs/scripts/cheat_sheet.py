@@ -25,13 +25,13 @@ import html
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import appview as av  # noqa: E402
+from build_cv import chrome_of  # noqa: E402  (one lookup for the CVs, the letters and this page)
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import pipeline_entry, step_done  # noqa: E402
@@ -45,29 +45,49 @@ STAGE_DIRS = ("approved", "pending", "rejected", "closed", "declined", "not-appl
 JOB_ID = re.compile(r"^- \*\*Job id:\*\* (\S+)", re.M)
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 TEMPLATE = os.path.join(HERE, "..", "templates", "cheat-sheet", "index.html")
-CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
-def job_folder(root, job_id):
+def plain(name):
+    """A folder name as the build's safe() makes it, lower case, for comparing: no character a file name refuses."""
+    return re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)).strip(" .").lower()
+
+
+def job_folder(root, job_id, row_name=""):
     """The job's application folder: the one the build's index names (appview.py), else, with no index or one that
-    does not name the job, the folder whose overview.md names this job id: the first one, in the stages' order."""
+    does not name the job, of the folders whose overview.md names this job id: the one whose name is the row's (row_name:
+    "<employer> - <title>", a date before it, the id after it or a cut aside); else the only one; with two or more and
+    none of that name, none, and one line names them. build_app_folders.claimed holds the same rule (the build is a
+    script: it cannot be imported). An overview.md that cannot be read names no job here."""
     index, problem = av.load_index(root)
     if problem:
         print(av.broken_line(problem), file=sys.stderr)
     found = av.folder_of(root, index, job_id)
     if found:
         return found
+    claims = []
     for stage in STAGE_DIRS:
         base = os.path.join(root, stage)
         for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             overview = os.path.join(base, name, "overview.md")
-            if os.path.isfile(overview):
+            try:
                 with open(overview, encoding="utf-8") as f:
                     found = JOB_ID.search(f.read())
-                if found and found.group(1) == job_id:
-                    return os.path.join(base, name)
+            except (OSError, ValueError):
+                continue
+            if found and found.group(1) == job_id:
+                claims.append(os.path.join(base, name))
+    want = plain(row_name)
+
+    def stem(folder):  # "<employer> - <title>" of a folder name: no date before it, no id after it
+        name = re.sub(r" \(" + re.escape(job_id) + r"\)$", "", os.path.basename(folder))
+        return re.sub(r"^([0-9]{4}-[0-9]{2}-[0-9]{2}|undated) ", "", plain(name))
+    named = [c for c in claims if want and stem(c) and want.startswith(stem(c))]  # a cut name is a start of it
+    if named or len(claims) == 1:
+        return (named or claims)[0]
+    if claims:
+        print(f"{job_id}: {len(claims)} folders name it: "
+              f"{', '.join(os.path.relpath(c, root).replace(os.sep, '/') for c in claims)}: none is taken",
+              file=sys.stderr)
     return ""
 
 
@@ -84,9 +104,11 @@ def pick_step(steps, wanted, today):
 
 
 def step_dir(folder, n):
-    """The step's own folder ("NN <date> <name>", as build_app_folders.py names it)."""
+    """The step's own folder ("NN <date> <name>", as build_app_folders.py names it); of two (a build before 0.81.0
+    made a second one when the step's date changed), the one that holds keywords.md."""
     prefix = f"{n:02d} "
     hits = [d for d in sorted(os.listdir(folder)) if d.startswith(prefix) and os.path.isdir(os.path.join(folder, d))]
+    hits = [d for d in hits if os.path.isfile(os.path.join(folder, d, "keywords.md"))] or hits
     return os.path.join(folder, hits[0]) if hits else ""
 
 
@@ -174,14 +196,6 @@ def page_monitor(screens, call):
     return screens[call % len(screens)]  # call=1 of 2 -> monitor 2; call=2 of 2 -> monitor 1
 
 
-def chrome_of(env):
-    chrome = env.get("CHROME")
-    if chrome and os.path.exists(chrome):
-        return chrome
-    return next((c for c in CHROME_PATHS if os.path.exists(c)), None) or shutil.which("google-chrome") \
-        or shutil.which("chrome")
-
-
 def main():
     args = sys.argv[1:]
     env_arg = None
@@ -217,19 +231,32 @@ def main():
     job = st.job(job_id)  # an archived one by the index (0.78.0): it has no step to come
     if job is None:
         sys.exit(f"{job_id} is not in the tracker")
-    steps = pipeline_entry(st.pipeline("live"), job_id).get("steps") or []
+    live = st.pipeline("live")
+    steps = pipeline_entry(live, job_id).get("steps") or []
     if not steps:
         sys.exit(f"{job_id} has no hiring step in PIPELINE")
     n = pick_step(steps, pairs.get("step"), datetime.date.today().isoformat())
     step = steps[n - 1]
-    folder = job_folder(env.path("APPLICATIONS_DIR"), job_id)
+    # A job that shares another's process (same_as) has its steps in that job's folder (build_app_folders.py), when
+    # that folder holds the step's; else (the owner not approved, or with no folder) the job's own folder.
+    shared = (live.get(job_id) or {}).get("same_as") if isinstance(live.get(job_id), dict) else None
+    def row_name(row):
+        return f"{(row or {}).get('company', '')} - {(row or {}).get('title', '')}"
+    folder = job_folder(env.path("APPLICATIONS_DIR"), shared, row_name(st.job(shared))) \
+        if isinstance(shared, str) and shared else ""
     where = step_dir(folder, n) if folder else ""
+    if not where:
+        folder = job_folder(env.path("APPLICATIONS_DIR"), job_id, row_name(job))
+        where = step_dir(folder, n) if folder else ""
     source = os.path.join(where, "keywords.md") if where else ""
     if not source or not os.path.isfile(source):
         sys.exit(f"no keywords.md for step {n} of {job_id}: /cenk-jobs:prepare writes it into the step's folder, "
                  "from its cheat-sheet.md" + (f" ({where})" if where else " (build_app_folders.py creates the folder)"))
-    with open(source, encoding="utf-8") as f:
-        blocks = blocks_of(f.read())
+    try:
+        with open(source, encoding="utf-8-sig") as f:  # a file an editor saved with a BOM
+            blocks = blocks_of(f.read())
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{source}: not readable as UTF-8 text ({type(problem).__name__})")
     if not blocks:
         sys.exit(f"{source} holds no keyword line")
 
@@ -247,6 +274,9 @@ def main():
         page = f.read()
     parts = {"TITLE": html.escape(title), "COLUMNS": str(SPOTS[spot]), "TOP": "".join(top), "BLOCKS": body}
     page = re.sub(r"__(TITLE|COLUMNS|TOP|BLOCKS)__", lambda m: parts[m.group(1)], page)
+    screens = monitors() if show else []
+    if call and screens and int(call) > len(screens):  # before anything is saved: a refused call= is not kept
+        sys.exit(f"call={call}, but there are {len(screens)} monitors (cheat_sheet.py --monitors)")
     out = os.path.join(where, "cheat-sheet-wide.html")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(page)
@@ -255,7 +285,7 @@ def main():
     if pairs.get("call") and env.get("CALL_MONITOR") != call:
         set_env_key(env.file, "CALL_MONITOR", call)
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8")  # the path is read by the caller: as it is, never "?"
     print(out)
     print(f"step {n}: {step.get('name', 'Step')}" + (f", {when}" if when else "") + f" | spot {spot}, "
           f"{SPOTS[spot]} column{'' if SPOTS[spot] == 1 else 's'} | {len(blocks)} blocks, "
@@ -264,9 +294,6 @@ def main():
         chrome = chrome_of(env)
         if not chrome:
             sys.exit("Chrome not found: set CHROME in job-search.env, or open the file in Chrome by hand")
-        screens = monitors()
-        if call and screens and int(call) > len(screens):
-            sys.exit(f"call={call}, but there are {len(screens)} monitors (cheat_sheet.py --monitors)")
         screen = page_monitor(screens, int(call) if call else 0)
         cmd = [chrome, "--user-data-dir=" + os.path.join(env.home, ".cheat-sheet-chrome"), "--no-first-run",
                "--app=" + pathlib.Path(out).resolve().as_uri()]

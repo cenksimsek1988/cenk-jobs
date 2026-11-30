@@ -8,7 +8,9 @@
 
 A usage line of a docstring is a line that names the script, with or without "python -I" before it: what follows
 the script's name up to the first run of two or more spaces is the usage, the rest of the line and the indented
-lines under it its description. The command is the first word after the script's name when it is a plain word.
+lines under it its description. The command is the first word after the script's name when it is a plain word. A
+line whose name (or command word), after one space at most, is followed by ",", ".", ";", ":", ")" or a "(" that opens
+no argument is prose, no usage.
 Example: "python -I track.py set <id> <status> "<note>" [key=value ...]             record an outcome" is the command
 "set" with the usage `track.py set <id> <status> "<note>" [key=value ...]`.
 A wrong call of track.py set then prints, in place of a docstring of 15,000 characters:
@@ -21,6 +23,11 @@ import re
 import sys
 
 COMMAND = re.compile(r"[a-z][a-z0-9-]*$")
+# What follows the script's name (and its command word) in prose, never in a usage: a bracket or a sentence's mark.
+# Example: 'track.py sent (known: ...)"), and a stray word too.' is no usage of "sent".
+# One space at most before the mark (two start a description); a bracket that opens an argument ("(--open|--all)",
+# "(<id>|all)") is usage.
+PROSE = re.compile(r"(?: [a-z][a-z0-9-]*)? ?(?:[),.;:]|\((?![-<\[\"]))")
 
 
 def entries(doc, script):
@@ -31,6 +38,8 @@ def entries(doc, script):
     out, current, indent = [], None, 0
     for line in (doc or "").splitlines():
         found = start.match(line)
+        if found and PROSE.match(found.group(2)):
+            found = None  # wrapped prose that starts with the script's name (0.81.0: read as a second usage line)
         if found:
             rest = found.group(2).strip()
             usage = re.split(r"\s{2,}", rest)[0]

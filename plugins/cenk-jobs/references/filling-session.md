@@ -36,9 +36,11 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   others where that currency counts otherwise, `paylib.py`: TRY thousands a month too, JPY ten thousands), rounded up
   to a whole number, then up to the next one ending in 0 or 5.
   `fx.py <amount> <from> <to> --per year|month|day|hour` prints it after "typed:", the same currency twice too
-  (no rate); its line is the answer's note, and the brief carries the typed figure. Examples: 87,920 USD a year
-  -> 90,000; 6,667 EUR a month -> 7,000; 14,700 EUR a month -> 15,000; 220,000 TRY a month stays 220,000. In another
-  currency at the day's ECB rate: `60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)`.
+  (no rate); its line is the answer's note, and the brief carries the typed figure. Examples: `fx.py 87920 USD USD
+  --per year` -> 90000; 6667 EUR a month -> 7000; 14700 EUR a month -> 15000; 220000 TRY a month stays 220000. In
+  another currency at the day's ECB rate: `60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)`.
+  The amount goes in without a thousands mark: one mark followed by three digits is refused, exit 2 (`fx: 6,667 can
+  be 6667 or 6.667: write it without a thousands mark`); run it again with the digits alone (`6667`).
 
 ## What an applier returns
 

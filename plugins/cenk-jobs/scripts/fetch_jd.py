@@ -354,14 +354,17 @@ def main(argv):
     ids = [a for a in args if a not in ("--force", "--posting")]
     if not ids:
         sys.exit(cli.usage(__doc__, __file__))
+    for stream in (sys.stdout, sys.stderr):  # a link or an id a code page lacks: "?", never a fault
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     read_text = None  # --text: the posting as the session read it in Chrome
     if options.get("--text"):
         if len(ids) != 1:
             sys.exit("--text takes one job id: the file holds one posting's text")
         try:
-            with open(options["--text"], encoding="utf-8") as fh:
+            with open(options["--text"], encoding="utf-8-sig") as fh:
                 read_text = fh.read()
-        except OSError as problem:
+        except (OSError, ValueError) as problem:
             sys.exit(f"--text: {options['--text']} is not readable: {problem}")
     env = jsenv.load(options.get("--env"), __file__)
     st = jobstore.open(env)  # a posting to prepare: the live jobs

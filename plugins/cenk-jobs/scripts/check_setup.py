@@ -36,9 +36,21 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import loginlib  # noqa: E402
 import profilelib as pl  # noqa: E402
+import recordlib  # noqa: E402
 from trackerlib import flat_jobs, login_of, site_key, waits_on_person  # noqa: E402
+import cli  # noqa: E402
 
+if __name__ == "__main__":
+    cli.helped(__doc__, __file__)
 given = [a for a in sys.argv[1:] if a not in ("--env", "--needs", "--all")]
+after_env = sys.argv[sys.argv.index("--env") + 1:][:1] if "--env" in sys.argv else ["-"]
+# An unknown flag is no env file; --env with no value after it would read the default env file in silence.
+if len(given) > 1 or any(a.startswith("--") for a in given) or not after_env or after_env[0].startswith("--"):
+    sys.exit(cli.usage(__doc__, __file__))
+if hasattr(sys.stdout, "reconfigure"):
+    # A name in handoffs/, or a company in a --needs line, may hold a character the console cannot print.
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
 env = jsenv.load(given[0] if given else None, __file__)
 
 
@@ -46,11 +58,15 @@ def needs():
     """Programs, logins, connectors and answers a run waits on, from this computer and the records as last seen."""
     unread = []
 
-    def records(key, inner):
+    def records(kind, key, inner):
+        """The record's rows; [] for a file not made yet (and the key unset: its default path), and [] with the key
+        named for one that cannot be read."""
         try:
-            with open(env.path(key), encoding="utf-8") as f:
+            with open(recordlib.path(env, kind), encoding="utf-8-sig") as f:
                 return json.load(f).get(inner, [])
-        except (FileNotFoundError, SystemExit, ValueError):
+        except FileNotFoundError:
+            return []
+        except (OSError, SystemExit, ValueError, AttributeError):
             unread.append(key)
             return []
     store = jobstore.open(env)  # reads nothing yet: the tracker at its first use
@@ -95,7 +111,7 @@ def needs():
     lines += [f"{n} job(s) wait: {status}" for status, n in sorted(waiting.items())]
     lines += [f"profile: {detail}" for level, what, detail in profile_checks()
               if level != "OK" and what.startswith("Profile")]
-    questions = records("QUESTIONS", "questions")
+    questions = records("questions", "QUESTIONS", "questions")
     open_questions = [q for q in (questions.values() if isinstance(questions, dict) else questions) if q.get("status") == "open"]
     if open_questions:
         lines.append(f"{len(open_questions)} open question(s) on the Questions page")
@@ -183,8 +199,6 @@ def programs():
 if "--needs" in sys.argv:
     needs()
     sys.exit(0)
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(errors="replace")  # a name in handoffs/ may hold a character the console cannot print
 results = []
 REQUIRED_DIRS = ("RECORDS_DIR", "CVS_DIR", "CV_VERSIONS_DIR", "CERTIFICATES_DIR", "APPLICATIONS_DIR", "LETTERS_DIR",
                  "LETTER_BODIES_DIR")
@@ -208,7 +222,7 @@ def load_json(path, what, check=None):
     """The file's JSON, after one OK line; a FAIL line and None when it is missing, no JSON, or check (a function of
     the data) exits with its one line. Example: check=lambda d: loginlib.version(env, d)."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
         if check is not None:
             try:
@@ -222,6 +236,8 @@ def load_json(path, what, check=None):
         report("FAIL", what, f"missing: {path}")
     except json.JSONDecodeError as e:
         report("FAIL", what, f"not valid JSON: {e}")
+    except (OSError, ValueError) as e:  # not UTF-8 (an editor's UTF-16 or ANSI), a folder, no access
+        report("FAIL", what, f"not readable ({type(e).__name__}): {path}")
     return None
 
 

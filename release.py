@@ -20,7 +20,9 @@ dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain"], capture_out
 if dirty.strip():
     print("Note: uncommitted changes are NOT in the file:\n" + dirty)
 head = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-files = subprocess.run(["git", "-C", REPO, "ls-files", "-z"], capture_output=True, text=True, check=True).stdout.split("\0")
+# The list from HEAD, as the bytes are: the index may hold a file added or removed and not committed.
+files = subprocess.run(["git", "-C", REPO, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", PLUGIN],
+                       capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
 files = sorted(f for f in files if f.startswith(PLUGIN))
 
 

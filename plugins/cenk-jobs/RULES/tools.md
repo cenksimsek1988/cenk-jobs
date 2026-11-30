@@ -135,7 +135,8 @@ folder>/job-search.env"`.
 - `fx.py`: a pay figure as typed into a form (`--per year|month|day|hour`): in another currency at the ECB's rate of
   the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`). The funnel's form step runs it
   only where the salary is not the job's pay figure, the form's currency is not that figure's, or the job has
-  no `pay_typed`.
+  no `pay_typed`. Its amount has no thousands mark: `6,667` is refused, exit 2 (`fx: 6,667 can be 6667 or 6.667:
+  write it without a thousands mark`); `6667` and `62.5` are read.
 
 ## Setup and cost
 

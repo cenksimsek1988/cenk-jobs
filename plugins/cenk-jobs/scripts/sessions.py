@@ -28,15 +28,18 @@ python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|do
                                                         jobs=J1,J2 (the job in hand first; empty clears),
                                                         due=<date>|none, tab=yes|no (it holds a filled form open
                                                         in a browser tab), steps=<n>|none (the person's steps
-                                                        left to finish it), name=<short name>; state=done is
-                                                        refused while tab=yes
+                                                        left to finish it), name=<short name> (not another row's,
+                                                        ignoring case; never empty); state=done is refused while
+                                                        tab=yes
 python -I sessions.py order <id|name> ... | auto        these first, in this order; the rule orders the rest.
                                                         auto: the rule alone
 python -I sessions.py show                              the order, one line per session, and each title to set
 python -I sessions.py lock <session id> [--wait <min>]  before a coordinator writes any record: takes the main
                                                         folder's lock (.coordinator.lock) or refreshes its own; exit 1
                                                         while another coordinator's lock is fresh (beat within 30
-                                                        minutes), naming it. A stale lock is taken over and named.
+                                                        minutes of real time: written with its offset; an older
+                                                        beat without one is local time), naming it. A stale lock
+                                                        is taken over and named.
                                                         --wait: one try a minute until it is taken (exit 0) or the
                                                         minutes are over (exit 1), the refusal printed once; a
                                                         scheduled run's takeover runs it in the background
@@ -62,12 +65,15 @@ activity (active, local time) is the list's lastActivityAt: from lines the fifth
 the sync that saw the session running. Example: `sessions.py sync - --partial` with the one line
 "local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z" prints "3 sessions: 0 added, 0
 archived and dropped", and the row's active is that time on this computer's clock (18:02 in Rome).
+A title's prefix whose dot was lost on the way in ("You ? Acme", or U+FFFD from a cp1252 pipe) is read with its dot;
+a line whose title lost another character is refused, nothing written. A row with no known state reads as ready.
 The order of the sessions that wait on the person: the ones named by `order`; then urgent (an Urgent to-do, or a
-task due today or tomorrow, on one of its jobs); then a fixed date, the nearest first (due, else the earliest
-coming step or to-do date of its jobs); then a form held open in a browser tab (tab=yes); then the fewest steps left
-(steps=<n>); then the rest, the longest wait first. The coordinator's list of questions and the dashboard's Do now
-use this one order. Example: 1 apply-acme (urgent), 2 study-beta (by 2026-11-16), 3 apply-gamma (form open in a tab),
-4 answers-delta (1 step left). An older record's "quick": true reads as one step left.
+dated to-do, task or hiring step due today or tomorrow, on one of its jobs, as in Do now); then a fixed date, the
+nearest first (due, else the earliest coming step or to-do date of its jobs); then a form held open in a browser
+tab (tab=yes); then the fewest steps left (steps=<n>); then the rest, the longest wait first. The coordinator's
+list of questions and the dashboard's Do now use this one order. Example: 1 apply-acme (urgent), 2 study-beta (by
+2026-11-16), 3 apply-gamma (form open in a tab), 4 answers-delta (1 step left). An older record's "quick": true
+reads as one step left.
 Add --env <job-search.env> anywhere to pick the env file. Every write goes through recordlib.py (STALE, exit 3: run
 the command again).
 """
@@ -91,7 +97,14 @@ if __name__ == "__main__":
 STATES = ("you", "ready", "done")
 PREFIX = {"you": "You", "ready": "Ready", "done": "Done"}
 TITLE = re.compile(r"^(You|Ready|Done) · ")
+# The prefix as a pipe that is not UTF-8 brings it: "?" (Windows PowerShell 5.1) or U+FFFD (a cp1252 byte B7).
+LOST_DOT = re.compile(r"^(You|Ready|Done) [?\ufffd] ")
+LOST = "\ufffd"
 MAIN_TITLE = "Job search coordinator"
+# A hiring step that is a task by its name (whole words: "Platform architecture interview" is no form, "Performance
+# chat" no task); export_dashboard.py reads this one.
+TASKLIKE = re.compile(r"(?i)\b(?:tasks?|tests?|assessments?|assignments?|questionnaires?|ai interview|video interview"
+                      r"|forms?|challenges?)\b")
 # The scheduled run's sessions (/cenk-jobs:schedule) are coordinators too: never a piece of the work.
 RUN_TITLE = re.compile(r"(?i)^job search(: (weekday|daily) run| coordinator)\b")
 
@@ -120,8 +133,18 @@ def split_title(title):
     return (found.group(1).lower(), title[found.end():]) if found else ("", title or "")
 
 
+def fixed_title(title):
+    """A title whose prefix's dot was lost on the way in, with its dot: "You ? Acme" -> "You · Acme"."""
+    return LOST_DOT.sub(r"\1 · ", title or "", count=1)
+
+
+def state_of(session):
+    """A row's state; one without a known state (none, null, another word) reads as ready."""
+    return session.get("state") if session.get("state") in STATES else "ready"
+
+
 def title_for(session):
-    return f"{PREFIX[session['state']]} · {split_title(session.get('title', ''))[1]}"
+    return f"{PREFIX[state_of(session)]} · {split_title(session.get('title', ''))[1]}"
 
 
 def facts(session, by_id, pipeline, today):
@@ -134,13 +157,26 @@ def facts(session, by_id, pipeline, today):
     for job in open_jobs:
         for t in job.get("todo") or []:
             due = t.get("due") or ""
-            urgent = urgent or t.get("kind") == "urgent" or (t.get("kind") == "task" and today <= due <= tomorrow)
+            # Do now's rule (export_dashboard.kind_by_due): a dated to-do is a task, and a task due today or
+            # tomorrow is urgent.
+            kind = t.get("kind") or "todo"
+            urgent = urgent or kind == "urgent" or (kind in ("task", "todo", "info") and today <= due <= tomorrow)
             coming += [due] if due >= today else []
         for step in pipeline_entry(pipeline, job["id"]).get("steps") or []:
             if not step.get("cancelled") and not step_done(step):
                 coming += [d for d in (str(step.get(k) or "")[:10] for k in ("date", "due")) if d >= today]
+                urgent = urgent or step_urgent(step, today, tomorrow)
     sends = sum(1 for j in open_jobs if j.get("status") != "submitted")
     return urgent, session.get("due") or (min(coming) if coming else ""), sends
+
+
+def step_urgent(step, today, tomorrow):
+    """Whether a hiring step not done is an Urgent row in Do now (export_dashboard.py's step rows): coming, not only
+    proposed, a deadline or a task by its name, and its due (else its date) today or tomorrow."""
+    date, due = str(step.get("date") or "")[:10], str(step.get("due") or "")[:10]
+    if step.get("proposed") or max(date, due) < today or not (due or TASKLIKE.search(str(step.get("name") or ""))):
+        return False
+    return today <= (due or date) <= tomorrow
 
 
 def steps_left(session):
@@ -155,6 +191,7 @@ def ranked(data, jobs, pipeline, today):
     explicit = {sid: n for n, sid in enumerate(data.get("order") or [])}
     rows = []
     for s in data.get("sessions") or []:
+        s = dict(s, state=state_of(s))  # a row with no state (the schema requires only its id) reads as ready
         urgent, date, sends = facts(s, by_id, pipeline, today)
         since = s.get("since") or ""
         if s["id"] in explicit:
@@ -214,7 +251,11 @@ def from_lines(text):
         if len(parts) < 3 or not parts[0] or any(f not in YES + NO for f in flags) \
                 or (last and not ISO_DATE.match(last)):
             sys.exit(f"sync: line {n} is not {LINE}")
-        row = {"sessionId": parts[0], "title": parts[1], "isRunning": flags[0] in YES,
+        title = fixed_title(parts[1])
+        if LOST in title:
+            sys.exit(f"sync: line {n}: its title lost a character on the way in (U+FFFD): send the lines as UTF-8 "
+                     "(a file, or a Git Bash heredoc); nothing was written")
+        row = {"sessionId": parts[0], "title": title, "isRunning": flags[0] in YES,
                "isArchived": len(flags) > 1 and flags[1] in YES}
         rows.append(dict(row, lastActivityAt=last) if last else row)
     return rows
@@ -226,11 +267,23 @@ def read_list(path):
     if path == "-":
         text = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")  # a title holds "·": never cp1252
     else:
-        with open(path, encoding="utf-8-sig") as f:
-            text = f.read()
+        try:  # a byte that is no UTF-8 reads as U+FFFD, which a line's title then refuses
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                text = f.read()
+        except OSError as e:
+            sys.exit(f"sync: {path} is not readable ({type(e).__name__})")
     if text.lstrip()[:1] in ("[", "{"):
-        listed = json.loads(text)
-        return (listed.get("sessions", []) if isinstance(listed, dict) else listed), False
+        try:
+            listed = json.loads(text)
+        except ValueError as e:
+            sys.exit(f"sync: the list is no JSON ({e})")
+        listed = listed.get("sessions", []) if isinstance(listed, dict) else listed
+        rows = [r for r in listed if isinstance(r, dict)] if isinstance(listed, list) else []
+        for n, r in enumerate(rows, 1):  # as a line's title: a lost letter is refused, nothing written
+            if LOST in fixed_title(str(r.get("title") or "")):
+                sys.exit(f"sync: session {n} of the list: its title lost a character on the way in (U+FFFD): "
+                         "save the list as UTF-8; nothing was written")
+        return rows, False
     return from_lines(text), True
 
 
@@ -251,6 +304,7 @@ def sync(env, data, path, today, partial=False):
     seen, added, dropped = set(), [], []
     for row in listed:
         sid = row.get("sessionId") or row.get("id")
+        row = dict(row, title=fixed_title(row.get("title")))
         # Lines carry no folder: they hold only this folder's sessions, so a new id comes in.
         if not sid or (sid not in known and not lines and not same_folder(row.get("cwd"), env.home)):
             continue  # another project's session
@@ -288,7 +342,7 @@ def sync(env, data, path, today, partial=False):
     for word, rows in (("added", added), ("dropped", dropped), ("not in the list (it stays; list 200, archived "
                                                                    "included)", missing)):
         if rows:
-            print(f"{word}: " + ", ".join(f"{label(s)} ({s['state']})" for s in rows))
+            print(f"{word}: " + ", ".join(f"{label(s)} ({state_of(s)})" for s in rows))
     for s in dropped:
         if s.get("tab"):
             jobs = ", ".join(s.get("jobs") or []) or "none"
@@ -309,6 +363,17 @@ def job_ids(env, value):
     return ids
 
 
+def name_free(rows, sid, name):
+    """Exit when another row has the name: on Windows and macOS "Apply-Acme" and "apply-acme" are one hand-off file
+    (handoffs/<name>.md), so the names are compared ignoring case. An empty name is refused."""
+    if not name.strip():
+        sys.exit("name is a short name, never empty")
+    taken = [s["id"] for s in rows if str(s.get("name") or "").casefold() == name.casefold() and s["id"] != sid]
+    if taken:
+        sys.exit(f"the name {name} is the row {taken[0]}: `sessions.py drop {taken[0]}` once that session is "
+                 "archived, or another name")
+
+
 def add(env, data, sid, pairs, today):
     """A session that was just started: a new row {id, name, title, state, waits, jobs, since}; a known id gets the
     name and, when given, the title, and keeps the rest (its state and jobs change with set)."""
@@ -321,10 +386,7 @@ def add(env, data, sid, pairs, today):
     if "=" in sid or not given.get("name"):
         sys.exit(cli.usage(__doc__, __file__))
     rows = data.setdefault("sessions", [])
-    taken = [s["id"] for s in rows if s.get("name") == given["name"] and s["id"] != sid]
-    if taken:
-        sys.exit(f"the name {given['name']} is the row {taken[0]}: `sessions.py drop {taken[0]}` once that session is "
-                 "archived, or another name")
+    name_free(rows, sid, given["name"])
     known = next((s for s in rows if s["id"] == sid), None)
     if known is not None:
         known["name"] = given["name"]
@@ -416,6 +478,7 @@ def set_fields(env, data, word, pairs, today):
         elif key == "waits":
             s[key] = capped("waits text", value, False)  # a wish: over 80 characters refused (0.68.0)
         else:
+            name_free(data.get("sessions") or [], s["id"], value)  # as add: one name, one row
             s[key] = value
     if s.get("state") == "done" and s.get("tab"):
         # Archiving a session closes its tab group: a held form would be lost (seen 21 Nov).
@@ -456,18 +519,23 @@ def read_lock(env, now):
             held = {}  # an unreadable lock is no lock
         if not isinstance(held, dict):
             held = {}
+    # The beat carries its offset (0.81.0): 30 minutes of real time across a clock change or a new time zone. An
+    # older beat without one is local time.
     try:
-        beat = datetime.datetime.fromisoformat(held.get("beat", ""))
-    except ValueError:
+        beat = datetime.datetime.fromisoformat(str(held.get("beat") or "")).astimezone()
+    except (ValueError, OverflowError, OSError):
         beat = None
-    return path, held, beat, beat and now - beat < datetime.timedelta(minutes=LOCK_MINUTES)
+    # A beat ahead of now by more than 5 minutes (a dead holder's, after the clock went back) is no beat.
+    age = now.astimezone() - beat if beat else None
+    return path, held, beat, bool(beat) and -datetime.timedelta(minutes=5) <= age < datetime.timedelta(
+        minutes=LOCK_MINUTES)
 
 
 def lock(env, sid, take, quiet=False):
     """Take or free the main folder's coordinator lock; the exit code: 0 done, 1 another coordinator holds it (quiet:
     that refusal is not printed, for lock --wait's later tries).
     Best effort: two coordinators starting in the same second can both take it; list_sessions is the second check."""
-    now = datetime.datetime.now()
+    now = datetime.datetime.now().astimezone()  # written with its offset: "2026-11-29T18:02:10+01:00"
     path, held, beat, fresh = read_lock(env, now)
     other = held.get("id") and held["id"] != sid
     if not take:
@@ -504,7 +572,7 @@ def lock_wait(env, sid, minutes):
         sys.stdout.flush()  # the refusal readable at once in a background command's output
         left = end - time.monotonic()
         if left <= 0:
-            _, held, beat, _ = read_lock(env, datetime.datetime.now())
+            _, held, beat, _ = read_lock(env, datetime.datetime.now().astimezone())
             when = f"{beat:%H:%M}" if beat else "?"
             print(f"lock --wait: {held.get('id') or 'another coordinator'} still holds the lock after {minutes:g} min "
                   f"(last beat {when}): write no record; tell the person")
@@ -518,6 +586,8 @@ def main():
     env_arg = None
     if "--env" in args:
         i = args.index("--env")
+        if i + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))
         env_arg = args[i + 1]
         del args[i:i + 2]
     if not args or args[0] not in ("sync", "add", "drop", "stale-handoffs", "set", "order", "show", "lock", "unlock"):

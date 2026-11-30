@@ -6,6 +6,470 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.81.0] - 2026-11-30
+
+A bug hunt over every script: eight read-only reviews of all 27,300 lines found 205 faults (11 of them high), each
+fixed test first and reviewed again. First noticed: two sessions that write one record at once lose no change (the
+operating system's lock, then STALE, exit 3); a record file that is empty, cut, saved with a BOM or held open is read,
+or named in one line, never a traceback; a cp1252 console prints `?` where a script ended; a job keeps its application
+folder when another job of its name comes or its own name changes; the usage report holds no word of the person's own.
+
+### Changed
+
+- An empty `<file>.lock` now stays beside each record file a script writes, and is never removed (example:
+  `apply/targets.json.lock`): the operating system's lock on it, held by `recordlib.save_many`, by every write of the
+  new layout's `jobs.json` (a save, the sweep, a take-back, `records.py archive --reindex`) and by `feedback.py`'s
+  reply log. A second writer waits up to 10 s, then ends `STALE: <file> is being written by another session`, exit 3:
+  run the command again; the same line on the next run is named in the run report. Two writes of one record at once:
+  the second waits, then ends `STALE: ... changed since it was read`, exit 3, and no change is lost. A killed writer's
+  lock is free at once; a disk that takes no file lock: the write goes on without one. The byte the operating system
+  locks lies far past the empty file's end, so a copy, a backup or the sync client can read `<file>.lock` while a
+  write holds it (with byte 0 locked, such a read was a PermissionError on Windows).
+- New lines of a record write: `STALE: <file> cannot be written now (...): not written; written: <files>: run the
+  command again`, exit 3, when another program held the file open for a second (the files named were written; the same
+  line every time: the file is read-only); `<file>: cannot be written (<error>): nothing written`, exit 1 (a full
+  disk, a read-only folder, a path too long); `written, not logged: <file>` (the file is written, its `changes.jsonl`
+  line is missing). `RULES/run.md` names each with what to do.
+- `records.py apply`: the ledger row gains `mtime_ns`; a file counts as applied only with the same text and the same
+  mtime, so a new file with the same text (the same signed-in line a second time) is applied again, where it was
+  skipped; a line the records already hold reads `unchanged`.
+- `move_to_profile.py --remove-old` writes MASTER_RECORD through `recordlib` (a change-log row; STALE when it changed
+  meanwhile). A STALE or REFUSED write is the new exit 4: `not removed from <MASTER_RECORD>: its write ended ...`,
+  PERSONAL_RECORD still done, the summary ending `MASTER_RECORD: nothing removed (above).`
+- `names.json` gains `older_form` (`{"names": [...], "not_same": [...]}`): the keys and not-same pairs written before
+  this release, read in their own form. A read never rewrites the file; the first save adds the field; an alias or a
+  not-same pair given now is written in today's form and holds.
+- A decision that names a category covers that category; one with none covers the employer (`employer.py decide`, the
+  exclusion check, the Questions page's text). A page answer decides each category its question lists, and a decided
+  category is not asked again; `questions.py add decision` takes `category=a,b` (Allow on `category=defence,climate`
+  is two decisions). A unit's category allow never lifts its group's exclude. When another category still excludes,
+  the allow note of `questions.py` says so and sets no job back.
+- `"indirect": "exclude"` is a setting of a category in EMPLOYER_RULES: an indirect tie in that category excludes, in
+  `employerlib`, the workflow's `decide` and the cheap check of `track.py sync`; it was read as `discuss` without a
+  word. `templates/employer-rules.json`, `RULES/employers-judging.md` and the setup skill name it.
+- A hiring step's `how` reads as done only at its start, after "," ";" or ":", or with a date after "done": `phone,
+  done 2026-11-10` and `done 2026-11-12 by phone` are done; a "done" inside a sentence (after "when", "once", "if",
+  "to be") is not.
+- `collect_postings.py`: a place word on a posting's own page counts only when it names a known place (a country, a
+  region, a US state, or a word of PLACES, NOT_PLACES or the remote regions) as its match's last comma part; another
+  word says nothing and the fit check reads the posting. "Remote-First", "Remote, Full-Time", "Remote - Acme GmbH",
+  "located in CET" and a bare city ("Remote - Berlin") no longer leave a posting out. "Turin, Italy" is one place
+  (`location on its own page: Remote, Turin, Italy`); a list with a member the check cannot name ("Remote - Lisbon /
+  India") says nothing; Worldwide, Global or Anywhere is never outside.
+- `searches.py owe <id> <YYYY-MM-DDTHH:MM>`, new, and the saved search's new key `since`: a row left due before it was
+  ever read whole (read in part, not read, not the source's JSON) keeps the window start it still owes, the earliest
+  kept; `done` clears it; `collect_postings.py` and `linkedin.py` start such a row there. A row without the key reads
+  as before.
+- The saved search's new key `region` (`eu`, Greenhouse or Lever only): an EU board (`jobs.eu.lever.co`,
+  `job-boards.eu.greenhouse.io`) keeps it through `add`, `sites --add` and `import` and is read from its EU API;
+  `discover` prints `new lever acme <link> region=eu`. A saved EU board without it gets it from `discover` or `sites
+  --add`, is due again and no longer gone: `search 7 Acme: region=eu set (an EU board, read from its EU API); due
+  again`. `discover` quotes a board name with a space: `new ashby "Acme Labs" <link>`. The searches schema and
+  `references/weekly.md` name both.
+- The tune cache has its own folder: a run's answers go to `<TUNE_CACHE>/cenk-tune/<date>` (by default in the system's
+  temp folder), and `tune.py clean` and `winner --apply` delete that folder alone, then `cenk-tune` when empty;
+  before, they deleted the whole folder TUNE_CACHE names (the person's own when set so). A cache of an earlier
+  version, in TUNE_CACHE itself, is left with one line. The `job-search.env` template says so.
+- `track.py sync`: `exclude_overrides` and `verdict_overrides` store `verdict_found` (the verdict before them) beside
+  `override`; removing an override brings that verdict back, and the override's hits line goes.
+- The application folders: a job keeps the folder the index names for it while it is there, whatever its row's order
+  or another job of its employer and title; a job whose name another job's folder holds (by the index, else its
+  `overview.md`), or a hand-made folder, takes its id: `not-applied/Acme Corp - Lead (C1)`. When the index does not
+  place a job (no index, or a folder that is gone), it takes the folder whose `overview.md` names it and whose name is
+  the row's, its own stage first, else the only one; two or more and none of that name: nothing moves, `H1: 2 folders
+  name it: approved/<a>, approved/<b>: left as they are`, and the job is built at its own name. A job's folder moves
+  (`os.rename`, never a copy) when its title, employer or applied date changes, and a step folder when its date or
+  name changes; before, a new empty folder was made beside the old one. A folder whose name differs only by case stays
+  the job's. A job with hiring steps of its own keeps them in its own folder, also when it names another's process
+  (`same_as`); only one with none links the owner's, at `../../<stage>/<folder>/overview.md`, where the owner's folder
+  is after its move.
+- CV and letter file names are ASCII: a CV's name part is `job-search.env`'s `file_prefix` (accents folded, Đ and Ð as
+  D, Þ as Th, the rest dropped, `Candidate` when nothing is left: "Jiří Doe" gives `Jiri-Doe`), the variant folded the
+  same; a letter's employer is folded (`...-Cover-Letter-Muller.pdf`), with `-<8 hex>` when a letter or digit has no
+  plain form, and punctuation and signs outside ASCII dropped with no hash.
+- `fx.py` takes only an amount with one reading, in the digits 0 to 9: digits, one or two decimals after "." or ",",
+  thousands marks in two groups or more or with a decimal part (60000, 62.5, 62,50, 1.234.567, 1,234.56, 60.000,00).
+  One mark followed by three digits is refused, exit 2: `fx: 60.000 can be 60000 or 60: write it without a thousands
+  mark` (also 1,234, 0.125, 6,667); other text, other digits too, is the usage, exit 1.
+  `references/filling-session.md` and `RULES/tools.md` show amounts without a thousands mark, and the refusal.
+- The usage report holds step counts and dates, no step names: `outcomes[].steps` is a count and `step_dates` the
+  dates; a stage outside pending, approved, rejected, closed, declined is `other`. `usage.py log` refuses a step that
+  is not one or two lower-case words, or a result outside started, ok, failed, stopped: the usage line, exit 1
+  (example: `usage.py log "call Jane Doe" ok`). An older row's other step counts as `other`.
+- `usage.py report`: the report file's path is only on the last line, after an empty one: `attach: <name>; Report
+  file: <path>; ...`; with `--print-json`: `Report file: <path> (no part of the email: the text above holds the
+  JSON)`. The email text never holds it.
+- `sessions.py lock` writes the beat with its offset (`2026-11-29T18:02:10+01:00`), so 30 minutes are real time across
+  a clock change; an older beat without one reads as local time; a beat more than 5 minutes ahead is stale.
+
+### Fixed
+
+**Records and their writes.**
+
+- `recordlib.save_many`: two processes writing one record at once both ended 0 and one change was lost; the lock above
+  stops it. Every tmp file of a write is now made before the first replace; the tmp is `<file>.<pid>.tmp`, removed on
+  any exit between write and replace; a killed writer's tmp is swept under the lock, a bare `<file>.tmp` only when
+  older than 60 s. A replace refused for a moment by another program ended in a traceback; it is tried again for about
+  a second. A `changes.jsonl` line that cannot be written is tried for about a second. A record read while another
+  writer replaces the file is read again for about a second; before, one of two writers of one record could end in a
+  traceback at the read.
+- `records.py check`: a record file that is empty, no JSON, not UTF-8 or unreadable is one line and the other checks
+  go on (example: `questions: apply/questions.json is no valid JSON (line 1 column 1)`); the old layout's missing
+  tracker: `tracker: apply/targets.json does not exist`; an EMPLOYER_RULES or checks file that is no JSON: `employer:
+  the employer rules cannot be read (JSONDecodeError): nothing compared`, also where `employerlib` ends such a read in
+  its own line; a tracker row with no id: its shape line, the other checks on the rest; a question's or session's
+  `jobs` is read only as a list.
+- `records.py q employer` cut the verdict after 30 jobs; it prints the first 30 jobs, then the verdict and the count
+  of jobs.
+- `records.py apply`: a fact line with no master record file is refused: `refused: no readable master record
+  (MASTER_RECORD)`.
+- `migrate_records.py`: in the dry run a PIPELINE that is no JSON is one blocker, no second one for its keys, and the
+  `.lock` files beside the tracker are not counted among the person's other files; its own writes into its
+  `migrate-<date>/` folder remove no other writer's tmp file.
+- `move_to_profile.py`: a referee's `title` was dropped beside its `role`, and `typed` beside `words`; both stay (a
+  title goes only when it became the role). A birth date written with letters is found in files; the new layout's
+  `archive/` is not read; a referee whose `agreed_on` was set in the profile after `--apply` counts as done (only the
+  keys the row gave are compared); with no cenk-base the dry run lists the moves, then the cenk-base line, no
+  traceback.
+- `init_career_folder.py` on a folder with its `job-search.env` makes only the paths that env names and lacks; after
+  the migration it makes no `targets.json` or `pipeline.json` again.
+- A file saved with a BOM (PowerShell's `utf8`) is read: every record through the store and the records' view
+  (tracker, PIPELINE, LOGINS, QUESTIONS, sessions), `job-search.env`, REDACT_FILE (its first rule was lost),
+  TRACKER_SETTINGS, the files of `track.py set`, `end` and `add --file`, `searches.json`, the links files of
+  `searches.py seen` and `discover`, the search file of `reposts.py`, SEARCH_RULES and a saved posting text in
+  `collect_postings.py`, `employer_lookup.py`'s `--file` and cache, `fetch_jd.py --text`, `workflow_args.py --search`
+  and `--lookup`, the funnel's result file and the fit settings, EMPLOYER_RULES, EMPLOYER_CHECKS and the shared list,
+  `questions.py answer --file`, the records `check_setup.py` reads, the page of `export_dashboard.py --page`, the
+  master record and pay table of `career_view.py`, a letter's body, and `keywords.md` in `cheat_sheet.py`.
+- A JSON file's fault names its place: `not readable JSON (JSONDecodeError at line 3 column 5)` in `searches.py`,
+  `collect_postings.py` and `employer_lookup.py`; `JSONDecodeError at line L, column C` in `career_view.py` and
+  `make_letter_pdf.py`.
+- `--env` as the last argument (in `sessions.py`, `usage.py`, `export_dashboard.py` and `check_setup.py` also before a
+  flag) is the usage line, exit 1, in `records.py`, `track.py`, `reposts.py`, `searches.py`, `employer.py`,
+  `logins.py`, `questions.py`, `sessions.py`, `usage.py`, `export_dashboard.py`, `check_setup.py` and
+  `build_app_folders.py`; so are `--since`, `--out`, `--into` and `questions.py build --page` as the last argument,
+  `usage.py report --out` last, `track.py add` with fewer than four arguments, `track.py show` with no id,
+  `questions.py note` with no text, `logins.py set` with no status, `check_setup.py` with an unknown flag, and
+  `init_career_folder.py` with a first argument starting with "-".
+- A console on cp1252 ended a script in `UnicodeEncodeError` at a character it lacks (`track.py sent` left the job
+  unsent); it now prints `?` there in `track.py`, `reposts.py`, `move_to_profile.py`, `init_career_folder.py`,
+  `searches.py`, `fetch_jd.py`, `collect_postings.py`, `linkedin.py`, `employer_lookup.py`, `choices.py`,
+  `variants.py`, `employer.py`, `logins.py`, `questions.py`, `check_setup.py` and `usage.py` (whose `report` writes
+  UTF-8: its text goes into the email). A row "München" of `searches.py due` no longer reads as no row.
+  `career_view.py`, `practice.py`, `build_cv.py`, `make_letter_pdf.py` and `build_app_folders.py` print values, names
+  and paths as stored, in UTF-8 (a lone surrogate as `\ud800`); `statusline.py` reads stdin and the `--then` output as
+  UTF-8 and writes UTF-8.
+- A child script on another code page failed or was misread, and a None output ended the caller in a traceback:
+  `collect_postings.py`, `tune.py`, `workflow_args.py`, `questions.py`, `employer.py` (`record_excluded`),
+  `export_dashboard.py --check` (the Questions page's child) and the commands `migrate_records.py` compares (a
+  non-ASCII value was "fails on both, not compared") start each child in UTF-8 mode (`-X utf8`), decode with
+  `errors="replace"` and count a None output as a failed call; `searches.py due --json` prints ASCII JSON.
+
+**The store and the archive.**
+
+- New layout: a sweep between a take-back's write (a write to an archived job, `records.py reopen`) and its release
+  lost an ended job with no prep. Every write of `jobs.json` now holds its lock from the read of the bases to the last
+  file, a take-back releases only ids still live on disk, and `records.py archive --reindex` reads `jobs.json` and its
+  live ids inside the lock. A write killed before its replace leaves `<file>.<pid>.tmp`: the next write in that folder
+  removes it, and a bare `<file>.tmp` older than 60 s, once per folder per process.
+- A tracker, PIPELINE, LOGINS or QUESTIONS file that is empty, cut or not UTF-8 is one line, exit 1, in every read
+  mode: `<file> is no valid JSON (line 1 column 1): put it right from its last good copy`; before, a traceback, or
+  `nothing waits to be sent` and `total 0`. A record file held by another program (the tracker, PIPELINE, `jobs.json`,
+  a prep or month file, the index) is tried again for about a second, then one line, exit 1: `apply/targets.json
+  cannot be read (PermissionError)`, `apply/jobs.json cannot be read: PermissionError`. Another session's write of a
+  few milliseconds no longer ends a reader, and a prep, month or index file held a moment while it is replaced is
+  written once it is let go (`write_raw`'s replace is tried again the same way). A missing file keeps its reader's
+  default.
+- A `jobs.json` that holds `version` or `jobs` and has a fault names the part and says "put it right from its last
+  good copy" (example: `apply/jobs.json: employers.Acme is null, not an object`); only a file with neither, or an old
+  `{"jobs": [...]}` tracker at that path, gets "move it away".
+- A `job-search.env` that is missing, a folder or not UTF-8 is one line, exit 1: `<path> is not a readable
+  job-search.env (FileNotFoundError): pass its path with --env or set JOB_SEARCH_ENV`. JOB_SEARCH_ENV may name the
+  folder.
+- `records.py archive --reindex` makes a damaged index (a BOM, CRLF, another header, 0 bytes, a cut row) again from
+  the month files: `archive --reindex: the old archive/index.tsv was not this plugin's archive index: made again from
+  the month files; N of its old row(s) could not be read`. The rows it can still read take part in its lost check, so
+  it still refuses when the damaged index names a job no month file holds, a cut row included. A held index:
+  `archive/index.tsv cannot be read: PermissionError`, exit 1.
+- `records.py show` lost its `cv: ... | letter: ...` line when the job had eight other lines; it is kept. It reads the
+  questions from `apply/questions.json` when the env file has no QUESTIONS line.
+- `records.py q steps` and the hand-off list a step with no date last, printed `-`, and a shared process's steps once,
+  under its owner (its first live sharer when the owner is no live job).
+- `records.py q stale` counts only dated changes (YYYY-MM-DD): a posting date in words no longer hides a stale job.
+- One id on two rows: `records.py show`, `q` and the store's file list read the first row, as the dashboard does.
+- A REDACT_FILE rule, or a TRACKER_SETTINGS `cv_names` phrase, that is no regular expression is one line naming its
+  place, never its text: `REDACT_FILE line 2 is no regular expression (nothing to repeat): escape it or fix it`.
+- `reposts.py` and the funnel's repost check match a posting under the job's own title or its prepared one, on every
+  layout; `collect_postings.py` passes the store's own title, with no file read per sent job. Titles in any script
+  (Greek, CJK, Devanagari with its vowel signs; accents in NFC or NFD) get their own keys: two such titles at one
+  employer are no longer one job.
+- `reposts.py`: a search file that is missing, no JSON or of another shape is one line, exit 1.
+- `track.py --help sent` no longer prints a wrapped prose line as a second usage line; a usage whose description
+  starts with a bracket, or whose argument is in brackets, stays a usage line.
+
+**track.py and the tracker.**
+
+- `track.py sync`: a `verdict_overrides` entry is the employer's verdict, read last, also after a cheap check and for
+  an employer the run did not check; its jobs are attached only for clear, allow or discuss. Before, a person's
+  exclude after a cheap check became allow and its job was queued.
+- `track.py sync`: a flagged check of a category of the person's own is recorded and decides; only the eight shared
+  categories were kept.
+- `track.py sync`: a `verdict_overrides` value that is no `[verdict, why]` pair is one line naming it, exit 1, nothing
+  written.
+- `track.py sync`: a missing journal, a bad line inside it, or a merge file that is no JSON or no `{companies:
+  [{name}]}` is one line, exit 1; a cut last line is left out with one line; a found job that is no object is named as
+  a job with no id.
+- `track.py summary`: an employer excluded by the person's rules shows its `rule_reasons`; a later verdict drops stale
+  ones.
+- The pay mask (the dashboard, the usage report) missed pay: it now takes spaced and `'` thousands, euro spelled out,
+  PLN, NOK, DKK, CZK, HUF, AUD, JPY and their signs; TL, CAD, INR only beside a large figure; after pay, paid, offer,
+  asked or band a figure with a thousands mark, five digits, or four with k, a currency or a unit (`pay 4500 EUR`),
+  but no year or date (`asked 2026-11-20`, `offered 2026`, `offer 2026/27` stay); `<n>k gross|net|base`. The pay word
+  stays, its figure goes: `pay 90 000 EUR a year` reads `pay [private]`, where "90" stayed readable. "90k users",
+  "team of 12" and "3 CAD models" stay.
+- A note's date over about six months old was read as next year's and written into `applied`; it is now never after
+  today (the newest such day, or the year written, 19xx or 20xx), and a day before the row was found is no sent date.
+- `track.py set` and `sent`: `note=` was dropped; it is the note and its history row's.
+- `track.py set` to a status that is not waiting moves `waits_on` into the history row.
+- Dates are days of the calendar: `outcome`, `step`, a to-do's due and since, and `add`'s `applied=` refuse
+  `2026-02-30`; on an event `applied=` is left out with one line.
+- `details=` is no key of `track.py add` or `set`: on a wish it is refused, nothing written.
+- `track.py todo <id> done <n>` after the to-dos were dropped: `removed 0` and where they are, exit 0; past a list
+  that holds to-dos: its count, exit 1, as before.
+- `track.py brief` and the `apply:` line of `records.py show` take the job's own apply link first, then the prepared
+  one, then its url. `brief` prints an answer or need that is no text as it is, and names an id no row holds, exit 1,
+  after the briefs it wrote.
+- `track.py step` and `outcome` on the new layout need no PIPELINE key.
+- A tracker row with no id ended `track.py` and `records.py` in KeyError: `list` shows `-`, and `add`, `add --file`,
+  `show`, `brief`, `reopen`, `sync`, `summary`, `queue`, `get`, `list --open` and `records.py show` and `q` pass it
+  over; writes to other jobs work.
+- TRACKER_SETTINGS that is no JSON object is one line, exit 1: `TRACKER_SETTINGS <path>: not readable JSON (...)`.
+- `track.py set --file`, `end --file` and `add --file`: a lines file that cannot be read is one line; an `add --file`
+  company or job that is no object is left out with one line.
+- A split row's detail file that is no JSON object (half written, a list), or an old tracker cut short, is one line
+  naming the file, exit 1: `the detail file <file> of <id> is no JSON object (...)`.
+- A CV variant with a dot in its name ("Sr. Frontend") is its own variant: only a file extension is cut, and `.odt`,
+  `.rtf`, `.tex`, `.htm` and `.html` map too.
+- `track.py signed-in` and the logins: "company site · LinkedIn" or "Workday · Acme" are the employer's own sites, not
+  the board's; a row's id is read only when it has no name; a shared `myworkdaysite.com` host is one site per tenant.
+- `track.py wait` skips LOGINS rows that are no object or have no id; a LOGINS that cannot be read is one line, and
+  the records' login is kept.
+- `track.py get <id> todo` prints `2 (click, todo)`, not the raw list; `get <id> login` gives the site and its state.
+
+**Searches and postings.**
+
+- `employer_lookup.py`: two Wikidata items of the employer's exact name were decided by the first (an arms maker's
+  finding recorded for a software firm); now undecided, nothing recorded: `Acme | undecided | no single Wikidata item
+  matches the name: 2 items share the name`.
+- `collect_postings.py`: a feed or board read in part (a later page refused or down, SmartRecruiters' page cap) keeps
+  its postings and stays due: `search 12 Remotive: read in part (HTTP 429); it stays due`; a 429 there counts toward
+  the hold.
+- `collect_postings.py`: an answer that is no source's JSON (a maintenance page, another shape) ended the run; it
+  costs its own row: `search 12 Acme jobs: not read (not the source's JSON: JSONDecodeError); it stays due`. A null
+  title, company, place or link reads as "".
+- `collect_postings.py`, `employer_lookup.py` (and `searches.py suggest`): a cut answer or a bad link (IncompleteRead,
+  InvalidURL) is `not read (IncompleteRead ...)`, never a traceback; the location check leaves the posting in.
+- `collect_postings.py`: one day of margin on a posting's date (a source dates in its own zone): a night read no
+  longer loses what was published between local midnight and it; a Himalayas search reads its pages with the same
+  margin.
+- `linkedin.py`: the search window reaches 2 hours before the row's last read: a day's `f_TPR` is about 93600, was
+  86400.
+- `collect_postings.py`: a LinkedIn remote search's posting carried from an earlier run goes to its text check, as a
+  new one: "Milan, Lombardy, Italy" for a row place Italy is no longer "outside your places".
+- `collect_postings.py`: a SmartRecruiters board is read page by page to its `totalFound` (100 a page, at most 20
+  pages, paced); postings left at the cap: `smartrecruiters: acme: 50 postings left after 20 pages; 20 page(s) kept`.
+- `searches.py`, `collect_postings.py` and `linkedin.py` read `searches.json` through one reader: an empty file, a
+  bare list or no "searches" list ends in one line: `apply/searches.json: not saved searches (a JSON object with a
+  "searches" list)`; `"holds": null` is no holds.
+- `collect_postings.py`, `linkedin.py`: a broken usage log line (half written, no object, a run row with no time) is
+  left out and the window comes from the rows that read; a log that cannot be read at all: `usage log: not readable
+  (...): the window starts 7 days back`. It was `--since takes a date`.
+- One rule for a link's fragment (`trackerlib.route_key`) in `searches.py` (`seen`, a posting's key) and `track.py` (a
+  tracked link's key, `add --file` too): a fragment that starts with "/" or "!/" is a route and stays in the key, cut
+  at "?", when something is left after it (`#/jobs/101`, `#!/jobs/7`); `#/` alone and any other fragment (`#apply`)
+  name no job.
+- `collect_postings.py`, `searches.py`: a LinkedIn link's job is the last number of its `/view/` segment:
+  `.../view/engineer-r-123456-at-acme-4012345678/` is job 4012345678.
+- `searches.py`: an Ashby board name with an encoded character is kept whole; a link's trailing `)`, `">` or `&utm` is
+  no part of the board.
+- `collect_postings.py`: "US hours" counts only as "US" or "U.S." in capitals, on one line with its word: "saves us
+  hours" and "CONTACT US / Hours of work" are not US hours; "eastern time zone" still is.
+- `collect_postings.py`: a board's second 404 prints the gone line only, no "it stays due".
+- `employer_lookup.py`: a state category matches the state by its common names (China, PRC; USA, US; UAE; UK, Britain;
+  Holland; Burma; DPRK; Ivory Coast), whole names only; "Republic of China" is no China; a setting "Korea" names no
+  single state: undecided, the setting named.
+- `searches.py`: `hold` and `release` take only a source's name (`source is one of ...`); typed values end in one
+  line: `every=weekly`, `found=x` or `²`, `import` of a missing or broken file, `seen --file` of a missing file,
+  `query ""` on a script row with no ROLE_TERMS. `collect_postings.py --rows` and its number settings take ASCII
+  digits only.
+- `employer_lookup.py --wait` takes 0 seconds or more (`--wait takes seconds`); a negative one ended the run in a
+  traceback at the first 429, before the cache was written.
+
+**Screening, tuning and the workflow.**
+
+- `variants.py current` and `models` inside a run answered the next variant (with two, every run was measured for the
+  other one); they answer that run's own variant.
+- `variants.py count` reads a split tracker's history from its detail files; a detail file not read is one line,
+  `<id>: history not read (its detail file): no run counted now`, and no run is counted until it reads.
+- A run closed by the next start was measured up to that start; `token_report.py` and `variants.py count` measure it
+  up to 6 hours after its own start.
+- A broken `variants.json`, usage-log line or funnel result file is one line, never a traceback (a cut last line of
+  the log is skipped); `variants.py order` and the funnel run without `variants.json`; `variants.py count --days`
+  takes ASCII digits only.
+- `choices.py set` rewrites `job-search.env` through a tmp file, replaces every line of the key, keeps a CRLF line's
+  CR and changes no other byte; a key on the first line after a BOM is replaced, not added again; a file held open by
+  another program is tried again for a second, then `<env file>: held open by another program for a second: not
+  written; run choices.py set again`, exit 1.
+- A value in `job-search.env` that is not one of its key's was taken; it is one line naming the file and the fix: `KEY
+  in <env file> is one of ...: got '...': choices.py set KEY=<value>`. `choices.py show` marks each such key and ends
+  1.
+- `choices.py grade`: a missing or broken prepared-jobs file is one line, exit 1; a job that is no object is left out
+  with one line.
+- `workflow_args.py` reads `--search` and `--lookup` files of one shape (a company with no jobs list too) and refuses
+  others in one line; it passes on `career_view.py`'s `no PDF for ...` lines.
+- `workflow_args.py --screen` with `--search`: the employer's full check was skipped when no new posting fit, its fit
+  check failed, or on a list run; it runs whatever its postings' fit.
+- The workflow's counts named a screen-only employer whose check ended, and missed a hiring-step employer whose check
+  failed; both are right now, and a result keeps `fit_failed`.
+- `tune.py`: a broken source answer is `not read: <site> | <query> (not the source's JSON: <type>)`, not cached, and
+  the round goes on; a weak fit is counted weak; a turned-off search holds its date; `score` names the table's first
+  line as the best.
+- `tune.py score` printed the stop line before the counted model had checked the round; it says `re-check due: tune.py
+  fit <n> --recheck` until it has, and a refused or failed re-check is named on the best line: `(round <n> not
+  re-checked)`.
+- `tune.py winner --apply` runs a STALE `track.py` call once more and names the next step when a step fails (example:
+  `then: track.py sync <journal> --no-funnel`); `fit` and `winner` print a called script's stderr when it ends 0.
+
+**Employers, sign-ins and questions.**
+
+- An employer's name finds its entry with accents folded ("Mueller" and "Moeller" two, "Velle" with and without its
+  accent one), a legal form cut only at the end ("SE Quorix" and "Quorix AG" two), a sign or superscript ignored, and
+  a part in brackets alone never joining two employers (it joined "Beta Staffing (agency)" to another agency's entry).
+- A one-letter or non-Latin employer name keeps its entry: decisions and records add to it.
+- What is said about a unit a group covers ("Acme Cloud" under "Acme") goes to the unit's own entry; a lookup takes
+  the group's check for a category the unit has none in.
+- A flagged finding with no source link, or no level, counted; it is recorded as unknown with its fact and counts for
+  nothing. A source with several links keeps its first link, whole (commas, an apostrophe, a closing ")").
+- `employer.py merge` refuses a missing report, and leaves out a check with no link, no level, a date after today or a
+  number as date, a non-finite rating or scale, and an employer with no name; a fact is cut at 500 characters. A
+  direct finding is never replaced by a newer indirect one.
+- `employer.py record` refuses a source that is no link and says `kept: <name> has a <category> result already
+  (<status>)` when a result already holds.
+- `employer.py decide ... exclude` names the running applications of an alias and of a group's units; a unit with its
+  own allow is left.
+- `employer.py import-tracker` read any criterion starting with A or B as a code ("Animal testing" as defence); a code
+  counts only as a whole token. It no longer overwrites a saved verdict, and sees an entry it wrote a moment before.
+- `employer.py repair-clear --apply` twice in a day overwrote the first backup; each run keeps its own, numbered.
+- A category of the person's own with "state" counts; one with neither "custom" nor "state" is named by `employer.py
+  rules` on stderr (`left out: category ...`).
+- An EMPLOYER_RULES, EMPLOYER_CHECKS or shared list that is no JSON or no object is one line, exit 1; a category that
+  is no object is skipped, `"categories": null` is none.
+- `questions.py record <dir>` counted an answer to a question no longer open as recorded; only the ones recorded
+  count. A folder that is not there: one line, exit 1; there with no answers folder: `no answers`, exit 0; an answer
+  file that is no JSON: one line.
+- `questions.py answer --file`: a UTF-16 file is one line, exit 1.
+- A typed job answer goes into every job of the question.
+- Two questions of one id start (two texts, two employers of one slug) are two questions: the second gets `-<6 hex>`.
+- A questions file of another shape, a question with a missing field, or a `noted_at` with no time zone is one line
+  naming the id and the field, never a traceback.
+- The Questions page keeps typed, unsaved text, the focus and the cursor when it reloads its cards, shows an answer
+  changed elsewhere, and a Discuss marks only its own answer sent; Clear empties its box.
+- `logins.py`: a row with no kind is a site; a site a job waits on again gets its earlier note back (the sync note
+  only on a row sync made); a job board's or a platform's row is never an excluded employer's site.
+- `logins.py`: `show` reads a row with no status or note; version 1 rows with no id or one id twice are one line; a
+  file with no "logins" list: `apply/logins.json: no "logins" list: nothing read`.
+- A job whose company is null was a traceback in `employerlib`, `questions.py`, `logins.py sync` and `track.py`'s
+  sign-in lookup; it counts under "".
+
+**The dashboard, sessions and the usage report.**
+
+- The usage report held words of the person's own; now a decline's why outside ethics, relocation, pay, other is
+  `other`, a category not the plugin's is `custom` (status only, no name, fact or source), and an employer with none
+  of the plugin's categories and no environment is left out.
+- `usage.py report`: a REDACT_FILE that is set and missing, or unreadable (UTF-16, a bad pattern), is one line, exit
+  1, no report written.
+- `usage.py stats` and `report` read the shared list and EMPLOYER_CHECKS once per call.
+- `usage.py run-due`: a range in SEARCH_DAYS ("Mon-Fri", "mon to wed") is every day in it; a text with no day: `not
+  due: SEARCH_DAYS=<text> names no day ...`.
+- `usage.py last-run` during the first run ever: `no run started yet`.
+- A session's urgency follows Do now's rule: a dated to-do, a task, or a hiring step due (or task-like and dated)
+  today or tomorrow. Example: an "Online test" tomorrow with no due is Urgent in Do now and `urgent` in `sessions.py
+  show`.
+- Do now: a hiring step's kind comes from the date written as its due, so the export's counts equal the page's the
+  same day.
+- A shared process (PIPELINE `same_as`, either way, a cycle too) is checked once, on its first job that has not ended:
+  one `calendar: no event for ...` line, and an event tagged with any job of it counts; an application sharing a
+  process with a coming step gets no "moving forward, nothing since" line.
+- `export_dashboard.py`: an unreadable `dashboard-uploads.json` is one line at every call (`dashboard-uploads.json is
+  not readable (<error>): ...`), never a traceback; `--uploaded <dir> all` replaces it, a list of names refuses it;
+  the record is written through a tmp file.
+- `export_dashboard.py --page`: a page with the person's own `<h1>` heading, or saved with a BOM, is the template.
+- The export masks pay in a row's For text and in `excluded.json`'s job titles and job-note facts: "Java Engineer -
+  EUR 400 a day" reads `Java Engineer - [private]`; a fact that is a finding stays.
+- The export: a PIPELINE `same_as` that is a list names no entry; a `records.py check` that fails is one check line
+  with its own line (`records.py check failed (SystemExit: ...)`).
+- `statusline.py install`: the copy in the main folder failed with `No module named 'cli'`; it runs alone, and `read`
+  or `install` from the copy is one line, exit 1.
+- `feedback.py add` and `silent --add` lost a line another session added meanwhile: the reply log is written whole
+  through a tmp file under its lock; a log changed since the read is STALE, exit 3, nothing lost; a line that cannot
+  be read is kept; a company name with U+2028 stays one line.
+- `feedback.py add` reads only its job's files, `silent` only the sent ones'; a sent job whose PIPELINE holds an
+  outcome, Moving forward or a step is not silent, on both layouts.
+- `sessions.py set name=`: a name another row has (ignoring case), or an empty one, is refused as in `add`.
+- `sessions.py sync`: a prefix whose dot was lost ("You ? Acme", or U+FFFD) is read as its state and stored with "·";
+  a title with another lost letter is refused, nothing written (lines and JSON list); a row with no state reads as
+  ready in `show`, `sync` and the export.
+- `check_setup.py --needs`: no questions file, or no QUESTIONS line, gave a "cannot read QUESTIONS" line; it is no
+  fault now.
+- `check_setup.py --help` prints its docstring. A record in UTF-16, or a folder, is one `FAIL ... not readable
+  (<error>): <path>` line, and the check goes on.
+
+**Folders, CVs, letters and the cheat sheet.**
+
+- `build_app_folders.py`: a job took over another job's not-applied folder of the same name, with that job's files; a
+  folder whose `overview.md` names another job is never written into.
+- A folder move that fails (a file open in a viewer) prints `not-applied/Acme Corp - Tester: not moved to
+  not-applied/Acme Corp - Lead (Access is denied): its files stay; the next build tries again`; both folders stay as
+  they were, and the next build moves it. The same line ends `(its overview.md cannot be read)` when the job's own
+  indexed folder's `overview.md` cannot be read: the job keeps that folder for this run, and no second folder is made.
+  A failed step rename is tried again at the next build.
+- A file the build cannot write or copy (a PDF open in a viewer): `<folder>/<file>: not written (<reason>): the next
+  build tries again`; the run goes on, and README and the index are still written.
+- A stale folder's file that cannot move is kept where it is (`kept, as they hold other files: Acme Corp - Engineer
+  (job-description.md not moved: <reason>)`); before, it was copied, two copies, the folder kept for good.
+- A not-applied folder whose `overview.md` cannot be read was removed as generated; it is kept whole: `<folder> (its
+  overview.md cannot be read)`.
+- `cv=none`: the overview's `CV sent: none sent`, the README's CV column `none`.
+- README: a "|" in a company, title, place or reason shows as "/"; the sent span leaves out undated jobs; each row and
+  each Next steps line links the folder that is there.
+- `build_app_folders.py` with no person name built every folder for "Candidate"; it ends `no name for the folders:
+  ...; nothing written`, exit 1. A missing SENT_CVS_DIR: `SENT_CVS_DIR: no folder <path>: ...`, exit 1. `--help` ran
+  the build; it prints the usage. CVS_DIR on another drive gets an absolute link.
+- A company row with no name: `build_app_folders.py` reads it as "" (it ended the build in a KeyError), and the
+  records' view works with no line.
+- `career_view.py answer <key>` at schema 1 on a pending answer: `not in the records`, exit 1.
+- `career_view.py pay "<city>"` and `--set` on a table that is no JSON: `<path>: not readable as JSON (JSONDecodeError
+  at line 1, column 45): fix or move the file; nothing written`, exit 1; the table is written through a tmp file.
+- `career_view.py scope --set` writes as `set` does: a change-log line, the file's line ends kept, nothing when
+  unchanged, STALE when the record changed meanwhile.
+- `career_view.py set` on a missing master record ends `no master record (MASTER_RECORD in job-search.env)`, exit 1. A
+  broken record is one line for `scope` too.
+- `career_view.py evidence`: a tag with "-" or "_" meets the must-have written either way (`event-driven`).
+- `career_view.py cvs`: a version file that cannot be read, or is no object, is named on stderr and left out.
+- `fx.py`: a rates file missing or no XML, or a rate "N/A": `fx: ECB rates not read from <file>: ...`, exit 2.
+- `make_letter_pdf.py`: an empty body, a body not UTF-8, a prepared file or CV version that is no JSON, or a prepared
+  file with no jobs list: one line, exit 1, nothing built.
+- `build_cv.py`, `make_letter_pdf.py` and `cheat_sheet.py` find Chrome the same way (CHROME, else the usual paths,
+  else PATH); none: `Chrome not found: set CHROME in job-search.env`, exit 1; a Chrome that fails or hangs is one
+  line.
+- `build_cv.py`: a version with no name, title, contact, summary or education, a file name with no space, a file that
+  is no object, or a part not as the page reads it (a skills entry that is no pair) is one line, exit 1; the temp
+  folder is never left; `--help` prints the usage.
+- `cheat_sheet.py`: a job that shares a process read its owner's steps in its own folder; it reads the owner's step
+  folder, else its own; with no index it finds the job's folder by the build's rule above, an `overview.md` that
+  cannot be read skipped. A refused `call=` was saved to `job-search.env`; it is not.
+- `release.py`: the `.plugin` holds the files of HEAD, whatever the git index holds.
+
 ## [0.80.1] - 2026-11-30
 
 One id rule for a job that comes in, on both layouts.

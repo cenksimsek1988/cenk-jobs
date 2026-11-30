@@ -32,7 +32,8 @@ python -I records.py apply <file|-> [--session <id>] [--check]
   essay): "not a line file: read it by hand", exit 2, nothing changed; a first line that starts with an action is
   named before it. Example: "line 1: refused: open <job id> <status>".
   A file applied before, by the sha256 of its text in apply-ledger.jsonl beside the tracker ({sha, at, applied,
-  refused, unchanged}): "already applied 2026-11-29 21:05: nothing changed", exit 0. Lines from stdin are never in
+  refused, unchanged, mtime_ns}) and the file's own mtime: "already applied 2026-11-29 21:05: nothing changed", exit 0;
+  a new file with the same text runs again. Lines from stdin are never in
   the ledger, nor is a file whose lines were only printed (ask, open, note, done): it prints them again. A refused
   line, once corrected, is applied alone from stdin: the corrected file would run its other lines again.
   The actions, each with the arguments of the command it stands for:
@@ -101,6 +102,9 @@ python -I records.py reopen <id>
 
 Ids (one owner each; examples use made-up jobs). Rows with one fault share one line, which names up to 8 of them
 and counts the rest, so a large tracker gives a few lines:
+  <kind>    a record file that cannot be read: its rows count as none, the other checks go on (0.81.0). Example:
+            "questions: apply/questions.json is no valid JSON (line 1 column 1)"; the old layout's tracker file
+            missing: "tracker: apply/targets.json does not exist".
   shape     a key with spaces around it, a value of the wrong type or outside its vocabulary
             (templates/schemas/<kind>.schema.json), a PIPELINE key no reader knows. Example: "shape: tracker J7
             status: 'needs-jane' is not one of found, ..."
@@ -168,9 +172,21 @@ def record_store(env):
     return jobstore.open(env, read="record")  # the tracker: TRACKER must be set; PIPELINE unset: {}
 
 
-def load_all(env, loaded=None, st=None, scope="all"):
+def unreadable(env, kind, problem):
+    """A record file that cannot be read, as check names it. Example: "questions: apply/questions.json is no valid
+    JSON (line 1 column 1)"."""
+    file = rl.shown(env, rl.path(env, kind))
+    if isinstance(problem, json.JSONDecodeError):
+        return f"{kind}: {file} is no valid JSON (line {problem.lineno} column {problem.colno})"
+    if isinstance(problem, UnicodeDecodeError):
+        return f"{kind}: {file} is not UTF-8 text"
+    return f"{kind}: {file} cannot be read ({type(problem).__name__})"
+
+
+def load_all(env, loaded=None, st=None, scope="all", faults=None):
     """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing. st: the store to
-    read the tracker through (check passes its own, which sent() asks for a summary row's prep)."""
+    read the tracker through (check passes its own, which sent() asks for a summary row's prep). A file that cannot
+    be read (no JSON, not UTF-8, held, a folder) gives {} and its line in faults (0.81.0: it was a traceback)."""
     out = dict(loaded or {})
     st = st or record_store(env)
     for kind, (key, default) in rl.KINDS.items():
@@ -178,11 +194,33 @@ def load_all(env, loaded=None, st=None, scope="all"):
             continue
         if kind == "jobs" and st.layout != "new":  # the old layout: no jobs.json is read (a folder of that name)
             continue
-        out[kind] = st.tracker(scope=scope) if kind == "tracker" else st.pipeline(scope) if kind == "pipeline" \
-            else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
+        try:
+            out[kind] = st.tracker(scope=scope) if kind == "tracker" else st.pipeline(scope) if kind == "pipeline" \
+                else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
+        except (OSError, ValueError) as problem:
+            out[kind] = {}
+            if faults is None:
+                raise
+            faults.append(unreadable(env, kind, problem))
+        except SystemExit as problem:
+            # The old layout's store ends a read of a tracker or PIPELINE that is no JSON in one line of its own:
+            # check names it as any other record file and goes on. The new layout's faults are check's own to name.
+            said = problem.code if isinstance(problem.code, str) else ""
+            if faults is None or kind not in ("tracker", "pipeline") or not said or st.layout == "new":
+                raise
+            out[kind] = {}
+            faults.append(f"{kind}: {said.split(': put it right')[0]}")
         if kind == "logins":  # either version of the file (loginlib): a version 2 file's rows in today's shape
-            out[kind] = loginlib.content(env, out[kind], lambda: st.jobs("live"))
+            out[kind] = loginlib.content(env, out[kind], lambda: live_jobs(st))
     return out
+
+
+def live_jobs(st):
+    """The live rows; none when the tracker cannot be read (load_all named it)."""
+    try:
+        return st.jobs("live")
+    except (OSError, ValueError, SystemExit):  # SystemExit: the store's one line for a file that is no JSON
+        return []
 
 
 def shape(records):
@@ -238,11 +276,17 @@ def sent(jobs, st):
     return out
 
 
+def named_jobs(row):
+    """The job ids a question or session row names: its jobs list; another value names none (shape says it)."""
+    held = row.get("jobs") if isinstance(row, dict) else None
+    return [str(j) for j in held] if isinstance(held, list) else []
+
+
 def waits(jobs, records):
     asked = {j for q in rl.rows("questions", records["questions"]).values() if isinstance(q, dict)
-             and q.get("status") == "open" for j in q.get("jobs") or []}
+             and q.get("status") == "open" for j in named_jobs(q)}
     live = {j for s in rl.rows("sessions", records["sessions"]).values() if isinstance(s, dict)
-            and s.get("state") != "done" for j in s.get("jobs") or []}
+            and s.get("state") != "done" for j in named_jobs(s)}
     gaps, nosite, boards = collections.defaultdict(list), [], []
     for job in jobs:
         status = job.get("status") or ""
@@ -278,7 +322,7 @@ def links(jobs, records):
     for kind, fix in (("questions", ""), ("sessions", " -> sessions.py set <id> jobs=<ids>")):
         bad = []
         for rid, row in sorted(rl.rows(kind, records[kind]).items()):
-            missing = [j for j in (row.get("jobs") or [] if isinstance(row, dict) else []) if j not in ids]
+            missing = [j for j in named_jobs(row) if j not in ids]
             if missing:
                 bad.append(f"{rid} ({', '.join(missing)})")
         if bad:
@@ -350,8 +394,16 @@ def employer(env, jobs, pipeline):
     import employerlib as el
     try:
         excluded = el.excluded_list(env, jobs, pipeline)
-    except SystemExit:  # no employer rules readable: nothing to compare with
-        return []
+    except SystemExit as problem:
+        # employerlib ends in one line on a rules or checks file that is no JSON, or no object: that is named here.
+        said = problem.code if isinstance(problem.code, str) else ""
+        kind = re.search(r"is not readable JSON \((\w+)\)$", said)
+        if kind or said.endswith("is no JSON object"):
+            why = kind.group(1) if kind else "no JSON object"
+            return [f"employer: the employer rules cannot be read ({why}): nothing compared"]
+        return []  # no employer rules set: nothing to compare with
+    except (OSError, ValueError, AttributeError, TypeError, KeyError) as problem:  # a broken rules file (0.81.0)
+        return [f"employer: the employer rules cannot be read ({type(problem).__name__}): nothing compared"]
     out, open_jobs = [], [j for j in jobs if (j.get("status") or "") not in ("submitted",) + ENDED_STATUS]
     for row in excluded:
         names = row.get("names") or [row["id"]]
@@ -464,10 +516,13 @@ def check(env, today=None, loaded=None):
     """The fault lines, each "<id>: ...". loaded: {kind: data} already read by the caller."""
     today = today or datetime.date.today().isoformat()
     st = record_store(env)
-    unread = []
+    unread, bad, gone = [], [], []
+    if st.layout != "new" and "tracker" not in (loaded or {}) and env.get("TRACKER") \
+            and not os.path.isfile(rl.path(env, "tracker")):
+        gone.append(f"tracker: {rl.shown(env, rl.path(env, 'tracker'))} does not exist")  # it read as no job (0.81.0)
     try:
         try:
-            records = load_all(env, loaded, st)
+            records = load_all(env, loaded, st, faults=bad)
         except jobstore.RowShape:
             raise
         except SystemExit as fault:
@@ -475,13 +530,15 @@ def check(env, today=None, loaded=None):
                 raise
             # An archive file that cannot be read (0.78.0): named, and the other checks go on with the live rows.
             unread.append(f"archive: {fault.code}")
-            records = load_all(env, loaded, record_store(env), "live")
+            bad = []
+            records = load_all(env, loaded, record_store(env), "live", faults=bad)
     except jobstore.RowShape as fault:
         # The new layout (0.77.0): a row whose parts the read cannot map is named by its schema (shape), and the read's
         # own line; the other checks need the rows read.
         data = rl.load(env, "jobs")[0]
         return shape({"jobs": data}) + prep(env, data) + [f"shape: {fault}; the other checks wait until it reads"]
-    jobs = flat_jobs(records["tracker"])
+    # A row with no id (added by hand) is shape's line; the other checks read the rows that have one (0.81.0).
+    jobs = [j for j in flat_jobs(records["tracker"]) if isinstance(j, dict) and j.get("id")]
     # The new layout: its files are jobs.json and the prep files; the tracker and PIPELINE are the form made of them.
     new = st.layout == "new"
     files = {k: v for k, v in records.items() if not (new and k in ("tracker", "pipeline"))}
@@ -489,7 +546,7 @@ def check(env, today=None, loaded=None):
     # A month file the index names that is gone: its own line ("in the index but in no month file") says it.
     lost = any("in the index but in no month file" in a for a in archive)
     unread = [u for u in unread if u not in archive and not (lost and "does not exist" in u)]
-    return (shape(files) + unread + archive + sent(jobs, st) + waits(jobs, records)
+    return (gone + bad + shape(files) + unread + archive + sent(jobs, st) + waits(jobs, records)
             + links(jobs, records) + dupes(jobs, records) + steps(records["pipeline"], today)
             + employer(env, jobs, records["pipeline"]))
 
@@ -719,9 +776,9 @@ class Batch:
         if key == "meta" or key.split(".")[:2] == ["meta", "schema"]:
             print(f"line {n}: refused: meta.schema is set by career_view.py migrate only")
             return "refused"
-        try:
-            holder = rl.load(self.env, "career", None)[0]
-        except (SystemExit, ValueError):
+        try:  # a missing file is no record either: it read as {} and every key as "no such key" (0.81.0)
+            holder = rl.load(self.env, "career", None)[0] if os.path.isfile(rl.path(self.env, "career")) else None
+        except (SystemExit, OSError, ValueError):
             holder = None
         if not isinstance(holder, dict):
             print(f"line {n}: refused: no readable master record (MASTER_RECORD)")
@@ -841,19 +898,33 @@ class Batch:
         return "applied"
 
 
-def applied_at(ledger, sha):
-    """When a text with this sha256 was applied, from the ledger's rows; "" when it never was."""
+def applied_at(ledger, sha, mtime_ns):
+    """When this file was applied, from the ledger's rows; "" when it never was. A row with the file's mtime_ns
+    counts only when the file's is equal (the same file; 0.81.0: a new file with an earlier file's text, such as the
+    same signed-in line a second time, was never applied); an older row without it counts when the file is older than
+    its at. A doubt (no mtime, a row whose at cannot be read) counts not: the lines run again, and a line a record
+    already holds is unchanged."""
     try:
         with open(ledger, encoding="utf-8") as fh:
             rows = fh.read().splitlines()
-    except OSError:
+        made = datetime.datetime.fromtimestamp(mtime_ns / 1e9) if mtime_ns is not None else None
+    except (OSError, ValueError, OverflowError):
         return ""
     for row in rows:
         try:
             entry = json.loads(row)
         except ValueError:  # a broken row hides no other
             continue
-        if isinstance(entry, dict) and entry.get("sha") == sha:
+        if not isinstance(entry, dict) or entry.get("sha") != sha or made is None:
+            continue
+        try:
+            if "mtime_ns" in entry:
+                same = entry["mtime_ns"] == mtime_ns
+            else:
+                same = made < datetime.datetime.fromisoformat(str(entry.get("at"))).replace(tzinfo=None)
+        except (ValueError, TypeError):
+            continue
+        if same:
             return str(entry.get("at") or "an earlier run")
     return ""
 
@@ -874,7 +945,8 @@ def apply_lines(env, source, session="", check_only=False):
     lines = [(n, ln.strip()) for n, ln in enumerate(text.split("\n"), 1) if ln.strip()]
     import views
     rec = views.Records(env)
-    known = collections.Counter(j["id"] for j in rec.live + rec.archived())  # an archived job's from the index
+    # An archived job's from the index; a row with no id names none (check's shape line says it).
+    known = collections.Counter(j.get("id") for j in rec.live + rec.archived() if isinstance(j, dict) and j.get("id"))
     accepted, faults = [], []  # faults: (line number, what is wrong, True when the line fits no action)
     for n, line in lines:
         try:
@@ -895,8 +967,13 @@ def apply_lines(env, source, session="", check_only=False):
         return 2
     ledger = os.path.join(jobstore.records_dir(env), "apply-ledger.jsonl")
     sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    if source != "-" and not check_only and applied_at(ledger, sha):
-        print(f"already applied {applied_at(ledger, sha).replace('T', ' ')[:16]}: nothing changed")
+    try:
+        mtime_ns = os.stat(source).st_mtime_ns if source != "-" else None
+    except OSError:
+        mtime_ns = None
+    before = applied_at(ledger, sha, mtime_ns) if source != "-" and not check_only else ""
+    if before:
+        print(f"already applied {before.replace('T', ' ')[:16]}: nothing changed")
         return 0
     counts = collections.Counter(refused=len(faults))
     for n, what, _ in faults:
@@ -925,6 +1002,8 @@ def apply_lines(env, source, session="", check_only=False):
     if source != "-" and wrote:
         entry = dict(sha=sha, at=datetime.datetime.now().replace(microsecond=0).isoformat(),
                      applied=counts["applied"], refused=counts["refused"], unchanged=counts["unchanged"])
+        if mtime_ns is not None:
+            entry["mtime_ns"] = mtime_ns  # the file itself, not its text alone (0.81.0)
         try:
             with open(ledger, "a", encoding="utf-8", newline="\n") as fh:
                 fh.write(json.dumps(entry) + "\n")
@@ -939,6 +1018,8 @@ def main(argv):
     args, env_arg = argv[1:], None
     if "--env" in args:
         i = args.index("--env")
+        if i + 1 >= len(args):
+            sys.exit(cli.usage(__doc__, __file__))
         env_arg = args[i + 1]
         del args[i:i + 2]
     if args[:1] == ["show"] and len(args) > 1:
@@ -950,8 +1031,9 @@ def main(argv):
     if args[:1] == ["q"] and len(args) in (2, 3):
         import views
         rows = views.q(views.Records(jsenv.load(env_arg, __file__)), args[1], args[2] if len(args) == 3 else "")
-        counted = len(rows) - (args[1] == "employer")  # an employer's last row is its verdict, not a job
-        print("\n".join(rows[:views.LIMIT] + [f"{counted} {args[1]}"]))
+        verdict = rows[-1:] if args[1] == "employer" else []  # an employer's last row is its verdict, not a job
+        listed_rows = rows[:len(rows) - len(verdict)]
+        print("\n".join(listed_rows[:views.LIMIT] + verdict + [f"{len(listed_rows)} {args[1]}"]))
         return
     if args[:1] == ["state"] and args[1:] in ([], ["--write"]):
         import views

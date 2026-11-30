@@ -198,9 +198,10 @@ function decide(name, result) {
       reasons.push(`ask: ${s.label || k.category} (undecided): ${String(k.fact).slice(0, 160)}`)
       continue
     }
-    // A value the rules do not know counts as discuss (as in employerlib.rules): never an allow by mistake.
+    // A value the rules do not know counts as discuss (as in employerlib.rules): never an allow by mistake. An indirect
+    // tie may be set to exclude too (RULES/employers.md: "indirect": "exclude").
     const raw = level === 'direct' ? s.action : s.indirect
-    const act = (level === 'direct' ? ['exclude', 'discuss', 'allow'] : ['discuss', 'warn', 'allow']).includes(raw) ? raw : 'discuss'
+    const act = (level === 'direct' ? ['exclude', 'discuss', 'allow'] : ['exclude', 'discuss', 'warn', 'allow']).includes(raw) ? raw : 'discuss'
     const how = level === k.level ? level : `${level} by ${WHO}'s rules, found ${k.level}`
     reasons.push(`${act}: ${s.label || k.category} (${how}): ${String(k.fact).slice(0, 160)}`)
     if (act === 'exclude') verdict = 'exclude'
@@ -610,10 +611,10 @@ const results = await pipeline(
       const q = await quick()
       if (q && q.verdict === 'exclude') return { c, final: q, route: 'quick-excluded' }
       const f = await fitOf()
-      return f ? { c, ...f, quick: q } : { c, quick: q, final: null, route: 'fit-failed' }
+      return f ? { c, ...f, quick: q } : { c, quick: q, final: null, route: 'fit-failed', fitFailed: true }
     }
     const f = await fitOf()
-    if (!f) return { c, final: null, route: 'fit-failed' }
+    if (!f) return { c, final: null, route: 'fit-failed', fitFailed: true }
     if (!f.fits) return { c, ...f }
     const q = await quick()
     return q && q.verdict === 'exclude' ? { c, ...f, final: q, route: 'quick-excluded' } : { c, ...f, quick: q }
@@ -622,9 +623,12 @@ const results = await pipeline(
   async r => {
     const c = r.c
     if (r.route === 'quick-excluded') return r
-    if (!r.screenOnly && (!r.fit || !r.fits)) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'no fitting posting' }, route: r.fit ? 'no-fit' : r.route }
+    // hiring_step (workflow_args.py --screen with --search): the full check runs as for a screen-only entry, whatever
+    // the postings' fit and on a list run; stage 3 still prepares nothing without a fit.
+    const screenAnyway = r.screenOnly || c.hiring_step
+    if (!screenAnyway && (!r.fit || !r.fits)) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'no fitting posting' }, route: r.fit ? 'no-fit' : r.route }
     // APPLY=list: the fitting jobs are the result; no employer check runs (a screen-only entry still does).
-    if (A.apply === 'list' && !r.screenOnly) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'list run: no employer check' }, route: 'listed' }
+    if (A.apply === 'list' && !screenAnyway) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'list run: no employer check' }, route: 'listed' }
     if (r.quick && r.quick.failed && !c.screen) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'cheap check failed' }, route: 'quick-failed' }
     if (r.quick && !c.screen) return { ...r, final: r.quick, route: 'quick-checked' }
     if (c.known && (c.own || []).length && !c.recheck) {
@@ -687,7 +691,7 @@ const results = await pipeline(
   },
 )
 // The run's counts (0.64.0: in every return): employers, fit_ran, quick_ran, fit_stops, quick_stops, failed (the
-// names of the employers no fit check and no cheap exclusion settled) and grades (a count per raw grade, "skip" for
+// names of the employers no fit check, no cheap exclusion and no screen-only check settled) and grades (a count per raw grade, "skip" for
 // a job not to apply to). A run script with its args written in (workflow_args.py --script, for tune-search and
 // the daily search) returns these only, since the results of hundreds of employers do not fit its notification;
 // each fit result is in the run's journal (0.49.0). Any other call returns the list of employers as before, with
@@ -699,7 +703,8 @@ const COUNTS = (() => {
     fit_stops: results.filter(r => r && r.fit && !r.fits).length,
     quick_ran: results.filter(r => r && r.c.quick && (r.quick || r.route === 'quick-excluded')).length,
     quick_stops: results.filter(r => r && r.route === 'quick-excluded').length,
-    failed: A.companies.filter((c, i) => !(results[i] && (results[i].fit || results[i].route === 'quick-excluded'))).map(c => c.name), grades }
+    // A hiring step's employer whose full check settled nothing (final null) is failed, whatever its fit.
+    failed: A.companies.filter((c, i) => !(results[i] && (results[i].fit || results[i].route === 'quick-excluded' || (results[i].screenOnly && results[i].final))) || (c.hiring_step && !(results[i] && results[i].final))).map(c => c.name), grades }
 })()
 if (A.countsOnly) return COUNTS
 return [...results.filter(Boolean).map(r => ({
@@ -709,6 +714,8 @@ return [...results.filter(Boolean).map(r => ({
   // Counted before the APPLY_FITS cut (raw), then how many passed it.
   grades: r.fit ? { ...Object.fromEntries(['high', 'normal', 'long-shot', 'weak', 'unread', 'hard'].map(g => [g, r.fit.jobs.filter(j => j.raw_grade === g).length])), passed: r.fits || 0 } : null,
   fit_ran: !!r.fit,
+  // A hiring step's screen replaces the route of a failed fit check: the failure is kept here.
+  fit_failed: !!r.fitFailed,
   quick_ran: !!(r.c.quick && (r.quick || r.route === 'quick-excluded')),
   reasons: r.final ? (r.final.reasons || []) : [],
   checks: r.final ? (r.final.checks || []) : [],

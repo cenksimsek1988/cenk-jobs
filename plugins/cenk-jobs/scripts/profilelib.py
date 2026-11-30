@@ -76,6 +76,19 @@ else:
     ABSENT = object()
     FORBIDDEN = {"__proto__", "constructor", "prototype"}
 
+    # cenk-base's names with no base: need() raises ProfileError(MISSING) (0.81.0: an AttributeError)
+    def same(a, b):
+        return need()
+
+    def text_of(value):
+        return need()
+
+    def cloud_note(path):
+        return need()
+
+    def move_message(profile):
+        return need()
+
 
 def need():
     if not base:

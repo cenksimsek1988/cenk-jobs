@@ -24,10 +24,14 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cli  # noqa: E402
+try:
+    import cli  # noqa: E402
+except ImportError:  # the copy `install` puts in the main folder runs alone: no cli.py beside it
+    cli = None
 
-if __name__ == "__main__":
+if __name__ == "__main__" and cli is not None:
     cli.helped(__doc__, __file__)
+COPY_ONLY = "this copy only runs as the status line (--out <file>): install and read run from the plugin's script"
 WINDOWS = (("five_hour", "5 hours", "5h"), ("seven_day", "7 days", "7d"))
 
 
@@ -49,7 +53,7 @@ def log_week(path, week):
     last = {}
     try:
         with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
+            lines = [ln for ln in fh.read().split("\n") if ln.strip()]  # JSON lines end at "\n" only
         last = json.loads(lines[-1]) if lines else {}
     except (OSError, ValueError):
         pass
@@ -63,7 +67,8 @@ def log_week(path, week):
 
 
 def status(opts):
-    raw = sys.stdin.read()
+    # UTF-8 in and out whatever the console's code page: a folder "C:/Users/Jane Łoś" or a prompt sign is no cp1252.
+    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     try:
         limits = (json.loads(raw) or {}).get("rate_limits") or {}
     except ValueError:
@@ -80,10 +85,18 @@ def status(opts):
     if found.get("seven_day") and opts.get("--log"):
         log_week(opts["--log"], found["seven_day"])
     if opts.get("--then"):
-        out = subprocess.run(opts["--then"], input=raw, capture_output=True, text=True, shell=True)
-        sys.stdout.write(out.stdout)
+        out = subprocess.run(opts["--then"], input=raw, capture_output=True, encoding="utf-8", errors="replace",
+                             shell=True)
+        write(out.stdout or "")
         return
-    print(" · ".join(f"{short} {round(found[k].get('used_percentage', 0))}%" for k, _, short in WINDOWS if k in found))
+    write(" · ".join(f"{short} {round(found[k].get('used_percentage', 0))}%" for k, _, short in WINDOWS if k in found)
+          + "\n")
+
+
+def write(text):
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
 
 
 def main():
@@ -99,6 +112,8 @@ def main():
             del args[i:i + 2]
     if not args:
         return status(opts)
+    if cli is None:
+        sys.exit(COPY_ONLY)
     sys.path.insert(0, HERE)
     import jsenv
     env = jsenv.load(opts.get("--env"), __file__)
