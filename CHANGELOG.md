@@ -6,6 +6,61 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.79.0] - 2026-11-30
+
+`track.py sync`, `employer.py decide`, `tune.py winner --apply` and a decision answer (`questions.py record` and
+`answer`) run on a folder in the new layout. A company's facts stay what they are since 0.74.0: the `employers`
+part of `jobs.json`, in the tracker's order, also for a company with no job; every write now keeps it as the form's
+companies hold their keys. Commit 15 of the token refactor's plan, stage S6. EMPLOYER_CHECKS is unchanged. No folder
+is in the new layout yet: only the tests make one. A folder in today's layout reads, writes and prints as before.
+
+### Changed
+
+- `NewStore.save_tracker(data)`, sync's write: one file, one base. Each job of the tracker placed: a new one added
+  (at the end of its employer's rows), one under another employer moved there (its stored row to the end of the
+  rows, so it reads last under its new employer), a changed one put; a live job the tracker lacks stays; no other
+  row moves. Then each company's own keys (every key but `name`, `jobs`, `details`) into the form, and the steps of
+  `save`. A refusal (STALE, REFUSED, an id fault) comes before the first prep file. `tracker(expanded=True)` gives
+  a writer a copy: every row joined, each company's keys as stored.
+- Every write on the new layout writes the form companies' own keys into the `employers` part where they differ: a
+  new company last, the part's order kept, a company with no job kept. So `employer.py decide` writes a company's
+  `verdict` and `decided` there, as it writes them into an old tracker.
+- `save_tracker` gives each company of the tracker its home of exactly its name first, in the tracker's order, and
+  places its jobs there: a found job of `ACME` never lands under `Acme`, and a new company with no job keeps the
+  place today's tracker gives it.
+- `track.py sync` on the new layout counts the archived jobs from the index as the old tracker's ended rows: a found
+  job whose id is archived is known, and a sent archived job counts against an employer's application limit. A found
+  job is not added, and sync goes on, with one line, when its id is another employer's job (live or archived), comes
+  a second time in this run, or is no id `jobs.json` takes (no file name, or another id ignoring case): `sync: A1 in
+  found.json is already Acme Corp's job: not added`. Today's layout adds such a row, which a later write refuses.
+  So no found job stops the write of a run.
+- The twin of a `{jobs}` tracker (a `jobs.json` with no `employers` part) is that shape: `sync` ends with today's
+  line (`sync works on the {companies: [...]} tracker, where screening verdicts belong to companies`) before it
+  reads anything more, `tune.py winner` takes no sync there, and `decide` writes EMPLOYER_CHECKS alone. No write
+  creates the part; one that meets a company's own key and no part ends with one line, nothing written.
+- A journal result for an archived job (an older journal synced again after a sweep) changes nothing on the new
+  layout, where today's layout writes it into the ended row: taking ended jobs back at every re-sync would undo the
+  archive.
+- The refusals of 0.77.0 go: sync, decide and tune winner (`not on the new layout in this version: ...`) and a
+  decision answer (`... which the new layout does not take in this version`).
+
+### Tests
+
+- `tests/run.sh` 0.79.0: one journal of every kind (a clean screen, a screen and its second check, a judge, an
+  agent's exclude with no checks, a quick check alone, a second check alone on a known employer, a due second check,
+  prep-fit results, an excluded and an allowed employer found again, a company with no job, an employer at its
+  application limit) on the old home and its twin, and on a swept twin: the same lines, records and queue, then
+  again; recheck-running, overrides and another employer's id on both; STALE, REFUSED and a cut before `jobs.json`;
+  `save_tracker` with a job added and moved; decide (allow on a category, a company with no job) and import-tracker
+  on both, also after a sweep; tune winner on both; the read run of 0.74.0 and the write run of 0.77.0 after the
+  journal, before and after a sweep; names only case apart, bad found ids, a new company with no job; the twin of a
+  `{jobs}` home (sync, decide, tune winner); an archived job's result, a missing index, a `save_tracker` of an
+  archived id; the order of the part and the rows; a sync of one company leaving every other entry byte for byte.
+  With `CENK_JOBS_OLD_SCRIPTS` naming the earlier release's scripts: today's
+  layout gives their bytes and change log (else one SKIP line).
+- The 0.74.0 and 0.77.0 sections: the checks of the refusals of sync, decide, tune winner and a decision answer now
+  check that they run (logins.py sync alone; split's line alone; a decision answer as on today's layout).
+
 ## [0.78.0] - 2026-11-30
 
 The ended jobs of a folder in the new layout move into an archive, so the daily commands read a small `jobs.json`;

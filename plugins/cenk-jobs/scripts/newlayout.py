@@ -8,8 +8,9 @@ read_month, read_index, write_index).
 
 jobs.json      {"version": 1, "employers": {name: {the company's own keys}}, "processes": {id: {process, process_of}},
                "jobs": {id: row}}; a row's keys are closed (templates/schemas/jobs.schema.json). employers keeps each
-               company of a {companies} tracker, in its order, with its verdict, hits, ties and the rest until stage S6
-               moves them to EMPLOYER_CHECKS. processes keeps PIPELINE's entries of no job (a same_as may name one:
+               company of a {companies} tracker, in its order, with its verdict, hits, ties and the rest (a company
+               with no job too); every write keeps it as the form's companies hold their keys (0.79.0: sync and
+               employer.py decide write them). processes keeps PIPELINE's entries of no job (a same_as may name one:
                track.py writes into the entry it names).
 prep/<id>.json {"version": 1, "id", "prep": the prepared job without what the row says, "job": the job's keys with no
                place in the row (earlier, setup, salary_note, pay_posted, ...), "_split": {"same_as_row", "added"}}

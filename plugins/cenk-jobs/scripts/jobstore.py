@@ -68,9 +68,10 @@ st.known()            the live rows' dicts, then the archived jobs' from archive
 st.archived()         the archived jobs' known() dicts alone (the index); [] on the old side
 st.job(id)            the live flat row, else the archived one: the index names its month file, that one is read
 st.find(id)           the live row; an archived job is taken back first, in memory (its month file by the index)
-st.verdict(name)      the company's verdict in jobs.json's employers part (stage S6: EMPLOYER_CHECKS)
+st.verdict(name)      the company's verdict in jobs.json's employers part
 st.files(kinds, id)   the job's prep file, then jobs.json for tracker and pipeline, recordlib.path for the others
-st.base()             jobs.json's fingerprint; layout "new", note_key "outcome", company_shape True
+st.base()             jobs.json's fingerprint; layout "new", note_key "outcome", company_shape: jobs.json holds an
+                      employers part (0.79.0; the twin of a {jobs} tracker has none: sync refuses it, as a {jobs} one)
 Its writer (0.77.0) gives the callers what the old side gives them:
 st.ready()            check_base of jobs.json
 st.find(id)           as on the old side, from the form
@@ -80,7 +81,14 @@ st.put(row, job)      check_base (unless ready() checked); the job split as conv
 st.add(company, job)  a row at the end of that employer's jobs (a new employer last), staged as put stages it
 st.save(ids)          newlayout.save: the base, the changed rows' schema check, each prep file whose content changed,
                       then jobs.json (one change-log line, apply/jobs.json); a row nobody changed is never rewritten
-st.save_tracker(data) each changed job as put, then save; a company's own keys: READ_ONLY (stage S6)
+st.save_tracker(data) sync's write (0.79.0), one file, one base: each job of data placed (a new one added; one under
+                      another employer moved there, its stored row to the end of the rows; a changed one put; a live
+                      job data lacks stays; no other row moves); each company's own keys into the form; then save
+Every write (0.79.0) also writes the form companies' own keys (every key but name, jobs, details) into jobs.json's
+employers part where they differ: a new company last, the part's order kept, a company with no job kept. So
+employer.py decide writes a company's verdict and decided there, as it writes them into an old tracker.
+st.one_row_an_id      True: jobs.json holds one row an id (the old side: False), so sync adds no found job whose id
+                      is another employer's
 st.save_pipeline(pipeline, ids)  each changed entry into its row's process (an entry of no job: processes), then
                       jobs.json, the rows as stored
 A job taken back (0.78.0; find, or put of an archived row of scope "all") is written by the next save, in the order
@@ -89,8 +97,6 @@ index. st.archive(today) is the sweep (newlayout.archive), st.unarchive(id) a ta
 nothing. sweep(env, today, script) and reopen(env, id, script) are records.py archive and reopen.
 st.plan(ids, before)  the changed prep files written after the bases (jobs.json's, then before's), then
                       [("jobs", data, base, ids)] for recordlib.save_many; st.saved(base) after it
-refuse_writes(env)    READ_ONLY, exit 1, before a command that writes the employers' keys (track.py sync, employer.py
-                      decide, tune.py winner --apply) prints or writes anything.
 """
 import collections
 import copy
@@ -147,14 +153,6 @@ def layout_of(env):
         sys.exit(f"JOBS names the tracker itself ({recordlib.shown(env, path)}): "
                  "set JOBS to another file, or remove it")
     return "new" if os.path.isfile(path) else "old"
-
-
-def refuse_writes(env):
-    """One line and exit 1 on a new-layout folder, before a command that writes the employers' keys prints or writes
-    anything (0.77.0: track.py sync, employer.py decide, tune.py winner --apply; stage S6 moves those keys to
-    EMPLOYER_CHECKS). Nothing on the old layout."""
-    if layout_of(env) == "new":
-        sys.exit(READ_ONLY)
 
 
 OLD_ARCHIVE = "nothing to archive: the old layout keeps every job in the tracker"
@@ -243,6 +241,7 @@ def two_rows(job_id, hits, title):
 
 class Store:
     layout = "old"
+    one_row_an_id = False  # an old tracker may hold one id on two rows (find refuses a write to it)
 
     def __init__(self, env, read, missing, unset, write=None):
         self.env, self.read, self.script = env, read, write
@@ -429,6 +428,10 @@ class Store:
     def save_tracker(self, data, ids=()):
         self.save(ids, trackerlib.collapse(data, self.env.path("TRACKER")))
 
+    def found_fault(self, job_id, added=()):
+        """The old tracker takes any id (0.79.0: the new side's found_fault)."""
+        return ""
+
     def save_pipeline(self, pipeline, ids):
         self._writer()
         base = self.base("pipeline")
@@ -459,9 +462,11 @@ class Store:
         return [f for f in out if f]
 
 
-READ_ONLY = ("not on the new layout in this version: this command writes the employers' keys, which move there in a "
-             "later one")
 RowShape = nl.RowShape
+TWICE = ("job {} is on two rows of the tracker sync writes: an id names one job; jobs.json and the prep files are not "
+         "written (EMPLOYER_CHECKS may be)")
+NO_PART = ("{}: no employers part, so it holds no company's own keys ({}): this write would drop them; nothing written")
+OWN = ("name", "jobs", DETAILS)  # a company's keys that are not its own facts (the employers part holds the rest)
 
 
 class NewStore(Store):
@@ -471,6 +476,7 @@ class NewStore(Store):
     stages the prep file and makes the row its new summary in place; save writes the changed prep files, then
     jobs.json (newlayout.save)."""
     layout = "new"
+    one_row_an_id = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -733,8 +739,7 @@ class NewStore(Store):
         form = self._load("tracker") if scope == "live" else self._form_all()
         if not expanded:
             return form
-        if self.script:  # a writer's expanded tracker is the one it writes back (track.py sync, which writes
-            sys.exit(READ_ONLY)  # EMPLOYER_CHECKS before the tracker): refused before anything is written
+        # A writer's copy too (0.79.0, track.py sync): every row joined, each company's keys as stored.
         out = {k: copy.deepcopy(v) for k, v in form.items() if k != "companies"}
         out["companies"] = [dict({k: copy.deepcopy(v) for k, v in c.items() if k != "jobs"},
                                  jobs=[copy.deepcopy(self._join(j, False)) for j in c.get("jobs") or []])
@@ -868,7 +873,9 @@ class NewStore(Store):
             self._take(row["id"])  # an archived row of tracker(scope="all"): back among the live ones first
         self._stage(row, job)
 
-    def add(self, company, job):
+    def add(self, company, job, exact=False):
+        """exact (save_tracker, 0.79.0): the company of exactly that name, which save_tracker made; else the first
+        whose name is that ignoring case, as track.py add finds it."""
         form = self._load("tracker")
         if job.get("id") in {r["id"] for r in self.index()}:  # an archived job's id (its twin: id_fault's)
             sys.exit(f"job id {job.get('id')} is an archived job's: records.py reopen {job.get('id')} brings it back; "
@@ -876,7 +883,8 @@ class NewStore(Store):
         fault = nl.id_fault(job.get("id"), self._ids())  # before the row joins the form: nothing is changed
         if fault:
             sys.exit(fault)
-        home = next((c for c in form["companies"] if c.get("name", "").lower() == company.lower()), None)
+        same = (lambda name: name == company) if exact else (lambda name: name.lower() == company.lower())
+        home = next((c for c in form["companies"] if same(c.get("name", ""))), None)
         if home is None:
             home = {"name": company, "jobs": []}
             form["companies"].append(home)
@@ -894,9 +902,28 @@ class NewStore(Store):
             if job_id not in self._staged and row != self._snap.get(job_id) and set(row) - nl.FORM_KEYS:
                 self._stage(row, self.full(row))
 
+    def _employers_part(self):
+        """jobs.json's data with its employers part as the form's companies hold their own keys (0.79.0): a company's
+        keys where they differ, a new company last (one with keys or rows), the part's order kept, a company the form
+        lacks kept. A file with no employers part (a {jobs} home's twin) gets none."""
+        data = self._data["jobs"]
+        if "employers" not in data:
+            keyed = [c.get("name", "") for c in self._data["tracker"].get("companies") or []
+                     if any(k not in OWN for k in c)]
+            if keyed:  # never dropped in silence (0.79.0)
+                sys.exit(NO_PART.format(recordlib.shown(self.env, jobs_path(self.env)), ", ".join(keyed[:5])))
+            return data
+        part = dict(data["employers"])
+        for company in self._data["tracker"].get("companies") or []:
+            name = company.get("name", "")
+            keys = {k: v for k, v in company.items() if k not in OWN}
+            if part.get(name) != keys and (name in part or keys or company.get("jobs")):
+                part[name] = copy.deepcopy(keys)
+        return data if part == data["employers"] else dict(data, employers=part)
+
     def _write(self, pairs, entries, ids, write=True):
         try:  # a PIPELINE entry, a form key or a stored part with no place: named, nothing written
-            new, preps = nl.updated(self._data["jobs"], pairs, entries, self._staged, self._records(), self._snap,
+            new, preps = nl.updated(self._employers_part(), pairs, entries, self._staged, self._records(), self._snap,
                                     self._entries)
             # A job taken back (0.78.0): its prep file from its archive line, before jobs.json (2.7 row 5); a put
             # since gave its own (staged) or took it away.
@@ -936,20 +963,79 @@ class NewStore(Store):
         self._release()
 
     def save_tracker(self, data, ids=()):
-        """An expanded tracker's jobs, each changed one as put, then save. A company's own keys (verdict, hits) are
-        not written here until stage S6: a change of them ends with READ_ONLY before anything is written."""
+        """sync's write (0.79.0): an expanded tracker (tracker(expanded=True) with the run's changes) as one write of
+        jobs.json, one base. Its jobs placed (_place), then each company's own keys into the form (a new company
+        last; a form company data lacks stays), then save: _loose, _settle, _write (the employers part where it
+        differs), _commit, _release. Every refusal (STALE, REFUSED, an id fault) comes before the first file."""
         self._writer()
-        by_name = {c.get("name", ""): c for c in self._load("tracker")["companies"]}
-        form = {j.get("id"): j for _, j in self.pairs()}
-        own = lambda c: {k: v for k, v in c.items() if k not in ("jobs", DETAILS)}  # noqa: E731
-        if any(own(c) != own(by_name.get(c.get("name", ""), {})) for c in data.get("companies") or []):
-            sys.exit(READ_ONLY)
-        for _, job in trackerlib.companies(data):
-            row = form.get(job.get("id"))
-            if row is not None and {k: v for k, v in job.items() if k != DETAILS} != \
-                    {k: v for k, v in self.full(row).items() if k != DETAILS}:
-                self.put(row, job)
+        form = self._load("tracker")
+        if not self._ready:
+            recordlib.check_base(self.env, "jobs", self.base())  # before a put stages anything
+        # Each company of data has its home of exactly its name first, in data's order (a new one last, as today's
+        # tracker appends it): a job is placed there, never under a name that differs only in case.
+        by_name = {c.get("name", ""): c for c in form["companies"]}
+        for company in data.get("companies") or []:
+            name = company.get("name", "")
+            if name not in by_name:
+                by_name[name] = {"name": name, "jobs": []}
+                form["companies"].append(by_name[name])
+        self._place(data)
+        for company in data.get("companies") or []:
+            name = company.get("name", "")
+            home = by_name[name]
+            keys = {k: v for k, v in company.items() if k not in OWN}
+            if {k: v for k, v in home.items() if k not in OWN} != keys:
+                for k in [k for k in home if k not in OWN]:
+                    del home[k]
+                home.update(copy.deepcopy(keys))
         self.save(ids)
+
+    def _place(self, data):
+        """Each job of data into the form: a new one added (at the end of its employer's rows), one under another
+        employer moved there (its stored row to the end of jobs.json's rows, so it reads last under its new employer),
+        a changed one put. No other row moves; a live job data lacks stays. One id on two rows of data ends with one
+        line, nothing written (it cannot come from jobs.json, which holds one row an id)."""
+        form = self._load("tracker")
+        rows = {r.get("id"): (c, r) for c, r in self.pairs()}
+        seen = set()
+        for company in data.get("companies") or []:
+            name = company.get("name", "")
+            for job in company.get("jobs") or []:
+                job_id = job.get("id")
+                if job_id in seen:
+                    sys.exit(TWICE.format(job_id))
+                seen.add(job_id)
+                held = rows.get(job_id)
+                if held is None:
+                    self.add(name, {k: v for k, v in job.items() if k != DETAILS}, exact=True)
+                    continue
+                home, row = held
+                if home.get("name", "") != name:
+                    home["jobs"] = [r for r in home["jobs"] if r is not row]
+                    target = next((c for c in form["companies"] if c.get("name", "") == name), None)
+                    if target is None:
+                        target = {"name": name, "jobs": []}
+                        form["companies"].append(target)
+                    target.setdefault("jobs", []).append(row)
+                    rows[job_id] = (target, row)
+                    stored = self._data["jobs"].get("jobs") or {}
+                    if job_id in stored:
+                        stored[job_id] = stored.pop(job_id)
+                if {k: v for k, v in job.items() if k != DETAILS} != \
+                        {k: v for k, v in self.full(row).items() if k != DETAILS}:
+                    self.put(row, job)
+
+    @property
+    def company_shape(self):
+        """True when jobs.json holds an employers part (0.79.0): the companies' keys have a place, as on a {companies}
+        tracker; the twin of a {jobs} tracker has none, so sync and tune.py take it as a {jobs} tracker."""
+        self._load("tracker")
+        return "employers" in self._data["jobs"]
+
+    def found_fault(self, job_id, added=()):
+        """The one line's reason why a found job may not join jobs.json (newlayout.id_fault against the live, the
+        processes and the archived ids and those added in this run), "" for none."""
+        return nl.id_fault(job_id, self._ids() + list(added))
 
     def save_pipeline(self, pipeline, ids):
         """PIPELINE's changed entries into their rows' process (or processes), then jobs.json: the rows as stored,

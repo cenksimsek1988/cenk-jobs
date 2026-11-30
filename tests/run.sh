@@ -14651,7 +14651,7 @@ check "0.73.0 rules: a guarded or private value never in a brief's file, in ever
 # A folder whose records are jobs.json and prep/<id>.json (newlayout.py) is read through jobstore.py in the form the
 # scripts hold today. h15 holds a job in every status and every row key of design 15's table 4.1; its twin h15n is
 # made by newlayout.convert, the old tracker and PIPELINE removed. Every read command prints the same on both, or its
-# written difference; a write on the twin is refused with one line, exit 1, nothing written.
+# written difference. (0.79.0: the writes it refused here run on the new layout.)
 cat >"$T/s74.py" <<'PYEOF'
 import copy
 import datetime
@@ -15102,23 +15102,11 @@ if cmd == "prepshape":  # s74.py prepshape <twin copy>: a prep file not this plu
             bad.append(f"{name}: exit {code}, {(out + err).strip()[-150:]!r}")
     print("\n".join(bad))
     sys.exit(1 if bad else 0)
-if cmd == "writes":  # s74.py writes <twin>: each write is refused with the one line alone, exit 1, nothing written
+if cmd == "writes":  # s74.py writes <twin>: logins.py sync writes its own file alone
     home = sys.argv[2]
-    lines = os.path.join(os.path.dirname(home), "lines74.txt")
-    with open(lines, "w", encoding="utf-8") as f:
-        f.write('set A1 pending "screened"\n')
-    writes = [("track.py", "sync", lines),
-              ("employer.py", "decide", "Gamma Inc", "exclude"),
-              ("tune.py", "winner", "1", "c1", "--apply")]
     bad = []
-    for argv in writes:
-        before = tree(home)
-        code, out, err = run(home, *argv)
-        alone = out == "" and err.strip() == jobstore.READ_ONLY
-        same = tree(home) == before
-        print(f"{' '.join(argv[:3])}: exit {code}, {'the one line alone' if alone else repr((out + err)[-160:])}, "
-              f"files {'unchanged' if same else 'CHANGED'}")
-        bad += [] if code == 1 and alone and same else [" ".join(argv[:3])]
+    # 0.79.0: track.py sync, employer.py decide and tune.py winner --apply write on the new layout (the 0.79.0
+    # section runs them on both homes); their refusal, checked here before, is gone.
     # logins.py sync reads the jobs through the store (0.75.0, stage S7) and writes its own file, LOGINS, with its
     # change-log line: it goes on, and no file of the application records changes.
     before = tree(home)
@@ -15129,7 +15117,7 @@ if cmd == "writes":  # s74.py writes <twin>: each write is refused with the one 
     fine = code == 0 and not err.strip() and all(k in own for k in moved)
     print(f"logins.py sync: exit {code}, {err.strip().splitlines()[-1:]}, files changed: {moved}")
     bad += [] if fine else ["logins.py sync: its own file only, exit 0"]
-    print("\n".join(f"not refused as it should be: {b}" for b in bad))
+    print("\n".join(bad))
     sys.exit(1 if bad else 0)
 if cmd == "edit":  # s74.py edit <twin copy>: an unknown row key and top key in jobs.json; a prep file changed by hand
     home = sys.argv[2]
@@ -15444,7 +15432,7 @@ check "0.74.0 new layout: every read command prints the same on both homes, or i
     "$PY" -I "$T/eq.py" "$T/h15" "$T/h15n" "$T/w74.py"
 cp "$T/last.out" "$T/eq74.out"
 grep '^eq ' "$T/eq74.out" | sed 's/^/     /'
-check "0.74.0 new layout: a write on the twin is refused with the one line alone, exit 1, no file changed" \
+check "0.74.0 new layout: logins.py sync on the twin writes its own file alone" \
     s74 writes "$T/h15n"
 grep '^listed gap' "$T/last.out" | sed 's/^/     /'
 cp -R "$T/h15n" "$T/h15c"
@@ -17030,13 +17018,10 @@ def touched(pristine, root):
 
 
 def refused(pristine, root):
-    """The forms that write the employers' keys, and split --apply: their one line alone, exit 1, no file moved."""
+    """split --apply: its one line alone, exit 1, no file moved. (0.79.0: sync, decide and tune winner --apply write
+    on the new layout; the 0.79.0 section runs them on both homes.)"""
     home = fresh(pristine, root, "r1")
-    write(os.path.join(root, "sync77.txt"), "x\n")
-    cases = [(("track.py", "sync", os.path.join(root, "sync77.txt")), jobstore.READ_ONLY),
-             (("employer.py", "decide", "Gamma Inc", "exclude"), jobstore.READ_ONLY),
-             (("tune.py", "winner", "1", "c1", "--apply"), jobstore.READ_ONLY),
-             (("track.py", "split", "--apply"), "nothing to split: the records are in the new layout")]
+    cases = [(("track.py", "split", "--apply"), "nothing to split: the records are in the new layout")]
     bad = []
     for command, line in cases:
         before = tree(home)
@@ -17224,23 +17209,22 @@ def taken(pristine, old_pristine, root):
 
 
 def decided(pristine, old_pristine, root):
-    """questions.py record with a decision answer on the new layout: one line naming it before anything is written;
-    the same answers without it are recorded as on today's layout."""
-    new, old = fresh(pristine, root, "q1"), fresh(old_pristine, root, "q2")
+    """questions.py record with a decision answer, and answer of one, on the new layout (0.79.0: employer.py decide
+    runs there): the same exit, lines and records as on today's layout."""
+    bad = []
     folder = os.path.join(root, "answers-q")
     shutil.rmtree(folder, ignore_errors=True)
     write(os.path.join(folder, "answers", "decision-gamma.json"), {"answer": "exclude"})
     write(os.path.join(folder, "answers", "job-g2-onsite.json"), {"answer": "yes"})
-    before = tree(new)
-    code, out, err = run(new, "questions.py", "record", folder)
-    want = ("decision-gamma: a decision answer calls employer.py decide, which the new layout does not take in this "
-            "version: nothing recorded; the other answers can be recorded without it")
-    bad = [] if code == 1 and (out + err).strip() == want and tree(new) == before else [f"record: {code} {err[-160:]}"]
-    os.remove(os.path.join(folder, "answers", "decision-gamma.json"))
-    one, two = run(old, "questions.py", "record", folder), run(new, "questions.py", "record", folder)
-    bad += [] if one[0] == two[0] == 0 and clean(one[1], old) == clean(two[1], new) else [f"without: {one} | {two}"]
-    bad += [f"dump: {d}" for d in dump_diff(dump(old), dump(new))]
-    print(f"record with a decision: exit {code}; without it: exit {one[0]} and {two[0]}")
+    for n, argv in enumerate((("record", folder), ("answer", "decision-gamma", "exclude"))):
+        new, old = fresh(pristine, root, f"q1{n}"), fresh(old_pristine, root, f"q2{n}")
+        one, two = run(old, "questions.py", *argv), run(new, "questions.py", *argv)
+        if one[0] or two[0] or clean(one[1], old) != clean(two[1], new) or clean(one[2], old) != clean(two[2], new):
+            bad.append(f"{argv[0]}: {one[0]} {one[1][-160:]!r} | {two[0]} {two[1][-160:]!r} {two[2][-160:]!r}")
+        bad += [f"{argv[0]}: dump: {d}" for d in dump_diff(dump(old), dump(new))]
+        verdict = load(jobstore.jobs_path(env_of(new)))["employers"]["Gamma Inc"].get("verdict")
+        bad += [] if verdict == "exclude" else [f"{argv[0]}: Gamma Inc's verdict in the employers part: {verdict}"]
+        print(f"questions.py {argv[0]} with a decision: exit {one[0]} and {two[0]}")
     return bad
 
 
@@ -17364,7 +17348,7 @@ check "0.77.0 new layout written: set --file of 50 lines is one write, one chang
     s77 fifty "$T/h77p" "$T/k77"
 check "0.77.0 new layout written: a write of one job leaves the other rows and the file's style byte for byte" \
     s77 keep "$T/h77p" "$T/k77"
-check "0.77.0 new layout: sync, decide, tune winner --apply, split --apply: their one line, nothing written" \
+check "0.77.0 new layout: split --apply: its one line, nothing written" \
     s77 refused "$T/h77p" "$T/k77"
 check "0.77.0 new layout: a row of another shape, an id in two parts, a prep file no JSON: one line; check names it" \
     s77 shapes "$T/h77p" "$T/k77"
@@ -17374,7 +17358,7 @@ check "0.77.0 new layout written: an id that is no safe file name, or another's 
     s77 ids "$T/h77p" "$T/k77"
 check "0.77.0 new layout written: a job added under a processes item's id takes its entry, as on today's layout" \
     s77 taken "$T/h77p" "$T/h77o" "$T/k77"
-check "0.77.0 new layout written: questions.py record with a decision answer: one line first; without it, as today" \
+check "0.77.0 new layout written: questions.py record and answer of a decision answer: as on today's layout" \
     s77 decided "$T/h77p" "$T/h77o" "$T/k77"
 check "0.77.0 new layout written: a prep file's content compared as canonical text; one that is no JSON is said" \
     s77 canon "$T/k77"
@@ -18677,6 +18661,846 @@ check "0.78.0 archive: reopen --apply on an archived job cut after jobs.json: ch
     s78 reopened "$T/h78wn" "$T/k78"
 check "0.78.0 archive: after a sweep the write run of 0.77.0 is equal on both homes (a write takes a job back)" \
     s78 writes "$T/h78w" "$T/h78wn" "$T/in78"
+# --- 0.79.0 (the plan's commit 15, stage S6): sync, decide and tune winner on the new layout ---
+# On the new layout a company's facts are jobs.json's employers part, which every write now keeps as the form's
+# companies hold them: track.py sync, employer.py decide, tune.py winner --apply and a decision answer run there.
+# h79 is 0.77.0's h77 with one sync journal of every kind (s79.py fixture), h79n its twin by convert. The journal
+# runs on both homes and on a swept twin: the same lines, records and queue; then the read run of 0.74.0 and the
+# write run of 0.77.0 after it, before and after a sweep (in the background, alongside the other checks).
+cat >"$T/s79.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import employerlib as el  # noqa: E402
+import jobstore  # noqa: E402
+
+TODAY = datetime.date.today().isoformat()
+TIME = re.compile(r'"at": "[^"]*"')  # a change-log line's time
+
+
+def module(name, stop, argv=None):
+    """An earlier section's helper file run up to its command switch (as s78.py's module)."""
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        src = f.read()
+    ns = {"__name__": name[:-3], "__file__": os.path.join(HERE, name)}
+    saved, sys.argv = sys.argv, argv or sys.argv
+    try:
+        exec(compile(src[:src.index(stop)], name, "exec"), ns)
+    finally:
+        sys.argv = saved
+    return types.SimpleNamespace(**ns)
+
+
+S77 = module("s77.py", "\ncmd = sys.argv[1]\n")
+S78 = module("s78.py", "\ncmd = sys.argv[1]\n")
+S74 = module("s74.py", "\ncmd = sys.argv[1]\n")
+run, clean, tree, moved, fresh, env_of, env_file = S77.run, S77.clean, S77.tree, S77.moved, S77.fresh, S77.env_of, \
+    S77.env_file
+
+
+def day(n):
+    return (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    S77.write(path, data)
+
+
+def apply_dir(home):
+    return os.path.join(home, "apply")
+
+
+def checks_path(home):
+    return os.path.join(apply_dir(home), "employer-checks.json")
+
+
+# --- the fixture: h15 with the 0.77.0 jobs, and one sync journal of every kind (all made up) ------------------------
+def clear(cat):
+    return {"category": cat, "status": "clear", "fact": f"no {cat} tie found", "source_url": "https://example.com/c"}
+
+
+def flagged(cat, level, fact):
+    return {"category": cat, "status": "flagged", "level": level, "fact": fact,
+            "source_url": f"https://example.com/{cat}"}
+
+
+def fit(job_id, title):
+    return {"id": job_id, "title": title, "action": "apply", "read": "full", "must_haves": ["Java"], "gaps": [],
+            "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]}
+
+
+def found_job(job_id, title):
+    return {"id": job_id, "title": title, "url": f"https://example.com/{job_id.lower()}", "status": "found",
+            "date": day(-1), "history": [{"date": day(-1), "status": "found", "outcome": "added"}]}
+
+
+def journal_file(path, results):
+    rows = []
+    for n, (label, value) in enumerate(results, 1):
+        rows += [{"type": "started", "agentId": f"a{n}", "label": label},
+                 {"type": "result", "agentId": f"a{n}", "result": value}]
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def fixture(home, root):
+    """The journal's inputs: EMPLOYER_RULES (climate allows a direct tie and has notes: its second check is due;
+    sexism has notes), TRACKER_SETTINGS merging found79.json, Gamma Inc's flagged sexism finding and Delta Co's
+    application limit (5: its sent jobs reach it, D9 among them, which a sweep archives) in EMPLOYER_CHECKS, and Rho
+    Co (allow), whose one job a sweep archives."""
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("EMPLOYER_RULES=apply/employer-rules.json\nTRACKER_SETTINGS=apply/tracker-settings.json\n")
+    write(os.path.join(apply_dir(home), "employer-rules.json"), {"categories": {
+        "climate": {"action": "allow", "notes": "made-up notes: only a direct polluter counts"},
+        "sexism": {"notes": "made-up notes: a partner's case is no tie"}}})
+    found = os.path.join(root, "found79.json").replace(os.sep, "/")
+    write(os.path.join(apply_dir(home), "tracker-settings.json"), {"sync": {"merge": [[found, "search"]]}})
+    write(found, {"companies": [
+        {"name": "Omicron Co", "jobs": [found_job("M1", "Backend Engineer"), found_job("M12", "Backend Lead")]},
+        {"name": "Sigma Co", "jobs": [found_job("M2", "Java Engineer")]},
+        {"name": "Tau Co", "jobs": [found_job("M3", "Platform Engineer")]},
+        {"name": "Upsilon Co", "jobs": [found_job("M4", "Data Engineer")]},
+        {"name": "Phi Co", "jobs": [found_job("M5", "API Engineer"), found_job("M11", "API Lead")]},
+        {"name": "Chi Co", "jobs": [found_job("M6", "Cloud Engineer")]},
+        {"name": "Beta Ltd", "jobs": [found_job("B1", "Analyst"), found_job("M7", "Analyst III")]},
+        {"name": "Delta Co", "jobs": [found_job("M8", "SRE IV")]},
+        {"name": "Rho Co", "jobs": [found_job("R9", "Tester"), found_job("M9", "QA Lead")]}]})
+    path = os.path.join(apply_dir(home), "targets.json")
+    data = load(path)
+    data["companies"].insert(4, {"name": "Rho Co", "verdict": "allow", "jobs": [{
+        "id": "R9", "title": "Tester", "url": "https://example.com/r9", "status": "skipped", "outcome": "fit: skip",
+        "history": [{"date": day(-8), "status": "skipped", "outcome": "fit: skip"}]}]})
+    write(path, data)
+    data = load(checks_path(home))
+    data["employers"]["Gamma Inc"]["checks"]["sexism"] = dict(
+        {k: v for k, v in flagged("sexism", "direct", "Gamma's partner lost a case").items() if k != "category"},
+        checked=day(-2))
+    data["employers"]["Delta Co"] = {"limit": {"max": 5, "date": day(-1)}}
+    write(checks_path(home), data)
+    every_clear = [clear(c) for c in el.CATEGORIES]
+    journal_file(os.path.join(root, "journal79.jsonl"), [
+        ("excl-screen:Omicron Co", {"verdict": "allow", "checks": every_clear, "ties": ["Omicron's partner"]}),
+        ("prep-fit:Omicron Co", {"company": "Omicron Co", "jobs": [fit("M1", "Backend Engineer"),
+                                                                   dict(fit("M12", "Backend Lead"), review="due")]}),
+        ("excl-screen:Sigma Co", {"verdict": "allow", "checks": [flagged("defence", "direct", "Sigma makes radar")]
+                                  + [clear(c) for c in el.CATEGORIES if c != "defence"]}),
+        ("excl-verify:Sigma Co", {"verdict": "allow", "checks": [flagged("defence", "indirect",
+                                                                         "Sigma sells to a radar maker")]}),
+        ("prep-fit:Sigma Co", {"company": "Sigma Co", "jobs": [fit("M2", "Java Engineer")]}),
+        ("excl-screen:Tau Co", {"verdict": "allow", "checks": [flagged("defence", "direct", "Tau arms a navy")]}),
+        ("excl-judge:Tau Co", {"verdict": "exclude", "checks": [flagged("defence", "direct", "Tau arms a navy")],
+                               "hits": [{"criterion": "A", "finding": "Tau arms a navy"}]}),
+        ("excl-screen:Upsilon Co", {"verdict": "exclude", "hits": [{"criterion": "A",
+                                                                    "finding": "Upsilon makes rockets"}]}),
+        ("excl-quick:Phi Co", {"verdict": "allow", "checks": [clear("human_rights")]}),
+        ("prep-fit:Phi Co", {"company": "Phi Co", "jobs": [fit("M5", "API Engineer"),
+                                                           dict(fit("M11", "API Lead"), read="partial")]}),
+        ("excl-screen:Chi Co", {"verdict": "allow", "checks": [flagged("climate", "direct", "Chi burns coal")]
+                                + [clear(c) for c in el.CATEGORIES if c != "climate"]}),
+        ("prep-fit:Chi Co", {"company": "Chi Co", "jobs": [fit("M6", "Cloud Engineer")]}),
+        ("excl-own:Gamma Inc", {"checks": [{"category": "sexism", "own_level": "none",
+                                            "why": "a partner's case is no tie"}]}),
+        ("prep-fit:Acme Corp", {"company": "Acme Corp", "jobs": [fit("A1", "Tester")]}),
+        ("prep-fit:Delta Co", {"company": "Delta Co", "jobs": [fit("M8", "SRE IV")]}),
+        ("prep-fit:Beta Ltd", {"company": "Beta Ltd", "jobs": [fit("M7", "Analyst III")]}),
+        ("prep-fit:Rho Co", {"company": "Rho Co", "jobs": [fit("M9", "QA Lead")]})])
+
+
+# --- the journal run on both homes -----------------------------------------------------------------------------------
+def sync_lines(home, journal):
+    code, out, err = run(home, "track.py", "sync", journal)
+    return code, clean(out, home).splitlines(), clean(err, home)
+
+
+def dumped(home):
+    """s78.py's dump_all (scope all, by id; the employers part or the tracker's company keys)."""
+    return S78.dump_all(home)
+
+
+def queue(home):
+    code, out, err = run(home, "track.py", "queue")
+    return code, clean(out, home), clean(err, home)
+
+
+def compare_run(old, new, journal, label, listed=()):
+    """sync on both homes: the same exit and lines (the verdicts line too), but the listed lines; the same dump (every
+    job's full form by id, PIPELINE, the logins, the employers' keys); the same queue."""
+    one, two = sync_lines(old, journal), sync_lines(new, journal)
+    bad = []
+    if one[0] or two[0]:
+        bad.append(f"{label}: exit {one[0]} and {two[0]}: {one[2][-160:]} | {two[2][-160:]}")
+    rest = [list(one[1]), list(two[1])]
+    for line in listed:  # each listed line once, out of its side; the rest compared in order and by count
+        side = rest[0 if line[0] == "-" else 1]
+        if line[1:] in side:
+            side.remove(line[1:])
+        else:
+            bad.append(f"{label}: the listed line {line!r} is not printed")
+    if rest[0] != rest[1] or one[2] != two[2]:
+        bad.append(f"{label}: lines {[x for x in rest[0] if x not in rest[1]]} | {[x for x in rest[1] if x not in
+                                                                                   rest[0]]}, stderr "
+                   f"{one[2][-120:]!r} | {two[2][-120:]!r}")
+    d1, d2 = dumped(old), dumped(new)
+    if d1 != d2:
+        bad.append(f"{label}: dump: {S78.dump_diff(d1, d2)}")
+    q1, q2 = queue(old), queue(new)
+    if q1 != q2 or q1[0]:
+        bad.append(f"{label}: queue: {q1[0]} {q1[1][-200:]!r} | {q2[0]} {q2[1][-200:]!r}")
+    return one, two, bad
+
+
+def journal(old, new, root, sweep=""):
+    """The journal run on both homes (sweep: on a swept twin), then sync again: equal. The prepared and held jobs as
+    the fixture wants them: Beta Ltd (exclude) not prepared, its found B1 known; Rho Co (allow) prepared; Delta Co's
+    M8 held by its limit."""
+    old = fresh(old, root, f"jo{sweep}")
+    new = fresh(new, root, f"jn{sweep}")
+    bad = []
+    if sweep:
+        code, _, err = S78.sweep(new)
+        bad += [] if code == 0 else [f"sweep: exit {code}: {err[-160:]}"]
+    journal_path = os.path.join(root, "journal79.jsonl")
+    before_ids = list(load(os.path.join(apply_dir(new), "jobs.json"))["jobs"])
+    one, two, more = compare_run(old, new, journal_path, "first run")
+    bad += more
+    print("lines: " + " / ".join(two[1])[:1600])
+    held = [ln for ln in two[1] if ln.startswith("held: ")]
+    if held != ["held: M8 | Delta Co | Delta Co: 5 of 5 applications sent (its limit)"]:
+        bad.append(f"held lines: {held}")
+    rows = {r["id"]: r for _, r in jobstore.open(env_of(new)).pairs()}
+    if "prep" in jobstore.open(env_of(new)).full(rows["M7"]) or rows["M9"].get("status") != "pending":
+        bad.append(f"M7 {rows['M7'].get('status')}, M9 {rows['M9'].get('status')}")
+    data = load(os.path.join(apply_dir(new), "jobs.json"))
+    tracker = load(os.path.join(apply_dir(old), "targets.json"))["companies"]
+    if [(n, list(k)) for n, k in data["employers"].items()] != \
+            [(c["name"], [k for k in c if k not in ("name", "jobs", "details")]) for c in tracker]:
+        bad.append("the employers part's names or keys are not in today's tracker's order")
+    new_ids = [i for i in data["jobs"] if i not in before_ids]
+    if [i for i in data["jobs"] if i in before_ids] != [i for i in before_ids if i in data["jobs"]] \
+            or list(data["jobs"])[-len(new_ids):] != new_ids:
+        bad.append(f"the rows' order: {list(data['jobs'])}")
+    marks = {i: (data["jobs"][i].get("unread"), data["jobs"][i].get("unreviewed")) for i in ("M11", "M12")}
+    if marks != {"M11": (TODAY, None), "M12": (None, TODAY)}:
+        bad.append(f"unread and unreviewed: {marks}")
+    if sweep and ("B1" in data["jobs"] or "R9" in data["jobs"]):
+        bad.append("an archived job found again came back")
+    if data["employers"]["Chi Co"].get("verdict") != "discuss" or "Epsilon Co" not in data["employers"]:
+        bad.append(f"the employers part: {sorted(data['employers'])}")
+    held_files = (S77.tree(new), S77.tree(old))
+    _, _, more = compare_run(old, new, journal_path, "sync again")
+    bad += more
+    if moved(held_files[0], S77.tree(new)) != ["apply/usage-log.jsonl"] \
+            and moved(held_files[0], S77.tree(new)) != []:
+        bad.append(f"sync again wrote: {moved(held_files[0], S77.tree(new))}")
+    return bad
+
+
+def extras(old, new, root, sweep=""):
+    """On the journal's results: employer.py recheck-running, then sync again; overrides in TRACKER_SETTINGS; a found
+    job whose id is another employer's (the one listed difference: the old tracker gets a second row of that id)."""
+    old, new = fresh(old, root, f"xo{sweep}"), fresh(new, root, f"xn{sweep}")
+    bad = []
+    if sweep:
+        S78.sweep(new)
+    journal_path = os.path.join(root, "journal79.jsonl")
+    bad += compare_run(old, new, journal_path, "journal")[2]
+    r1, r2 = run(old, "employer.py", "recheck-running"), run(new, "employer.py", "recheck-running")
+    if r1[0] or r2[0] or clean(r1[1], old) != clean(r2[1], new):
+        bad.append(f"recheck-running: {r1[0]} {r1[1][-160:]!r} | {r2[0]} {r2[1][-160:]!r}")
+    if load(checks_path(old)) != load(checks_path(new)):
+        bad.append("recheck-running: EMPLOYER_CHECKS differ")
+    bad += compare_run(old, new, journal_path, "after recheck-running")[2]
+    for home in (old, new):
+        settings = os.path.join(apply_dir(home), "tracker-settings.json")
+        data = load(settings)
+        data["sync"].update(verdict_overrides={"Phi Co": ["exclude", "made-up reason"]},
+                            exclude_overrides={"Sigma Co": "made-up reason"})
+        write(settings, data)
+    bad += compare_run(old, new, journal_path, "overrides")[2]
+    dup = os.path.join(root, f"dup79{sweep}.json")
+    write(dup, {"companies": [{"name": "Omicron Co", "jobs": [found_job("A1", "Tester"), found_job("D9", "SRE III"),
+                                                               found_job("M10", "Staff Engineer")]}]})
+    for home in (old, new):
+        settings = os.path.join(apply_dir(home), "tracker-settings.json")
+        data = load(settings)
+        data["sync"]["merge"].append([dup.replace(os.sep, "/"), "search"])
+        write(settings, data)
+    shown = dup.replace(os.sep, "/")
+    listed = [f"+sync: A1 in {shown} is already Acme Corp's job: not added",
+              f"+sync: D9 in {shown} is already Delta Co's job: not added"]
+    one, two, more = compare_run(old, new, journal_path, "another employer's id", listed)
+    # The dump differs there by the old tracker's second rows A1 and D9 (Omicron Co's), which the twin never holds.
+    bad += [m for m in more if not m.startswith("another employer's id: dump: ")]
+    diff = S78.dump_diff(dumped(old), dumped(new))
+    if diff != ["job A1", "job D9"]:
+        bad.append(f"another employer's id: the dumps differ by {diff}, not by the old tracker's second A1 and D9")
+    rows = [r["id"] for c, r in jobstore.open(env_of(old)).pairs() if c["name"] == "Omicron Co"]
+    twin = [r["id"] for c, r in jobstore.open(env_of(new)).pairs() if c["name"] == "Omicron Co"]
+    if rows != ["M1", "M12", "A1", "D9", "M10"] or twin != ["M1", "M12", "M10"]:
+        bad.append(f"Omicron Co's rows: {rows} | {twin}")
+    print(f"another employer's id: the old home's Omicron Co {rows}, the twin's {twin}")
+    return bad
+
+
+def faults(twin, root):
+    """STALE (jobs.json moved between sync's read and its write) and REFUSED (a stored row with a part the form
+    cannot hold, which the run rebuilds): one line, no prep file and no jobs.json written (the loop's employer
+    records are written before, as today's layout writes them before its tracker). A cut after the first prep file,
+    before jobs.json: the reads go on, records.py check names it, sync again ends where an uncut run ends."""
+    loop = ["apply/changes.jsonl", "apply/employer-checks.json"]
+    bad = []
+    journal_path = os.path.join(root, "journal79.jsonl")
+    home = fresh(twin, root, "st79")
+    before = tree(home)
+    code, out, err = S77.wrapped(home, "stale", "put", "track.py", "sync", journal_path)
+    got = moved(before, tree(home))
+    print(f"STALE: exit {code}, {err.strip()[-100:]!r}, moved {got}")
+    if code != 3 or err.strip() != S77.STALE or got != loop + ["apply/jobs.json"]:
+        bad.append(f"STALE: exit {code}, {err[-160:]!r}, moved {got}")
+    home = fresh(twin, root, "rf79")
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    data["jobs"]["A1"]["bogus"] = 1
+    write(path, data)
+    before = tree(home)
+    code, out, err = run(home, "track.py", "sync", journal_path)
+    want = ("REFUSED: apply/jobs.json: A1: its stored bogus has no place in the form, so this write would drop it: put "
+            "the row right by hand")
+    print(f"REFUSED: exit {code}, {err.strip()[:100]!r}")
+    if code != 1 or err.strip() != want or moved(before, tree(home)) != loop:
+        bad.append(f"REFUSED: exit {code}, {err[-200:]!r}, moved {moved(before, tree(home))}")
+    whole, home = fresh(twin, root, "cw79"), fresh(twin, root, "cc79")
+    code, _, err = run(whole, "track.py", "sync", journal_path)
+    bad += [] if code == 0 else [f"the uncut run exits {code}: {err[-160:]}"]
+    before = tree(home)
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", os.path.join(SCRIPTS, "track.py"),
+                        "sync", journal_path, "--env", env_file(home)], capture_output=True, text=True,
+                       env=S77.child_env(home), cwd=root)
+    code, err = p.returncode, p.stderr
+    got = moved(before, tree(home))
+    print(f"cut after the first prep file: exit {code}, moved {got}")
+    if code != 99 or len(got) != 3 or got[:2] != loop or not got[2].startswith("apply/prep/"):
+        bad.append(f"the cut: exit {code}, moved {got}, {err[-160:]}")
+    for argv in (("track.py", "list"), ("track.py", "summary"), ("track.py", "queue")):
+        code, out, err = run(home, *argv)
+        if code or "Traceback" in out + err:
+            bad.append(f"after the cut: {' '.join(argv)} exits {code}: {err[-160:]}")
+    check = [ln for ln in run(home, "records.py", "check")[1].splitlines() if ln.startswith("check: prep")]
+    if len(check) != 1:
+        bad.append(f"after the cut, records.py check: {check}")
+    code, _, err = run(home, "track.py", "sync", journal_path)
+    bad += [] if code == 0 else [f"sync again exits {code}: {err[-160:]}"]
+    if dumped(home) != dumped(whole):
+        bad.append(f"after sync again: {S78.dump_diff(dumped(whole), dumped(home))}")
+    left = [k for k in tree(home) if k.endswith(".tmp")]
+    return bad + ([f"tmp files left: {left}"] if left else [])
+
+
+def placed(old, twin, root):
+    """st.save_tracker of an expanded tracker in which a job was added (with its prep, under a known employer and a
+    new one, the new one with keys), or moved to another employer (it reads last there): written on both homes alike
+    (s77.py's dump, the rows in their order, the employers' keys). A live job the tracker lacks is never deleted on
+    the new layout (the old side writes its tracker whole, as today)."""
+    bad = []
+    for case in ("add", "move", "missing"):
+        one, two = fresh(old, root, f"pl79{case}o"), fresh(twin, root, f"pl79{case}n")
+        for home in (one, two):
+            st = jobstore.open(env_of(home), write="s79.py")
+            data = st.tracker(expanded=True)
+            by_name = {c["name"]: c for c in data["companies"]}
+            if case == "add":
+                by_name["Acme Corp"]["jobs"].append({
+                    "id": "P1", "title": "Prepared", "url": "https://example.com/p1", "status": "pending",
+                    "outcome": "fit: apply", "setup": "remote", "prep": {"grade": "high", "action": "apply"}})
+                data["companies"].append({"name": "Pi Co", "origin": "search", "jobs": [{
+                    "id": "P2", "title": "Tester", "outcome": "", "url": "https://example.com/p2", "status": "found"}]})
+            elif case == "move":
+                acme = by_name["Acme Corp"]["jobs"]
+                by_name["Gamma Inc"]["jobs"].append(acme.pop(next(i for i, j in enumerate(acme) if j["id"] == "A3")))
+            else:
+                by_name["Delta Co"]["jobs"] = [j for j in by_name["Delta Co"]["jobs"] if j["id"] != "D2"]
+            st.ready()
+            st.save_tracker(data)
+        if case != "missing" and S77.dump(one) != S77.dump(two):
+            bad.append(f"{case}: {S77.dump_diff(S77.dump(one), S77.dump(two))}")
+        stored = load(os.path.join(apply_dir(two), "jobs.json"))
+        if case == "add" and (not stored["jobs"].get("P1", {}).get("prep_hash")
+                              or stored["employers"].get("Pi Co") != {"origin": "search"}):
+            bad.append(f"add: P1 {stored['jobs'].get('P1')}, Pi Co {stored['employers'].get('Pi Co')}")
+        if case == "move" and (stored["jobs"]["A3"]["employer"] != "Gamma Inc" or list(stored["jobs"])[-1] != "A3"):
+            bad.append(f"move: A3 {stored['jobs']['A3'].get('employer')}, last {list(stored['jobs'])[-1]}")
+        if case == "missing" and ("D2" not in stored["jobs"] or S77.dump(two) != S77.dump(twin)):
+            bad.append("missing: the twin lost D2, or its records moved")
+        print(f"{case}: written on both; " + ("D2 kept on the twin" if case == "missing" else "the same dump"))
+    return bad
+
+
+def decided(old, twin, root, sweep=""):
+    """employer.py decide on both homes (sweep: on a swept twin, where Beta Ltd's jobs are all archived): the same
+    lines, EMPLOYER_CHECKS and records; allow on one category keeps an excluded employer's exclude; a company with no
+    job (Epsilon Co) takes its decision. import-tracker on both: the same lines and EMPLOYER_CHECKS."""
+    one, two = fresh(old, root, f"do79{sweep}"), fresh(twin, root, f"dn79{sweep}")
+    bad = []
+    if sweep:
+        S78.sweep(two)
+    for argv in (("decide", "Beta Ltd", "allow", "defence"), ("decide", "Epsilon Co", "exclude"),
+                 ("decide", "Gamma Inc", "exclude"), ("decide", "Kappa Works", "allow"), ("import-tracker",)):
+        r1, r2 = run(one, "employer.py", *argv), run(two, "employer.py", *argv)
+        print(f"{' '.join(argv)}: exit {r1[0]} and {r2[0]}, {r2[1].strip()[-80:]!r}")
+        if r1[0] or r2[0] or clean(r1[1], one) != clean(r2[1], two) or r1[2] != r2[2]:
+            bad.append(f"{' '.join(argv)}: {r1} | {r2}")
+        if load(checks_path(one)) != load(checks_path(two)):
+            bad.append(f"{' '.join(argv)}: EMPLOYER_CHECKS differ")
+        if dumped(one) != dumped(two):
+            bad.append(f"{' '.join(argv)}: {S78.dump_diff(dumped(one), dumped(two))}")
+    part = load(os.path.join(apply_dir(two), "jobs.json"))["employers"]
+    if (part["Beta Ltd"].get("verdict"), part["Epsilon Co"].get("verdict"), part["Gamma Inc"].get("verdict")) != \
+            ("exclude", "exclude", "exclude") or "decided" not in part["Epsilon Co"]:
+        bad.append(f"the employers part: {part['Beta Ltd']}, {part['Epsilon Co']}, {part['Gamma Inc']}")
+    return bad
+
+
+def tuned(r490, root):
+    """tune.py winner --apply on the new layout (its refusal gone): a copy of 0.49.0's tune home with its new high fit
+    (Kappa Works) not in the tracker yet, and its twin: the same lines, the same records after it."""
+    old = fresh(r490, root, "tu79")
+    path = os.path.join(apply_dir(old), "targets.json")
+    data = load(path)
+    data["companies"] = [c for c in data["companies"] if c["name"] != "Kappa Works"]
+    write(path, data)
+    new = fresh(old, root, "tn79")
+    import newlayout as nl
+    nl.convert(jobstore.open(env_of(old), layout="old"), apply_dir(new))
+    for name in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(apply_dir(new), name))
+    bad = []
+    outs = []
+    for home in (old, new):
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "tune.py"), "winner", "1", "wide", "--apply",
+                            "--env", env_file(home)], capture_output=True, text=True, env=S77.child_env(home),
+                           cwd=root)
+        outs.append((p.returncode, clean(p.stdout, home), clean(p.stderr, home)))
+    print(f"tune winner --apply: exit {outs[0][0]} and {outs[1][0]}; {outs[1][1].strip().splitlines()[-2:]}")
+    if outs[0] != outs[1] or outs[0][0] or "added 1 found job(s)" not in outs[1][1]:
+        bad.append(f"tune winner: {outs}")
+    if dumped(old) != dumped(new):
+        bad.append(f"tune winner: {S78.dump_diff(dumped(old), dumped(new))}")
+    return bad
+
+
+def twin_of(old, root, name):
+    """A twin of an old home made as s74.py twin makes it (convert, the old files removed)."""
+    import newlayout as nl
+    new = fresh(old, root, name)
+    nl.convert(jobstore.open(env_of(old), layout="old"), apply_dir(new))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(apply_dir(new), f))
+    shutil.rmtree(os.path.join(apply_dir(new), "details"), ignore_errors=True)
+    return new
+
+
+def settle(home, merge, results, root, name):
+    """TRACKER_SETTINGS merging these found files alone; a journal of these results; its path."""
+    write(os.path.join(apply_dir(home), "tracker-settings.json"),
+          {"sync": {"merge": [[m.replace(os.sep, "/"), "search"] for m in merge]}})
+    path = os.path.join(root, f"{name}.jsonl")
+    journal_file(path, results)
+    return path
+
+
+def cases(old, root):
+    """Names that differ only in case (Kilo Ltd, excluded, and KILO LTD found; Lima Co and lima co both in the
+    tracker, a job found for the second); a merge file with each bad id among good jobs (twice under one employer, a
+    file name it cannot be, another id ignoring case, an archived id for a company new to the form); a new company with
+    no job before one with a job. On both homes: the good jobs added alike, the bad ones named in one line each (the
+    old tracker adds them: listed), the next sync prints the same and still works."""
+    bad = []
+    base = fresh(old, root, "cs79")
+    path = os.path.join(apply_dir(base), "targets.json")
+    data = load(path)
+    data["companies"] += [
+        {"name": "Kilo Ltd", "verdict": "exclude", "jobs": [dict(found_job("K1", "Tester"), status="excluded")]},
+        {"name": "Lima Co", "verdict": "allow", "jobs": [dict(found_job("L1", "Tester"), status="skipped")]},
+        {"name": "lima co", "verdict": "discuss", "jobs": [dict(found_job("L2", "Tester"), status="skipped")]}]
+    write(path, data)
+    new = twin_of(base, root, "cs79n")
+    one = fresh(base, root, "cs79o")
+    merge = os.path.join(root, "cases79.json")
+    write(merge, {"companies": [
+        {"name": "KILO LTD", "jobs": [found_job("K2", "Engineer")]},
+        {"name": "lima co", "jobs": [found_job("L3", "Engineer")]},
+        {"name": "Nova Co", "jobs": []},
+        {"name": "Oslo Co", "jobs": [found_job("O1", "Engineer"), found_job("O1", "Engineer"),
+                                     found_job("x/y", "Engineer"), found_job("a1", "Engineer"),
+                                     found_job("D9", "Engineer"), found_job("O2", "Engineer")]}]})
+    results = [("prep-fit:KILO LTD", {"company": "KILO LTD", "jobs": [fit("K2", "Engineer")]}),
+               ("prep-fit:lima co", {"company": "lima co", "jobs": [fit("L3", "Engineer")]}),
+               ("prep-fit:Oslo Co", {"company": "Oslo Co", "jobs": [fit("O2", "Engineer")]})]
+    journal_path = None
+    for home in (one, new):
+        journal_path = settle(home, [merge], results, root, "cases79")
+    shown = merge.replace(os.sep, "/")
+    taken = " is no job id jobs.json takes (a file name, no other id ignoring case): not added"
+    bad_ids = [f"+sync: 'x/y' in {shown}{taken}", f"+sync: 'a1' in {shown}{taken}",
+               f"+sync: D9 in {shown} is already Delta Co's job: not added"]
+    for n, label in enumerate(("first run", "next run")):
+        # Listed: the bad ids' lines (O1's second occurrence only in the first run: then O1 is a known row).
+        listed = ([f"+sync: O1 in {shown} comes twice in this run: not added"] if not n else []) + bad_ids
+        first, second, more = compare_run(one, new, journal_path, label, listed)
+        bad += [m for m in more if ": dump: " not in m]
+        diff = S78.dump_diff(dumped(one), dumped(new))
+        # The old tracker holds the bad ids' rows (x/y, a1, D9 again; O1 twice, one id in the dump), which the twin
+        # never takes.
+        if diff != ["job D9", "job a1", "job x/y"]:
+            bad.append(f"{label}: the dumps differ by {diff}")
+        again = [ln for ln in second[1] if "already" in ln and ("K2" in ln or "L3" in ln)]
+        if again:
+            bad.append(f"{label}: {again}")
+    stored = load(os.path.join(apply_dir(new), "jobs.json"))
+    names = list(stored["employers"])
+    if stored["jobs"]["K2"]["employer"] != "KILO LTD" or stored["jobs"]["L3"]["employer"] != "lima co" \
+            or names != [c["name"] for c in load(os.path.join(apply_dir(one), "targets.json"))["companies"]]:
+        bad.append(f"the employers: K2 {stored['jobs']['K2']['employer']}, L3 {stored['jobs']['L3']['employer']}, "
+                   f"part {names}")
+    print(f"cases: the part {names[-6:]}; Oslo Co's rows on the twin "
+          f"{[i for i, r in stored['jobs'].items() if r['employer'] == 'Oslo Co']}")
+    return bad
+
+
+def flat(old, root, r490):
+    """A {jobs} home and its twin (jobs.json with no employers part): sync ends with today's line, nothing written;
+    decide writes EMPLOYER_CHECKS alone; tune.py winner --apply adds its high fit and takes no sync, on both."""
+    bad = []
+    new = twin_of(old, root, "fl79n")
+    one = fresh(old, root, "fl79o")
+    journal_path = os.path.join(root, "flat79.jsonl")
+    journal_file(journal_path, [("prep-fit:Acme Corp", {"company": "Acme Corp", "jobs": [fit("F2", "Analyst")]})])
+    for argv in (("track.py", "sync", journal_path), ("employer.py", "decide", "Acme Corp", "exclude")):
+        before = tree(new)
+        r1, r2 = run(one, *argv), run(new, *argv)
+        print(f"{' '.join(argv[:2])}: exit {r1[0]} and {r2[0]}, {(r2[1] + r2[2]).strip()[-90:]!r}")
+        if (r1[0], clean(r1[1], one), clean(r1[2], one)) != (r2[0], clean(r2[1], new), clean(r2[2], new)):
+            bad.append(f"{' '.join(argv[:2])}: {r1} | {r2}")
+        if S74.full_diff(one, new, True):
+            bad.append(f"{' '.join(argv[:2])}: {S74.full_diff(one, new, True)}")
+        if argv[1] == "sync" and (r2[0] != 1 or tree(new) != before):
+            bad.append("sync on the twin of a {jobs} home: not refused, or a file moved")
+        if "employers" in load(os.path.join(apply_dir(new), "jobs.json")):
+            bad.append(f"{' '.join(argv[:2])}: an employers part made")
+    if load(checks_path(one)) != load(checks_path(new)):
+        bad.append("decide: EMPLOYER_CHECKS differ")
+    # tune.py winner on a {jobs} copy of the 0.49.0 tune home, Kappa Works' fit left out, and its twin.
+    tune_old = fresh(r490, root, "ft79o")
+    path = os.path.join(apply_dir(tune_old), "targets.json")
+    data = load(path)
+    rows = []
+    for c in data["companies"]:
+        if c["name"] == "Kappa Works":
+            continue
+        for j in c.get("jobs") or []:
+            j = {("note" if k == "outcome" else k): v for k, v in j.items()}
+            if isinstance(j.get("history"), list):
+                j["history"] = [{("note" if k == "outcome" else k): v for k, v in h.items()} for h in j["history"]]
+            rows.append(dict(j, company=c["name"]))
+    write(path, {"jobs": rows})
+    tune_new = twin_of(tune_old, root, "ft79n")
+    outs = []
+    for home in (tune_old, tune_new):
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "tune.py"), "winner", "1", "wide", "--apply",
+                            "--env", env_file(home)], capture_output=True, text=True, env=S77.child_env(home),
+                           cwd=root)
+        outs.append((p.returncode, clean(p.stdout, home), clean(p.stderr, home)))
+    print(f"tune winner on a {{jobs}} home: exit {outs[0][0]} and {outs[1][0]}; {outs[1][1].splitlines()[-3:]}")
+    if outs[0] != outs[1] or outs[0][0] or "a flat tracker takes no sync" not in outs[1][1]:
+        bad.append(f"tune winner: {outs}")
+    # Each job's full row equal; a prepared job's flat row (J1's) resolves its prepared title, apply_url, platform and
+    # needs on the twin's {companies} form, as 0.74.0's twin of a {jobs} home does: not this release's.
+    rows = [d for d in S74.full_diff(tune_old, tune_new, True) if not d[0].endswith(" (flat)")]
+    if rows:
+        bad.append(f"tune winner: {rows}")
+    return bad
+
+
+def ended(old, twin, root):
+    """On a swept twin: a journal result for an archived job (D1, Delta Co's, swept) changes nothing there, while the
+    old home's ended row takes the prep (listed: taking archived jobs back at a re-sync would undo the archive); a
+    missing index stops sync with its one line, nothing written (EMPLOYER_CHECKS neither); a save_tracker whose
+    tracker holds an archived job is refused before any file."""
+    bad = []
+    one, new = fresh(old, root, "en79o"), fresh(twin, root, "en79n")
+    S78.sweep(new)
+    journal_path = os.path.join(root, "ended79.jsonl")
+    journal_file(journal_path, [("prep-fit:Delta Co", {"company": "Delta Co", "jobs": [fit("D1", "Tester")]})])
+    _, _, more = compare_run(one, new, journal_path, "an archived job's result")
+    bad += [m for m in more if ": dump: " not in m]
+    diff = S78.dump_diff(dumped(one), dumped(new))
+    if diff != ["job D1"]:
+        bad.append(f"an archived job's result: the dumps differ by {diff}, not by D1 alone")
+    home = fresh(new, root, "ni79")
+    os.remove(os.path.join(apply_dir(home), "archive", "index.tsv"))
+    before = tree(home)
+    code, out, err = run(home, "track.py", "sync", os.path.join(root, "journal79.jsonl"))
+    print(f"no index: exit {code}, {(out + err).strip()[-90:]!r}")
+    if code != 1 or (out + err).strip() != S78.MISSING_INDEX or tree(home) != before:
+        bad.append(f"no index: exit {code}, {(out + err).strip()[-160:]!r}, moved {moved(before, tree(home))}")
+    home = fresh(new, root, "sa79")
+    before = tree(home)
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "archived", home], capture_output=True,
+                       text=True, env=S77.child_env(home), cwd=root)
+    want = "job id D1 is an archived job's: records.py reopen D1 brings it back; this job is not written"
+    if p.returncode != 1 or p.stderr.strip() != want or tree(home) != before:
+        bad.append(f"save_tracker of an archived job: exit {p.returncode}, {p.stderr[-160:]!r}")
+    return bad
+
+
+def keep(twin, root):
+    """A sync that changes one company (Epsilon Co: a quick check) and one job (A1: its prep) leaves every other
+    employer's object and every other row byte for byte, and the change log names A1 alone."""
+    home = fresh(twin, root, "kp79")
+    journal_path = settle(home, [], [("excl-quick:Epsilon Co", {"verdict": "allow", "checks": [clear("defence")]}),
+                                     ("prep-fit:Acme Corp", {"company": "Acme Corp", "jobs": [fit("A1", "Tester")]})],
+                          root, "keep79")
+    path = os.path.join(apply_dir(home), "jobs.json")
+    with open(path, "rb") as f:
+        raw = f.read()
+    before, logged = json.loads(raw), len(S77.changes(home))
+    code, _, err = run(home, "track.py", "sync", journal_path)
+    with open(path, "rb") as f:
+        new_raw = f.read()
+    after = json.loads(new_raw)
+    rebuilt = dict(before, employers=dict(before["employers"], **{"Epsilon Co": after["employers"]["Epsilon Co"]}),
+                   jobs=dict(before["jobs"], A1=after["jobs"]["A1"]))
+    same = S77.rl._text(rebuilt, S77.rl._style(raw)).encode("utf-8") == new_raw
+    log = [c["ids"] for c in S77.changes(home)[logged:] if c["file"] == "apply/jobs.json"]
+    print(f"keep: exit {code}, the rest byte for byte: {same}, logged {log}")
+    if code or not same or log != [["A1"]] or after["employers"]["Epsilon Co"] == before["employers"]["Epsilon Co"]:
+        return [f"keep: exit {code}, {same}, {log}, {err[-160:]!r}"]
+    return []
+
+
+def archived_put(home):
+    """s79.py archived <swept home>: a save_tracker whose tracker holds an archived job (D1), in-process."""
+    st = jobstore.open(env_of(home), write="s79.py")
+    data = st.tracker(expanded=True)
+    import newlayout as nl
+    line = next(x for x in nl_months(home) if x["id"] == "D1")
+    delta = next(c for c in data["companies"] if c["name"] == "Delta Co")
+    delta["jobs"].append(nl.to_form("D1", line["row"]).row)
+    st.ready()
+    st.save_tracker(data)
+
+
+def nl_months(home):
+    import newlayout as nl
+    return [x for m in nl.months(apply_dir(home)) for x in nl.read_month(apply_dir(home), m)]
+
+
+# --- the read run of 0.74.0 and the write run of 0.77.0 after the journal, before and after a sweep ------------------
+def reads(old, new, wrap, root, out_file, sweep=""):
+    """The read run of 0.74.0 on the old home and the twin after the journal (sweep: the twin swept first, with s78.py's
+    month counts): equal, or its own pin."""
+    journal_path = os.path.join(root, "journal79.jsonl")
+    for home in (old, new):
+        run(home, "track.py", "sync", journal_path)
+    if sweep:
+        S78.sweep(new)
+        bad = S78.eq_after(old, new, wrap)
+    else:
+        bad = []
+        for label, state, _, lines in S78.eq_run(old, new, wrap):
+            print(f"r79 {label}: {state}" + "".join(f"\n    {ln}" for ln in lines[:16]))
+            bad += [] if state in ("equal", "listed") else [f"{label}: {state}"]
+    with open(out_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(bad) + f"\nexit {1 if bad else 0}\n")
+    return bad
+
+
+def writes(old, new, root, out_file, sweep=""):
+    """The write run of 0.77.0 (s78.py's write_run) after the journal (sweep: on the swept twin): equal."""
+    journal_path = os.path.join(root, "journal79.jsonl")
+    for home in (old, new):
+        run(home, "track.py", "sync", journal_path)
+    if sweep:
+        S78.sweep(new)
+    bad = S78.write_run(old, new, root)
+    with open(out_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(bad) + f"\nexit {1 if bad else 0}\n")
+    return bad
+
+
+# --- today's layout as 0.78.0 writes it (CENK_JOBS_OLD_SCRIPTS: the earlier release's scripts folder) --------------
+def timeless(home):
+    """{path: its text with each time of day as <time>} of every file under home (questions.json's noted_at)."""
+    out = {}
+    for base, _, names in os.walk(home):
+        for name in names:
+            path = os.path.join(base, name)
+            with open(path, "rb") as f:
+                text = f.read().decode("utf-8", "replace")
+            out[os.path.relpath(path, home).replace(os.sep, "/")] = CLOCK.sub("<time>", text)
+    return out
+
+
+CLOCK = re.compile(r"T\d{2}:\d{2}:\d{2}(\.\d+)?Z?")
+
+
+def same_bytes(old, root, scripts, r490):
+    """On today's layout, by these scripts and by the earlier release's: the journal run, sync again, sync with
+    overrides in the settings, employer.py decide (allow on a category, a company with no job), recheck-running, a
+    decision answer (questions.py record), and tune.py winner --apply on a copy of the 0.49.0 tune home: the same
+    printed lines and files byte for byte, the change log too but for its time field."""
+    bad, homes, printed = [], [], []
+    answers = os.path.join(root, "answers79")
+    write(os.path.join(answers, "answers", "decision-gamma.json"), {"answer": "exclude"})
+    for name, folder in (("now", SCRIPTS), ("before", scripts)):
+        home, tuned_home = fresh(old, root, f"by79{name}"), fresh(r490, root, f"bt79{name}")
+        lines = []
+        for argv, where in ((("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
+                            (("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
+                            (("overrides",), home),
+                            (("track.py", "sync", os.path.join(root, "journal79.jsonl")), home),
+                            (("employer.py", "decide", "Beta Ltd", "allow", "defence"), home),
+                            (("employer.py", "decide", "Epsilon Co", "exclude"), home),
+                            (("employer.py", "recheck-running"), home), (("questions.py", "record", answers), home),
+                            (("tune.py", "winner", "1", "wide", "--apply"), tuned_home)):
+            if argv == ("overrides",):
+                settings = os.path.join(apply_dir(home), "tracker-settings.json")
+                data = load(settings)
+                data["sync"].update(verdict_overrides={"Phi Co": ["exclude", "made-up reason"]},
+                                    exclude_overrides={"Sigma Co": "made-up reason"})
+                write(settings, data)
+                continue
+            p = subprocess.run([sys.executable, "-I", os.path.join(folder, argv[0]), *argv[1:], "--env",
+                                env_file(where)], capture_output=True, text=True, env=S77.child_env(where), cwd=root)
+            bad += [] if p.returncode == 0 else [f"{' '.join(argv[:2])} by {name}: exit {p.returncode}"]
+            lines.append((p.returncode, clean(p.stdout, where).replace(f"bt79{name}", "bt79").replace(
+                f"by79{name}", "by79"), clean(p.stderr, where)))
+        printed.append(lines)
+        homes += [home, tuned_home]
+    if printed[0] != printed[1]:
+        bad.append(f"the printed lines differ: {[(a, b) for a, b in zip(*printed) if a != b][:2]}")
+    pairs = [(homes[0], homes[2]), (homes[1], homes[3])]
+    trees = []
+    for one, two in pairs:
+        a, b = ({k: v for k, v in timeless(h).items() if not k.endswith(("changes.jsonl", "usage-log.jsonl"))
+                 and "/tune/" not in "/" + k} for h in (one, two))
+        trees.append((a, b))
+    homes = [homes[0], homes[2]]
+    logs = []
+    for h in homes:
+        with open(os.path.join(apply_dir(h), "changes.jsonl"), encoding="utf-8") as f:
+            logs.append(TIME.sub('"at": ""', f.read()))
+    for (a, b), label in zip(trees, ("the journal home", "the tune home")):
+        print(f"today's layout, {label}: {len(a)} files {'equal' if a == b else 'DIFFER'}")
+        bad += [] if a == b else [f"{label}: {moved(a, b)}"]
+    print(f"the change log {'equal' if logs[0] == logs[1] else 'DIFFERS'} ({logs[0].count(chr(10))} lines); the "
+          f"printed lines {'equal' if printed[0] == printed[1] else 'DIFFER'}")
+    bad += [] if logs[0] == logs[1] else ["the change log differs"]
+    return bad
+
+
+def wrap(script, args):
+    """Run a script in-process with newlayout.write_raw exiting 99 right after its first file (sync's cut after the
+    first prep file, before jobs.json)."""
+    import runpy
+    import newlayout as nl
+    real = nl.write_raw
+
+    def once(path, raw):
+        real(path, raw)
+        raise SystemExit(99)
+    nl.write_raw = once
+    sys.argv = [script, *args]
+    runpy.run_path(script, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[3:])
+    sys.exit(0)
+if cmd == "fixture":  # s79.py fixture <home> <input folder>
+    fixture(sys.argv[2], sys.argv[3])
+    sys.exit(0)
+if cmd == "archived":  # s79.py archived <swept home>
+    archived_put(sys.argv[2])
+    sys.exit(0)
+TESTS = {"journal": journal, "extras": extras, "faults": faults, "placed": placed, "decided": decided,
+         "cases": cases, "flat": flat, "ended": ended, "keep": keep,
+         "tuned": tuned, "reads": reads, "writes": writes, "bytes": same_bytes}
+found = TESTS[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s79() { "$PY" -I "$T/s79.py" "$@"; }
+mkhome "$T/h79" old
+s74 build "$T/h79"
+s77 fixture "$T/h79" "$T/in79"
+s79 fixture "$T/h79" "$T/in79"
+cp -R "$T/h79" "$T/h79n"
+s74 twin "$T/h79" "$T/h79n" >/dev/null 2>&1
+mkdir -p "$T/k79"
+use "$T/h79n"
+[ -f "$T/jd74.txt" ] || awk 'BEGIN { for (i = 0; i < 40; i++) printf "The posting text. " }' >"$T/jd74.txt"
+# The read run and the write run after the journal, before and after a sweep, on copies, in the background.
+for n79 in r1 r2 w1 w2; do cp -R "$T/h79" "$T/$n79-o"; cp -R "$T/h79n" "$T/$n79-n"; done
+s79 reads "$T/r1-o" "$T/r1-n" "$T/w78.py" "$T/in79" "$T/r79-1.res" >"$T/r79-1.out" 2>&1 &
+s79 reads "$T/r2-o" "$T/r2-n" "$T/w78.py" "$T/in79" "$T/r79-2.res" sweep >"$T/r79-2.out" 2>&1 &
+s79 writes "$T/w1-o" "$T/w1-n" "$T/in79" "$T/w79-1.res" >"$T/w79-1.out" 2>&1 &
+s79 writes "$T/w2-o" "$T/w2-n" "$T/in79" "$T/w79-2.res" sweep >"$T/w79-2.out" 2>&1 &
+check "0.79.0 new layout: one journal of every kind on both homes: the same lines, records and queue; then again" \
+    s79 journal "$T/h79" "$T/h79n" "$T/in79"
+check "0.79.0 new layout: the journal on a swept twin: the same lines (held by the limit too), records and queue" \
+    s79 journal "$T/h79" "$T/h79n" "$T/in79" sweep
+check "0.79.0 new layout: recheck-running, overrides, another employer's id (its one line), on both homes" \
+    s79 extras "$T/h79" "$T/h79n" "$T/in79"
+grep "^another employer's id" "$T/last.out" | sed 's/^/     /'
+check "0.79.0 new layout: the same after a sweep: recheck-running, overrides, another employer's id" \
+    s79 extras "$T/h79" "$T/h79n" "$T/in79" sweep
+check "0.79.0 new layout: sync's STALE and REFUSED write no prep file or jobs.json; a cut before jobs.json heals" \
+    s79 faults "$T/h79n" "$T/in79"
+check "0.79.0 new layout: save_tracker: a job added or moved, written on both homes alike; none deleted" \
+    s79 placed "$T/h79" "$T/h79n" "$T/k79"
+check "0.79.0 new layout: decide on both homes (allow on a category, a company with no job), import-tracker" \
+    s79 decided "$T/h79" "$T/h79n" "$T/k79"
+check "0.79.0 new layout: the same decisions after a sweep (Beta Ltd's jobs all archived)" \
+    s79 decided "$T/h79" "$T/h79n" "$T/k79" sweep
+check "0.79.0 new layout: tune.py winner --apply on the twin of the 0.49.0 tune home: as on the old home" \
+    s79 tuned "$T/r490" "$T/k79"
+check "0.79.0 new layout: names only case apart, bad found ids (one line each), a new company with no job" \
+    s79 cases "$T/h79" "$T/k79"
+mkhome "$T/h79f" flat
+check "0.79.0 new layout: the twin of a {jobs} home: sync's line, decide, tune winner (no sync), as on the old home" \
+    s79 flat "$T/h79f" "$T/k79" "$T/r490"
+check "0.79.0 new layout: a swept twin: an archived job's result (listed), no index, save_tracker of an archived id" \
+    s79 ended "$T/h79" "$T/h79n" "$T/k79"
+check "0.79.0 new layout: a sync of one company and one job leaves every other entry and row byte for byte" \
+    s79 keep "$T/h79n" "$T/k79"
+if [ -n "${CENK_JOBS_OLD_SCRIPTS:-}" ]; then
+    check "0.79.0 old layout: sync, overrides, decide, a decision answer, tune winner: the earlier release's bytes" \
+        s79 bytes "$T/h79" "$T/in79" "$CENK_JOBS_OLD_SCRIPTS" "$T/r490"
+else
+    echo "SKIP 0.79.0 old layout bytes against the earlier release: CENK_JOBS_OLD_SCRIPTS names no scripts folder"
+fi
+wait
+for n79 in r79-1 r79-2 w79-1 w79-2; do
+    check "0.79.0 new layout: after the journal, $n79 (read run, write run; 2: after a sweep): equal or its own pin" \
+        grep -q '^exit 0$' "$T/$n79.res"
+    grep 'DIFFERS\|FAULT' "$T/$n79.out" | head -n 12 | sed 's/^/     /'
+done
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

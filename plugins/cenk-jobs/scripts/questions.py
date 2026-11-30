@@ -541,13 +541,6 @@ else:  # record, answer
     else:
         given = [(os.path.basename(f)[:-5], (load(f, {}) or {}).get("answer", ""), "Questions page")
                  for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
-    # The new layout (0.77.0): a decision answer calls employer.py decide, which that layout does not take yet (the
-    # employers' keys: stage S6). Refused first, so no answer is recorded halfway; the others go without it.
-    decisions = [qid for qid, answer, _ in given if (qs.get(qid) or {}).get("kind") == "decision"
-                 and (qs.get(qid) or {}).get("status") == "open" and str(answer).strip() in ("allow", "exclude")]
-    if decisions and jobstore.layout_of(env) == "new":
-        sys.exit(f"{decisions[0]}: a decision answer calls employer.py decide, which the new layout does not take in "
-                 f"this version: nothing recorded; the other answers can be recorded without it")
     # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
     TST = jobstore.open(env, write="questions.py")
     # Every job, the archived ones too (0.78.0): an ended job reads as ended; a put on one takes it back.

@@ -700,23 +700,54 @@ def newest(done, names, name, prefixes):
     return None
 
 
-def merge_found(data, files):
+def merge_found(data, files, archived=(), one_row=False, fault=None):
     # New jobs from search-result files ({companies: [{name, jobs}]}) join the tracker; a known company gets the new
-    # jobs appended to its own list.
+    # jobs appended to its own list. The new layout (0.79.0): archived, the archived jobs' index rows: a found job of
+    # one is known, as the old tracker's ended row is; one_row (jobs.json holds one row an id): a found job is not
+    # added, with one line, when its id is another employer's job (live or archived), comes a second time in this
+    # run, or fault (the store's found_fault) refuses it; so no found job can stop the write, and sync goes on.
     known = {c["name"]: c for c in data["companies"]}
+    gone, owner, added = {}, {}, []
+    for k in archived:
+        gone.setdefault(k.get("employer", ""), set()).add(k.get("id"))
+    if one_row:
+        owner = {j["id"]: c["name"] for c in data["companies"] for j in c.get("jobs") or []}
+        for k in archived:
+            owner.setdefault(k.get("id"), k.get("employer", ""))
     for path, origin in files:
+        shown = path
         path = path if os.path.isabs(path) else os.path.join(env.home, path)
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
             found = json.load(f).get("companies", [])
         for c in found:
+            jobs = c["jobs"]
+            if one_row:
+                jobs = []
+                for j in c["jobs"]:
+                    held = owner.get(j["id"])
+                    if held is not None and held != c["name"]:
+                        print(f"sync: {j['id']} in {shown} is already {held}'s job: not added")
+                        continue
+                    if j["id"] in added:
+                        print(f"sync: {j['id']} in {shown} comes twice in this run: not added")
+                        continue
+                    if held is None and fault and fault(j["id"], added):
+                        print(f"sync: {j['id']!r} in {shown} is no job id jobs.json takes (a file name, no other id "
+                              "ignoring case): not added")
+                        continue
+                    if held is None:
+                        added.append(j["id"])
+                    owner.setdefault(j["id"], c["name"])
+                    jobs.append(j)
             if c["name"] not in known:
-                known[c["name"]] = {"name": c["name"], "origin": origin, "jobs": c["jobs"]}
+                jobs = [j for j in jobs if j["id"] not in gone.get(c["name"], set())]
+                known[c["name"]] = {"name": c["name"], "origin": origin, "jobs": jobs if one_row else c["jobs"]}
                 data["companies"].append(known[c["name"]])
             else:
-                ids = {j["id"] for j in known[c["name"]]["jobs"]}
-                known[c["name"]]["jobs"] += [j for j in c["jobs"] if j["id"] not in ids]
+                ids = {j["id"] for j in known[c["name"]]["jobs"]} | gone.get(c["name"], set())
+                known[c["name"]]["jobs"] += [j for j in jobs if j["id"] not in ids]
 
 
 def ties_key(result):
@@ -834,9 +865,12 @@ def sync(journals):
     data = st.tracker(expanded=True)  # every detail merged: sync reads hits and ties and writes prep
     global NOTE
     NOTE = note_key(data)  # the dispatch below sets it only for the other commands
-    if not is_company_shape(data):
+    if not st.company_shape:  # the tracker's shape; the new layout: jobs.json has an employers part (0.79.0)
         sys.exit("sync works on the {companies: [...]} tracker, where screening verdicts belong to companies")
-    merge_found(data, [tuple(x) for x in rules.get("merge", [])])
+    # The new layout's archived jobs (0.79.0), from the index alone: they count as the old tracker's ended rows do (a
+    # found one is known; a sent one counts against an employer's limit). None on the old layout.
+    archived = st.archived()
+    merge_found(data, [tuple(x) for x in rules.get("merge", [])], archived, st.one_row_an_id, st.found_fault)
     done = results(journals)
     names = {c["name"] for c in data["companies"]}
     categories = list(el.rules(env).get("categories") or {}) or list(el.CATEGORIES)
@@ -959,7 +993,7 @@ def sync(journals):
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
              for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
-    reached = el.at_limit(env, flat_jobs(data)) if env.get("EMPLOYER_CHECKS") else {}
+    reached = el.at_limit(env, flat_jobs(data) + archived) if env.get("EMPLOYER_CHECKS") else {}
     over = [q for q in queue if el.limit_hit(q[0], reached)]
     for name, j in over:
         if mine(j):
@@ -1298,10 +1332,6 @@ if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "out
                                "signed-in"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
-# The new layout (0.77.0): sync writes the employers' keys, which move there later: it says so first, alone. split
-# ends with its own line there (split_tracker_files); every other command writes through the store.
-if cmd == "sync":
-    jobstore.refuse_writes(env)
 SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
 PLAN_NOTE = "planned: today's batch"  # the history row of queue --plan (0.68.0)
 

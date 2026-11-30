@@ -765,8 +765,6 @@ def main():
     elif cmd == "winner":
         if len(plain) < 2:
             sys.exit("winner <n> <candidate> [--apply]")
-        if "--apply" in flags:
-            jobstore.refuse_writes(env)  # the new layout (0.74.0): before SEARCHES and track.py add --file
         winner_cmd(env, n, plain[1], "--apply" in flags)
 
 

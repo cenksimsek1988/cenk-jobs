@@ -503,17 +503,16 @@ elif cmd == "decide":
     category = args[3] if len(args) > 3 else None
     if category and category not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
-    # The new layout: refused whole (0.77.0), before EMPLOYER_CHECKS, which decide writes first: the company's verdict
-    # there is in jobs.json's employers part until stage S6, so a decision written to EMPLOYER_CHECKS alone would
-    # leave the verdict the readers take (st.verdict, track.py summary and show) behind it.
-    jobstore.refuse_writes(env)
     el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
     # An older {companies: [...]} tracker keeps a verdict per company: the person's decision replaces it there. A decision
     # on one category: "exclude" still excludes the employer; "allow" replaces only a "discuss", since another category
-    # may still exclude it.
+    # may still exclude it. The new layout (0.79.0): the form's companies, written into jobs.json's employers part.
     written = jobstore.open(env, write="employer.py")
     tracker = written.tracker()
-    for company in tracker.get("companies", []):
+    # A {jobs} tracker holds no company; nor does the new layout's twin of one, whose jobs.json has no employers part
+    # (0.79.0: its form's companies have no place for a verdict).
+    held = tracker.get("companies", []) if written.company_shape or "jobs" in tracker else []
+    for company in held:
         old = company.get("verdict")
         replaces = old != args[2] and (not category or args[2] == "exclude" or old == "discuss")
         if replaces and el.keys(company.get("name", "")) & el.keys(args[1]):
