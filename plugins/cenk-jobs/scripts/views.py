@@ -44,20 +44,54 @@ class Records:
         self.env = env
         self.st = jobstore.open(env, read="lenient", missing={"tracker": {"jobs": []}})
         self.tracker = self.st.tracker()
-        self.jobs = self.st.jobs("all")
-        self.by_id = {j["id"]: j for j in self.jobs}
-        self.pipeline = self.st.pipeline("all")
+        # The live jobs and their PIPELINE entries (0.78.0): queue, list --open, get and q waiting, steps and stale
+        # open no archive file; the archived jobs' rows (jobs, by_id, pipeline) are read at their first use, and
+        # counts, q outcomes and q employer take them from the index alone (archived). On the old layout both are
+        # every job.
+        self.live = self.st.jobs()
+        self.live_by_id = {j["id"]: j for j in self.live}
+        self.live_pipeline = self.st.pipeline()
+        self._jobs = self._by_id = self._pipeline = None
         # Through loginlib (either version of the file); a missing or broken file gives no rows, as before.
         self.logins = loginlib.rows_of(env, read(env, "LOGINS", {}) if env.get("LOGINS") else {}, None,
                                       self.st.jobs("live")) or []
         self.questions = (read(env, "QUESTIONS", {}) if env.get("QUESTIONS") else {}).get("questions") or {}
         self._folders = None
 
+    @property
+    def jobs(self):
+        if self._jobs is None:
+            self._jobs = self.st.jobs("all")
+        return self._jobs
+
+    @property
+    def by_id(self):
+        if self._by_id is None:
+            self._by_id = {j["id"]: j for j in self.jobs}
+        return self._by_id
+
+    @property
+    def pipeline(self):
+        if self._pipeline is None:
+            self._pipeline = self.st.pipeline("all")
+        return self._pipeline
+
+    def archived(self):
+        """The archived jobs' known() dicts (the index alone); none on the old layout."""
+        return self.st.archived()
+
+    def entry(self, job_id):
+        """The job's PIPELINE entry: a live job's from the live entries, an archived one's from its line."""
+        return pipeline_entry(self.live_pipeline if job_id in self.live_by_id else self.pipeline, job_id)
+
     def job(self, job_id):
-        if job_id not in self.by_id:
+        if job_id in self.live_by_id:
+            return self.live_by_id[job_id]
+        row = self.st.job(job_id)  # an archived job: its month file alone, by the index
+        if row is None:
             sys.exit(f"no job {job_id} in "
                      f"{self.env.path('TRACKER') if self.st.layout == 'old' else jobstore.jobs_path(self.env)}")
-        return self.by_id[job_id]
+        return row
 
     def full(self, job):
         """The row with its detail merged in (one file read for a split row)."""
@@ -68,11 +102,11 @@ class Records:
 
     def over(self, job):
         """True when the job is ended: before it was sent (its status), or after (its PIPELINE stage)."""
-        return job.get("status") in ENDED_STATUS or pipeline_entry(self.pipeline, job["id"]).get("stage") in ENDED_STAGE
+        return job.get("status") in ENDED_STATUS or self.entry(job["id"]).get("stage") in ENDED_STAGE
 
     def next_step(self, job_id):
         """(name, date) of the job's next open hiring step, the earliest; ("", "") when it has none."""
-        steps = [s for s in pipeline_entry(self.pipeline, job_id).get("steps") or []
+        steps = [s for s in self.entry(job_id).get("steps") or []
                  if isinstance(s, dict) and not step_done(s) and not s.get("cancelled")]
         steps.sort(key=lambda s: str(s.get("date") or s.get("due") or "9999"))
         return (str(steps[0].get("name") or ""), str(steps[0].get("date") or steps[0].get("due") or "")) \
@@ -80,7 +114,7 @@ class Records:
 
     def pipeline_text(self, job):
         """"<stage>, next <step> <date>"; the stage is "pending" for a sent job with no entry; "-" for one not sent."""
-        entry = pipeline_entry(self.pipeline, job["id"])
+        entry = self.entry(job["id"])
         if not entry and job.get("status") != "submitted":
             return "-"
         name, date = self.next_step(job["id"])
@@ -220,14 +254,14 @@ def open_rows(rec, employer=None):
     """The jobs that are not ended, or one employer's rows (ended ones too): [(id, status, grade, employer, title)]."""
     wanted = el.keys(employer) if employer else None
     return [(j["id"], str(j.get("status") or ""), rec.grade(j), str(j.get("company") or ""), cut(j.get("title"), 50))
-            for j in rec.jobs
+            for j in (rec.live if wanted is None else rec.live + rec.archived())  # 0.78.0: the index's too
             if (wanted is not None and el.keys(str(j.get("company") or "")) & wanted)
             or (wanted is None and not rec.over(j))]
 
 
 def counts(rec):
     """Status -> rows, in the tracker's own order of statuses met."""
-    return collections.Counter(str(j.get("status") or "") for j in rec.jobs)
+    return collections.Counter(str(j.get("status") or "") for j in rec.live + rec.archived())
 
 
 def queue(rec):
@@ -240,12 +274,24 @@ def queue(rec):
     env = rec.env
     today = datetime.date.today().isoformat()
     room = dict(zip(("long-shot", "weak"), choices.per_day(env)))
-    for j in rec.jobs:
+    for j in rec.live:
         if j.get("status") == "submitted" and j.get("applied") == today and rec.grade(j) in room:
             room[rec.grade(j)] -= 1
-    reached = el.at_limit(env, rec.jobs) if env.get("EMPLOYER_CHECKS") else {}
+    reached, uncounted = {}, []
+    if env.get("EMPLOYER_CHECKS"):
+        try:  # the index read alone: a fault of the employer records ends the queue as before
+            archived = rec.archived()
+        except SystemExit as fault:
+            # The archive's index cannot be read (0.78.0): an employer with a stated limit cannot be counted, so its
+            # waiting jobs are held; the fault's own line once, on stderr; the other jobs go on.
+            print(fault.code, file=sys.stderr)
+            archived = []
+            uncounted = [name for name, entry in (el.checks_file(env).get("employers") or {}).items()
+                         if isinstance(entry, dict) and isinstance(entry.get("limit"), dict)
+                         and isinstance(entry["limit"].get("max"), int) and entry["limit"]["max"] >= 1]
+        reached = el.at_limit(env, rec.live + archived)
     batch, held = [], []
-    waiting = [j for j in rec.jobs if is_to_send(j.get("status")) and (j.get("status") != "pending" or "prep" in j
+    waiting = [j for j in rec.live if is_to_send(j.get("status")) and (j.get("status") != "pending" or "prep" in j
                                                                       or j.get("details"))]
     # A day's room goes to a planned job first (to-apply, queue --plan's batch, 0.68.0), then by id: a job planned
     # and not sent keeps its place. The lines and held lines print in the order of grade and id, as before.
@@ -260,6 +306,10 @@ def queue(rec):
             # Planned (by hand, or by queue --plan before a later row) and its fit says no apply (0.68.0): never in
             # the batch, and held in a line, so that it is seen. Before: in the batch.
             held.append((shown[row["id"]], f"held: {job['id']} | {employer} | to-apply, its fit is no apply"))
+            continue
+        if any(el.keys(name) & el.keys(employer) for name in uncounted):
+            held.append((shown[row["id"]], f"held: {job['id']} | {employer} | its limit cannot be counted: the "
+                         "archive's index cannot be read (records.py archive --reindex)"))
             continue
         if el.limit_hit(employer, reached):
             held.append((shown[row["id"]], f"held: {job['id']} | {employer} | {el.limit_hit(employer, reached)}"))
@@ -310,29 +360,34 @@ def q(rec, name, arg=""):
     today = datetime.date.today()
     rows = []
     if name == "waiting":
-        for j in rec.jobs:
+        for j in rec.live:
             if waits_on_person(j.get("status")) and not rec.over(j):
                 waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
                 rows.append((j["id"], j.get("status"), waits.get("kind") or "-", login_of(j) or "-",
                              j.get("company"), cut(j.get("title"), 50)))
     elif name == "steps":
-        for job_id in rec.pipeline:
-            entry = pipeline_entry(rec.pipeline, job_id)
-            if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE or job_id not in rec.by_id:
+        # The live jobs: a job with a step to come is never archived (0.78.0).
+        for job_id in rec.live_pipeline:
+            entry = pipeline_entry(rec.live_pipeline, job_id)
+            if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE or job_id not in rec.live_by_id:
                 continue
             for s in entry.get("steps") or []:
                 if isinstance(s, dict) and not step_done(s) and not s.get("cancelled"):
                     rows.append((str(s.get("date") or s.get("due") or ""), str(s.get("time") or "-"), job_id,
-                                 rec.by_id[job_id].get("company"), cut(s.get("name"), 50)))
+                                 rec.live_by_id[job_id].get("company"), cut(s.get("name"), 50)))
         rows.sort()
     elif name == "outcomes":
         since = (today - datetime.timedelta(days=14)).isoformat()
-        for job_id, own in rec.pipeline.items():
-            entry = pipeline_entry(rec.pipeline, job_id) if isinstance(own, dict) else {}
+        for job_id, own in rec.live_pipeline.items():
+            entry = pipeline_entry(rec.live_pipeline, job_id) if isinstance(own, dict) else {}
             date = str(entry.get("date") or "")[:10]
-            if entry.get("stage") in ENDED_STAGE and date >= since and job_id in rec.by_id:
-                rows.append((date, entry["stage"], job_id, rec.by_id[job_id].get("company"),
-                             cut(rec.by_id[job_id].get("title"), 50)))
+            if entry.get("stage") in ENDED_STAGE and date >= since and job_id in rec.live_by_id:
+                rows.append((date, entry["stage"], job_id, rec.live_by_id[job_id].get("company"),
+                             cut(rec.live_by_id[job_id].get("title"), 50)))
+        # An archived job's ended process from the index alone (0.78.0): its entry's own stage and date, by the rule
+        # above.
+        rows += [(k["stage_date"], k["stage"], k["id"], k["company"], cut(k["title"], 50)) for k in rec.archived()
+                 if k["stage"] in ENDED_STAGE and k["stage_date"] >= since]
         rows.sort(reverse=True)
     elif name == "employer":
         if not arg:
@@ -346,7 +401,7 @@ def q(rec, name, arg=""):
                              cut(r.get("note"), 60)))
     elif name == "stale":
         limit = (today - datetime.timedelta(days=7)).isoformat()
-        for j in rec.jobs:
+        for j in rec.live:
             if rec.over(j) or j.get("status") in ("found",):
                 continue
             waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}

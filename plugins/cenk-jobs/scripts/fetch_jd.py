@@ -371,6 +371,9 @@ def main(argv):
     d = datetime.date.today()
     fetched = f"{d.day} {d:%b %Y}"
     for job_id in ids:
+        archived = st.job(job_id) if job_id not in jobs else None  # by the index (0.78.0); None on the old layout
+        if archived is not None:
+            jobs[job_id] = (archived.get("company", ""), archived)
         if job_id not in jobs:
             print(job_id, "NOT IN TRACKER")
             continue

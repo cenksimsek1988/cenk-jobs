@@ -42,9 +42,10 @@ python -I run.py turn <session id>
     --check: its own counts, the page lines and the connector line among them), then each check line it printed
     that names no page. Its "connectors not checked" line is left out: the run's setup check reads the connectors.
 python -I run.py finish <session id> ok|failed|stopped
-    a run's end: usage.py log run <result>, token_report.py --days 1, variants.py count, records.py state --write,
-    sessions.py unlock, usage.py due. "run finished 21:40 (ok)"; "tokens: <the run's line of the token report>";
-    "counted: <a line of variants.py count>" per run counted; last "hand-off written; lock freed; usage report:
+    a run's end: usage.py log run <result>, token_report.py --days 1, variants.py count, records.py archive (the new
+    layout only, 0.78.0: its first line when it moved a job, "archive: 7 job(s) moved ..."; on the old layout no
+    call and no line), records.py state --write, sessions.py unlock, usage.py due. "run finished 21:40 (ok)";
+    "tokens: <the run's line of the token report>"; "counted: <a line of variants.py count>" per run counted; last "hand-off written; lock freed; usage report:
     ask|due|not due". A run with no start row has no token line: "run finished 21:40 (ok); no start row: no token
     line". The lock is another coordinator's by now: its refusal first, then the end row, the token line and the
     count as ever (the usage log is this run's), but no hand-off and no unlock: last "lock not held: no hand-off
@@ -71,6 +72,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cost  # noqa: E402  (the coordinator's transcript: its finder and its verdict)
+import jobstore  # noqa: E402  (layout_of: the archive runs on the new layout only)
 import jsenv  # noqa: E402
 import token_report as tr  # noqa: E402
 from export_dashboard import EVERY_CALL, RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
@@ -409,6 +411,22 @@ def finish(env, sid, result):
             if ln.startswith("run "):  # a run counted now; its last line, the number of runs, says nothing more
                 print("counted: " + no_pay(ln))
     tail = []
+    try:
+        new_layout = held and jobstore.layout_of(env) == "new"
+    except SystemExit as problem:  # a JOBS key that names the tracker: its line; the hand-off and unlock go on
+        print(no_pay(str(problem.code)))
+        new_layout = False
+    if new_layout:
+        # The ended jobs into the archive (0.78.0: records.py archive), before the hand-off; the old layout keeps
+        # every job in the tracker: no call, no line. Its first line when it moved a job, every other line always;
+        # a failing sweep never stops the hand-off or the unlock.
+        res = call(env, "records.py", "archive")
+        out = lines_of(res)
+        for n, ln in enumerate(out):
+            if n or not ln.startswith("archive: 0 job(s) moved"):
+                print(no_pay(ln))
+        if res.returncode:
+            failed(env, "records.py", "archive", res)
     if held:
         res = call(env, "records.py", "state", "--write")
         if res.returncode:

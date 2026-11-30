@@ -201,6 +201,10 @@ def main():
         if job.get("status") == "submitted" or job.get("applied"):
             for k in el.keys(job.get("company") or company.get("name", "")):
                 applied.setdefault(k, []).append(job.get("title", ""))
+    for job in st.archived():  # the archived jobs from the index alone (0.78.0); none on the old layout
+        if job.get("status") == "submitted" or job.get("applied"):
+            for k in el.keys(job.get("company") or ""):
+                applied.setdefault(k, []).append(job.get("title", ""))
 
     employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
     no_typed = []

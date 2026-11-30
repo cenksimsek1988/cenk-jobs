@@ -214,7 +214,7 @@ def main():
         sys.exit(f"call is a monitor's number (cheat_sheet.py --monitors): got {call!r}")
 
     st = jobstore.open(env)  # a step to come: a live job; PIPELINE unset or missing: {}
-    job = next((j for j in st.jobs("live") if j["id"] == job_id), None)
+    job = st.job(job_id)  # an archived one by the index (0.78.0): it has no step to come
     if job is None:
         sys.exit(f"{job_id} is not in the tracker")
     steps = pipeline_entry(st.pipeline("live"), job_id).get("steps") or []

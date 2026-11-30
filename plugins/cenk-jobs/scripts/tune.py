@@ -241,7 +241,7 @@ class Context:
         self.checks_problem = ""  # the first employer check that could not be read, named once
         self.st = jobstore.open(env)
         self.by_link, self.by_job = {}, {}
-        for company, job in self.st.pairs():
+        for company, job in self.st.pairs("all"):  # an archived job too (0.78.0): a posting it matches is known
             name = job.get("company") or company.get("name", "")
             for u in job_urls(job):
                 self.by_link.setdefault(link_key(u), job)

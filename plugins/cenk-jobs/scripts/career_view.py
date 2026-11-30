@@ -382,7 +382,7 @@ if args == ["evidence"]:
     if limit < 1:
         sys.exit("evidence: --limit takes a number above 0")
     st = jobstore.open(env, read="record")
-    row = next((j for j in st.jobs() if str(j.get("id")) == job_arg), None)
+    row = next((j for j in st.jobs("all") if str(j.get("id")) == job_arg), None)
     if row is None:
         sys.exit(f"evidence: no job {job_arg} in the tracker")
     prep = st.full(row).get("prep") or {}

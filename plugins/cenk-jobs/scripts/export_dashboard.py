@@ -764,7 +764,7 @@ def build(env, now, calendar=None, cap=None):
 
     # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
     st = jobstore.open(env)  # PIPELINE unset or missing: {}
-    tracker = st.tracker()
+    tracker = st.tracker(scope="all")
     pipeline = st.pipeline("all")
     jobs = st.jobs("all")
     by_id = {j["id"]: j for j in jobs}

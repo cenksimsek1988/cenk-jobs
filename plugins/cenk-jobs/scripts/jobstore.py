@@ -19,7 +19,8 @@ open(env, layout=None, read="json", missing=None, unset=None)
            unset={"pipeline": jobstore.RAISE}.
 
 The store's form is what the scripts built themselves before it (old layout):
-st.tracker(expanded=False)  the TRACKER file as loaded; expanded: trackerlib.expand (every row with its detail)
+st.tracker(expanded=False, scope="live")  the TRACKER file as loaded; expanded: trackerlib.expand (every row with
+                            its detail)
 st.jobs(scope="live")       trackerlib.flat_jobs(tracker)
 st.pairs(scope="live")      trackerlib.companies(tracker)
 st.full(row)                trackerlib.expand_row(TRACKER path, row)
@@ -55,14 +56,18 @@ st.files(kinds=(), job_id=None)  the paths of the kinds' files (recordlib.path) 
 The new layout (NewStore) gives the same form: a {companies} tracker (employers in jobs.json's order) whose rows are
 split-style summary rows (today's key names, the resolved title, "details": "prep/<id>.json" when a prep file
 exists), and PIPELINE built from the rows' process. Its side of each read:
-st.tracker(expanded)  that form; expanded: each row joined with its prep file
-st.jobs(), st.pairs() flat_jobs and companies of the form (every job: no archive yet, scope is accepted)
-st.full(row)          trackerlib.join_job(row, its prep file); a row without one as it is
+st.tracker(expanded, scope)  that form of the live rows (jobs.json); scope="all" (0.78.0): each archived job's row
+                      after the live rows of its employer, every month file read once; expanded: each row joined
+st.jobs(scope), st.pairs(scope)  flat_jobs and companies of that form
+st.full(row)          trackerlib.join_job(row, its prep file, or its archive line's prep); a row without one as it is
 st.prep(row)          the joined prep; {} without a prep file
 st.has_prep(row)      bool(prep_hash)
 st.title(row)         the job's own title (the stored row's own.title), else the row's
-st.pipeline()         the rows' entries (newlayout.entry_of)
-st.known(), st.job(id), st.find(id)  as on the old side, from the form: no prep file is read
+st.pipeline(scope)    the rows' entries (newlayout.entry_of); "all": the archived rows' too
+st.known()            the live rows' dicts, then the archived jobs' from archive/index.tsv: no month file is read
+st.archived()         the archived jobs' known() dicts alone (the index); [] on the old side
+st.job(id)            the live flat row, else the archived one: the index names its month file, that one is read
+st.find(id)           the live row; an archived job is taken back first, in memory (its month file by the index)
 st.verdict(name)      the company's verdict in jobs.json's employers part (stage S6: EMPLOYER_CHECKS)
 st.files(kinds, id)   the job's prep file, then jobs.json for tracker and pipeline, recordlib.path for the others
 st.base()             jobs.json's fingerprint; layout "new", note_key "outcome", company_shape True
@@ -78,11 +83,16 @@ st.save(ids)          newlayout.save: the base, the changed rows' schema check, 
 st.save_tracker(data) each changed job as put, then save; a company's own keys: READ_ONLY (stage S6)
 st.save_pipeline(pipeline, ids)  each changed entry into its row's process (an entry of no job: processes), then
                       jobs.json, the rows as stored
+A job taken back (0.78.0; find, or put of an archived row of scope "all") is written by the next save, in the order
+of design 15's 2.7 row 5: its prep file from the line, jobs.json with the row, the month file without the line, the
+index. st.archive(today) is the sweep (newlayout.archive), st.unarchive(id) a take-back written; the old side's do
+nothing. sweep(env, today, script) and reopen(env, id, script) are records.py archive and reopen.
 st.plan(ids, before)  the changed prep files written after the bases (jobs.json's, then before's), then
                       [("jobs", data, base, ids)] for recordlib.save_many; st.saved(base) after it
 refuse_writes(env)    READ_ONLY, exit 1, before a command that writes the employers' keys (track.py sync, employer.py
                       decide, tune.py winner --apply) prints or writes anything.
 """
+import collections
 import copy
 import io
 import json
@@ -102,8 +112,9 @@ KEYS = {"tracker": "TRACKER", "pipeline": "PIPELINE"}
 MISSING = {"tracker": RAISE, "pipeline": {}}
 UNSET = {"tracker": RAISE, "pipeline": {}}
 LENIENT = (OSError, ValueError, KeyError, TypeError)  # views.py read(): any of these gives the default
-KNOWN = ("id", "company", "title", "own_title", "url", "urls", "status", "applied", "grade", "reason",
-         "reason_detail", "repeat_of", "search", "end_kind", "end_date", "last", "in_pipeline", "archived")
+KNOWN = ("id", "employer", "company", "title", "own_title", "url", "apply_url", "urls", "status", "applied", "grade",
+         "reason", "reason_detail", "repeat_of", "search", "end_kind", "end_date", "last", "in_pipeline", "stage",
+         "stage_date", "archived")
 
 
 def records_dir(env):
@@ -146,6 +157,66 @@ def refuse_writes(env):
         sys.exit(READ_ONLY)
 
 
+OLD_ARCHIVE = "nothing to archive: the old layout keeps every job in the tracker"
+
+
+def sweep(env, today, script, reindex=False, before_write=None, before_remove=None):
+    """records.py archive (0.78.0): (exit code, the lines it prints) after the sweep (or, reindex, the index made
+    again from the month files). Exit 1 when a job is live and archived with different rows (neither is changed).
+    The old layout: OLD_ARCHIVE alone, nothing written."""
+    if layout_of(env) != "new":
+        return 0, [OLD_ARCHIVE]
+    st = open(env, write=script)
+    records = st._records()
+    if reindex:
+        st.base()  # jobs.json read: a broken one ends here, before the index is written
+        count = nl.reindex(records, st._live_ids())
+        return 0, [f"archive --reindex: {count} archived job(s) in {nl.ARCHIVE_DIR}/{nl.INDEX}"]
+    report = st.archive(today, before_write, before_remove)
+    moved = report["moved"]
+    by_month = collections.Counter(moved.values())
+    out = [f"archive: {len(moved)} job(s) moved" + (f" ({', '.join(sorted(moved)[:20])})" if moved else "")
+           + ("; " + ", ".join(f"{m} {n}" for m, n in sorted(by_month.items())) if moved else "")]
+    for job_id, why in sorted(report["kept"].items()):
+        out.append(f"archive: {job_id} kept live: {why}")
+    if report["dropped"]:
+        out.append(f"archive: {len(report['dropped'])} line(s) of live jobs dropped (jobs.json wins): "
+                   + ", ".join(sorted(report["dropped"])))
+    if report["removed"]:
+        out.append(f"archive: {len(report['removed'])} prep file(s) of archived jobs removed, each line read back "
+                   "equal: " + ", ".join(report["removed"]))
+    if report["held"]:
+        out.append(f"archive: {len(report['held'])} prep file(s) of archived jobs kept, their lines differ: "
+                   + ", ".join(report["held"]) + " (records.py check)")
+    if report["orphans"]:
+        out.append(f"archive: {len(report['orphans'])} prep file(s) no row or archive line names, kept: "
+                   + ", ".join(report["orphans"]) + " (records.py check)")
+    if report["twice"]:
+        out.append(f"archive: {len(report['twice'])} id(s) on two archive lines: {', '.join(report['twice'])} -> kept "
+                   "as they are: compare them by hand")
+    out += [f"archive: {job_id}: its prep file written again from its archive line" for job_id in report["restored"]]
+    if report["undated"]:
+        ids = report["undated"]
+        out.append(f"archive: {len(ids)} sent job(s) with an outcome and no date kept live: {', '.join(ids[:8])}"
+                   + (f" and {len(ids) - 8} more" if len(ids) > 8 else ""))
+    out += [nl.CONFLICT.format(job_id) for job_id in report["conflicts"]]
+    out += [nl.HELD_PREP.format(job_id) for job_id in report["held_prep"]]
+    return (1 if report["conflicts"] or report["held_prep"] else 0), out
+
+
+def reopen(env, job_id, script):
+    """records.py reopen <id> (0.78.0): an archived job back among the live ones. (exit code, line)."""
+    if layout_of(env) != "new":
+        return 0, OLD_ARCHIVE
+    st = open(env, write=script)
+    month = st.unarchive(job_id)
+    if month == "live":
+        return 0, f"{job_id} is live: nothing to reopen"
+    if month is None:
+        return 1, f"no job {job_id} in {nl.ARCHIVE_DIR}/{nl.INDEX}"
+    return 0, f"reopened {job_id}: back among the live jobs (from {nl.month_rel(month)})"
+
+
 def open(env, layout=None, read=None, missing=None, unset=None, write=None):  # noqa: A001 (as the design names it)
     if layout not in (None, "old"):
         raise ValueError(f"layout {layout!r}: None (the folder's own) or old")
@@ -161,6 +232,13 @@ def open(env, layout=None, read=None, missing=None, unset=None, write=None):  # 
 def _scope(scope):
     if scope not in SCOPES:
         raise ValueError(f"scope {scope!r}: one of {', '.join(SCOPES)}")
+
+
+def two_rows(job_id, hits, title):
+    """find's line for an id on two rows."""
+    return (f"job {job_id} is on {len(hits)} rows ("
+            + "; ".join(f"{c.get('name', '') or j.get('company', '')}: {title(j)[:40]}" for c, j in hits)
+            + "): an id names one job; give one of them a new id in the tracker before changing it")
 
 
 class Store:
@@ -200,7 +278,8 @@ class Store:
         self._data[kind] = data
         return data
 
-    def tracker(self, expanded=False):
+    def tracker(self, expanded=False, scope="live"):
+        _scope(scope)
         tracker = self._load("tracker")
         # A deep copy: expand_row gives an unsplit row back as it is, and a caller that changes one would change
         # the store's own, which a fresh load never did.
@@ -250,19 +329,25 @@ class Store:
         return self._load("pipeline")
 
     def known(self):
-        pipeline = self.pipeline("all")
+        return self._known(self.pairs("all"), self.jobs("all"), self.pipeline("all"))
+
+    def _known(self, pairs, flat, pipeline):
         out = []
-        for (company, own), row in zip(self.pairs("all"), self.jobs("all")):
+        for (company, own), row in zip(pairs, flat):
             kind, date = trackerlib.ended(row, pipeline)
+            entry = trackerlib.pipeline_entry(pipeline, row.get("id")) if isinstance(pipeline, dict) else {}
+            entry = entry if isinstance(entry, dict) else {}
             history = row.get("history") or []
             last = history[-1] if history and isinstance(history[-1], dict) else {}
-            out.append({"id": row.get("id"), "company": row.get("company", ""), "title": row.get("title", ""),
-                        "own_title": self.title(own), "url": row.get("url", ""), "urls": trackerlib.job_urls(row),
+            out.append({"id": row.get("id"), "employer": company.get("name", ""), "company": row.get("company", ""),
+                        "title": row.get("title", ""), "own_title": self.title(own), "url": row.get("url", ""),
+                        "apply_url": row.get("apply_url", ""), "urls": trackerlib.job_urls(row),
                         "status": row.get("status", ""), "applied": row.get("applied", ""),
                         "grade": row.get("grade", ""), "reason": row.get("reason", ""),
                         "reason_detail": row.get("reason_detail", ""), "repeat_of": row.get("repeat_of", ""),
                         "search": row.get("search", ""), "end_kind": kind, "end_date": date,
                         "last": str(last.get("date") or "")[:10], "in_pipeline": row.get("id") in pipeline,
+                        "stage": str(entry.get("stage") or ""), "stage_date": str(entry.get("date") or "")[:10],
                         "archived": False})
         return out
 
@@ -271,6 +356,17 @@ class Store:
         if not trackerlib.is_company_shape(tracker):
             return None
         return next((c.get("verdict") for c in tracker["companies"] if c.get("name") == name), None)
+
+    def archived(self):
+        """The known() dicts of the archived jobs (the new layout's index alone); none on the old layout."""
+        return []
+
+    def archive(self, today, before_write=None, before_remove=None):
+        """The old layout keeps every job in the tracker: nothing is archived (None)."""
+        return None
+
+    def unarchive(self, job_id):
+        return None
 
     @property
     def note_key(self):
@@ -297,9 +393,7 @@ class Store:
         """The one row with this id; an id on two rows is refused, so a change never lands on the wrong one."""
         hits = [(company, job) for company, job in self.pairs("all") if job["id"] == job_id]
         if len(hits) > 1:
-            sys.exit(f"job {job_id} is on {len(hits)} rows ("
-                     + "; ".join(f"{c.get('name', '') or j.get('company', '')}: {self.title(j)[:40]}" for c, j in hits)
-                     + "): an id names one job; give one of them a new id in the tracker before changing it")
+            sys.exit(two_rows(job_id, hits, self.title))
         if hits:
             return hits[0]
         sys.exit(f"no job {job_id} in {self._where()}")
@@ -372,9 +466,10 @@ RowShape = nl.RowShape
 
 class NewStore(Store):
     """The new layout (0.74.0): jobs.json and prep/<id>.json (newlayout.py). The form is the old side's {companies}
-    shape with split-style rows, so a reader that handles a split tracker handles it. Every job is live: both scopes
-    are every job. The writer (0.77.0) gives the callers what the old side gives them: put stages the prep file and
-    makes the row its new summary in place; save writes the changed prep files, then jobs.json (newlayout.save)."""
+    shape with split-style rows, so a reader that handles a split tracker handles it. "live" is jobs.json's rows,
+    "all" adds the archive's (0.78.0). The writer (0.77.0) gives the callers what the old side gives them: put
+    stages the prep file and makes the row its new summary in place; save writes the changed prep files, then
+    jobs.json (newlayout.save)."""
     layout = "new"
 
     def __init__(self, *args, **kwargs):
@@ -384,9 +479,219 @@ class NewStore(Store):
         self._staged = {}  # job id -> (own, prep content or None): the rows put since the last write
         self._entries = None  # the PIPELINE form as last read or written (a tracker write keeps it)
         self._planned = None  # plan()'s data and entries, until saved()
+        # The archive (0.78.0): its index and its month files, each read once, at the first read that needs it.
+        self._index = None  # the index rows
+        self._months = set()  # the month files read
+        self._arch = {}  # job id -> Line(employer, form row, stored row, month, line) of an archived job read
+        self._arch_rows = set()  # id() of the archived jobs' form rows: st.full of one gives its job exactly
+        self._taken = {}  # job id -> month: archived jobs taken back into the live rows since the last write
+        self._keep = set()  # taken jobs written even when unchanged (unarchive)
+        self._twice = {}  # job id -> its files: an id on two archive lines (index), never taken back
+        self.opened = []  # the month files this store read, in order (the tests count them)
 
     def _records(self):
         return os.path.dirname(jobs_path(self.env))
+
+    # --- the archive (0.78.0) ---------------------------------------------------------------------------------------
+    def _live_ids(self):
+        self._load("tracker")
+        return self._data["jobs"].get("jobs") or {}
+
+    def index(self):
+        """The index rows of the archived jobs that are not live (jobs.json wins over a line a cut left), each id once
+        (the first in the month files' order). No index while archive/ holds a month file ends with one line
+        (nl.MISSING_INDEX: one listdir, no month file opened)."""
+        if self._index is None:
+            records = self._records()
+            if not os.path.isfile(nl.index_path(records)) and nl.months(records):
+                raise SystemExit(nl.MISSING_INDEX)
+            files, self._index = {}, []
+            for row in nl.read_index(records):
+                if row["id"] not in files:
+                    self._index.append(row)
+                files.setdefault(row["id"], []).append(row["file"])
+            self._twice = {i: f for i, f in files.items() if len(f) > 1}
+        live = self._live_ids()
+        return [r for r in self._index if r["id"] not in live]
+
+    def _month(self, month, named=False):
+        """Read one month file, once; its lines' jobs join the archived rows (a job live in jobs.json is left out; an id
+        on two lines: the first). named: the index names it, so a missing file ends with one line."""
+        if month in self._months:
+            return
+        records = self._records()
+        if named and not os.path.isfile(nl.month_path(records, month)):
+            raise SystemExit(f"{nl.month_rel(month)}, named by {nl.ARCHIVE_DIR}/{nl.INDEX}, does not exist: put it "
+                             "back from its last good copy")
+        lines = nl.read_month(records, month)
+        self._months.add(month)
+        self.opened.append(month)
+        live = self._live_ids()
+        for line in lines:
+            job_id = line["id"]
+            if job_id in live or job_id in self._arch:
+                continue
+            form = nl.to_form(job_id, line["row"])
+            self._arch[job_id] = (form.employer, form.row, line["row"], month, line)
+            self._arch_rows.add(id(form.row))
+            self._preps.setdefault(job_id, line.get("prep") or {})
+        # The archive's own order (the months, then each file's lines), whichever file was read first.
+        self._arch = dict(sorted(self._arch.items(), key=lambda kv: kv[1][3]))
+
+    def _all(self):
+        """Every month file, once: those there and those the index names (no index: those there, 0.78.0)."""
+        try:
+            named = {nl.month_of_file(r["file"]) for r in self.index()}
+        except SystemExit as problem:
+            if problem.code != nl.MISSING_INDEX:
+                raise
+            named = set()
+        for month in sorted(set(nl.months(self._records())) | named):
+            self._month(month, month in named)
+
+    def _archived(self, job_id):
+        """The archived job's line (reading its month file, by the index), or None."""
+        if job_id not in self._arch and job_id not in self._live_ids():
+            row = next((r for r in self.index() if r["id"] == job_id), None)
+            if row is not None:
+                self._month(nl.month_of_file(row["file"]), True)
+        return self._arch.get(job_id) if job_id not in self._live_ids() else None
+
+    def _form_all(self):
+        """The form with every archived job's row after the live rows of its employer (a new employer last)."""
+        form = self._load("tracker")
+        self._all()
+        out = {k: v for k, v in form.items() if k != "companies"}
+        companies, by_name = [], {}
+        for company in form.get("companies") or []:
+            copied = dict(company, jobs=list(company.get("jobs") or []))
+            companies.append(copied)
+            by_name.setdefault(company.get("name", ""), copied)
+        live = self._live_ids()
+        for job_id, (employer, row, _, _, _) in self._arch.items():
+            if job_id in live:
+                continue
+            if employer not in by_name:
+                by_name[employer] = {"name": employer, "jobs": []}
+                companies.append(by_name[employer])
+            by_name[employer]["jobs"].append(row)
+        out["companies"] = companies
+        return out
+
+    def _take(self, job_id):
+        """An archived job back among the live rows, in memory (design 2.6): its stored row into jobs.json's data, its
+        form row at the end of its employer's rows, its entry into the PIPELINE form, its prep from the line. The
+        next write writes it (2.7 row 5) unless the command left it unchanged (_settle); a command that writes
+        nothing leaves the files as they are. The job its process_of names comes back with it (a guard: a sweep
+        never archives a pair). An id on two archive lines is refused in one line, nothing taken back. (company,
+        row), or None when no archive line holds it."""
+        line = self._archived(job_id)
+        if line is None:
+            return None
+        if job_id in self._twice:
+            sys.exit(f"{job_id} is on two archive lines ({', '.join(self._twice[job_id])}): compare them by hand, "
+                     "remove one, then records.py archive --reindex; nothing taken back")
+        employer, row, stored, month, _ = line
+        self._data["jobs"].setdefault("jobs", {})[job_id] = copy.deepcopy(stored)
+        form = self._data["tracker"]
+        home = next((c for c in form["companies"] if c.get("name", "") == employer), None)
+        if home is None:
+            home = {"name": employer, "jobs": []}
+            form["companies"].append(home)
+        home.setdefault("jobs", []).append(row)
+        if self._rows is not None:
+            self._rows.add(id(row))
+        self._snap[job_id] = copy.deepcopy(row)
+        entry = nl.entry_of(stored)
+        if entry is not None:
+            self._data["pipeline"][job_id] = entry
+            self._entries[job_id] = copy.deepcopy(entry)
+        self._taken[job_id] = month
+        if stored.get("process_of"):
+            self._take(stored["process_of"])
+        return home, row
+
+    def _settle(self, entries):
+        """Before a write (0.78.0): a taken job that the command left unchanged (not put, or put with what it held:
+        its own values and prep content; its form row and entry equal their snapshots) goes back out of the live
+        data and the form: it stays archived and nothing of it is written (a set --file line equal to its saved
+        state, a step set to the value it had, an answer it already held). unarchive keeps it (_keep). A process_of
+        pair stays together. Returns the ids put back out."""
+        keep = set(self._keep)
+        for job_id in self._taken:
+            row = next((r for _, r in self.pairs() if r.get("id") == job_id), None)
+            line = self._arch.get(job_id)
+            same_put = job_id not in self._staged or (line is not None and self._staged[job_id] == (
+                line[2].get("own") or {}, line[4].get("prep")))
+            if not same_put or row is None or row != self._snap.get(job_id) \
+                    or entries.get(job_id) != self._entries.get(job_id):
+                keep.add(job_id)
+        rows = self._data["jobs"].get("jobs") or {}
+        while True:  # a pair stays together: the job a kept one's process_of names, and one naming a kept one
+            more = {i for i in self._taken if i not in keep and (rows.get(i, {}).get("process_of") in keep or any(
+                rows.get(k, {}).get("process_of") == i for k in keep))}
+            if not more:
+                break
+            keep |= more
+        out = [i for i in self._taken if i not in keep]
+        for job_id in out:
+            (self._data["jobs"].get("jobs") or {}).pop(job_id, None)
+            for company in self._data["tracker"]["companies"]:
+                company["jobs"] = [r for r in company.get("jobs") or [] if r.get("id") != job_id]
+            entries.pop(job_id, None)
+            self._data["pipeline"].pop(job_id, None)
+            self._entries.pop(job_id, None)
+            self._snap.pop(job_id, None)
+            self._staged.pop(job_id, None)
+            del self._taken[job_id]
+        return set(out)
+
+    def _release(self):
+        """After jobs.json holds the taken jobs: their lines out of their month files, then out of the index. A fault
+        there (a bad line, a file another session moved or holds) is one stderr line, and the command ends as it
+        would: the jobs are live, and the next records.py archive drops each line its live row continues and names
+        the others. A line that holds a prep stays while the job's prep file does not give its row's hash."""
+        if self._taken:
+            rows = self._data["jobs"].get("jobs") or {}
+            taken = {i: (m, self._arch[i][4], rows.get(i) or {}) for i, m in self._taken.items() if i in self._arch}
+            try:
+                stay = nl.release(self._records(), taken)
+                if stay:
+                    sys.stderr.write(f"archive: {', '.join(stay)} live again; their archive lines are kept: their prep "
+                                     "files do not give their rows' prep_hash (records.py check)\n")
+            except (SystemExit, OSError) as problem:
+                if isinstance(problem, SystemExit) and not isinstance(problem.code, str) \
+                        and problem.code != recordlib.STALE_EXIT:
+                    raise
+                why = problem.code if isinstance(problem, SystemExit) and isinstance(problem.code, str) else \
+                    "STALE" if isinstance(problem, SystemExit) else type(problem).__name__
+                sys.stderr.write(f"archive: {', '.join(sorted(self._taken))} live again; their archive lines could not "
+                                 f"be removed ({why}): the next records.py archive drops each line its live row "
+                                 "continues and names the others\n")
+            for job_id in self._taken:
+                self._arch.pop(job_id, None)
+            self._taken, self._index, self._keep = {}, None, set()
+
+    def archive(self, today, before_write=None, before_remove=None):
+        """The sweep (newlayout.archive); the store is not read again after it."""
+        self._writer()
+        self._load("tracker")
+        return nl.archive(self.env, self._data["jobs"], self.base(), self._records(), today, self.script,
+                          before_write, before_remove)
+
+    def unarchive(self, job_id):
+        """An archived job back among the live ones, written (also unchanged): its month, "live" for a live job, None
+        for none."""
+        self._writer()
+        if job_id in self._live_ids():
+            return "live"
+        taken = self._take(job_id)
+        if taken is None:
+            return None
+        month = self._taken[job_id]
+        self._keep = set(self._taken)
+        self.save([job_id])
+        return month
 
     def _load(self, kind):
         if kind in self._data:
@@ -407,7 +712,10 @@ class NewStore(Store):
 
     def _stored(self, job_id):
         self._load("tracker")
-        return (self._data["jobs"].get("jobs") or {}).get(job_id) or {}
+        live = (self._data["jobs"].get("jobs") or {}).get(job_id)
+        if live is None and job_id in self._arch:
+            return self._arch[job_id][2]
+        return live or {}
 
     def _own(self, job_id):
         """The job's own differing values: a staged row's (put since the last write), else the stored row's."""
@@ -420,15 +728,36 @@ class NewStore(Store):
             self._preps[job_id] = nl.read_prep(self._records(), job_id)
         return self._preps[job_id]
 
-    def tracker(self, expanded=False):
-        form = self._load("tracker")
+    def tracker(self, expanded=False, scope="live"):
+        _scope(scope)
+        form = self._load("tracker") if scope == "live" else self._form_all()
         if not expanded:
             return form
         if self.script:  # a writer's expanded tracker is the one it writes back (track.py sync, which writes
             sys.exit(READ_ONLY)  # EMPLOYER_CHECKS before the tracker): refused before anything is written
-        out = copy.deepcopy(form)
-        for company in out.get("companies") or []:
-            company["jobs"] = [self._join(j, False) for j in company.get("jobs") or []]
+        out = {k: copy.deepcopy(v) for k, v in form.items() if k != "companies"}
+        out["companies"] = [dict({k: copy.deepcopy(v) for k, v in c.items() if k != "jobs"},
+                                 jobs=[copy.deepcopy(self._join(j, False)) for j in c.get("jobs") or []])
+                            for c in form.get("companies") or []]
+        return out
+
+    def jobs(self, scope="live"):
+        return trackerlib.flat_jobs(self.tracker(scope=scope))
+
+    def pairs(self, scope="live"):
+        return trackerlib.companies(self.tracker(scope=scope))
+
+    def pipeline(self, scope="live"):
+        _scope(scope)
+        live = self._load("pipeline")
+        if scope == "live":
+            return live
+        self._all()
+        out = dict(live)
+        for job_id, (_, _, stored, _, _) in self._arch.items():
+            entry = nl.entry_of(stored)
+            if entry is not None and job_id not in self._live_ids():
+                out.setdefault(job_id, entry)
         return out
 
     def full(self, row):
@@ -437,7 +766,37 @@ class NewStore(Store):
         # back; tracker(expanded=True) joins its copies as the form's rows.
         if self._rows is None:
             self._rows = {id(j) for _, j in self.pairs()}  # the form's row objects, which live as long as the store
-        return self._join(row, id(row) not in self._rows)
+        return self._join(row, id(row) not in self._rows and id(row) not in self._arch_rows)
+
+    def job(self, job_id):
+        """The live flat row, else the archived one (the index names its month file: that one file is read)."""
+        row = next((j for j in self.jobs() if j.get("id") == job_id), None)
+        if row is not None:
+            return row
+        line = self._archived(job_id)
+        if line is None:
+            return None
+        return trackerlib.flat_jobs({"companies": [{"name": line[0], "jobs": [line[1]]}]})[0]
+
+    def known(self):
+        """The live rows' dicts (from jobs.json), then the archived jobs' from the index: no month file is read."""
+        return self._known(self.pairs(), self.jobs(), self.pipeline()) + self.archived()
+
+    def archived(self):
+        return [dict({k: r.get(k, "") for k in KNOWN}, urls=list(r["urls"]), in_pipeline=bool(r["in_pipeline"]),
+                     archived=True) for r in self.index()]
+
+    def find(self, job_id):
+        """The one live row with this id; an archived job is taken back first (in memory: the next write writes it)."""
+        hits = [(company, job) for company, job in self.pairs() if job["id"] == job_id]
+        if len(hits) > 1:
+            sys.exit(two_rows(job_id, hits, self.title))
+        if hits:
+            return hits[0]
+        taken = self._take(job_id)
+        if taken is not None:
+            return taken
+        sys.exit(f"no job {job_id} in {self._where()}")
 
     def _join(self, row, flat):
         # A writer gets its own copy (0.77.0): it changes the job and puts it back; the form's row changes at the put.
@@ -479,9 +838,11 @@ class NewStore(Store):
         recordlib.check_base(self.env, "jobs", self.base())
         self._ready = True
 
-    def _ids(self, but=None):
-        """Every job's id and every processes item's, but the row object but."""
-        return [j.get("id") for _, j in self.pairs() if j is not but] + list(self._data["jobs"].get("processes") or {})
+    def _ids(self, but=None, archived=True):
+        """Every job's id (archived: the archived ones too, from the index) and every processes item's, but the row
+        object but."""
+        return [j.get("id") for _, j in self.pairs() if j is not but] \
+            + list(self._data["jobs"].get("processes") or {}) + ([r["id"] for r in self.index()] if archived else [])
 
     def _stage(self, row, job):
         """The job split as convert splits it: its prep file staged, the row its new summary in place. A job whose
@@ -489,7 +850,10 @@ class NewStore(Store):
         job_id = row.get("id") or job.get("id")
         new_row, own, content = nl.stage(job_id, job, self._snap.get(job_id) if row else None)
         if content is not None:
-            fault = nl.id_fault(job_id, self._ids(but=row))
+            # A row already live is checked against the live and processes ids alone (0.78.0): the archived ids
+            # matter for an add, so a write on a live job goes on while the index cannot be read.
+            others = self._ids(but=row, archived=job_id not in self._live_ids() or not row)
+            fault = nl.id_fault(job_id, others)
             if fault:
                 sys.exit(fault)
         self._staged[new_row["id"]] = (own, content)
@@ -499,10 +863,16 @@ class NewStore(Store):
     def put(self, row, job):
         if not self._ready:
             recordlib.check_base(self.env, "jobs", self.base())  # before any prep file is written
+        held = self._arch.get(row.get("id"))
+        if held is not None and held[1] is row and row.get("id") not in self._live_ids():
+            self._take(row["id"])  # an archived row of tracker(scope="all"): back among the live ones first
         self._stage(row, job)
 
     def add(self, company, job):
         form = self._load("tracker")
+        if job.get("id") in {r["id"] for r in self.index()}:  # an archived job's id (its twin: id_fault's)
+            sys.exit(f"job id {job.get('id')} is an archived job's: records.py reopen {job.get('id')} brings it back; "
+                     "this job is not written")
         fault = nl.id_fault(job.get("id"), self._ids())  # before the row joins the form: nothing is changed
         if fault:
             sys.exit(fault)
@@ -528,6 +898,14 @@ class NewStore(Store):
         try:  # a PIPELINE entry, a form key or a stored part with no place: named, nothing written
             new, preps = nl.updated(self._data["jobs"], pairs, entries, self._staged, self._records(), self._snap,
                                     self._entries)
+            # A job taken back (0.78.0): its prep file from its archive line, before jobs.json (2.7 row 5); a put
+            # since gave its own (staged) or took it away.
+            for job_id in self._taken:
+                content = self._arch[job_id][4].get("prep") if job_id in self._arch else None
+                if job_id not in preps and job_id not in self._staged and content is not None \
+                        and (new.get("jobs") or {}).get(job_id, {}).get("prep_hash"):
+                    path, raw, _, note = nl.prep_bytes(self._records(), job_id, content)
+                    preps[job_id] = (path, raw, note)
             done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, write)
         except nl.Refused as problem:
             sys.exit(f"REFUSED: {recordlib.shown(self.env, jobs_path(self.env))}: {problem}")
@@ -550,9 +928,12 @@ class NewStore(Store):
             raise ValueError("save(data=...): split's summary tracker is the old layout's")
         self._load("tracker")
         self._loose()
+        settled = self._settle(self._entries)
+        ids = [i for i in ids if i not in settled]  # a job put back out is named by no change-log line
         pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
         new, self._base["jobs"] = self._write(pairs, self._entries, ids)
         self._commit(new, self._entries)
+        self._release()
 
     def save_tracker(self, data, ids=()):
         """An expanded tracker's jobs, each changed one as put, then save. A company's own keys (verdict, hits) are
@@ -575,6 +956,8 @@ class NewStore(Store):
         as the old side writes PIPELINE alone."""
         self._writer()
         self._load("pipeline")
+        settled = self._settle(pipeline)
+        ids = [i for i in ids if i not in settled]
         self._data["pipeline"] = pipeline
         stored = self._data["jobs"].get("jobs") or {}
         # The rows as last read or written; a row with no snapshot (its form row gone or renamed in place): as stored.
@@ -585,6 +968,7 @@ class NewStore(Store):
             self._commit(new, pipeline, rows=False)
         finally:
             self._staged = staged
+        self._release()
 
     def plan(self, ids=(), before=()):
         """[("jobs", data, base, ids)] for recordlib.save_many, after the changed prep files are written. before:
@@ -596,6 +980,8 @@ class NewStore(Store):
         for kind, base in before:
             recordlib.check_base(self.env, kind, base)
         self._loose()
+        settled = self._settle(self._entries)
+        ids = [i for i in ids if i not in settled]
         pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
         new, write = self._write(pairs, self._entries, ids, write=False)
         self._planned = (new, self._entries)
@@ -605,4 +991,5 @@ class NewStore(Store):
         self._base["jobs"] = base
         if self._planned is not None:
             self._commit(*self._planned)
+            self._release()
         self._ready = False

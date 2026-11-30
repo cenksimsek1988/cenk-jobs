@@ -979,7 +979,7 @@ def tracked_keys():
     opening) and one the fit check skipped only by a setting's cut the person's settings no longer make
     (choices.setting_cut; before 0.46.0 such a cut kept the title out for good). The new posting then comes in, and
     track.py reopen leaves the old row skipped."""
-    jobs = jobstore.open(ENV).jobs()
+    jobs = jobstore.open(ENV).jobs("all")  # an archived job too (0.78.0): its note says a setting's cut
     out = {}
     for j in jobs:
         note = str(j.get("note") or j.get("outcome") or "")
@@ -1183,7 +1183,7 @@ def main():
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
         # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
         # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
-        index = reposts.Index(ENV, jobstore.open(ENV).tracker())
+        index = reposts.Index(ENV, jobstore.open(ENV).tracker(scope="all"))
         repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
         skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
@@ -1212,7 +1212,8 @@ def main():
             print(f"the other-language filter is off this run: {problem}")
         # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0). flat_jobs of
         # the store's tracker is st.jobs(); a 0.51.0 check reads this line.
-        reached = el.at_limit(ENV, flat_jobs(jobstore.open(ENV).tracker())) if ENV.get("EMPLOYER_CHECKS") else {}
+        reached = el.at_limit(ENV, flat_jobs(jobstore.open(ENV).tracker(scope="all"))) if ENV.get("EMPLOYER_CHECKS") \
+            else {}
         if reached:
             left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
                          if p["id"] not in left and el.limit_hit(p["company"], reached)})

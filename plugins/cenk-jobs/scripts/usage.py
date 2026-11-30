@@ -231,7 +231,7 @@ def rules_line(block):
 
 def report():
     st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
-    tracker = st.tracker()
+    tracker = st.tracker(scope="all")
     pipeline = st.pipeline("all")
     logins = el.load_json(env.path("LOGINS") if env.get("LOGINS") else "", {"logins": []})
     note = st.note_key

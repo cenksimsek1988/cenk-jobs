@@ -88,7 +88,7 @@ def write_log(env, rows):
 
 def tracker_jobs(env):
     st = jobstore.open(env)
-    return {j["id"]: (c.get("name", ""), st.full(j)) for c, j in st.pairs() if j.get("id")}
+    return {j["id"]: (c.get("name", ""), st.full(j)) for c, j in st.pairs("all") if j.get("id")}
 
 
 def line_of(job_id, company, job, outcome, not_fit):

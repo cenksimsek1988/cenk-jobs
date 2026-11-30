@@ -299,7 +299,10 @@ def sync(env, data, path, today, partial=False):
 def job_ids(env, value):
     """The ids of a jobs= value; the script ends on one the tracker does not know."""
     ids = [j for j in value.split(",") if j]
-    tracked = {j["id"] for j in jobstore.open(env).jobs()}
+    st = jobstore.open(env)
+    tracked = {j["id"] for j in st.jobs()}
+    if any(j not in tracked for j in ids):  # an archived job's id too, from the index (0.78.0): asked only then
+        tracked |= {j["id"] for j in st.archived()}
     unknown = [j for j in ids if j not in tracked]
     if unknown:
         sys.exit(f"not in the tracker: {', '.join(unknown)}")

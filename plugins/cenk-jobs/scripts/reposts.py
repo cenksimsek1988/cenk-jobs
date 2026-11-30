@@ -163,7 +163,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(explicit, __file__)
-    index = Index(env, jobstore.open(env).tracker())
+    index = Index(env, jobstore.open(env).tracker(scope="all"))  # the archived jobs too (0.78.0)
     with open(args[0], encoding="utf-8") as fh:
         found = json.load(fh).get("companies", [])
     for c in found:

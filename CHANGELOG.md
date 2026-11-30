@@ -6,6 +6,95 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.78.0] - 2026-11-30
+
+The ended jobs of a folder in the new layout move into an archive, so the daily commands read a small `jobs.json`;
+a command that writes to an archived job takes it back. Commit 15 of the token refactor's plan, stage S5. No folder
+is in the new layout yet: only the tests make one. A folder in today's layout reads, writes and prints as before.
+
+### Added
+
+- `records.py archive` (the sweep): a row whose status is skipped, excluded, failed, closed or declined, and a
+  submitted row whose outcome is older than 7 days (by its outcome's date, else its newest history date; with no
+  valid date it stays live), none with a to-do, a hiring step to come or a part in a `same_as` pair, move out of
+  `jobs.json` into `archive/<yyyy-mm>.jsonl` (the month of the end date: the outcome's date, else the last history
+  row with the row's status, else the newest history date, else `0000-00-00`) and `archive/index.tsv`. A job whose
+  prep file does not match its row stays live and is named. Example: `archive: 7 job(s) moved (B1, B2, D1, D2, D3,
+  D4, D9); 0000-00 3, 2026-10 1, 2026-11 3`. The sent jobs kept live for want of a date are named in one line:
+  `archive: 1 sent job(s) with an outcome and no date kept live: B2` (the first 8 ids, then the count).
+- An archive line: `{"id", "row" (the stored row), "prep" (the prep file's content, or null), "end": {"kind",
+  "date"}, "archived"}`. The index: a header, then one line a job: id, employer, company, title, own_title, url,
+  apply_url, end_kind, end_date, file, status, reason, reason_detail, applied, grade, repeat_of, search, last,
+  in_pipeline, stage, stage_date, urls; no note, no pay field; made from the month files alone. Both are read as
+  strict UTF-8: a damaged byte ends its reader in one line.
+- The order of a sweep: the index and the month files read; the base of `jobs.json` checked (STALE, exit 3: nothing
+  written); a job the index names that is not live and no month file holds ends the sweep in one line, exit 1,
+  nothing written: `archive: D9 is in archive/index.tsv but in no month file (archive/2026-10.jsonl): put the month
+  file back from its last good copy; to give those jobs up, remove archive/index.tsv by hand first: nothing
+  written`; each prep file written again from its line (below); each month file, STALE when
+  another writer moved it since the read, read back; the index, read back; `jobs.json` without the moved rows (one
+  change-log line naming them; every other row as stored); the base of `jobs.json` checked again; then each prep
+  file of a job archived and not live as of that check, removed only when its line reads back with the same content.
+- A line of a job live in `jobs.json` is dropped when the live row is its row or its continuation (the line's history
+  not empty and a prefix of the row's) and, when the line holds a prep and the row a `prep_hash`, the prep file on
+  disk gives that hash. A live job whose prep file is gone (`jobs.json` restored from before a sweep) while the line's
+  prep gives the hash gets its prep file written again from the line first: `archive: D1: its prep file written
+  again from its archive line`. Otherwise neither is changed, the sweep goes on with the others and exits 1:
+  `archive: B2 is live and archived with different rows: neither is changed -> two jobs under one id, or an index
+  that was lost: compare them by hand, keep the right one, remove the other by hand (its row in jobs.json, or its
+  line in the month file), then records.py archive --reindex`, or `archive: D1 is live and archived, and its prep
+  file does not give its row's prep_hash: neither is changed -> ...`. An id on two lines keeps both, named, and is
+  never taken back: `D9 is on two archive lines (archive/2026-10.jsonl, archive/2026-11.jsonl): compare them by
+  hand, remove one, then records.py archive --reindex; nothing taken back`, exit 1. A prep file no row and no line
+  names is kept and named.
+- A take-back (`set`, `step`, `outcome`, `wait`, `todo`, `reopen --apply`, `questions.py` answers, ... on an archived
+  job, or `records.py reopen <id>`): its prep file from the line, `jobs.json` with the row, its month file without
+  the line, the index without its row (each STALE when another writer moved it); only its own months are read; a
+  line that holds a prep stays while the prep file does not give the row's hash. A command that leaves the job
+  unchanged (a `set --file` line equal to its saved state, a step set to its value, an answer it holds) takes
+  nothing back and names it in no change-log line; `records.py reopen` writes it unchanged. A fault in the last two
+  writes (a bad line, STALE, a file another program holds) is one stderr line and the command ends as it would:
+  `archive: D1 live again; their archive lines could not be removed (STALE): the next records.py archive drops each
+  line its live row continues and names the others`.
+- `records.py archive --reindex`: the index made again from the month files, byte for byte; refused like the sweep
+  while the index names jobs no month file holds.
+- `records.py check` on the new layout: `prep: 3 prep files of archived jobs: B1, D1, D2 -> left by a sweep cut
+  short: ...`; `prep: 1 prep file of archived jobs differ from their lines: D1 -> a take-back cut short: run its
+  command again`; `archive: 7 job(s) both live and archived: ... -> ... records.py archive drops their lines`;
+  `archive: 1 job(s) live and archived with different rows: B2 -> ...`; `archive: 1 job(s) in the index but in no
+  month file: D9 (archive/2026-10.jsonl) -> put the month file back from its last good copy`; `archive: 1 id(s) on
+  two archive lines: D9 -> ...`; `archive: the index is not the month files' own -> records.py archive --reindex`;
+  an archive file that cannot be read: its line, and the other checks go on with the live rows.
+- `jobstore.py`: `scope="all"` gives every archived job's row too (each month file read once); `known()` and
+  `archived()` (new) from `jobs.json` and the index alone, each id once; `job(id)` and `find(id)` by the index (one
+  month file); `archive(today)`, `unarchive(id)`; `tracker(scope=)`. No index while `archive/` holds a month file:
+  `add`, `add --file`, `list` and the other readers of the index's rows, and a write to an id that is not live, stop
+  in one line (`archive/index.tsv is missing while archive/ holds month files: records.py archive --reindex makes it
+  again`); every write on a live job (`sent`, `set`, `end`, `wait`, `set --file` of live ids, `regrade --apply`,
+  `questions.py`, `sessions.py` with live ids), the readers of full rows (the export, `summary`, ...: every month file
+  there) and queue, `list --open`, `get`, `q waiting` answer. The queue then holds each waiting job of an employer
+  with a stated limit (`held: A4 | Acme Corp | its limit cannot be counted: the archive's index cannot be read
+  (records.py archive --reindex)`), the fault's line once on stderr. `add`
+  refuses an archived id: `job id B2 is an archived job's: records.py reopen B2 brings it back; this job is not
+  written`. The old side: `archive` and `unarchive` do nothing, `archived()` is empty. `known()` holds `employer`,
+  `apply_url`, `stage` and `stage_date` too.
+
+### Changed
+
+- `run.py finish` runs `records.py archive` on the new layout before the hand-off and passes on its first line when
+  it moved a job and every other line always; a failing sweep never stops the hand-off or the unlock. On the old
+  layout there is no call and no line.
+- On the new layout these read the index alone for the archived jobs: `track.py add --file` (ids, links), `set
+  --file` and `end --file` (ids), `list`, `list <status>`, `list --count`, `list --employer`; `records.py q
+  outcomes` (by the entry's own stage and date, as before), `q employer`, `apply`'s id check; `searches.py seen` and
+  `sites`; `sessions.py`'s job ids; `workflow_args.py`'s sent titles. `track.py queue`, `list --open`, `get`,
+  `records.py q waiting`, `steps`, `stale` and `state` read the live jobs; `track.py brief`, `cheat_sheet.py` and
+  `fetch_jd.py` read an archived job they are given by the index (one month file). The readers of full rows read
+  the archive too (scope all): `track.py summary`, `replies`, `reopen`, `regrade`; `records.py check`; the export;
+  `questions.py add`, `build`, `record` and `answer` (an archived job reads as ended); `reposts.py`;
+  `collect_postings.py` (its tracked keys, its repost index, the employers' limits); `tune.py`; `usage.py report`;
+  `feedback.py`; `career_view.py evidence`. A job's id is refused when it equals an archived one ignoring case.
+
 ## [0.77.0] - 2026-11-30
 
 The application records in the new layout (`jobs.json`, `prep/<id>.json`) are written too. Commit 15 of the token

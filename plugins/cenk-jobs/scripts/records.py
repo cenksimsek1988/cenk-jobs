@@ -82,6 +82,22 @@ python -I records.py apply <file|-> [--session <id>] [--check]
 python -I records.py check [--env <job-search.env>]
   prints "check: <id>: ..." for each fault, then "check: <n> record faults"; exit 0. export_dashboard.py --check
   prints the same lines among its own. It reads every record file and writes none: safe on a copy of a folder.
+python -I records.py archive [--reindex]
+  the new layout (0.78.0): the ended jobs out of jobs.json into archive/<yyyy-mm>.jsonl (the month of the end
+  date; one line a job: its row, its prep file's content, its end, the day) and archive/index.tsv: a row whose status
+  is skipped, excluded, failed, closed or declined, and a submitted one whose outcome is older than 7 days, neither
+  with a to-do or a hiring step to come; neither job of a same_as pair. Its prep file is removed once its line reads
+  back equal. "archive: 7 job(s) moved (B1, ...); 0000-00 3, 2026-11 4"; a prep file no row and no line names is
+  kept and named; an id on two lines keeps both, named. A job live and archived with different rows: neither is
+  changed, named, exit 1 at the end. An index naming jobs that no month file holds: one line, exit 1, nothing
+  written (put the month file back; to give the jobs up, remove the index by hand first). --reindex: the index made
+  again from the month files alone (refused the same way). run.py finish runs it. A command that writes to an
+  archived job (set, step, outcome, ...) takes it back among the live ones; one that leaves it unchanged does not.
+  The old layout: "nothing to archive: the old layout keeps every job in the tracker", nothing written.
+python -I records.py reopen <id>
+  an archived job back among the live ones (its row, prep file and process as they were): "reopened J7: back among
+  the live jobs (from archive/2026-11.jsonl)"; a live one: "J7 is live: nothing to reopen"; none: exit 1. The old
+  layout: the line above, nothing written.
 
 Ids (one owner each; examples use made-up jobs). Rows with one fault share one line, which names up to 8 of them
 and counts the rest, so a large tracker gives a few lines:
@@ -105,6 +121,11 @@ and counts the rest, so a large tracker gives a few lines:
   prep      the new layout (0.74.0): a prep file whose bytes no longer give its row's prep_hash, or a row naming one
             that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7". There shape
             checks jobs.json's rows (templates/schemas/jobs.schema.json) in place of the tracker and PIPELINE.
+            A prep file of an archived job (0.78.0: a sweep cut short) has its own line; one no row and no archive
+            line names stays "prep files no row names".
+  archive   the new layout's archive (0.78.0): one id live and archived (jobs.json wins), or live and archived with
+            different rows; jobs in the index but in no month file; an id on two lines; an index that is not the
+            month files' own; an archive file that cannot be read (the other checks go on with the live rows).
 A line ends with the command that fixes it, where one does. Not here, by design: "pages behind" (export_dashboard.py
 and questions.py compare what each page shows, so a write that changes no page row asks for no upload), and the
 export's lines that read its merged logins or the page's rows (a sign-in with no LOGINS row, two rows for one site,
@@ -147,7 +168,7 @@ def record_store(env):
     return jobstore.open(env, read="record")  # the tracker: TRACKER must be set; PIPELINE unset: {}
 
 
-def load_all(env, loaded=None, st=None):
+def load_all(env, loaded=None, st=None, scope="all"):
     """{kind: data} of every record file; {} for a kind whose key is unset or whose file is missing. st: the store to
     read the tracker through (check passes its own, which sent() asks for a summary row's prep)."""
     out = dict(loaded or {})
@@ -157,7 +178,7 @@ def load_all(env, loaded=None, st=None):
             continue
         if kind == "jobs" and st.layout != "new":  # the old layout: no jobs.json is read (a folder of that name)
             continue
-        out[kind] = st.tracker() if kind == "tracker" else st.pipeline("all") if kind == "pipeline" \
+        out[kind] = st.tracker(scope=scope) if kind == "tracker" else st.pipeline(scope) if kind == "pipeline" \
             else rl.load(env, kind)[0] if env.get(key) or default is not None else {}
         if kind == "logins":  # either version of the file (loginlib): a version 2 file's rows in today's shape
             out[kind] = loginlib.content(env, out[kind], lambda: st.jobs("live"))
@@ -384,6 +405,54 @@ def prep(env, data):
     except OSError as problem:
         files = []
         out.append(f"prep: the prep folder cannot be read: {type(problem).__name__}")
+    # The archive (0.78.0): a prep file of an archived job (a sweep cut after jobs.json: equal to its line; a take-back
+    # cut after its prep file: another content); one id live and archived (a cut: jobs.json wins), or live and
+    # archived with different rows (two jobs under one id); an index naming jobs no month file holds; an id on two
+    # lines; an index that is not the month files' own.
+    try:
+        index, by_month = nl.read_index(folder), nl.read_months(folder)
+    except SystemExit as fault:
+        index, by_month = [], {}
+        out.append(f"archive: {fault}")
+    stored = {i: r for i, r in rl.rows("jobs", data).items() if isinstance(r, dict)}
+    first = {}
+    for month in sorted(by_month):
+        for line in by_month[month]:
+            first.setdefault(line["id"], line)
+    archived = set(first) | {r["id"] for r in index}
+    live = set(stored)
+    of_archived = [n for n in files if n not in named and n in archived and n not in live]
+    equal = [n for n in of_archived if n in first and nl.removable(folder, n, first[n])]
+    differ = [n for n in of_archived if n not in equal]
+    if equal:
+        out.append(f"prep: {len(equal)} prep file{'s' if len(equal) != 1 else ''} of archived jobs: "
+                   f"{listed(equal)} -> left by a sweep cut short: records.py archive removes each once its "
+                   "line reads back equal")
+    if differ:
+        out.append(f"prep: {len(differ)} prep file{'s' if len(differ) != 1 else ''} of archived jobs differ from "
+                   f"their lines: {listed(differ)} -> a take-back cut short: run its command again")
+    lines = [line for month in sorted(by_month) for line in by_month[month]]
+    apart = sorted({ln["id"] for ln in lines if ln["id"] in live and not nl.related(ln["row"], stored[ln["id"]])})
+    both = sorted((archived & live) - set(apart))
+    if both:
+        out.append(f"archive: {len(both)} job(s) both live and archived: {listed(both)} -> a sweep or a take-back cut "
+                   "short; jobs.json wins: records.py archive drops their lines")
+    if apart:
+        out.append(f"archive: {len(apart)} job(s) live and archived with different rows: {listed(apart)} -> two jobs "
+                   "under one id, or an index that was lost: compare them by hand, keep the right one, remove the "
+                   "other by hand (its row in jobs.json, or its line in the month file), then records.py archive "
+                   "--reindex")
+    lost = nl.lost_ids(index, by_month, live)
+    if lost:
+        out.append(f"archive: {len(lost)} job(s) in the index but in no month file: {listed(sorted(lost))} "
+                   f"({', '.join(sorted(set(lost.values())))}) -> put the month file back from its last good copy")
+    twice = nl.twice(by_month)
+    if twice:
+        out.append(f"archive: {len(twice)} id(s) on two archive lines: {listed(twice)} -> kept as they are: compare "
+                   "them by hand")
+    if not lost and (by_month or index) and nl.index_bytes(nl.index_of(by_month)) != nl.index_bytes(index):
+        out.append("archive: the index is not the month files' own -> records.py archive --reindex")
+    files = [n for n in files if n not in of_archived]
     orphans = [n for n in files if n not in named]
     if orphans:
         out.append(f"prep: {len(orphans)} prep file{'s' if len(orphans) != 1 else ''} no row names: {listed(orphans)} "
@@ -395,8 +464,18 @@ def check(env, today=None, loaded=None):
     """The fault lines, each "<id>: ...". loaded: {kind: data} already read by the caller."""
     today = today or datetime.date.today().isoformat()
     st = record_store(env)
+    unread = []
     try:
-        records = load_all(env, loaded, st)
+        try:
+            records = load_all(env, loaded, st)
+        except jobstore.RowShape:
+            raise
+        except SystemExit as fault:
+            if st.layout != "new" or not str(fault.code or "").startswith(jobstore.nl.ARCHIVE_DIR + "/"):
+                raise
+            # An archive file that cannot be read (0.78.0): named, and the other checks go on with the live rows.
+            unread.append(f"archive: {fault.code}")
+            records = load_all(env, loaded, record_store(env), "live")
     except jobstore.RowShape as fault:
         # The new layout (0.77.0): a row whose parts the read cannot map is named by its schema (shape), and the read's
         # own line; the other checks need the rows read.
@@ -406,7 +485,11 @@ def check(env, today=None, loaded=None):
     # The new layout: its files are jobs.json and the prep files; the tracker and PIPELINE are the form made of them.
     new = st.layout == "new"
     files = {k: v for k, v in records.items() if not (new and k in ("tracker", "pipeline"))}
-    return (shape(files) + (prep(env, records["jobs"]) if new else []) + sent(jobs, st) + waits(jobs, records)
+    archive = prep(env, records["jobs"]) if new else []
+    # A month file the index names that is gone: its own line ("in the index but in no month file") says it.
+    lost = any("in the index but in no month file" in a for a in archive)
+    unread = [u for u in unread if u not in archive and not (lost and "does not exist" in u)]
+    return (shape(files) + unread + archive + sent(jobs, st) + waits(jobs, records)
             + links(jobs, records) + dupes(jobs, records) + steps(records["pipeline"], today)
             + employer(env, jobs, records["pipeline"]))
 
@@ -607,11 +690,10 @@ class Batch:
 
     def job(self, job_id):
         """The job's row as the tracker holds it now; {} when it is gone since the check."""
-        try:
-            jobs = jobstore.open(self.env, read="record").jobs()  # read again at each call: a line's command wrote
+        try:  # read again at each call: a line's command wrote; an archived job by the index (0.78.0)
+            return jobstore.open(self.env, read="record").job(job_id) or {}
         except (SystemExit, ValueError, AttributeError, TypeError):
             return {}
-        return next((j for j in jobs if j.get("id") == job_id), {})
 
     def todos(self, job_id):
         """The texts of the job's to-dos, as the tracker holds them now."""
@@ -792,7 +874,7 @@ def apply_lines(env, source, session="", check_only=False):
     lines = [(n, ln.strip()) for n, ln in enumerate(text.split("\n"), 1) if ln.strip()]
     import views
     rec = views.Records(env)
-    known = collections.Counter(j["id"] for j in rec.jobs)
+    known = collections.Counter(j["id"] for j in rec.live + rec.archived())  # an archived job's from the index
     accepted, faults = [], []  # faults: (line number, what is wrong, True when the line fits no action)
     for n, line in lines:
         try:
@@ -895,6 +977,15 @@ def main(argv):
         if len(rest) != 1 or rest[0].startswith("--"):
             sys.exit(cli.usage(__doc__, __file__))
         sys.exit(apply_lines(jsenv.load(env_arg, __file__), rest[0], session, check_only))
+    if args[:1] == ["archive"] and args[1:] in ([], ["--reindex"]):
+        env = jsenv.load(env_arg, __file__)
+        code, lines = jobstore.sweep(env, datetime.date.today().isoformat(), "records.py", bool(args[1:]))
+        print("\n".join(lines))
+        sys.exit(code)
+    if args[:1] == ["reopen"] and len(args) == 2:
+        code, line = jobstore.reopen(jsenv.load(env_arg, __file__), args[1], "records.py")
+        print(line)
+        sys.exit(code)
     if args != ["check"]:
         sys.exit(cli.usage(__doc__, __file__))
     lines = check(jsenv.load(env_arg, __file__))

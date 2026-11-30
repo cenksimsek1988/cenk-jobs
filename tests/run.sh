@@ -17384,6 +17384,1299 @@ check "0.77.0 new layout written: a row under another employer is rebuilt; every
     s77 employer_moved "$T/h77p"
 check "0.77.0 new layout written: an outcome's by is carried: the round trip, and a put on the job keeps it" \
     s77 carried "$T/h77p" "$T/k77"
+# --- 0.78.0 (the plan's commit 15, stage S5): the archive ---
+# records.py archive moves the ended jobs of a new-layout folder out of jobs.json into archive/<yyyy-mm>.jsonl and
+# archive/index.tsv; a command that writes to an archived job takes it back. On 0.74.0's h15 twin after a sweep: the
+# whole read run of 0.74.0 against the old home (the same pins; the commands whose archived rows print after the live
+# ones compared as sets; the month files each opens pinned), the index-alone commands without the month files, the
+# daily ones without archive/; the 0.77.0 write run on h77 and its swept twin; set, step add and outcome on archived
+# jobs; the crash rows 4 and 5 of design 15's 2.7; --reindex, a second sweep, STALE; nothing lost (convert, reopen);
+# same_as pairs, ids, prep files; run.py finish; and the old layout's one line. Then what guards a record: a live twin
+# of an archived id, a lost index or month file, another writer between a sweep's checks and its writes, a bad line,
+# questions on swept jobs, and the take-backs a command leaves unchanged.
+cat >"$T/w78.py" <<'PYEOF'
+import atexit
+import os
+import runpy
+import sys
+
+# w78.py <count file> <prep folder> <script> [args ...]: run the script as itself, counting the prep files it opens
+# (into the count file, as w74.py) and the archive's month files (into <count file>.months: "<n> <names>").
+count_file, prep_dir, script = sys.argv[1], os.path.normcase(os.path.abspath(sys.argv[2])), sys.argv[3]
+archive_dir = os.path.join(os.path.dirname(prep_dir), "archive")
+opened, months = set(), set()
+
+
+def hook(event, args):
+    if event == "open" and isinstance(args[0], str):
+        name = os.path.normcase(os.path.abspath(args[0]))
+        if name.startswith(prep_dir + os.sep) and name.endswith(".json"):
+            opened.add(name)
+        if name.startswith(archive_dir + os.sep) and name.endswith(".jsonl"):
+            months.add(os.path.basename(name)[:-len(".jsonl")])
+
+
+def done():
+    with open(count_file, "w", encoding="utf-8") as f:
+        f.write(str(len(opened)))
+    with open(count_file + ".months", "w", encoding="utf-8") as f:
+        f.write(" ".join([str(len(months))] + sorted(months)))
+
+
+atexit.register(done)
+sys.addaudithook(hook)
+sys.argv = [script, *sys.argv[4:]]
+runpy.run_path(script, run_name="__main__")
+PYEOF
+cat >"$T/s78.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import loginlib  # noqa: E402
+import newlayout as nl  # noqa: E402
+import recordlib as rl  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+TODAY = datetime.date.today().isoformat()
+TIME = re.compile(r"\d{2}:\d{2}:\d{2}(\.\d+)?")
+MOVED = ["B1", "B2", "D1", "D2", "D3", "D4", "D9"]  # h15's jobs a sweep archives (7 days after B2's outcome)
+OLD_LINE = "nothing to archive: the old layout keeps every job in the tracker"
+MISSING_INDEX = ("archive/index.tsv is missing while archive/ holds month files: records.py archive "
+                 "--reindex makes it again")
+CONFLICT = ("archive: {} is live and archived with different rows: neither is changed -> two jobs under one id, or an "
+            "index that was lost: compare them by hand, keep the right one, remove the other by hand (its row in "
+            "jobs.json, or its line in the month file), then records.py archive --reindex")
+HELD_PREP = ("archive: {} is live and archived, and its prep file does not give its row's prep_hash: neither is "
+             "changed -> compare the prep file with its archive line by hand (records.py check)")
+JOBS_LINE = "JOBS names the tracker itself (apply/targets.json): set JOBS to another file, or remove it"
+
+
+def module(name, stop, argv=None):
+    """An earlier section's helper file run up to its command switch: its functions, without running a command."""
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        src = f.read()
+    ns = {"__name__": name[:-3], "__file__": os.path.join(HERE, name)}
+    saved, sys.argv = sys.argv, argv or sys.argv
+    try:
+        exec(compile(src[:src.index(stop)], name, "exec"), ns)
+    finally:
+        sys.argv = saved
+    return types.SimpleNamespace(**ns)
+
+
+S77 = module("s77.py", "\ncmd = sys.argv[1]\n")
+run, clean, tree, moved, fresh, env_of = S77.run, S77.clean, S77.tree, S77.moved, S77.fresh, S77.env_of
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def apply_dir(home):
+    return os.path.join(home, "apply")
+
+
+def dump_all(home):
+    """Every job's full form over scope all, by id (the order of the rows aside), the PIPELINE form over scope all,
+    the login rows and the employers; times of day as <time>."""
+    st = jobstore.open(env_of(home))
+    jobs = {r["id"]: [c.get("name", ""), {k: v for k, v in st.full(r).items() if k != tl.DETAILS}]
+            for c, r in st.pairs("all")}
+    pipeline = {k: v for k, v in st.pipeline("all").items() if not k.startswith("_")}
+    logins = loginlib.load(env_of(home), jobs=lambda: st.jobs("live"))[0]
+    if st.layout == "old":
+        employers = {c["name"]: {k: v for k, v in c.items() if k not in ("name", "jobs", tl.DETAILS)}
+                     for c in st.tracker().get("companies") or []}
+    else:
+        employers = load(jobstore.jobs_path(st.env)).get("employers") or {}
+    text = json.dumps({"jobs": jobs, "pipeline": pipeline, "logins": list(logins), "employers": employers},
+                      sort_keys=True, ensure_ascii=False)
+    return TIME.sub("<time>", text)
+
+
+def dump_diff(a, b):
+    one, two = json.loads(a), json.loads(b)
+    out = [k for k in ("logins", "employers") if one[k] != two[k]]
+    out += [f"pipeline {k}" for k in sorted(set(one["pipeline"]) | set(two["pipeline"]))
+            if one["pipeline"].get(k) != two["pipeline"].get(k)]
+    out += [f"job {k}" for k in sorted(set(one["jobs"]) | set(two["jobs"])) if one["jobs"].get(k) != two["jobs"].get(k)]
+    return out
+
+
+def sweep(home, *more):
+    return run(home, "records.py", "archive", *more)
+
+
+def lines_of(home, *argv):
+    code, out, err = run(home, *argv)
+    return code, out.splitlines(), err
+
+
+def check_lines(home, *starts):
+    """records.py check's lines that start with one of starts ("check: archive", "check: prep")."""
+    code, out, err = lines_of(home, "records.py", "check")
+    return [ln for ln in out if ln.startswith(starts)] if not code else [f"exit {code}: {err[-160:]}"]
+
+
+def files_of(home):
+    """The record files a sweep may move: jobs.json, prep/, archive/ (the change log aside)."""
+    return {k: v for k, v in tree(apply_dir(home)).items() if k == "jobs.json" or k.startswith(("prep/", "archive/"))}
+
+
+# --- the read run of 0.74.0, after a sweep ----------------------------------------------------------------------------
+# Archived rows print after the live ones: these commands are compared as sets of lines (their 0.74.0 pin, if any, on
+# the sorted lines).
+AS_SETS = ("track list", "track list submitted", "track list --employer", "records q employer")
+# The month files each command opens on the swept twin (w78.py): 0 for the index alone and for the live jobs; 3 (every
+# month) for the readers of full rows. records show reads A5's, D5's and G1's rows only: live.
+MONTHS = {"track list": 0, "track list submitted": 0, "track list --open": 0, "track list --count": 0,
+          "track list --employer": 0, "track summary": 3, "track get": 0, "track get sent": 0, "track get grade": 0,
+          "track queue": 0, "track brief": 0, "track replies": 3, "track regrade": 3, "track reopen": 3,
+          "track show": 0, "track show --full": 0, "track show sent": 0, "records show": 0, "records q waiting": 0,
+          "records q steps": 0, "records q outcomes": 0, "records q employer": 0, "records q logins": 0,
+          "records q stale": 0, "records state": 0, "records check": 3, "logins show": 0, "sessions show": 0,
+          "questions list": 0, "questions build --check": 3, "searches rates": 3, "searches sites": 0,
+          "searches seen": 0, "employer recheck-running": 0, "usage stats": 3, "variants count": 3,
+          "export --check": 3, "check_setup": 0, "employer limit": 3, "export": 3, "build_app_folders": 3,
+          "cheat_sheet": 0, "fetch_jd": 0}
+INDEX_ALONE = ("track list", "track list submitted", "track list --count", "track list --employer", "searches sites",
+               "searches seen", "sessions show", "questions list", "records q outcomes", "records q employer",
+               "track list --open", "track get", "track queue", "records q waiting")
+
+
+def months_of(home):
+    path = os.path.join(home, "prep-count.txt.months")
+    with open(path, encoding="utf-8") as f:
+        return int(f.read().split()[0])
+
+
+def eq_run(old, new, wrap, only=None):
+    """[(label, state, month files opened, lines)] of the 0.74.0 read run (eq.py's COMMANDS, LISTED, EXPECTED) on the
+    old home and the swept twin."""
+    eq = module("eq.py", "\nbad = []\nfor label", [os.path.join(HERE, "eq.py"), old, new, wrap])
+    out = []
+    for label, script, args, how in eq.COMMANDS:
+        if only is not None and label not in only:
+            continue
+        if how in ("tree", "keywords"):
+            row = eq.run_both([(label, script, args, how)])[0]
+            out.append((label, "equal" if not row[4] and not row[6] else "DIFFERS", 0, row[4] + row[6]))
+            continue
+        (p1, _), (p2, count) = eq.spawn(old, script, args), eq.spawn(new, script, args)
+        (o1, e1), (o2, e2) = p1.communicate(), p2.communicate()
+        o1, e1, o2, e2 = eq.clean(o1, old), eq.clean(e1, old), eq.clean(o2, new), eq.clean(e2, new)
+        opened = months_of(new)
+        faults = []
+        want = eq.EXPECTED.get(label, (0, ""))[0]
+        if p1.returncode != want or (want == 0 and not o1.strip()):
+            faults.append(f"the old home's command exits {p1.returncode}")
+        if how == "json" and p1.returncode == p2.returncode == 0:
+            r1, r2 = json.loads(o1), json.loads(o2)
+            lines = sorted(k for k in set(r1) | set(r2) if k not in r1 or k not in r2 or r1[k] != r2[k])
+        else:
+            if label in AS_SETS:
+                o1, o2 = "\n".join(sorted(o1.splitlines())), "\n".join(sorted(o2.splitlines()))
+            lines = eq.changed(f"exit {p1.returncode}\n{o1}", f"exit {p2.returncode}\n{o2}")
+        errs = tuple(eq.DATE.sub("<date>", e.strip()) for e in (e1, e2))
+        pin = eq.LISTED.get(label)
+        if pin:
+            same = lines == pin.get("diff", []) and (errs if any(errs) else ()) == tuple(pin.get("stderr", ()))
+            state = "listed" if same else "DIFFERS"
+        else:
+            state = "equal" if not lines and not any(errs) else "DIFFERS"
+        out.append((label, state if not faults else "FAULT", opened, lines + faults + [e for e in errs if e]))
+    return out
+
+
+def eq_after(old, new, wrap):
+    """The whole read run of 0.74.0 after the sweep: equal, or its 0.74.0 pin, the commands of AS_SETS as sets; the
+    month files each opens as MONTHS says."""
+    bad = []
+    for label, state, opened, lines in eq_run(old, new, wrap):
+        print(f"e78 {label}: {state}; month files opened: {opened}" + (" (as a set)" if label in AS_SETS else ""))
+        for ln in lines[:12]:
+            print(f"    {ln}")
+        if state not in ("equal", "listed"):
+            bad.append(f"{label}: {state}")
+        if label in MONTHS and opened != MONTHS[label]:
+            bad.append(f"{label}: {opened} month files opened, not {MONTHS[label]}")
+    return bad
+
+
+def alone(old, swept, wrap, root):
+    """archive/ renamed away: the daily commands still answer; the month files renamed away (the index alone): every
+    command of INDEX_ALONE prints what it prints with them, opening none."""
+    bad = []
+    with_months = {r[0]: r for r in eq_run(old, swept, wrap, INDEX_ALONE)}
+    folder = os.path.join(apply_dir(swept), "archive")
+    hidden = os.path.join(root, "archive-away")
+    shutil.rmtree(hidden, ignore_errors=True)
+    os.makedirs(hidden)
+    for name in os.listdir(folder):
+        if name.endswith(".jsonl"):
+            os.rename(os.path.join(folder, name), os.path.join(hidden, name))
+    try:
+        for label, state, opened, lines in eq_run(old, swept, wrap, INDEX_ALONE):
+            print(f"index alone: {label}: {state}; month files opened: {opened}")
+            if (state, lines) != with_months[label][1::2] or opened:
+                bad.append(f"index alone, {label}: {state}, {opened} opened, {lines[:4]}")
+    finally:
+        for name in os.listdir(hidden):
+            os.rename(os.path.join(hidden, name), os.path.join(folder, name))
+    away = os.path.join(root, "archive-gone")
+    shutil.rmtree(away, ignore_errors=True)
+    os.rename(folder, away)
+    try:
+        for argv in (("track.py", "queue"), ("track.py", "list", "--open"), ("track.py", "get", "A3", "status,todo"),
+                     ("records.py", "q", "waiting")):
+            code, out, err = run(swept, *argv)
+            code2, out2, _ = run(old, *argv)
+            print(f"no archive/: {' '.join(argv)}: exit {code}")
+            if code or err.strip() or clean(out, swept) != clean(out2, old):
+                bad.append(f"no archive/: {' '.join(argv)}: exit {code}, {err[-120:]!r}")
+    finally:
+        os.rename(away, folder)
+    target = fresh(swept, root, "add78")
+    shutil.move(os.path.join(apply_dir(target), "archive"), os.path.join(root, "add78-archive"))
+    code, out, err = run(target, "track.py", "add", "N8", "Acme Corp", "Engineer", "https://example.com/n8")
+    shutil.rmtree(os.path.join(root, "add78-archive"))
+    bad += [] if code == 0 and out.startswith("added N8 ") else [f"no archive/: add: exit {code}, {err[-120:]!r}"]
+    return bad
+
+
+# --- the write run of 0.77.0, after a sweep --------------------------------------------------------------------------
+def write_run(old, new, root):
+    bad = []
+    for label, script, args in S77.WRITES:
+        held = rl.fingerprint(os.path.join(apply_dir(new), "jobs.json"))
+        p1, p2 = S77.spawn(old, script, args, root), S77.spawn(new, script, args, root)
+        (o1, e1), (o2, e2) = p1.communicate(), p2.communicate()
+        one = (p1.returncode, clean(o1.decode("utf-8", "replace"), old), clean(e1.decode("utf-8", "replace"), old))
+        two = (p2.returncode, clean(o2.decode("utf-8", "replace"), new), clean(e2.decode("utf-8", "replace"), new))
+        lines = [f"exit {one[0]} | {two[0]}"] if one[0] != two[0] else []
+        lines += [f"stdout: {one[1][-200:]!r} | {two[1][-200:]!r}"] if one[1] != two[1] else []
+        lines += [f"stderr: {one[2][-200:]!r} | {two[2][-200:]!r}"] if one[2] != two[2] else []
+        lines += dump_diff(dump_all(old), dump_all(new))
+        print(f"w78 {label}: {'equal' if not lines else 'DIFFERS'}; exit {one[0]} and {two[0]}")
+        for ln in lines[:12]:
+            print(f"    {ln}")
+        if one[0] != 0 or lines:
+            bad.append(f"{label}: differs")
+        if rl.fingerprint(os.path.join(apply_dir(new), "jobs.json")) == held:
+            bad.append(f"{label}: jobs.json not written on the twin")
+    return bad
+
+
+# --- the sweep itself -------------------------------------------------------------------------------------------------
+def swept(twin):
+    """The first sweep on the twin: its lines, the files it moved, the rows it kept, the change log's line."""
+    before, logged = files_of(twin), len(S77.changes(twin))
+    data = load(os.path.join(apply_dir(twin), "jobs.json"))
+    code, out, err = sweep(twin)
+    print(out.strip())
+    want = [f"archive: 7 job(s) moved ({', '.join(MOVED)}); 0000-00 3, {day(-30)[:7]} 1, {day(-8)[:7]} 3",
+            "archive: 3 prep file(s) of archived jobs removed, each line read back equal: B1, D1, D2"]
+    if day(-30)[:7] == day(-8)[:7]:
+        want[0] = f"archive: 7 job(s) moved ({', '.join(MOVED)}); 0000-00 3, {day(-8)[:7]} 4"
+    bad = [] if code == 0 and out.splitlines() == want and not err else [f"sweep: exit {code}, {out!r} {err!r}"]
+    after = load(os.path.join(apply_dir(twin), "jobs.json"))
+    if sorted(set(data["jobs"]) - set(after["jobs"])) != MOVED:
+        bad.append(f"jobs.json lost {sorted(set(data['jobs']) - set(after['jobs']))}")
+    kept = [i for i in after["jobs"] if json.dumps(after["jobs"][i]) != json.dumps(data["jobs"][i])]
+    bad += [f"a kept row changed: {kept}"] if kept else []
+    if after.get("employers") != data.get("employers") or after.get("processes") != data.get("processes"):
+        bad.append("employers or processes changed")
+    gone = sorted(k for k in moved(before, files_of(twin)) if k.startswith("prep/"))
+    bad += [] if gone == ["prep/B1.json", "prep/D1.json", "prep/D2.json"] else [f"prep files moved: {gone}"]
+    log = S77.changes(twin)[logged:]
+    bad += [] if [(c["file"], c["ids"]) for c in log] == [("apply/jobs.json", MOVED)] else [f"logged {log}"]
+    lines = [line for m in nl.months(apply_dir(twin)) for line in nl.read_month(apply_dir(twin), m)]
+    if sorted(x["id"] for x in lines) != MOVED or any(x["row"] != data["jobs"][x["id"]] for x in lines):
+        bad.append("the archive lines are not the rows")
+    for x in lines:
+        held = data["jobs"][x["id"]].get("prep_hash")
+        if bool(held) != (x["prep"] is not None) or x["archived"] != TODAY or set(x) != set(nl.LINE_KEYS):
+            bad.append(f"{x['id']}: line {sorted(x)}, prep {x['prep'] is not None}")
+    index = nl.read_index(apply_dir(twin))
+    if [r["id"] for r in index] != [x["id"] for m in nl.months(apply_dir(twin))
+                                    for x in nl.read_month(apply_dir(twin), m)]:
+        bad.append("the index is not in the month files' order")
+    check = check_lines(twin, "check: archive", "check: prep")
+    bad += [f"check: {check}"] if check else []
+    return bad
+
+
+def day(n):
+    return (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+
+
+def old_layout(old, root):
+    """On the old layout the three commands print their one line and write nothing."""
+    home = fresh(old, root, "o78")
+    bad = []
+    for argv in (("archive",), ("archive", "--reindex"), ("reopen", "B1")):
+        before = tree(home)
+        code, out, err = run(home, "records.py", *argv)
+        print(f"old layout: records.py {' '.join(argv)}: exit {code}, {out.strip()!r}")
+        if code or out.strip() != OLD_LINE or err or tree(home) != before:
+            bad.append(f"records.py {' '.join(argv)}: exit {code}, {out!r} {err[-120:]!r}")
+    return bad
+
+
+def again(twin, root):
+    """--reindex gives the index byte for byte; a second sweep writes nothing and logs nothing; STALE on jobs.json
+    during a sweep (it moved after the read) writes nothing."""
+    home = fresh(twin, root, "a78")
+    bad = []
+    path = nl.index_path(apply_dir(home))
+    with open(path, "rb") as f:
+        raw = f.read()
+    os.remove(path)
+    code, out, _ = sweep(home, "--reindex")
+    with open(path, "rb") as f:
+        bad += [] if f.read() == raw and code == 0 else [f"--reindex: exit {code}, {out!r}"]
+    print(out.strip())
+    before, logged = tree(home), len(S77.changes(home))
+    code, out, _ = sweep(home)
+    if code or out.strip() != "archive: 0 job(s) moved" or tree(home) != before or len(S77.changes(home)) != logged:
+        bad.append(f"twice: exit {code}, {out!r}, moved {moved(before, tree(home))}")
+    stale = fresh(twin, root, "st78")
+    shutil.rmtree(os.path.join(apply_dir(stale), "archive"))
+    before = tree(stale)
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", "stale", "x",
+                        os.path.join(SCRIPTS, "records.py"), "archive", "--env", S77.env_file(stale)],
+                       capture_output=True, text=True, env=S77.child_env(stale), cwd=root)
+    got = moved(before, tree(stale))
+    print(f"STALE during a sweep: exit {p.returncode}, {p.stderr.strip()!r}, moved {got}")
+    if p.returncode != 3 or p.stderr.strip() != S77.STALE or got != ["apply/jobs.json"]:
+        bad.append(f"STALE: exit {p.returncode}, moved {got}")
+    return bad
+
+
+def take_back(old, twin, root):
+    """set and step add on an archived job take it back: the dump equals the old home's after the same command; the
+    job is in jobs.json, its prep file back, its line out of the month file and the index."""
+    bad = []
+    for n, (job_id, argv) in enumerate((("D1", ("set", "D1", "skipped", "a second look")),
+                                       ("B2", ("step", "B2", "add", "name=Call again", f"date={day(3)}")),
+                                       ("D9", ("outcome", "D9", "rejected", day(-1), "reason=again")))):
+        one, two = fresh(old, root, f"tb{n}o"), fresh(twin, root, f"tb{n}n")
+        before = load(os.path.join(apply_dir(two), "jobs.json"))
+        r1, r2 = run(one, "track.py", *argv), run(two, "track.py", *argv)
+        diff = dump_diff(dump_all(one), dump_all(two))
+        data = load(os.path.join(apply_dir(two), "jobs.json"))
+        lines = [x["id"] for m in nl.months(apply_dir(two)) for x in nl.read_month(apply_dir(two), m)]
+        index = [r["id"] for r in nl.read_index(apply_dir(two))]
+        prep = data["jobs"].get(job_id, {}).get("prep_hash")
+        back = not prep or os.path.exists(nl.prep_path(apply_dir(two), job_id))
+        print(f"{argv[0]} {job_id} (archived): exit {r1[0]} and {r2[0]}, live {job_id in data['jobs']}, "
+              f"in the archive {job_id in lines or job_id in index}, prep file back {back}")
+        if r1[0] or r2[0] or clean(r1[1], one) != clean(r2[1], two) or diff or job_id not in data["jobs"] \
+                or job_id in lines or job_id in index or not back or job_id in before["jobs"]:
+            bad.append(f"{argv[0]} {job_id}: {r2[2][-160:]!r} {diff}")
+        check = check_lines(two, "check: archive", "check: prep")
+        bad += [f"{argv[0]} {job_id}: check {check}"] if check else []
+    return bad
+
+
+def crashes(twin, root):
+    """Design 2.7 rows 4 and 5, each made by writing the files in their order and stopping after the n-th: the reads
+    go on (jobs.json wins over a line), records.py check names the state, and the next sweep heals it: it ends where
+    an uncut run, then a sweep, end. A prep file is never removed before its line reads back with its content."""
+    sweep_cmd = ("records.py", "archive")
+    take = ("track.py", "set", "D1", "skipped", "a second look")
+    both = ("check: archive: {} job(s) both live and archived: {} -> a sweep or a take-back cut short; jobs.json "
+            "wins: records.py archive drops their lines")
+    stale_index = "check: archive: the index is not the month files' own -> records.py archive --reindex"
+    preps = ("check: prep: {} prep file{} of archived jobs: {} -> left by a sweep cut short: records.py archive "
+             "removes each once its line reads back equal")
+    differ = ("check: prep: 1 prep file of archived jobs differ from their lines: D1 -> a take-back cut short: run its "
+              "command again")
+    m0 = ["B1", "D2", "D4"]  # 0000-00, the first month file written
+    change = ("track.py", "set", "D1", "skipped", "a new setup", "setup=hybrid")  # its prep file's content changes
+    # (name, pre-swept, command, stop after n replaces, the check's lines, how it ends). A take-back cut after its
+    # prep file alone never reached jobs.json: the next sweep ends where the folder was before the command (its prep
+    # file removed) ("before"); one that changed the prep is healed by the command again ("again"). Cut before the
+    # first sweep's index ("no index"): list stops with the --reindex line, the live and full readers go on.
+    cases = [
+        ("row 4: before the first file", False, sweep_cmd, 0, [], ""),
+        ("row 4: one month file", False, sweep_cmd, 1, [both.format(3, ", ".join(m0)), stale_index], "no index"),
+        ("row 4: every month file", False, sweep_cmd, 3, [both.format(7, ", ".join(MOVED)), stale_index],
+         "no index"),
+        ("row 4: the index", False, sweep_cmd, 4, [both.format(7, ", ".join(MOVED))], ""),
+        ("row 4: jobs.json, before the prep files go", False, sweep_cmd, 5, [preps.format(3, "s", "B1, D1, D2")], ""),
+        ("row 5: its prep file", True, take, 1, [preps.format(1, "", "D1")], "before"),
+        ("row 5: jobs.json", True, take, 2, [both.format(1, "D1")], ""),
+        ("row 5: the month file", True, take, 3, [both.format(1, "D1"), stale_index], ""),
+        ("row 5: a changed prep file", True, change, 1, [differ], "again"),
+    ]
+    pre = fresh(twin, root, "c78s")
+    sweep(pre)
+    bad = []
+    for n, (name, pre_swept, command, stop, want, ends) in enumerate(cases):
+        source = pre if pre_swept else twin
+        whole, cut = fresh(source, root, f"c78u{n}"), fresh(source, root, f"c78c{n}")
+        if ends != "before":
+            run(whole, *command)
+        if ends != "again":
+            sweep(whole)
+        code, _, err = S77.wrapped(cut, "crash", str(stop), *command)
+        bad += [] if code == 99 else [f"{name}: the cut run exits {code}: {err[-160:]}"]
+        reads = [("track.py", "list", "--open"), ("records.py", "show", "D1", "B2", "A2"),
+                 ("records.py", "q", "waiting"), ("track.py", "show", "D1", "--full"), ("track.py", "summary")]
+        stops = [("track.py", "list")]  # a reader of the index's rows (B2: the readers of full rows go on)
+        for read in reads + ([] if ends == "no index" else stops):
+            code, out, err = run(cut, *read)
+            if code or "Traceback" in out + err:
+                bad.append(f"{name}: {' '.join(read)} exits {code}: {err[-160:]}")
+        for read in stops if ends == "no index" else []:
+            code, out, err = run(cut, *read)
+            if code != 1 or (out + err).strip() != MISSING_INDEX:
+                bad.append(f"{name}: {' '.join(read)} exits {code}: {(out + err)[-160:]!r}")
+        code, out, _ = run(cut, "track.py", "list")
+        ids = [ln.split()[0] for ln in out.splitlines() if ln.strip()]
+        if len(ids) != len(set(ids)):
+            bad.append(f"{name}: track.py list names a job twice")
+        got = check_lines(cut, "check: archive", "check: prep")
+        if got != want:
+            bad.append(f"{name}: check {got}")
+        code, out, err = run(cut, *command) if ends == "again" else sweep(cut)
+        if code or dump_all(cut) != dump_all(whole) or files_of(cut) != files_of(whole):
+            bad.append(f"{name}: the heal: exit {code}, {dump_diff(dump_all(whole), dump_all(cut))}, "
+                       f"{moved(files_of(whole), files_of(cut))}")
+        left = check_lines(cut, "check: archive", "check: prep")
+        bad += [f"{name}: check after the sweep: {left}"] if left else []
+        tmp = [k for k in tree(cut) if k.endswith(".tmp")]
+        bad += [f"{name}: tmp files left: {tmp}"] if tmp else []
+        print(f"{name}: check named {len(got)} line(s); healed: {not bad or not bad[-1].startswith(name)}")
+    # A prep file is removed only when its month file on disk holds its line with the same content (checked at each
+    # os.remove of a prep file during a sweep).
+    home = fresh(twin, root, "c78r")
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", "removes", "x",
+                        os.path.join(SCRIPTS, "records.py"), "archive", "--env", S77.env_file(home)],
+                       capture_output=True, text=True, env=S77.child_env(home), cwd=root)
+    said = p.stderr.strip().splitlines()
+    print(f"each prep file's removal: {said}")
+    if p.returncode or said != ["removed after its line: B1", "removed after its line: D1",
+                                "removed after its line: D2"]:
+        bad.append(f"removals: exit {p.returncode}, {said}")
+    return bad
+
+
+def lost(old, twin, root):
+    """Nothing is lost: convert of the old home into a fresh folder and the swept twin give the same dump over scope
+    all; every archived job's row, prep file, PIPELINE entry and login reference come back equal after reopen."""
+    bad = []
+    home = fresh(twin, root, "l78")
+    sweep(home)
+    target = fresh(old, root, "l78c")
+    nl.convert(jobstore.open(env_of(old), layout="old"), apply_dir(target))
+    for name in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(apply_dir(target), name))
+    if dump_all(target) != dump_all(home):
+        bad.append(f"convert and the swept twin: {dump_diff(dump_all(target), dump_all(home))}")
+    data = load(os.path.join(apply_dir(twin), "jobs.json"))
+    for job_id in MOVED:
+        code, out, err = run(home, "records.py", "reopen", job_id)
+        month = "0000-00" if job_id in ("B1", "D2", "D4") else day(-30)[:7] if job_id == "D9" else day(-8)[:7]
+        if code or out.strip() != f"reopened {job_id}: back among the live jobs (from archive/{month}.jsonl)":
+            bad.append(f"reopen {job_id}: exit {code}, {out!r} {err[-120:]!r}")
+    after = load(os.path.join(apply_dir(home), "jobs.json"))
+    for job_id in MOVED:
+        if after["jobs"].get(job_id) != data["jobs"][job_id]:
+            bad.append(f"{job_id}: its row is not the one before the sweep")
+        if data["jobs"][job_id].get("prep_hash"):
+            with open(nl.prep_path(apply_dir(twin), job_id), "rb") as f1, \
+                    open(nl.prep_path(apply_dir(home), job_id), "rb") as f2:
+                bad += [] if f1.read() == f2.read() else [f"{job_id}: its prep file differs"]
+    one, two = jobstore.open(env_of(twin)), jobstore.open(env_of(home))
+    if {k: v for k, v in one.pipeline().items()} != {k: v for k, v in two.pipeline().items()}:
+        bad.append("the PIPELINE form differs after reopen")
+    if list(loginlib.load(env_of(twin), jobs=lambda: one.jobs())[0]) != \
+            list(loginlib.load(env_of(home), jobs=lambda: two.jobs())[0]):
+        bad.append("the login rows differ after reopen")
+    if [r for m in nl.months(apply_dir(home)) for r in nl.read_month(apply_dir(home), m)] \
+            or nl.read_index(apply_dir(home)):
+        bad.append("lines left in the archive after reopening every job")
+    code, out, _ = run(home, "records.py", "reopen", "A1")
+    bad += [] if code == 0 and out.strip() == "A1 is live: nothing to reopen" else [f"reopen A1: {code} {out!r}"]
+    code, out, _ = run(home, "records.py", "reopen", "NOPE")
+    bad += [] if code == 1 and out.strip() == "no job NOPE in archive/index.tsv" else [f"reopen NOPE: {code} {out!r}"]
+    print(f"nothing lost: convert's dump equal; {len(MOVED)} reopened, rows and prep files equal")
+    return bad
+
+
+def edges(twin, root):
+    """A job another live job's same_as names stays live (D6, named by D7, given an old outcome); an id equal to an
+    archived one (ignoring case) is refused by add; a prep file no row and no line names is named by check under the
+    0.77.0 line, and the sweep keeps it with a line; a row whose prep file does not match its hash stays live."""
+    bad = []
+    home = fresh(twin, root, "e78")
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    data["jobs"]["D6"]["process"] = {"outcome": {"kind": "rejected", "date": day(-20)}}
+    S77.write(path, data)
+    S77.write(os.path.join(apply_dir(home), "prep", "Z9.json"), {"version": 1, "id": "Z9", "prep": {"grade": "x"}})
+    with open(nl.prep_path(apply_dir(home), "D1"), "ab") as f:
+        f.write(b" ")  # D1's prep file no longer gives its row's prep_hash
+    code, out, err = sweep(home)
+    print(out.strip())
+    after = load(path)["jobs"]
+    if "D6" not in after or "D7" not in after or "D1" not in after:
+        bad.append(f"D6, D7 or D1 swept: {sorted(after)}")
+    for want in ("archive: D1 kept live: its prep file does not match its row's prep_hash (records.py check)",
+                 "archive: 1 prep file(s) no row or archive line names, kept: Z9 (records.py check)"):
+        bad += [] if want in out.splitlines() else [f"sweep did not say: {want}"]
+    orphan = ("check: prep: 1 prep file no row names: Z9 -> left by a write that took the job's prep away, or by an "
+              "add cut short; nothing reads them")
+    got = check_lines(home, "check: prep")
+    bad += [] if orphan in got else [f"check: {got}"]
+    for argv, line in ((("add", "b1", "Beta Ltd", "Analyst", "https://example.com/b1x"),
+                        "job id b1 equals B1 ignoring case: on Windows prep/b1.json is prep/B1.json: give the job "
+                        "another id; this job is not written"),
+                       (("add", "B2", "Beta Ltd", "Analyst", "https://example.com/b2x"),
+                        "job id B2 is an archived job's: records.py reopen B2 brings it back; this job is not "
+                        "written")):
+        before = tree(home)
+        code, out, err = run(home, "track.py", *argv)
+        print(f"track.py {' '.join(argv[:2])}: exit {code}, {(out + err).strip()[:80]!r}")
+        if code != 1 or (out + err).strip() != line or tree(home) != before:
+            bad.append(f"add {argv[1]}: exit {code}, {(out + err).strip()[-160:]!r}")
+    return bad
+
+
+def finish(twin, root):
+    """run.py finish on the new layout runs the sweep under the coordinator's lock and passes on its lines: the first
+    one as it moved jobs, every other one."""
+    home = fresh(twin, root, "f78")
+    run(home, "sessions.py", "lock", "local_f78")
+    code, out, err = run(home, "run.py", "finish", "local_f78", "ok")
+    said = [ln for ln in out.splitlines() if ln.startswith("archive: ")]
+    print(f"run.py finish: exit {code}, {said}")
+    data = load(os.path.join(apply_dir(home), "jobs.json"))
+    if len(said) != 2 or not said[0].startswith(f"archive: 7 job(s) moved ({', '.join(MOVED)}); ") \
+            or not said[1].startswith("archive: 3 prep file(s) of archived jobs removed") \
+            or any(i in data["jobs"] for i in MOVED):
+        return [f"finish: exit {code}, {said}, {err[-160:]!r}"]
+    return []
+
+
+S74 = module("s74.py", "\ncmd = sys.argv[1]\n")
+DAY0 = datetime.date.today().isoformat()
+
+
+def edit_jobs(home, change):
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    change(data)
+    S77.write(path, data)
+    return data
+
+
+def month_of(home, job_id):
+    """The month file an archived job's index row names. Example: "2026-11"."""
+    return next(r["file"][len("archive/"):-len(".jsonl")] for r in nl.read_index(apply_dir(home)) if r["id"] == job_id)
+
+
+def line_of(home, job_id):
+    return next(x for m in nl.months(apply_dir(home)) for x in nl.read_month(apply_dir(home), m) if x["id"] == job_id)
+
+
+def in_archive(home, job_id):
+    lines = [x["id"] for m in nl.months(apply_dir(home)) for x in nl.read_month(apply_dir(home), m)]
+    return job_id in lines or job_id in [r["id"] for r in nl.read_index(apply_dir(home))]
+
+
+def wrapped78(home, kind, *argv):
+    """A script run in-process by this file's wrap (removing, month, stale, removes), with --env and CENK_HOME."""
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", kind, "x",
+                        os.path.join(SCRIPTS, argv[0]), *argv[1:], "--env", S77.env_file(home)],
+                       capture_output=True, text=True, env=S77.child_env(home), cwd=os.path.dirname(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def conflicts(twin, root):
+    """A1: a job live and archived with different rows: the sweep changes neither, says so, goes on with the others
+    and exits 1; records.py check names the pair; run.py finish passes the lines on and still hands off. The chain: no
+    index while archive/ holds month files ends a reader of archived ids (and add --file of a posting found again) in
+    one line, the live-only commands answer; NewStore.add refuses an archived id itself."""
+    bad = []
+    home = fresh(twin, root, "x78")
+    sweep(home)
+    run(home, "track.py", "end", "A1", "other", "", "not for now")
+    before = line_of(home, "B2")
+    # B2: a found twin; D4 (B3): a found twin of the same employer and link, its line holding no history.
+    before_d4 = line_of(home, "D4")
+    edit_jobs(home, lambda d: d["jobs"].update(B2={
+        "employer": "Beta Ltd", "title": "Analyst II", "url": "https://example.com/b2", "status": "found",
+        "history": [{"date": DAY0, "status": "found", "note": "added again"}]}, D4={
+        "employer": "Delta Co", "title": "Sales", "url": "https://example.com/d4", "status": "found",
+        "history": [{"date": DAY0, "status": "found", "note": "added again"}]}))
+    live = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]["B2"]
+    code, out, err = sweep(home)
+    print(out.strip())
+    line = CONFLICT.format("B2")
+    after = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]
+    if code != 1 or line not in out.splitlines() or CONFLICT.format("D4") not in out.splitlines() \
+            or not out.startswith("archive: 1 job(s) moved (A1)") or line_of(home, "D4") != before_d4 \
+            or line_of(home, "B2") != before or after.get("B2") != live or "A1" in after or "D4" not in after:
+        bad.append(f"the sweep with a live twin: exit {code}, {out!r} {err[-120:]!r}")
+    want = ("check: archive: 2 job(s) live and archived with different rows: B2, D4 -> two jobs under one id, or an "
+            "index that was lost: compare them by hand, keep the right one, remove the other by hand (its row in "
+            "jobs.json, or its line in the month file), then records.py archive --reindex")
+    got = check_lines(home, "check: archive")
+    bad += [] if want in got and not any("both live" in g for g in got) else [f"check: {got}"]
+    run(home, "sessions.py", "lock", "local_x78")
+    code, out, err = run(home, "run.py", "finish", "local_x78", "ok")
+    said = out.splitlines()
+    if code or line not in said or not any(s.startswith("FAILED records.py archive") for s in said) \
+            or not said[-1].startswith("hand-off written; lock freed"):
+        bad.append(f"run.py finish with a sweep that exits 1: exit {code}, {said[-4:]}")
+    # The chain: the index lost, the same posting found again under its id (add --file): refused at the add.
+    chain = fresh(twin, root, "x78c")
+    sweep(chain)
+    os.remove(nl.index_path(apply_dir(chain)))
+    S77.write(os.path.join(root, "again78.json"), {"companies": [{"name": "Delta Co", "jobs": [
+        {"id": "D3", "title": "Ops", "url": "https://example.com/d3"}]}]})
+    before = tree(chain)
+    code, out, err = run(chain, "track.py", "add", "--file", os.path.join(root, "again78.json"))
+    if code != 1 or (out + err).strip() != MISSING_INDEX or tree(chain) != before:
+        bad.append(f"add --file with no index: exit {code}, {(out + err)[-160:]!r}")
+    for argv in (("track.py", "queue"), ("track.py", "list", "--open"), ("track.py", "get", "A3", "status"),
+                 ("records.py", "q", "waiting")):
+        code, out, err = run(chain, *argv)
+        said = err.strip() in ("", MISSING_INDEX if argv[1] == "queue" else "")  # the queue says it once (B4)
+        bad += [] if code == 0 and said else [f"no index: {' '.join(argv)}: exit {code}, {err[-120:]!r}"]
+    code, out, err = run(chain, "track.py", "list")
+    bad += [] if code == 1 and err.strip() == MISSING_INDEX else [f"no index: list: exit {code}"]
+    empty = fresh(twin, root, "x78e")
+    os.makedirs(os.path.join(apply_dir(empty), "archive"))
+    code, _, err = run(empty, "track.py", "list")
+    bad += [] if code == 0 else [f"an empty archive/: list exits {code}: {err[-120:]}"]
+    st = jobstore.open(env_of(home), write="s78.py")
+    try:
+        st.add("Beta Ltd", {"id": "B1", "title": "Analyst", "url": "https://example.com/b1y", "status": "found"})
+        bad.append("NewStore.add took an archived id")
+    except SystemExit as problem:
+        want = "job id B1 is an archived job's: records.py reopen B1 brings it back; this job is not written"
+        bad += [] if str(problem.code) == want else [f"NewStore.add: {problem.code}"]
+    print(f"live twin kept; finish handed off; no index: add refused, live commands answer: {not bad}")
+    return bad
+
+
+def asked(old, twin, root):
+    """A2: questions naming jobs that are then swept: a decline answer, an answer to a job question, an apply answer
+    (its go on with: line): the same lines and records on both homes. Then the plan / save_many path with a taken
+    job, cut between jobs.json and QUESTIONS: check names it, the answer again and a sweep end where an uncut answer
+    and a sweep end."""
+    one, two = fresh(old, root, "q78o"), fresh(twin, root, "q78n")
+    adds = [("job", "Apply to the Tester role?", "job=D1", "options=apply:Apply|decline:Decline"),
+            ("job", "Which shift for Ops?", "job=D3"),
+            ("job", "Apply to the Sales role?", "job=D4", "options=apply:Apply|decline:Decline")]
+    qids = []
+    bad = []
+    for argv in adds:
+        r1, r2 = run(one, "questions.py", "add", *argv), run(two, "questions.py", "add", *argv)
+        qids.append(r1[1].split(" -> ")[0].strip())
+        bad += [] if r1[0] == r2[0] == 0 and r1[1] == r2[1] else [f"add: {r1} | {r2}"]
+    pristine = fresh(two, root, "q78p")
+    sweep(two)
+    sweep(pristine)
+    for qid, answer in zip(qids, ("decline", "the early shift", "apply")):
+        r1, r2 = run(one, "questions.py", "answer", qid, answer), run(two, "questions.py", "answer", qid, answer)
+        print(f"answer {qid} {answer}: exit {r1[0]} and {r2[0]}; {r1[1].splitlines()[:1]}")
+        if r1[0] or r2[0] or clean(r1[1], one) != clean(r2[1], two) or dump_diff(dump_all(one), dump_all(two)):
+            bad.append(f"answer {qid}: {r1[1][-200:]!r} | {r2[1][-200:]!r} {dump_diff(dump_all(one), dump_all(two))}")
+    go_on = [ln for ln in run(two, "questions.py", "answer", qids[2], "apply")[1].splitlines()
+             if ln.startswith("go on with:")]
+    bad += [] if go_on in ([], ["go on with: none"]) else [f"go on with: {go_on}"]
+    # The plan path, cut after jobs.json (2 replaces: the new prep file, jobs.json; QUESTIONS not yet).
+    whole, cut = fresh(pristine, root, "q78u"), fresh(pristine, root, "q78c")
+    command = ("questions.py", "answer", qids[1], "the early shift")
+    run(whole, *command)
+    sweep(whole)
+    code, _, err = S77.wrapped(cut, "crash", "2", *command)
+    got = check_lines(cut, "check: archive", "check: prep")
+    want = ["check: archive: 1 job(s) both live and archived: D3 -> a sweep or a take-back cut short; jobs.json "
+            "wins: records.py archive drops their lines"]
+    if code != 99 or got != want:
+        bad.append(f"plan cut: exit {code}, check {got}, {err[-120:]}")
+    code, _, err = run(cut, *command)
+    sweep(cut)
+    if code or dump_all(cut) != dump_all(whole) or files_of(cut) != files_of(whole):
+        bad.append(f"plan cut healed: exit {code}, {dump_diff(dump_all(whole), dump_all(cut))}")
+    q = load(os.path.join(apply_dir(cut), "questions.json"))["questions"][qids[1]]
+    bad += [] if q["status"] == "answered" else [f"the question is {q['status']}"]
+    return bad
+
+
+def races(twin, root):
+    """A3 and A6: another session's take-back between a sweep's first base check and its prep removals (a sweep that
+    moves nothing): STALE, the prep file kept; a month file another writer changed after the sweep read it: STALE,
+    nothing more written; in a take-back's release the same is one stderr line and the command ends as it would. A
+    bad line in another month never stops a take-back; one in the job's own month refuses it before any write."""
+    bad = []
+    home = fresh(twin, root, "r78")
+    sweep(home)
+    code, out, err = wrapped78(home, "removing", "records.py", "archive")
+    kept = os.path.exists(nl.prep_path(apply_dir(home), "D1"))
+    print(f"a take-back before the removals: exit {code}, {err.strip()[-90:]!r}, prep/D1.json kept {kept}")
+    if code != 3 or not kept or err.strip() != S77.STALE:
+        bad.append(f"before the removals: exit {code}, kept {kept}, {err[-120:]!r}")
+    home = fresh(twin, root, "r78m")
+    sweep(home)
+    run(home, "track.py", "end", "A1", "other", "", "not for now")
+    before = files_of(home)
+    month = DAY0[:7]
+    code, out, err = wrapped78(home, "month", "records.py", "archive")
+    stale = f"STALE: archive/{month}.jsonl changed since it was read: run the command again"
+    changed = moved(before, files_of(home))
+    if code != 3 or err.strip() != stale or changed != [f"archive/{month}.jsonl"]:
+        bad.append(f"a month file moved during a sweep: exit {code}, {err[-120:]!r}, moved {changed}")
+    # B8: another session takes D9 back while the sweep reads (its line out of the month file, the index not yet):
+    # STALE, never "put the month file back".
+    home = fresh(twin, root, "r78s")
+    sweep(home)
+    code, out, err = wrapped78(home, "taken", "records.py", "archive")
+    if code != 3 or err.strip() != S77.STALE:
+        bad.append(f"a take-back while the sweep reads: exit {code}, {(out + err)[-160:]!r}")
+    swept_copy = fresh(twin, root, "r78w")
+    sweep(swept_copy)
+    clean_copy = fresh(swept_copy, root, "r78k")
+    month = month_of(swept_copy, "D1")
+    command = ("track.py", "set", "D1", "skipped", "a second look")
+    plain = run(clean_copy, *command)
+    could_not = ("archive: D1 live again; their archive lines could not be removed ({}): the next records.py archive "
+                 "drops each line its live row continues and names the others")
+    kept_line = ("archive: D1 live again; their archive lines are kept: their prep files do not give their rows' "
+                 "prep_hash (records.py check)")
+    # A release fault after jobs.json holds the job (A6, B5, B6) and the release's own guard (B1): one stderr line,
+    # the command's usual lines, exit 0.
+    for kind, want in (("month", could_not.format("STALE")), ("permission", could_not.format("PermissionError")),
+                       ("index", could_not.format("STALE")), ("prepgone", kept_line)):
+        home = fresh(swept_copy, root, f"r78{kind}")
+        code, out, err = wrapped78(home, kind, *command)
+        lines = err.strip().splitlines()
+        if code or lines[-1:] != [want] or clean(out, home) != clean(plain[1], clean_copy).replace("\r\n", "\n") \
+                or "D1" not in load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]:
+            bad.append(f"a release fault ({kind}): exit {code}, {lines}, {out!r}")
+        if kind == "prepgone":
+            held = next((x for m in nl.months(apply_dir(home)) for x in nl.read_month(apply_dir(home), m)
+                         if x["id"] == "D1"), None)
+            if held is None:
+                bad.append("the release guard: D1's line was removed with no prep file there")
+                continue
+            code, out, _ = sweep(home)
+            back = load(nl.prep_path(apply_dir(home), "D1")) if os.path.exists(
+                nl.prep_path(apply_dir(home), "D1")) else None
+            if code or "archive: D1: its prep file written again from its archive line" not in out.splitlines() \
+                    or back != held["prep"]:
+                bad.append(f"the release guard, then a sweep: exit {code}, {out!r}")
+    home = fresh(twin, root, "r78b")
+    sweep(home)
+    other = month_of(home, "D9")
+    with open(nl.month_path(apply_dir(home), other), "ab") as f:
+        f.write(b"{not a line}\n")
+    code, out, err = run(home, *command)
+    if code or err.strip() or clean(out, home) != clean(plain[1], clean_copy):
+        bad.append(f"a bad line in another month: exit {code}, {err[-120:]!r}")
+    home = fresh(twin, root, "r78o")
+    sweep(home)
+    with open(nl.month_path(apply_dir(home), month), "ab") as f:
+        f.write(b"{not a line}\n")
+    before = tree(home)
+    code, out, err = run(home, *command)
+    if code != 1 or "is no valid JSON" not in err or tree(home) != before:
+        bad.append(f"a bad line in the job's own month: exit {code}, {err[-120:]!r}")
+    return bad
+
+
+def losses(twin, root):
+    """A4, A7, A13, A14: a month file missing or cut short at a line: the sweep and --reindex refuse in one line,
+    nothing written, check names the jobs; an archive file that is not UTF-8 ends its reader in its own line; check
+    names an unreadable archive file and goes on; an id on two lines is kept on both, counted once, named."""
+    bad = []
+    base = fresh(twin, root, "l78a")
+    sweep(base)
+    gone = month_of(base, "D9")
+    for name, damage, ids in (("a month file away", lambda h: os.rename(
+            nl.month_path(apply_dir(h), gone), os.path.join(root, "l78-away.jsonl")), ["D9"]),
+            ("a month file cut at a line", lambda h: _cut(h), ["D2", "D4"])):
+        home = fresh(base, root, "l78b")
+        if os.path.exists(os.path.join(root, "l78-away.jsonl")):
+            os.remove(os.path.join(root, "l78-away.jsonl"))
+        damage(home)
+        files = sorted({r["file"] for r in nl.read_index(apply_dir(home)) if r["id"] in ids})
+        line = (f"archive: {', '.join(ids)} {'is' if len(ids) == 1 else 'are'} in archive/index.tsv but in no month "
+                f"file ({', '.join(files)}): put the month file back from its last good copy; to give those jobs up, "
+                "remove archive/index.tsv by hand first: nothing written")
+        before = tree(home)
+        for argv in (("archive",), ("archive", "--reindex")):
+            code, out, err = run(home, "records.py", *argv)
+            if code != 1 or err.strip() != line or tree(home) != before:
+                bad.append(f"{name}: records.py {' '.join(argv)}: exit {code}, {(out + err)[-160:]!r}")
+        want = (f"check: archive: {len(ids)} job(s) in the index but in no month file: {', '.join(ids)} "
+                f"({', '.join(files)}) -> put the month file back from its last good copy")
+        got = check_lines(home, "check: archive")
+        bad += [] if got == [want] else [f"{name}: check {got}"]
+        print(f"{name}: sweep and reindex refused, check named {ids}")
+    home = fresh(base, root, "l78u")
+    month = month_of(home, "D1")
+    with open(nl.month_path(apply_dir(home), month), "ab") as f:
+        f.write(b'{"id": "Z8", "row": {"title": "\xff"}, "prep": null, "end": {}}\n')
+    count = sum(1 for _ in open(nl.month_path(apply_dir(home), month), "rb"))
+    want = f"archive/{month}.jsonl line {count} is no valid JSON (not UTF-8 text): put it right from its last good copy"
+    code, out, err = run(home, "track.py", "summary")
+    bad += [] if code == 1 and err.strip() == want else [f"a byte that is no UTF-8: exit {code}, {err[-160:]!r}"]
+    code, out, err = run(home, "records.py", "check")
+    if code or f"check: archive: {want}" not in out.splitlines() or "record faults" not in out:
+        bad.append(f"check with an unreadable month file: exit {code}, {out[-300:]!r}")
+    home = fresh(base, root, "l78i")
+    with open(nl.index_path(apply_dir(home)), "ab") as f:
+        f.write(b"\xff\n")
+    code, out, err = run(home, "track.py", "list")
+    want = "archive/index.tsv is not this plugin's archive index: records.py archive --reindex makes it again"
+    bad += [] if code == 1 and err.strip() == want else [f"an index that is no UTF-8: exit {code}, {err[-160:]!r}"]
+    home = fresh(base, root, "l78t")
+    line = dict(line_of(home, "D9"), archived="2000-01-01")
+    month = month_of(home, "D1")
+    with open(nl.month_path(apply_dir(home), month), "ab") as f:
+        f.write((json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8"))
+    run(home, "records.py", "archive", "--reindex")
+    counted = [k["id"] for k in jobstore.open(env_of(home)).known()].count("D9")
+    code, out, err = sweep(home)
+    said = "archive: 1 id(s) on two archive lines: D9 -> kept as they are: compare them by hand"
+    lines = [x["id"] for m in nl.months(apply_dir(home)) for x in nl.read_month(apply_dir(home), m)].count("D9")
+    got = check_lines(home, "check: archive")
+    if counted != 1 or code or said not in out.splitlines() or lines != 2 or got != [
+            "check: archive: 1 id(s) on two archive lines: D9 -> kept as they are: compare them by hand"]:
+        bad.append(f"an id on two lines: known {counted}, exit {code}, lines {lines}, {out!r}, check {got}")
+    # B10: such an id is never taken back.
+    files = sorted({f"archive/{month_of(home, 'D9')}.jsonl", f"archive/{month}.jsonl"})
+    refusal = (f"D9 is on two archive lines ({', '.join(files)}): compare them by hand, remove one, then records.py "
+               "archive --reindex; nothing taken back")
+    for argv in (("track.py", "set", "D9", "submitted", "x"), ("records.py", "reopen", "D9")):
+        before = tree(home)
+        code, out, err = run(home, *argv)
+        if code != 1 or (out + err).strip() != refusal or tree(home) != before:
+            bad.append(f"{' '.join(argv[:2])} of an id on two lines: exit {code}, {(out + err)[-160:]!r}")
+    return bad
+
+
+def restored(twin, root):
+    """B1: jobs.json back to its copy from before a sweep (a backup restored): the jobs live again with their
+    prep_hash and no prep file. The sweep writes each prep file again from its line (the same bytes) before the line
+    goes, and the next sweep ends where one sweep ended; a prep file of other bytes there: both kept, named, exit 1."""
+    bad = []
+    once = fresh(twin, root, "b78o")
+    sweep(once)
+    for other in (False, True):
+        home = fresh(twin, root, "b78h")
+        sweep(home)
+        shutil.copyfile(os.path.join(apply_dir(twin), "jobs.json"), os.path.join(apply_dir(home), "jobs.json"))
+        if other:
+            S77.write(nl.prep_path(apply_dir(home), "D1"), {"version": 1, "id": "D1", "prep": {"grade": "other"}})
+        code, out, err = sweep(home)
+        said = out.splitlines()
+        if other:
+            if code != 1 or HELD_PREP.format("D1") not in said or not in_archive(home, "D1") \
+                    or load(nl.prep_path(apply_dir(home), "D1"))["prep"] != {"grade": "other"}:
+                bad.append(f"a prep file of other bytes: exit {code}, {said}")
+            continue
+        for job_id in ("B1", "D1", "D2"):
+            with open(nl.prep_path(apply_dir(twin), job_id), "rb") as f1:
+                same = os.path.exists(nl.prep_path(apply_dir(home), job_id)) and f1.read() == open(
+                    nl.prep_path(apply_dir(home), job_id), "rb").read()
+            if f"archive: {job_id}: its prep file written again from its archive line" not in said or not same:
+                bad.append(f"restored jobs.json: {job_id} not written again: {said}")
+        sweep(home)
+        lines = lambda h: sorted(json.dumps(x, sort_keys=True) for m in nl.months(apply_dir(h))  # noqa: E731
+                                 for x in nl.read_month(apply_dir(h), m))
+        if code or dump_all(home) != dump_all(once) or lines(home) != lines(once):
+            bad.append(f"restored jobs.json, two sweeps: exit {code}, {dump_diff(dump_all(once), dump_all(home))}")
+    print(f"a restored jobs.json healed; a prep file of other bytes kept and named: {not bad}")
+    return bad
+
+
+def noindex(old, twin, root):
+    """B2 and B4: with no index (archive/ holding month files), the writes on live jobs and the readers of full rows
+    answer as with the index; add stops with the --reindex line; the queue holds the jobs of an employer whose limit
+    cannot be counted, the others go on. And A12: run.py finish with a JOBS key naming the tracker goes on."""
+    bad = []
+    one, two = fresh(twin, root, "n78a"), fresh(twin, root, "n78b")
+    sweep(one)
+    sweep(two)
+    os.remove(nl.index_path(apply_dir(two)))
+    S77.write(os.path.join(root, "set78.txt"), "A1\tpending\tread it\nA2\tpending\tread it too\n")
+    commands = [("track.py", "sent", "A3", "cv=backend", "letter=none", "sent through the portal"),
+                ("track.py", "set", "A2", "to-apply", "the setup is hybrid", "setup=hybrid"),
+                ("track.py", "end", "G2", "other", "", "not for now"),
+                ("track.py", "wait", "G1", "needs-person", "a second phone number"),
+                ("track.py", "set", "--file", os.path.join(root, "set78.txt")),
+                ("sessions.py", "set", "local_a1", "jobs=A3,A4"),
+                ("track.py", "summary"), ("export_dashboard.py", "--check")]
+    for argv in commands:
+        r1, r2 = run(one, *argv), run(two, *argv)
+        o1 = [ln for ln in r1[1].splitlines() if "archive" not in ln and "mismatches" not in ln]
+        o2 = [ln for ln in r2[1].splitlines() if "archive" not in ln and "mismatches" not in ln]
+        if r1[0] or r2[0] or [clean(x, one) for x in o1] != [clean(x, two) for x in o2]:
+            bad.append(f"no index: {' '.join(argv[:3])}: exit {r1[0]} and {r2[0]}, {r2[2][-160:]!r}")
+    if dump_diff(dump_all(one), dump_all(two)):
+        bad.append(f"no index: the records differ: {dump_diff(dump_all(one), dump_all(two))}")
+    before = tree(two)
+    code, out, err = run(two, "track.py", "add", "N7", "Acme Corp", "Engineer", "https://example.com/n7")
+    if code != 1 or err.strip() != MISSING_INDEX or tree(two) != before:
+        bad.append(f"no index: add: exit {code}, {(out + err)[-160:]!r}")
+    for home in (one, two):
+        run(home, "employer.py", "limit", "Acme Corp", "9")
+    q1, q2 = run(one, "track.py", "queue"), run(two, "track.py", "queue")
+    acme = [ln.split(" | ")[1] for ln in q1[1].splitlines() if " | Acme Corp | " in ln and not ln.startswith("held")]
+    held = [ln for ln in q2[1].splitlines() if ln.startswith("held: ") and "its limit cannot be counted" in ln]
+    rest1 = [ln for ln in q1[1].splitlines() if "Acme Corp" not in ln and ln != "all weak"]
+    rest2 = [ln for ln in q2[1].splitlines() if "Acme Corp" not in ln and ln != "all weak"]
+    if q2[0] or not acme or sorted(h.split(" | ")[0][len("held: "):] for h in held) != sorted(acme) \
+            or rest1 != rest2 or q2[2].strip() != MISSING_INDEX:
+        bad.append(f"no index: queue: {q2[1][-300:]!r} {q2[2][-120:]!r} acme {acme}")
+    home = fresh(old, root, "n78j")
+    with open(S77.env_file(home), "a", encoding="utf-8") as f:
+        f.write("JOBS=apply/targets.json\n")
+    run(home, "sessions.py", "lock", "local_n78")
+    code, out, err = run(home, "run.py", "finish", "local_n78", "ok")
+    if JOBS_LINE not in out.splitlines() or "lock freed" not in out:
+        bad.append(f"finish with a JOBS line: exit {code}, {out[-300:]!r}")
+    print(f"no index: writes and full readers as with it, add stops, the queue holds Acme; finish goes on: {not bad}")
+    return bad
+
+
+def _cut(home):
+    """0000-00.jsonl cut after its first line (B1): D2 and D4 are in the index alone."""
+    path = nl.month_path(apply_dir(home), "0000-00")
+    with open(path, "rb") as f:
+        first = f.read().split(b"\n")[0]
+    with open(path, "wb") as f:
+        f.write(first + b"\n")
+
+
+def pairs78(twin, root):
+    """A5: neither job of a process_of pair is swept, whichever is ended (D7's same_as names D6); a hand-made archive
+    of a pair: taking one back brings the other."""
+    bad = []
+    for name, change in (("D6 ended", lambda d: d["jobs"]["D6"].update(
+            process={"outcome": {"kind": "rejected", "date": "2000-01-01"}})),
+            ("D7 ended", lambda d: d["jobs"]["D7"].update(status="skipped"))):
+        home = fresh(twin, root, "p78")
+        edit_jobs(home, change)
+        sweep(home)
+        jobs = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]
+        bad += [] if "D6" in jobs and "D7" in jobs and "D5" in jobs else [f"{name}: a pair swept"]
+    home = fresh(twin, root, "p78h")
+    sweep(home)
+    data = load(os.path.join(apply_dir(home), "jobs.json"))
+    lines = [{"id": i, "row": data["jobs"][i], "prep": None, "end": {"kind": "closed", "date": "2000-01-01"},
+              "archived": DAY0} for i in ("D6", "D7")]
+    if data["jobs"]["D7"].get("prep_hash"):
+        lines[1]["prep"] = load(nl.prep_path(apply_dir(home), "D7"))
+        os.remove(nl.prep_path(apply_dir(home), "D7"))
+    with open(nl.month_path(apply_dir(home), "2000-01"), "wb") as f:
+        f.write(nl.month_bytes(lines))
+    edit_jobs(home, lambda d: [d["jobs"].pop(i) for i in ("D6", "D7")])
+    run(home, "records.py", "archive", "--reindex")
+    code, out, err = run(home, "track.py", "step", "D7", "add", "name=Call", "date=2099-01-02")
+    jobs = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]
+    if code or "D6" not in jobs or "D7" not in jobs or in_archive(home, "D6") or in_archive(home, "D7"):
+        bad.append(f"a hand-made pair: exit {code}, {err[-160:]!r}")
+    print(f"pairs: neither swept; a hand-made pair comes back whole: {not bad}")
+    return bad
+
+
+def rules78(old, twin, root):
+    """A8-A11, A16: a null applied and grade read back empty; q outcomes of an archived job with an ended status
+    and an ended stage of the last 14 days, as on the old home; a sent job with no valid outcome date and no dated
+    history stays live; a set --file line equal to an archived job's saved state leaves it archived; the list line of
+    a swept job whose own title differs from its prepared one."""
+    bad = []
+    one = fresh(old, root, "u78o")
+    path = os.path.join(apply_dir(one), "pipeline.json")
+    pipe = load(path)
+    pipe["D3"] = {"stage": "rejected", "date": day(-10)}
+    S77.write(path, pipe)
+    path = os.path.join(apply_dir(one), "targets.json")
+    tracker = load(path)
+    for c in tracker["companies"]:
+        for j in c["jobs"]:
+            if j["id"] == "D1":
+                j["prep"]["title"] = "Senior Tester"
+    S77.write(path, tracker)
+    two = fresh(one, root, "u78n")
+    S74.twin(one, two)
+    before = [ln for ln in run(two, "track.py", "list")[1].splitlines() if ln.startswith("D1 ")]
+    three = fresh(two, root, "u78d")
+    edit_jobs(three, lambda d: d["jobs"]["D2"].update(applied=None, grade=None))
+    edit_jobs(three, lambda d: (d["jobs"]["B2"].pop("history", None),
+                                d["jobs"]["B2"]["process"]["outcome"].pop("date")))
+    # A10: a sent job rejected with no outcome date goes by its newest history date (3 days: live; 9 days: swept).
+    edit_jobs(three, lambda d: (d["jobs"]["D9"].update(history=[{"date": day(-3), "status": "submitted"}]),
+                                d["jobs"]["D9"]["process"].update(outcome={"kind": "rejected"}),
+                                d["jobs"]["A6"].update(history=[{"date": day(-9), "status": "submitted"}]),
+                                d["jobs"]["A6"]["process"]["outcome"].pop("date"),
+                                d["jobs"]["D3"]["process"].update(steps=[{"n": 1, "name": "Call", "date": day(-20),
+                                                                          "done": day(-20)}])))
+    code, out, _ = sweep(three)
+    sweep(two)
+    live3 = load(os.path.join(apply_dir(three), "jobs.json"))["jobs"]
+    row = next(r for r in nl.read_index(apply_dir(three)) if r["id"] == "D2")
+    bad += [] if (row["applied"], row["grade"]) == ("", "") else [f"null cells: {row['applied']!r} {row['grade']!r}"]
+    bad += [] if "B2" in live3 else ["B2 with no date swept"]
+    bad += [] if "D9" in live3 and "A6" not in live3 else [f"A10: D9 live {'D9' in live3}, A6 live {'A6' in live3}"]
+    said = "archive: 1 sent job(s) with an outcome and no date kept live: B2"
+    bad += [] if said in out.splitlines() else [f"B9: the sweep did not say: {said}: {out!r}"]
+    # A11 through save_pipeline (a step set to the value it had) and through plan (an answer the job already holds).
+    logged = len(S77.changes(three))
+    code, out, err = run(three, "track.py", "step", "D3", "set", "1", "name=Call")
+    if code or "D3" in load(os.path.join(apply_dir(three), "jobs.json"))["jobs"] or not in_archive(three, "D3") \
+            or len(S77.changes(three)) != logged:
+        bad.append(f"A11, a step set to its value: exit {code}, {err[-120:]!r}")
+    ask = ("job", "Can you start in May?", "job=D4", "options=yes:Yes|no:No")
+    qid = run(three, "questions.py", "add", *ask)[1].split(" -> ")[0].strip()
+    run(three, "questions.py", "answer", qid, "yes")
+    sweep(three)
+    with open(os.path.join(apply_dir(three), "jobs.json"), "rb") as f:
+        held = f.read()
+    run(three, "questions.py", "add", *ask)
+    code, out, err = run(three, "questions.py", "answer", qid, "yes")
+    with open(os.path.join(apply_dir(three), "jobs.json"), "rb") as f:
+        same = f.read() == held
+    status = load(os.path.join(apply_dir(three), "questions.json"))["questions"][qid]["status"]
+    if code or not same or not in_archive(three, "D4") or status != "answered":
+        bad.append(f"A11, an answer the archived job holds: exit {code}, jobs.json kept {same}, {status}, "
+                   f"{err[-120:]!r}")
+    r1, r2 = run(one, "records.py", "q", "outcomes"), run(two, "records.py", "q", "outcomes")
+    if r1[1] != r2[1] or "D3" not in r1[1]:
+        bad.append(f"q outcomes: {r1[1]!r} | {r2[1]!r}")
+    after = [ln for ln in run(two, "track.py", "list")[1].splitlines() if ln.startswith("D1 ")]
+    on_old = [ln for ln in run(one, "track.py", "list")[1].splitlines() if ln.startswith("D1 ")]
+    print(f"D1's list line: old {on_old}, twin before the sweep {before}, after {after}")
+    bad += [] if after == before and len(after) == 1 else [f"D1's list line: {before} -> {after}"]
+    note = line_of(two, "D1")["row"]["note"]
+    S77.write(os.path.join(root, "same78.txt"), f"D1\tskipped\t{note}\nA1\tpending\tscreened again\n")
+    r1 = run(one, "track.py", "set", "--file", os.path.join(root, "same78.txt"))
+    r2 = run(two, "track.py", "set", "--file", os.path.join(root, "same78.txt"))
+    jobs = load(os.path.join(apply_dir(two), "jobs.json"))["jobs"]
+    if r1[0] or r2[0] or clean(r1[1], one) != clean(r2[1], two) or "D1" in jobs or not in_archive(two, "D1") \
+            or dump_diff(dump_all(one), dump_all(two)) or S77.changes(two)[-1]["ids"] != ["A1"]:
+        bad.append(f"set --file, a no-change line: {r2[1][-200:]!r} {dump_diff(dump_all(one), dump_all(two))}, "
+                   f"logged {S77.changes(two)[-1]['ids']}")
+    # sessions.py show of a session whose jobs are archived: the same lines as on the old home.
+    for home in (one, two):
+        path = os.path.join(apply_dir(home), "sessions.json")
+        data = load(path)
+        data["sessions"].append({"id": "local_d1", "name": "apply-delta", "state": "you", "jobs": ["D1", "B2"],
+                                 "waits": "a look at two ended jobs"})
+        S77.write(path, data)
+    r1, r2 = run(one, "sessions.py", "show"), run(two, "sessions.py", "show")
+    print(f"sessions.py show, a session of archived jobs: {[ln for ln in r2[1].splitlines() if 'apply-delta' in ln]}")
+    if r1[0] or r1[1] != r2[1]:
+        bad.append(f"sessions.py show: {r1[1][-200:]!r} | {r2[1][-200:]!r}")
+    return bad
+
+
+def reopened(home77, root):
+    """reopen --apply on an archived job (R2, a cut skip), cut after jobs.json: check names the job live and archived,
+    the next sweep ends where an uncut reopen and a sweep end."""
+    whole, cut = fresh(home77, root, "o78u"), fresh(home77, root, "o78c")
+    command = ("track.py", "reopen", "--apply")
+    run(whole, *command)
+    sweep(whole)
+    code, _, err = S77.wrapped(cut, "crash", "1", *command)
+    got = check_lines(cut, "check: archive", "check: prep")
+    want = ["check: archive: 1 job(s) both live and archived: R2 -> a sweep or a take-back cut short; jobs.json "
+            "wins: records.py archive drops their lines"]
+    bad = [] if code == 99 and got == want else [f"reopen --apply cut: exit {code}, check {got}, {err[-120:]}"]
+    sweep(cut)
+    if dump_all(cut) != dump_all(whole) or files_of(cut) != files_of(whole):
+        bad.append(f"reopen --apply healed: {dump_diff(dump_all(whole), dump_all(cut))}")
+    print(f"reopen --apply cut after jobs.json: check {len(got)} line(s), healed by a sweep: {not bad}")
+    return bad
+
+
+def wrap(kind, script, args):
+    """stale: jobs.json rewritten by another writer while the sweep decides (newlayout.archivable), once; removes: at
+    each os.remove of a prep file, its month file on disk must hold its line with the same content (said on stderr);
+    removing: another session takes D1 back (its prep file from its line, its row into jobs.json) right before the
+    sweep's removals; month: the first month file to be written is changed by another writer just before."""
+    env = jsenv.load(args[args.index("--env") + 1])
+    records = os.path.dirname(jobstore.jobs_path(env))
+    if kind == "stale":
+        first = nl.archivable
+
+        def other(*a, **k):
+            path = jobstore.jobs_path(env)
+            S77.write(path, json.dumps(load(path), ensure_ascii=False, indent=1))
+            return first(*a, **k)
+        nl.archivable = other
+    elif kind == "removing":
+        first = nl.archive
+
+        def take_d1():
+            line = next(x for m in nl.months(records) for x in nl.read_month(records, m) if x["id"] == "D1")
+            nl.write(nl.prep_path(records, "D1"), line["prep"])
+            path = jobstore.jobs_path(env)
+            data = load(path)
+            data["jobs"]["D1"] = line["row"]
+            S77.write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+        def other(*a):
+            a = list(a)
+            a[7] = take_d1
+            return first(*a)
+        nl.archive = other
+    elif kind == "taken":  # B8: D9 taken back by another session while the sweep reads: its row in, its line out
+        first = nl.archivable
+
+        def other(*a, **k):
+            line = next(x for m in nl.months(records) for x in nl.read_month(records, m) if x["id"] == "D9")
+            path = jobstore.jobs_path(env)
+            data = load(path)
+            data["jobs"]["D9"] = line["row"]
+            S77.write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            month = next(m for m in nl.months(records) if line in nl.read_month(records, m))
+            keep = [x for x in nl.read_month(records, month) if x["id"] != "D9"]
+            with open(nl.month_path(records, month), "wb") as f:
+                f.write(nl.month_bytes(keep))
+            return first(*a, **k)
+        nl.archivable = other
+    elif kind == "permission":  # B5: a month file held by another program at the release's replace
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if str(dst).endswith(".jsonl"):
+                raise PermissionError(13, "held by another program")
+            return real_replace(src, dst)
+        os.replace = replace
+    elif kind == "index":  # B6: the index rewritten by another writer just before the release writes it
+        first_rows = nl.write_index_rows
+
+        def other(records_, rows, held=False):
+            if held is not False:
+                with open(nl.index_path(records_), "ab") as f:
+                    f.write(b"\n")
+            return first_rows(records_, rows, held)
+        nl.write_index_rows = other
+    elif kind == "prepgone":  # B1: the prep file a take-back wrote is gone again before its release
+        first_release = nl.release
+
+        def other(records_, taken):
+            for job_id in taken:
+                if os.path.exists(nl.prep_path(records_, job_id)):
+                    os.remove(nl.prep_path(records_, job_id))
+            return first_release(records_, taken)
+        nl.release = other
+    elif kind == "month":
+        first = nl.write_month
+
+        def other(records_, month, lines, held):
+            with open(nl.month_path(records_, month), "ab") as f:
+                f.write(b"\n")
+            nl.write_month = first
+            return first(records_, month, lines, held)
+        nl.write_month = other
+    else:
+        real = nl.os.remove
+
+        def remove(path):
+            job_id = os.path.basename(path)[:-len(".json")]
+            line = next((x for m in nl.months(records) for x in nl.read_month(records, m) if x["id"] == job_id), None)
+            with open(path, "rb") as f:
+                held = json.loads(f.read())
+            ok = line is not None and nl.canonical(line["prep"]) == nl.canonical(held)
+            print(f"removed {'after its line' if ok else 'BEFORE its line'}: {job_id}", file=sys.stderr)
+            real(path)
+        nl.os.remove = remove
+    sys.argv = [script, *args]
+    import runpy
+    runpy.run_path(script, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[4], sys.argv[5:])
+    sys.exit(0)
+TESTS = {"eq": eq_after, "alone": alone, "writes": write_run, "swept": swept, "old": old_layout, "again": again,
+         "take": take_back, "crashes": crashes, "lost": lost, "edges": edges, "finish": finish,
+         "conflicts": conflicts, "asked": asked, "races": races, "losses": losses, "pairs": pairs78, "rules": rules78,
+         "reopened": reopened, "restored": restored, "noindex": noindex}
+found = TESTS[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s78() { "$PY" -I "$T/s78.py" "$@"; }
+mkhome "$T/h78" old
+s74 build "$T/h78"
+cp -R "$T/h78" "$T/h78n"
+s74 twin "$T/h78" "$T/h78n" >/dev/null 2>&1
+cp -R "$T/h78n" "$T/h78s"
+cp -R "$T/h78" "$T/h78o"
+mkdir -p "$T/k78"
+use "$T/h78s"
+check "0.78.0 archive: a sweep moves the 7 ended jobs, their lines hold row and prep, the other rows stay as stored" \
+    s78 swept "$T/h78s"
+check "0.78.0 archive: after a sweep the read run of 0.74.0 is equal or its pin; archived rows after live (as a set)" \
+    s78 eq "$T/h78" "$T/h78s" "$T/w78.py"
+grep '^e78 .*\(listed\|set\|opened: [1-9]\)' "$T/last.out" | sed 's/^/     /'
+check "0.78.0 archive: the index alone answers its commands as before; with no archive/ the daily commands answer" \
+    s78 alone "$T/h78" "$T/h78s" "$T/w78.py" "$T/k78"
+check "0.78.0 archive: on the old layout archive, archive --reindex and reopen print their one line, write nothing" \
+    s78 old "$T/h78o" "$T/k78"
+check "0.78.0 archive: --reindex gives the index byte for byte; a second sweep writes nothing; STALE writes nothing" \
+    s78 again "$T/h78s" "$T/k78"
+check "0.78.0 archive: set, step add and outcome on an archived job take it back; the dump equals the old home's" \
+    s78 take "$T/h78o" "$T/h78s" "$T/k78"
+check "0.78.0 archive: a sweep or a take-back cut after a file (2.7 rows 4-5): reads go on, check names it, it heals" \
+    s78 crashes "$T/h78n" "$T/k78"
+check "0.78.0 archive: nothing lost: convert's dump equals the swept twin's; reopen gives each row and prep file back" \
+    s78 lost "$T/h78o" "$T/h78n" "$T/k78"
+check "0.78.0 archive: a same_as pair stays live; no add takes an archived id; odd prep files are kept and named" \
+    s78 edges "$T/h78n" "$T/k78"
+check "0.78.0 archive: run.py finish runs the sweep under the coordinator's lock and passes its lines on" \
+    s78 finish "$T/h78n" "$T/k78"
+check "0.78.0 archive: a live twin of an archived id: both kept, exit 1; no index: add refused, live reads go on" \
+    s78 conflicts "$T/h78n" "$T/k78"
+check "0.78.0 archive: questions naming swept jobs: decline, a job answer, go on with: as on the old home; a plan cut" \
+    s78 asked "$T/h78o" "$T/h78n" "$T/k78"
+check "0.78.0 archive: another writer before the removals or a month write: STALE; a release fault ends the command" \
+    s78 races "$T/h78n" "$T/k78"
+check "0.78.0 archive: a month file gone or cut: sweep and --reindex refuse; bytes no UTF-8; one id on two lines" \
+    s78 losses "$T/h78n" "$T/k78"
+check "0.78.0 archive: neither job of a same_as pair is swept; a hand-made archived pair comes back whole" \
+    s78 pairs "$T/h78n" "$T/k78"
+check "0.78.0 archive: null cells, q outcomes by the stage, no outcome date, a no-change set --file line, list titles" \
+    s78 rules "$T/h78o" "$T/h78n" "$T/k78"
+check "0.78.0 archive: jobs.json restored from before a sweep: each prep file written again from its line, healed" \
+    s78 restored "$T/h78n" "$T/k78"
+check "0.78.0 archive: no index: live writes, summary and the export as with it; add stops; the queue holds a limit" \
+    s78 noindex "$T/h78o" "$T/h78n" "$T/k78"
+mkhome "$T/h78w" old
+s74 build "$T/h78w"
+s77 fixture "$T/h78w" "$T/in78"
+cp -R "$T/h78w" "$T/h78wn"
+s74 twin "$T/h78w" "$T/h78wn" >/dev/null 2>&1
+"$PY" -I "$S/records.py" archive --env "$T/h78wn/job-search.env" >"$T/h78wn-sweep.out" 2>&1
+check "0.78.0 archive: reopen --apply on an archived job cut after jobs.json: check names it, a sweep heals it" \
+    s78 reopened "$T/h78wn" "$T/k78"
+check "0.78.0 archive: after a sweep the write run of 0.77.0 is equal on both homes (a write takes a job back)" \
+    s78 writes "$T/h78w" "$T/h78wn" "$T/in78"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -317,8 +317,10 @@ PLANNED = ("pending", "to-apply")
 
 
 def load():
-    """The tracker as the store read it (its base kept there: recordlib refuses a moved base)."""
-    data = st.tracker()
+    """The tracker as the store read it (its base kept there: recordlib refuses a moved base). The commands that read
+    ended jobs' rows (summary, replies, reopen, regrade) read the archived ones too (0.78.0: scope all); list reads
+    them from the index alone; a write to an archived job takes it back (st.find, st.put)."""
+    data = st.tracker(scope="all" if args[:1] in (["summary"], ["replies"], ["reopen"], ["regrade"]) else "live")
     if not st.base():
         sys.exit(f"no tracker at {PATH}")
     return data
@@ -1418,12 +1420,12 @@ if cmd == "add" and args[1:2] == ["--file"]:
     except (OSError, ValueError) as problem:
         sys.exit(f"add --file: {args[2]} is not readable JSON: {problem}")
     name_of_file = os.path.basename(args[2])
-    ids = {j["id"] for _, j in companies(data)}
+    ids = {j["id"] for _, j in companies(data)} | {j["id"] for j in st.archived()}  # 0.78.0: the index's too
     by_link, owners = {}, collections.defaultdict(set)
-    for _, j in companies(data):
+    for j in [j for _, j in companies(data)] + st.archived():
         if link_key(j.get("url")):
             by_link.setdefault(link_key(j.get("url")), j["id"])  # a job's own link always names it
-        for u in job_urls(j):
+        for u in j["urls"] if j.get("archived") is True else job_urls(j):
             owners[link_key(u)].add(j["id"])
     # An apply link names a job only when no other tracked job has it: a careers page may be many jobs' apply link.
     by_link.update({k: next(iter(v)) for k, v in owners.items() if k and len(v) == 1 and k not in by_link})
@@ -1460,7 +1462,7 @@ if cmd == "add" and args[1:2] == ["--file"]:
         print(f"add --file: nothing new in {name_of_file}")
 elif cmd == "add":
     job_id, company, title, url = args[1:5]
-    if any(j["id"] == job_id for _, j in entries(data)):
+    if any(j["id"] == job_id for _, j in entries(data)):  # an archived job's id: st.add refuses it (0.78.0)
         sys.exit(f"{job_id} already exists")
     job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
     job.update(fields(args[5:], False, "track.py add"))  # a found job is no event: another key is refused (0.68.0)
@@ -1492,7 +1494,10 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
                 ln[2], ln[4] = (f"{ln[4]}; {ln[2]}" if ln[2] else ln[4]), ""
     # A line whose id is unknown (or on two rows) or whose status is not one is named and left out; the others are
     # written (0.46.7; seen 21 Nov: one unknown id stopped every line of a catch-up's file).
+    # An archived job's id too (0.78.0: the index, asked only for a line whose id is not live): set takes it back.
     rows_of = collections.Counter(job["id"] for _, job in companies(data))
+    if any(ln[0] not in rows_of for ln in lines):
+        rows_of.update(j["id"] for j in st.archived())
 
     def line_fault(ln):
         if coded and ln[3] not in REASONS:
@@ -1823,7 +1828,10 @@ elif cmd == "brief":
             head.append("contact: " + " | ".join(f"{k}={v}" for k, v in contact.items() if v))
     else:
         print(filling)
-    for company, job in companies(data):
+    # An archived job asked for: its row by the index, its month file alone (0.78.0); none on the old layout.
+    live_ids = {j["id"] for _, j in companies(data)}
+    archived_rows = [st.job(i) for i in wanted if i not in live_ids] if st.layout == "new" else []
+    for company, job in companies(data) + [({"name": r.get("company", "")}, r) for r in archived_rows if r]:
         if job["id"] not in wanted:
             continue
         job = st.full(job)
@@ -2062,7 +2070,7 @@ elif cmd == "role":
 elif cmd == "replies":
     # What sent applications brought, per fit grade (0.51.0): invited (a hiring step in PIPELINE), rejected or
     # closed without a step, no reply yet. Counts only: which grades earn answers.
-    pipeline = st.pipeline()  # unset or missing: {}
+    pipeline = st.pipeline("all")  # unset or missing: {}; the archived jobs' too (0.78.0)
     table = collections.defaultdict(collections.Counter)
     for _, row in companies(data):
         if row.get("status") != "submitted":
@@ -2083,7 +2091,8 @@ elif cmd == "replies":
     total = sum(table.values(), collections.Counter())
     print(f"{'total':10} " + " ".join(f"{total[c]:>8}" for c in cols))
 elif cmd == "list":
-    for company, job in companies(data):
+    # The archived jobs after the live ones, from the index alone (0.78.0); none on the old layout.
+    for company, job in companies(data) + [({"name": k["employer"]}, k) for k in st.archived()]:
         if len(args) < 2 or job.get("status") == args[1]:
             print(f"{job['id']:8} {job.get('status', ''):15} {company.get('name', '')[:28]:28} {title_of(job)[:50]}")
 elif any(c.get("verdict") for c, _ in companies(data)):

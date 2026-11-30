@@ -394,15 +394,15 @@ if args[0] == "add":
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
         if kind == "job":
-            j = next((x for x in ST.jobs() if x["id"] == opts["job"]), {})
+            j = next((x for x in ST.jobs("all") if x["id"] == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
         if opts.get("personal") in YES:
             q["personal"] = True
     # A question about a job already sent or ended (example: withdraw from a sent application) is never closed by the
     # build for being moot: it stays open until the person answers it.
-    pipeline = ST.pipeline()
+    pipeline = ST.pipeline("all")  # the archived jobs too (0.78.0)
     if opts.get("keep") in ("yes", "true", "1") or \
-            set(q.get("jobs", [])) & ended_jobs(ST.tracker(), pipeline)[1]:
+            set(q.get("jobs", [])) & ended_jobs(ST.tracker(scope="all"), pipeline)[1]:
         q["keep"] = True
     if add_key:  # every refusal of add has passed: the new answer key, then the question
         add_key()
@@ -430,8 +430,8 @@ elif args[0] == "build":
     out_dir, page_dir = (None if check else args[1]), None
     if "--page" in args:
         page_dir = args[args.index("--page") + 1]
-    tracker = ST.tracker()
-    pipeline = ST.pipeline()
+    tracker = ST.tracker(scope="all")  # a question's ended job keeps its label, archived too (0.78.0)
+    pipeline = ST.pipeline("all")
     jobs = labels(tracker)
     asked = asks(tracker, pipeline)
     for company, a in asked.items():
@@ -550,7 +550,8 @@ else:  # record, answer
                  f"this version: nothing recorded; the other answers can be recorded without it")
     # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
     TST = jobstore.open(env, write="questions.py")
-    tracker = TST.tracker()
+    # Every job, the archived ones too (0.78.0): an ended job reads as ended; a put on one takes it back.
+    tracker = TST.tracker(scope="all")
     jobs = raw_jobs(tracker)
     master, MBASE = recordlib.load(env, "career", {})
     at_2 = careerlib.schema_of(master) == 2  # another schema ends here, before anything is written
@@ -605,7 +606,7 @@ else:  # record, answer
         except RuntimeError as e:
             sys.exit(f"{e}. The answers before it are recorded; this one and the rest stay open.")
         TST = jobstore.open(env, write="questions.py")
-        tracker = TST.tracker()
+        tracker = TST.tracker(scope="all")
         jobs = raw_jobs(tracker)
         return out
 

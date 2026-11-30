@@ -2,7 +2,9 @@
 and prep/<id>.json in the records folder (the folder of TRACKER), and the mapping between their rows and the form the
 scripts hold in memory today (a {companies} tracker of split-style rows, and the PIPELINE dict). 0.74.0 reads them;
 convert() writes them from an old-layout store, for the tests now and the migration later; 0.77.0 writes them for
-jobstore.NewStore (stage, updated, save: a prep file only when its content changed, then jobs.json).
+jobstore.NewStore (stage, updated, save: a prep file only when its content changed, then jobs.json). 0.78.0 moves
+the ended jobs into archive/<yyyy-mm>.jsonl and archive/index.tsv (archivable, archive, release, reindex,
+read_month, read_index, write_index).
 
 jobs.json      {"version": 1, "employers": {name: {the company's own keys}}, "processes": {id: {process, process_of}},
                "jobs": {id: row}}; a row's keys are closed (templates/schemas/jobs.schema.json). employers keeps each
@@ -13,6 +15,10 @@ prep/<id>.json {"version": 1, "id", "prep": the prepared job without what the ro
                place in the row (earlier, setup, salary_note, pay_posted, ...), "_split": {"same_as_row", "added"}}
                (templates/schemas/prep.schema.json). A row has one only when the job holds prep, earlier or a key
                of "job"; its row's prep_hash is the first 12 hex of the sha256 of the file's bytes.
+archive/<yyyy-mm>.jsonl  one line a job (the month of its end date): {"id", "row": its stored row, "prep": its prep
+               file's content or null, "end": {"kind", "date"}, "archived": the day}.
+archive/index.tsv  a header (INDEX_COLUMNS), then one line a job, in the month files' order: what jobstore's known()
+               gives for it; tabs, newlines and backslashes escaped; made from the month files alone.
 A file of another shape ends a read with one line, exit 1: "apply/jobs.json is not this plugin's jobs file (version 1
 with jobs): move it away".
 
@@ -34,6 +40,7 @@ both a job and a processes item, ends a read with one line (RowShape; records.py
 """
 import collections
 import copy
+import datetime
 import hashlib
 import json
 import os
@@ -769,3 +776,563 @@ def save(env, base, old, new, preps, script, ids=(), write=True):
     if not write:
         return ("jobs", new, base, ids)
     return recordlib.save(env, "jobs", new, base, script, ids)
+
+
+# --- the archive (0.78.0): ended jobs out of jobs.json ----------------------------------------------------------------
+ARCHIVE_DIR = "archive"
+INDEX = "index.tsv"
+# The index's columns: design 15's 2.4, and company (the company a flat row names: a {companies} job's own company
+# key, else its employer), own_title, apply_url (the flat row's), in_pipeline, and stage and stage_date (the PIPELINE
+# entry's own stage and date: records.py q outcomes), which jobstore's known() gives too.
+INDEX_COLUMNS = ("id", "employer", "company", "title", "own_title", "url", "apply_url", "end_kind", "end_date", "file",
+                 "status", "reason", "reason_detail", "applied", "grade", "repeat_of", "search", "last", "in_pipeline",
+                 "stage", "stage_date", "urls")
+NO_DATE = "0000-00-00"
+KEEP_DAYS = 7  # a sent job's outcome this many days old or newer keeps the job live
+MONTH_FILE = re.compile(r"(\d{4}-\d{2})\.jsonl")  # fullmatch
+LINE_KEYS = ("id", "row", "prep", "end", "archived")
+ESCAPES = (("\\", "\\\\"), ("\t", "\\t"), ("\n", "\\n"), ("\r", "\\r"))
+MISSING_INDEX = (f"{ARCHIVE_DIR}/{INDEX} is missing while {ARCHIVE_DIR}/ holds month files: records.py archive "
+                 "--reindex makes it again")
+CONFLICT = ("archive: {} is live and archived with different rows: neither is changed -> two jobs under one id, or an "
+            "index that was lost: compare them by hand, keep the right one, remove the other by hand (its row in "
+            "jobs.json, or its line in the month file), then records.py archive --reindex")
+HELD_PREP = ("archive: {} is live and archived, and its prep file does not give its row's prep_hash: neither is "
+             "changed -> compare the prep file with its archive line by hand (records.py check)")
+
+
+def archive_dir(records):
+    return os.path.join(records, ARCHIVE_DIR)
+
+
+def month_path(records, month):
+    return os.path.join(records, ARCHIVE_DIR, f"{month}.jsonl")
+
+
+def index_path(records):
+    return os.path.join(records, ARCHIVE_DIR, INDEX)
+
+
+def month_rel(month):
+    return f"{ARCHIVE_DIR}/{month}.jsonl"
+
+
+def month_of_file(rel):
+    """The month of an index row's file. Example: "archive/2026-11.jsonl" -> "2026-11"."""
+    return rel[len(ARCHIVE_DIR) + 1:-len(".jsonl")]
+
+
+def _dates(stored):
+    return [str(h["date"])[:10] for h in stored.get("history") or [] if isinstance(h, dict)
+            and trackerlib.ISO_DATE.fullmatch(str(h.get("date") or "")[:10])]
+
+
+def end_of(stored, form_row, pipeline):
+    """(kind, date) of an ended job: the outcome's kind and date (trackerlib.ended), else its status; the date: the
+    outcome's, else the date of the last history row with the row's status, else the newest history date, else
+    0000-00-00. ("", "") for a job that is not ended."""
+    kind, date = trackerlib.ended(form_row, pipeline)
+    if not kind:
+        return "", ""
+    if not trackerlib.ISO_DATE.fullmatch(str(date or "")):
+        same = [str(h["date"])[:10] for h in stored.get("history") or [] if isinstance(h, dict)
+                and h.get("status") == stored.get("status")
+                and trackerlib.ISO_DATE.fullmatch(str(h.get("date") or "")[:10])]
+        date = same[-1] if same else max(_dates(stored), default=NO_DATE)
+    return kind, date
+
+
+def paired(data):
+    """The ids of the jobs in a process_of pair: a row that has process_of, and every id a row or a processes item
+    names by process_of. Such a job is never swept (0.78.0): the pair is read from one file."""
+    out = set()
+    for job_id, row in list((data.get("jobs") or {}).items()) + list((data.get("processes") or {}).items()):
+        if isinstance(row, dict) and row.get("process_of"):
+            out |= {job_id, str(row["process_of"])}
+    return out
+
+
+def archivable(data, today):
+    """{job id: (end kind, end date)} of the live rows a sweep moves: a row whose status is ended (skipped, excluded,
+    failed, closed, declined), and a submitted row whose outcome (an ended PIPELINE stage) is older than KEEP_DAYS
+    days by its outcome's date, else by its newest history date (no valid date: it stays live); none with a to-do
+    (the export keeps a to-do set after the end), a hiring step to come (records.py q steps reads the live jobs) or a
+    part in a process_of pair (paired)."""
+    rows = data.get("jobs") or {}
+    pipeline = form_pipeline(data)
+    cutoff = (datetime.date.fromisoformat(today) - datetime.timedelta(days=KEEP_DAYS)).isoformat()
+    pairs = paired(data)
+    out = {}
+    for job_id, stored in rows.items():
+        entry = trackerlib.pipeline_entry(pipeline, job_id)
+        coming = entry.get("stage") not in trackerlib.ENDED_STAGE and any(
+            isinstance(s, dict) and not trackerlib.step_done(s) and not s.get("cancelled") for s in entry.get("steps")
+            or [])
+        if stored.get("todo") or coming or job_id in pairs:
+            continue
+        form_row = to_form(job_id, stored).row
+        kind, date = end_of(stored, form_row, pipeline)
+        status = stored.get("status") or ""
+        if kind and trackerlib.is_ended(status):
+            out[job_id] = (kind, date)
+        elif kind in trackerlib.ENDED_STAGE and status == "submitted":
+            said = trackerlib.ended(form_row, pipeline)[1]
+            when = said if trackerlib.ISO_DATE.fullmatch(str(said or "")) else max(_dates(stored), default="")
+            if when and when < cutoff:
+                out[job_id] = (kind, date)
+    return out
+
+
+def related(line_row, live_row):
+    """True when a live row is an archive line's own row or its continuation (a take-back written, its line not yet
+    dropped): the stored rows equal, or the line's history is not empty and a prefix of the live row's. Example: a
+    found row added again under the id of a skipped job with no history is not related."""
+    if line_row == live_row:
+        return True
+    one, two = line_row.get("history") or [], live_row.get("history") or []
+    return isinstance(one, list) and isinstance(two, list) and bool(one) and len(one) <= len(two) \
+        and two[:len(one)] == one
+
+
+def line_text(line):
+    return json.dumps(line, ensure_ascii=False)
+
+
+def month_bytes(lines):
+    return "".join(line_text(line) + "\n" for line in lines).encode("utf-8")
+
+
+def line_fault(line, rel, n):
+    """The one line for an archive line of another shape; "" for this plugin's."""
+    good = (isinstance(line, dict) and all(k in LINE_KEYS for k in line) and isinstance(line.get("id"), str)
+            and WRITE_ID.fullmatch(line["id"]) and isinstance(line.get("row"), dict)
+            and (line.get("prep") is None or isinstance(line["prep"], dict)) and isinstance(line.get("end"), dict))
+    return "" if good else (f"{rel} line {n} is not this plugin's archive line (id, row, prep, end, archived): put it "
+                            "right from its last good copy")
+
+
+def read_month_raw(records, month):
+    """(lines, raw bytes) of archive/<month>.jsonl: [{"id", "row", "prep", "end", "archived"}] in order; ([], None)
+    for a missing file. One that cannot be read, or a line that is not UTF-8, no JSON or not this plugin's, ends with
+    one line."""
+    rel = month_rel(month)
+    try:
+        with open(month_path(records, month), "rb") as fh:
+            raw = fh.read()
+    except FileNotFoundError:
+        return [], None
+    except OSError as problem:
+        raise SystemExit(f"{rel} cannot be read: {type(problem).__name__}")
+    out = []
+    for n, part in enumerate(raw.split(b"\n"), 1):
+        try:
+            text_line = part.decode("utf-8")
+        except UnicodeDecodeError:
+            raise SystemExit(f"{rel} line {n} is no valid JSON (not UTF-8 text): put it right from its last good copy")
+        if not text_line.strip():
+            continue
+        try:
+            line = json.loads(text_line)
+        except ValueError as problem:
+            raise SystemExit(f"{rel} line {n} is no valid JSON ({syntax(problem)}): put it right from its last good "
+                             "copy")
+        fault = line_fault(line, rel, n)
+        if fault:
+            raise SystemExit(fault)
+        out.append(line)
+    return out, raw
+
+
+def read_month(records, month):
+    return read_month_raw(records, month)[0]
+
+
+def months(records):
+    """The month names of the archive files there, in order. Example: ["0000-00", "2026-10", "2026-11"]."""
+    try:
+        names = os.listdir(archive_dir(records))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    return sorted(m.group(1) for m in map(MONTH_FILE.fullmatch, names) if m)
+
+
+def known_of(job_id, line, month):
+    """The index row of an archive line (INDEX_COLUMNS): what jobstore's known() gives for the job, from the line
+    alone."""
+    stored = line["row"]
+    form = to_form(job_id, stored)
+    employer = form.employer
+    flat = trackerlib.flat_jobs({"companies": [{"name": employer, "jobs": [form.row]}]})[0]
+    history = form.row.get("history") or []
+    last = history[-1] if history and isinstance(history[-1], dict) else {}
+    end, entry = line.get("end") or {}, form.entry or {}
+    return {"id": job_id, "employer": employer, "company": flat.get("company", ""), "title": flat.get("title", ""),
+            "own_title": (form.own or {}).get("title") or form.row.get("title") or "", "url": flat.get("url", ""),
+            "apply_url": flat.get("apply_url", ""),
+            "end_kind": str(end.get("kind") or ""), "end_date": str(end.get("date") or ""),
+            "file": month_rel(month), "status": flat.get("status", ""), "reason": flat.get("reason", ""),
+            "reason_detail": flat.get("reason_detail", ""), "applied": flat.get("applied", ""),
+            "grade": flat.get("grade", ""), "repeat_of": flat.get("repeat_of", ""), "search": flat.get("search", ""),
+            "last": str(last.get("date") or "")[:10], "in_pipeline": form.entry is not None,
+            "stage": str(entry.get("stage") or ""), "stage_date": str(entry.get("date") or "")[:10],
+            "urls": trackerlib.job_urls(flat)}
+
+
+def _cell(value):
+    if value is None:
+        value = ""
+    elif isinstance(value, bool):
+        value = "yes" if value else ""
+    elif not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False)
+    for plain, escaped in ESCAPES:
+        value = value.replace(plain, escaped)
+    return value
+
+
+def _uncell(text_cell):
+    return re.sub(r"\\(.)", lambda m: {"t": "\t", "n": "\n", "r": "\r"}.get(m.group(1), m.group(1)), text_cell)
+
+
+def index_bytes(rows):
+    lines = ["\t".join(INDEX_COLUMNS)] + ["\t".join(_cell(r[c]) for c in INDEX_COLUMNS) for r in rows]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def index_of(by_month):
+    """The index rows of {month: lines}, the months in order, each file's lines in its order."""
+    return [known_of(line["id"], line, month) for month in sorted(by_month) for line in by_month[month]]
+
+
+def read_index(records):
+    """The index rows (INDEX_COLUMNS, in_pipeline a bool, urls a list), in the file's order; [] when there is no
+    index. One that cannot be read, is not UTF-8 or of another shape ends with one line."""
+    rel = f"{ARCHIVE_DIR}/{INDEX}"
+    fault = f"{rel} is not this plugin's archive index: records.py archive --reindex makes it again"
+    try:
+        with open(index_path(records), "rb") as fh:
+            raw = fh.read().decode("utf-8")
+    except FileNotFoundError:
+        return []
+    except UnicodeDecodeError:
+        raise SystemExit(fault)
+    except OSError as problem:
+        raise SystemExit(f"{rel} cannot be read: {type(problem).__name__}")
+    lines = [ln for ln in raw.split("\n") if ln]
+    if not lines or lines[0].split("\t") != list(INDEX_COLUMNS):
+        raise SystemExit(fault)
+    out = []
+    for ln in lines[1:]:
+        cells = [_uncell(c) for c in ln.split("\t")]
+        if len(cells) != len(INDEX_COLUMNS):
+            raise SystemExit(fault)
+        row = dict(zip(INDEX_COLUMNS, cells))
+        row["in_pipeline"] = row["in_pipeline"] == "yes"
+        try:
+            row["urls"] = json.loads(row["urls"])
+        except ValueError:
+            raise SystemExit(fault)
+        out.append(row)
+    return out
+
+
+def write_index_rows(records, rows, held=False):
+    """index.tsv as these rows, written when its bytes differ, then read back. held: the bytes the caller read (a
+    take-back's release); a file that is no longer those bytes is STALE (exit 3), nothing written."""
+    raw = index_bytes(rows)
+    path = index_path(records)
+    try:
+        with open(path, "rb") as fh:
+            now = fh.read()
+    except FileNotFoundError:
+        now = None
+    if held is not False and now != held:
+        sys.stderr.write(f"STALE: {ARCHIVE_DIR}/{INDEX} changed since it was read: run the command again\n")
+        raise SystemExit(recordlib.STALE_EXIT)
+    if now == raw:
+        return raw
+    write_raw(path, raw)
+    with open(path, "rb") as fh:
+        if fh.read() != raw:
+            raise SystemExit(f"{ARCHIVE_DIR}/{INDEX} read back differs from what was written: nothing more written")
+    return raw
+
+
+def write_index(records, by_month):
+    """index.tsv made from the month files' lines alone."""
+    return write_index_rows(records, index_of(by_month))
+
+
+def write_month(records, month, lines, held):
+    """archive/<month>.jsonl as these lines, written when its bytes differ (a month with no line left: its file is
+    written empty, never deleted), then read back and compared line by line. held: the bytes the caller read (None:
+    no file); a file that is no longer those bytes is STALE (exit 3), nothing written."""
+    raw = month_bytes(lines)
+    path = month_path(records, month)
+    try:
+        with open(path, "rb") as fh:
+            now = fh.read()
+    except FileNotFoundError:
+        now = None
+    if now != held:
+        sys.stderr.write(f"STALE: {month_rel(month)} changed since it was read: run the command again\n")
+        raise SystemExit(recordlib.STALE_EXIT)
+    if now != raw:
+        write_raw(path, raw)
+    if read_month(records, month) != json.loads(json.dumps(lines)):
+        raise SystemExit(f"{month_rel(month)} read back differs from what was written: nothing more written")
+
+
+def read_months(records):
+    return {month: read_month(records, month) for month in months(records)}
+
+
+def prep_for_line(records, job_id, prep_hash):
+    """(the prep file's content, "") when its bytes give prep_hash and are the text write() gives its content (so a
+    take-back writes the same bytes); else (None, why)."""
+    try:
+        with open(prep_path(records, job_id), "rb") as fh:
+            raw = fh.read()
+    except OSError as problem:
+        return None, f"its prep file cannot be read ({type(problem).__name__})"
+    if digest(raw) != prep_hash:
+        return None, "its prep file does not match its row's prep_hash (records.py check)"
+    try:
+        content = recordlib._parse(raw)
+    except ValueError:
+        return None, "its prep file is no valid JSON"
+    if prep_fault(content, job_id) or text(content).encode("utf-8") != raw:
+        return None, "its prep file is not in the form this plugin writes"
+    return content, ""
+
+
+def prep_files(records):
+    """The ids of the prep files there, in order."""
+    try:
+        return sorted(n[:-len(".json")] for n in os.listdir(os.path.join(records, PREP_DIR)) if n.endswith(".json"))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def removable(records, job_id, line):
+    """True when the archive line read back holds the prep file's content and its row the file's hash: the file
+    may go."""
+    try:
+        with open(prep_path(records, job_id), "rb") as fh:
+            raw = fh.read()
+        held = recordlib._parse(raw)
+    except (OSError, ValueError):
+        return False
+    return line.get("prep") is not None and canonical(held) == canonical(line["prep"]) \
+        and digest(raw) == (line.get("row") or {}).get("prep_hash")
+
+
+def lost_ids(index, by_month, live):
+    """{id: file} of the index's jobs that are not live and that no month file holds (a month file missing or cut
+    short): the index is their one pointer."""
+    held = {line["id"] for lines in by_month.values() for line in lines}
+    return {r["id"]: r["file"] for r in index if r["id"] not in live and r["id"] not in held}
+
+
+def lost_line(lost):
+    return (f"archive: {', '.join(sorted(lost))} {'is' if len(lost) == 1 else 'are'} in {ARCHIVE_DIR}/{INDEX} but in "
+            f"no month file ({', '.join(sorted(set(lost.values())))}): put the month file back from its last good "
+            f"copy; to give those jobs up, remove {ARCHIVE_DIR}/{INDEX} by hand first: nothing written")
+
+
+def twice(by_month):
+    """The ids on two (or more) archive lines, in order."""
+    seen, out = set(), []
+    for month in sorted(by_month):
+        for line in by_month[month]:
+            if line["id"] in seen and line["id"] not in out:
+                out.append(line["id"])
+            seen.add(line["id"])
+    return out
+
+
+def file_gives(records, job_id, prep_hash):
+    """True when the job's prep file on disk gives prep_hash."""
+    try:
+        with open(prep_path(records, job_id), "rb") as fh:
+            return digest(fh.read()) == prep_hash
+    except OSError:
+        return False
+
+
+def undated(data):
+    """The ids of the sent jobs whose outcome has no valid date and whose history has none: archivable keeps them live
+    (no age can be told); a sweep names them."""
+    rows = data.get("jobs") or {}
+    pipeline = form_pipeline(data)
+    out = []
+    for job_id, stored in rows.items():
+        form_row = to_form(job_id, stored).row
+        kind, said = trackerlib.ended(form_row, pipeline)
+        if stored.get("status") == "submitted" and kind in trackerlib.ENDED_STAGE \
+                and not trackerlib.ISO_DATE.fullmatch(str(said or "")) and not _dates(stored):
+            out.append(job_id)
+    return out
+
+
+def archive(env, data, base, records, today, script, before_write=None, before_remove=None):
+    """The sweep (design 15, 2.6 and 2.7 row 4), in this order: the index and the month files read; the base of
+    jobs.json checked (STALE, exit 3: no file written); a job the index names that is not live and no month file holds
+    ends the sweep in one line, exit 1, nothing written (lost_line); each prep file written again from the line of a
+    live job that lost it (below); each month file with its lines (a moved job's row, its prep file's content, its
+    end, the day), each STALE when it moved since it was read, read back; index.tsv made from the month files alone,
+    read back; jobs.json without the moved rows (one change-log line naming them; every other row as stored); the
+    base of jobs.json checked again; then each prep file of a job archived and not live as of that check, removed only
+    when its line read back holds the same content. A line of a job live in jobs.json is dropped when the live row is
+    its row or its continuation (related) and, when the line holds a prep and the row a prep_hash, the prep file on
+    disk gives that hash; one whose prep file is gone, while the line's prep in this plugin's text gives the
+    hash, gets its prep file written again from the line first ("restored"); otherwise neither is changed (conflicts,
+    or held_prep: exit 1). A job whose prep file does not match its row is kept live and named. An id on two lines
+    keeps both. Returns the report: {"moved": {id: month}, "kept": {id: why}, "dropped", "removed", "held" (prep
+    files of archived jobs kept), "orphans" (prep files no row and no line names), "conflicts", "held_prep",
+    "restored", "twice", "undated": [ids]}."""
+    live = data.get("jobs") or {}
+    moving = archivable(data, today)
+    kept, contents = {}, {}
+    for job_id in list(moving):
+        stored = live[job_id]
+        if stored.get("prep_hash"):
+            content, why = prep_for_line(records, job_id, stored["prep_hash"])
+            if why:
+                kept[job_id] = why
+                del moving[job_id]
+                continue
+            contents[job_id] = content
+        if id_fault(job_id):
+            kept[job_id] = "its id is no file name"
+            del moving[job_id]
+    index = read_index(records)
+    held = {month: read_month_raw(records, month) for month in months(records)}
+    if before_write:
+        before_write()
+    recordlib.check_base(env, "jobs", base)
+    lost = lost_ids(index, {m: v[0] for m, v in held.items()}, live)
+    if lost:
+        raise SystemExit(lost_line(lost))
+    every = [line for lines, _ in held.values() for line in lines]
+    conflicts = sorted({ln["id"] for ln in every if ln["id"] in live and not related(ln["row"], live[ln["id"]])})
+    restore, held_prep = {}, []
+    for line in every:
+        job_id = line["id"]
+        want = (live.get(job_id) or {}).get("prep_hash")
+        if job_id not in live or job_id in conflicts or line.get("prep") is None or not want \
+                or file_gives(records, job_id, want):
+            continue
+        raw = text(line["prep"]).encode("utf-8")
+        if not os.path.exists(prep_path(records, job_id)) and digest(raw) == want \
+                and not prep_fault(line["prep"], job_id):
+            restore[job_id] = raw
+        elif job_id not in held_prep:
+            held_prep.append(job_id)
+    for job_id in conflicts + held_prep:
+        moving.pop(job_id, None)
+    by_month, dropped = {}, []
+    for month, (lines, _) in held.items():
+        keep = []
+        for line in lines:
+            if line["id"] in live and line["id"] not in conflicts and line["id"] not in held_prep:
+                if line["id"] not in moving and line["id"] not in dropped:
+                    dropped.append(line["id"])
+                continue
+            keep.append(line)
+        by_month[month] = keep
+    moved = {}
+    for job_id, (kind, date) in moving.items():
+        line = {"id": job_id, "row": copy.deepcopy(live[job_id]), "prep": contents.get(job_id),
+                "end": {"kind": kind, "date": date}, "archived": today}
+        month = date[:7]
+        by_month.setdefault(month, []).append(line)
+        moved[job_id] = month
+    for job_id, raw in restore.items():  # before its line goes: the prep content is then in the prep file again
+        write_raw(prep_path(records, job_id), raw)
+        with open(prep_path(records, job_id), "rb") as fh:
+            if fh.read() != raw:
+                raise SystemExit(f"{prep_rel(job_id)} read back differs from what was written: nothing more written")
+    for month in sorted(by_month):
+        lines, raw = held.get(month, ([], None))
+        if by_month[month] != lines or raw is None:
+            write_month(records, month, by_month[month], raw)
+    back = read_months(records)
+    if back or os.path.exists(index_path(records)):  # a folder that never archived a job gets no archive folder
+        write_index(records, back)
+    now = base
+    if moving:
+        new = dict(data, jobs={k: v for k, v in live.items() if k not in moving})
+        now = recordlib.save(env, "jobs", new, base, script, sorted(moving))
+    if before_remove:
+        before_remove()
+    # The live ids as of this second check decide each removal: a take-back written since the first check (another
+    # session) keeps its prep file.
+    recordlib.check_base(env, "jobs", now)
+    current = recordlib.load(env, "jobs")[0].get("jobs") or {}
+    lines = {}
+    for ls in back.values():
+        for line in ls:
+            lines.setdefault(line["id"], line)
+    named = {i for i, row in current.items() if isinstance(row, dict) and row.get("prep_hash")}
+    removed, kept_files, orphans = [], [], []
+    for job_id in prep_files(records):
+        if job_id in named:
+            continue
+        if job_id in lines and job_id not in current:
+            if removable(records, job_id, lines[job_id]):
+                os.remove(prep_path(records, job_id))
+                removed.append(job_id)
+            else:
+                kept_files.append(job_id)
+        else:
+            orphans.append(job_id)
+    return {"moved": moved, "kept": kept, "dropped": dropped, "removed": removed, "held": kept_files,
+            "orphans": orphans, "conflicts": conflicts, "held_prep": held_prep, "restored": sorted(restore),
+            "twice": twice(back), "undated": undated(data)}
+
+
+def reindex(records, live):
+    """index.tsv made again from the month files alone; returns its rows' count. Refused (lost_line) while the index
+    names a job that is not live and that no month file holds."""
+    back = read_months(records)
+    lost = lost_ids(read_index(records), back, live)
+    if lost:
+        raise SystemExit(lost_line(lost))
+    write_index(records, back)
+    return sum(len(v) for v in back.values())
+
+
+def release(records, taken):
+    """The take-back's last two writes (2.7 row 5). taken: {job id: (month, its line, its live row)}, now live in
+    jobs.json. Only their months are read: each written without that line (STALE when it moved since it was read),
+    read back; then the index without their rows (STALE the same way; a missing index stays missing). A line that
+    holds a prep stays while the prep file on disk does not give the live row's prep_hash. Returns the ids whose
+    lines stayed so."""
+    stay = sorted(i for i, (_, line, row) in taken.items() if line.get("prep") is not None and row.get("prep_hash")
+                  and not file_gives(records, i, row["prep_hash"]))
+    gone_ids = {i: v for i, v in taken.items() if i not in stay}
+    for month in sorted({m for m, _, _ in gone_ids.values()}):
+        lines, raw = read_month_raw(records, month)
+        keep, gone = [], set()
+        for line in lines:
+            mine = gone_ids.get(line["id"])
+            if mine is not None and mine[0] == month and line == mine[1] and line["id"] not in gone:
+                gone.add(line["id"])
+                continue
+            keep.append(line)
+        if keep != lines:
+            write_month(records, month, keep, raw)
+    path = index_path(records)
+    if gone_ids and os.path.exists(path):
+        with open(path, "rb") as fh:
+            held = fh.read()
+        rows, gone = [], set()
+        for row in read_index(records):
+            mine = gone_ids.get(row["id"])
+            if mine is not None and row["file"] == month_rel(mine[0]) and row["id"] not in gone:
+                gone.add(row["id"])
+                continue
+            rows.append(row)
+        write_index_rows(records, rows, held)
+    return stay

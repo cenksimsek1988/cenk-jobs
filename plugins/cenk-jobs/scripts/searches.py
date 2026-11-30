@@ -689,14 +689,16 @@ elif cmd == "sites" and "--add" in args:
     print("\n".join(added + [f"{len(added)} script searches added"]))
 elif cmd == "sites":
     count = {}
-    for j in jobstore.open(env).jobs("all"):
+    st = jobstore.open(env)
+    for j in st.jobs() + st.archived():  # the archived jobs from the index alone (0.78.0)
         host = host_of(j.get("url") or "")
         if host and not any(covers(r, host) for r in rows):
             count[host] = count.get(host, 0) + 1
     for host, n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])):
         print(host, "|", n, "job" if n == 1 else "jobs", "| no saved search")
 elif cmd == "seen":
-    known = {key_of(u) for j in jobstore.open(env).jobs("all") for u in (j.get("url"), j.get("apply_url")) if u}
+    st = jobstore.open(env)  # the archived jobs from the index alone (0.78.0)
+    known = {key_of(u) for j in st.jobs() + st.archived() for u in (j.get("url"), j.get("apply_url")) if u}
     links = args[1:]
     if links[:1] == ["--file"] and len(links) == 2:  # links from an email or a page come in a file, never through a shell
         with open(links[1], encoding="utf-8") as f:
