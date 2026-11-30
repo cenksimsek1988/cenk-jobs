@@ -1,7 +1,7 @@
 """The one module a script calls for the tracker and PIPELINE (a library). It alone knows the files' layout: the old
-one, TRACKER ({companies} or {jobs}, unsplit or split) and PIPELINE; and, read only (0.74.0), the new one: jobs.json
-and prep/<id>.json (newlayout.py). A folder is in the new layout when jobs.json exists (layout_of); layout="old"
-reads the old files although it exists (the migration and the tests).
+one, TRACKER ({companies} or {jobs}, unsplit or split) and PIPELINE; and the new one (read 0.74.0, written 0.77.0):
+jobs.json and prep/<id>.json (newlayout.py). A folder is in the new layout when jobs.json exists (layout_of);
+layout="old" reads the old files although it exists (the migration and the tests).
 
     import jobstore
     st = jobstore.open(env)               # reads nothing yet: each file is read once, at its first use
@@ -66,8 +66,22 @@ st.known(), st.job(id), st.find(id)  as on the old side, from the form: no prep 
 st.verdict(name)      the company's verdict in jobs.json's employers part (stage S6: EMPLOYER_CHECKS)
 st.files(kinds, id)   the job's prep file, then jobs.json for tracker and pipeline, recordlib.path for the others
 st.base()             jobs.json's fingerprint; layout "new", note_key "outcome", company_shape True
-ready, put, add, save, save_tracker, save_pipeline, plan: READ_ONLY ("the new layout is read only in this
-version"), exit 1, nothing written. refuse_writes(env) says the same before a command writes another file first.
+Its writer (0.77.0) gives the callers what the old side gives them:
+st.ready()            check_base of jobs.json
+st.find(id)           as on the old side, from the form
+st.full(row)          a writer's copy: the caller changes it and puts it back
+st.put(row, job)      check_base (unless ready() checked); the job split as convert splits it: its prep file staged,
+                      the row its new summary in place (newlayout.stage)
+st.add(company, job)  a row at the end of that employer's jobs (a new employer last), staged as put stages it
+st.save(ids)          newlayout.save: the base, the changed rows' schema check, each prep file whose content changed,
+                      then jobs.json (one change-log line, apply/jobs.json); a row nobody changed is never rewritten
+st.save_tracker(data) each changed job as put, then save; a company's own keys: READ_ONLY (stage S6)
+st.save_pipeline(pipeline, ids)  each changed entry into its row's process (an entry of no job: processes), then
+                      jobs.json, the rows as stored
+st.plan(ids, before)  the changed prep files written after the bases (jobs.json's, then before's), then
+                      [("jobs", data, base, ids)] for recordlib.save_many; st.saved(base) after it
+refuse_writes(env)    READ_ONLY, exit 1, before a command that writes the employers' keys (track.py sync, employer.py
+                      decide, tune.py winner --apply) prints or writes anything.
 """
 import copy
 import io
@@ -125,9 +139,9 @@ def layout_of(env):
 
 
 def refuse_writes(env):
-    """One line and exit 1 on a new-layout folder, before a write command prints or writes anything (track.py's
-    writing commands, employer.py decide, questions.py record and answer, records.py apply, tune.py's winner,
-    collect_postings.py --add). Nothing on the old layout."""
+    """One line and exit 1 on a new-layout folder, before a command that writes the employers' keys prints or writes
+    anything (0.77.0: track.py sync, employer.py decide, tune.py winner --apply; stage S6 moves those keys to
+    EMPLOYER_CHECKS). Nothing on the old layout."""
     if layout_of(env) == "new":
         sys.exit(READ_ONLY)
 
@@ -327,7 +341,8 @@ class Store:
         self._data["pipeline"] = pipeline
         self._base["pipeline"] = recordlib.save(self.env, "pipeline", pipeline, base, self.script, ids)
 
-    def plan(self, ids=()):
+    def plan(self, ids=(), before=()):
+        """before: the new layout's (NewStore.plan); here save_many checks every base itself."""
         return [("tracker", self._load("tracker"), self.base(), ids)]
 
     def saved(self, base, kind="tracker"):
@@ -350,19 +365,25 @@ class Store:
         return [f for f in out if f]
 
 
-READ_ONLY = "the new layout is read only in this version"
+READ_ONLY = ("not on the new layout in this version: this command writes the employers' keys, which move there in a "
+             "later one")
+RowShape = nl.RowShape
 
 
 class NewStore(Store):
-    """The new layout (0.74.0): jobs.json and prep/<id>.json (newlayout.py), read only. The form is the old side's
-    {companies} shape with split-style rows, so a reader that handles a split tracker handles it; every write of the
-    store ends with READ_ONLY, exit 1, nothing written. Every job is live: both scopes are every job."""
+    """The new layout (0.74.0): jobs.json and prep/<id>.json (newlayout.py). The form is the old side's {companies}
+    shape with split-style rows, so a reader that handles a split tracker handles it. Every job is live: both scopes
+    are every job. The writer (0.77.0) gives the callers what the old side gives them: put stages the prep file and
+    makes the row its new summary in place; save writes the changed prep files, then jobs.json (newlayout.save)."""
     layout = "new"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._preps = {}  # job id -> its prep file, each read once
         self._rows = None
+        self._staged = {}  # job id -> (own, prep content or None): the rows put since the last write
+        self._entries = None  # the PIPELINE form as last read or written (a tracker write keeps it)
+        self._planned = None  # plan()'s data and entries, until saved()
 
     def _records(self):
         return os.path.dirname(jobs_path(self.env))
@@ -375,6 +396,10 @@ class NewStore(Store):
         data, self._base["jobs"] = nl.read_jobs(path, recordlib.shown(self.env, path))
         self._data["tracker"], self._data["pipeline"] = nl.form_tracker(data), nl.form_pipeline(data)
         self._data["jobs"] = data
+        # The snapshot a write compares with: the form rows and PIPELINE entries as read (as last written, after a
+        # write). A row equal to its snapshot, with its entry equal too, keeps its stored object (newlayout.updated).
+        self._entries = copy.deepcopy(self._data["pipeline"])
+        self._snap = {j["id"]: copy.deepcopy(j) for _, j in trackerlib.companies(self._data["tracker"])}
         return self._data[kind]
 
     def _where(self):
@@ -384,7 +409,13 @@ class NewStore(Store):
         self._load("tracker")
         return (self._data["jobs"].get("jobs") or {}).get(job_id) or {}
 
+    def _own(self, job_id):
+        """The job's own differing values: a staged row's (put since the last write), else the stored row's."""
+        return self._staged[job_id][0] if job_id in self._staged else self._stored(job_id).get("own")
+
     def _prep_file(self, job_id):
+        if job_id in self._staged:  # put since the last write: its prep file as it will be written
+            return self._staged[job_id][1] or {}
         if job_id not in self._preps:
             self._preps[job_id] = nl.read_prep(self._records(), job_id)
         return self._preps[job_id]
@@ -409,23 +440,26 @@ class NewStore(Store):
         return self._join(row, id(row) not in self._rows)
 
     def _join(self, row, flat):
+        # A writer gets its own copy (0.77.0): it changes the job and puts it back; the form's row changes at the put.
         rel = row.get(DETAILS)
         if not rel:
-            return row
+            return copy.deepcopy(row) if self.script else row
         named = nl.PREP_PATH.fullmatch(str(rel))
         if not named or named.group(1) != row.get("id"):
             raise SystemExit(f"not a prep file path: {rel!r}")
-        own = self._stored(row["id"]).get("own")
-        return trackerlib.join_job(row, nl.detail_of(self._prep_file(row["id"]), own, flat))
+        joined = trackerlib.join_job(row, nl.detail_of(self._prep_file(row["id"]), self._own(row["id"]), flat, row))
+        return copy.deepcopy(joined) if self.script else joined
 
     def prep(self, row):
         return (self.full(row).get("prep") if row.get(DETAILS) else row.get("prep")) or {}
 
     def has_prep(self, row):
+        if row.get("id") in self._staged:
+            return self._staged[row["id"]][1] is not None
         return bool(self._stored(row.get("id")).get("prep_hash"))
 
     def title(self, row):
-        own = self._stored(row.get("id")).get("own") or {}
+        own = self._own(row.get("id")) or {}
         return own.get("title") or row.get("title") or (row.get("prep") or {}).get("title", "")
 
     def base(self, kind="tracker"):
@@ -440,7 +474,135 @@ class NewStore(Store):
             out.append(jobs_path(self.env) if kind in KEYS else recordlib.path(self.env, kind))
         return [f for n, f in enumerate(out) if f not in out[:n]]
 
-    def _read_only(self, *args, **kwargs):
-        sys.exit(READ_ONLY)
+    # --- the writer (0.77.0) ----------------------------------------------------------------------------------------
+    def ready(self):
+        recordlib.check_base(self.env, "jobs", self.base())
+        self._ready = True
 
-    ready = put = add = save = save_tracker = save_pipeline = plan = saved = _read_only
+    def _ids(self, but=None):
+        """Every job's id and every processes item's, but the row object but."""
+        return [j.get("id") for _, j in self.pairs() if j is not but] + list(self._data["jobs"].get("processes") or {})
+
+    def _stage(self, row, job):
+        """The job split as convert splits it: its prep file staged, the row its new summary in place. A job whose
+        prep file it would write must have an id that is a safe file name, equal to no other id ignoring case."""
+        job_id = row.get("id") or job.get("id")
+        new_row, own, content = nl.stage(job_id, job, self._snap.get(job_id) if row else None)
+        if content is not None:
+            fault = nl.id_fault(job_id, self._ids(but=row))
+            if fault:
+                sys.exit(fault)
+        self._staged[new_row["id"]] = (own, content)
+        row.clear()
+        row.update(new_row)
+
+    def put(self, row, job):
+        if not self._ready:
+            recordlib.check_base(self.env, "jobs", self.base())  # before any prep file is written
+        self._stage(row, job)
+
+    def add(self, company, job):
+        form = self._load("tracker")
+        fault = nl.id_fault(job.get("id"), self._ids())  # before the row joins the form: nothing is changed
+        if fault:
+            sys.exit(fault)
+        home = next((c for c in form["companies"] if c.get("name", "").lower() == company.lower()), None)
+        if home is None:
+            home = {"name": company, "jobs": []}
+            form["companies"].append(home)
+        row = {}
+        home.setdefault("jobs", []).append(row)
+        if self._rows is not None:
+            self._rows.add(id(row))
+        self._stage(row, job)
+
+    def _loose(self):
+        """A row changed in place since the read (row != its snapshot) with a key the row holds no place for (a prep
+        set on the row itself): split again. A row nobody changed is never looked at."""
+        for _, row in self.pairs():
+            job_id = row.get("id")
+            if job_id not in self._staged and row != self._snap.get(job_id) and set(row) - nl.FORM_KEYS:
+                self._stage(row, self.full(row))
+
+    def _write(self, pairs, entries, ids, write=True):
+        try:  # a PIPELINE entry, a form key or a stored part with no place: named, nothing written
+            new, preps = nl.updated(self._data["jobs"], pairs, entries, self._staged, self._records(), self._snap,
+                                    self._entries)
+            done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, write)
+        except nl.Refused as problem:
+            sys.exit(f"REFUSED: {recordlib.shown(self.env, jobs_path(self.env))}: {problem}")
+        return new, done
+
+    def _commit(self, new, entries, rows=True):
+        for job_id, (_, content) in self._staged.items():
+            if content is None:
+                self._preps.pop(job_id, None)
+            else:
+                self._preps[job_id] = content
+        self._data["jobs"], self._entries = new, copy.deepcopy(entries)
+        if rows:
+            self._snap = {j["id"]: copy.deepcopy(j) for _, j in self.pairs()}
+        self._staged, self._planned, self._ready = {}, None, False
+
+    def save(self, ids=(), data=None):
+        self._writer()
+        if data is not None:
+            raise ValueError("save(data=...): split's summary tracker is the old layout's")
+        self._load("tracker")
+        self._loose()
+        pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
+        new, self._base["jobs"] = self._write(pairs, self._entries, ids)
+        self._commit(new, self._entries)
+
+    def save_tracker(self, data, ids=()):
+        """An expanded tracker's jobs, each changed one as put, then save. A company's own keys (verdict, hits) are
+        not written here until stage S6: a change of them ends with READ_ONLY before anything is written."""
+        self._writer()
+        by_name = {c.get("name", ""): c for c in self._load("tracker")["companies"]}
+        form = {j.get("id"): j for _, j in self.pairs()}
+        own = lambda c: {k: v for k, v in c.items() if k not in ("jobs", DETAILS)}  # noqa: E731
+        if any(own(c) != own(by_name.get(c.get("name", ""), {})) for c in data.get("companies") or []):
+            sys.exit(READ_ONLY)
+        for _, job in trackerlib.companies(data):
+            row = form.get(job.get("id"))
+            if row is not None and {k: v for k, v in job.items() if k != DETAILS} != \
+                    {k: v for k, v in self.full(row).items() if k != DETAILS}:
+                self.put(row, job)
+        self.save(ids)
+
+    def save_pipeline(self, pipeline, ids):
+        """PIPELINE's changed entries into their rows' process (or processes), then jobs.json: the rows as stored,
+        as the old side writes PIPELINE alone."""
+        self._writer()
+        self._load("pipeline")
+        self._data["pipeline"] = pipeline
+        stored = self._data["jobs"].get("jobs") or {}
+        # The rows as last read or written; a row with no snapshot (its form row gone or renamed in place): as stored.
+        pairs = [(s.get("employer", ""), self._snap.get(i) or nl.to_form(i, s).row) for i, s in stored.items()]
+        staged, self._staged = self._staged, {}
+        try:
+            new, self._base["jobs"] = self._write(pairs, pipeline, ids)
+            self._commit(new, pipeline, rows=False)
+        finally:
+            self._staged = staged
+
+    def plan(self, ids=(), before=()):
+        """[("jobs", data, base, ids)] for recordlib.save_many, after the changed prep files are written. before:
+        [(kind, base)] of the other files of that save_many, checked first, so no prep file is written for a write
+        save_many would refuse as STALE (the old side checks them in save_many itself)."""
+        self._writer()
+        self._load("tracker")
+        recordlib.check_base(self.env, "jobs", self.base())
+        for kind, base in before:
+            recordlib.check_base(self.env, kind, base)
+        self._loose()
+        pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
+        new, write = self._write(pairs, self._entries, ids, write=False)
+        self._planned = (new, self._entries)
+        return [write]
+
+    def saved(self, base, kind="tracker"):
+        self._base["jobs"] = base
+        if self._planned is not None:
+            self._commit(*self._planned)
+        self._ready = False

@@ -15059,7 +15059,9 @@ if cmd == "badjobs":  # s74.py badjobs <twin copy>: a jobs.json not this plugin'
         good = f.read()
     newer = "apply/jobs.json is version 2: this plugin reads version 1, it is older than the file: update it"
     cases = [("{}", "{}", ONE), ("{foo: 1}", '{"foo": 1}', ONE), ("a list", "[1, 2]", ONE),
-             ("jobs a list", '{"version": 1, "jobs": [{"id": "A1"}]}', ONE), ("no JSON", "{not json", ONE),
+             ("jobs a list", '{"version": 1, "jobs": [{"id": "A1"}]}', ONE),
+             ("no JSON", "{not json", "apply/jobs.json is no valid JSON (line 1 column 2): put it right from its last "
+                                      "good copy"),
              ("version 2", '{"version": 2, "jobs": {}}', newer),
              ("another top key", '{"version": 1, "jobs": {}, "rows": []}', ONE),
              ("a row no object", '{"version": 1, "jobs": {"A1": "x"}}', ONE)]
@@ -15102,44 +15104,12 @@ if cmd == "prepshape":  # s74.py prepshape <twin copy>: a prep file not this plu
     sys.exit(1 if bad else 0)
 if cmd == "writes":  # s74.py writes <twin>: each write is refused with the one line alone, exit 1, nothing written
     home = sys.argv[2]
-    answers = os.path.join(os.path.dirname(home), "answers74")
-    os.makedirs(os.path.join(answers, "answers"), exist_ok=True)
-    with open(os.path.join(answers, "answers", "job-g1-phone.json"), "w", encoding="utf-8") as f:
-        json.dump({"answer": "the office number"}, f)
     lines = os.path.join(os.path.dirname(home), "lines74.txt")
     with open(lines, "w", encoding="utf-8") as f:
         f.write('set A1 pending "screened"\n')
-    tabbed = os.path.join(os.path.dirname(home), "tabbed74.txt")
-    with open(tabbed, "w", encoding="utf-8") as f:
-        f.write("A1\tpending\tscreened\n")
-    ended = os.path.join(os.path.dirname(home), "ended74.txt")
-    with open(ended, "w", encoding="utf-8") as f:
-        f.write("A1\tother\t\tnot for now\n")
-    writes = [("track.py", "set", "A1", "pending", "screened"),
-              ("track.py", "set", "--file", tabbed),
-              ("track.py", "end", "A1", "other", "", "not for now"),
-              ("track.py", "end", "--file", ended),
-              ("track.py", "add", "N1", "Zeta Co", "Engineer", "https://example.com/n1"),
-              ("track.py", "sent", "A3", "cv=backend", "letter=none"),
-              ("track.py", "wait", "A1", "needs-person", "a phone number"),
-              ("track.py", "step", "A5", "add", "name=Call", f"date={day(5)}"),
-              ("track.py", "step", "A5", "done", "2"),
-              ("track.py", "outcome", "A5", "rejected", day(0)),
-              ("track.py", "role", "A3", "Staff Lead"),
-              ("track.py", "signed-in", "LinkedIn"),
-              ("track.py", "queue", "--plan"),
-              ("track.py", "todo", "A3", "add", "task", "read the posting"),
-              ("track.py", "todo", "A3", "done", "1"),
-              ("track.py", "split", "--apply"),
-              ("track.py", "reopen", "--apply"),
-              ("track.py", "regrade", "--apply"),
-              ("track.py", "sync", lines),
-              ("questions.py", "record", answers),
-              ("questions.py", "answer", "job-g1-phone", "the office number"),
+    writes = [("track.py", "sync", lines),
               ("employer.py", "decide", "Gamma Inc", "exclude"),
-              ("records.py", "apply", lines),
-              ("tune.py", "winner", "1", "c1", "--apply"),
-              ("collect_postings.py", "--add")]
+              ("tune.py", "winner", "1", "c1", "--apply")]
     bad = []
     for argv in writes:
         before = tree(home)
@@ -16549,6 +16519,871 @@ for rel, gone in (("RULES.md", "note, handoff, brief, report or shared file"),
 PYEOF
 check "0.76.0 rules: a guarded or private value to the session's own applier in a message, never in the brief's file" \
     "$PY" -I "$T/t76.py" "$S/.."
+# --- 0.77.0 (the plan's commit 15, stage S4): the new layout written ---
+# The write commands work on a folder in the new layout (jobs.json, prep/<id>.json) through jobstore.NewStore. h77 is
+# 0.74.0's h15 with three more jobs (a regrade, a skip, a cut to reopen), a question with options and a Greenhouse
+# search; h77n its twin by newlayout.convert. Each write command runs on both: the same exit and lines, and the same
+# records (every job's st.full, the PIPELINE form, the login rows). Then the order of writes (design 15, 2.7 rows 1 to
+# 3: a cut between two files, made by stopping after a file), STALE, one write for 50 lines, the bytes of what no
+# command changed, the commands still refused, and a row of another shape.
+cat >"$T/s77.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import loginlib  # noqa: E402
+import newlayout as nl  # noqa: E402
+import recordlib as rl  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+DOT = chr(183)  # the middle dot of a Workday login's name, never typed into a file through the shell
+WD = f"Workday {DOT} Acme Corp"
+TODAY = datetime.date.today()
+TIME = re.compile(r"\d{2}:\d{2}:\d{2}(\.\d+)?")
+STALE = "STALE: apply/jobs.json changed since it was read: run the command again"
+
+
+def day(n):
+    return (TODAY + datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        if isinstance(data, str):
+            f.write(data)
+        else:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def env_of(home):
+    return jsenv.load(env_file(home))
+
+
+def history(status, note):
+    return [{"date": day(-10), "status": "found", "outcome": "added"},
+            {"date": day(-8), "status": status, "outcome": note}]
+
+
+def fixture(home, root):
+    """h77: h15 with R1 (a grade regrade raises), R2 (a cut reopen takes back), R3 (a hard gap regrade skips), a job
+    question with options, a Greenhouse search; the write run's input files in root."""
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    delta = next(c for c in data["companies"] if c["name"] == "Delta Co")
+    cut = "fit: not a high fit (APPLY_FITS=high)"
+    delta["jobs"] += [
+        {"id": "R1", "title": "Java Developer", "url": "https://example.com/r1", "status": "pending",
+         "outcome": "prepared", "history": history("pending", "prepared"),
+         "prep": {"id": "R1", "action": "apply", "grade": "normal", "gaps": [],
+                  "requirements": [{"text": "Java", "place": "must"}]}},
+        {"id": "R2", "title": "Support Engineer", "url": "https://example.com/r2", "status": "skipped",
+         "outcome": cut, "reason": "fit-cut-apply-fits", "date": day(-2), "history": history("skipped", cut),
+         "prep": {"id": "R2", "grade": "normal", "action": "skip", "reason": "not a high fit (APPLY_FITS=high)"}},
+        {"id": "R3", "title": "Field Engineer", "url": "https://example.com/r3", "status": "to-apply",
+         "outcome": "planned", "history": history("to-apply", "planned"),
+         "prep": {"id": "R3", "action": "apply", "grade": "high", "gaps": [{"kind": "hard", "text": "on-site"}],
+                  "requirements": []}}]
+    write(path, data)
+    qpath = os.path.join(home, "apply", "questions.json")
+    q = load(qpath)
+    q["questions"]["job-g2-onsite"] = {"kind": "job", "status": "open", "text": "Can you work on site?",
+                                       "jobs": ["G2"], "asked": day(-1),
+                                       "options": [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}]}
+    write(qpath, q)
+    spath = os.path.join(home, "apply", "searches.json")
+    s = load(spath)
+    s["searches"].append({"id": 2, "site": "Acme jobs", "query": "engineer", "alert": False, "every_days": 1,
+                          "method": "script", "source": "greenhouse", "board": "acme", "last_checked": ""})
+    write(spath, s)
+    write(os.path.join(root, "add77.json"), {"companies": [
+        {"name": "Acme Corp", "jobs": [{"id": "N2", "title": "QA Engineer", "url": "https://example.com/n2",
+                                        "location": "Rome"},
+                                       {"title": "Tester", "url": "https://example.com/a1"}]},
+        {"name": "Eta Co", "jobs": [{"id": "N3", "title": "Developer", "url": "https://example.com/n3",
+                                     "search": "1"}]}]})
+    write(os.path.join(root, "set77.txt"), "N1\tpending\tread the posting\nN2\tpending\tread it\nNOPE\tpending\tx\n")
+    write(os.path.join(root, "end77.txt"), "N2\tother\t\tnot for now\n")
+    write(os.path.join(root, "lines77.txt"), 'set G2 needs-captcha "a second captcha"\n'
+                                             'todo G2 add urgent "solve it again"\n')
+    write(os.path.join(root, "answers77", "answers", "job-g2-onsite.json"), {"answer": "yes"})
+    posting = lambda n, title: {"title": title, "location": {"name": "Rome, Italy"},  # noqa: E731
+                                "absolute_url": f"https://boards.greenhouse.io/acme/jobs/{n}",
+                                "first_published": "2026-11-27T08:00:00Z", "content": "&lt;p&gt;x&lt;/p&gt;"}
+    write(os.path.join(root, "src77", "greenhouse-acme.json"), {"jobs": [posting(301, "Backend Engineer"),
+                                                                         posting(302, "Platform Engineer")]})
+
+
+# (label, script, args): the write run, in this order on both homes. {in}: the input folder; {home}: each home.
+WRITES = [
+    ("add", "track.py", ["add", "N1", "Zeta Co", "Engineer", "https://example.com/n1", "location=Rome"]),
+    ("add --file", "track.py", ["add", "--file", "{in}/add77.json"]),
+    ("queue --plan", "track.py", ["queue", "--plan"]),
+    ("set", "track.py", ["set", "A1", "pending", "screened"]),
+    ("set, a prep file's part", "track.py", ["set", "A2", "to-apply", "the setup is hybrid", "setup=hybrid"]),
+    ("set --file", "track.py", ["set", "--file", "{in}/set77.txt"]),
+    ("end", "track.py", ["end", "N3", "other", "", "not for now"]),
+    ("end --file", "track.py", ["end", "--file", "{in}/end77.txt"]),
+    ("sent", "track.py", ["sent", "A3", "cv=backend", "letter=none", "sent through the portal"]),
+    ("wait", "track.py", ["wait", "G2", "needs-person", "a second phone number"]),
+    ("todo add", "track.py", ["todo", "A2", "add", "task", "check the letter again"]),
+    ("todo done", "track.py", ["todo", "A2", "done", "1"]),
+    ("role", "track.py", ["role", "A4", "Staff Architect"]),
+    ("signed-in", "track.py", ["signed-in", WD]),
+    ("step add", "track.py", ["step", "A5", "add", "name=Final", f"date={day(6)}"]),
+    ("step done", "track.py", ["step", "A5", "done", "2", day(0)]),
+    ("step set", "track.py", ["step", "A5", "set", "3", "time=11:00"]),
+    ("step cancel", "track.py", ["step", "A5", "cancel", "3"]),
+    ("step add, same_as an entry of no job", "track.py", ["step", "D5", "add", "name=Second call", f"date={day(7)}"]),
+    ("step add, same_as a job", "track.py", ["step", "D7", "add", "name=Panel", f"date={day(8)}"]),
+    ("step add, an ended process", "track.py", ["step", "B2", "add", "name=Call again", f"date={day(3)}"]),
+    ("outcome", "track.py", ["outcome", "A5", "rejected", day(0), "reason=another candidate"]),
+    ("outcome withdrawn", "track.py", ["outcome", "G3", "withdrawn", day(0), "why=pay"]),
+    ("reopen --apply", "track.py", ["reopen", "--apply"]),
+    ("regrade --apply", "track.py", ["regrade", "--apply"]),
+    ("questions record", "questions.py", ["record", "{in}/answers77"]),
+    ("questions answer", "questions.py", ["answer", "job-g1-phone", "the office number"]),
+    ("records apply", "records.py", ["apply", "{in}/lines77.txt"]),
+    ("collect --add", "collect_postings.py", ["--since", "2026-11-01", "--from", "{in}/src77", "--out",
+                                              "{home}/c77.json", "--add"]),
+]
+# label: {"why", "diff": the differing lines or keys}: none; a difference would be listed here and pinned exactly.
+LISTED = {}
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+
+
+def spawn(home, script, args, root=""):
+    args = [a.replace("{home}", home).replace("{in}", root) for a in args]
+    return subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env(home),
+                            cwd=os.path.dirname(home))
+
+
+def run(home, script, *args):
+    """(exit, stdout, stderr) of a script on a home."""
+    p = spawn(home, script, list(args))
+    out, err = p.communicate()
+    return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+def wrapped(home, kind, arg, script, *args):
+    """A script run in-process by wrap (crash, count, stale), with --env and the home's CENK_HOME."""
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", kind, arg,
+                        os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=child_env(home), cwd=os.path.dirname(home))
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def clean(text, home):
+    for form in (home, home.replace("/", "\\"), home.replace("\\", "/"), os.path.normpath(home)):
+        text = text.replace(form, "<home>")
+    return text.replace("\\", "/")
+
+
+def dump(home):
+    """Every job's full form (pairs order, without "details"), the PIPELINE form, the login rows; times of day
+    as <time> (a login's checked is the second it was written)."""
+    st = jobstore.open(env_of(home))
+    jobs = [[c.get("name", ""), {k: v for k, v in st.full(r).items() if k != tl.DETAILS}] for c, r in st.pairs()]
+    pipeline = {k: v for k, v in st.pipeline().items() if not k.startswith("_")}
+    logins = loginlib.load(env_of(home), jobs=lambda: st.jobs("live"))[0]
+    # The employers: the old home's company rows (their own keys), the twin's jobs.json employers part.
+    if st.layout == "old":
+        employers = {c["name"]: {k: v for k, v in c.items() if k not in ("name", "jobs", tl.DETAILS)}
+                     for c in st.tracker().get("companies") or []}
+    else:
+        employers = load(jobstore.jobs_path(st.env)).get("employers") or {}
+    text = json.dumps({"jobs": jobs, "pipeline": pipeline, "logins": list(logins), "employers": employers},
+                      sort_keys=True, ensure_ascii=False)
+    return TIME.sub("<time>", text)
+
+
+def dump_diff(a, b):
+    """The ids (and parts) where two dumps differ."""
+    one, two = json.loads(a), json.loads(b)
+    out = ["logins"] if one["logins"] != two["logins"] else []
+    out += ["employers"] if one["employers"] != two["employers"] else []
+    out += [f"pipeline {k}" for k in sorted(set(one["pipeline"]) | set(two["pipeline"]))
+            if one["pipeline"].get(k) != two["pipeline"].get(k)]
+    ids = lambda d: [(c, j.get("id")) for c, j in d["jobs"]]  # noqa: E731
+    if ids(one) != ids(two):
+        out.append(f"rows: {ids(one)} | {ids(two)}")
+    for (c1, j1), (c2, j2) in zip(one["jobs"], two["jobs"]):
+        if j1 != j2:
+            out.append(f"{j1.get('id')}: " + ", ".join(sorted(k for k in set(j1) | set(j2) if j1.get(k) != j2.get(k))))
+    return out
+
+
+def tree(root):
+    out = {}
+    for base, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(base, name)
+            with open(path, "rb") as f:
+                out[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def moved(before, after):
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+
+
+def fresh(pristine, root, name):
+    """A copy of the pristine twin at root/name."""
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(pristine, target)
+    return target
+
+
+def write_run(old, new, root):
+    bad = []
+    for label, script, args in WRITES:
+        held = rl.fingerprint(os.path.join(new, "apply", "jobs.json"))
+        p1, p2 = spawn(old, script, args, root), spawn(new, script, args, root)
+        (o1, e1), (o2, e2) = p1.communicate(), p2.communicate()
+        one = (p1.returncode, clean(o1.decode("utf-8", "replace"), old), clean(e1.decode("utf-8", "replace"), old))
+        two = (p2.returncode, clean(o2.decode("utf-8", "replace"), new), clean(e2.decode("utf-8", "replace"), new))
+        lines = [f"exit {one[0]} | {two[0]}"] if one[0] != two[0] else []
+        lines += [f"stdout: {one[1][-200:]!r} | {two[1][-200:]!r}"] if one[1] != two[1] else []
+        lines += [f"stderr: {one[2][-200:]!r} | {two[2][-200:]!r}"] if one[2] != two[2] else []
+        lines += dump_diff(dump(old), dump(new))
+        pin = LISTED.get(label)
+        state = "equal" if not lines else "listed" if pin else "DIFFERS"
+        said = (one[1].strip().splitlines() or [""])[0][:70]
+        print(f"w77 {label}: {state}; exit {one[0]} and {two[0]}; {said}")
+        for ln in lines[:12]:
+            print(f"    {ln}")
+        if one[0] != 0:
+            bad.append(f"{label}: the old home's command exits {one[0]}: {one[2][-200:]}")
+        if rl.fingerprint(os.path.join(new, "apply", "jobs.json")) == held:  # each command of the run writes
+            bad.append(f"{label}: jobs.json not written on the twin")
+        if lines and (not pin or lines != pin["diff"]):
+            bad.append(f"{label}: differs")
+    print("\n".join(bad) if bad else "every write command equal on both homes")
+    return bad
+
+
+def check_lines(home):
+    code, out, err = run(home, "records.py", "check")
+    return code, [ln for ln in out.splitlines()], err
+
+
+def crashes(pristine, old_pristine, root):
+    """Design 2.7 rows 1 to 3: the files written in their order, the command stopped after the n-th (0: before the
+    first). Each state: the files it moved; the reads go on; records.py check's prep line (or none); the command again
+    ends where an uncut run ends (dump), with no tmp file left."""
+    answer = ("questions.py", "answer", "job-g1-phone", "the office number")
+    hint = " -> a write cut short: run its command again; a hand edit: put the file back"
+    orphan = (" no row names: {} -> left by a write that took the job's prep away, or by an add cut short; nothing "
+              "reads them")
+    # (name, n, command, files moved by the cut, the check's prep line, its prep line after the command again)
+    cases = [
+        ("row 1: a prep file, then jobs.json", 1, ("track.py", "set", "A2", "to-apply", "hybrid now", "setup=hybrid"),
+         ["apply/prep/A2.json"], "check: prep: 1 prep file(s) not matching the row's prep_hash: A2" + hint, None),
+        # A put whose prep names a row key the stored row lacks (_split.same_as_row: a new prep_apply_url): of the
+        # commands, only a set (or sent) with apply_url= does it; the prep keeps its own value meanwhile.
+        ("row 1: a new prep_apply_url", 1, ("track.py", "set", "A2", "to-apply", "a new link",
+                                             "apply_url=https://example.com/a2-apply"),
+         ["apply/prep/A2.json"], "check: prep: 1 prep file(s) not matching the row's prep_hash: A2" + hint, None),
+        ("row 1: an add with a prep part", 1, ("track.py", "add", "N9", "Acme Corp", "Engineer",
+                                                "https://example.com/n9", "setup=hybrid"),
+         ["apply/prep/N9.json"], "check: prep: 1 prep file" + orphan.format("N9"), None),
+        ("row 2: jobs.json alone, stopped before it", 0, ("track.py", "set", "A1", "pending", "screened"),
+         ["apply/jobs.json.tmp"], None, None),
+        # A put that takes the prep away (role): jobs.json alone; the prep file stays, named by check as no row's.
+        ("row 2: a put that takes the prep away", 0, ("track.py", "role", "A4", "Staff Architect"),
+         ["apply/jobs.json.tmp"], None, "check: prep: 1 prep file" + orphan.format("A4")),
+        ("row 3: a prep file, then jobs.json and QUESTIONS", 1, answer, ["apply/prep/G1.json"],
+         "check: prep: 1 prep file(s) not matching the row's prep_hash: G1" + hint, None),
+        ("row 3: jobs.json written, QUESTIONS not", 2, answer, ["apply/jobs.json", "apply/prep/G1.json"], None, None),
+        # The command again frees no job (its wait was written), so the login row keeps the job in its jobs: as on
+        # today's layout cut after its tracker, which is what this case ends equal to.
+        ("row 3: jobs.json written, LOGINS not", 1, ("track.py", "signed-in", WD), ["apply/jobs.json"], None, None),
+    ]
+    bad = []
+    for n, (name, stop, command, files, line, line_after) in enumerate(cases):
+        cut = fresh(pristine, root, f"c{n}")
+        if "LOGINS" in name:  # today's layout cut after the same file (its tracker), then run again
+            whole = fresh(old_pristine, root, f"u{n}")
+            code, _, err = wrapped(whole, "crash", str(stop), *command)
+            bad += [] if code == 99 else [f"{name}: the old home's cut run exits {code}: {err[-200:]}"]
+        else:
+            whole = fresh(pristine, root, f"u{n}")
+        code, _, err = run(whole, *command)
+        bad += [] if code == 0 else [f"{name}: the uncut run exits {code}: {err[-200:]}"]
+        before = tree(cut)
+        code, _, err = wrapped(cut, "crash", str(stop), *command)
+        got = moved(before, tree(cut))
+        bad += [] if code == 99 else [f"{name}: the cut run exits {code}: {err[-200:]}"]
+        bad += [] if got == files else [f"{name}: the cut moved {got}, not {files}"]
+        for read in (("track.py", "list"), ("track.py", "list", "--open"), ("records.py", "show", "A2", "G1", "A4"),
+                     ("track.py", "show", command[2] if command[0] == "track.py" and command[1] == "set" else "G1",
+                      "--full"), ("records.py", "q", "waiting")):
+            code, out, err = run(cut, *read)
+            if code or "Traceback" in out + err:
+                bad.append(f"{name}: {' '.join(read)} exits {code}: {err[-160:]}")
+        code, out, err = check_lines(cut)
+        preps = [ln for ln in out if ln.startswith("check: prep")]
+        if code or preps != ([line] if line else []):
+            bad.append(f"{name}: records.py check: exit {code}, {preps}")
+        code, _, err = run(cut, *command)
+        bad += [] if code == 0 else [f"{name}: the command again exits {code}: {err[-200:]}"]
+        if dump(cut) != dump(whole):
+            bad.append(f"{name}: after the command again: {dump_diff(dump(whole), dump(cut))}")
+        left = [k for k in tree(cut) if k.endswith(".tmp")]
+        bad += [f"{name}: tmp files left: {left}"] if left else []
+        code, out, _ = check_lines(cut)
+        after_lines = [ln for ln in out if ln.startswith(("check: prep", "check: shape"))]
+        bad += [] if after_lines == ([line_after] if line_after else []) else [f"{name}: check after: {after_lines}"]
+        if command[0] == "questions.py":
+            q = load(os.path.join(cut, "apply", "questions.json"))["questions"]["job-g1-phone"]
+            bad += [] if q["status"] == "answered" else [f"{name}: the question is {q['status']}"]
+        if command[1] == "role":
+            # The orphan: the next put that gives A4 a prep part writes its file anew (its content differs) and names
+            # it again; check then names no orphan.
+            code, _, err = run(cut, "track.py", "set", "A4", "account-needed", "a new setup", "setup=remote")
+            code2, out, _ = check_lines(cut)
+            stored = load(os.path.join(cut, "apply", "jobs.json"))["jobs"]["A4"]
+            held = load(os.path.join(cut, "apply", "prep", "A4.json"))
+            if code or [ln for ln in out if ln.startswith("check: prep")] or not stored.get("prep_hash") \
+                    or held.get("job", {}).get("setup") != "remote" or "prep" in held:
+                bad.append(f"{name}: the next put on the orphan: exit {code}, {err[-120:]}, {held}")
+        print(f"{name}: moved {got}")
+    return bad
+
+
+def stale(pristine, root):
+    """jobs.json changed between a writer's read and its write: exit 3, the STALE line, no other file written."""
+    bad = []
+    answer = ("questions.py", "answer", "job-g1-phone", "the office number")
+    questions = STALE.replace("jobs.json", "questions.json")
+    for n, (at, command, file, line) in enumerate([
+            ("save", ("track.py", "set", "A2", "to-apply", "onsite", "setup=onsite"), "apply/jobs.json", STALE),
+            ("put", answer, "apply/jobs.json", STALE),
+            # QUESTIONS changed between questions.py's read and its flush: plan's before, ahead of any prep file.
+            ("before", answer, "apply/questions.json", questions)]):
+        home = fresh(pristine, root, f"s{n}")
+        before = tree(home)
+        code, out, err = wrapped(home, "stale", at, *command)
+        got = moved(before, tree(home))
+        print(f"STALE at {at}: exit {code}, {err.strip()[-120:]!r}, moved {got}")
+        if code != 3 or err.strip() != line or got != [file]:
+            bad.append(f"STALE at {at}: exit {code}, moved {got}")
+    return bad
+
+
+def preps_state(home):
+    folder = os.path.join(home, "apply", "prep")
+    return {n: (os.stat(os.path.join(folder, n)).st_mtime_ns, open(os.path.join(folder, n), "rb").read())
+            for n in sorted(os.listdir(folder))}
+
+
+def changes(home):
+    path = os.path.join(home, "apply", "changes.jsonl")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(ln) for ln in f if ln.strip()]
+
+
+def fifty(pristine, root):
+    """set --file with 50 lines: one write of jobs.json, no prep file written, one change-log line naming
+    apply/jobs.json and the changed ids; every prep file's bytes, mtime and its row's prep_hash stay."""
+    home = fresh(pristine, root, "f50")
+    stored = load(os.path.join(home, "apply", "jobs.json"))["jobs"]
+    ids = list(stored)
+    lines = [f"{ids[i % len(ids)]}\t{stored[ids[i % len(ids)]]['status']}\tline {i}" for i in range(50)]
+    write(os.path.join(root, "fifty.txt"), "\n".join(lines) + "\n")
+    hashes = {k: v.get("prep_hash") for k, v in stored.items()}
+    preps, logged = preps_state(home), len(changes(home))
+    count = os.path.join(root, "fifty-replaced.txt")
+    code, out, err = wrapped(home, "count", count, "track.py", "set", "--file", os.path.join(root, "fifty.txt"))
+    with open(count, encoding="utf-8") as f:
+        replaced = [os.path.relpath(p, home).replace(os.sep, "/") for p in f.read().split("\n") if p]
+    new = changes(home)[logged:]
+    after = load(os.path.join(home, "apply", "jobs.json"))["jobs"]
+    print(f"set --file 50 lines: exit {code}, replaced {replaced}, change-log lines {len(new)}")
+    bad = [] if code == 0 else [f"exit {code}: {err[-200:]}"]
+    bad += [] if replaced == ["apply/jobs.json"] else [f"replaced {replaced}"]
+    bad += [] if [(c["file"], c["ids"]) for c in new] == [("apply/jobs.json", sorted(ids))] else [f"logged {new}"]
+    bad += [] if preps_state(home) == preps else ["a prep file's bytes or mtime moved"]
+    bad += [] if {k: v.get("prep_hash") for k, v in after.items()} == hashes else ["a prep_hash moved"]
+    return bad
+
+
+def oddities(home):
+    """Stored rows of shapes the round trip does not give back, and unknown keys (by hand, made up): an empty own,
+    an empty found, an empty prep_hash, approved beside steps with n not 1..k (a job and a processes item), an
+    unknown key inside found, inside process, and on the row."""
+    path = os.path.join(home, "apply", "jobs.json")
+    data = load(path)
+    jobs = data["jobs"]
+    jobs["D9"]["own"] = {}
+    jobs["D8"]["found"] = {}
+    jobs["D4"]["prep_hash"] = ""
+    jobs["A5"]["process"]["approved"] = True
+    jobs["A5"]["process"]["steps"] = [dict(s, n=s["n"] + 4) for s in jobs["A5"]["process"]["steps"]]
+    data["processes"]["X9"]["process"]["approved"] = True
+    jobs["G2"]["process"] = {"stage": ""}  # a stage the derivation gives anyway (no steps, no outcome: none)
+    jobs["D7"]["found"] = dict(jobs["D7"].get("found") or {}, extra=1)
+    jobs["D6"]["process"]["note"] = "by hand"
+    jobs["B1"]["bogus"] = 1
+    write(path, data)
+    return ["D9", "D8", "D4", "A5", "G2", "D7", "D6", "B1"]
+
+
+def keep(pristine, root):
+    """A write of one job (set, step add, add) leaves every other stored row, whatever it holds, the top keys,
+    employers, processes, the file's key order and indent byte for byte, and logs that job alone; a write of a job
+    whose prep did not change keeps its prep file (bytes, mtime) and hash."""
+    home = fresh(pristine, root, "k1")
+    odd = oddities(home)
+    path = os.path.join(home, "apply", "jobs.json")
+    held = load(path)
+    odd_rows, odd_x9 = {i: json.dumps(held["jobs"][i]) for i in odd}, json.dumps(held["processes"]["X9"])
+    bad = []
+    for job_id, command in (("A1", ("set", "A1", "pending", "kept")), ("A2", ("set", "A2", "pending", "same prep")),
+                            ("G3", ("step", "G3", "add", "name=Call again", f"date={day(4)}")),
+                            ("N9", ("add", "N9", "Acme Corp", "Engineer", "https://example.com/n9"))):
+        with open(path, "rb") as f:
+            raw = f.read()
+        before, preps, logged = json.loads(raw), preps_state(home), len(changes(home))
+        code, _, err = run(home, "track.py", *command)
+        with open(path, "rb") as f:
+            new_raw = f.read()
+        after = json.loads(new_raw)
+        changed = sorted(k for k in set(before["jobs"]) | set(after["jobs"])
+                         if before["jobs"].get(k) != after["jobs"].get(k))
+        rebuilt = dict(before, jobs=dict(before["jobs"], **{job_id: after["jobs"][job_id]}))
+        # The file rebuilt from the one before, with only this row replaced, in the file's own style: its bytes.
+        same = rl._text(rebuilt, rl._style(raw)).encode("utf-8") == new_raw
+        log = [c["ids"] for c in changes(home)[logged:]]
+        print(f"{command[0]} {job_id}: exit {code}, changed {changed}, logged {log}, the rest byte for byte: {same}")
+        if code or changed != [job_id] or not same or log != [[job_id]]:
+            bad.append(f"{command[0]} {job_id}: {changed}, {log}, {same}, {err[-120:]}")
+        bad += [] if preps_state(home) == preps else [f"{command[0]} {job_id}: a prep file moved"]
+        if job_id == "A2" and after["jobs"]["A2"].get("prep_hash") != before["jobs"]["A2"].get("prep_hash"):
+            bad.append("set A2: its prep_hash moved")
+    kept = load(path)
+    bad += [f"{i}: not kept" for i in odd if json.dumps(kept["jobs"][i]) != odd_rows[i]]
+    bad += [] if json.dumps(kept["processes"]["X9"]) == odd_x9 else ["X9: not kept"]
+    return bad
+
+
+def touched(pristine, root):
+    """A rebuilt row holding a part the form has no place for (an unknown key on it, inside found or process, an
+    outcome kind that is no ended stage) is refused by name with the REFUSED line, exit 1, nothing written."""
+    home = fresh(pristine, root, "t1")
+    oddities(home)
+    path = os.path.join(home, "apply", "jobs.json")
+    data = load(path)
+    data["jobs"]["A6"]["process"]["outcome"]["kind"] = "hired"
+    data["jobs"]["G3"]["bogus_key"] = "x"
+    data["jobs"]["A2"]["own"]["bogus"] = 1
+    data["jobs"]["B2"]["process"]["outcome"]["extra"] = 1
+    data["jobs"]["D9"]["process"]["stage"] = "pending"  # beside its outcome: entry_of reads the stage first
+    data["processes"]["X9"]["process"]["note"] = "by hand"  # D5's same_as names X9
+    write(path, data)
+    tail = " has no place in the form, so this write would drop it: put the row right by hand"
+    step = ("add", "name=Call", f"date={day(3)}")
+    cases = [(("set", "D7", "pending", "x"), "D7: its stored found.extra"),
+             (("step", "D6", *step), "D6: its stored process.note"),
+             (("set", "B1", "excluded", "x"), "B1: its stored bogus"),
+             (("step", "G3", *step), "G3: its stored bogus_key"),
+             (("step", "A6", *step), "A6: its stored process.outcome.kind 'hired'"),
+             (("set", "A2", "pending", "x"), "A2: its stored own.bogus"),
+             (("step", "B2", *step), "B2: its stored process.outcome.extra"),
+             (("step", "D9", *step), "D9: its stored process.outcome.kind beside process.stage"),
+             (("step", "D5", *step), "X9: its stored process.note" + tail.replace("the row", "the processes item"))]
+    bad = []
+    for command, said in cases:
+        before = tree(home)
+        code, out, err = run(home, "track.py", *command)
+        want = f"REFUSED: apply/jobs.json: {said}" + ("" if said.endswith("by hand") else tail)
+        print(f"{' '.join(command[:2])}: exit {code}, {err.strip()[:90]!r}")
+        if code != 1 or err.strip() != want or "Traceback" in out + err or tree(home) != before:
+            bad.append(f"{' '.join(command[:2])}: exit {code}, {err.strip()[-160:]!r}")
+    return bad
+
+
+def refused(pristine, root):
+    """The forms that write the employers' keys, and split --apply: their one line alone, exit 1, no file moved."""
+    home = fresh(pristine, root, "r1")
+    write(os.path.join(root, "sync77.txt"), "x\n")
+    cases = [(("track.py", "sync", os.path.join(root, "sync77.txt")), jobstore.READ_ONLY),
+             (("employer.py", "decide", "Gamma Inc", "exclude"), jobstore.READ_ONLY),
+             (("tune.py", "winner", "1", "c1", "--apply"), jobstore.READ_ONLY),
+             (("track.py", "split", "--apply"), "nothing to split: the records are in the new layout")]
+    bad = []
+    for command, line in cases:
+        before = tree(home)
+        code, out, err = run(home, *command)
+        print(f"{' '.join(command[:2])}: exit {code}, {err.strip()!r}")
+        if code != 1 or out != "" or err.strip() != line or tree(home) != before:
+            bad.append(f"{' '.join(command[:2])}: exit {code}, {out[-80:]!r} {err[-120:]!r}")
+    return bad
+
+
+def shapes(pristine, root):
+    """A row of another shape, an id both a job and a processes item, a prep file that is no JSON: one line naming it,
+    exit 1, for each reader; records.py check names it (shape) and goes on. The note of a stored history row."""
+    tail = ": put the row right (records.py check names it)"
+    cases = [
+        ("process x", lambda d: d["jobs"]["A5"].update(process="x"), "job A5: process is string, not an object" + tail,
+         "check: shape: jobs A5 process: is string, not object"),
+        ("found 5", lambda d: d["jobs"]["A1"].update(found=5), "job A1: found is integer, not an object" + tail,
+         "check: shape: jobs A1 found: is integer, not object"),
+        ("employer []", lambda d: d["jobs"]["B1"].update(employer=[]), "job B1: employer is a list, not text" + tail,
+         "check: shape: jobs B1 employer: is a list, not string"),
+        ("a step no object", lambda d: d["jobs"]["A5"]["process"]["steps"].append("x"),
+         "job A5 process: a step is no object" + tail, "check: shape: jobs A5 process steps[3]: is string, not object"),
+        ("processes A1", lambda d: d["processes"].update(A1={"process": {"approved": True}}),
+         "A1 is both a job and a processes item: one id names one job; move the item's process into the job's row",
+         None),
+    ]
+    bad = []
+    for n, (name, edit, line, named) in enumerate(cases):
+        home = fresh(pristine, root, f"b{n}")
+        path = os.path.join(home, "apply", "jobs.json")
+        data = load(path)
+        edit(data)
+        write(path, data)
+        line = "apply/jobs.json: " + line
+        for read in (("track.py", "list"), ("track.py", "list", "--open"), ("records.py", "show", "A1"),
+                     ("export_dashboard.py", "--check"), ("track.py", "set", "A1", "pending", "x")):
+            code, out, err = run(home, *read)
+            if code != 1 or (out + err).strip() != line:
+                bad.append(f"{name}, {' '.join(read)}: exit {code}, {(out + err).strip()[-160:]!r}")
+        code, out, err = check_lines(home)
+        want = ([named] if named else []) + [f"check: shape: {line}; the other checks wait until it reads"]
+        if code or "Traceback" in err or not set(want) <= set(out):
+            bad.append(f"{name}, records.py check: exit {code}, {out[-3:]} {err[-120:]!r}")
+        print(f"{name}: {line[len('apply/jobs.json: '):][:70]}")
+    home = fresh(pristine, root, "b9")
+    write(os.path.join(home, "apply", "prep", "A2.json"), "{not json")
+    code, out, err = run(home, "track.py", "show", "A2", "--full")
+    want = "prep/A2.json is no valid JSON (line 1 column 2): put it right from its last good copy"
+    if code != 1 or (out + err).strip() != want:
+        bad.append(f"a prep file no JSON: exit {code}, {(out + err).strip()[-160:]!r}")
+    # A stored history row's note: history_note gives the form's note (outcome) of every row, both keys too.
+    stored = load(os.path.join(pristine, "apply", "jobs.json"))["jobs"]
+    form = {r["id"]: r for _, r in jobstore.open(env_of(pristine)).pairs()}
+    notes = all([nl.history_note(h) for h in s.get("history") or []]
+                == [h.get("outcome") for h in form[i].get("history") or []] for i, s in stored.items())
+    both = [h for h in stored["A6"]["history"] if "note" in h and "outcome" in h]
+    if not notes or [nl.history_note(h) for h in both] != ["the note"]:
+        bad.append(f"history_note: {notes}, {both}")
+    return bad
+
+
+def ids(pristine, root):
+    """A job id that is no safe file name, or equal to another id ignoring case: one line, exit 1, every file's digest
+    unchanged, through add, add --file and a set that gives a hand-made row a prep part."""
+    unsafe = ("job id {!r} is no file name for prep/<id>.json (letters, digits, '.', '_', '-', first a letter or "
+              "digit; no Windows device name): give the job another id; this job is not written")
+    twins = ("job id {0} equals {1} ignoring case: on Windows prep/{0}.json is prep/{1}.json: give the job another id; "
+             "this job is not written")
+    twin = twins.format("a1", "A1")
+    home = fresh(pristine, root, "i1")
+    path = os.path.join(home, "apply", "jobs.json")
+    data = load(path)
+    data["jobs"]["NUL"] = {"employer": "Acme Corp", "title": "Tester", "url": "https://example.com/nul",
+                           "status": "found"}
+    write(path, data)
+    cases = []
+    for job_id, line in (("a1", twin), ("x/y", unsafe.format("x/y")), ("..", unsafe.format("..")),
+                         ("CON", unsafe.format("CON"))):
+        cases.append((("track.py", "add", job_id, "Acme Corp", "Engineer", "https://example.com/z", "setup=hybrid"),
+                      line))
+        source = os.path.join(root, f"ids-{len(cases)}.json")
+        write(source, {"companies": [{"name": "Acme Corp", "jobs": [{"id": job_id, "title": "Engineer",
+                                                                      "url": f"https://example.com/f{len(cases)}"}]}]})
+        cases.append((("track.py", "add", "--file", source), line))
+    cases.append((("track.py", "set", "NUL", "found", "x", "setup=hybrid"), unsafe.format("NUL")))
+    # Beside the processes item X9 (D5's same_as names it); and _stage's own check: a hand-made row a1 beside A1
+    # given a prep part by set, in a second copy.
+    cases.append((("track.py", "add", "x9", "Acme Corp", "Engineer", "https://example.com/x9"),
+                  twins.format("x9", "X9")))
+    second = fresh(pristine, root, "i2")
+    path2 = os.path.join(second, "apply", "jobs.json")
+    data = load(path2)
+    data["jobs"]["a1"] = {"employer": "Acme Corp", "title": "Tester", "url": "https://example.com/a1b",
+                          "status": "found"}
+    write(path2, data)
+    cases.append((("track.py", "set", "a1", "found", "x", "setup=hybrid"), twin, second))
+    bad = []
+    for command, line, *where in cases:
+        target = where[0] if where else home
+        before = tree(target)
+        code, out, err = run(target, *command)
+        print(f"{' '.join(command[:3])}: exit {code}, {(out + err).strip()[:70]!r}")
+        if code != 1 or (out + err).strip() != line or tree(target) != before:
+            bad.append(f"{' '.join(command[:3])}: exit {code}, {(out + err).strip()[-160:]!r}")
+    return bad
+
+
+def converted(root):
+    """convert refuses by the writes' id rule: an id WRITE_ID refuses (_draft1), and a job id equal to a PIPELINE
+    entry of no job ignoring case (X9 beside x9); nothing written in the target."""
+    cases = [({"jobs": [{"id": "_draft1", "company": "Acme", "title": "Tester", "url": "https://example.com/d1",
+                         "status": "found"}]}, {}, "job id '_draft1' is no file name for prep/<id>.json: give the job "
+                                                   "another id"),
+             ({"jobs": [{"id": "X9", "company": "Acme", "title": "Tester", "url": "https://example.com/x9",
+                         "status": "found"}]}, {"x9": {"stage": "approved"}},
+              "job id X9 equals PIPELINE's x9 ignoring case (an entry of no job, which becomes a processes item): give "
+              "one of them another id")]
+    bad = []
+    for n, (tracker, pipeline, line) in enumerate(cases):
+        home = os.path.join(root, f"cv{n}")
+        shutil.rmtree(home, ignore_errors=True)
+        write(os.path.join(home, "job-search.env"), "TRACKER=apply/targets.json\nPIPELINE=apply/pipeline.json\n")
+        write(os.path.join(home, "apply", "targets.json"), tracker)
+        write(os.path.join(home, "apply", "pipeline.json"), pipeline)
+        target = os.path.join(root, f"cv{n}-target")
+        os.makedirs(target, exist_ok=True)
+        try:
+            nl.convert(jobstore.open(env_of(home), layout="old"), target)
+            bad.append(f"{tracker['jobs'][0]['id']}: not refused")
+        except nl.Refused as problem:
+            bad += [] if str(problem) == line else [f"refused with {problem}"]
+        bad += [] if not os.listdir(target) else [f"{target}: written"]
+    return bad
+
+
+def employer_moved(pristine):
+    """newlayout.updated: a pair under another employer than its stored row's: that row is rebuilt with the new
+    employer; every other row is its stored object, also a hand-made one with no employer (the form names it "")."""
+    import copy
+    st = jobstore.open(env_of(pristine))
+    data = load(jobstore.jobs_path(st.env))
+    del data["jobs"]["B1"]["employer"]
+    moved_to = {"A1": "Other Co", "B1": ""}
+    pairs = [(moved_to.get(r["id"], c["name"]), r) for c, r in st.pairs()]
+    snap = {r["id"]: copy.deepcopy(r) for _, r in st.pairs()}
+    entries = copy.deepcopy(st.pipeline())
+    new, _ = nl.updated(data, pairs, entries, {}, os.path.join(pristine, "apply"), snap, copy.deepcopy(entries))
+    bad = [] if new["jobs"]["A1"]["employer"] == "Other Co" else ["A1 kept its employer"]
+    bad += [f"{i}: rebuilt" for i in data["jobs"] if i != "A1" and new["jobs"][i] is not data["jobs"][i]]
+    return bad
+
+
+def carried(pristine, root):
+    """An outcome's by (jobs.schema.json) is carried: to_stored(to_form(row)) == row, and a put on the job keeps it."""
+    home = fresh(pristine, root, "by1")
+    path = os.path.join(home, "apply", "jobs.json")
+    data = load(path)
+    data["jobs"]["A6"]["process"]["outcome"]["by"] = "the employer"
+    write(path, data)
+    row = data["jobs"]["A6"]
+    bad = [] if nl.to_stored(nl.to_form("A6", row)) == row else ["the round trip loses by"]
+    code, _, err = run(home, "track.py", "set", "A6", "submitted", "kept by")
+    kept = load(path)["jobs"]["A6"]
+    if code or kept["process"]["outcome"].get("by") != "the employer" or kept.get("note") != "kept by":
+        bad.append(f"set A6: exit {code}, {err[-160:]}, {kept.get('process')}")
+    return bad
+
+
+def taken(pristine, old_pristine, root):
+    """A job added under the id of a processes item (X9: D5's same_as names it) takes its entry, as on today's
+    layout; the item leaves processes; the next read works."""
+    new, old = fresh(pristine, root, "p1"), fresh(old_pristine, root, "p2")
+    command = ("track.py", "add", "X9", "Acme Corp", "Group Lead", "https://example.com/x9")
+    one, two = run(old, *command), run(new, *command)
+    bad = [] if one[0] == two[0] == 0 and clean(one[1], old) == clean(two[1], new) else [f"add: {one} | {two}"]
+    bad += [f"dump: {d}" for d in dump_diff(dump(old), dump(new))]
+    data = load(os.path.join(new, "apply", "jobs.json"))
+    if "X9" in (data.get("processes") or {}) or "process" not in data["jobs"]["X9"]:
+        bad.append(f"X9: processes {sorted(data.get('processes') or {})}, row {data['jobs']['X9']}")
+    for read in (("track.py", "list"), ("records.py", "show", "X9", "D5")):
+        code, _, err = run(new, *read)
+        bad += [] if code == 0 else [f"{' '.join(read)}: exit {code}, {err[-160:]}"]
+    return bad
+
+
+def decided(pristine, old_pristine, root):
+    """questions.py record with a decision answer on the new layout: one line naming it before anything is written;
+    the same answers without it are recorded as on today's layout."""
+    new, old = fresh(pristine, root, "q1"), fresh(old_pristine, root, "q2")
+    folder = os.path.join(root, "answers-q")
+    shutil.rmtree(folder, ignore_errors=True)
+    write(os.path.join(folder, "answers", "decision-gamma.json"), {"answer": "exclude"})
+    write(os.path.join(folder, "answers", "job-g2-onsite.json"), {"answer": "yes"})
+    before = tree(new)
+    code, out, err = run(new, "questions.py", "record", folder)
+    want = ("decision-gamma: a decision answer calls employer.py decide, which the new layout does not take in this "
+            "version: nothing recorded; the other answers can be recorded without it")
+    bad = [] if code == 1 and (out + err).strip() == want and tree(new) == before else [f"record: {code} {err[-160:]}"]
+    os.remove(os.path.join(folder, "answers", "decision-gamma.json"))
+    one, two = run(old, "questions.py", "record", folder), run(new, "questions.py", "record", folder)
+    bad += [] if one[0] == two[0] == 0 and clean(one[1], old) == clean(two[1], new) else [f"without: {one} | {two}"]
+    bad += [f"dump: {d}" for d in dump_diff(dump(old), dump(new))]
+    print(f"record with a decision: exit {code}; without it: exit {one[0]} and {two[0]}")
+    return bad
+
+
+def canon(root):
+    """prep_bytes: 1, 1.0 and true are three contents (written); another indent or key order is the same content
+    (kept); a file that is no JSON is written anew, with one line."""
+    folder = os.path.join(root, "canon")
+    prep = os.path.join(folder, "prep", "C1.json")
+    content = {"version": 1, "id": "C1", "prep": {"grade": "high", "score": 1}}
+    bad = []
+    for text, kept in (('{"version": 1, "id": "C1", "prep": {"grade": "high", "score": true}}', False),
+                       ('{"version": 1, "id": "C1", "prep": {"grade": "high", "score": 1.0}}', False),
+                       ('{"id": "C1", "version": 1,\n "prep": {"score": 1, "grade": "high"}}', True)):
+        write(prep, text)
+        _, raw, _, note = nl.prep_bytes(folder, "C1", content)
+        bad += [] if (raw is None) == kept and not note else [f"{text}: raw {raw is not None}, {note!r}"]
+    write(prep, "{not json")
+    _, raw, _, note = nl.prep_bytes(folder, "C1", content)
+    if raw is None or note != "prep/C1.json was no valid JSON (line 1 column 2): written anew from the job's prep":
+        bad.append(f"no JSON: {note!r}")
+    return bad
+
+
+def after(old, new, target):
+    """After the write run: records.py check on the twin names no shape and one prep line, the two prep files no
+    row names (role took A4's prep away, reopen R2's); convert of the old home (after the same run) into a fresh
+    folder gives the twin's dump."""
+    bad = []
+    code, out, err = check_lines(new)
+    orphans = ("check: prep: 2 prep files no row names: A4, R2 -> left by a write that took the job's prep away, or "
+               "by an add cut short; nothing reads them")
+    lines = [ln for ln in out if ln.startswith(("check: shape", "check: prep"))]
+    bad += [] if lines == [orphans] else [f"check: {lines}"]
+    bad += [] if code == 0 else [f"records.py check exits {code}: {err[-160:]}"]
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(old, target)
+    nl.convert(jobstore.open(env_of(old), layout="old"), os.path.join(target, "apply"))
+    for name in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(target, "apply", name))
+    if dump(target) != dump(new):
+        bad.append(f"convert after the run: {dump_diff(dump(new), dump(target))}")
+    print(f"after the run: check {len(out)} lines, convert's dump equal: {dump(target) == dump(new)}")
+    return bad
+
+
+def wrap(kind, arg, script, args):
+    """Run a script in-process. crash <n>: stop (exit 99) right after the n-th file replace, 0: in place of the
+    first; count <file>: each replaced file into <file>; stale save|put|before: jobs.json rewritten by another writer
+    at newlayout.save or NewStore.put, or QUESTIONS at NewStore.plan (ahead of its before check), once."""
+    real = os.replace
+    env = jsenv.load(args[args.index("--env") + 1])
+    if kind in ("crash", "count"):
+        done = []
+
+        def replace(src, dst):
+            if kind == "crash" and int(arg) == 0:
+                raise SystemExit(99)
+            real(src, dst)
+            done.append(os.path.abspath(dst))
+            if kind == "count":
+                with open(arg, "w", encoding="utf-8") as f:
+                    f.write("\n".join(done))
+            elif len(done) == int(arg):
+                raise SystemExit(99)
+        os.replace = replace
+        if kind == "count":
+            write(arg, "")
+    else:
+        owner, name = {"put": (jobstore.NewStore, "put"), "before": (jobstore.NewStore, "plan")}.get(arg, (nl, "save"))
+        first = getattr(owner, name)
+        touched = []
+
+        def other(*a, **k):
+            if not touched:
+                path = rl.path(env, "questions") if arg == "before" else jobstore.jobs_path(env)
+                data = load(path)
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=1)
+                touched.append(1)
+            return first(*a, **k)
+        setattr(owner, name, other)
+    sys.argv = [script, *args]
+    runpy.run_path(script, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+    sys.exit(0)
+if cmd == "fixture":  # s77.py fixture <home> <input folder>
+    fixture(sys.argv[2], sys.argv[3])
+    sys.exit(0)
+if cmd == "run":  # s77.py run <old home> <twin> <input folder>
+    sys.exit(1 if write_run(*sys.argv[2:5]) else 0)
+TESTS = {"after": after, "crashes": crashes, "stale": stale, "fifty": fifty, "keep": keep, "refused": refused,
+         "shapes": shapes, "touched": touched, "ids": ids, "taken": taken, "decided": decided, "canon": canon,
+         "converted": converted, "employer_moved": employer_moved, "carried": carried}
+found = TESTS[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s77() { "$PY" -I "$T/s77.py" "$@"; }
+mkhome "$T/h77" old
+s74 build "$T/h77"
+s77 fixture "$T/h77" "$T/in77"
+cp -R "$T/h77" "$T/h77n"
+s74 twin "$T/h77" "$T/h77n" >"$T/h77n-twin.out" 2>&1
+cp -R "$T/h77n" "$T/h77p"
+cp -R "$T/h77" "$T/h77o"
+mkdir -p "$T/k77"
+check "0.77.0 new layout written: each write command gives the same exit, lines and records on both homes" \
+    s77 run "$T/h77" "$T/h77n" "$T/in77"
+grep '^w77 ' "$T/last.out" | sed 's/^/     /'
+check "0.77.0 new layout written: after the run, check names no shape or prep; convert of the old home equals" \
+    s77 after "$T/h77" "$T/h77n" "$T/h77c"
+check "0.77.0 new layout written: a cut between two files (2.7 rows 1-3): reads go on, check names it, it heals" \
+    s77 crashes "$T/h77p" "$T/h77o" "$T/k77"
+check "0.77.0 new layout written: jobs.json moved between read and write: STALE, exit 3, no prep file written" \
+    s77 stale "$T/h77p" "$T/k77"
+check "0.77.0 new layout written: set --file of 50 lines is one write, one change-log line; no prep file rewritten" \
+    s77 fifty "$T/h77p" "$T/k77"
+check "0.77.0 new layout written: a write of one job leaves the other rows and the file's style byte for byte" \
+    s77 keep "$T/h77p" "$T/k77"
+check "0.77.0 new layout: sync, decide, tune winner --apply, split --apply: their one line, nothing written" \
+    s77 refused "$T/h77p" "$T/k77"
+check "0.77.0 new layout: a row of another shape, an id in two parts, a prep file no JSON: one line; check names it" \
+    s77 shapes "$T/h77p" "$T/k77"
+check "0.77.0 new layout written: a rebuilt row with a part the form cannot hold is REFUSED by name, nothing written" \
+    s77 touched "$T/h77p" "$T/k77"
+check "0.77.0 new layout written: an id that is no safe file name, or another's ignoring case: one line, no file moved" \
+    s77 ids "$T/h77p" "$T/k77"
+check "0.77.0 new layout written: a job added under a processes item's id takes its entry, as on today's layout" \
+    s77 taken "$T/h77p" "$T/h77o" "$T/k77"
+check "0.77.0 new layout written: questions.py record with a decision answer: one line first; without it, as today" \
+    s77 decided "$T/h77p" "$T/h77o" "$T/k77"
+check "0.77.0 new layout written: a prep file's content compared as canonical text; one that is no JSON is said" \
+    s77 canon "$T/k77"
+check "0.77.0 new layout: convert refuses by the writes' id rule (_draft1; X9 beside PIPELINE's x9), nothing written" \
+    s77 converted "$T/k77"
+check "0.77.0 new layout written: a row under another employer is rebuilt; every other row is its stored object" \
+    s77 employer_moved "$T/h77p"
+check "0.77.0 new layout written: an outcome's by is carried: the round trip, and a put on the job keeps it" \
+    s77 carried "$T/h77p" "$T/k77"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

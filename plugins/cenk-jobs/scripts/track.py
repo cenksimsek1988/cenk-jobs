@@ -1296,10 +1296,9 @@ if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "out
                                "signed-in"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
-# The new layout is read only (0.74.0): a command form that always writes says so first, alone; a dry run stays a read.
-if cmd in ("add", "set", "end", "sent", "wait", "step", "outcome", "role", "signed-in", "sync") \
-        or (cmd == "queue" and "--plan" in args) or (cmd == "todo" and args[2:3] in (["add"], ["done"])) \
-        or (cmd in ("split", "reopen", "regrade") and "--apply" in args):
+# The new layout (0.77.0): sync writes the employers' keys, which move there later: it says so first, alone. split
+# ends with its own line there (split_tracker_files); every other command writes through the store.
+if cmd == "sync":
     jobstore.refuse_writes(env)
 SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
 PLAN_NOTE = "planned: today's batch"  # the history row of queue --plan (0.68.0)

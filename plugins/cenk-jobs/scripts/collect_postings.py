@@ -1034,8 +1034,6 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     ENV = jsenv.load(opts.get("--env"), __file__)
-    if add:
-        jobstore.refuse_writes(ENV)  # the new layout (0.74.0): before the --out file and each track.py add
     try:
         run_start = window_start(opts.get("--since"), usage_rows(ENV)[1])
     except ValueError:

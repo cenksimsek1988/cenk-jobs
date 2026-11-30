@@ -6,6 +6,72 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.77.0] - 2026-11-30
+
+The application records in the new layout (`jobs.json`, `prep/<id>.json`) are written too. Commit 15 of the token
+refactor's plan, stage S4. No folder is in it yet: only the tests make one. A folder in today's layout reads and
+writes as before.
+
+### Added
+
+- `jobstore.py`, `NewStore`: the writer. `ready`, `find`, `put`, `add`, `save`, `save_tracker` (the jobs; a
+  company's own keys stay refused until stage S6), `save_pipeline`, `plan` (with `before`: the other files' bases,
+  checked before a prep file is written), `saved` and `files` give the callers what the old side gives them: the
+  same form rows in memory; `put(row, job)` stages the job's prep file and makes the row its new summary in place;
+  `full(row)` gives a writer its own copy. A row nobody changed is never rewritten or logged.
+- `newlayout.py`: `stage` (a job split as `convert` splits it), `prep_bytes`, `updated` and `save`. The order of a
+  write (design 15, 2.7): the base of `jobs.json` checked (STALE, exit 3: no file written); the changed rows checked
+  against the schema (REFUSED: no file written); each prep file whose content changed, through a tmp file and a
+  replace; then `jobs.json` through `recordlib.save`: one change-log line, `file: apply/jobs.json`, the changed ids.
+  A prep file holding the same content (its canonical text: 1, 1.0 and true differ; indent and key order do not)
+  keeps its bytes and its row's `prep_hash`; one that is no JSON is written anew with one line. The rows, the top
+  keys and the `employers` and `processes` parts keep their order; a new job comes last, its new employer last in
+  `employers`; a PIPELINE entry of no job (a `same_as` names it) is a `processes` item, and a job added under its id
+  takes it, as on today's layout.
+- A row is rebuilt only when it was put, its employer changed, or its form row or PIPELINE entry differs from the
+  one read: every other row keeps its stored bytes, whatever it holds (`"own": {}`, step numbers, an unknown key).
+  A rebuilt row or `processes` item holding a part the form has no place for is refused by name: an unknown key on
+  it or inside `found`, `own`, `process` or its outcome, an outcome kind that is no ended stage, an outcome kind
+  beside `process.stage` (the stage is read first). Example: `REFUSED: apply/jobs.json: D7: its stored found.extra
+  has no place in the form, so this write would drop it: put the row right by hand`.
+- An outcome's `by` (in `jobs.schema.json`) is carried as `mail` and `why` are: in the PIPELINE form, and kept by
+  a put on its job.
+- A job id a write may not take there, refused before anything is written: no safe file name for `prep/<id>.json`,
+  a Windows device name, or another id (a job's or a `processes` item's) ignoring case. Example: `job id a1 equals
+  A1 ignoring case: on Windows prep/a1.json is prep/A1.json: give the job another id; this job is not written`.
+  `newlayout.convert` refuses by the same rule, and a job id equal to a PIPELINE entry of no job ignoring case.
+- A cut between two files leaves a prep file newer than its row: every read goes on, `records.py check` names it
+  (`prep: 1 prep file(s) not matching the row's prep_hash: A2 -> a write cut short: run its command again; a hand
+  edit: put the file back`), and the command run again heals it. A prep value moved onto a row key the stored row
+  lacks yet (`set ... apply_url=`) stays in the prep file too until the row has it.
+- `records.py check` on the new layout names a prep file no row names (a write took the job's prep away, or an add
+  was cut short): `prep: 2 prep files no row names: A4, R2 -> ...`. Nothing deletes it; the next prep written for
+  that id replaces it.
+- `newlayout.history_note(row)`: the note of a stored history row (its `outcome` when it holds both keys).
+
+### Changed
+
+- On the new layout these commands now write, each leaving the records as on today's layout: `track.py` add, add
+  --file, set, set --file, end, end --file, sent, wait, todo add|done, role, step add|done|set|cancel, outcome,
+  queue --plan, signed-in, reopen --apply, regrade --apply; `questions.py record` and `answer`; `records.py apply`;
+  `collect_postings.py --add`.
+- `questions.py record` and `answer` there: answers holding a decision (allow or exclude, which calls
+  `employer.py decide`) end with one line before anything is written, naming the question: `decision-gamma: a
+  decision answer calls employer.py decide, which the new layout does not take in this version: nothing recorded;
+  the other answers can be recorded without it`.
+- Still one line before any print or write there, exit 1: `track.py sync`, `employer.py decide` (refused whole: the
+  company's verdict is in `jobs.json` until stage S6, so EMPLOYER_CHECKS alone would leave the verdict the readers
+  take behind it) and `tune.py winner --apply`: `not on the new layout in this version: this command writes the
+  employers' keys, which move there in a later one`. `track.py split` there: `nothing to split: the records are in
+  the new layout`.
+- A `jobs.json` row whose parts the mapping cannot read (`"process": "x"`, `"found": 5`, `"employer": []`, a step
+  that is no object), or an id that is both a job and a `processes` item, ends a read with one line naming it.
+  Example: `apply/jobs.json: job A5: process is string, not an object: put the row right (records.py check names
+  it)`. `records.py check` names it by the schema (`shape`) and that line, in place of dying.
+- `jobs.json` or a prep file that is no JSON says so, never "move it away" (on a migrated folder that would read
+  the old files). Example: `apply/jobs.json is no valid JSON (line 1 column 2): put it right from its last good
+  copy`. Before: `... is not this plugin's jobs file (version 1 with jobs): move it away`.
+
 ## [0.76.0] - 2026-11-30
 
 A guarded or private value may reach the session's own applier in a message, for the one field that asks. The

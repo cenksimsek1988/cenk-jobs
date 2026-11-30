@@ -369,11 +369,25 @@ def prep(env, data):
     out = []
     if changed:
         out.append(f"prep: {len(changed)} prep file(s) not matching the row's prep_hash: {listed(changed)} -> "
-                   "a hand edit: put the file back")
+                   "a write cut short: run its command again; a hand edit: put the file back")
     if missing:
         out.append(f"prep: {len(missing)} row(s) naming a prep file that does not exist: {listed(missing)}")
     if unread:
         out.append(f"prep: {len(unread)} prep file(s) not readable: {listed(unread)}")
+    # A prep file no row names (0.77.0): a write took the job's prep away (role, reopen) or an add was cut before
+    # jobs.json. Nothing reads it; nothing deletes it; the next write of a prep for that id replaces it.
+    named = {job_id for job_id, row in rl.rows("jobs", data).items() if isinstance(row, dict) and row.get("prep_hash")}
+    try:
+        files = sorted(n[:-len(".json")] for n in os.listdir(os.path.join(folder, nl.PREP_DIR)) if n.endswith(".json"))
+    except (FileNotFoundError, NotADirectoryError):  # no prep folder: no prep file
+        files = []
+    except OSError as problem:
+        files = []
+        out.append(f"prep: the prep folder cannot be read: {type(problem).__name__}")
+    orphans = [n for n in files if n not in named]
+    if orphans:
+        out.append(f"prep: {len(orphans)} prep file{'s' if len(orphans) != 1 else ''} no row names: {listed(orphans)} "
+                   "-> left by a write that took the job's prep away, or by an add cut short; nothing reads them")
     return out
 
 
@@ -381,7 +395,13 @@ def check(env, today=None, loaded=None):
     """The fault lines, each "<id>: ...". loaded: {kind: data} already read by the caller."""
     today = today or datetime.date.today().isoformat()
     st = record_store(env)
-    records = load_all(env, loaded, st)
+    try:
+        records = load_all(env, loaded, st)
+    except jobstore.RowShape as fault:
+        # The new layout (0.77.0): a row whose parts the read cannot map is named by its schema (shape), and the read's
+        # own line; the other checks need the rows read.
+        data = rl.load(env, "jobs")[0]
+        return shape({"jobs": data}) + prep(env, data) + [f"shape: {fault}; the other checks wait until it reads"]
     jobs = flat_jobs(records["tracker"])
     # The new layout: its files are jobs.json and the prep files; the tracker and PIPELINE are the form made of them.
     new = st.layout == "new"
@@ -802,7 +822,6 @@ def apply_lines(env, source, session="", check_only=False):
     if check_only:
         print(f"checked {len(lines)}, refused {counts['refused']}")
         return 1 if counts["refused"] else 0
-    jobstore.refuse_writes(env)  # the new layout (0.74.0): one line, before a lock, a line's command or the ledger
     if session and any(words[0] not in PRINTED for _, _, words in accepted):
         res = run_script(env, "sessions.py", "lock", session)
         notes = [ln for ln in res.stdout.splitlines() if ln.strip() and ln.strip() != f"lock: {session}"]

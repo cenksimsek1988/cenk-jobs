@@ -521,7 +521,6 @@ elif args[0] == "build":
 else:  # record, answer
     if len(args) < (3 if args[0] == "answer" else 2):
         sys.exit(cli.usage(__doc__, __file__))
-    jobstore.refuse_writes(env)  # the new layout (0.74.0): before the profile, QUESTIONS or the master record
     typed, replace = "", False
     if args[0] == "answer":
         text, more = args[2], args[3:]
@@ -542,6 +541,13 @@ else:  # record, answer
     else:
         given = [(os.path.basename(f)[:-5], (load(f, {}) or {}).get("answer", ""), "Questions page")
                  for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
+    # The new layout (0.77.0): a decision answer calls employer.py decide, which that layout does not take yet (the
+    # employers' keys: stage S6). Refused first, so no answer is recorded halfway; the others go without it.
+    decisions = [qid for qid, answer, _ in given if (qs.get(qid) or {}).get("kind") == "decision"
+                 and (qs.get(qid) or {}).get("status") == "open" and str(answer).strip() in ("allow", "exclude")]
+    if decisions and jobstore.layout_of(env) == "new":
+        sys.exit(f"{decisions[0]}: a decision answer calls employer.py decide, which the new layout does not take in "
+                 f"this version: nothing recorded; the other answers can be recorded without it")
     # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
     TST = jobstore.open(env, write="questions.py")
     tracker = TST.tracker()
@@ -563,7 +569,9 @@ else:  # record, answer
         """Write what this run changed so far: before a script rewrites the tracker, before stopping, at the end.
         The tracker, QUESTIONS and the master record go together: every base is checked before the first write."""
         global QBASE, MBASE
-        writes = (TST.plan() if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
+        # before: the new layout writes its prep files in plan(), after these bases (the old side checks them below).
+        before = [("questions", QBASE)] + ([("career", MBASE)] if changed["master"] else [])
+        writes = (TST.plan(before=before) if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
             + ([("career", master, MBASE, ())] if changed["master"] else [])
         bases = recordlib.save_many(env, writes, "questions.py")
         if changed["tracker"]:
