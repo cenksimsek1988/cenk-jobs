@@ -44,6 +44,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
+import recordlib  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
 
@@ -184,9 +185,7 @@ def local(t):
         return None
 
 
-def projects_dir(env):
-    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    return os.path.join(base, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(env.home)))
+projects_dir = recordlib.projects_dir  # this main folder's transcripts folder (one place: recordlib)
 
 
 def numbers(found, since):

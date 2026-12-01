@@ -12,20 +12,22 @@ Read `../../RULES.md` first.
 - Create (on the person's OK): a scheduled task "Job search: weekday run", Monday to Friday at `SEARCH_TIME`
   (default 19:00 local time; cron `0 19 * * 1-5`; the scheduler may add a few minutes). Weekend runs only when the
   person asks: then "Job search: daily run", cron `0 19 * * *`. Its working folder is the main folder; its
-  prompt is "Run /cenk-jobs:coordinate for today's run." The task's own session is that day's coordinator: it takes
+  prompt is the text `run.py prompt` prints. The task's own session is that day's coordinator: it takes
   the title "Job search coordinator" and starts with the handoff check, so no run pays for an older session's context.
 - The prompt is that one line, nothing else: no rule of its own, no version, no one-off step; the skills hold the
-  rules. Seen 16-23 Nov: a prompt's own "a coordinator is active: write nothing, stop" ended five weekday runs before
-  /cenk-jobs:coordinate loaded, so the takeover (below) never ran.
+  rules. It names each write action the run takes: the app lets a scheduled run take only those its task asks for.
+  Example: with "Run /cenk-jobs:coordinate for today's run." alone, no session gets its message and no calendar
+  event is made. Seen 16-23 Nov: a prompt's own "a coordinator is active: write nothing, stop" ended five runs.
 - Move: change the task and `job-search.env` together: `SEARCH_TIME`, and `SEARCH_DAYS` (`weekdays`, `daily`, or the
   days as text, example `Mon, Wed`). Stop: disable or delete the task on the person's yes, and `SEARCH_DAYS=none`.
 - The dashboard header reads the two keys ("Next: weekdays at 19:00."). Each run, compare them with the task's real
   schedule (the scheduled-tasks list) and correct the keys. A task that runs every day stays so until the person
   changes it. Example: the task has cron `0 19 * * *` and the key says `weekdays`: write `SEARCH_DAYS=daily`.
-- Each run also reads the task's prompt (the file at its `path` in that list). Another prompt becomes one question,
-  `questions.py add general "The scheduled run's prompt is not the plugin's line; replace it?" detail="<what it
-  adds>" options="yes:Yes, replace it|no:No, keep mine"`, and on yes `update_scheduled_task` gets the line. Example:
-  a prompt that names a version, or stops when a coordinator is active.
+- Each run also reads the task's prompt: `run.py prompt <the file at its path in that list>`. `prompt: another
+  prompt` becomes one question, `questions.py add general "The scheduled run's prompt is not the plugin's line;
+  replace it?" detail="<what it adds or lacks>" options="yes:Yes, replace it|no:No, keep mine"`, and on yes
+  `update_scheduled_task` gets the text of `run.py prompt`. Example: the older one-line prompt, or one that names a
+  version.
 - Say the result in one line: "Scheduled run: weekdays at 19:00, in a fresh main session."
 - A trigger's turn may not start other sessions: the run, a fresh session, does its pieces itself and applies through
   `cenk-jobs:applier` subagents (the one exception, /cenk-jobs:coordinate "Pieces"), or proposes a piece as a card.

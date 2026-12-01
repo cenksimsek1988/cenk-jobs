@@ -7265,7 +7265,7 @@ f60 slow "$T/p60/scripts/token_report.py"
 run60 slow-finish q60 finish local_c1 ok
 sum60 sum-slow
 # Another coordinator's fresh lock: start and checks are refused, a turn reads on; an open run stops a start
-# before any lock; a usage log nobody can read starts nothing.
+# before any lock; a usage log's cut line is moved aside and the run starts (0.82.0).
 use "$T/h60e"
 f60 taken "$H"
 sum60 sum-held0
@@ -7320,7 +7320,8 @@ HELD = (r"another coordinator holds the lock: local_z9, last beat \d\d:\d\d: wri
         "and stop, or wait")
 LAST = "hand-off written; lock freed; usage report: "
 LOCK, KEPT, LOG = ".coordinator.lock", "apply/dashboard-checks.json", "apply/usage-log.jsonl"
-STEPS = lambda name: [(r["step"], r["result"], r["note"]) for r in rows(name)[-3:]]  # noqa: E731
+STEPS = lambda name: [(r["step"], r["result"], r["note"]) for r in rows(name) if "step" in r][-3:]  # noqa: E731
+PROBLEMS = lambda got: next(n for n, x in enumerate(got) if x.startswith("problems: "))  # noqa: E731 (0.82.0)
 OPEN = r" \d\d:\d\d has no end row \(under 6 hours ago\): no new run started"
 
 
@@ -7416,7 +7417,8 @@ elif part == "failing":
     slow = lines("slow-finish")
     assert re.fullmatch(r"run started \d\d:\d\d \(scheduled\); .*", lines("slow-start")[0]), lines("slow-start")
     assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", slow[0]), slow
-    assert slow[1:] == ["FAILED token_report.py --days 1: timed out after 10 s", LAST + "ask", "exit=0"], slow
+    assert slow[1:] == ["FAILED token_report.py --days 1: timed out after 10 s", "problems: 1",  # 0.82.0: its row
+                        "- run: token_report.py --days 1: timed out after 10 s", LAST + "ask", "exit=0"], slow
     assert LOCK not in sums("sum-slow") and "handoffs/job-search-coordinator.md" in sums("sum-slow")
 elif part == "nocount":
     # The setup check ended with no count line: its WARN and FAIL lines (no OK line), then that it did not finish.
@@ -7479,7 +7481,9 @@ elif part == "old":
     started = runs("log-old")[-1]["time"][:16]
     assert re.fullmatch(r"tokens: run " + started + r" a \d+ min main \d+\.\d\dM agents 0\.00M good-fit - per "
                         r"good-fit - \(counted 7 days after the run\)", end[2]), end[2]
-    assert end[3:] == ["lock not held: no hand-off written; usage report: not due", "exit=1"], end
+    assert end[-2:] == ["lock not held: no hand-off written; usage report: not due", "exit=1"], end
+    assert PROBLEMS(end) == 3 and "- run: lock not held: another coordinator took the lock; no hand-off written" \
+        in end, end  # 0.82.0: the run's problems before the last line
     last = runs("log-lost")[-1]
     assert (last["result"], last["session"]) == ("failed", "local_o1"), last
     assert changed("sum-lost0", "sum-lost1") == {LOG} and LOCK in sums("sum-lost1")
@@ -7495,28 +7499,35 @@ elif part == "clean":
     # An end with no start row: no token line, and the rest as ever.
     end = lines("clean-finish")
     assert re.fullmatch(r"run finished \d\d:\d\d \(stopped\); no start row: no token line", end[0]), end
-    assert end[1:] == [LAST + "ask", "exit=0"], end
+    assert end[1:] == ["problems: none", LAST + "ask", "exit=0"], end
     # A run in a folder with no transcripts: the token report's failure, the folder named by a word, not its path.
     bare = lines("bare-start")
     assert re.fullmatch(r"stale lock of local_z9 \(last beat [0-9T:-]+\) taken over", bare[0]), bare
     assert re.fullmatch(r"run started \d\d:\d\d \(by hand\); .*", bare[1]) and bare[2:] == ["exit=0"], bare
     end = lines("bare-finish")
-    assert end[1:] == ["FAILED token_report.py --days 1: no transcripts for this main folder on this computer "
-                       "(<transcripts>)", LAST + "ask", "exit=0"], end
+    failed = "token_report.py --days 1: no transcripts for this main folder on this computer (<transcripts>)"
+    assert end[1] == "FAILED " + failed and end[-2:] == [LAST + "ask", "exit=0"], end
+    assert "- run: " + failed in end[PROBLEMS(end):], end  # 0.82.0: a FAILED line is a problem of the run
     no_folder("bare-finish", "h60c")
 elif part == "broken":
-    # A usage log with a line cut short: no start (it cannot tell whether a run is open), nothing locked or written.
+    # A usage log with a line cut short (0.82.0): the start moves that line to usage-log.broken.jsonl, says so, and
+    # starts; the run left open 9 hours ago is logged stopped. The lock is taken.
     got = lines("broken-start")
-    assert got == ["FAILED usage log: not readable (JSONDecodeError): no run started", "exit=1"], got
-    assert changed("sum-broken0", "sum-broken1") == set() and LOCK not in sums("sum-broken1")
-    # An end goes on: the log is named, usage.py logs the end row past the cut line (0.81.1: its reader leaves such
-    # a line out; before, it refused the row), then no start row, the hand-off and the lock.
+    assert got[0] == "usage log: 1 line that could not be read moved to apply/usage-log.broken.jsonl", got
+    assert re.fullmatch(r"run started \d\d:\d\d \(scheduled\); .*; the run of \d{4}-\d\d-\d\d \d\d:\d\d had no end "
+                        r"row: logged stopped", got[1]) and got[2:] == ["exit=0"], got
+    moved = changed("sum-broken0", "sum-broken1")
+    assert moved == {"apply/usage-log.jsonl", "apply/usage-log.broken.jsonl", LOCK}, moved
+    # The end of that run: its rows, the moved line among its problems, the hand-off and the lock.
     end = lines("broken-finish")
-    assert end[0] == "FAILED usage log: not readable (JSONDecodeError)", end
-    assert re.fullmatch(r"run finished \d\d:\d\d \(ok\); no start row: no token line", end[1]), end[1]
-    assert end[-2:] == [LAST + "ask", "exit=0"] and len(end) == 4, end
-    moved = changed("sum-broken1", "sum-broken2")  # the log holds the end row now (0.81.1), the hand-off is written
-    assert moved == {"apply/usage-log.jsonl", "handoffs/job-search-coordinator.md"} \
+    assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", end[0]), end
+    failed = "token_report.py --days 1: no transcripts for this main folder on this computer (<transcripts>)"
+    assert end[1:] == ["FAILED " + failed, "problems: 2",
+                       "- run: the usage log held 1 line(s) that could not be read: moved to "
+                       "apply/usage-log.broken.jsonl",
+                       "- run: " + failed, LAST + "ask", "exit=0"], end
+    moved = changed("sum-broken1", "sum-broken2")
+    assert moved == {"apply/usage-log.jsonl", "handoffs/job-search-coordinator.md", LOCK} \
         and LOCK not in sums("sum-broken2"), moved
 elif part == "finish":
     got = lines("finish")
@@ -7525,7 +7536,7 @@ elif part == "finish":
     assert re.fullmatch(r"tokens: run " + started + r" default \d+ min main \d+\.\d\dM agents 0\.00M good-fit - "
                         r"per good-fit - \(counted 7 days after the run\)", got[1]), got[1]
     assert re.fullmatch(r"counted: run \d{4}-\d\d-\d\dT\d\d:\d\d variant default: 0 good-fit jobs", got[2]), got[2]
-    assert got[3:] == [LAST + "ask", "exit=0"], got
+    assert PROBLEMS(got) == 3 and got[-2:] == [LAST + "ask", "exit=0"], got  # 0.82.0: the problems before
     # The end row with the session's id, after it the run counted; the hand-off written; the lock freed.
     end = runs("log-finish")[-1]
     assert (end["result"], end["session"]) == ("ok", "local_a1") and end["time"].startswith(TODAY), end
@@ -7534,7 +7545,7 @@ elif part == "finish":
     assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
-    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish",
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt",
              "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
              "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
@@ -7659,7 +7670,7 @@ check "run turn 0.60.0: four lines and the day's new check lines, never the conn
 check "run 0.60.0: an older open run logged stopped; a hand-off's cost; the lock lost at the end: exit 1" t60 old
 check "run 0.60.0: four lines on a clean folder; no transcript and no transcripts: no folder's path printed" \
     t60 clean
-check "run 0.60.0: a usage log nobody can read: no start, exit 1; an end still frees the lock" t60 broken
+check "run 0.60.0: a usage log's cut line moved aside, the run starts (0.82.0); an end still frees the lock" t60 broken
 check "run finish 0.60.0: the end row, the token line, the run counted, the hand-off written, the lock freed" \
     t60 finish
 check "run 0.60.0: a wrong call prints its usage line and takes no lock; no profile value or pay figure printed" \
@@ -15378,6 +15389,8 @@ def clean(raw, home):
     text = raw.decode("utf-8", "replace")
     for form in (home, home.replace("/", "\\"), home.replace("\\", "/"), os.path.normpath(home)):
         text = text.replace(form, "<home>")
+    text = "\n".join("took <n> s" if ln.startswith("took ") and ln.rstrip("\r").endswith(" s") else ln  # 0.82.0: the
+                     for ln in text.split("\n"))  # collector's own time, its line CR LF or not
     return text.replace("\\", "/")
 
 
@@ -15758,7 +15771,7 @@ V1_READS = {  # (script, argv...) -> (exit, lines) as 0.73.0 prints them on the 
                                   'account-needed "<what>" login="<platform> ' + DOT + ' <employer>"',
                                   "check: 1 record faults"]),
     ("usage.py", "stats"): (0, ["Turned down because of the employer rules: 0 before applying, 0 withdrawn after "
-                                "applying; 0 waiting on the person's answer.", "{",
+                                "applying; 0 waiting on the person's answer.", "Problems logged: none.", "{",
                                 ' "excluded_before_applying": {', *EMPTY, " },",
                                 ' "withdrawn_after_applying": {', *EMPTY[:2], '  "by_origin": {},',
                                 '  "before_a_step": 0,', '  "after_a_step": 0', " },",
@@ -16742,6 +16755,7 @@ def wrapped(home, kind, arg, script, *args):
 def clean(text, home):
     for form in (home, home.replace("/", "\\"), home.replace("\\", "/"), os.path.normpath(home)):
         text = text.replace(form, "<home>")
+    text = re.sub(r"(?m)^took \d+ s\r?$", "took <n> s", text)  # 0.82.0: collect_postings.py's own time (CR LF too)
     return text.replace("\\", "/")
 
 
@@ -18016,11 +18030,11 @@ def finish(twin, root):
     home = fresh(twin, root, "f78")
     run(home, "sessions.py", "lock", "local_f78")
     code, out, err = run(home, "run.py", "finish", "local_f78", "ok")
-    said = [ln for ln in out.splitlines() if ln.startswith("archive: ")]
+    said = [ln for ln in out.splitlines() if ln.startswith(("archive: ", "archived: "))]
     print(f"run.py finish: exit {code}, {said}")
     data = load(os.path.join(apply_dir(home), "jobs.json"))
-    if len(said) != 2 or not said[0].startswith(f"archive: 7 job(s) moved ({', '.join(MOVED)}); ") \
-            or not said[1].startswith("archive: 3 prep file(s) of archived jobs removed") \
+    # 0.82.0: what the sweep did in one line, its moved and removed lines in it.
+    if said != [f"archived: 7 jobs ({', '.join(MOVED)}); prep files removed: 3 (B1, D1, D2)"] \
             or any(i in data["jobs"] for i in MOVED):
         return [f"finish: exit {code}, {said}, {err[-160:]!r}"]
     return []
@@ -29482,6 +29496,1044 @@ check "0.81.1 hunt round 3 points 9, 10: write_file's tmp is its own; a stale on
     s811 tmp_writers "$T/h811o" "$T/k811"
 check "0.81.1 after the commit: usage.py log ends a log's cut last line before its own row; both lines kept apart" \
     s811 usage_cut "$T/h811o" "$T/k811"
+# --- 0.82.0: a run tells its problems ---
+# A problem is logged when it happens (run.py problem, and the scripts that see one), run.py finish lists the run's,
+# the usage report counts them, the dashboard shows them; the shared-list update asks nothing an excluded employer's
+# verdict or an unchanged level cannot move; the scheduled task's line is one; run.py start waits for a Drive drop;
+# a feed's own posting text is kept.
+cat >"$T/s820.py" <<'PYEOF'
+import contextlib
+import datetime
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jsenv  # noqa: E402
+
+NOW = datetime.datetime.now()
+CANARY = "Zanzibarcanary"
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, extra=None):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                **(extra or {})))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def log_path(home):
+    return os.path.join(home, "apply", "usage-log.jsonl")
+
+
+def rows(home):
+    if not os.path.isfile(log_path(home)):
+        return []
+    out = []
+    with open(log_path(home), encoding="utf-8") as f:
+        for line in f:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass  # a line cut while written (point 15's fixtures)
+    return out
+
+
+def problems(home):
+    return [r for r in rows(home) if r.get("event") == "problem"]
+
+
+def opened(home, sid="local_p1"):
+    """A run open in the usage log: its start row, a minute ago."""
+    began = (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    write(log_path(home), "".join(json.dumps(r) + "\n" for r in (
+        {"time": began, "event": "install", "id": "abc123def456"},
+        {"time": began, "step": "run", "result": "started", "note": "by hand", "session": sid})))
+    return home
+
+
+def listed(out):
+    """run.py finish's problem lines: "problems: <n>" and the lines under it."""
+    lines = out.splitlines()
+    at = next((n for n, ln in enumerate(lines) if ln.startswith("problems: ")), None)
+    if at is None:
+        return None
+    return lines[at:at + 1] + [ln for ln in lines[at + 1:] if ln.startswith("- ")]
+
+
+def short(text):
+    return text.strip()[-240:]
+
+
+# --- points 1 and 3: run.py problem, and finish's list --------------------------------------------------------------
+def problem_list(base, root):
+    bad = []
+    home = opened(copy(base, root, "c820p"))
+    where = os.path.join(os.path.expanduser("~"), "jobs", "x.json")
+    code, out, err = run(home, "run.py", "problem", "local_p1", "search", f"Chrome did not answer at 75000 EUR {where}",
+                         f"do=open Chrome, then {where}")
+    if code or out.strip() != "problem logged: 1 in this run":
+        bad.append(f"run.py problem: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "problem", "local_p1", "apply", "word " * 80)
+    if code or out.strip() != "problem logged: 2 in this run":
+        bad.append(f"run.py problem, a long text: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "problem", "local_p1", "Not A Step", "x")
+    if code != 1 or not (out + err).startswith("usage: run.py problem <session id> <step>") or len(problems(home)) != 2:
+        bad.append(f"run.py problem, a wrong step: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "finish", "local_p1", "ok")
+    got = listed(out)
+    sep = os.sep
+    first = f"- search: Chrome did not answer at [private] ~{sep}jobs{sep}x.json -> open Chrome, then ~{sep}jobs{sep}x.json"
+    cut = "- apply: " + ("word " * 80)[:197].rstrip() + "..."
+    if not got or got[0] != "problems: 3" or got[1:3] != [first, cut] or not got[3].startswith("- run: token_report.py "):
+        bad.append(f"run.py finish's list: {got}")
+    elif out.splitlines()[-2:-1] != got[-1:] or not out.splitlines()[-1].startswith("hand-off written; lock freed"):
+        bad.append(f"run.py finish: the list is not right before its last line: {short(out)!r}")
+    if any(len(r["what"]) > 200 for r in problems(home)) or "Traceback" in out + err:
+        bad.append(f"run.py finish: a text over 200 characters, or a traceback: {short(err)!r}")
+    code, again, err = run(home, "run.py", "finish", "local_p1", "ok")
+    if listed(again) != got:
+        bad.append(f"run.py finish twice: {listed(again)} after {got}")
+    # No run open: nothing logged, one line.
+    before = rows(home)
+    code, out, err = run(home, "run.py", "problem", "local_p1", "search", "after the end")
+    if code != 1 or (out + err).strip() != "no run open: nothing logged" or rows(home) != before:
+        bad.append(f"run.py problem with no run open: exit {code}, {short(out + err)!r}")
+    # A finish with no run at all: "problems: none".
+    bare = copy(base, root, "c820n")
+    code, out, err = run(bare, "run.py", "finish", "local_p1", "ok")
+    if listed(out) != ["problems: none"]:
+        bad.append(f"run.py finish with no problem: {listed(out)}")
+    # Another coordinator took the lock: "lock not held" is a problem of the run.
+    held = opened(copy(base, root, "c820l"))
+    run(held, "sessions.py", "lock", "local_other")
+    code, out, err = run(held, "run.py", "finish", "local_p1", "failed")
+    if code != 1 or "- run: lock not held: another coordinator took the lock; no hand-off written" not in out:
+        bad.append(f"run.py finish, lock not held: exit {code}, {listed(out)}")
+    return bad
+
+
+# --- point 2: run.py checks logs each WARN, FAIL and FAILED line --------------------------------------------------
+def setup_rows(base, root):
+    bad = []
+    home = opened(copy(base, root, "c820c"))
+    with open(env_file(home), encoding="utf-8") as f:
+        kept = [ln for ln in f.read().splitlines() if not ln.startswith("EMPLOYER_CHECKS=")]
+    write(env_file(home), "\n".join(kept) + "\n")  # shared-update fails: a FAILED line of run.py
+    code, out, err = run(home, "run.py", "checks", "local_p1")
+    lines = out.splitlines()
+    warn = [ln for ln in lines if ln.startswith(("WARN", "FAIL "))]
+    failed = [ln[len("FAILED "):] for ln in lines if ln.startswith("FAILED ")]
+    mine = problems(home)
+    setup = [r for r in mine if r.get("in") == "setup check"]
+    if not warn or len(setup) != len(warn):
+        bad.append(f"run.py checks: {len(warn)} WARN or FAIL lines, {len(setup)} problem rows")
+    if any(not any(r["what"] == f for r in mine) for f in failed):
+        bad.append(f"run.py checks: a FAILED line with no row: {failed}")
+    if any(r.get("session") != "local_p1" for r in mine):
+        bad.append(f"run.py checks: a row with another session: {mine[:2]}")
+    if not failed or "employer.py shared-update: EMPLOYER_CHECKS is not set in" not in failed[0]:
+        bad.append(f"run.py checks: no FAILED line of the fixture: {failed}")
+    fixed = [r for r in setup if r.get("do")]
+    if not fixed or any(not any(r["do"] in ln and r["what"].split(" - ")[0] in " ".join(ln.split()) for ln in warn)
+                        for r in fixed):
+        bad.append(f"run.py checks: a setup row's do is not its line's fix: {[(r['what'], r.get('do')) for r in setup]}")
+    run(home, "run.py", "checks", "local_p1")
+    again = [r for r in problems(home) if r.get("in") == "setup check"]
+    if len(again) != len(setup):
+        bad.append(f"run.py checks twice in a run: {len(setup)} then {len(again)} setup rows")
+    return bad
+
+
+# --- point 2: the collector's own problems; point 14: a feed's posting text ---------------------------------------
+def collector_src(src):
+    iso = NOW.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    epoch = int(time.time())
+    long_text = "<p>" + "We build payment systems in Java and Kotlin for banks. " * 12 + "</p>"
+    write(os.path.join(src, "himalayas-search-Italy.json"), {"jobs": [
+        {"title": "Staff Java Engineer", "companyName": "Nu Labs", "locationRestrictions": ["Italy"], "pubDate": epoch,
+         "applicationLink": "https://himalayas.app/companies/nulabs/jobs/a1", "excerpt": "A short summary.",
+         "description": long_text},
+        {"title": "Lead Java Engineer", "companyName": "Xi Works", "locationRestrictions": ["Italy"], "pubDate": epoch,
+         "applicationLink": "https://himalayas.app/companies/xiworks/jobs/b2",
+         "excerpt": "Only a summary of the role, never the posting. " * 10}]})
+    job = {"id": 9, "roleTitle": "Java Engineer", "company": {"name": "Sigma Soft"},
+           "url": "https://jobs.example.com/sigma-9", "locationType": "remote", "created_at": iso}
+    page = ('<html><script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps({"props": {"pageProps": {"initialJobOpenings": [job]}}}) + "</script></html>")
+    write(os.path.join(src, "remoterocketship-italy.json"), page)
+    write(os.path.join(src, "remoterocketship-italy-p2.status"), "404")
+    write(os.path.join(src, "remoterocketship-spain.json"), page.replace("sigma-9", "sigma-10"))
+    write(os.path.join(src, "remoterocketship-spain-p2.status"), "500")
+    write(os.path.join(src, "jobicy-feed.status"), "429 429")
+    write(os.path.join(src, "jobicy-feed.json"), {"jobs": []})
+    write(os.path.join(src, "remotive-feed.json"), {"jobs": None})  # an outage: no list (round 3, R2-001)
+    card = lambda n, title: {"title": title, "company": "Omicron Tech", "place": "Rome, Lazio, Italy",  # noqa: E731
+                             "date": NOW.date().isoformat(), "url": f"https://www.linkedin.com/jobs/view/{n}/",
+                             "text": "A remote role. " * 30}
+    write(os.path.join(src, "linkedin-search.json"), {"postings": [card(4400000001, "Java Developer"),
+                                                                    card(4400000002, "Product Designer")]})
+
+
+def collector_home(base, root, name):
+    home = opened(copy(base, root, name))
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("PLACES=Rome, Italy\nREMOTE_REGIONS=Italy, Europe\n")
+    for argv in (("Himalayas Italy", "java engineer", "source=himalayas-search", "board=Italy"),
+                 ("Remote Rocketship Italy", "java engineer, principal engineer", "source=remoterocketship",
+                  "board=italy"),
+                 ("Remote Rocketship Spain", "java engineer, staff engineer", "source=remoterocketship", "board=spain"),
+                 ("Jobicy 1", "java engineer", "source=jobicy"), ("Jobicy 2", "java engineer", "source=jobicy"),
+                 ("Remotive", "java engineer", "source=remotive"),
+                 ("LinkedIn Rome", "java", "source=linkedin", "place=Rome")):
+        code, out, err = run(home, "searches.py", "add", *argv)
+        if code:
+            raise SystemExit(f"searches.py add {argv[0]}: {short(out + err)}")
+    src = os.path.join(root, name + "-src")
+    collector_src(src)
+    return home, src
+
+
+def collector(base, root):
+    bad = []
+    home, src = collector_home(base, root, "c820k")
+    since = (NOW - datetime.timedelta(days=2)).date().isoformat()
+    code, out, err = run(home, "collect_postings.py", "--from", src, "--since", since, "--out",
+                         os.path.join(root, "c820k.json"), "--add")
+    whats = [r["what"] for r in problems(home)]
+    want = {"held": lambda w: w.startswith("HELD jobicy: 2 refusals in a row (HTTP 429)"),
+            "no page": lambda w: w == "no Remote Rocketship page: https://www.remoterocketship.com/country/italy/jobs/"
+                                      "principal-engineer",
+            "read in part": lambda w: re.fullmatch(r"search \d+ Remote Rocketship Spain: read in part \(HTTP 500\); "
+                                                   r"it stays due", w),
+            "row terms": lambda w: re.fullmatch(r'saved LinkedIn pages: 1 posting left out by its row.s terms: '
+                                                r'"Product Designer" \(row \d+\)', w)}
+    for kind, test in want.items():
+        if sum(1 for w in whats if test(w)) != 1:
+            bad.append(f"collector, {kind}: {whats}")
+    dos = {r["what"][:4]: r.get("do", "") for r in problems(home)}
+    if not dos.get("no R", "").startswith("searches.py query ") or dos.get("HELD") != \
+            "searches.py release jobicy once it answers again":
+        bad.append(f"collector, the do texts: {dos}")
+    if "Traceback" in out + err or not re.fullmatch(r"took \d+ s", out.splitlines()[-1]):
+        bad.append(f"collector: its last line, or a traceback: {short(out + err)!r}")
+    if not re.search(r"(?m)^search \d+ Remotive: not read \(not the source's JSON: ValueError\); it stays due\r?$", out):
+        bad.append(f"collector: a null list is not read and stays due: {short(out)!r}")
+    if any(w.startswith("collect_postings.py took") for w in whats):
+        bad.append("collector: a row for its own time")
+    return bad
+
+
+def ended(base, root):
+    """The collector ended by one of its own exits with a text: that text is a problem of the run (CR-013)."""
+    home, src = collector_home(base, root, "c820s")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("ROW_TERMS=sideways\n")
+    code, out, err = run(home, "collect_postings.py", "--from", src)
+    found = [r["what"] for r in problems(home)]
+    if code != 1 or re.search(r"(?m)^took \d+ s", out) or \
+            found != ["collect_postings.py ended: ROW_TERMS is search or filter (empty: search): got 'sideways'"]:
+        return [f"the collector's own exit: exit {code}, rows {found}, {short(out + err)!r}"]
+    return []
+
+
+def texts(base, root):
+    bad = []
+    home, src = collector_home(base, root, "c820t")
+    since = (NOW - datetime.timedelta(days=2)).date().isoformat()
+    out_file = os.path.join(root, "c820t.json")
+    code, out, err = run(home, "collect_postings.py", "--from", src, "--since", since, "--out", out_file, "--add")
+    jobs = {j["title"]: j for c in load(out_file)["companies"] for j in c["jobs"]} if os.path.isfile(out_file) else {}
+    nu, xi = jobs.get("Staff Java Engineer"), jobs.get("Lead Java Engineer")
+    folder = os.path.join(home, "apply", "postings")
+    saved = os.path.join(folder, nu["id"] + ".md") if nu else ""
+    if not nu or not nu.get("text_file", "").endswith(f"postings/{nu['id']}.md") or not os.path.isfile(saved):
+        bad.append(f"a Himalayas description: no text file named by its row: {nu}, {short(out + err)!r}")
+    else:
+        with open(saved, encoding="utf-8") as f:
+            body = f.read()
+        if "We build payment systems in Java" not in body or "<p>" in body or "A short summary" in body:
+            bad.append(f"the saved text is not the description as text: {body[:200]!r}")
+    if not xi or xi.get("text_file") or xi.get("apply_url") != "" or not xi.get("apply_note") or \
+            (os.path.isfile(os.path.join(folder, xi["id"] + ".md"))):
+        bad.append(f"a Himalayas posting with a summary only: {xi}")
+    if bad:
+        return bad
+    with open(saved, "a", encoding="utf-8") as f:
+        f.write("kept by hand\n")
+    code, out, err = run(home, "collect_postings.py", "--from", src, "--since", since, "--out", out_file)
+    with open(saved, encoding="utf-8") as f:
+        again = f.read()
+    jobs = {j["id"]: j for c in load(out_file)["companies"] for j in c["jobs"]}
+    if not again.endswith("kept by hand\n") or not jobs.get(nu["id"], {}).get("text_file"):
+        bad.append(f"a second run: the text file written again, or not named: {jobs.get(nu['id'])}")
+    return bad
+
+
+def feed_texts(base, root):
+    """Remotive, RemoteOK, Jobicy and Arbeitnow (their answers' shapes as fetched on 1 Dec 2026): a text field long
+    enough is kept by the posting's link; a summary (jobExcerpt) or a short text never; with no such field nothing is
+    kept, and the postings are what they were."""
+    import collect_postings as cp
+    bad = []
+    body = "<p>" + "We build payment systems in Java for banks. " * 12 + "</p>"
+    short_body = "<p>Java role.</p>"
+    cases = {
+        "remotive": ({"jobs": [{"title": "Java Engineer", "company_name": "Rho Soft", "url": "https://r.example/1",
+                                "candidate_required_location": "Europe", "publication_date": "2026-11-30",
+                                "description": body},
+                               {"title": "Java Lead", "company_name": "Rho Soft", "url": "https://r.example/2",
+                                "candidate_required_location": "Europe", "publication_date": "2026-11-30",
+                                "description": short_body},
+                               {"title": "Java Staff", "company_name": "Rho Soft", "url": "https://r.example/3",
+                                "candidate_required_location": "Europe", "publication_date": "2026-11-30"}]},
+                     "https://r.example/"),
+        "remoteok": ([{"last_updated": 1764547200, "legal": "made up"},
+                      {"position": "Java Engineer", "company": "Tau Labs", "url": "https://k.example/1",
+                       "location": "Europe", "date": "2026-11-30T09:00:00Z", "description": body},
+                      {"position": "Java Lead", "company": "Tau Labs", "url": "https://k.example/2",
+                       "location": "Europe", "date": "2026-11-30T09:00:00Z", "description": short_body},
+                      {"position": "Java Staff", "company": "Tau Labs", "url": "https://k.example/3",
+                       "location": "Europe", "date": "2026-11-30T09:00:00Z"}],
+                     "https://k.example/"),
+        "jobicy": ({"jobs": [{"jobTitle": "Java Engineer", "companyName": "Phi Works", "url": "https://j.example/1",
+                              "jobGeo": "Europe", "pubDate": "2026-11-30", "jobDescription": body,
+                              "jobExcerpt": "A summary of the role, cut with an ellipsis " * 10 + "..."},
+                             {"jobTitle": "Java Lead", "companyName": "Phi Works", "url": "https://j.example/2",
+                              "jobGeo": "Europe", "pubDate": "2026-11-30", "jobDescription": short_body,
+                              "jobExcerpt": "A long summary that is never the text. " * 12},
+                             {"jobTitle": "Java Staff", "companyName": "Phi Works", "url": "https://j.example/3",
+                              "jobGeo": "Europe", "pubDate": "2026-11-30",
+                              "jobExcerpt": "A long summary that is never the text. " * 12}]},
+                   "https://j.example/"),
+        "arbeitnow": ({"data": [{"title": "Java Engineer", "company_name": "Chi Tech", "url": "https://a.example/1",
+                                 "location": "Berlin", "remote": True, "created_at": 1764460800, "description": body},
+                                {"title": "Java Lead", "company_name": "Chi Tech", "url": "https://a.example/2",
+                                 "location": "Berlin", "remote": True, "created_at": 1764460800,
+                                 "description": short_body},
+                                {"title": "Java Staff", "company_name": "Chi Tech", "url": "https://a.example/3",
+                                 "location": "Berlin", "remote": True, "created_at": 1764460800}]},
+                      "https://a.example/"),
+    }
+    for source, (data, link) in cases.items():
+        cp.TEXTS.clear()
+        found = cp.feed_postings(source, data)
+        kept = sorted(u for u in cp.TEXTS if u.startswith(link))
+        if [p[0] for p in found] != ["Java Engineer", "Java Lead", "Java Staff"] or kept != [link + "1"]:
+            bad.append(f"{source}: postings {[p[0] for p in found]}, texts kept for {kept}")
+        elif "We build payment systems in Java" not in cp.TEXTS[link + "1"] or "<p>" in cp.TEXTS[link + "1"]:
+            bad.append(f"{source}: the kept text is not the description as text: {cp.TEXTS[link + '1'][:80]!r}")
+    for source in ("himalayas", "himalayas-search", "workable-search", "remotive", "jobicy", "arbeitnow", "remoteok",
+                   "remoterocketship"):
+        # A list that is null or none: ValueError (the caller's "not read ...; it stays due"); items that are no
+        # object: passed over.
+        for data, want in (({"jobs": None, "data": None}, "ValueError"), (None, "ValueError"),
+                           ({"jobs": [7, "x", None], "data": [7, "x"]}, []), ([7, None], [])):
+            try:
+                got = cp.feed_postings(source, data, "italy")
+            except Exception as fault:  # noqa: BLE001 (the check names any fault)
+                got = type(fault).__name__
+            if got != want:
+                bad.append(f"{source} with {data!r}: {got!r}, not {want!r}")
+    return bad
+
+
+# --- point 2: the export's check lines, one row a run; point 5: the header's count and lines --------------------
+def export(base, root):
+    bad = []
+    home = opened(copy(base, root, "c820e"))
+    where = os.path.join(os.path.expanduser("~"), "made-up.json")
+    run(home, "run.py", "problem", "local_p1", "apply", f"a form asked 90000 USD in {where}", "do=answer it")
+    out_dir = os.path.join(root, "c820e-out")
+    for _ in range(2):
+        code, out, err = run(home, "export_dashboard.py", out_dir)
+    checks = [ln for ln in out.splitlines() if ln.startswith("check: ") and not ln.startswith("check: the ")
+              and not re.match(r"check: \d+ mismatches", ln)]
+    keyed = [r for r in problems(home) if r.get("key") == "check lines"]
+    if not checks or len(keyed) != 1 or not keyed[0]["what"].startswith(f"check lines: {len(checks)}: "):
+        bad.append(f"the export's check lines: {len(checks)} lines, rows {[r['what'] for r in keyed]}")
+    index = {r["key"]: r for r in load(os.path.join(out_dir, "index.json"))}
+    if not index["meta:run"]["label"].startswith("Running now, since ") or ", 2 problems. " not in \
+            index["meta:run"]["label"]:
+        bad.append(f"the header's run line: {index['meta:run']['label']!r}")
+    sep = os.sep
+    one = index.get("problem:1", {}).get("label")
+    two = index.get("problem:2", {}).get("label", "")
+    if one != f"apply: a form asked [private] in ~{sep}made-up.json -> answer it" or \
+            not two.startswith("dashboard: check lines: ") or index["problem:1"].get("group") != "problem":
+        bad.append(f"the problem rows: {one!r}, {two!r}")
+    before = rows(home)
+    run(home, "export_dashboard.py", "--check", "--all")
+    run(home, "export_dashboard.py", "--check")
+    if rows(home) != before:
+        bad.append("export_dashboard.py --check wrote a row")
+    return bad
+
+
+# --- point 2: track.py sync's unread jobs, one row -------------------------------------------------------------
+def sync(base, root):
+    home = opened(copy(base, root, "c820y"))
+    for jid, title, by in (("U1", "Java Engineer 1", "script:himalayas-search:Italy"),
+                           ("U2", "Java Engineer 2", "script:himalayas-search:Italy"),
+                           ("U3", "Java Engineer 3", "script:linkedin:search")):
+        run(home, "track.py", "add", jid, "Upsilon Labs", title, f"https://example.com/u/{jid}", f"found_by={by}")
+    results = [{"id": "U1", "action": "skip", "grade": "unread", "reason": "unread", "read": "none", "title": "Java Engineer 1"},
+               {"id": "U2", "action": "skip", "grade": "unread", "reason": "unread", "read": "summary",
+                "title": "Java Engineer 2"},
+               {"id": "U3", "action": "apply", "read": "full", "title": "Java Engineer 3", "must_haves": [],
+                "gaps": []}]
+    journal = os.path.join(root, "c820y.jsonl")
+    write(journal, json.dumps({"type": "started", "agentId": "u1", "label": "prep-jobs:Upsilon Labs"}) + "\n"
+          + json.dumps({"type": "result", "agentId": "u1", "result": {"jobs": results}}) + "\n")
+    code, out, err = run(home, "track.py", "sync", journal)
+    found = [r for r in problems(home) if r.get("in") == "screen"]
+    want = ("not read in full: 3: 1 no text, 1 a summary only, 1 no requirements returned; himalayas-search 2, "
+            "linkedin 1: U1, U2, U3")
+    if [r["what"] for r in found] != [want] or not found[0].get("do", "").startswith("read each in Chrome"):
+        return [f"track.py sync's unread row: {[r['what'] for r in found]}, {short(out + err)!r}"]
+    run(home, "track.py", "sync", journal)
+    again = [r for r in problems(home) if r.get("in") == "screen"]
+    if len(again) != 1:
+        return [f"track.py sync twice on one journal: {len(again)} rows"]
+    return []
+
+
+# --- point 4: the usage report holds the count, never the text -------------------------------------------------
+def report(base, root):
+    bad = []
+    home = opened(copy(base, root, "c820r"))
+    run(home, "run.py", "problem", "local_p1", "search", f"{CANARY} board gone", f"do=ask {CANARY}")
+    run(home, "run.py", "problem", "local_p1", "search", "another one")
+    run(home, "run.py", "problem", "local_p1", "apply", "a third one")
+    run(home, "run.py", "problem", "local_p1", "zulu tango", "a step word the plugin does not know")
+    out_file = os.path.join(root, "c820r.json")
+    code, out, err = run(home, "usage.py", "report", "--out", out_file)
+    rep = load(out_file) if os.path.isfile(out_file) else {}
+    with open(out_file, encoding="utf-8") as f:
+        raw = f.read()
+    want = [{"step": "search", "count": 2}, {"step": "apply", "count": 1}, {"step": "other", "count": 1}]
+    if rep.get("problems") != want or CANARY in raw or CANARY in out or "zulu" in raw or "zulu" in out \
+            or "Problems logged: search 2, apply 1, other 1." not in out:
+        bad.append(f"usage.py report: {rep.get('problems')}, the canary in it: {CANARY in raw + out}")
+    code, out, err = run(home, "usage.py", "stats")
+    if "Problems logged: search 2, apply 1, other 1." not in out or CANARY in out or code:
+        bad.append(f"usage.py stats: {short(out + err)!r}")
+    return bad
+
+
+# --- point 11: the shared-list update asks nothing an unchanged level or an excluded employer's verdict holds ------
+def shared(base, root):
+    bad = []
+    home = copy(base, root, "c820u")
+    flagged = lambda fact, src, level="direct": {"status": "flagged", "level": level, "fact": fact,  # noqa: E731
+                                                 "source_url": f"https://example.com/{src}", "checked": "2026-11-01"}
+    write(os.path.join(home, "apply", "employer-checks.json"), {"employers": {
+        "Acme Arms": {"checks": {"defence": flagged("makes arms", "a1")}, "verdict": "exclude",
+                      "decisions": [{"date": "2026-11-05", "verdict": "exclude", "category": "defence"}]},
+        "Beta Orion": {"checks": {"defence": flagged("sells to an army", "b1", "indirect")}, "verdict": "allow",
+                       "decisions": [{"date": "2026-11-06", "verdict": "allow", "category": "defence"}]},
+        "Gamma Lyra": {"checks": {"defence": flagged("sells to an army", "g1", "indirect")}, "verdict": "allow",
+                       "decisions": [{"date": "2026-11-07", "verdict": "allow", "category": "defence"}]}}})
+    old = {"employers": [
+        {"name": "Acme Arms", "aliases": [], "checks": {"defence": flagged("makes arms", "a1")}},
+        {"name": "Beta Orion", "aliases": [], "checks": {"defence": flagged("sells to an army", "b1", "indirect")}},
+        {"name": "Gamma Lyra", "aliases": [], "checks": {"defence": flagged("sells to an army", "g1", "indirect")}}]}
+    new = {"employers": [
+        {"name": "Acme Arms", "aliases": [], "checks": {"defence": flagged("makes arms", "a1"),
+                                                        "climate": flagged("was fined for dumping", "a2")}},
+        {"name": "Beta Orion", "aliases": [], "checks": {"defence": flagged("sells parts to an army", "b2",
+                                                                            "indirect")}},
+        {"name": "Gamma Lyra", "aliases": [], "checks": {"defence": flagged("sells to an army", "g1", "indirect"),
+                                                         "climate": flagged("was fined for dumping", "g2")}}]}
+    write(os.path.join(root, "c820u-old.json"), old)
+    write(os.path.join(root, "c820u-new.json"), new)
+    run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820u-old.json"), "--apply")
+    code, out, err = run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820u-new.json"))
+    try:
+        dry = json.loads(out.strip()[:out.strip().rfind("\n")])
+    except ValueError:
+        return [f"shared-update: no JSON: {short(out + err)!r}"]
+    asked = [a["employer"] for a in dry["ask"]]
+    if asked != ["Gamma Lyra"]:
+        bad.append(f"shared-update asks: {asked}")
+    if [(u["employer"], u["category"]) for u in dry["updated"]] != [("Acme Arms", "climate")]:
+        bad.append(f"shared-update updates: {dry['updated']}")
+    run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820u-new.json"), "--apply")
+    checks = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]
+    import employerlib as el
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    env = jsenv.load(env_file(home))
+    verdict = el.decide(env, "Acme Arms", el.lookup(env, "Acme Arms", facts="flagged"))[0]
+    if (checks["Acme Arms"]["checks"].get("climate") or {}).get("status") != "flagged" or verdict != "exclude":
+        bad.append(f"--apply: Acme Arms {checks['Acme Arms']['checks'].keys()}, verdict {verdict}")
+    if checks["Beta Orion"]["checks"]["defence"]["fact"] != "sells to an army":
+        bad.append("an unchanged level changed the record of an employer with an opinion")
+    return bad
+
+
+# --- point 12: the scheduled task's line in one place -------------------------------------------------------------
+def prompt(base, root):
+    bad = []
+    code, line, err = run(base, "run.py", "prompt")
+    line = line.strip()
+    if code or not line.startswith("Run /cenk-jobs:coordinate for today's run. This task asks for each action") \
+            or "sending a message to this main folder's job-search sessions, and archiving them" not in line \
+            or "calendar events" not in line or not line.endswith("the run's report with its problems.") \
+            or "deleting a calendar event after the person's yes" not in line \
+            or "replacing this task's prompt with the plugin's line after their yes" not in line \
+            or "plugin-lessons.md" not in line or "SEARCH_DAYS in job-search.env" not in line \
+            or "hand-off files" not in line:
+        bad.append(f"run.py prompt: {line!r}")
+    task = os.path.join(root, "c820-task")
+    words = line.split(" ")
+    write(os.path.join(task, "mine.md"), "---\nname: job-search-daily-run\ndescription: x\n---\n\n"
+          + " ".join(words[:20]) + "\n" + " ".join(words[20:]) + "\n")
+    write(os.path.join(task, "old.md"), "---\nname: job-search-daily-run\n---\n\nRun /cenk-jobs:coordinate for today's "
+          "run.\n")
+    said = [run(base, "run.py", "prompt", os.path.join(task, f))[1].strip() for f in ("mine.md", "old.md")]
+    if said != ["prompt: the plugin's line", "prompt: another prompt"]:
+        bad.append(f"run.py prompt <file>: {said}")
+    skill = open(os.path.join(SCRIPTS, "..", "skills", "schedule", "SKILL.md"), encoding="utf-8").read()
+    if "prompt is the text `run.py prompt` prints" not in skill or "`run.py prompt <the file" not in skill:
+        bad.append("skills/schedule/SKILL.md does not read the line from run.py prompt")
+    return bad
+
+
+# --- point 15: run.py start moves the usage log's unreadable lines out, and starts --------------------------------
+def broken_log(base, root):
+    bad = []
+    home = copy(base, root, "c820b")
+    old = (NOW - datetime.timedelta(hours=30)).replace(microsecond=0).isoformat()
+    good = [json.dumps({"time": old, "event": "install", "id": "abc123def456"}),
+            json.dumps({"time": old, "step": "run", "result": "started", "note": "by hand", "session": "local_a1"}),
+            json.dumps({"time": old, "step": "run", "result": "ok", "note": "", "session": "local_a1"})]
+    middle, end = '{"time": "2026-11-28T19:4', '{"time": "2026-11-29T20:0'
+    write(log_path(home), good[0] + "\n" + good[1] + "\n" + middle + "\n" + good[2] + "\n" + end)
+    code, out, err = run(home, "run.py", "start", "local_b1", "by-hand")
+    lines = out.splitlines()
+    broken = os.path.join(home, "apply", "usage-log.broken.jsonl")
+    held = open(broken, encoding="utf-8").read() if os.path.isfile(broken) else None
+    with open(log_path(home), encoding="utf-8") as f:
+        kept = f.read().splitlines()
+    if code or lines[:1] != ["usage log: 2 lines that could not be read moved to apply/usage-log.broken.jsonl"] \
+            or not any(ln.startswith("run started ") for ln in lines):
+        bad.append(f"start on a log with two cut lines: exit {code}, {short(out + err)!r}")
+    if held != middle + "\n" + end + "\n":
+        bad.append(f"the broken file: {held!r}")
+    if kept[:3] != good or any(not isinstance(json.loads(x), dict) for x in kept):
+        bad.append(f"the log after the move: {kept[:4]}")
+    if not any(r["what"] == "the usage log held 2 line(s) that could not be read: moved to "
+                            "apply/usage-log.broken.jsonl" for r in problems(home)):
+        bad.append(f"no problem row for the move: {[r['what'] for r in problems(home)]}")
+    # A second start: nothing more to move (the run just started is open: exit 2), the broken file as it was.
+    code, out, err = run(home, "run.py", "start", "local_b1", "by-hand")
+    if code != 2 or "usage log:" in out or open(broken, encoding="utf-8").read() != held:
+        bad.append(f"a second start: exit {code}, {short(out + err)!r}")
+    # A log that is a folder: one line and exit 1 for start and for usage.py log, no traceback.
+    folder = copy(base, root, "c820f")
+    os.makedirs(log_path(folder))
+    code, out, err = run(folder, "run.py", "start", "local_b1", "by-hand")
+    if code != 1 or (out + err).strip() != "FAILED usage log: not readable (IsADirectoryError): no run started":
+        bad.append(f"start on a folder: exit {code}, {short(out + err)!r}")
+    code, out, err = run(folder, "usage.py", "log", "run", "ok")
+    if code != 1 or not re.fullmatch(r"usage log: apply/usage-log\.jsonl cannot be written \(\w+\): nothing logged",
+                                     (out + err).strip()):
+        bad.append(f"usage.py log on a folder: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- point 13: run.py start waits for a main folder that is gone -------------------------------------------------
+def wait(base, root):
+    bad = []
+    home = copy(base, root, "c820w")
+    away = home + "-away"
+    os.rename(home, away)
+    threading.Timer(3, os.rename, (away, home)).start()
+    began = time.monotonic()
+    code, out, err = run(home, "run.py", "start", "local_w1", "by-hand", extra={"RUN_PY_WAIT": "20"})
+    took = time.monotonic() - began
+    found = [r["what"] for r in problems(home)]
+    if code or not out.splitlines() or not re.match(r"run started \d\d:\d\d", out.splitlines()[-1]) or took < 3 \
+            or len(found) != 1 or not re.fullmatch(r"the main folder was not there for \d+ s", found[0]):
+        bad.append(f"a folder back after 3 s: exit {code}, {found}, {short(out + err)!r}")
+    gone = os.path.join(root, "c820-gone")
+    shutil.rmtree(gone, ignore_errors=True)
+    code, out, err = run(gone, "run.py", "start", "local_w1", "by-hand", extra={"RUN_PY_WAIT": "2"})
+    full = os.path.abspath(gone)
+    where = re.escape("~" + full[len(os.path.expanduser("~")):]) if full.lower().startswith(
+        os.path.expanduser("~").lower()) else re.escape(full)
+    said = (out + err).strip().splitlines()
+    if code != 1 or len(said) != 2 or not re.fullmatch(f"the main folder is not there \\({where}\\): looking every 5 s, "
+                                                        f"2 s at most", said[0]) \
+            or not re.fullmatch(f"the main folder is not there \\({where}\\) after 2 s: no run started", said[1]):
+        bad.append(f"a folder that never comes: exit {code}, {said}")
+    # An env file that is there and cannot be read: jsenv's own line at once, no wait.
+    odd = copy(base, root, "c820o")
+    with open(env_file(odd), "wb") as f:
+        f.write(b"\xff\xfePERSON")
+    began = time.monotonic()
+    code, out, err = run(odd, "run.py", "start", "local_w1", "by-hand", extra={"RUN_PY_WAIT": "20"})
+    if code != 1 or time.monotonic() - began > 15 or "looking every" in out \
+            or "is not a readable job-search.env (UnicodeDecodeError)" not in out + err:
+        bad.append(f"an unreadable env file: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- round 2 ---------------------------------------------------------------------------------------------------------
+def shared2(base, root):
+    """CR-001: an excluded employer's changes judged together; a finding the person stated is asked; a retraction on
+    an employer they exclude by a decision keeps it excluded."""
+    bad = []
+    home = copy(base, root, "c820v")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("EMPLOYER_RULES=apply/employer-rules.json\n")  # the person's rules: a direct tie excludes
+    write(os.path.join(home, "apply", "employer-rules.json"),
+          {"categories": {"defence": {"action": "exclude"}, "climate": {"action": "exclude"}}})
+    flagged = lambda fact, src, level="direct": {"status": "flagged", "level": level, "fact": fact,  # noqa: E731
+                                                 "source_url": f"https://example.com/{src}", "checked": "2026-11-01"}
+    clear = lambda fact, src: {"status": "clear", "fact": fact, "source_url": f"https://example.com/{src}",  # noqa
+                               "checked": "2026-11-20"}
+    other = [{"date": "2026-11-05", "verdict": "allow", "category": "sexism"}]  # an opinion that decides neither
+    write(os.path.join(home, "apply", "employer-checks.json"), {"employers": {
+        "Delta Duo": {"checks": {"defence": flagged("makes arms", "d1"), "climate": flagged("dumps waste", "d2")},
+                      "verdict": "exclude", "decisions": other},
+        "Echo Pair": {"checks": {"defence": flagged("makes arms", "e1"), "climate": flagged("dumps waste", "e2")},
+                      "verdict": "exclude", "decisions": other},
+        "Foxtrot Own": {"checks": {"defence": dict(flagged("sells to an army", "f1", "indirect"), by="person")},
+                        "verdict": "discuss", "opinion": "2026-11-08"},
+        "Golf Arms": {"checks": {"defence": flagged("makes arms", "g1")}, "verdict": "exclude",
+                      "decisions": [{"date": "2026-11-05", "verdict": "exclude", "category": "defence"}]},
+        "Hotel Five": {"checks": {"climate": flagged("dumps waste", "h1")}, "verdict": "exclude",
+                       "decisions": other}}})
+    # Hotel Five: excluded through climate, a decision on another category, and a defence finding the person states
+    # (record --person), then found again by a screen (record without it): the mark stays.
+    hotel = ("Hotel Five", "defence", "flagged", "level=indirect", "fact=sells to an army",
+             "source=https://example.com/h2")
+    run(home, "employer.py", "record", *hotel, "--person")
+    run(home, "employer.py", "record", *hotel)
+    mark = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]["Hotel Five"]["checks"]["defence"]
+    if mark.get("by") != "person":
+        bad.append(f"record --person, then the same finding again: {mark}")
+    old = {"employers": [
+        {"name": "Delta Duo", "aliases": [], "checks": {"defence": flagged("makes arms", "d1"),
+                                                        "climate": flagged("dumps waste", "d2")}},
+        {"name": "Echo Pair", "aliases": [], "checks": {"defence": flagged("makes arms", "e1"),
+                                                        "climate": flagged("dumps waste", "e2")}},
+        {"name": "Foxtrot Own", "aliases": [], "checks": {"defence": flagged("sells to an army", "f1", "indirect")}},
+        {"name": "Golf Arms", "aliases": [], "checks": {"defence": flagged("makes arms", "g1")}},
+        {"name": "Hotel Five", "aliases": [], "checks": {"climate": flagged("dumps waste", "h1"),
+                                                         "defence": flagged("sells to an army", "h2", "indirect")}}]}
+    new = {"employers": [
+        {"name": "Delta Duo", "aliases": [], "checks": {"defence": clear("sold its arms unit", "d3"),
+                                                        "climate": clear("the fine was overturned", "d4")}},
+        {"name": "Echo Pair", "aliases": [], "checks": {"defence": flagged("makes arms", "e1"),
+                                                        "climate": clear("the fine was overturned", "e3")}},
+        {"name": "Foxtrot Own", "aliases": [], "checks": {"defence": flagged("has a defence line", "f2")}},
+        {"name": "Golf Arms", "aliases": [], "checks": {"defence": clear("sold its arms unit", "g2")}},
+        {"name": "Hotel Five", "aliases": [], "checks": {"climate": flagged("dumps waste", "h1"),
+                                                         "defence": flagged("has a defence line", "h3")}}]}
+    write(os.path.join(root, "c820v-old.json"), old)
+    write(os.path.join(root, "c820v-new.json"), new)
+    run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820v-old.json"), "--apply")
+    code, out, err = run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820v-new.json"))
+    try:
+        dry = json.loads(out.strip()[:out.strip().rfind("\n")])
+    except ValueError:
+        return [f"shared-update: no JSON: {short(out + err)!r}"]
+    asked = {a["employer"]: sorted(a["categories"]) for a in dry["ask"]}
+    if asked != {"Delta Duo": ["climate", "defence"], "Foxtrot Own": ["defence"], "Hotel Five": ["defence"]}:
+        bad.append(f"shared-update asks: {asked}")
+    updated = sorted((u["employer"], u["category"]) for u in dry["updated"])
+    if updated != [("Echo Pair", "climate"), ("Golf Arms", "defence")]:
+        bad.append(f"shared-update updates: {updated}")
+    run(home, "employer.py", "shared-update", "--from", os.path.join(root, "c820v-new.json"), "--apply")
+    checks = load(os.path.join(home, "apply", "employer-checks.json"))["employers"]
+    import employerlib as el
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    env = jsenv.load(env_file(home))
+    verdict = lambda name: el.decide(env, name, el.lookup(env, name, facts="flagged"))[0]  # noqa: E731
+    status = lambda name, cat: checks[name]["checks"][cat]["status"]  # noqa: E731
+    if (status("Delta Duo", "defence"), status("Delta Duo", "climate"), verdict("Delta Duo")) != \
+            ("flagged", "flagged", "exclude"):
+        bad.append("Delta Duo: a change was applied, or it is no longer excluded")
+    if (status("Echo Pair", "climate"), verdict("Echo Pair")) != ("clear", "exclude"):
+        bad.append(f"Echo Pair: {status('Echo Pair', 'climate')}, {verdict('Echo Pair')}")
+    if checks["Foxtrot Own"]["checks"]["defence"].get("level") != "indirect":
+        bad.append("Foxtrot Own: the finding the person stated was replaced")
+    if (status("Golf Arms", "defence"), verdict("Golf Arms")) != ("clear", "exclude"):
+        bad.append(f"Golf Arms: {status('Golf Arms', 'defence')}, {verdict('Golf Arms')}")
+    if checks["Hotel Five"]["checks"]["defence"].get("level") != "indirect":
+        bad.append("Hotel Five: the finding the person stated was replaced")
+    return bad
+
+
+def export2(base, root):
+    """CR-016, CR-011, CR-014: the keyed row of the check lines changes and clears; a to-do's text with commas counts
+    one job; no count on a "no start recorded" run line."""
+    bad = []
+    home = opened(copy(base, root, "c820x"))
+    out_dir = os.path.join(root, "c820x-out")
+    run(home, "export_dashboard.py", out_dir)
+    first = [r["what"] for r in problems(home) if r.get("key") == "check lines"]
+    data = load(os.path.join(home, "apply", "targets.json"))
+    data["companies"] = data["companies"][:1]  # fewer jobs: other check lines
+    write(os.path.join(home, "apply", "targets.json"), data)
+    run(home, "export_dashboard.py", out_dir)
+    second = [r["what"] for r in problems(home) if r.get("key") == "check lines"]
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": []})
+    code, out, err = run(home, "export_dashboard.py", out_dir)
+    rows_now = [r for r in problems(home) if r.get("key") == "check lines"]
+    index = {r["key"]: r for r in load(os.path.join(out_dir, "index.json"))}
+    if len(first) != 1 or len(second) != 2 or second[0] == second[1] or rows_now[-1]["what"] != "" \
+            or any(k.startswith("problem:") for k in index) or "problem" in index["meta:run"]["label"]:
+        bad.append(f"the keyed row: {first}, {second}, last {rows_now[-1:]}, {short(out + err)!r}")
+    import export_dashboard as x
+    said = x.check_kinds(['past due: J9 "call Acme, Beta, and Gamma", due 2026-11-01'])
+    if said != "check lines: 1: past due 1":
+        bad.append(f"check_kinds: {said!r}")
+    gone = copy(base, root, "c820y2")
+    old = (NOW - datetime.timedelta(hours=30)).replace(microsecond=0).isoformat()
+    write(log_path(gone), "".join(json.dumps(r) + "\n" for r in (
+        {"time": old, "step": "run", "result": "started"},
+        {"time": old, "event": "problem", "in": "search", "what": "an older run's"},
+        {"time": old, "step": "run", "result": "ok"},
+        {"time": NOW.replace(microsecond=0).isoformat(), "step": "run", "result": "ok"})))
+    os.environ["CENK_HOME"] = os.path.join(gone, "profile")
+    line = x.run_line(jsenv.load(env_file(gone)), NOW)
+    if not line.startswith("Last run ended ") or "problem" in line:
+        bad.append(f"the run line with no start recorded: {line!r}")
+    return bad
+
+
+def problem2(base, root):
+    """CR-004, CR-007, CR-017, CR-018: FAILED lines before the start row, a lock that failed, a finish past a line cut
+    during the run, a dead run, an id that is not the open run's, a row that cannot be logged."""
+    bad = []
+    home = copy(base, root, "c820q")
+    write(os.path.join(home, "apply", "variants.json"), "not json")
+    code, out, err = run(home, "run.py", "start", "local_q1", "by-hand")
+    started = next((n for n, r in enumerate(rows(home)) if r.get("result") == "started"), None)
+    after = [r["what"] for r in rows(home)[(started or 0) + 1:] if r.get("event") == "problem"]
+    if code or started is None or not any(w.startswith("variants.py current: ") for w in after):
+        bad.append(f"a FAILED line before the start row: exit {code}, rows after it {after}, {short(out)!r}")
+    # A line cut during the run: finish still lists the problems and gives no FAILED usage log line.
+    with open(log_path(home), "a", encoding="utf-8") as f:
+        f.write('{"time": "2026-12-01T10:0\n')
+    code, out, err = run(home, "run.py", "problem", "local_other", "apply", "an id that is not the run's")
+    if code or "the open run is local_q1's, not local_other's: logged in it all the same" not in out:
+        bad.append(f"run.py problem with another id: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "finish", "local_q1", "ok")
+    got = listed(out)
+    if "FAILED usage log" in out or not got or not any("variants.py current: " in x for x in got[1:]):
+        bad.append(f"finish past a cut line: {got}, {short(out)!r}")
+    # A lock that failed (its file is a folder): the row says so, not "another coordinator".
+    failing = opened(copy(base, root, "c820q2"), "local_q2")
+    lock = next((os.path.join(failing, n) for n in (".coordinator.lock",)), "")
+    os.makedirs(lock, exist_ok=True)
+    code, out, err = run(failing, "run.py", "finish", "local_q2", "ok")
+    got = listed(out) or []
+    if not any(x == "- run: lock not held: sessions.py lock failed; no hand-off written" for x in got) \
+            or not any(x.startswith("- run: sessions.py lock: ") for x in got):
+        bad.append(f"finish with a lock that failed: {got}, {short(out + err)!r}")
+    # A run started 7 hours ago with no end row is dead: no row goes to it.
+    dead = copy(base, root, "c820q3")
+    old = (NOW - datetime.timedelta(hours=7)).replace(microsecond=0).isoformat()
+    write(log_path(dead), json.dumps({"time": old, "step": "run", "result": "started", "session": "local_d"}) + "\n")
+    code, out, err = run(dead, "run.py", "problem", "local_d", "search", "too late")
+    if code != 1 or problems(dead):
+        bad.append(f"a problem for a dead run: exit {code}, {short(out + err)!r}")
+    # A row that cannot be logged: one stderr line, and the command goes on.
+    held = opened(copy(base, root, "c820q4"))
+    os.chmod(log_path(held), 0o444)
+    try:
+        code, out, err = run(held, "export_dashboard.py", os.path.join(root, "c820q4-out"))
+    finally:
+        os.chmod(log_path(held), 0o666)
+    if code or not re.search(r"^problem not logged \(\w+\): check lines: ", err, re.M):
+        bad.append(f"a row that cannot be logged: exit {code}, {short(err)!r}")
+    return bad
+
+
+def mend2(base, root):
+    """CR-002, CR-010: two starts at once; the log's replace refused (held open): the run starts, the problem is
+    logged, and a second start appends nothing more to the broken file."""
+    bad = []
+    home = copy(base, root, "c820m")
+    old = (NOW - datetime.timedelta(hours=30)).replace(microsecond=0).isoformat()
+    good = [json.dumps({"time": old, "event": "install", "id": "abc123def456"}),
+            json.dumps({"time": old, "step": "run", "result": "started", "note": "by hand"}),
+            json.dumps({"time": old, "step": "run", "result": "ok", "note": ""})]
+    cut = '{"time": "2026-11-28T19:4'
+    write(log_path(home), good[0] + "\n" + cut + "\n" + good[1] + "\n" + good[2] + "\n")
+    env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+    calls = [subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, "run.py"), "start", sid, "by-hand",
+                               "--env", env_file(home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              encoding="utf-8", errors="replace", cwd=root, env=env)
+             for sid in ("local_m1", "local_m2")]
+    codes = sorted(c.wait() for c in calls)
+    lines = [ln for ln in open(log_path(home), encoding="utf-8").read().splitlines()]
+    broken = open(os.path.join(home, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read()
+    starts = [ln for ln in lines if '"result": "started"' in ln]
+    if codes[0] != 0 or codes[1] not in (1, 2) or any(g not in lines for g in good) or len(starts) != 2 \
+            or broken != cut + "\n" or cut in lines:
+        bad.append(f"two starts at once: exits {codes}, starts {len(starts)}, broken {broken!r}")
+    # The replace refused: the log held open by another program (Windows; elsewhere an open handle blocks nothing).
+    if os.name != "nt":
+        print("SKIP the refused replace: only Windows blocks a replace of a file another handle holds open")
+        return bad
+    held = copy(base, root, "c820m2")
+    write(log_path(held), good[0] + "\n" + cut + "\n" + good[1] + "\n" + good[2] + "\n")
+    keep = open(log_path(held), "rb")
+    try:
+        code, out, err = run(held, "run.py", "start", "local_m3", "by-hand")
+        first = open(os.path.join(held, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read()
+        run(held, "run.py", "finish", "local_m3", "ok")
+        code2, out2, err2 = run(held, "run.py", "start", "local_m3", "by-hand")
+        second = open(os.path.join(held, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read()
+    finally:
+        keep.close()
+    whats = [r["what"] for r in problems(held)]
+    if code or "usage log: its unreadable lines could not be moved (PermissionError)" not in out \
+            or "the usage log's unreadable lines could not be moved (PermissionError)" not in whats \
+            or first != cut + "\n" or second != first or code2:
+        bad.append(f"the replace refused: exit {code} then {code2}, {short(out)!r}, rows {whats}, broken {second!r}")
+    return bad
+
+
+# --- round 3 ---------------------------------------------------------------------------------------------------------
+def home3(base, root):
+    """R2-005: a main folder that is there without its env file, and a call that names no env file at all, end at once
+    with jsenv's own line; no wait."""
+    bad = []
+    home = copy(base, root, "c820h")
+    os.remove(env_file(home))
+    began = time.monotonic()
+    code, out, err = run(home, "run.py", "start", "local_h1", "by-hand", extra={"RUN_PY_WAIT": "20"})
+    if code != 1 or time.monotonic() - began > 15 or "looking every" in out \
+            or "is not a readable job-search.env (FileNotFoundError)" not in out + err:
+        bad.append(f"a folder with no env file: exit {code}, {short(out + err)!r}")
+    alone = os.path.join(root, "c820h-none")
+    os.makedirs(alone, exist_ok=True)
+    # Safety: with no env file named, jsenv looks up from the folder it stands in and from the scripts' folder. A
+    # job-search.env above either would be a real main folder this start could lock and write: then no run at all.
+    above = jsenv._walk_up(alone) or jsenv._walk_up(SCRIPTS)
+    if above:
+        folder = os.path.dirname(above)
+        home_dir = os.path.expanduser("~")
+        shown = "~" + folder[len(home_dir):] if folder.lower().startswith(home_dir.lower()) else folder
+        print(f"SKIP no-env case: a job-search.env stands above the test folder ({shown})")
+        return bad
+    env = {k: v for k, v in os.environ.items() if k != "JOB_SEARCH_ENV"}
+    began = time.monotonic()
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "run.py"), "start", "local_h1", "by-hand"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=alone,
+                       env=dict(env, RUN_PY_WAIT="20", CENK_HOME=os.path.join(alone, "profile")))
+    if p.returncode != 1 or time.monotonic() - began > 15 or "looking every" in p.stdout \
+            or "No job-search.env found" not in p.stdout + p.stderr:
+        bad.append(f"no env file named anywhere: exit {p.returncode}, {short(p.stdout + p.stderr)!r}")
+    return bad
+
+
+def mend3(base, root):
+    """R2-006, R2-011: the log rewritten between the mend's two reads: a second try keeps every row; three rewrites:
+    NotMoved, and the run starts; the broken file never holds a line twice."""
+    bad = []
+    import builtins
+    import variants
+    home = copy(base, root, "c820n")
+    log = log_path(home)
+    good = [json.dumps({"time": "2026-11-28T19:00:00", "step": "run", "result": "started"}),
+            json.dumps({"time": "2026-11-28T20:00:00", "step": "run", "result": "ok"})]
+    cut_a, cut_b = '{"time": "2026-11-28T19:4', '{"time": "2026-11-29T21:1'
+    write(log, good[0] + "\n" + cut_a + "\n" + good[1] + "\n")
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    env = jsenv.load(env_file(home))
+    real_open, reads = builtins.open, []
+
+    def rewriting(times):
+        def opener(file, mode="r", *args, **kw):
+            if isinstance(file, str) and os.path.abspath(file) == os.path.abspath(log) and mode == "rb":
+                reads.append(1)
+                if len(reads) % 2 == 0 and len(reads) // 2 <= times:  # before each second read: another writer
+                    with real_open(log, "rb") as fh:
+                        data = fh.read()
+                    with real_open(log, "wb") as fh:  # rewritten: the same rows, a space before the first
+                        fh.write(b" " + data)
+            return real_open(file, mode, *args, **kw)
+        return opener
+    builtins.open = rewriting(1)
+    try:
+        moved, broken = variants.set_aside(env)
+    finally:
+        builtins.open = real_open
+    kept = real_open(log, encoding="utf-8").read().splitlines()
+    if moved != 1 or len(reads) < 4 or [k.strip() for k in kept] != good:
+        bad.append(f"one rewrite: moved {moved}, reads {len(reads)}, log {kept}")
+    write(log, good[0] + "\n" + cut_a + "\n" + good[1] + "\n")
+    reads.clear()
+    builtins.open = rewriting(3)
+    try:
+        variants.set_aside(env)
+        bad.append("three rewrites: no NotMoved")
+    except variants.NotMoved:
+        pass
+    finally:
+        builtins.open = real_open
+    # The broken file: cut_a is there; a later mend with cut_a and cut_b appends cut_b only.
+    write(log, good[0] + "\n" + cut_a + "\n" + cut_b + "\n" + good[1] + "\n")
+    variants.set_aside(env)
+    held = real_open(os.path.join(home, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read().splitlines()
+    if sorted(held) != sorted([cut_a, cut_b]):
+        bad.append(f"the broken file holds a line twice, or lacks one: {held}")
+    return bad
+
+
+def old_run(base, root):
+    """R2-008: a run started over 6 hours ago: one line, no row, for run.py problem and for a script's own row."""
+    bad = []
+    home = copy(base, root, "c820z")
+    old = (NOW - datetime.timedelta(hours=7)).replace(microsecond=0)
+    write(log_path(home), json.dumps({"time": old.isoformat(), "step": "run", "result": "started"}) + "\n")
+    code, out, err = run(home, "run.py", "problem", "local_z", "search", "too late")
+    line = f"the run started {old:%Y-%m-%d %H:%M} is over 6 hours old: problem not logged"
+    if code != 1 or (out + err).strip() != line:
+        bad.append(f"run.py problem: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "export_dashboard.py", os.path.join(root, "c820z-out"))
+    if line not in err or problems(home):
+        bad.append(f"the export's row: {short(err)!r}")
+    return bad
+
+
+def setup_clear(base, root):
+    """R2-010: a setup row whose line a later run.py checks of the same run no longer prints is cleared."""
+    home = opened(copy(base, root, "c820w2"))
+    run(home, "run.py", "checks", "local_p1")
+    first = [r["key"] for r in problems(home) if r.get("in") == "setup check" and r.get("what")]
+    target = next((k for k in first if "draft_answers" in k), None)
+    if target is None:
+        return [f"no draft_answers row to fix: {first}"]
+    profile = os.path.join(home, "profile", "profile.json")
+    data = load(profile)
+    data.setdefault("settings", {}).setdefault("cenk-jobs", {})["draft_answers"] = "no"  # the person's answer
+    write(profile, data)
+    run(home, "run.py", "checks", "local_p1")
+    code, out, err = run(home, "run.py", "finish", "local_p1", "ok")
+    if any("draft_answers" in x for x in (listed(out) or [])):
+        return [f"the fixed line stays in finish's list: {listed(out)}"]
+    return []
+
+
+def start_row(base, root):
+    """R2-013: a start that took the lock and cannot write its start row frees the lock, says its held lines, exit 1."""
+    home = copy(base, root, "c820s2")
+    write(os.path.join(home, "apply", "variants.json"), "not json")  # a FAILED line before the start row
+    write(log_path(home), json.dumps({"time": "2026-11-28T19:00:00", "event": "install", "id": "x"}) + "\n")
+    os.chmod(log_path(home), 0o444)
+    try:
+        code, out, err = run(home, "run.py", "start", "local_s2", "by-hand")
+    finally:
+        os.chmod(log_path(home), 0o666)
+    lock = os.path.join(home, ".coordinator.lock")
+    held = os.path.isfile(lock) and open(lock, encoding="utf-8").read().strip()
+    if code != 1 or held or "variants.py current: " not in err:
+        return [f"a start row that cannot be written: exit {code}, lock {held!r}, {short(out + err)!r}"]
+    return []
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s820() { "$PY" -I "$T/s820.py" "$@"; }
+mkhome "$T/h820" old
+mkdir -p "$T/k820"
+use "$T/h820"
+check "0.82.0 problems: run.py problem logs a masked, cut row; finish lists them in order, twice the same; none; lock" \
+    s820 problem_list "$T/h820" "$T/k820"
+check "0.82.0 problems: run.py checks logs each WARN, FAIL and FAILED line of the setup check as a problem" \
+    s820 setup_rows "$T/h820" "$T/k820"
+check "0.82.0 problems: the collector logs a held source, a missing page, a part read, a saved page's posting cut" \
+    s820 collector "$T/h820" "$T/k820"
+check "0.82.0 problems: the collector ended by its own exit logs that exit's text; no row for its time" \
+    s820 ended "$T/h820" "$T/k820"
+check "0.82.0 point 14: a Himalayas description is the posting's text file, written once; a summary only is not" \
+    s820 texts "$T/h820" "$T/k820"
+check "0.82.0 point 14: Remotive, RemoteOK, Jobicy, Arbeitnow: a long text kept; a summary, a short or no text not" \
+    s820 feed_texts "$T/h820" "$T/k820"
+check "0.82.0 problems: the export's check lines are one row a run; the header counts the problems and lists them" \
+    s820 export "$T/h820" "$T/k820"
+check "0.82.0 problems: track.py sync logs its unread jobs in one row, by cause and source, with the ids" \
+    s820 sync "$T/h820" "$T/k820"
+check "0.82.0 problems: the usage report and stats count problems by step and hold none of their text" \
+    s820 report "$T/h820" "$T/k820"
+check "0.82.0 point 11: shared-update asks nothing for an unchanged level or an excluded employer; an allowed one asks" \
+    s820 shared "$T/h820" "$T/k820"
+check "0.82.0 point 12: run.py prompt prints the task's one line and tells the old line as another prompt" \
+    s820 prompt "$T/h820" "$T/k820"
+check "0.82.0 point 15: run.py start moves unreadable log lines aside, kept, and starts; a folder is one line" \
+    s820 broken_log "$T/h820" "$T/k820"
+check "0.82.0 point 13: start waits for a main folder back after 3 s; two lines, exit 1 when it never comes; jsenv's line" \
+    s820 wait "$T/h820" "$T/k820"
+if command -v node >/dev/null 2>&1; then
+    "$PY" -I -c 'import re, sys; open(sys.argv[2], "w", encoding="utf-8").write(re.search(r"<script>(.*)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S).group(1))' \
+        "$S/../templates/dashboard/index.html" "$T/page-820.js"
+    check "0.82.0 problems: the dashboard draws the run's problems under its run line; its script parses" sh -c '
+        grep -q "data-draw=\"h-problems\"" "$1" && grep -q "dash.draw(.h-problems." "$1" && node --check "$2"' \
+        _ "$S/../templates/dashboard/index.html" "$T/page-820.js"
+else
+    echo "SKIP 0.82.0 the dashboard's script: node not found"
+fi
+check "0.82.0 round 2 CR-001: an excluded employer's changes judged together; a stated finding asked; a retraction" \
+    s820 shared2 "$T/h820" "$T/k820"
+check "0.82.0 round 2: the export's keyed row changes and clears; check_kinds counts ids; no count with no start" \
+    s820 export2 "$T/h820" "$T/k820"
+check "0.82.0 round 2: FAILED before the start row, a failed lock, a cut line, a dead run, another id, a row not logged" \
+    s820 problem2 "$T/h820" "$T/k820"
+check "0.82.0 round 2 CR-002, CR-010: two starts at once; a refused replace starts the run and repeats nothing" \
+    s820 mend2 "$T/h820" "$T/k820"
+check "0.82.0 round 3 R2-005: a folder with no env file, or no env file named: jsenv's line at once, no wait" \
+    s820 home3 "$T/h820" "$T/k820"
+check "0.82.0 round 3 R2-006, R2-011: the mend tries again after a rewrite, then NotMoved; no line twice" \
+    s820 mend3 "$T/h820" "$T/k820"
+check "0.82.0 round 3 R2-008: a run over 6 hours old: one line, no row, for run.py problem and a script" \
+    s820 old_run "$T/h820" "$T/k820"
+check "0.82.0 round 3 R2-010: a setup row whose line a later checks no longer prints is cleared" \
+    s820 setup_clear "$T/h820" "$T/k820"
+check "0.82.0 round 3 R2-013: a start that cannot write its row frees the lock and says its held lines" \
+    s820 start_row "$T/h820" "$T/k820"
+check "0.82.0 problems: the coordinate skill's report has a Problems part from finish's problems: lines" sh -c '
+    sed -n "/^## Ending/,\$p" "$1" | grep -q "Problems" && sed -n "/^## Ending/,\$p" "$1" | grep -q "problems:"' \
+    _ "$S/../skills/coordinate/SKILL.md"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

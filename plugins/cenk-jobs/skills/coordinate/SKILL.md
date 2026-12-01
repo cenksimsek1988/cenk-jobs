@@ -55,12 +55,12 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
    started 19:02 (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant
    default`. Exit 2 (a run started under 6 hours ago has no end row; nothing is locked or logged): say its line
    instead of starting; an older one is logged stopped by the same call. Exit 1: another coordinator holds the
-   lock ("The lock", below), or the usage log cannot be read (its `FAILED usage log:` line: mend that file first).
+   lock ("The lock", below), the usage log is no readable file (`FAILED usage log:`), or the main folder
+   stayed away 120 s. A log line it cannot read goes to `usage-log.broken.jsonl` (kept; a problem).
    "Run my job search now": in a coordinator with a conversation behind it, a fresh session for the run (as at
    `run-due`, below); in a fresh one, the run itself, at once.
    Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each connector's tools
-   in one keyword search: never one tool a call. Example: the session tools in one `select:` call, then one
-   search `gmail` and one `calendar`.
+   in one keyword search: never one tool a call.
 2. The handoff check (above).
 3. Gmail (`/cenk-jobs:prepare`, "Mail and calendar"): first, never dropped for other work. Example: a day of
    applying still reads the day's rejections and invitations first.
@@ -89,10 +89,10 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
     (right-click the group name, Close group)."
 11. `run.py finish <own id> ok|failed|stopped`, one call, after the run's last record write: it logs the run's
     end, writes the hand-off (`records.py state --write`), frees the lock (a lock left behind holds the next
-    coordinator for 30 minutes) and prints the `usage.py due` word ("Ending"). "Run finished at 21:40.", then the
-    report's last line: its `tokens:` line, the run's W from `token_report.py --days 1`
-    (after the end row, so the run is in its own report), and each `counted:` line, the run 7 days back
-    (`variants.py count`). Example: `run finished 21:40 (ok)`, `tokens: run 2026-11-29T19:02 default 38 min main
+    coordinator for 30 minutes), prints the `problems:` and the `usage.py due` word ("Ending"). "Run
+    finished at 21:40.", then the report's last line: its `tokens:` line (`token_report.py --days 1`;
+    after the end row, so the run is in its own report) and each
+    `counted:` line, the run 7 days back (`variants.py count`). Example: `run finished 21:40 (ok)`, `tokens: run 2026-11-29T19:02 default 38 min main
     1.23M agents 0.50M ...`, `hand-off written; lock freed; usage report: not due`.
     Exit 1 (another coordinator took the lock meanwhile): the end row is logged all the same, but no hand-off is
     written here and the lock stays theirs. Its last line: `lock not held: no hand-off written; usage report: not
@@ -101,8 +101,11 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 `run.py` logs its own steps (`run`, `shared list`, `needs`, `setup check`). Each other step is logged with
 `usage.py log <step> <ok|failed|stopped> "<note>"`; the dashboard header shows the run's state from these rows.
 A `FAILED <script> <step>: <line>` line of `run.py`: that script failed, or was ended at its limit (`timed out
-after 300 s`), and the others ran. Run it alone, then fix or report it. Example: `FAILED employer.py
-shared-update: EMPLOYER_CHECKS is not set in job-search.env`.
+after 300 s`), and the others ran; it is a logged problem. Run it alone, fix it.
+A step that fails, is skipped, cut short, retried or done another way, a tool that does not answer and a step the
+scheduled-task rules hold back: `run.py problem <own id> <step> "<what>" do="<the person's fix>"` at once (scripts
+log their own). The person there: say it, ask; nobody: go on, their fix a Do now to-do. Example:
+`run.py problem local_ab12 apply "no tab group"`.
 
 ## The coordinator session
 
@@ -119,7 +122,7 @@ shared-update: EMPLOYER_CHECKS is not set in job-search.env`.
   140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`.
 - At each turn on a search day: the `run:` line of `run.py turn`; in a turn `run.py turn` did not start (a
   message from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): this
-  coordinator starts a fresh session for today's run at once ("Run /cenk-jobs:coordinate for today's run."), never
+  coordinator starts a fresh session for today's run at once (its prompt: `run.py prompt`), never
   runs it itself. That session is today's run, not a fresh coordinator of the person's choice (below). A turn the
   app will not let start a session (one a message or a trigger started) proposes it as a card and names it in Do
   now.
@@ -265,9 +268,10 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
   (the coordinator's hand-off, shared rules) from the records, at most 1,500 characters: what waits on the person,
   the next steps with employers, every open sub-session. A line is added by hand only for what no record holds.
   An older `handoffs/coordinator.md` is read once by the next handoff check, like any other file there.
-- The run ends with a short report: what was sent, what waits on the person (Do now, and how many questions are
-  open on the Questions page), what is planned next, and the two links (`DASHBOARD_URL`, `QUESTIONS_PAGE`), so the
-  person never has to look for them.
+- The run's report, in this order: what was sent; **Problems**: each line `run.py finish` printed under
+  `problems:` (`Problems: none`), never folded into "the rest"; what waits on the person (Do now,
+  open questions); what is next; the links `DASHBOARD_URL`, `QUESTIONS_PAGE`. A funnel count says where the rest
+  went: `48 graded: 3 prepared, 23 a hard gap, 15 not read, 7 weak or long-shot`.
 - After the report, when the `usage report:` word of `run.py finish` is "ask" or "due": read
   `../../references/coordinator-cases.md`, "The usage report".
 - The scheduled run is its own session, the day's coordinator (`/cenk-jobs:schedule`). By hand: this skill. The records

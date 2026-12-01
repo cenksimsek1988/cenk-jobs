@@ -49,9 +49,11 @@ a board names counts (Ashby's secondary locations, Lever's allLocations, Greenho
 passes is the posting's place.
 Example: searches.py add "Acme jobs" "engineer, architect" source=greenhouse board=acme place="Rome, Italy".
 A board row read for the first time takes every open posting of the board, whatever its date; later reads start at
-the row's last read. The posting text a board's list carries (Greenhouse, Lever, Ashby), and a LinkedIn remote
-posting's text read for its remote check, is saved in POSTINGS_DIR as <id>.md for each posting that goes to the
-funnel, and passed as its text_file. A Greenhouse posting's form is saved beside it as <id>.questions.json and
+the row's last read. The posting text a source's answer carries (Greenhouse, Lever, Ashby, We Work Remotely; 0.82.0:
+the description of Himalayas, Himalayas search, Workable search, Remotive, RemoteOK, Arbeitnow, Jobicy's
+jobDescription; never a summary, nor a text under fetch_jd.py's MIN_TEXT), and a LinkedIn remote posting's text
+read for its remote check, is saved in POSTINGS_DIR as <id>.md for each posting that goes to the funnel, once, and
+passed as its text_file. A Greenhouse posting's form is saved beside it as <id>.questions.json and
 passed as its questions_file (fetch_jd.py --help: its fields): from the job's own JSON the location check reads
 (with ?questions=true, no other call), or by fetch_jd.py --posting for an unread job; only a form read in this run
 is passed, and one that cannot be read writes no file. Example: "2 posting forms saved for the fit check
@@ -106,6 +108,11 @@ postings were single-country elsewhere. A repost of a role already applied to or
 the last 30 days, is left out (reposts.py). So is a title that names only main programming languages or platforms
 outside the fit settings' work_languages (an other-language role, choices.py other_language), recorded skipped with
 no fit check. Example: "Staff Golang Engineer" or "Senior Android Engineer" for work_languages Java.
+Inside a run (0.82.0), each of these is also a problem of the run (run.py problem): a HELD line, a "no Remote
+Rocketship page" line, a search read in part, "saved LinkedIn pages: 1 posting left out by its row's terms:
+"Product Designer" (row 12)" (a posting saved under a row whose terms its title lacks, its place passing), and
+an end by one of its own exits with a text. Its last line: "took 742 s".
+A text file saved earlier is never written over (a shorter one saved before stays).
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import datetime
@@ -133,7 +140,8 @@ import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
 from trackerlib import CAPS, shorten  # noqa: E402
-from fetch_jd import greenhouse_form, save_form, to_text  # noqa: E402
+from fetch_jd import MIN_TEXT, greenhouse_form, save_form, to_text  # noqa: E402
+import variants  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
 
@@ -371,10 +379,20 @@ def remote_flagged(place, remote):
 
 
 def keep_text(url, markup):
-    """A board's own posting text, kept by link for the fit check (TEXTS)."""
-    text = to_text(markup)
-    if url and len(text) >= 300:
+    """A source's own posting text, kept by link for the fit check (TEXTS); shorter than fetch_jd.py's MIN_TEXT it
+    is no posting (a title, a summary)."""
+    text = to_text(markup if isinstance(markup, str) else "")
+    if url and len(text) >= MIN_TEXT:
         TEXTS[url] = text
+
+
+def keep_texts(jobs, field, link):
+    """keep_text for each posting of a feed's answer whose field holds its whole text (0.82.0; seen 30 Nov: 11 of 17
+    postings graded unread came from Himalayas, whose answer held their description). A summary (Himalayas' excerpt,
+    Jobicy's jobExcerpt) is never kept as the text."""
+    for j in jobs if isinstance(jobs, list) else []:
+        if isinstance(j, dict):
+            keep_text(str(link(j) or ""), j.get(field))
 
 
 def keep_places(url, places, primary):
@@ -488,10 +506,20 @@ def feed_postings(source, data, board=""):
     """[(title, company, place, date, url)] from a remote feed's answer; the place reads "Remote, <its region>". A
     posting that names no region never reads as a bare "Remote" (which passes anywhere): often it is US-only."""
     remote = lambda where: "Remote, " + (where.strip() or "no region given")  # noqa: E731
+    # The source's list of postings: "jobs" (or "data" for Arbeitnow, the answer itself for RemoteOK). A list that is
+    # null or no list is ValueError: the caller's "not read (...); it stays due" (an outage answers no postings); an
+    # item that is no object is passed over (0.82.0; before, the row was "not read" by its TypeError).
+    jobs = []
+    if source != "weworkremotely":
+        found = data if isinstance(data, list) else (data.get("data" if source == "arbeitnow" else "jobs")
+                                                     if isinstance(data, dict) else None)
+        if not isinstance(found, list):
+            raise ValueError(f"{source}: its list of postings is {type(found).__name__}")
+        jobs = [j for j in found if isinstance(j, dict)]
     if source == "remoterocketship":
         country = board.replace("-", " ").title()
         out = []
-        for j in data.get("jobs", []):
+        for j in jobs:
             if j.get("dateDeleted") or j.get("isEntryLevel") or j.get("isJunior") or not language_ok(j):
                 continue
             # The posting's own countries, else the board's (0.46.6; seen 21 Nov: a posting open only in Poland read
@@ -505,12 +533,14 @@ def feed_postings(source, data, board=""):
                         day(j.get("created_at")), j.get("url", "")))
         return out
     if source == "himalayas-search":
+        keep_texts(jobs, "description", lambda j: j.get("applicationLink") or j.get("guid"))
         return [(j.get("title", ""), j.get("companyName", ""),
                  remote(", ".join(j.get("locationRestrictions") or []) or "Worldwide"), day(j.get("pubDate")),
-                 j.get("applicationLink") or j.get("guid") or "") for j in data.get("jobs", [])]
+                 j.get("applicationLink") or j.get("guid") or "") for j in jobs]
     if source == "workable-search":
+        keep_texts(jobs, "description", lambda j: j.get("url"))
         out = []
-        for j in data.get("jobs", []):
+        for j in jobs:
             if j.get("workplace") != "remote":
                 continue
             places = [x for x in (j.get("locations") or []) if x and x != "TELECOMMUTE"]
@@ -521,21 +551,30 @@ def feed_postings(source, data, board=""):
                         remote(", ".join([where] * bool(where) + list(wide))), day(j.get("created")), j.get("url", "")))
         return out
     if source == "remotive":
+        # Its answer holds the posting's text in description (HTML, in jobs), seen 1 Dec 2026.
+        keep_texts(jobs, "description", lambda j: j.get("url"))
         return [(j.get("title", ""), j.get("company_name", ""), remote(j.get("candidate_required_location", "")),
-                 day(j.get("publication_date")), j.get("url", "")) for j in data.get("jobs", [])]
+                 day(j.get("publication_date")), j.get("url", "")) for j in jobs]
     if source == "remoteok":
+        # Its answer holds the posting's text in description (HTML; element 0 is a legal notice), seen 1 Dec 2026.
+        keep_texts(jobs, "description", lambda j: j.get("url"))
         return [(j.get("position", ""), j.get("company", ""), remote(j.get("location", "")), day(j.get("date")),
-                 j.get("url", "")) for j in (data if isinstance(data, list) else []) if j.get("position")]
+                 j.get("url", "")) for j in jobs if j.get("position")]
     if source == "jobicy":
+        # Its answer holds the posting's text in jobDescription (HTML), seen 1 Dec 2026; jobExcerpt is a summary.
+        keep_texts(jobs, "jobDescription", lambda j: j.get("url"))
         return [(j.get("jobTitle", ""), j.get("companyName", ""), remote(j.get("jobGeo", "")), day(j.get("pubDate")),
-                 j.get("url", "")) for j in data.get("jobs", [])]
+                 j.get("url", "")) for j in jobs]
     if source == "himalayas":
+        keep_texts(jobs, "description", lambda j: j.get("applicationLink") or j.get("guid"))
         return [(j.get("title", ""), j.get("companyName", ""),
                  remote(", ".join(j.get("locationRestrictions") or []) or "Worldwide"), day(j.get("pubDate")),
-                 j.get("applicationLink") or j.get("guid") or "") for j in data.get("jobs", [])]
+                 j.get("applicationLink") or j.get("guid") or "") for j in jobs]
     if source == "arbeitnow":
+        # Its answer holds the posting's text in description (HTML, in data), seen 1 Dec 2026.
+        keep_texts(jobs, "description", lambda j: j.get("url"))
         return [(j.get("title", ""), j.get("company_name", ""), remote(j.get("location", "")), day(j.get("created_at")),
-                 j.get("url", "")) for j in data.get("data", []) if j.get("remote")]
+                 j.get("url", "")) for j in jobs if j.get("remote")]
     if source == "weworkremotely":
         out = []
         for item in re.findall(r"(?s)<item>(.*?)</item>", data if isinstance(data, str) else ""):
@@ -695,6 +734,8 @@ def rocketship_pages(row, words, from_dir=None):
                 print(f"no Remote Rocketship page for that title: {url} gave the generic list of every remote job: "
                       f'drop that title from search {row.get("id")} (searches.py query {row.get("id")} "<the other '
                       'titles>"; searches.py suggest names them)')
+                note_problem(f"no Remote Rocketship page for that title: {url}",
+                        f'searches.py query {row.get("id")} "<the other titles>"')
                 continue
             out.append(text)
         except Refused as problem:
@@ -702,6 +743,7 @@ def rocketship_pages(row, words, from_dir=None):
                 missing += 1
                 print(f"no Remote Rocketship page: {url}: drop that title or stack from search {row.get('id')} "
                       f'(searches.py query {row.get("id")} "<the other titles>")')
+                note_problem(f"no Remote Rocketship page: {url}", f'searches.py query {row.get("id")} "<the other titles>"')
                 continue
             if not out:
                 raise
@@ -1201,9 +1243,36 @@ def refused(row, refusals):
         cause = f"{SOURCE_REFUSALS} refusals in a row (HTTP 429), {datetime.date.today().isoformat()}"
         run("searches.py", "hold", row["source"], cause)
         print(f"HELD {row['source']}: {cause}: tell the person now, in the chat and on the Questions page")
+        note_problem(f"HELD {row['source']}: {cause}", f"searches.py release {row['source']} once it answers again")
+
+
+def note_problem(what, do=""):
+    """A problem of the open run (variants.note, step "search"); none outside a run, and a log that cannot take it is
+    one stderr line, never a stop."""
+    if "ENV" in globals():  # set once the env file is read
+        variants.note(ENV, "search", what, do)
+
+
+def job_id(url):
+    """A posting's job id from its link: "P" and the first 8 hex of the link's sha1. Example: "P1a2b3c4d"."""
+    return "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
 
 
 def main():
+    """collect(), then a last line with its own seconds ("took 742 s": it runs in the background, where a long run is
+    no problem); ended by one of its own exits with a text (a broken setting, a script that failed): that text is
+    also a problem of the run (0.82.0)."""
+    began = time.monotonic()
+    try:
+        collect()
+    except SystemExit as stop:
+        if isinstance(stop.code, str):
+            note_problem(f"collect_postings.py ended: {stop.code}")
+        raise
+    print(f"took {time.monotonic() - began:.0f} s")
+
+
+def collect():
     global ENV
     args = sys.argv[1:]
     opts = {}
@@ -1249,7 +1318,7 @@ def main():
         if not_due:
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
     rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
-    found, read, refusals = [], [], {}
+    found, read, refusals, by_terms = [], [], {}, {}  # by_terms: link -> '"<title>" (row <id>)'
     owed = {}  # row id -> the window's start a row left due without a read still owes (searches.py owe)
 
     def owe(row, start):
@@ -1324,6 +1393,13 @@ def main():
             place = next((x for x in [p] + PLACES_OF.get(u, []) if wanted(row, t, x, role_terms, regions, term_rules)),
                          None)
             if place is None:
+                # A posting saved from Chrome under a row whose terms its title lacks, and whose place passes (the
+                # same row with the title as its terms takes it): named with its title and row (0.82.0; four were
+                # dropped with no line, and added again by hand).
+                if row["source"] == "linkedin" and not title_has(t, terms(row.get("query")) or role_terms) \
+                        and any(wanted(dict(row, query=t), t, x, role_terms, regions, term_rules)
+                                for x in [p] + PLACES_OF.get(u, [])):
+                    by_terms.setdefault(u, f'"{t}" (row {row["id"]})')
                 continue
             why = title_out(t, rules)  # before any text is read: the person's title rules
             if why:
@@ -1341,9 +1417,16 @@ def main():
                   for t, c, p, d, u in kept]
         if part is not None:
             read.append(f"search {row['id']} {row['site']}: read in part ({part}); it stays due")
+            note_problem(read[-1])
             owe(row, start)
             continue
         read.append((row, len(kept), by))
+    if by_terms:
+        n = len(by_terms)
+        said = (f"saved LinkedIn pages: {n} posting{'s' if n > 1 else ''} left out by {'their' if n > 1 else 'its'} "
+                f"row's terms: {', '.join(by_terms.values())}")
+        print(said)
+        note_problem(said, "save each under a row whose terms its title holds")
     links = os.path.join(jobstore.records_dir(ENV), ".collect-links.txt")
     with open(links, "w", encoding="utf-8") as fh:
         fh.write("\n".join(p["url"] for p in found))
@@ -1356,7 +1439,7 @@ def main():
     for p in sorted(found, key=lambda p: p["rank"]):  # of one job found twice, the board's or feed's link is kept
         if p["url"] in new_urls and p["url"] not in seen:
             seen.add(p["url"])
-            p["id"] = "P" + hashlib.sha1(p["url"].encode("utf-8")).hexdigest()[:8]
+            p["id"] = job_id(p["url"])
             new.append(p)
     for p in new if listing else []:
         print(" | ".join((p["company"], p["title"], p["location"], p["date"] or "-", p["url"], p["found_by"])))
@@ -1504,6 +1587,7 @@ def main():
         saved = 0
         for p in chosen:
             text_file = os.path.join(postings, p["id"] + ".md")
+            # Never over a file that exists (a text read in Chrome, a shorter one saved earlier: it stays).
             if p["url"] in TEXTS and not os.path.isfile(text_file):
                 os.makedirs(postings, exist_ok=True)
                 save_text(text_file, p, TEXTS[p["url"]])

@@ -4,16 +4,24 @@ plugin's scripts as they are, as subprocesses on the same env file, and prints o
 writes no record itself: every write is the called script's.
 
 python -I run.py start <session id> by-hand|scheduled
-    a run's start. First the usage log, before any lock: a run started under 6 hours ago with no end row is one
-    line, exit 2, nothing locked and nothing logged ("a run started 2026-11-29 15:02 has no end row (under 6 hours
-    ago): no new run started"); a log that cannot be read (a line that is no JSON) is "FAILED usage log: not
-    readable (JSONDecodeError): no run started", exit 1. Then the lock, variants.py current, usage.py log run
-    started "<by hand|scheduled>" [variant=<name>], choices.py show, statusline.py read, and one line: "run
-    started 19:02 (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant
-    default". apply: APPLY, and for auto APPLY_FITS ("high fits", or "high and normal fits") and "sent alone"
-    ("sent after your yes" when ASK_FIRST holds send). A part no script gives is left out (no status line file:
-    no "plan used"). An open run of 6 hours or more is logged "run stopped" first, and the line ends with "; the
-    run of 2026-11-28 19:02 had no end row: logged stopped".
+    a run's start. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
+    (RUN_PY_WAIT=<seconds> replaces the limit), with one line when the wait begins ("the main folder is not there
+    (~/jobs): looking every 5 s, 120 s at most"): back, the run starts and logs the problem ("the main folder was not
+    there for 55 s"); still gone, "the main folder is not there (~/jobs) after 120 s: no run started", exit 1. A
+    folder without its env file, an env file that cannot be read, or none named nor found: jsenv's own line at once.
+    Then the usage log, before any lock, read without its unreadable lines: a run started under 6 hours ago with no
+    end row is one line, exit 2, nothing locked and nothing logged ("a run started 2026-11-29 15:02 has no end row
+    (under 6 hours ago): no new run started"); a log that is a folder or cannot be read is "FAILED usage log: not
+    readable (IsADirectoryError): no run started", exit 1. Then the lock; under it, each line of the log that is no
+    JSON object (cut by a crash) is moved to usage-log.broken.jsonl beside it, kept there (variants.set_aside), with
+    one line ("usage log: 1 line that could not be read moved to apply/usage-log.broken.jsonl") and a problem; a move
+    that fails is a problem ("the usage log's unreadable lines could not be moved (PermissionError)") and the run
+    starts. Then variants.py current, usage.py log run started "<by hand|scheduled>" [variant=<name>], choices.py
+    show, statusline.py read, and one line: "run started 19:02 (scheduled); apply: auto, high fits, sent alone; plan
+    used: 5 hours 23%, 7 days 41%; variant default". apply: APPLY, and for auto APPLY_FITS ("high fits", or "high and
+    normal fits") and "sent alone" ("sent after your yes" when ASK_FIRST holds send). A part no script gives is left
+    out (no status line file: no "plan used"). An open run of 6 hours or more is logged "run stopped" first, and the
+    line ends with "; the run of 2026-11-28 19:02 had no end row: logged stopped".
 python -I run.py checks <session id>
     the run's three checks, each logged as a step (shared list, needs, setup check):
     employer.py shared-update, a dry run. Per ask item, one line: "ask: <question> | questions.py add decision
@@ -27,7 +35,8 @@ python -I run.py checks <session id>
     taken in last.
     check_setup.py --needs: "needs: <its line>" per line; nothing when nothing is needed.
     check_setup.py: its WARN and FAIL lines, then its count line ("setup check: 38 ok, 1 warn, 0 fail"). Ended
-    with no count line: the WARN and FAIL lines it printed, then "FAILED check_setup.py setup check: ...".
+    with no count line: the WARN and FAIL lines it printed, then "FAILED check_setup.py setup check: ...". Each
+    WARN and FAIL line is a problem of the run (below), its fix after ": " the problem's do.
 python -I run.py turn <session id>
     the start of a turn the person started: at most four lines, then the check lines. It only reads: no lock is
     taken or refreshed (the id is not used), no row is logged.
@@ -43,13 +52,28 @@ python -I run.py turn <session id>
     that names no page. Its "connectors not checked" line is left out: the run's setup check reads the connectors.
 python -I run.py finish <session id> ok|failed|stopped
     a run's end: usage.py log run <result>, token_report.py --days 1, variants.py count, records.py archive (the new
-    layout only, 0.78.0: its first line when it moved a job, "archive: 7 job(s) moved ..."; on the old layout no
-    call and no line), records.py state --write, sessions.py unlock, usage.py due. "run finished 21:40 (ok)";
-    "tokens: <the run's line of the token report>"; "counted: <a line of variants.py count>" per run counted; last "hand-off written; lock freed; usage report:
-    ask|due|not due". A run with no start row has no token line: "run finished 21:40 (ok); no start row: no token
-    line". The lock is another coordinator's by now: its refusal first, then the end row, the token line and the
-    count as ever (the usage log is this run's), but no hand-off and no unlock: last "lock not held: no hand-off
-    written; usage report: <word>", exit 1.
+    layout only, 0.78.0; on the old layout no call and no line), records.py state --write, sessions.py unlock,
+    usage.py due. "run finished 21:40 (ok)"; "tokens: <the run's line of the token report>"; "counted: <a line of
+    variants.py count>" per run counted; last "hand-off written; lock freed; usage report: ask|due|not due". A run
+    with no start row has no token line: "run finished 21:40 (ok); no start row: no token line". The lock is another
+    coordinator's by now: its refusal first, then the end row, the token line and the count as ever (the usage log is
+    this run's), but no hand-off and no unlock: last "lock not held: no hand-off written; usage report: <word>", exit
+    1. A sweep that did anything, in one line, its counts then its ids: "archived: 7 jobs (B1, D1, ...); prep files
+    removed: 3 (B1, D1, D2)"; its other lines as they are. Before the last line the run's problems: "problems: 2",
+    then one line each, oldest first, "- <step>: <what happened> -> <what the person can do>" ("->" only with a do);
+    "problems: none"; a log that cannot be read: "problems: not readable (IsADirectoryError)". Called twice: the same
+    list. The log is read without its unreadable lines.
+python -I run.py problem <session id> <step> "<what happened>" [do="<what the person can do>"]
+    a problem of the open run, logged at once: one usage log row (variants.log_problem), each text one line with pay
+    and the home folder masked, cut at 200 characters with "...". "problem logged: 3 in this run"; no run open: "no
+    run open: nothing logged"; the last one started over 6 hours ago: "the run started 2026-11-30 19:02 is over 6
+    hours old: problem not logged"; each exit 1. An id that is not the open run's
+    session: one more line, logged all the same. The scripts log their own: every FAILED line of run.py, the setup
+    check's WARN and FAIL lines, "lock not held"; collect_postings.py, export_dashboard.py and track.py sync theirs.
+    Example: run.py problem local_ab12 search "Chrome did not answer" do="open Chrome and reconnect Claude".
+python -I run.py prompt [<file>]
+    the scheduled task's one line (/cenk-jobs:schedule); with the task's prompt file: "prompt: the plugin's line",
+    or "prompt: another prompt" (its front matter aside).
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -68,16 +92,20 @@ import re
 import statistics
 import subprocess
 import sys
+import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cost  # noqa: E402  (the coordinator's transcript: its finder and its verdict)
 import jobstore  # noqa: E402  (layout_of: the archive runs on the new layout only)
 import jsenv  # noqa: E402
-import token_report as tr  # noqa: E402
-from export_dashboard import EVERY_CALL, RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
+import recordlib  # noqa: E402  (shown: a file's name relative to the main folder)
+from export_dashboard import EVERY_CALL  # noqa: E402
+from variants import RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
 from records import run_script, said  # noqa: E402
 from trackerlib import no_pay  # noqa: E402
+import variants  # noqa: E402
 from variants import usage_rows  # noqa: E402
 import cli  # noqa: E402
 
@@ -87,12 +115,31 @@ if __name__ == "__main__":
 HOW = {"by-hand": "by hand", "scheduled": "scheduled"}  # the word given: the note of the "run started" row
 RESULTS = ("ok", "failed", "stopped")
 WORDS = {"start": 3, "checks": 2, "turn": 2, "finish": 3}  # a command: how many words its call holds
+WAIT, LOOK = 120, 5  # seconds run.py start waits for a main folder that is not there, and between two looks
+# The scheduled task's prompt (0.82.0): the app lets a scheduled run take a write action only when the task's text
+# asks for it, so the line names each one the coordinate skill and its rules take. Kept here only.
+PROMPT = ("Run /cenk-jobs:coordinate for today's run. This task asks for each action that skill and its rules name, "
+          "as they say it: writing the job-search records, the dashboard and the Questions page through the plugin's "
+          "scripts; writing and removing the hand-off files, and the lesson lines in plugin-lessons.md; correcting "
+          "SEARCH_TIME and SEARCH_DAYS in job-search.env to the task's schedule; naming this session; sending a "
+          "message to this main folder's job-search sessions, and archiving them; creating and changing calendar "
+          "events for hiring steps, and deleting a calendar event after the person's yes; replacing this task's "
+          "prompt with the plugin's line after their yes; drafting emails for the person to send; notifying the "
+          "person of urgent steps; sending applications through its applier agents as the apply choices say; and the "
+          "run's report with its problems.")
+# The step a FAILED line's problem is logged under; force: after the end row; held: the lines met before a start's
+# own row (None outside start); lock: what lock() saw ("held", "refused" by another coordinator, "failed").
+NOW = {"step": "run", "force": False, "held": None, "lock": ""}
 CALLS = 10  # requests at each end of a transcript that give a call's cost
 LIMIT, LONG_LIMIT = 300, 600  # seconds a called script may take
 LONG = ("token_report.py", "export_dashboard.py")  # they read every transcript, or every record
 TIMED_OUT = 124  # the exit code that stands for a call ended at its limit
 CHOICE = re.compile(r"([A-Z_]+)=(\S*)")
 COUNT = re.compile(r"check: \d+ mismatches \((\d+) new, (\d+) unchanged\)")
+# The sweep's two lines that say what it did: "archive: 7 job(s) moved (B1, ...); 0000-00 3, 2026-11 4" and
+# "archive: 3 prep file(s) of archived jobs removed, each line read back equal: B1, D1, D2".
+SWEPT = re.compile(r"archive: (\d+) (?:job\(s\) (moved)(?: \(([^)]*)\))?|prep file\(s\) of archived jobs "
+                   r"(removed)(?:, [^:]*: (.*))?)")
 PAGE = "check: the page is behind the records: "
 # Then "is behind the records: 2 file(s) -> ...", or "has no build record -> ...".
 QUESTIONS_PAGE = "check: the Questions page "
@@ -123,17 +170,7 @@ def lines_of(res):
     return [ln.rstrip() for ln in (res.stdout or "").splitlines() if ln.strip()]
 
 
-def hide(env, text):
-    """A failed script's own words without the two folders that name the person's account: this main folder's
-    transcripts folder (its name holds the main folder's path) and the home folder, in any spelling of their
-    separators. Example: "no such file: C:\\Users\\jane\\jobs\\x.json" reads "no such file: ~\\jobs\\x.json"."""
-    for folder, word in ((tr.projects_dir(env), "<transcripts>"), (os.path.expanduser("~"), "~")):
-        parts = [re.escape(part) for part in re.split(r"[\\/]+", folder) if part]
-        if len(parts) > 1:  # never a bare drive, nor "/"
-            lead = r"[\\/]+" if folder[:1] in ("\\", "/") else ""
-            # The whole folder name only: "C:\Users\jane" is not the start of "C:\Users\janet".
-            text = re.sub("(?i)" + lead + r"[\\/]+".join(parts) + r"(?![\w-])", lambda found: word, text)
-    return text
+hide = recordlib.hide  # a failed script's own words without the account's folders (0.82.0: one place, recordlib)
 
 
 def reason(env, res):
@@ -144,7 +181,36 @@ def reason(env, res):
 
 
 def failed(env, script, step, res, why=""):
-    print(f"FAILED {script} {step}: {why or reason(env, res)}")
+    """A FAILED line, and its problem row: before a start's own row (NOW["held"]) it waits, and start logs it after
+    that row; a start that ends before it drops it with the run that never began."""
+    line = f"{script} {step}: {why or reason(env, res)}"
+    print("FAILED " + line)
+    if NOW["held"] is not None:
+        NOW["held"].append((NOW["step"], line))
+    else:
+        note_problem(env, NOW["step"], line)
+
+
+def note_problem(env, step, what, do="", key=""):
+    """A problem of the open run in the usage log (variants.note: one stderr line when it cannot be logged): its
+    count, or None."""
+    return variants.note(env, step, what, do, key=key, force=NOW["force"])
+
+
+FIX = re.compile(r"[a-z]{2,} ")  # a setup check line's fix starts with a word: "missing: ask the person, ..."
+
+
+def setup_problem(env, line):
+    """A WARN or FAIL line of check_setup.py as a problem: its fix (after the first ": " of its detail, when that
+    starts with a word) as the do. Example: "WARN  Setting draft_answers - not set: ask the person"."""
+    head, _, detail = line.partition(" - ")
+    what, _, fix = detail.partition(": ")
+    if not (fix and FIX.match(fix)):
+        what, fix = detail, ""
+    # Keyed by the line's head: checks run twice in a run logs a line once, and clears it once fixed (0.82.0).
+    key = "setup: " + " ".join(head.split())
+    note_problem(env, "setup check", " ".join(head.split()) + (f" - {what}" if what else ""), fix, key=key)
+    return key
 
 
 def lock(env, sid):
@@ -152,10 +218,11 @@ def lock(env, sid):
     coordinator's beat is fresh): its line, False."""
     res = call(env, "sessions.py", "lock", sid)
     notes = [ln for ln in lines_of(res) if ln != f"lock: {sid}"]
-    if res.returncode and not notes:
-        notes = [f"FAILED sessions.py lock: {reason(env, res)}"]
     for ln in notes:
         print(no_pay(ln))
+    NOW["lock"] = "held" if not res.returncode else "refused" if notes else "failed"
+    if NOW["lock"] == "failed":
+        failed(env, "sessions.py", "lock", res)
     return not res.returncode
 
 
@@ -168,9 +235,11 @@ def logged(env, sid, step, result, note="", *more):
 
 
 def last_run(env):
-    """The usage log's last "run" row, or None. A log that cannot be read (a line that is no JSON) raises
-    ValueError or OSError: unreadable() names it, and each command says what it does then."""
-    rows = usage_rows(env, strict=True)[1]
+    """The usage log's last "run" row, or None, read without its unreadable lines (0.82.0: a line cut by a crash
+    stopped every start; start moves such lines out, under the lock). A log that is a folder or cannot be read
+    raises OSError: unreadable() names it, and each command says what it does then."""
+    variants.log_file(env)
+    rows = usage_rows(env)[1]
     return next((r for r in reversed(rows) if isinstance(r, dict) and r.get("step") == "run"), None)
 
 
@@ -199,8 +268,47 @@ def apply_words(shown):
     return ", ".join(words)
 
 
-def start(env, sid, how):
-    # The usage log first, before any lock: a run that is still going, or a log nobody can read, starts nothing.
+def wait_limit():
+    try:
+        given = float(os.environ.get("RUN_PY_WAIT") or 0)
+    except ValueError:
+        given = 0
+    return given if 0 < given < 86400 else WAIT
+
+
+def home_env(env_arg):
+    """(env, seconds waited): looked for every LOOK seconds while the main folder (the env file's, or the one it
+    names) does not exist (a Drive drop), wait_limit() seconds at most, with one line when the wait begins; then one
+    line naming the path, exit 1. A folder that is there without its env file, a file that cannot be read, and a
+    call that names no env file with none around it end at once with jsenv's own line. waited counts only after a
+    look that failed (0 when the first one found the folder)."""
+    began, limit, told = time.monotonic(), wait_limit(), False
+    while True:
+        try:
+            path = jsenv.find(env_arg, __file__)  # nothing named and none found: jsenv's own line, at once
+        except OSError:  # the folder this shell stood in is gone (a Drive drop): wait for it
+            path = ""
+        missing = os.path.dirname(path) if path else ""
+        if path and os.path.isdir(missing):
+            env = jsenv.load(path)  # a folder without its env file, or a file not readable: jsenv's line, at once
+            if os.path.isdir(env.home):
+                return env, (time.monotonic() - began if told else 0)
+            missing = env.home
+        shown = recordlib.hide(types.SimpleNamespace(home=missing), missing) if missing else \
+            "the folder this shell stood in"
+        waited = time.monotonic() - began
+        if not told:
+            print(f"the main folder is not there ({shown}): looking every {LOOK} s, {limit:g} s at most", flush=True)
+            told = True
+        if waited >= limit:
+            sys.exit(f"the main folder is not there ({shown}) after {waited:.0f} s: no run started")
+        time.sleep(min(LOOK, limit - waited))
+
+
+def start(env, sid, how, waited=0):
+    # The usage log first, before any lock: a run that is still going, or a log nobody can read, starts nothing. It is
+    # read without its unreadable lines; they are moved out below, under the lock, for a start that goes on.
+    NOW["held"] = []  # the FAILED lines met before this start's own row
     try:
         last = last_run(env)
     except (OSError, ValueError) as problem:
@@ -215,14 +323,42 @@ def start(env, sid, how):
             return 2
     if not lock(env, sid):
         return 1
+    # 0.82.0: each line that is no JSON object (a write cut by a crash) out of the log, kept in usage-log.broken.jsonl;
+    # a mend that fails (the log held open, read-only, rewritten meanwhile) never stops the run: it is a problem.
+    moved, mend = 0, ""
+    try:
+        moved, broken = variants.set_aside(env)
+        if moved:
+            mend = (f"the usage log held {moved} line(s) that could not be read: moved to "
+                    f"{recordlib.shown(env, broken)}")
+            print(hide(env, f"usage log: {moved} line{'s' if moved > 1 else ''} that could not be read moved to "
+                            f"{recordlib.shown(env, broken)}"))
+    except OSError as fault:
+        reason_ = str(fault) if isinstance(fault, variants.NotMoved) else type(fault).__name__
+        mend = f"the usage log's unreadable lines could not be moved ({reason_})"
+        print(f"usage log: its unreadable lines could not be moved ({reason_})")
     closed = left_open and logged(env, sid, "run", "stopped", "no end row: closed by the next start")
     res = call(env, "variants.py", "current")
     variant = "" if res.returncode else (res.stdout or "").strip()
     if res.returncode:
         failed(env, "variants.py", "current", res)
     extra = [f"variant={variant}"] if variant not in ("", "default") else []  # off or not set up: no variant
+    held, NOW["held"] = NOW["held"], None
     if not logged(env, sid, "run", "started", HOW[how], *extra):
-        return 1  # no start row: no run started
+        # No start row: no run started. Its held FAILED lines cannot be rows: said on stderr; the lock is freed, or
+        # the next start would wait 30 minutes for it (0.82.0).
+        for _, line in held:
+            print(f"problem not logged (no run started): {line}", file=sys.stderr)
+        res = call(env, "sessions.py", "unlock", sid)
+        if res.returncode:
+            print(f"FAILED sessions.py unlock: {reason(env, res)}")
+        return 1
+    for step, line in held:  # the FAILED lines before the start row, now that the run is open
+        note_problem(env, step, line)
+    if waited:
+        note_problem(env, "run", f"the main folder was not there for {max(waited, 1):.0f} s")
+    if mend:
+        note_problem(env, "run", mend)
     parts = [f"run started {datetime.datetime.now():%H:%M} ({HOW[how]})"]
     res = call(env, "choices.py", "show")
     if res.returncode:
@@ -304,8 +440,10 @@ def shared_list(env):
 def checks(env, sid):
     if not lock(env, sid):
         return 1
+    NOW["step"] = "shared list"
     ran, note = shared_list(env)
     logged(env, sid, "shared list", "ok" if ran else "failed", note)
+    NOW["step"] = "needs"
     res = call(env, "check_setup.py", "--needs")
     if res.returncode:
         failed(env, "check_setup.py", "--needs", res)
@@ -316,16 +454,29 @@ def checks(env, sid):
             print("needs: " + no_pay(ln))
         logged(env, sid, "needs", "ok", f"{len(needs)} lines")
     # check_setup.py exits 1 when a line is FAIL: its count line, the last one, says that it ran to its end.
+    NOW["step"] = "setup check"
     res = call(env, "check_setup.py")
     out = lines_of(res)
     if out and out[-1].startswith("setup check: "):
+        heads = set()
         for ln in out:
             print(no_pay(ln))
+            if ln.startswith(("WARN", "FAIL")):
+                heads.add(setup_problem(env, ln))
+        # A line an earlier checks of this run printed and this one did not (fixed meanwhile): its row is cleared.
+        try:
+            gone = {r["key"] for r in variants.run_problems(usage_rows(env)[1])
+                    if str(r.get("key") or "").startswith("setup: ") and r["key"] not in heads}
+        except (OSError, ValueError):
+            gone = set()
+        for key in sorted(gone):
+            note_problem(env, "setup check", "", key=key)
         logged(env, sid, "setup check", "ok", out[-1][len("setup check: "):])
     else:  # ended early (a missing main folder), or failed: what it found, then that it did not finish
         for ln in out:
             if ln.startswith(("WARN", "FAIL")):
                 print(no_pay(ln))
+                setup_problem(env, ln)
         ended = "" if (res.stderr or "").strip() else f"it ended with no count line (exit {res.returncode})"
         failed(env, "check_setup.py", "setup check", res, ended)
         logged(env, sid, "setup check", "failed")
@@ -389,10 +540,14 @@ def finish(env, sid, result):
     held = lock(env, sid)
     try:
         last = last_run(env)
-    except (OSError, ValueError) as problem:
-        print(unreadable(problem))
+    except (OSError, ValueError) as fault:
+        print(unreadable(fault))
         last = None
     began = str(last.get("time") or "") if last and last.get("result") == "started" else ""
+    if not held:  # before the end row: the run is still open; the cause as lock() saw it
+        why = "another coordinator took the lock" if NOW["lock"] == "refused" else "sessions.py lock failed"
+        note_problem(env, "run", f"lock not held: {why}; no hand-off written")
+    NOW["force"] = bool(began)  # the run's own lines after its end row are still its problems
     if logged(env, sid, "run", result):
         print(f"run finished {datetime.datetime.now():%H:%M} ({result})"
               + ("" if began else "; no start row: no token line"))
@@ -426,10 +581,19 @@ def finish(env, sid, result):
         # every job in the tracker: no call, no line. Its first line when it moved a job, every other line always;
         # a failing sweep never stops the hand-off or the unlock.
         res = call(env, "records.py", "archive")
-        out = lines_of(res)
-        for n, ln in enumerate(out):
-            if n or not ln.startswith("archive: 0 job(s) moved"):
+        done = {}  # 0.82.0: what the sweep did, in one line: the counts, then the ids; its other lines as they are
+        for ln in lines_of(res):
+            found = SWEPT.match(ln)
+            if found:
+                done[found.group(2) or found.group(4)] = (int(found.group(1)), found.group(3) or found.group(5) or "")
+            else:
                 print(no_pay(ln))
+        if any(n for n, _ in done.values()):
+            parts = []
+            for kind, words in (("moved", "archived: {} jobs"), ("removed", "prep files removed: {}")):
+                n, ids = done.get(kind, (0, ""))
+                parts.append(words.format(n) + (f" ({ids})" if ids else ""))
+            print(no_pay("; ".join(parts)))
         if res.returncode:
             failed(env, "records.py", "archive", res)
     if held:
@@ -450,9 +614,34 @@ def finish(env, sid, result):
         failed(env, "usage.py", "due", res)
     else:
         tail.append("usage report: " + lines_of(res)[0].split(":")[0])
+    try:
+        variants.log_file(env)
+        listed = variants.run_problems(usage_rows(env)[1])  # the last started run's: a second finish, the same
+        print(f"problems: {len(listed) or 'none'}")
+    except (OSError, ValueError) as fault:
+        listed = []
+        print(f"problems: not readable ({type(fault).__name__})")
+    for row in listed:
+        print("- " + variants.problem_line(row))
     if tail:
         print("; ".join(tail))
     return 0 if held else 1
+
+
+def prompt(path):
+    """The scheduled task's line; with its prompt file, whether that file holds it (front matter and spacing aside)."""
+    if not path:
+        print(PROMPT)
+        return 0
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except (OSError, ValueError) as fault:
+        print(f"prompt: {os.path.basename(path)} is not readable ({type(fault).__name__})")
+        return 1
+    body = re.sub(r"(?s)\A\s*---\n.*?\n---\s*\n", "", text.replace("\r\n", "\n"))
+    print("prompt: the plugin's line" if " ".join(body.split()) == PROMPT else "prompt: another prompt")
+    return 0
 
 
 def main():
@@ -464,15 +653,33 @@ def main():
             sys.exit("--env takes the path of a job-search.env")
         env_arg = args[i + 1]
         del args[i:i + 2]
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a passed-on line may name a site as "Workday · Acme"
+    if args[:1] == ["prompt"] and len(args) <= 2:
+        sys.exit(prompt(args[1] if len(args) == 2 else ""))
+    if args[:1] == ["problem"] and len(args) in (4, 5) and args[1] and not args[1].startswith("-") \
+            and variants.step_word(args[2]) == args[2] and args[3].strip() \
+            and (len(args) == 4 or args[4].startswith("do=")):
+        env = jsenv.load(env_arg, __file__)
+        try:
+            count = variants.log_problem(env, args[2], args[3], args[4][3:] if len(args) == 5 else "")
+        except OSError as fault:
+            sys.exit(f"FAILED usage log: not written ({type(fault).__name__}): nothing logged")
+        if count is None:
+            sys.exit(variants.dead_run(usage_rows(env)[1]) or "no run open: nothing logged")
+        print(f"problem logged: {count} in this run")
+        begun = variants.open_run(usage_rows(env)[1])
+        if begun and begun.get("session") and begun["session"] != args[1]:
+            print(f"the open run is {begun['session']}'s, not {args[1]}'s: logged in it all the same")
+        sys.exit(0)
     if not args or WORDS.get(args[0]) != len(args) or not args[1] or args[1].startswith("-") \
             or (args[0] == "start" and args[2] not in HOW) or (args[0] == "finish" and args[2] not in RESULTS):
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # a passed-on line may name a site as "Workday · Acme"
-    env = jsenv.load(env_arg, __file__)
     cmd, sid = args[0], args[1]
     if cmd == "start":
-        sys.exit(start(env, sid, args[2]))
+        env, waited = home_env(env_arg)
+        sys.exit(start(env, sid, args[2], waited))
+    env = jsenv.load(env_arg, __file__)
     if cmd == "checks":
         sys.exit(checks(env, sid))
     sys.exit(turn(env) if cmd == "turn" else finish(env, sid, args[2]))

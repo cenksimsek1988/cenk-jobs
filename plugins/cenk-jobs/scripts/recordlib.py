@@ -93,6 +93,26 @@ def shown(env, file):
     return (file if rel.startswith("..") else rel).replace("\\", "/")
 
 
+def projects_dir(env):
+    """This main folder's transcripts folder: <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<the main folder's path, each
+    character outside A-Z, a-z, 0-9 as "-">."""
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(base, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(env.home)))
+
+
+def hide(env, text):
+    """A text without the two folders that name the person's account: this main folder's transcripts folder (its
+    name holds the main folder's path) and the home folder, in any spelling of their separators. Example: "no such
+    file: C:\\Users\\jane\\jobs\\x.json" reads "no such file: ~\\jobs\\x.json"."""
+    for folder, word in ((projects_dir(env), "<transcripts>"), (os.path.expanduser("~"), "~")):
+        parts = [re.escape(part) for part in re.split(r"[\\/]+", folder) if part]
+        if len(parts) > 1:  # never a bare drive, nor "/"
+            lead = r"[\\/]+" if folder[:1] in ("\\", "/") else ""
+            # The whole folder name only: "C:\Users\jane" is not the start of "C:\Users\janet".
+            text = re.sub("(?i)" + lead + r"[\\/]+".join(parts) + r"(?![\w-])", lambda found: word, text)
+    return text
+
+
 def _read(file):
     """A file's bytes, None when it does not exist. Windows refuses the open for the moment another writer replaces
     the file: tried again for about a second (seen: one of two writers of one record ended in a traceback here)."""
@@ -318,7 +338,7 @@ def write_file(path, text, where=None):
     try:
         with open(tmp, "wb") as f:
             f.write(raw)
-        os.replace(tmp, path)
+        retried_replace(tmp, path)  # 0.82.0: a file held open a moment (Windows) is tried again, as a record's is
     except BaseException:
         _remove(tmp)
         raise
@@ -421,28 +441,37 @@ def _drop_tmps(tmps):
         _remove(tmp)
 
 
-def _replace(env, tmp, file, written):
-    """os.replace, tried for about a second while another program holds the file open (Windows); then STALE, exit 3,
-    naming the files of this write already written. Another fault: one line naming it, exit 1."""
+def retried_replace(tmp, file):
+    """os.replace, tried for about a second (REPLACE_TRIES) while another program holds the file open (Windows: a
+    PermissionError); then that error is raised. Another fault is raised at once."""
     for n in range(REPLACE_TRIES):
         try:
             os.replace(tmp, file)
             return
-        except PermissionError as problem:
-            if n + 1 < REPLACE_TRIES:
-                time.sleep(0.05)
-                continue
-            fault, code = problem, STALE_EXIT
-        except OSError as problem:
-            fault, code = problem, 1
-        already = f"; written: {', '.join(shown(env, f) for f in written)}" if written else ""
-        if code == STALE_EXIT:
-            sys.stderr.write(f"STALE: {shown(env, file)} cannot be written now ({type(fault).__name__}; another "
-                             f"program may hold it open): not written{already}: run the command again\n")
-        else:
-            sys.stderr.write(f"{shown(env, file)}: cannot be written ({type(fault).__name__}: "
-                             f"{fault.strerror or fault}): not written{already}\n")
-        raise SystemExit(code)
+        except PermissionError:
+            if n + 1 == REPLACE_TRIES:
+                raise
+            time.sleep(0.05)
+
+
+def _replace(env, tmp, file, written):
+    """os.replace, tried for about a second while another program holds the file open (Windows); then STALE, exit 3,
+    naming the files of this write already written. Another fault: one line naming it, exit 1."""
+    try:
+        retried_replace(tmp, file)
+        return
+    except PermissionError as problem:
+        fault, code = problem, STALE_EXIT
+    except OSError as problem:
+        fault, code = problem, 1
+    already = f"; written: {', '.join(shown(env, f) for f in written)}" if written else ""
+    if code == STALE_EXIT:
+        sys.stderr.write(f"STALE: {shown(env, file)} cannot be written now ({type(fault).__name__}; another "
+                         f"program may hold it open): not written{already}: run the command again\n")
+    else:
+        sys.stderr.write(f"{shown(env, file)}: cannot be written ({type(fault).__name__}: "
+                         f"{fault.strerror or fault}): not written{already}\n")
+    raise SystemExit(code)
 
 
 _LISTED = {}  # write_file: a folder -> its names at its first write in this process

@@ -147,8 +147,9 @@ folder>/job-search.env"`.
   started" row and one line), checks (the shared-list update's dry run, `check_setup.py --needs`,
   `check_setup.py`, each logged as a step), turn (a turn the person started, no row: the run due or not, the
   context and a hand-off's cost, the pages, the new check lines), finish (`ok|failed|stopped`: the end row, the
-  run's token line, the hand-off, the unlock, the usage report's word). A script that fails, or takes over 300
-  seconds: `FAILED <script> <step>: <line>`, and the others still run.
+  run's token line, the hand-off, the unlock, the usage report's word, the run's `problems:`), problem (one
+  problem of the run, logged at once), prompt (the scheduled task's text; with its file: the same or another). A
+  script that fails, or takes over 300 seconds: `FAILED <script> <step>: <line>`, and the others still run.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
   the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).

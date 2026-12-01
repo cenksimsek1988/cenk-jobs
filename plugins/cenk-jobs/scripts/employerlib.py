@@ -1160,6 +1160,31 @@ def valid_shared(cat, check):
                                           and bool(first_link(check.get("source_url"))))  # as counts() reads it
 
 
+def shared_check(now):
+    """A shared-list check as the person's record takes it: its fields as found, dated."""
+    update = dict(_found(now), checked=now.get("checked") or today())
+    if update["status"] == "flagged":
+        update.setdefault("level", "direct")  # valid_shared reads a shared check with no level as direct
+    return update
+
+
+def still_excluded(env, name, changes, rule_set):
+    """True when the employer's verdict is exclude now and stays exclude with all these changes of one shared-list
+    version applied together ([(category, the new check, or None: the list dropped it and their own stays)]): such
+    changes cannot move it, so nothing is asked. Example: two flagged categories both cleared: allow after: asked."""
+    checks = lookup(env, name, facts="flagged")
+    if decide(env, name, checks, rule_set)[0] != "exclude":
+        return False
+    after = dict(checks, **{cat: shared_check(now) for cat, now in changes if now is not None})
+    return decide(env, name, after, rule_set)[0] == "exclude"
+
+
+def stated(entry, check):
+    """Whether a check of the person's record is a finding they stated themselves (employer.py record --person): it
+    says so (by: person), or the entry's opinion comes from no decision (an older record --person)."""
+    return check.get("by") == "person" or bool(entry.get("opinion") and not entry.get("decisions"))
+
+
 def shared_update(env, new=None, apply=False):
     """Take in a version of the shared list (new; default data/blacklist.json) against the fingerprints of the one the
     person last took in (EMPLOYERS_DIR/shared-seen.json, shared_fingerprints). The first time there are none: only
@@ -1168,7 +1193,8 @@ def shared_update(env, new=None, apply=False):
         too; the old one goes to the history and each updated item is one line in the run report. A check the
         shared list dropped leaves theirs as it is (dropped);
       their opinion: one ask item per employer (every changed category in it), with their setting and a question for
-        the Questions page; a change their record already holds needs no question.
+        the Questions page; a change their record already holds needs no question, nor one whose level is unchanged
+        (0.82.0), and one that keeps an excluded employer excluded is applied as an update, never asked.
     Changes for employers not in their records, or (with no opinion of theirs) in a category they have no own check
     in, need nothing: lookup reads the shared list (shared_only). An employer with their opinion is asked about a
     change in any category. A check that fails valid_shared is left out (invalid). apply: write the
@@ -1189,7 +1215,7 @@ def shared_update(env, new=None, apply=False):
     rule_set = rules(env)
     labels = {c: s.get("label", c) for c, s in rule_set["categories"].items()}
     employers = checks_file(env).get("employers", {})
-    updates, asks = {}, {}
+    updates, asks, pending = {}, {}, {}  # pending: an opinion employer's changes, judged together below
     for name, aliases, cat, was, now in shared_changes(seen, new):
         if now is not None and not valid_shared(cat, now):
             out["invalid"] += 1  # never enters the records: no source, an unknown level or status, another category
@@ -1213,7 +1239,12 @@ def shared_update(env, new=None, apply=False):
         if own and _found(own) == _found(now):
             continue  # their record holds this version already: nothing to update or ask
         if has_opinion(entry):
-            asks.setdefault(entry_name, (entry, []))[1].append(item)
+            if now is not None and was == item["now"]:
+                continue  # the level is unchanged (0.82.0: "flagged direct -> flagged direct" was asked each run)
+            if own and stated(entry, own):
+                asks.setdefault(entry_name, (entry, []))[1].append(item)  # their own finding: never replaced unasked
+                continue
+            pending.setdefault(entry_name, (entry, []))[1].append((cat, item, now))
             continue
         if not own:
             out["shared_only"] += 1
@@ -1221,11 +1252,20 @@ def shared_update(env, new=None, apply=False):
         if now is None:
             out["dropped"] += 1  # the shared list says nothing now: their own check stays
             continue
-        update = dict(_found(now), checked=now.get("checked") or today())
-        if update["status"] == "flagged":
-            update.setdefault("level", "direct")  # valid_shared reads a shared check with no level as direct
-        updates.setdefault(entry_name, {})[cat] = update
+        updates.setdefault(entry_name, {})[cat] = shared_check(now)
         out["updated"].append(item)
+    # An employer with their opinion, judged once with all its changes (0.82.0): excluded now and still excluded
+    # after every one of them, they are applied, never asked; else each is asked.
+    for entry_name, (entry, changes) in pending.items():
+        if still_excluded(env, entry_name, [(cat, now) for cat, _, now in changes], rule_set):
+            for cat, item, now in changes:
+                if now is None:
+                    out["dropped"] += 1  # the shared list says nothing now: their own check stays
+                    continue
+                updates.setdefault(entry_name, {})[cat] = shared_check(now)
+                out["updated"].append(item)
+        else:
+            asks.setdefault(entry_name, (entry, []))[1].extend(item for _, item, _ in changes)
     # One question per employer with their opinion, naming every changed category: the page keeps one per employer.
     for entry_name, (entry, items) in asks.items():
         last = (entry.get("decisions") or [None])[-1]
@@ -1555,6 +1595,8 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
             check = {k: v for k, v in check.items() if k in ("fact", "basis", "quick", "checked")}
             check["status"] = "unknown"
         check.setdefault("checked", today())
+        if person:
+            check["by"] = "person"  # their own finding: a shared-list update asks before it replaces it (0.82.0)
         old = entry["checks"].get(cat)
         # An "unknown" never replaces a result someone already found (flagged or clear).
         if old and check.get("status") == "unknown":
@@ -1570,6 +1612,8 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
                 check["history"] = old["history"]
             if "own_level" not in check:
                 check.update({k: old[k] for k in OWN_FIELDS if k in old})
+            if old.get("by") and "by" not in check:
+                check["by"] = old["by"]  # their own finding found again by a screen stays theirs (0.82.0)
         entry["checks"][cat] = check
     if environment and replaces_environment(entry.get("environment"), environment):
         entry["environment"] = dict(environment, checked=today())

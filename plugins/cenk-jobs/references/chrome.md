@@ -44,6 +44,9 @@ connector is down. Their sign-ins are there, and a second browser loses them.
   navigated for each page, never one per posting, and closed as soon as its piece is done (a posting read, a Submit
   confirmed, a link handed over). `tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: close
   it when unused.
+- A session that starts appliers keeps one own tab open while an applier is still to start, and right before each
+  one calls `tabs_context_mcp` with `createIfEmpty`, so its group is there (an applier may not make it). Example:
+  a run that read LinkedIn keeps that tab until its last applier has started.
 - Before the final report or handoff: `tabs_context_mcp`, then close every own tab except a held `>>> ... <<<` tab;
   a group that holds filled forms is never closed, and its session is never archived (`held` lines,
   `handoff.md`; `filling.md`).

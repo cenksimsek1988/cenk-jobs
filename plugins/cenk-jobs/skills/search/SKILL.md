@@ -21,11 +21,13 @@ the tracker, and nothing is prepared or sent.
    by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
    read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
    without a model, in the order and with the filters its docstring gives; it adds the new postings to the tracker
-   with `found_by` and the row's `search` id.
+   with `found_by` and the row's `search` id. It is started in the background (with over a hundred searches it
+   takes over the shell tool's 10 minutes), its end is the notice, and it is never piped into `tail`, which hides its
+   progress lines. It saves a posting text a source's answer holds (Himalayas' description included).
    - Remote Rocketship, one row per country: `searches.py add "Remote Rocketship Italy" "<titles>"
      source=remoterocketship board=italy` (a title becomes its page, `tech=Java` adds a stack filter), read daily.
      Himalayas (`himalayas-search board=Italy`, up to 3 pages a term) finds postings only: the funnel applies on the
-     employer's own careers page (`../../references/sites/himalayas.md`: its texts are saved from Chrome). Boards and
+     employer's own careers page (`../../references/sites/himalayas.md`). Boards and
      `workable-search` are read weekly (`every=7`, their default; older rows: `searches.py every greenhouse 7`). We
      Work Remotely: `source=weworkremotely board=<category>` (none: the whole feed); Jobicy by tag: `tag=java,backend`.
    - With title rules that set `need` (`searches.py rules`), a row's terms at LinkedIn, Himalayas, Remotive, Workable,

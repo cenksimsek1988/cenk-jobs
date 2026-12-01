@@ -189,8 +189,11 @@ python -I track.py sync <journal.jsonl> [...]                             merge 
                                                                            these journals' jobs only, with one line
                                                                            counting the others; --all: every pending
                                                                            job's line; --no-funnel: no row (a tune
-                                                                           run)
-python -I track.py split [--apply]                                        split the tracker: one summary row per job
+                                                                           run). 0.82.0: the jobs it records unread
+                                                                           are one problem of the open run ("not read
+                                                                           in full: 2: 1 no text, 1 a summary only;
+                                                                           linkedin 1, himalayas-search 1: P1, P2")
+python -I track.py split [--apply]                                       split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
                                                                            A dry run prints the counts and bytes before
@@ -1104,6 +1107,8 @@ def sync(journals):
         g = counts["grades"]
         print(f"this run: {sum(g.values())} jobs fit-checked at {counts['fit_runs']} employers: "
               + ", ".join(f"{g[k]} {k}" for k in GRADE_ORDER if g.get(k)))
+    if UNREAD:
+        unread_problem(UNREAD, journals)
     mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
     queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
              for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
@@ -1155,6 +1160,37 @@ def grade_room(data, g):
 
 MAPPED = collections.Counter()  # platform_key values of a prepared file outside the list, mapped (0.67.0)
 VARIANTS = []  # the CV variants, read once a sync
+# The jobs this sync records "unread" (0.82.0): (id, cause, source), one problem row of the run at its end. The cause
+# from the fit result's read: none, summary; read in full and still unread: no requirements returned.
+UNREAD = []
+
+
+def unread_cause(result):
+    read = result.get("read", "full")
+    return ("no requirements returned" if read == "full" else "no text" if read == "none"
+            else "a summary only" if read == "summary" else "not read")
+
+
+def source_of(found_by):
+    """The source a job came from: "script:himalayas-search:Italy" -> "himalayas-search", "agent:acme" -> "acme"."""
+    parts = str(found_by or "").split(":")
+    return (parts[1] if parts[0] in ("script", "agent") and len(parts) > 1 else parts[0]) or "other"
+
+
+def unread_problem(found, journals):
+    """One problem row of the open run for the jobs a sync recorded unread: "not read in full: 17: 8 no text, 9 a
+    summary only; linkedin 6, acmeboard 11: P1, P2, ..." (variants.log_problem cuts it at 200 characters), keyed by
+    the journals: the same journal synced twice in a run is one row (0.82.0). A row that cannot be logged: one
+    stderr line (variants.note), and the sync goes on."""
+    import variants
+    causes = collections.Counter(c for _, c, _ in found)
+    sources = collections.Counter(s for _, _, s in found)
+    what = (f"not read in full: {len(found)}: " + ", ".join(f"{n} {c}" for c, n in causes.most_common()) + "; "
+            + ", ".join(f"{s} {n}" for s, n in sources.most_common()) + ": " + ", ".join(i for i, _, _ in found))
+    # The journals as the messages name them (a journal outside the main folder: the home folder as "~").
+    key = "unread: " + " ".join(recordlib.hide(env, recordlib.shown(env, os.path.abspath(j))) for j in journals)
+    variants.note(env, "screen", what, "read each in Chrome and save its text (fetch_jd.py <id> --posting --text "
+                                       "<file>), or it waits for the next run", key=key)
 
 
 def with_keys(prep):
@@ -1190,6 +1226,7 @@ def attach_prep(company, prep):
                 prep_job = choices.graded(pj, level, settings, long_shots, weak)
                 if prep_job.get("grade") == "unread" and job.get("status") == "found":
                     job["unread"] = today
+                    UNREAD.append((job["id"], unread_cause(pj), source_of(job.get("found_by"))))
                     continue
                 if "review" in prep_job and prep_job["review"] != "done" and prep_job.get("action") == "apply":
                     # The review step failed or was cut short: an unchecked letter or answer is never sent. A job not

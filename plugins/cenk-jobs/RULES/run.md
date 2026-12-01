@@ -6,13 +6,15 @@ A part of `RULES.md`. Read when you run the setup check, or create or refresh th
 
 A step of the run (/cenk-jobs:coordinate, "Each run"):
 
-1. `check_setup.py`, which `run.py checks` runs with the run's two other checks: fix or report each FAIL in one
-   line. Example: `FAIL Dashboard - not created yet: create it now, then offer to pin it`.
-2. Each connector, one cheap read call, once per run: Gmail `search_threads` (`pageSize` 1), Google Calendar
-   `list_calendars`, Google Drive (the main folder readable on disk, or the Drive connector), Claude in Chrome
-   `tabs_context_mcp` without `createIfEmpty`: any answer, "no tab group" included, means connected; with
-   `createIfEmpty` the call would open a window and a tab group. After the four reads, one write for the ones
-   that answered: `logins.py seen <id> <id> ...`. Example: `logins.py seen gmail calendar drive chrome`. One that
+1. `check_setup.py`, which `run.py checks` runs with the run's two other checks: each FAIL and WARN line is fixed
+   in the run, or stays a problem of the run (`run.py checks` logs each one). Example: `FAIL Dashboard - not
+   created yet: create it now, then offer to pin it`.
+2. Every connector row `logins.py show` lists, by the row's own id, one cheap read call, once per run: Gmail
+   `search_threads` (`pageSize` 1), Google Calendar `list_calendars`, Google Drive (the main folder readable on
+   disk, or the Drive connector), Claude in Chrome `tabs_context_mcp` without `createIfEmpty` (any answer, "no tab
+   group" included, means connected; with `createIfEmpty` it would open a window and a tab group), any other one a
+   read of its own tools. Then one write for the ones that answered: `logins.py seen <id> <id> ...`. Example: rows
+   `gmail` and `claude-chrome`: `logins.py seen gmail claude-chrome`. One that
    did not answer, or has no row yet: `logins.py set <id> connected|needs-reconnect "<what you saw>"
    kind=connector name=<Name> fix=<how>` (no answer is `needs-reconnect`: there is no "down"). Then
    `logins.py sync`. `LOGINS` is the one place login state lives. The export cannot call a connector: it names
@@ -74,7 +76,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   unchanged)`; the first one of a day prints every line; the connector line and each page line every time;
   `--check --all` prints every one; with "the Questions page is behind the records" from `questions.py build
   --check`), and the records' own faults by id (`records.py check`: shape, sent, waits, links, dupes, steps,
-  employer). Fix each in the same run, or name it in the run report. Example:
+  employer). Fix each in the same run; inside a run the export (not `--check`) logs the ones left as one problem
+  ("check lines: 15: ..."), which the report's Problems carries. Example:
   `check: to-do on an ended job: J3 (rejected 2026-11-10), 2 to-do(s) -> track.py todo J3 done all`.
 - The shared records change only by their scripts (`track.py`, `logins.py`, `questions.py`, `sessions.py`,
   `searches.py`, `employer.py`), never by hand: each write is checked and logged (recordlib.py, `changes.jsonl`).
@@ -84,6 +87,11 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   "written: <files>" names the files of that write already done: run the same command again. Either line again on
   the next run: name it in the run report (a file marked read-only gives "cannot be written now" every time).
   "written, not logged: <file>": the file is written, its changes.jsonl line is missing: nothing to run again.
+- A run started over 6 hours ago with no end row is dead: a problem for it is not logged, and says so in one line.
+- The usage log (`USAGE_LOG`): a line that is no JSON object (a write cut by a crash) is moved by `run.py start` to
+  `usage-log.broken.jsonl` beside it (under the lock), kept there, and is a problem of the run; the run starts,
+  also when the move fails (that is the problem then). A log that is a
+  folder stops the start in one line (`FAILED usage log: not readable (IsADirectoryError)`): move it away.
 - Logins: each person's own sites and connectors live in their `LOGINS` file; the Logins tab groups them in this
   order: Needs you (a connector, or a site jobs wait on, and not signed in; a site no job waits on is Not signed
   in), Signed in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and

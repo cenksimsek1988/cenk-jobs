@@ -46,6 +46,8 @@ pay figures or addresses (masked if they appear). It holds:
                 the person's own filters count as "custom"
   steps         how often each routine step ran and how it ended (log takes only a step of one or two short
                 lower-case words and the four result words; an older row's other text counts as "other")
+  problems      how many problems a run logged, by step (run.py problem; a step outside PROBLEM_STEPS counts as
+                "other"); never their text. stats prints the same
 A decline's why is one of ethics, relocation, pay, other, and its category one of the plugin's or "custom".
 The email goes to DEVELOPER_EMAIL as a Gmail draft; the person reads it and sends it.
 Add --env <job-search.env> anywhere to pick the env file.
@@ -64,6 +66,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
 import jsenv  # noqa: E402
+import recordlib  # noqa: E402
 import variants  # noqa: E402
 from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
 import cli  # noqa: E402
@@ -111,20 +114,11 @@ def append(row):
 
 
 def append_line(row):
-    """One row at the log's end, on a line of its own: a last line cut while written (no newline after it) is ended
-    first (0.81.1: the log is read past such a line now, and the new row was glued onto it, both lost)."""
-    os.makedirs(os.path.dirname(LOG), exist_ok=True)
-    cut = False
+    # A cut last line is ended first there (0.81.1). A log that is a folder or cannot be written: one line (0.82.0).
     try:
-        with open(LOG, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            if f.tell():
-                f.seek(-1, os.SEEK_END)
-                cut = f.read(1) != b"\n"
-    except FileNotFoundError:
-        pass
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(("\n" if cut else "") + json.dumps(row, ensure_ascii=False) + "\n")
+        variants.append_row(env, row)
+    except OSError as fault:
+        sys.exit(f"usage log: {recordlib.shown(env, LOG)} cannot be written ({type(fault).__name__}): nothing logged")
 
 
 def masker():
@@ -179,14 +173,32 @@ def scrub(value, mask, pay=False):
 
 
 RESULTS = ("started", "ok", "failed", "stopped")  # a step's result: only these words reach a report
-# A step's name: one or two short words, lower-case ("run", "setup check", "shared list"); free text ("call Jane at
-# Acme") is refused by log, and an older row's counts as "other" in a report.
-STEP = re.compile(r"[a-z][a-z0-9-]*( [a-z0-9-]+)?")
+# A step's name (variants.step_word): one or two short words, lower-case ("run", "setup check", "shared list"); free
+# text ("call Jane at Acme") is refused by log, and an older row's counts as "other" in a report.
+step_word = variants.step_word
 STAGES = ("pending", "approved", "rejected", "closed", "declined")  # a PIPELINE stage as a report names it
 
 
-def step_word(step):
-    return step if isinstance(step, str) and len(step) <= 30 and STEP.fullmatch(step) else "other"
+# The steps a problem is counted by in a report; any other step word (run.py problem takes any two short words,
+# which may be a name) counts as "other", so no free text leaves the computer.
+PROBLEM_STEPS = ("run", "shared list", "needs", "setup check", "gmail", "calendar", "sessions", "questions",
+                 "search", "screen", "plan", "apply", "prep", "folders", "dashboard")
+
+
+def problem_counts(log):
+    """{step: n} of the problem rows (run.py problem, and the scripts' own): their count only, never their text,
+    which can name an employer or a file. A keyed row counts once a run (variants.run_problems' rule)."""
+    out, start = collections.Counter(), []
+    for e in log + [{"step": "run", "result": "started"}]:
+        if e.get("step") == "run" and e.get("result") == "started":
+            out.update(r.get("in") if r.get("in") in PROBLEM_STEPS else "other" for r in variants.run_problems(start))
+            start = []
+        start.append(e)
+    return dict(out.most_common())
+
+
+def problems_line(counts):
+    return "Problems logged: " + (", ".join(f"{s} {n}" for s, n in counts.items()) or "none") + "."
 
 
 def entry_of(pipeline, job_id):
@@ -384,6 +396,7 @@ def report():
         "employers": scrub(employers, mask),
         "employer_rules": scrub(turned_down(jobs, pipeline), mask),
         "steps": scrub([{"step": s, "result": r, "count": n} for (s, r), n in sorted(steps.items())], mask),
+        "problems": [{"step": s, "count": n} for s, n in problem_counts(log).items()],  # counts only (0.82.0)
     }
     return out
 
@@ -404,7 +417,8 @@ def email_text(rep, attached=""):
              + (", ".join(f"{c} {n}" for c, n in flagged.most_common()) or "none") + ".",
              rules_line(rep["employer_rules"]),
              "Steps that did not end ok: " + (", ".join(f"{s['step']} {s['result']} x{s['count']}" for s in failed)
-                                              or "none") + ".", ""]
+                                              or "none") + ".",
+             problems_line({p["step"]: p["count"] for p in rep["problems"]}), ""]
     if attached:
         lines.append(f"The full report (JSON) is the file {attached}, attached to this email. It holds no name, "
                      "contact, CV, pay or address.")
@@ -503,4 +517,5 @@ elif cmd == "stats":
     st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
     block = turned_down(st.jobs("all"), st.pipeline("all"))
     print(rules_line(block))
+    print(problems_line(problem_counts(events())))
     print(json.dumps(block, ensure_ascii=False, indent=1))

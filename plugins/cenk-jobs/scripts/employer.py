@@ -40,7 +40,10 @@ python -I employer.py shared-update [--from <blacklist.json>] [--apply]
                                                         an employer with no opinion of theirs takes the new
                                                         findings; one they gave an opinion on (a decision, or a
                                                         record --person) is listed under ask, with a question for
-                                                        the Questions page. The first time only
+                                                        the Questions page, unless its level is unchanged (no
+                                                        ask) or its changes, judged together, keep it excluded
+                                                        (updated); a finding they stated is always asked. The
+                                                        first time only
                                                         the fingerprints are saved. A dry run without --apply; --from: another
                                                         file than the plugin's data/blacklist.json
 python -I employer.py alias "<saved name>" "<other name>"   the other name finds the saved employer from now on

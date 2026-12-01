@@ -6,6 +6,92 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.82.0] - 2026-12-01
+
+A run tells its problems: each is logged when it happens, `run.py finish` lists them, the report and the dashboard
+carry them. First noticed: a scheduled run met 19 problems and its report named 6 in full.
+
+### Added
+
+- `run.py problem <own id> <step> "<what happened>" [do="<what the person can do>"]`: one usage log row of the open
+  run (`variants.log_problem`), each text masked (pay, the home folder as `~`) and cut at 200 characters with
+  "...". Example: `problem logged: 3 in this run`; no run open: `no run open: nothing logged`, exit 1; a run
+  started over 6 hours ago (it died): `the run started 2026-11-30 19:02 is over 6 hours old: problem not logged`, for
+  `run.py problem` and a script's own row alike; an id that is not the open run's session: one more line. A row that
+  cannot be logged is one stderr line, `problem not logged (PermissionError): <what>` (`variants.note`).
+- Scripts log their own problems in a run: every `FAILED` line of `run.py` (one met before the start row is
+  logged right after it; `sessions.py lock` failing too), each WARN and FAIL line of the setup check (its fix as
+  the do; one row a line's head, whatever the number of checks, cleared when a later check no longer prints the
+  line), `lock not held: another coordinator took the
+  lock` or `lock not held: sessions.py lock failed`; `collect_postings.py`'s HELD source, "no Remote Rocketship
+  page" (do: `searches.py query <id> "<the other titles>"`), a search read in part, an end by one of its own exits,
+  and the new line `saved LinkedIn pages: 1 posting left out by its row's terms: "Product Designer" (row 12)` (a
+  posting whose place passes); the export's check lines as one row a run (`check lines: 15: folders not in the
+  index 15, no owner 6`; a line counts the job ids it names, else its leading number, else once); `track.py sync`'s
+  unread jobs as one row a journal (`not read in full: 17: 8 no text, 9 a summary only; linkedin 6, acmeboard 11:
+  P1, ...`). `collect_postings.py`'s last line is its own time: `took 742 s`.
+- `run.py finish` prints `problems: <n>` and one line each, oldest first (`- search: HELD jobicy: ... -> searches.py
+  release jobicy once it answers again`), or `problems: none` (`problems: not readable (<error>)` for a log that
+  cannot be read), before its last line; twice, the same list; the log read without its unreadable lines, so a
+  line cut during the run costs neither the list nor the token line. Its sweep in one line, its counts then its
+  ids: `archived: 7 jobs (B1, D1, ...); prep files removed: 3 (B1, D1, D2)`, in place of the two lines `archive: 7
+  job(s) moved (...)` and `archive: 3 prep file(s) of archived jobs removed, ...`.
+- The usage report and `usage.py stats` count problems by step (`"problems": [{"step": "search", "count": 2}]`,
+  `Problems logged: search 2, apply 1.`), never their text.
+- The dashboard: the run line counts the last run's problems (`Last run 2026-11-30 20:47 to 21:40: finished, 5
+  problems.`; none on the "no start recorded" line: the count would be another run's), and the page lists them
+  under it (`index.json` rows of group `problem`).
+- `run.py prompt`: the scheduled task's text, which names each write action a run takes (the app lets a scheduled
+  run take only those), the two it takes after the person's yes with that condition (deleting a calendar event,
+  replacing the task's prompt); `run.py prompt <file>`: `prompt: the plugin's line` or `prompt: another prompt`.
+
+### Changed
+
+- The coordinate skill's report: what was sent, then **Problems** (finish's lines as they stand, `Problems: none`),
+  what waits, what is next, the links; each funnel count names where the rest went.
+- A step that fails, is skipped, cut short, retried or done another way is logged at once (coordinate, RULES.md's
+  lesson line, RULES/run.md: each setup WARN and FAIL, every connector row by its own id, the check lines).
+- The search skill starts `collect_postings.py` in the background and never pipes it into `tail`.
+- A session that starts appliers keeps one tab and calls `tabs_context_mcp` with `createIfEmpty` right before each
+  (`references/chrome.md`).
+- `collect_postings.py` keeps a posting text a source's answer holds: the description of Himalayas, Himalayas
+  search, Workable search, Remotive, RemoteOK, Arbeitnow, Jobicy's `jobDescription`, as `<id>.md` in
+  `POSTINGS_DIR`, once (a summary or a text under 300 characters never; a file that exists is never written over:
+  a shorter text saved earlier stays). A source's list that is null or no list leaves the search not read and due,
+  as before (now by a ValueError of `feed_postings`, before by the TypeError the caller caught); an item that is no
+  object is passed over (before, the whole search was not read).
+- `EMPLOYER_CHECKS`: a check that `employer.py record --person` writes holds `"by": "person"`, kept when a screen
+  records the same finding again.
+
+### Fixed
+
+- `employer.py shared-update` asked about an employer the person excludes at each run (37 asks on 30 Nov): a change
+  whose level is unchanged (`flagged direct -> flagged direct`) asks nothing, and the changes of one version that
+  keep an excluded employer excluded, judged together, are updates. Example: Acme Arms, excluded, gets a climate
+  finding: no ask, recorded; two flagged categories both cleared: asked. A finding the person stated
+  (`record --person`) is always asked, never replaced unasked.
+- `run.py start` ended in a FileNotFoundError when the main folder was gone for a minute (a Drive drop): while the
+  main folder does not exist it looks every 5 s, 120 s at most (`RUN_PY_WAIT`), with one line when the wait begins
+  (`the main folder is not there (~/jobs): looking every 5 s, 120 s at most`), then starts and logs `the main folder
+  was not there for 55 s`, or ends in one line naming the path, exit 1. A folder without its env file, an env file
+  that cannot be read, and a call naming no env file with none around it end at once with jsenv's line.
+- A start that took the lock and could not write its start row kept the lock (the next start waited 30 minutes):
+  it frees it, says its held FAILED lines on stderr, and ends 1.
+- One usage log line that is no JSON object (a write cut by a crash) stopped every later `run.py start` (`FAILED
+  usage log: not readable (JSONDecodeError): no run started`) until a person mended the file. `run.py start` reads
+  the log without such lines, and under the lock, for a start that goes on, moves each to `usage-log.broken.jsonl`
+  beside the log (kept; a line among the file's last lines is not appended again), writes the log again without it
+  (started over when the log changed between its reads, 3 times), prints `usage log: 1 line that could not be
+  read moved to apply/usage-log.broken.jsonl`, logs a problem and starts; a move that fails is the problem `the usage log's unreadable lines could not be moved
+  (PermissionError)`, and the run starts. `recordlib.write_file` tries a replace again while the file is held open,
+  as a record's write does (`recordlib.retried_replace`). A log that is a folder is one `FAILED usage log:` line,
+  exit 1; `usage.py log` on it one line (before, a traceback). The 0.81.1 rule that ends a cut last line before a
+  new row lives in the log's one append (`variants.append_row`).
+- The usage report counts a problem by one of the plugin's step words; any other word (`run.py problem` takes any
+  two) counts as "other".
+- `hide` (the home and transcripts folders out of a line) and `projects_dir` are `recordlib`'s, which run.py,
+  token_report.py, the export and the problem rows use: a script that logs a problem no longer loads run.py.
+
 ## [0.81.1] - 2026-11-30
 
 The follow-ups of the bug hunt: what a fix of 0.81.0 needed in another owner's file, and the faults it listed and

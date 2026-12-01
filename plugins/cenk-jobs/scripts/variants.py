@@ -43,6 +43,7 @@ Add --env <job-search.env> anywhere to pick the env file.
 import datetime
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,7 +51,7 @@ sys.path.insert(0, HERE)
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import DETAILS, flat_jobs  # noqa: E402,F401
+from trackerlib import DETAILS, flat_jobs, no_pay  # noqa: E402,F401
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -82,12 +83,16 @@ def variants_file(env):
     return env.path("VARIANTS") if env.get("VARIANTS") else os.path.join(env.home, "apply", "variants.json")
 
 
+def usage_log(env):
+    return env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
+
+
 def usage_rows(env, strict=False):
     """(path, rows) of the usage log. A line that is no JSON object is left out: a cut last line (a write stopped
     mid-line) silently, any other named once on stderr. A line that is not UTF-8 is such a line (0.81.1: a
     UnicodeDecodeError ended every reader). strict (run.py start, which cannot tell then whether a run is open): a
     line that is no JSON, or not UTF-8, raises ValueError, as before."""
-    path = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
+    path = usage_log(env)
     if not os.path.isfile(path):
         return path, []
     with open(path, "rb") as fh:
@@ -109,9 +114,198 @@ def usage_rows(env, strict=False):
             rows.append(row)
         else:
             broken += 1
-    if broken:
+    if broken and path not in NOTED:  # once a process (0.82.0: a run's problems read the log at each row)
+        NOTED.add(path)
         print(f"{recordlib.shown(env, path)}: {broken} line(s) not a JSON object: left out", file=sys.stderr)
     return path, rows
+
+
+NOTED = set()  # the usage logs whose unreadable lines this process named
+
+
+def append_row(env, row):
+    """One row at the usage log's end, on a line of its own, its bytes by recordlib.utf8: the log is only appended
+    to. A last line cut while written (no newline after it) is ended first (0.81.1: the new row was glued onto it,
+    both lost). The log's one writer: usage.py log, run.py problem and the scripts' problems."""
+    path = usage_log(env)
+    raw = recordlib.utf8(json.dumps(row, ensure_ascii=False) + "\n", recordlib.shown(env, path))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "ab+") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell():
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                raw = b"\n" + raw
+        fh.write(raw)
+
+
+def unreadable_line(line):
+    """True for a usage log line that is no JSON object (cut while written, no UTF-8, another shape)."""
+    try:
+        return not isinstance(json.loads(line.decode("utf-8")), dict)
+    except ValueError:  # UnicodeDecodeError is a ValueError
+        return True
+
+
+class NotMoved(OSError):
+    """set_aside could not move the lines: the log changed under it at each try."""
+
+
+def log_file(env):
+    """The usage log's path, or OSError when it is there and no file (a folder): one line for each command."""
+    path = usage_log(env)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise IsADirectoryError(f"{path} is no file")
+    return path
+
+
+MEND_TRIES = 3
+
+
+def set_aside(env):
+    """run.py start's mend of the usage log (0.82.0), under the coordinator's lock and only for a start that goes on:
+    each line that is no JSON object is appended to usage-log.broken.jsonl beside it (kept, never deleted; a line
+    among the broken file's last lines is not appended again), then the log is written again without them
+    (recordlib.write_file: a tmp and a replace, the replace tried again while the file is held open). The log is
+    read twice: the second read, right before the write, must begin with the first one's bytes (rows appended
+    meanwhile are kept), else the mend starts over, MEND_TRIES times, then NotMoved. A row appended between the
+    second read and the replace is lost: that window is the time of the write itself. Returns (lines moved, the
+    broken file). A log that is a folder, cannot be read or cannot be written raises OSError. Example: a line cut
+    by a crash, moved; the run starts."""
+    path = log_file(env)
+    if not os.path.lexists(path):
+        return 0, ""
+    broken = os.path.join(os.path.dirname(path), "usage-log.broken.jsonl")
+    for _ in range(MEND_TRIES):
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        lines = [ln.rstrip(b"\r") for ln in raw.split(b"\n") if ln.strip()]
+        if lines and lines[0].startswith(b"\xef\xbb\xbf"):
+            lines[0] = lines[0][3:]
+        bad = [ln for ln in lines if unreadable_line(ln)]
+        if not bad:
+            return 0, ""
+        held = []
+        if os.path.isfile(broken):
+            with open(broken, "rb") as fh:
+                held = [ln.rstrip(b"\r") for ln in fh.read().split(b"\n") if ln.strip()][-len(bad):]
+        new = [ln for ln in bad if ln not in held]  # a mend that failed before wrote these already
+        if new:
+            with open(broken, "ab") as fh:  # first: a line is never lost, whatever stops the rest
+                fh.write(b"".join(ln + b"\n" for ln in new))
+        with open(path, "rb") as fh:
+            whole = fh.read()
+        if not whole.startswith(raw):
+            continue  # another writer rewrote the log meanwhile: read it again
+        more = [ln.rstrip(b"\r") for ln in whole[len(raw):].split(b"\n") if ln.strip()]
+        kept = [ln for ln in lines if not unreadable_line(ln)] + more
+        recordlib.write_file(path, "".join(ln.decode("utf-8", "replace") + "\n" for ln in kept))
+        return len(bad), broken
+    raise NotMoved("the log changed at each of 3 reads")
+
+
+# A step's name as usage.py log takes it: one or two short lower-case words ("run", "setup check").
+STEP = re.compile(r"[a-z][a-z0-9-]*( [a-z0-9-]+)?")
+
+
+def step_word(step):
+    return step if isinstance(step, str) and len(step) <= 30 and STEP.fullmatch(step) else "other"
+
+
+# A problem of a run (0.82.0): one usage log row, {"time", "event": "problem", "in": <step>, "what", "do", "session"},
+# written when it happens by the script that sees it, or by run.py problem. It belongs to the run whose "run started"
+# row comes before it; with no run open nothing is written. A row with a key stands for its kind in the run: the last
+# one of a key counts, and one whose what is empty clears it. Example: the export's "check lines" row.
+PROBLEM_CUT = 200
+RUN_HOURS = 6  # a run started this long ago with no end row did not finish (run.py start, the export, open_run)
+
+
+def problem_text(env, text):
+    """A problem's text as logged and shown: one line, pay figures and the home folder masked (run.py's hide), cut at
+    PROBLEM_CUT characters with "...". Example: "C:\\Users\\jane\\x.json gone" -> "~\\x.json gone"."""
+    text = no_pay(recordlib.hide(env, " ".join(str(text or "").split())))
+    return text if len(text) <= PROBLEM_CUT else text[:PROBLEM_CUT - 3].rstrip() + "..."
+
+
+def open_run(rows, now=None):
+    """The open run's "run started" row (the last run row is a start, and under RUN_HOURS old, as run.py start reads
+    a run: an older one died), else None."""
+    last = next((r for r in reversed(rows) if r.get("step") == "run"), None)
+    if not last or last.get("result") != "started":
+        return None
+    try:
+        began = datetime.datetime.fromisoformat(str(last.get("time"))[:19])
+    except ValueError:
+        return None
+    return last if (now or datetime.datetime.now()) - began < datetime.timedelta(hours=RUN_HOURS) else None
+
+
+def run_problems(rows):
+    """The problem rows of the last run (after its "run started" row), oldest first; of one key the last row only,
+    left out when its what is empty."""
+    start = max((n for n, r in enumerate(rows) if r.get("step") == "run" and r.get("result") == "started"),
+                default=None)
+    if start is None:
+        return []
+    found = [r for r in rows[start + 1:] if r.get("event") == "problem"]
+    last = {r["key"]: n for n, r in enumerate(found) if r.get("key")}
+    return [r for n, r in enumerate(found) if (not r.get("key") or last[r["key"]] == n) and r.get("what")]
+
+
+def problem_line(row):
+    """A problem as run.py finish and the dashboard show it: "<step>: <what> -> <do>" (no "->" without a do)."""
+    return f"{row.get('in') or 'other'}: {row.get('what') or ''}" + (f" -> {row['do']}" if row.get("do") else "")
+
+
+def log_problem(env, step, what, do="", key="", force=False):
+    """One problem row in the open run (force: the run's end row is written already, run.py finish's own lines).
+    Returns the run's problem count, or None when no run is open (nothing written). A keyed row equal to the run's
+    last one of that key is not written again."""
+    rows = usage_rows(env)[1]
+    start = open_run(rows)
+    if start is None and force:
+        start = next((r for r in reversed(rows) if r.get("step") == "run" and r.get("result") == "started"), None)
+    if start is None:
+        return None
+    row = {"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "event": "problem",
+           "in": step_word(step), "what": problem_text(env, what)}
+    row.update({"do": problem_text(env, do)} if do else {})
+    row.update({"key": key} if key else {})
+    row.update({"session": start["session"]} if start.get("session") else {})
+    mine = run_problems(rows)
+    if key:
+        begun = next(n for n, r in enumerate(rows) if r is start)
+        same = [r for r in rows[begun + 1:] if r.get("event") == "problem" and r.get("key") == key]
+        if (same[-1].get("what") if same else "") == row["what"]:
+            return len(mine)  # the run holds this already (or nothing to clear)
+    append_row(env, row)
+    return len(run_problems(rows + [row]))
+
+
+def note(env, step, what, do="", key="", force=False):
+    """log_problem for a script that goes on whatever happens: a row that cannot be written is one line on stderr
+    ("problem not logged (PermissionError): <what>"), never a stop. Returns log_problem's answer, or None."""
+    try:
+        count = log_problem(env, step, what, do, key, force)
+    except (OSError, ValueError, SystemExit) as fault:
+        kind = type(fault).__name__ if not isinstance(fault, SystemExit) else problem_text(env, fault.code)
+        print(f"problem not logged ({kind}): {problem_text(env, what)}", file=sys.stderr)
+        return None
+    if count is None and not force:
+        too_old = dead_run(usage_rows(env)[1])
+        if too_old:
+            print(too_old, file=sys.stderr)
+    return count
+
+
+def dead_run(rows):
+    """One line when the last run row is a start over RUN_HOURS old (a run that died: no problem goes to it), else
+    "". Example: "the run started 2026-11-30 19:02 is over 6 hours old: problem not logged"."""
+    last = next((r for r in reversed(rows) if r.get("step") == "run"), None)
+    if not last or last.get("result") != "started" or open_run(rows):
+        return ""
+    return f"the run started {str(last.get('time'))[:16].replace('T', ' ')} is over {RUN_HOURS} hours old: " \
+           "problem not logged"
 
 
 CLOSED_BY_NEXT = "no end row: closed by the next start"  # run.py start's note on the stopped row it logs
@@ -131,7 +325,6 @@ def runs(rows):
         elif start:
             end = r["time"]
             if r.get("note") == CLOSED_BY_NEXT:
-                from export_dashboard import RUN_HOURS  # a start this old with no end row did not finish
                 try:
                     cut = datetime.datetime.fromisoformat(start["time"][:19]) + datetime.timedelta(hours=RUN_HOURS)
                     end = min(end, cut.isoformat(timespec="seconds"))

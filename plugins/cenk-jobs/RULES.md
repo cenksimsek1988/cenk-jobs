@@ -53,7 +53,8 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 - A lesson about the plugin is one line in `plugin-lessons.md` in the main folder, and the work goes on. It holds
   no personal data: no names, employers, pay or answers. It names no employer and quotes nobody: "a sent job", "the
   person asked".
-  Example: `2026-11-10, apply: a Workday form times out after 15 minutes`.
+  Example: `2026-11-10, apply: a Workday form times out after 15 minutes`. A problem met in a run is also logged
+  (`run.py problem`): the lessons file is for the plugin's author, the report's Problems for the person.
 - The route of a lesson, an update or a fix: a sub-session sends it to the main session, which writes the line and
   passes it on (/cenk-jobs:coordinate).
 - A job-search session never starts a session in the plugin's repository.

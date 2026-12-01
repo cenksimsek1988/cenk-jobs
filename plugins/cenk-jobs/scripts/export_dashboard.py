@@ -63,7 +63,10 @@ upload needed), against the record --uploaded keeps beside the tracker (dashboar
 alone (meta:generated) is no change: index.json is listed for upload only when its other rows differ.
 Writes, in <out dir>:
   index.json         the root: one row per headline count (stages, actions by kind, logins needing action) and the
-                     export time. The page's tiles read only this, so it opens fast.
+                     export time. The page's tiles read only this, so it opens fast. 0.82.0: the run line names the
+                     last run's problems ("finished, 5 problems"), and each is a row, group "problem" ("problem:1",
+                     its label "<step>: <what> -> <do>"); inside a run the check lines are one problem ("check lines:
+                     15: folders not in the index 15, no owner 6"); --check logs none.
   applications.json  one row per application, keyed by the tracker's job id: company, role, stage, applied, where,
                      CV, folder, reminder (a date, running jobs only), again ("re-application of <id>"), ended. With
                      APPLICATIONS_DIR/index.json (build_app_folders.py writes it): every job the build gives a
@@ -152,7 +155,7 @@ OK_LOGIN = ("connected", "signed-in")
 NO_ACTION = OK_LOGIN + ("excluded",)
 LOGIN_CHECK_DAYS = 3  # a sign-in older than this is a check line; with no run recorded it also reads "not checked since"
 IDLE_DAYS = 7  # Moving forward with nothing done, coming or awaited for this long is a check line
-RUN_HOURS = 6  # a run started this long ago with no end row did not finish
+from variants import RUN_HOURS  # noqa: E402  (a run started this long ago with no end row did not finish)
 # Do now's kinds, in their order: (group, rank in the group). Urgent (it expires), the sessions to answer, working
 # (the person waits), everything else by deadline and age, then Claude's own queue. Every kind is counted.
 KINDS = {"urgent": (0, 0), "session": (1, 0), "working": (2, 0), "late": (3, 0), "task": (3, 1), "click": (3, 2),
@@ -265,6 +268,9 @@ def run_line(env, now=None):
     "Running now". Example: started 16 Nov 22:25, ok 22:57, then an "ok" on 18 Nov 01:34 alone: "Last run ended
     2026-11-18 01:34: finished; no start recorded"."""
     rows = run_rows(env)
+    # The last run's problems (0.82.0): their count after its state. Example: "finished, 5 problems".
+    count = len(run_problems(env))
+    more = f", {count} problem{'s' if count != 1 else ''}" if count else ""
     # SEARCH_DAYS is what /cenk-jobs:schedule wrote from the task's real schedule: this script cannot read the task.
     days = (env.get("SEARCH_DAYS") or "weekdays").strip()
     if days.lower() == "none":
@@ -282,16 +288,46 @@ def run_line(env, now=None):
         start = before[-1] if before and before[-1].get("result") == "started" else None
         word = "finished" if last.get("result") == "ok" else (last.get("result") or "ended")
         if start is None:
-            return f"Last run ended {when(last)}: {word}; no start recorded. " + nxt
+            return f"Last run ended {when(last)}: {word}; no start recorded. " + nxt  # no count: it is another run's
         end = last["time"][11:16] if last["time"][:10] == start["time"][:10] else when(last)
-        return f"Last run {when(start)} to {end}: {word}. " + nxt
+        return f"Last run {when(start)} to {end}: {word}{more}. " + nxt
     try:
         began = datetime.datetime.fromisoformat(last["time"][:19])
     except ValueError:
         began = None
     if began and now and now - began > datetime.timedelta(hours=RUN_HOURS):
-        return f"Last run started {when(last)}: no end recorded. " + nxt
-    return f"Running now, since {when(last)}. " + nxt
+        return f"Last run started {when(last)}: no end recorded{more}. " + nxt
+    return f"Running now, since {when(last)}{more}. " + nxt
+
+
+def run_problems(env):
+    """The last run's problems (variants.run_problems), oldest first."""
+    import variants
+    return variants.run_problems(variants.usage_rows(env)[1])
+
+
+JOB_ID = re.compile(r"[A-Z][0-9A-Za-z]*\d[0-9A-Za-z]*")  # a job id: J3, P1a2b3c4d (a records.py line "J3: ...")
+LEAD = re.compile(r"\d+(?= |$)")  # "folders not in the index: 15 (...)": a count, never a date
+
+
+def check_kinds(lines):
+    """The export's check lines in one problem text: "check lines: 3: no owner 6, past due 1, records 1". A kind is a
+    line's text before ": " ("records" for a records.py line "J3: ..."); a line counts the distinct job ids it names
+    before a command or a quoted text, else its leading number, else once. Example: 'past due: J9 "call Acme, Beta"'
+    counts 1."""
+    kinds = {}
+    for line in lines:
+        head, sep, rest = line.partition(": ")
+        if not sep or len(head) > 60:
+            head, rest = "other", ""
+        elif JOB_ID.fullmatch(head):
+            head, rest = "records", ""
+        part = rest.split(" -> ")[0].split(' "')[0]
+        named = {w for w in re.findall(r"[\w-]+", part) if JOB_ID.fullmatch(w)}
+        lead = LEAD.match(rest)
+        kinds[head] = kinds.get(head, 0) + (len(named) or (int(lead.group(0)) if lead else 1))
+    return f"check lines: {len(lines)}: " + ", ".join(f"{k} {n}" for k, n in
+                                                     sorted(kinds.items(), key=lambda kv: -kv[1]))
 
 
 def dates(text):
@@ -371,8 +407,8 @@ def own_line(env, fault):
     transcripts folder as "<transcripts>" (run.py's hide, as its FAILED line), pay figures as "[private]"; "" for any
     other fault (its kind is named instead). Example: "REDACT_FILE names ~\\jobs\\gone.txt, which does not exist"."""
     if isinstance(fault, SystemExit) and isinstance(fault.code, str):
-        import run as run_script
-        return no_pay(run_script.hide(env, fault.code))
+        import recordlib
+        return no_pay(recordlib.hide(env, fault.code))
     return ""
 
 
@@ -788,9 +824,10 @@ def folder_lines(extra, counted, by_id, cap=None):
     return out
 
 
-def build(env, now, calendar=None, cap=None):
+def build(env, now, calendar=None, cap=None, log=False):
     """([(file name, rows)], [check lines], the one-line summary): the seven files and what in the records disagrees
-    with them. Writes nothing. cap: how many jobs a folder line names (None: every one)."""
+    with them. Writes nothing; log (0.82.0): inside a run its check lines are one problem of the run (keyed: one row a
+    run, written again when they change, cleared when none is left), before the index takes the run's problems."""
     checks = []
     root = env.path("APPLICATIONS_DIR")
     today = now.date().isoformat()
@@ -1205,6 +1242,10 @@ def build(env, now, calendar=None, cap=None):
     bare = [x["employer"] for x in excluded if not x.get("source")]
     if bare:
         checks.append(f"excluded employers without a source: {', '.join(bare)}")
+    if log:
+        import variants  # a row that cannot be logged: one stderr line (variants.note), and the export goes on
+        variants.note(env, "dashboard", check_kinds(checks) if checks else "",
+                      "export_dashboard.py --check --all: each line with its fix" if checks else "", key="check lines")
 
     # Urgent first (it expires), then the sessions to answer, in their order, then "working" (Claude or a session is
     # on it: the person waits), then by deadline (a past one on top), then the rows of a session's jobs in the
@@ -1230,6 +1271,10 @@ def build(env, now, calendar=None, cap=None):
               {"key": "meta:calendar_color", "group": "meta", "label": str(env.get("CALENDAR_COLOR") or "3"), "n": 0},
               {"key": "meta:calendar_prefix", "group": "meta",
                "label": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(), "n": 0}]
+    # The last run's problems (0.82.0), one row each under the header's run line, masked when they were logged.
+    import variants
+    index += [{"key": f"problem:{n}", "group": "problem", "label": variants.problem_line(row), "n": n}
+              for n, row in enumerate(run_problems(env), 1)]
 
     files = list(zip(FILES, (index, apps, steps, actions, login_rows, excluded, session_rows)))
     return files, checks, (f"{len(apps)} applications, {len(steps)} steps, {len(actions)} actions, "
@@ -1418,7 +1463,7 @@ def main():
             print(f"never recorded as uploaded: {' '.join(never)}")
         return
     quiet = "--check" in flags and not every  # only the new lines, and a folder line names FOLDER_IDS jobs at most
-    files, checks, summary = build(env, now, calendar, FOLDER_IDS if quiet else None)
+    files, checks, summary = build(env, now, calendar, FOLDER_IDS if quiet else None, log="--check" not in flags)
     # The lines that name a page come first, and --check prints them at every call: each asks for a refresh.
     pages = page_check(given["--page"]) if "--page" in given else []
     behind = []

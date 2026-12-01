@@ -57,7 +57,8 @@ took in (example: `"defence": "flagged direct 1a2b3c4d5e6f"`). Each run, in this
 person never gave an opinion on follows the new version: the new check replaces their own one in that category, a
 retraction too (flagged to clear), the old one goes to the history, and each `updated` item is one line in the run
 report. An employer with their `opinion` (a decision, or a finding they stated: `employer.py record ... --person`)
-gets one question for all its changed categories; a change their record already holds needs none. Then
+gets one question for all its changed categories; a change their record holds, or with its level unchanged, needs
+none; changes judged together that keep it excluded are `updated` items; a finding they stated is always asked. Then
 `recheck-running`.
 Example: "Shared list update for Acme Corp: Defence industry: flagged indirect -> flagged direct. Your setting: allow
 since 2026-11-10. Allow, or exclude?"

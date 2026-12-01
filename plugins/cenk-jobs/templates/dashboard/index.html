@@ -38,6 +38,7 @@
 @media (max-width: 900px) { #dash-root .ja-wide { display: none; } }
 @media (max-width: 600px) { #dash-root .ja-pill { white-space: normal; } }
 #dash-root td.ja-empty { color: var(--color-fg-muted); font-style: italic; }
+#dash-root .ja-problems { margin: var(--cds-gap-xs) 0 0; padding-left: 1.2em; color: var(--color-warn); font-size: var(--cds-font-size-caption); }
 #dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; } }
 :root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; }
@@ -56,6 +57,7 @@
     <h1>Job applications</h1>
     <p>Urgent, do it now (it expires): <b data-draw="h-urgent" data-source="do_counts" data-field="n" data-where="kind=urgent">—</b>. Sessions waiting on your answer (Answer first, in that order): <b data-draw="h-session" data-source="do_counts" data-field="n" data-where="kind=session">—</b>. In progress, wait (Claude or a session with you is on it): <b data-draw="h-working" data-source="do_counts" data-field="n" data-where="kind=working">—</b>. For you now: sign-ins and clicks <b data-draw="h-click" data-source="do_counts" data-field="n" data-where="kind=click">—</b>, other things to do <b data-draw="h-todo" data-source="do_counts" data-field="n" data-where="kind=todo">—</b>, questions <b data-draw="h-info" data-source="do_counts" data-field="n" data-where="kind=info">—</b>, tasks on a deadline <b data-draw="h-task" data-source="do_counts" data-field="n" data-where="kind=task">—</b>, past due (tell Claude: done, or missed) <b data-draw="h-late" data-source="do_counts" data-field="n" data-where="kind=late">—</b>. Applications waiting on an employer (see Hiring steps): <b data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</b>. Claude's next: <b data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</b>. Built from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
     <p class="ja-run"><b data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</b></p>
+    <ul class="ja-problems" data-draw="h-problems" data-source="index"></ul>
     <p data-draw="h-questions" data-source="index" data-field="label" data-where="key=meta:questions"></p>
   </header>
 
@@ -388,6 +390,12 @@ const kindCount = (kind) => (el) => {
 dash.draw('h-generated', indexValue('meta:generated', 'label'));
 // Is a run going? Started and finished rows from the usage log, and the next scheduled run.
 dash.draw('h-run', indexValue('meta:run', 'label'));
+// The last run's problems under it, oldest first (index rows of group "problem"): "<step>: <what> -> <do>".
+dash.draw('h-problems', (el) => {
+  const d = dash.data('index');
+  const rows = d.status === 'ok' ? d.data.filter((r) => r.group === 'problem').sort((a, b) => a.n - b.n) : [];
+  el.replaceChildren(...rows.map((r) => { const li = document.createElement('li'); li.textContent = String(r.label); return li; }));
+});
 // The person's own Questions page (an artifact of its own, QUESTIONS_PAGE in job-search.env). The element starts
 // visible and empty, never `hidden`: the dashboard draws only what is shown, so a hidden one would never appear.
 const questionsLink = (before, label, after) => (el) => {
