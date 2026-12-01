@@ -136,6 +136,8 @@ ROWS = [
     R("records.py", ["check"], REC + (L, Q, SE, EC, SR)),
     R("records.py", ["archive"], (T, CL), w=True),
     R("records.py", ["reopen", "J2"], (T,), w=True),
+    R("records.py", ["prep", "J3", "keep"], (T,), w=True, x=1,
+      why="the old layout holds no prep files; on the new, J3's row names none: one line each, nothing written"),
     # --- questions.py ---
     R("questions.py", ["add", "general", "Which team first?"], REC + (Q, CL), w=True),
     R("questions.py", ["list"], (Q,)),

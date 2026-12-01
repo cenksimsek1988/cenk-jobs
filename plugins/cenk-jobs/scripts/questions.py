@@ -343,6 +343,17 @@ def asked_again(qid, fresh):
     return fresh
 
 
+def answered(given, entry):
+    """The job's prepared answer to write: entry, or the answer it holds to that question already when that is entry
+    but for its date (0.84.0): the same answer recorded again keeps its first date, so a write cut short and run again
+    on another day gives the prep file's own content. Example: {"question": "Can you travel?", "answer": "Yes",
+    "date": "2026-11-30", "source": "Questions page"} stays as it is when "Yes" comes again on 2026-12-01."""
+    def but_date(a):
+        return {k: v for k, v in a.items() if k != "date"} if isinstance(a, dict) else a
+    held = next((a for a in given if isinstance(a, dict) and a.get("question") == entry["question"]), None)
+    return held if held is not None and but_date(held) == but_date(entry) else entry
+
+
 def page_doc(q, jobs):
     last = (q.get("earlier") or [None])[-1]
     doc = {"kind": q["kind"], "text": q["text"], "detail": q.get("detail", ""), "source": q.get("source", ""),
@@ -647,16 +658,12 @@ else:  # record, answer
 
     def flush():
         """Write what this run changed so far: before a script rewrites the tracker, before stopping, at the end.
-        The tracker, QUESTIONS and the master record go together: every base is checked before the first write."""
+        The tracker, QUESTIONS and the master record go together as one write (the store's save_with, 0.84.0): every
+        base and check before the first file."""
         global QBASE, MBASE
-        # before: the new layout writes its prep files in plan(), after these bases (the old side checks them below).
-        before = [("questions", QBASE, data)] + ([("career", MBASE, master)] if changed["master"] else [])
-        writes = (TST.plan(before=before) if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
-            + ([("career", master, MBASE, ())] if changed["master"] else [])
-        bases = recordlib.save_many(env, writes, "questions.py")
-        if changed["tracker"]:
-            TST.saved(bases[0])
-        QBASE = bases[1 if changed["tracker"] else 0]
+        others = [("questions", data, QBASE, ())] + ([("career", master, MBASE, ())] if changed["master"] else [])
+        bases = TST.save_with(others) if changed["tracker"] else recordlib.save_many(env, others, "questions.py")
+        QBASE = bases[0]
         MBASE = bases[-1] if changed["master"] else MBASE
         changed.update(tracker=False, master=False)
         for name, lines in later.items():
@@ -810,7 +817,8 @@ else:  # record, answer
                 for row in [jobs[j] for j in q.get("jobs", []) if j in jobs]:
                     job = TST.full(row)  # a split row: the detail with the prep is merged in
                     given = job.setdefault("prep", {}).setdefault("answers", [])
-                    given[:] = [a for a in given if a.get("question") != q["text"]] + [dict(entry, answer=label, question=q["text"])]
+                    given[:] = [a for a in given if a.get("question") != q["text"]] \
+                        + [answered(given, dict(entry, answer=label, question=q["text"]))]
                     TST.put(row, job)  # the base checked before a split row's detail file is written
                     changed["tracker"] = True
             for job_id in q.get("jobs", []):
@@ -829,7 +837,8 @@ else:  # record, answer
                 row = jobs[job_id]
                 job = TST.full(row)  # a split row: the detail with the prep is merged in
                 answers = job.setdefault("prep", {}).setdefault("answers", [])
-                answers[:] = [a for a in answers if a.get("question") != q["text"]] + [dict(entry, question=q["text"])]
+                answers[:] = [a for a in answers if a.get("question") != q["text"]] \
+                    + [answered(answers, dict(entry, question=q["text"]))]
                 TST.put(row, job)  # the base checked before a split row's detail file is written
             changed["tracker"] = True
             go_on += held

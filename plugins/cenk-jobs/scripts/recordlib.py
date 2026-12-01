@@ -33,9 +33,11 @@ check and the write hold the file's lock (locked, below): a second writer waits,
 STALE; the system frees a killed writer's lock; the empty <file>.lock stays beside the record. A changes.jsonl held
 open for about a second: "written, not logged: <file>", and the write goes on. A write whose data
 equals the file's is no write: nothing is written or logged. A command that writes two files saves them with
-save_many: every base and every change is checked before the first write. A writer that writes detail files before
-the main file calls check_base first. rev counts the log's lines; two writers of different files at the same moment
-may log one rev twice.
+save_many: every base and every change is checked before the first write. save_many is checked, then written: a
+writer that writes files of its own between the two (jobstore's save_with: the prep files) calls them under the lock
+of every file (0.84.0), and passes written the files it wrote, which a fault then names. A writer that writes detail
+files before the main file calls check_base first. rev counts the log's lines; two writers of different files at the
+same moment may log one rev twice.
 """
 import contextlib
 import copy
@@ -391,12 +393,6 @@ def write_file(path, text, where=None):
         raise
 
 
-def encodable(env, kind, data):
-    """utf8 on a kind's data as a write would hold it: a check before a writer writes files ahead of save_many
-    (jobstore's plan writes prep files first)."""
-    utf8(json.dumps(data, ensure_ascii=False), shown(env, path(env, kind)))
-
-
 def save(env, kind, data, base, script, ids=(), indent=2, was=None):
     """Write data as the kind's file when its base is unchanged; returns the new fingerprint (see the module doc).
     was: {id: row} to compare with for ids the file lacks (0.81.1: an archived job taken back is checked only in the
@@ -413,10 +409,13 @@ def save_many(env, writes, script, indent=2):
     change is checked before the first write. Each file's lock is held from the base check to its log line (0.81.0:
     two writers that overlapped both passed the check)."""
     with locked(env, *(path(env, kind) for kind, *_ in writes)):
-        return _save_many(env, writes, script, indent)
+        return written(env, checked(env, writes, indent), script)
 
 
-def _save_many(env, writes, script, indent):
+def checked(env, writes, indent=2):
+    """save_many's check phase, for a caller that holds the lock of every file of writes (locked) and writes files of
+    its own before the records (0.84.0: jobstore's save_with, the prep files): each base (STALE, exit 3), each change
+    (REFUSED, exit 1), each text's encoding, file by file; nothing is written. Returns the plans written takes."""
     plans = []
     for kind, data, base, ids, *was in writes:
         file = path(env, kind)
@@ -436,6 +435,13 @@ def _save_many(env, writes, script, indent):
         text = _text(data, _style(raw, indent))
         utf8(text, shown(env, file))  # a lone surrogate: one line, before the first tmp (0.81.1)
         plans.append((file, text, every))
+    return plans
+
+
+def written(env, plans, script, before=()):
+    """save_many's write phase, under the same lock as checked (which gave plans): every tmp first, then the replaces
+    one after another, each with its change-log line. Returns each file's new fingerprint, in plans' order. before:
+    the files this write wrote already (the prep files): a fault names them, never "nothing written" (0.84.0)."""
     # Every tmp first, then the replaces one after another: a fault before the first replace writes nothing.
     writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, _ in plans if text is not None]
     made = []
@@ -448,13 +454,14 @@ def _save_many(env, writes, script, indent):
                 f.write(text)
     except OSError as problem:  # a read-only folder, a full disk, a path too long: not a moment's lock
         _drop_tmps(made)
+        already = f"not written; written: {', '.join(shown(env, f) for f in before)}" if before else "nothing written"
         sys.stderr.write(f"{shown(env, file)}: cannot be written ({type(problem).__name__}: "
-                         f"{problem.strerror or problem}): nothing written\n")
+                         f"{problem.strerror or problem}): {already}\n")
         raise SystemExit(1)
     except BaseException:  # an exit or an interrupt: the tmp files hold the rows
         _drop_tmps(made)
         raise
-    done, written = [], []
+    done, written = [], list(before)
     by_file = {file: tmp for file, _, tmp in writing}
     try:
         for file, text, every in plans:
@@ -507,10 +514,14 @@ def _replace(env, tmp, file, written):
     try:
         retried_replace(tmp, file)
         return
-    except PermissionError as problem:
-        fault, code = problem, STALE_EXIT
     except OSError as problem:
-        fault, code = problem, 1
+        not_written(env, file, problem, written)
+
+
+def not_written(env, file, fault, written):
+    """The one line of a file this write could not write, after the files in written (0.84.0: also a prep file, and
+    the prep files before a record): a PermissionError (held open) is STALE, exit 3; another fault exit 1."""
+    code = STALE_EXIT if isinstance(fault, PermissionError) else 1
     already = f"; written: {', '.join(shown(env, f) for f in written)}" if written else ""
     if code == STALE_EXIT:
         sys.stderr.write(f"STALE: {shown(env, file)} cannot be written now ({type(fault).__name__}; another "

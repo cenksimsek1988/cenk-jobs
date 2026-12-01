@@ -33,7 +33,9 @@ folder>/job-search.env"`.
   check (the records' faults by id: shape, sent, waits, links, dupes, steps, employer): each writes nothing; state
   (the coordinator's hand-off from the records; `--write` saves it in `handoffs/`); apply (a file of writes, one
   action a line, each run by its own command: a session's several writes, or a hand-off's lines,
-  `references/handoff.md`; `--check`: only the lines' shape; `--session`: the coordinator's lock).
+  `references/handoff.md`; `--check`: only the lines' shape; `--session`: the coordinator's lock); prep `<id>` keep
+  (0.84.0: a job's prep file taken as it is after a write cut short, its row's prep_hash set to the file's; the cut
+  command's row change is given up: the person's call, never a run's).
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the

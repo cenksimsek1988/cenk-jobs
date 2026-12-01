@@ -6,6 +6,72 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.84.0] - 2026-12-01
+
+The write cut between a prep file and jobs.json: a write of jobs.json with other records is one step under one lock,
+and a writer that meets a cut write refuses.
+
+### Changed
+
+- `questions.py` (record, answer) and `track.py signed-in` write jobs.json with their other records (QUESTIONS and
+  the master record; LOGINS) as one write of the store (`st.save_with(others, ids)`), under the lock of every file
+  from the first base check to the release: every base, every check (the changed rows, each other file's change, every
+  encoding, the release's own check), then the prep files, jobs.json and the other records, then the release. A
+  fault in a check writes no file. Good input gives the same files, bytes, change-log lines, printed lines and exits
+  as 0.83.0, on both layouts.
+- A write that would replace or take away a job's prep file whose bytes do not give its row's `prep_hash` (a write
+  cut between that file and jobs.json, or a hand edit) is refused before any file, exit 1: `REFUSED: apply/jobs.json:
+  J7: its prep file holds a change its row lacks (a write cut short, or a hand edit): run the cut command again, or
+  records.py prep J7 keep (records.py check)`; several jobs: one line naming each. Taken away: `track.py role`, a row
+  left with no prep. Not refused, as before: the same content again (the cut command run again heals it), a prep file
+  no row names, a job taken back from the archive, a prep taken away while its file gives the row's hash.
+- `questions.py` (answer, record): the same answer to a job's question recorded again keeps the date it was first
+  recorded with in the job's prepared answers (before: today's date), so a cut answer run again on another day gives
+  the prep file's own content and heals. Example: `{"question": "Can you travel?", "answer": "Yes", "date":
+  "2026-11-30"}` stays when `Yes` comes again on 2026-12-01; another answer is written with today's date.
+- A fault after the first prep file of a write is one line naming the files already written, never a traceback or
+  "nothing written": a prep file held open, `STALE: apply/prep/E1.json cannot be written now (PermissionError; another
+  program may hold it open): not written; written: apply/prep/J1.json: run the command again`, exit 3; another fault
+  of a prep file or a record's tmp file: `<file>: cannot be written (...): not written; written: ...`, exit 1.
+- A run that meets that line runs the cut command again when it knows it; else it logs the line as a problem for the
+  person (`run.py problem`), never `records.py prep <id> keep` (`RULES/run.md`).
+- `records.py check` names the second way out: `prep: 1 prep file(s) not matching the row's prep_hash: J7 -> a write
+  cut short: run its command again, or records.py prep <id> keep; a hand edit: put the file back`.
+- `jobstore`: `st.save_with` in place of `st.plan` and `st.saved` (`st.save` is `save_with((), ids)`);
+  `recordlib.save_many` is `checked` then `written`, which `newlayout.save` calls around the prep files;
+  `recordlib.encodable` is gone (nothing called it but `plan`).
+
+### Added
+
+- `records.py prep <id> keep`: a live job's prep file taken as it is, for a cut write whose command is not known: the
+  row's `prep_hash` set to the file's, under the lock, one change-log line naming the id. Example: `J7: prep file kept:
+  its row's prep_hash is the file's; a row change of the cut command (a status, a note, a history line) is not there:
+  look at the job (records.py show J7)`. Refused in one line, exit 1, nothing written: no live job (an archived one
+  too), a row naming no prep file, a file missing or held open, no JSON or not a prep file; `J7: its prep file gives
+  its row's prep_hash: nothing to keep`, exit 0. The old layout: `this folder holds no prep files (...): nothing
+  kept`, exit 1.
+
+### Fixed
+
+- `questions.py` on the new layout: another session's write of jobs.json between this one's prep files and jobs.json
+  ended this one STALE with its prep files written; now the other waits for the lock and this one is whole.
+- `questions.py` on the new layout: a refused QUESTIONS or master record (`REFUSED: apply/questions.json: ...`) came
+  after the prep files were written; now no file is written. `track.py signed-in` takes the same one write (it
+  writes no prep file).
+
+### Not yet
+
+- A command that writes the job with the prep content its file already holds takes the file, whoever was cut: it
+  cannot be told from the cut command run again. The file's content is never written over or lost; the cut command's
+  row change (a status, a note, a history line) can be. Example: after a cut `track.py set J7 pending "hybrid"
+  setup=hybrid`, `track.py set J7 to-apply "planned"` goes on: J7's row takes the file's hash (setup hybrid) and
+  to-apply; the cut set's note `hybrid` is not there. `track.py signed-in` writes no prep of its own: it is always
+  this case.
+- `track.py regrade --apply` stamps the day into a job's prep (`regraded`): cut and run again it heals the same day
+  only; a day on it is refused (the line above), and `records.py prep <id> keep` is the way out. Cut after a grade
+  change, its run again reads the cut file's grade as the stored one and writes nothing for that job: `records.py
+  check` keeps naming it until `keep`.
+
 ## [0.83.0] - 2026-12-01
 
 The suite runs every command on bad input: one table of every script's commands, and checks over it that need nobody

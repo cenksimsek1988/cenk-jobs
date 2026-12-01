@@ -51,7 +51,8 @@ st.add(company, job)        a job at the end of its company's jobs, or of {jobs}
 st.save(ids=(), data=None)  recordlib.save of the tracker (data: another tracker in its place: split's summary)
 st.save_tracker(data, ids=())  save(trackerlib.collapse(data)): an expanded tracker (sync)
 st.save_pipeline(pipeline, ids)  recordlib.save of PIPELINE
-st.plan(ids=())             [("tracker", tracker, base, ids)] for recordlib.save_many; st.saved(base) after it
+st.save_with(others, ids=())  the tracker and others ([(kind, data, base, ids)]) as one recordlib.save_many (0.84.0);
+                            returns the others' new fingerprints (questions.py, track.py signed-in)
 st.files(kinds=(), job_id=None)  the paths of the kinds' files (recordlib.path) after the job's detail file, when
                             its row names one (the first row of that id; a details value no split wrote: none)
 
@@ -98,8 +99,12 @@ A job taken back (0.78.0; find, or put of an archived row of scope "all") is wri
 of design 15's 2.7 row 5: its prep file from the line, jobs.json with the row, the month file without the line, the
 index. st.archive(today) is the sweep (newlayout.archive), st.unarchive(id) a take-back written; the old side's do
 nothing. sweep(env, today, script) and reopen(env, id, script) are records.py archive and reopen.
-st.plan(ids, before)  the changed prep files written after the bases (jobs.json's, then before's), then
-                      [("jobs", data, base, ids)] for recordlib.save_many; st.saved(base) after it
+st.save_with(others, ids)  save with other records (0.84.0): one lock over jobs.json and every other file from the first
+                      base check to the release; every base and check (others' too: recordlib.checked), then the prep
+                      files, jobs.json and others (recordlib.written), then the release. save is save_with((), ids).
+A write that would replace a prep file whose bytes do not give its live row's prep_hash (a write cut between that file
+and jobs.json, or a hand edit) is refused before any file (newlayout.cut_short): "REFUSED: apply/jobs.json: J7: its prep
+file holds a change its row lacks ...", exit 1. st.keep(id) is records.py prep <id> keep: the row takes the file's hash.
 """
 import collections
 import copy
@@ -221,6 +226,16 @@ def reopen(env, job_id, script):
     if month is None:
         return 1, f"no job {job_id} in {nl.ARCHIVE_DIR}/{nl.INDEX}"
     return 0, f"reopened {job_id}: back among the live jobs (from {nl.month_rel(month)})"
+
+
+NO_PREP = "this folder holds no prep files (the old layout keeps a job's prep in the tracker): nothing kept"
+
+
+def keep_prep(env, job_id, script):
+    """records.py prep <id> keep (0.84.0): (exit code, line) of NewStore.keep. The old layout: NO_PREP, exit 1."""
+    if layout_of(env) != "new":
+        return 1, NO_PREP
+    return open(env, write=script).keep(job_id)
 
 
 def open(env, layout=None, read=None, missing=None, unset=None, write=None):  # noqa: A001 (as the design names it)
@@ -526,14 +541,14 @@ class Store:
         self._data["pipeline"] = pipeline
         self._base["pipeline"] = recordlib.save(self.env, "pipeline", pipeline, base, self.script, ids)
 
-    def plan(self, ids=(), before=()):
-        """before: the new layout's (NewStore.plan); here save_many checks every base itself."""
-        return [("tracker", self._load("tracker"), self.base(), ids)]
-
-    def saved(self, base, kind="tracker"):
-        """The new fingerprint after a recordlib.save_many of plan()."""
-        self._base[kind] = base
-        self._ready = False
+    def save_with(self, others, ids=()):
+        """The tracker and other records as one write (0.84.0): recordlib.save_many of the tracker, then others
+        ([(kind, data, base, ids)]); returns their new fingerprints, in order."""
+        self._writer()
+        done = recordlib.save_many(self.env, [("tracker", self._load("tracker"), self.base(), ids)] + list(others),
+                                   self.script)
+        self._base["tracker"], self._ready = done[0], False
+        return done[1:]
 
     def files(self, kinds=(), job_id=None):
         out = []
@@ -569,7 +584,6 @@ class NewStore(Store):
         self._rows = None
         self._staged = {}  # job id -> (own, prep content or None): the rows put since the last write
         self._entries = None  # the PIPELINE form as last read or written (a tracker write keeps it)
-        self._planned = None  # plan()'s data and entries, until saved()
         # The archive (0.78.0): its index and its month files, each read once, at the first read that needs it.
         self._index = None  # the index rows
         self._months = set()  # the month files read
@@ -1014,7 +1028,9 @@ class NewStore(Store):
                 part[name] = copy.deepcopy(keys)
         return data if part == data["employers"] else dict(data, employers=part)
 
-    def _write(self, pairs, entries, ids, write=True):
+    def _write(self, pairs, entries, ids, others=()):
+        """(jobs.json's new data, the new fingerprints: jobs.json's, then others') of one write (newlayout.save),
+        under the lock its caller holds. Every refusal comes before the first file."""
         try:  # a PIPELINE entry, a form key or a stored part with no place: named, nothing written
             new, preps = nl.updated(self._employers_part(), pairs, entries, self._staged, self._records(), self._snap,
                                     self._entries)
@@ -1039,7 +1055,12 @@ class NewStore(Store):
                 return nl.file_gives(self._records(), job_id, want)
             nl.release_check(self._records(), {i: (m, self._arch[i][4], rows.get(i) or {})
                                                for i, m in self._taken.items() if i in self._arch}, gives)
-            done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, write, was)
+            # A cut write (0.84.0) is looked for on the live rows as read; a job taken back is not one of them: its
+            # prep file comes from its archive line (records.py check names a take-back cut short).
+            held = {i: r for i, r in (self._data["jobs"].get("jobs") or {}).items() if i not in self._taken}
+            away = [i for i, (_, content) in self._staged.items() if content is None]  # its prep taken away
+            done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, was, others, held,
+                           away)
         except nl.Refused as problem:
             sys.exit(f"REFUSED: {recordlib.shown(self.env, jobs_path(self.env))}: {problem}")
         return new, done
@@ -1053,22 +1074,31 @@ class NewStore(Store):
         self._data["jobs"], self._entries = new, copy.deepcopy(entries)
         if rows:
             self._snap = {j["id"]: copy.deepcopy(j) for _, j in self.pairs()}
-        self._staged, self._planned, self._ready = {}, None, False
+        self._staged, self._ready = {}, False
 
     def save(self, ids=(), data=None):
-        self._writer()
         if data is not None:
             raise ValueError("save(data=...): split's summary tracker is the old layout's")
+        self.save_with((), ids)
+
+    def save_with(self, others, ids=()):
+        """This store's change and other records as one write (0.84.0; save is it with none): under the lock of
+        jobs.json and every other file, from the first base check to the release, newlayout.save (every base and check,
+        then the prep files, jobs.json and others) and the release of the jobs taken back. others: [(kind, data, base,
+        ids)]; returns their new fingerprints, in order."""
+        self._writer()
         self._load("tracker")
         self._loose()
         settled = self._settle(self._entries)
         ids = [i for i in ids if i not in settled]  # a job put back out is named by no change-log line
         pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
         # One lock over the write and the release of the jobs it took back (0.81.0): no sweep comes between them.
-        with recordlib.locked(self.env, jobs_path(self.env)):
-            new, self._base["jobs"] = self._write(pairs, self._entries, ids)
+        with recordlib.locked(self.env, jobs_path(self.env), *(recordlib.path(self.env, k) for k, *_ in others)):
+            new, done = self._write(pairs, self._entries, ids, others)
+            self._base["jobs"] = done[0]
             self._commit(new, self._entries)
             self._release()
+        return done[1:]
 
     def save_tracker(self, data, ids=()):
         """sync's write (0.79.0): an expanded tracker (tracker(expanded=True) with the run's changes) as one write of
@@ -1154,37 +1184,47 @@ class NewStore(Store):
         staged, self._staged = self._staged, {}
         with recordlib.locked(self.env, jobs_path(self.env)):  # the write and its release, one lock (0.81.0)
             try:
-                new, self._base["jobs"] = self._write(pairs, pipeline, ids)
+                new, done = self._write(pairs, pipeline, ids)
+                self._base["jobs"] = done[0]
                 self._commit(new, pipeline, rows=False)
             finally:
                 self._staged = staged
             self._release()
 
-    def plan(self, ids=(), before=()):
-        """[("jobs", data, base, ids, was)] for recordlib.save_many (was: the archive rows of the jobs taken back),
-        after the changed prep files are written. before: [(kind, base)] or [(kind, base, data)] of the other files
-        of that save_many, checked first, so no prep file is written for a write save_many would refuse: STALE by
-        the base, a lone surrogate in data (0.81.1); the old side checks them in save_many itself."""
+    def keep(self, job_id):
+        """records.py prep <id> keep (0.84.0): a live job's prep file taken as it is, after a write cut between it and
+        jobs.json: under jobs.json's lock, its row's prep_hash set to the file's bytes' hash by newlayout.save (the
+        base checked, one change-log line naming the id). (exit code, line). Refused, nothing written, exit 1: no live
+        row, a row naming no prep file, a file missing, unreadable, no JSON or not a prep file (prep_fault); exit 0,
+        nothing written: the file gives the row's hash."""
         self._writer()
-        self._load("tracker")
-        recordlib.check_base(self.env, "jobs", self.base())
-        for kind, base, *data in before:
-            recordlib.check_base(self.env, kind, base)
-            if data:
-                recordlib.encodable(self.env, kind, data[0])
-        self._loose()
-        settled = self._settle(self._entries)
-        ids = [i for i in ids if i not in settled]
-        pairs = [(company.get("name", ""), row) for company, row in self.pairs()]
-        with recordlib.locked(self.env, jobs_path(self.env)):  # the prep files read and written under it (0.81.0)
-            new, write = self._write(pairs, self._entries, ids, write=False)
-        self._planned = (new, self._entries)
-        return [write]
-
-    def saved(self, base, kind="tracker"):
-        self._base["jobs"] = base
-        if self._planned is not None:
-            with recordlib.locked(self.env, jobs_path(self.env)):  # the release sees jobs.json as save_many left it
-                self._commit(*self._planned)
-                self._release()
-        self._ready = False
+        with recordlib.locked(self.env, jobs_path(self.env)):
+            self._load("tracker")
+            data = self._data["jobs"]
+            row = (data.get("jobs") or {}).get(job_id)
+            rel = nl.prep_rel(job_id)
+            if not isinstance(row, dict):
+                return 1, f"no live job {job_id} in {recordlib.shown(self.env, jobs_path(self.env))}: nothing kept"
+            if not row.get("prep_hash"):
+                return 1, f"{job_id}: its row names no prep file: nothing to keep"
+            try:
+                raw = nl.read_bytes(nl.prep_path(self._records(), job_id))
+            except FileNotFoundError:
+                return 1, f"{job_id}: {rel} does not exist: nothing kept"
+            except OSError as problem:
+                return 1, f"{job_id}: {rel} cannot be read ({type(problem).__name__}): nothing kept"
+            try:
+                content = recordlib._parse(raw)
+            except ValueError as problem:
+                return 1, f"{job_id}: {rel} is no valid JSON ({nl.syntax(problem)}): nothing kept"
+            if nl.prep_fault(content, job_id):
+                return 1, (f"{job_id}: {rel} is not this plugin's prep file of {job_id} (version {nl.VERSION}, id "
+                           f"{job_id}): nothing kept")
+            got = nl.digest(raw)
+            if got == row["prep_hash"]:
+                return 0, f"{job_id}: its prep file gives its row's prep_hash: nothing to keep"
+            new = dict(data, jobs={k: dict(v, prep_hash=got) if k == job_id else v for k, v in data["jobs"].items()})
+            self._base["jobs"] = nl.save(self.env, self.base(), data, new, {}, self.script, [job_id])[0]
+            self._data["jobs"] = new
+        return 0, (f"{job_id}: prep file kept: its row's prep_hash is the file's; a row change of the cut command (a "
+                   f"status, a note, a history line) is not there: look at the job (records.py show {job_id})")

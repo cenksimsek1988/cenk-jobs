@@ -16866,7 +16866,7 @@ def crashes(pristine, old_pristine, root):
     first). Each state: the files it moved; the reads go on; records.py check's prep line (or none); the command again
     ends where an uncut run ends (dump), with no tmp file left."""
     answer = ("questions.py", "answer", "job-g1-phone", "the office number")
-    hint = " -> a write cut short: run its command again; a hand edit: put the file back"
+    hint = " -> a write cut short: run its command again, or records.py prep <id> keep; a hand edit: put the file back"
     orphan = (" no row names: {} -> left by a write that took the job's prep away, or by an add cut short; nothing "
               "reads them")
     # (name, n, command, files moved by the cut, the check's prep line, its prep line after the command again)
@@ -16954,7 +16954,7 @@ def stale(pristine, root):
     for n, (at, command, file, line) in enumerate([
             ("save", ("track.py", "set", "A2", "to-apply", "onsite", "setup=onsite"), "apply/jobs.json", STALE),
             ("put", answer, "apply/jobs.json", STALE),
-            # QUESTIONS changed between questions.py's read and its flush: plan's before, ahead of any prep file.
+            # QUESTIONS changed between questions.py's read and its flush: save_with's checks, ahead of any prep file.
             ("before", answer, "apply/questions.json", questions)]):
         home = fresh(pristine, root, f"s{n}")
         before = tree(home)
@@ -17361,7 +17361,7 @@ def after(old, new, target):
 def wrap(kind, arg, script, args):
     """Run a script in-process. crash <n>: stop (exit 99) right after the n-th file replace, 0: in place of the
     first; count <file>: each replaced file into <file>; stale save|put|before: jobs.json rewritten by another writer
-    at newlayout.save or NewStore.put, or QUESTIONS at NewStore.plan (ahead of its before check), once."""
+    at newlayout.save or NewStore.put, or QUESTIONS at NewStore.save_with (ahead of its base checks), once."""
     real = os.replace
     env = jsenv.load(args[args.index("--env") + 1])
     if kind in ("crash", "count"):
@@ -17381,7 +17381,8 @@ def wrap(kind, arg, script, args):
         if kind == "count":
             write(arg, "")
     else:
-        owner, name = {"put": (jobstore.NewStore, "put"), "before": (jobstore.NewStore, "plan")}.get(arg, (nl, "save"))
+        owner, name = {"put": (jobstore.NewStore, "put"),
+                       "before": (jobstore.NewStore, "save_with")}.get(arg, (nl, "save"))
         first = getattr(owner, name)
         touched = []
 
@@ -29082,7 +29083,7 @@ def surrogate_rows(old, root):
     bad = []
     lone = "Lead " + chr(0xD800)
     base = to_new(copy(old, root, "c811r"))
-    for how in ("save", "plan"):
+    for how in ("save", "save_with"):
         home = copy(base, root, "c811r" + how)
         env = jsenv.load(env_file(home))
         before = tree(home)
@@ -29095,7 +29096,7 @@ def surrogate_rows(old, root):
                 job["title"] = lone
                 job["prep"]["reason"] = "changed"
                 st.put(row, job)
-                st.save(["J1"]) if how == "save" else st.plan(["J1"])
+                st.save(["J1"]) if how == "save" else st.save_with([], ["J1"])
                 code = 0
             except SystemExit as problem:
                 code = problem.code
@@ -31407,6 +31408,686 @@ check "0.83.0 round 3 R2-05: questions.py record names each broken answer file, 
     s830 qrecord_faults "$T/h830" "$T/k830"
 check "0.83.0 round 3 CR-018: build_cv.py with no CV versions folder, by name, without and as a library: one line, before Chrome" \
     s830 cv_no_versions "$T/h830" "$T/k830"
+# --- 0.84.0: the write cut ---
+# A write of jobs.json with other records (questions.py, track.py signed-in) is one step under one lock: every base and
+# check first, then the prep files, the records, the release. A writer that meets a prep file whose bytes no longer give
+# its row's prep_hash (a write cut between the prep file and jobs.json) and would replace it is refused, nothing
+# written; records.py prep <id> keep takes the file as it is. A second writer is placed by a named stop (the first
+# one's prep file written; the second blocked on the lock, by its own marker), never by a sleep.
+cat >"$T/s840.py" <<'PYEOF'
+import hashlib
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+import recordlib as rl  # noqa: E402
+
+LIMIT = 120  # seconds: every wait of this section ends by then
+STALE = "STALE: apply/{} changed since it was read: run the command again"
+CUT = ("REFUSED: apply/jobs.json: {0}: its prep file holds a change its row lacks (a write cut short, or a hand "
+       "edit): run the cut command again, or records.py prep {0} keep (records.py check)")
+HYBRID = ("track.py", "set", "J1", "pending", "a hybrid setup", "setup=hybrid")
+ONSITE = ("track.py", "set", "J1", "pending", "onsite now", "setup=onsite")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def child_env(home, extra=None):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"), **(extra or {}))
+
+
+def text(raw):
+    return raw.decode("utf-8", "replace")
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=child_env(home), cwd=os.path.dirname(home), timeout=LIMIT)
+    return p.returncode, text(p.stdout), text(p.stderr)
+
+
+def wrap_argv(home, kind, arg, script, *args):
+    return [sys.executable, "-I", os.path.abspath(__file__), "wrap", kind, arg, os.path.join(SCRIPTS, script), *args,
+            "--env", env_file(home)]
+
+
+def wrapped(home, kind, arg, script, *args, day=None):
+    """A script run in-process by wrap; day: the date (YYYY-MM-DD) datetime.date.today() gives there (S840_DAY)."""
+    p = subprocess.run(wrap_argv(home, kind, arg, script, *args), capture_output=True, cwd=os.path.dirname(home),
+                       env=child_env(home, {"S840_DAY": day} if day else None), timeout=LIMIT * 3)
+    return p.returncode, text(p.stdout), text(p.stderr)
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def to_new(home):
+    """The home on the new layout (nl.convert from a copy of it), its tracker and PIPELINE gone."""
+    src = copy(home, os.path.dirname(home), os.path.basename(home) + "-old")
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    shutil.rmtree(src)
+    return home
+
+
+def tree(home):
+    out = {}
+    for base, _, names in os.walk(home):
+        for name in names:
+            if not name.endswith(".lock"):
+                with open(os.path.join(base, name), "rb") as f:
+                    out[os.path.relpath(os.path.join(base, name), home).replace(os.sep, "/")] = \
+                        hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def moved(before, after):
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+
+
+def row(home, job_id):
+    return load(os.path.join(home, "apply", "jobs.json"))["jobs"].get(job_id) or {}
+
+
+def prep_of(home, job_id):
+    return load(nl.prep_path(os.path.join(home, "apply"), job_id))
+
+
+def file_gives(home, job_id):
+    return nl.file_gives(os.path.join(home, "apply"), job_id, row(home, job_id).get("prep_hash"))
+
+
+def prep_lines(home):
+    code, out, err = run(home, "records.py", "check")
+    return [ln for ln in out.splitlines() if ln.startswith("check: prep")] + ([f"exit {code}"] if code else [])
+
+
+def tmps(home):
+    return [k for k in tree(home) if k.endswith(".tmp")]
+
+
+def short(text_):
+    return text_.strip()[-240:]
+
+
+def qids(root):
+    return load(os.path.join(root, "q84.json"))
+
+
+# --- the made-up homes: each record made by its own script -----------------------------------------------------------
+def fixture(home, root):
+    """root/old: the home with job questions (J1's to answer; J1's and E1's with options, for a page round), a Workday
+    login row and J4, a planned job whose stored fit has a hard gap (regrade skips it; written into the tracker as
+    mkhome writes its jobs); root/new: its twin by convert."""
+    old = copy(home, root, "old")
+    path = os.path.join(old, "apply", "targets.json")
+    data = load(path)
+    next(c for c in data["companies"] if c["name"] == "Epsilon Co")["jobs"].append(
+        {"id": "J4", "title": "Field Engineer", "url": "https://example.com/j4", "status": "to-apply",
+         "outcome": "planned", "history": [{"date": "2026-11-01", "status": "found", "outcome": "added"}],
+         "prep": {"id": "J4", "action": "apply", "grade": "high", "gaps": [{"kind": "hard", "text": "on-site"}],
+                  "requirements": []}})
+    write(path, data)
+    found = {}
+    yes_no = "options=yes:Yes|no:No"
+    for name, job, question, *more in (("j1", "J1", "Which office phone number?"),
+                                       ("j1o", "J1", "Can you work on site?", yes_no),
+                                       ("e1o", "E1", "Can you travel?", yes_no)):
+        code, out, err = run(old, "questions.py", "add", "job", question, f"job={job}", *more)
+        if code:
+            raise SystemExit(f"questions.py add: exit {code}: {short(out + err)}")
+        found[name] = out.split(" -> ")[0].strip()
+    code, out, err = run(old, "logins.py", "set", "Workday", "needs-sign-in", "a password reset")
+    if code:
+        raise SystemExit(f"logins.py set: exit {code}: {short(out + err)}")
+    write(os.path.join(root, "q84.json"), found)
+    to_new(copy(old, root, "new"))
+    print(f"fixture: questions {found}")
+    return []
+
+
+def waiting(home):
+    """J1 and E1 waiting on the Workday sign-in (track.py wait), for signed-in."""
+    for job in ("J1", "E1"):
+        code, out, err = run(home, "track.py", "wait", job, "account-needed", "the Workday sign-in", "login=Workday")
+        if code:
+            raise SystemExit(f"track.py wait {job}: exit {code}: {short(out + err)}")
+    return home
+
+
+def cut(home, command=HYBRID, job=None, day=None):
+    """The command killed right after its first file replace (job's prep file, default the command's third word): a
+    write cut between it and jobs.json. day: the day it runs on (wrapped)."""
+    before = tree(home)
+    code, out, err = wrapped(home, "kill", "1", *command, day=day)
+    got = moved(before, tree(home))
+    want = [f"apply/prep/{job or command[2]}.json"]
+    if code != 99 or got != want:
+        raise SystemExit(f"the cut: exit {code}, moved {got}, not {want}: {short(out + err)}")
+
+
+# --- A: one lock, every check first ----------------------------------------------------------------------------------
+def race(home, root, name, second, command):
+    """command run with a second writer (second) started once its first prep file is written: the first goes on once
+    the second ended or is blocked on a lock (its marker), and waits for the second's end before it takes a lock of
+    its own again. (first's exit, out, err; second's exit, out, err; the marker made)."""
+    marker = os.path.join(root, name + "-blocked")
+    spec = {"argv": wrap_argv(home, "blocked", marker, *second), "marker": marker,
+            "out": os.path.join(root, name + "-2.out"), "err": os.path.join(root, name + "-2.err")}
+    for f in (marker, spec["out"], spec["err"]):
+        if os.path.exists(f):
+            os.remove(f)
+    write(os.path.join(root, name + ".json"), spec)
+    one = wrapped(home, "race", os.path.join(root, name + ".json"), *command)
+    with open(spec["out"], "rb") as so, open(spec["err"], "rb") as se:
+        two = (int(open(spec["out"] + ".code").read()) if os.path.exists(spec["out"] + ".code") else None,
+               text(so.read()), text(se.read()))
+    return one, two, os.path.exists(marker)
+
+
+def whole(home, job_id, qid):
+    """The answer is whole: its question answered, the row's prep_hash given by its prep file, no tmp, no prep line."""
+    bad = []
+    q = load(os.path.join(home, "apply", "questions.json"))["questions"][qid]
+    bad += [] if q["status"] == "answered" else [f"the question is {q['status']}"]
+    bad += [] if file_gives(home, job_id) else [f"{job_id}'s prep file does not give its row's prep_hash"]
+    bad += [f"tmp files: {tmps(home)}"] if tmps(home) else []
+    bad += [f"records.py check: {prep_lines(home)}"] if prep_lines(home) else []
+    return bad
+
+
+def a1(root):
+    """A second writer of jobs.json between the prep file and jobs.json of questions.py answer: it waits for the lock
+    (here it ends STALE, nothing of it written: it read jobs.json before), the answer is whole."""
+    home = copy(os.path.join(root, "new"), root, "a1")
+    qid = qids(root)["j1"]
+    held_j3 = row(home, "J3")
+    one, two, blocked = race(home, root, "a1r", ("track.py", "set", "J3", "pending", "screened"),
+                             ("questions.py", "answer", qid, "+39 06 1234 5678"))
+    print(f"A1: answer exit {one[0]} {short(one[2])[-90:]!r}; the second exit {two[0]} {short(two[2])[-90:]!r}; "
+          f"blocked {blocked}")
+    bad = [] if one[0] == 0 and "Traceback" not in one[1] + one[2] else [f"the answer: exit {one[0]}: {short(one[2])}"]
+    bad += [] if blocked else ["the second writer never waited for the lock"]
+    if two[0] == 3:
+        bad += [] if two[2].strip() == STALE.format("jobs.json") and row(home, "J3") == held_j3 \
+            else [f"the second: {short(two[2])!r}, J3 {row(home, 'J3').get('status')}"]
+    elif two[0] != 0 or row(home, "J3").get("status") != "pending":
+        bad.append(f"the second: exit {two[0]}: {short(two[1] + two[2])}")
+    bad += ["the second: a traceback"] if "Traceback" in two[1] + two[2] else []
+    return bad + whole(home, "J1", qid)
+
+
+def a2(root):
+    """The other file refused (a diff of QUESTIONS, LOGINS refused by a stop in recordlib.diff): no prep file, jobs.json
+    unchanged; QUESTIONS written by a second writer between the prep file and the records: the lock orders the two,
+    the answer is whole."""
+    bad = []
+    qid = qids(root)["j1"]
+    cases = (("questions.py answer", "questions", copy(os.path.join(root, "new"), root, "a2q"),
+              ("questions.py", "answer", qid, "+39 06 1234 5678")),
+             ("track.py signed-in", "logins", waiting(copy(os.path.join(root, "new"), root, "a2l")),
+              ("track.py", "signed-in", "Workday")))
+    for name, kind, home, command in cases:
+        before = tree(home)
+        code, out, err = wrapped(home, "refuse", kind, *command)
+        got = moved(before, tree(home))
+        print(f"A2 {name}, {kind} refused: exit {code}, {short(err)[-80:]!r}, moved {got}")
+        want = f"REFUSED: apply/{kind}.json: test: refused"
+        if code != 1 or err.strip() != want or got or "Traceback" in out + err:
+            bad.append(f"{name}, {kind} refused: exit {code}, {short(err)!r}, moved {got}")
+    home = copy(os.path.join(root, "new"), root, "a2m")
+    one, two, blocked = race(home, root, "a2r", ("questions.py", "add", "general", "Which team first?"),
+                             ("questions.py", "answer", qid, "+39 06 1234 5678"))
+    print(f"A2 QUESTIONS moved meanwhile: answer exit {one[0]} {short(one[2])[-90:]!r}; the second exit {two[0]}; "
+          f"blocked {blocked}")
+    bad += [] if one[0] == 0 and "Traceback" not in one[1] + one[2] else [f"QUESTIONS moved: the answer: exit "
+                                                                         f"{one[0]}: {short(one[2])}"]
+    bad += [] if blocked else ["QUESTIONS moved: the second writer never waited for the lock"]
+    bad += [] if two[0] == 0 or two[2].strip() == STALE.format("questions.json") else \
+        [f"QUESTIONS moved: the second: exit {two[0]}: {short(two[2])}"]
+    return bad + whole(home, "J1", qid)
+
+
+# --- B: a writer that meets a cut write refuses ----------------------------------------------------------------------
+def b1(root):
+    """A cut set; another set that writes another prep for J1: refused, nothing written, check still names J1; the
+    cut command again heals; the other command then goes on."""
+    home = copy(os.path.join(root, "new"), root, "b1")
+    cut(home)
+    before = tree(home)
+    code, out, err = run(home, *ONSITE)
+    got = moved(before, tree(home))
+    print(f"B1 another prep for the cut job: exit {code}, {short(err)[-100:]!r}, moved {got}")
+    bad = [] if code == 1 and err.strip() == CUT.format("J1") and not got else \
+        [f"the other command: exit {code}, {short(out + err)!r}, moved {got}"]
+    want = ["check: prep: 1 prep file(s) not matching the row's prep_hash: J1 -> a write cut short: run its command "
+            "again, or records.py prep <id> keep; a hand edit: put the file back"]
+    bad += [] if prep_lines(home) == want else [f"check after the refusal: {prep_lines(home)}"]
+    code, out, err = run(home, *HYBRID)
+    stored = row(home, "J1")
+    bad += [] if code == 0 and stored.get("note") == "a hybrid setup" and file_gives(home, "J1") \
+        and prep_of(home, "J1").get("job", {}).get("setup") == "hybrid" and not prep_lines(home) else \
+        [f"the cut command again: exit {code}, note {stored.get('note')!r}, check {prep_lines(home)}"]
+    code, out, err = run(home, *ONSITE)
+    bad += [] if code == 0 and row(home, "J1").get("note") == "onsite now" and file_gives(home, "J1") \
+        and prep_of(home, "J1").get("job", {}).get("setup") == "onsite" and not prep_lines(home) else \
+        [f"the other command after: exit {code}, {short(err)!r}"]
+    return bad + ([f"tmp files: {tmps(home)}"] if tmps(home) else [])
+
+
+def b2(root):
+    """records.py prep J1 keep after the cut: the row's hash is the file's, one change-log line, check clean; its
+    refusals, each with nothing written."""
+    home = copy(os.path.join(root, "new"), root, "b2")
+    cut(home)
+    log = os.path.join(home, "apply", "changes.jsonl")
+    lines = open(log, encoding="utf-8").read().splitlines()
+    held = row(home, "J1")
+    code, out, err = run(home, "records.py", "prep", "J1", "keep")
+    kept = row(home, "J1")
+    if {k: v for k, v in held.items() if k != "prep_hash"} != {k: v for k, v in kept.items() if k != "prep_hash"} \
+            or held.get("prep_hash") == kept.get("prep_hash"):
+        keys = sorted(k for k in set(held) | set(kept) if held.get(k) != kept.get(k))
+        return [f"keep: the row's keys that changed: {keys} (prep_hash alone is to change)"]
+    new = [json.loads(ln) for ln in open(log, encoding="utf-8").read().splitlines()[len(lines):]]
+    print(f"B2 keep: exit {code}, {out.strip()!r}")
+    want = ("J1: prep file kept: its row's prep_hash is the file's; a row change of the cut command (a status, a note, "
+            "a history line) is not there: look at the job (records.py show J1)")
+    bad = [] if code == 0 and out.strip() == want and not err.strip() else [f"keep: exit {code}, {short(out + err)!r}"]
+    bad += [] if file_gives(home, "J1") and row(home, "J1").get("note") != "a hybrid setup" else ["keep: the row"]
+    bad += [] if [(c["file"], c["ids"], c["script"]) for c in new] == [("apply/jobs.json", ["J1"], "records.py")] \
+        else [f"keep: change-log lines {new}"]
+    bad += [f"keep: check {prep_lines(home)}"] if prep_lines(home) else []
+    bad += [] if run(home, *ONSITE)[0] == 0 else ["keep: the other command after it is refused"]
+    # The refusals: one line each, nothing written.
+    plain = copy(os.path.join(root, "new"), root, "b2p")
+    swept = copy(os.path.join(root, "new"), root, "b2s")
+    run(swept, "records.py", "archive")
+    gone = copy(os.path.join(root, "new"), root, "b2g")
+    os.remove(nl.prep_path(os.path.join(gone, "apply"), "J1"))
+    broken = copy(os.path.join(root, "new"), root, "b2b")
+    write(nl.prep_path(os.path.join(broken, "apply"), "J1"), "{not json")
+    other = copy(os.path.join(root, "new"), root, "b2o")
+    write(nl.prep_path(os.path.join(other, "apply"), "J1"), {"version": 1, "id": "J9"})
+    cases = [
+        ("no such job", plain, "J99", 1, "no live job J99 in apply/jobs.json: nothing kept"),
+        ("an archived job", swept, "J2", 1, "no live job J2 in apply/jobs.json: nothing kept"),
+        ("a row with no prep file", plain, "J3", 1, "J3: its row names no prep file: nothing to keep"),
+        ("no file", gone, "J1", 1, "J1: prep/J1.json does not exist: nothing kept"),
+        ("no JSON", broken, "J1", 1, "J1: prep/J1.json is no valid JSON (line 1 column 2): nothing kept"),
+        ("not a prep file", other, "J1", 1, "J1: prep/J1.json is not this plugin's prep file of J1 (version 1, id "
+                                             "J1): nothing kept"),
+        ("it gives the hash", plain, "J1", 0, "J1: its prep file gives its row's prep_hash: nothing to keep"),
+        ("the old layout", os.path.join(root, "old"), "J1", 1, "this folder holds no prep files (the old layout keeps "
+                                                              "a job's prep in the tracker): nothing kept")]
+    for name, where, job_id, want_code, want_line in cases:
+        before = tree(where)
+        code, out, err = run(where, "records.py", "prep", job_id, "keep")
+        got = moved(before, tree(where))
+        print(f"B2 keep, {name}: exit {code}, {short(out + err)!r}")
+        if code != want_code or out.strip() != want_line or err.strip() or got:
+            bad.append(f"keep, {name}: exit {code}, {short(out + err)!r}, moved {got}")
+    return bad
+
+
+def b3(root):
+    """Not refused, as before: the cut command again; another command with the file's prep content (the open case:
+    it takes the file, the cut command's note is not there); a prep file no row names (an add cut short; a role that took
+    the prep away); a prep file that is no JSON with no row; a live row's prep file that is no JSON, or missing: the
+    command's read refuses it, as before (its own line)."""
+    bad = []
+    home = copy(os.path.join(root, "new"), root, "b3a")
+    cut(home)
+    code, _, err = run(home, *HYBRID)
+    bad += [] if code == 0 and not prep_lines(home) else [f"the cut command again: exit {code}, {short(err)!r}"]
+    # The open case: a command that writes J1 with the prep content the file holds takes the file (setup hybrid); the
+    # cut set's note is not there.
+    home = copy(os.path.join(root, "new"), root, "b3o")
+    cut(home)
+    code, _, err = run(home, "track.py", "set", "J1", "to-apply", "planned")
+    stored = row(home, "J1")
+    bad += [] if code == 0 and file_gives(home, "J1") and stored.get("note") == "planned" \
+        and prep_of(home, "J1").get("job", {}).get("setup") == "hybrid" and not prep_lines(home) and not any(
+            h.get("outcome", h.get("note")) == "a hybrid setup" for h in stored.get("history") or []) else \
+        [f"the open case: exit {code}, {short(err)!r}, note {stored.get('note')!r}"]
+    add = ("track.py", "add", "N9", "Acme Corp", "Engineer", "https://example.com/n9")
+    home = copy(os.path.join(root, "new"), root, "b3b")
+    cut(home, add + ("setup=hybrid",))
+    code, _, err = run(home, *add, "setup=onsite")
+    bad += [] if code == 0 and prep_of(home, "N9").get("job", {}).get("setup") == "onsite" and file_gives(home, "N9") \
+        and not prep_lines(home) else [f"an add cut short, then add: exit {code}, {short(err)!r}"]
+    home = copy(os.path.join(root, "new"), root, "b3c")
+    run(home, "track.py", "role", "J1", "Lead Engineer")
+    code, _, err = run(home, "track.py", "set", "J1", "pending", "a new setup", "setup=remote")
+    bad += [] if code == 0 and file_gives(home, "J1") and not prep_lines(home) else \
+        [f"a row with no prep_hash: exit {code}, {short(err)!r}"]
+    home = copy(os.path.join(root, "new"), root, "b3d")
+    write(nl.prep_path(os.path.join(home, "apply"), "N9"), "{not json")
+    code, _, err = run(home, *add, "setup=onsite")
+    note = "prep/N9.json was no valid JSON (line 1 column 2): written anew from the job's prep"
+    bad += [] if code == 0 and note in err and file_gives(home, "N9") else \
+        [f"a prep file no JSON, no row: exit {code}, {short(err)!r}"]
+    for name, damage, line in (("no JSON", "{not json", "prep/J1.json is no valid JSON (line 1 column 2): put it "
+                                                        "right from its last good copy"),
+                               ("missing", None, "the row of J1 names prep/J1.json, which does not exist in ")):
+        home = copy(os.path.join(root, "new"), root, "b3e")
+        path = nl.prep_path(os.path.join(home, "apply"), "J1")
+        os.remove(path) if damage is None else write(path, damage)
+        before = tree(home)
+        code, out, err = run(home, *ONSITE)
+        if code != 1 or not err.strip().startswith(line) or moved(before, tree(home)) or "Traceback" in err:
+            bad.append(f"a live row's prep file {name}: exit {code}, {short(err)!r}")
+    print(f"B3: {len(bad)} case(s) not as before")
+    return bad
+
+
+def b4(root):
+    """questions.py record of two jobs' answers, J1 cut: nothing written, the line names J1 alone."""
+    home = copy(os.path.join(root, "new"), root, "b4")
+    cut(home)
+    q = qids(root)
+    folder = os.path.join(root, "b4-answers")
+    shutil.rmtree(folder, ignore_errors=True)
+    write(os.path.join(folder, "answers", q["j1o"] + ".json"), {"answer": "yes"})
+    write(os.path.join(folder, "answers", q["e1o"] + ".json"), {"answer": "yes"})
+    before = tree(home)
+    code, out, err = run(home, "questions.py", "record", folder)
+    got = moved(before, tree(home))
+    print(f"B4 record of J1 and E1, J1 cut: exit {code}, {short(err)[-100:]!r}, moved {got}")
+    bad = [] if code == 1 and err.strip() == CUT.format("J1") and not got else \
+        [f"record: exit {code}, {short(out + err)!r}, moved {got}"]
+    # Both cut (E1 given a prep first, by a set): one line naming both.
+    home = copy(os.path.join(root, "new"), root, "b4b")
+    code, _, err = run(home, "track.py", "set", "E1", "found", "an on-site role", "setup=onsite")
+    bad += [] if code == 0 and row(home, "E1").get("prep_hash") else [f"E1's prep: exit {code}, {short(err)!r}"]
+    cut(home, ("track.py", "set", "E1", "found", "a hybrid role", "setup=hybrid"))
+    cut(home)
+    before = tree(home)
+    code, out, err = run(home, "questions.py", "record", folder)
+    got = moved(before, tree(home))
+    both = ("REFUSED: apply/jobs.json: J1, E1: their prep files hold a change their rows lack (a write cut short, or "
+            "a hand edit): run the cut command again, or records.py prep <id> keep for each (records.py check)")
+    print(f"B4 record, J1 and E1 cut: exit {code}, {short(err)[-100:]!r}, moved {got}")
+    return bad + ([] if code == 1 and err.strip() == both and not got else
+                  [f"record, both cut: exit {code}, {short(out + err)!r}, moved {got}"])
+
+
+def days(root):
+    """The cut command run again on another day (each run on a day the wrapper pins, so no midnight moves it):
+    questions.py answer and record heal, the answer keeping its first date; track.py regrade --apply (its prep holds
+    regraded=<day>) heals the same day only: the next day it is refused, nothing written (today's limit)."""
+    import datetime
+    bad = []
+    first = datetime.date.today()
+    day0, day1 = first.isoformat(), (first + datetime.timedelta(days=1)).isoformat()
+    q = qids(root)
+    folder = os.path.join(root, "days-answers")
+    shutil.rmtree(folder, ignore_errors=True)
+    write(os.path.join(folder, "answers", q["j1o"] + ".json"), {"answer": "yes"})
+    for name, command, qid in (("answer", ("questions.py", "answer", q["j1"], "+39 06 1234 5678"), q["j1"]),
+                               ("record", ("questions.py", "record", folder), q["j1o"])):
+        home = copy(os.path.join(root, "new"), root, "d" + name)
+        cut(home, command, "J1", day0)
+        cut_day = [a.get("date") for a in prep_of(home, "J1")["prep"]["answers"]]
+        code, out, err = wrapped(home, "day", day1, *command)
+        print(f"days: {name} again a day on: exit {code}, {short(err)[-90:]!r}")
+        stamped = [a.get("date") for a in prep_of(home, "J1")["prep"]["answers"]]
+        if code or stamped != cut_day:
+            bad.append(f"{name} a day on: exit {code}, {short(out + err)!r}, dates {cut_day} -> {stamped}")
+        bad += [f"{name} a day on: {b}" for b in whole(home, "J1", qid)]
+    regrade = ("track.py", "regrade", "--apply")
+    home = copy(os.path.join(root, "new"), root, "dregrade")
+    cut(home, regrade, "J4", day0)
+    later = copy(home, root, "dregrade1")
+    before = tree(later)
+    code, out, err = wrapped(later, "day", day1, *regrade)
+    got = moved(before, tree(later))
+    print(f"days: regrade --apply again a day on: exit {code}, {short(err)[-90:]!r}, moved {got}")
+    if code != 1 or err.strip() != CUT.format("J4") or got:
+        bad.append(f"regrade a day on: exit {code}, {short(out + err)!r}, moved {got}")
+    code, out, err = wrapped(home, "day", day0, *regrade)
+    if code or not file_gives(home, "J4") or prep_lines(home) or row(home, "J4").get("status") != "skipped":
+        bad.append(f"regrade the same day: exit {code}, {short(out + err)!r}, check {prep_lines(home)}")
+    return bad
+
+
+def away(root):
+    """A write that takes a job's prep away (track.py role) after a cut answer (its prep alone: no part of the job's
+    own, so role leaves no prep file to write): refused, nothing written; the cut command again, then role: it goes
+    on, the row naming no prep file."""
+    home = copy(os.path.join(root, "new"), root, "away")
+    answer = ("questions.py", "answer", qids(root)["j1"], "+39 06 1234 5678")
+    cut(home, answer, "J1")
+    role = ("track.py", "role", "J1", "Lead Engineer")
+    before = tree(home)
+    code, out, err = run(home, *role)
+    got = moved(before, tree(home))
+    print(f"away: role after the cut: exit {code}, {short(err)[-90:]!r}, moved {got}")
+    bad = [] if code == 1 and err.strip() == CUT.format("J1") and not got else \
+        [f"role after the cut: exit {code}, {short(out + err)!r}, moved {got}"]
+    code, _, err = run(home, *answer)
+    bad += [] if code == 0 and not prep_lines(home) else [f"the cut command again: exit {code}, {short(err)!r}"]
+    code, out, err = run(home, *role)
+    stored = row(home, "J1")
+    bad += [] if code == 0 and not stored.get("prep_hash") and stored.get("title") == "Lead Engineer" else \
+        [f"role after the heal: exit {code}, {short(out + err)!r}"]
+    return bad
+
+
+def held_prep(root):
+    """A record round of two jobs' answers whose second prep file's replace is refused (held open): one line naming
+    the first prep file, exit 3, no traceback, no tmp; the round again heals."""
+    home = copy(os.path.join(root, "new"), root, "held")
+    q = qids(root)
+    folder = os.path.join(root, "held-answers")
+    shutil.rmtree(folder, ignore_errors=True)
+    write(os.path.join(folder, "answers", q["j1o"] + ".json"), {"answer": "yes"})
+    write(os.path.join(folder, "answers", q["e1o"] + ".json"), {"answer": "yes"})
+    before = tree(home)
+    code, out, err = wrapped(home, "hold", "2", "questions.py", "record", folder)
+    got = moved(before, tree(home))
+    line = ("STALE: apply/prep/E1.json cannot be written now (PermissionError; another program may hold it open): not "
+            "written; written: apply/prep/J1.json: run the command again")
+    print(f"held: exit {code}, {short(err)[-120:]!r}, moved {got}")
+    bad = [] if code == 3 and err.strip() == line and got == ["apply/prep/J1.json"] and not tmps(home) \
+        and "Traceback" not in out + err else [f"held: exit {code}, {short(out + err)!r}, moved {got}"]
+    code, out, err = run(home, "questions.py", "record", folder)
+    bad += [] if code == 0 and file_gives(home, "J1") and file_gives(home, "E1") and not prep_lines(home) else \
+        [f"the round again: exit {code}, {short(out + err)!r}, check {prep_lines(home)}"]
+    return bad
+
+
+def old_layout(root):
+    """The same commands on the old layout: the other file refused, one line, nothing written; the answer and
+    signed-in as before; keep: one line, exit 1 (B2)."""
+    bad = []
+    qid = qids(root)["j1"]
+    script = {"questions": "questions.py", "logins": "track.py"}
+    for name, kind, command, signed, logged in (
+            ("questions.py answer", "questions", ("questions.py", "answer", qid, "x"), 0,
+             [("apply/targets.json", ["J1"]), ("apply/questions.json", [qid])]),
+            ("track.py signed-in", "logins", ("track.py", "signed-in", "Workday"), 1,
+             [("apply/targets.json", ["E1", "J1"]), ("apply/logins.json", ["Workday"])])):
+        mine = []
+        home = copy(os.path.join(root, "old"), root, "ol" + kind[0])
+        home = waiting(home) if signed else home
+        before = tree(home)
+        code, out, err = wrapped(home, "refuse", kind, *command)
+        got = moved(before, tree(home))
+        if code != 1 or err.strip() != f"REFUSED: apply/{kind}.json: test: refused" or got:
+            mine.append(f"old, {name}, {kind} refused: exit {code}, {short(err)!r}, moved {got}")
+        log = os.path.join(home, "apply", "changes.jsonl")
+        held = len(open(log, encoding="utf-8").read().splitlines()) if os.path.exists(log) else 0
+        code, out, err = run(home, *command)
+        got = moved(before, tree(home))
+        lines = [json.loads(ln) for ln in open(log, encoding="utf-8").read().splitlines()[held:]]
+        lines = [(c["file"], c["ids"], c["script"]) for c in lines]
+        want = sorted(["apply/changes.jsonl"] + [f for f, _ in logged])
+        if code or "Traceback" in out + err or got != want or lines != [(f, i, script[kind]) for f, i in logged]:
+            mine.append(f"old, {name}: exit {code}, {short(err)!r}, moved {got}, logged {lines}")
+        print(f"old layout, {name}: refused and plain as before: {not mine}")
+        bad += mine
+    return bad
+
+
+# --- the wrapper: a script run in-process with one named stop --------------------------------------------------------
+def until(done, what):
+    end = time.monotonic() + LIMIT
+    while not done():
+        if time.monotonic() > end:
+            raise SystemExit(f"test: {what} not within {LIMIT} s")
+        time.sleep(0.02)
+
+
+def wrap(kind, arg, script, args):
+    """kill <n>: the process ends (os._exit 99) right after its n-th file replace. day <date>: datetime.date.today()
+    is that date (S840_DAY in the environment does it for any kind). hold <n>: the replace of the n-th prep file is
+    refused (PermissionError, held open). refuse <kind>: recordlib.diff refuses that kind's change. blocked <marker>:
+    the marker made when a lock this process asks for is held by another. race <spec>: once its first prep file is
+    written, the spec's second command starts; this one goes on once that ended or made its marker, and waits for its
+    end before it takes another lock."""
+    pinned = arg if kind == "day" else os.environ.get("S840_DAY")
+    if pinned:
+        import datetime
+        real_date = datetime.date
+
+        class Pinned(real_date):
+            @classmethod
+            def today(cls):
+                return real_date.fromisoformat(pinned)
+        datetime.date = Pinned
+    if kind == "kill":
+        real, count = os.replace, []
+
+        def replace(src, dst):
+            real(src, dst)
+            count.append(dst)
+            if len(count) == int(arg):
+                sys.stdout.flush()
+                os._exit(99)
+        os.replace = replace
+    elif kind == "hold":
+        real_replace, prep_files = os.replace, []
+
+        def held(src, dst):
+            path = os.path.abspath(dst)
+            if os.path.basename(os.path.dirname(path)) == nl.PREP_DIR:
+                if path not in prep_files:
+                    prep_files.append(path)
+                if prep_files.index(path) + 1 == int(arg):
+                    raise PermissionError(13, "held open by the test", dst)
+            return real_replace(src, dst)
+        os.replace = held
+    elif kind == "refuse":
+        real_diff = rl.diff
+
+        def diff(which, *a, **k):
+            problems, ids = real_diff(which, *a, **k)
+            return (problems + ["test: refused"] if which == arg else problems), ids
+        rl.diff = diff
+    elif kind == "blocked":
+        real_lock = rl._os_lock
+
+        def os_lock(fd):
+            try:
+                return real_lock(fd)
+            except OSError as problem:
+                if problem.errno in rl._REFUSED and not os.path.exists(arg):
+                    open(arg, "w").close()
+                raise
+        rl._os_lock = os_lock
+    elif kind == "race":
+        spec, state = load(arg), {}
+        real_write, real_take = nl.write_raw, rl._take_lock
+
+        def ended():
+            return state["p"].poll() is not None
+
+        def write_raw(path, raw, sweep=True):
+            out = real_write(path, raw, sweep)
+            if "p" not in state and os.path.basename(os.path.dirname(os.path.abspath(path))) == nl.PREP_DIR:
+                with open(spec["out"], "wb") as so, open(spec["err"], "wb") as se:
+                    state["p"] = subprocess.Popen(spec["argv"], stdout=so, stderr=se,
+                                                  env=dict(os.environ, CENK_JOBS_LOCK_WAIT=str(LIMIT)))
+                until(lambda: ended() or os.path.exists(spec["marker"]), "the second writer's end or wait")
+            return out
+
+        def take(env, file, wait):
+            if "p" in state and not ended():
+                until(ended, "the second writer's end")
+            return real_take(env, file, wait)
+        nl.write_raw, rl._take_lock = write_raw, take
+        try:
+            sys.argv = [script, *args]
+            runpy.run_path(script, run_name="__main__")
+        finally:
+            if "p" in state:
+                until(ended, "the second writer's end")
+                write(spec["out"] + ".code", str(state["p"].returncode))
+        return
+    sys.argv = [script, *args]
+    runpy.run_path(script, run_name="__main__")
+
+
+if sys.argv[1] == "wrap":
+    wrap(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+    sys.exit(0)
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s840() { "$PY" -I "$T/s840.py" "$@"; }
+mkhome "$T/h84" old
+mkdir -p "$T/k84"
+use "$T/h84"
+s840 fixture "$T/h84" "$T/k84" | sed 's/^/     /'
+check "0.84.0 A1: a second writer between the answer's prep file and jobs.json waits for the lock; the answer is whole" \
+    s840 a1 "$T/k84"
+check "0.84.0 A2: QUESTIONS or LOGINS refused: no prep file, jobs.json as it was; QUESTIONS moved meanwhile: in order" \
+    s840 a2 "$T/k84"
+check "0.84.0 B1: after a cut, another prep for the job is refused, nothing written; the cut command heals; then it goes" \
+    s840 b1 "$T/k84"
+check "0.84.0 B2: records.py prep J1 keep takes the cut file: one log line, check clean; its refusals, nothing written" \
+    s840 b2 "$T/k84"
+check "0.84.0 B3: not refused, as before: the cut command again, a prep file no row names, one that is no JSON or gone" \
+    s840 b3 "$T/k84"
+check "0.84.0 B4: questions.py record of two jobs' answers, one cut: nothing written, the line names that job alone" \
+    s840 b4 "$T/k84"
+check "0.84.0 old layout: QUESTIONS or LOGINS refused, one line, nothing written; the answer and signed-in as before" \
+    s840 old_layout "$T/k84"
+check "0.84.0 round 2 W-02: a cut answer and record run again a day on heal; regrade --apply, the same day only" \
+    s840 days "$T/k84"
+check "0.84.0 round 2 W-08: track.py role after a cut is refused, nothing written; after the heal it goes on" \
+    s840 away "$T/k84"
+check "0.84.0 round 2 W-04: a prep file held open after another: one line naming the one written, exit 3; then heals" \
+    s840 held_prep "$T/k84"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

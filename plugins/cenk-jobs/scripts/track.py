@@ -1883,10 +1883,12 @@ elif cmd == "signed-in":
         set_login(rows, login["id"], "signed-in", "signed in (track.py signed-in)", [("origin", "person")], now)
     if login.get("jobs"):
         login["jobs"] = [j for j in login["jobs"] if j not in ids]
-    # Each file's base is checked, then both are written (recordlib.save_many).
-    others = [loginlib.plan(env, listed, logins_base)]  # checked before plan writes a prep file (0.81.1)
-    recordlib.save_many(env, (st.plan(ids, before=[(k, b, d) for k, d, b, *_ in others]) if freed else []) + others,
-                        "track.py")
+    # One write (0.84.0): every base and check first, then the files (the store's save_with; LOGINS alone: save_many).
+    others = [loginlib.plan(env, listed, logins_base)]
+    if freed:
+        st.save_with(others, ids)
+    else:
+        recordlib.save_many(env, others, "track.py")
     n = len(freed)
     print(f"signed-in {no_pay(login['id'])}: {n} job{'' if n == 1 else 's'} back"
           + (": " + ", ".join(f"{job_id} {back}" for job_id, back, _ in freed) if freed else "")

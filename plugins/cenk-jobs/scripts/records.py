@@ -99,6 +99,15 @@ python -I records.py reopen <id>
   an archived job back among the live ones (its row, prep file and process as they were): "reopened J7: back among
   the live jobs (from archive/2026-11.jsonl)"; a live one: "J7 is live: nothing to reopen"; none: exit 1. The old
   layout: the line above, nothing written.
+python -I records.py prep <id> keep
+  the new layout (0.84.0): a live job's prep file taken as it is, after a write cut between it and jobs.json whose
+  command is not known (the REFUSED line "J7: its prep file holds a change its row lacks"): its row's prep_hash set
+  to the file's, one change-log line. "J7: prep file kept: ...; a row change of the cut command (a status, a note, a
+  history line) is not there: look at the job". Refused in one line, exit 1, nothing written: no live job, a row
+  naming no prep file, a file missing or held open, no JSON or not a prep file. A cut track.py regrade --apply
+  run again on another day is refused (its prep holds the day): keep is its way out. "J7: its prep file gives its
+  row's prep_hash: nothing to keep", exit 0. The old layout: "this folder holds no prep files ...", exit 1. The
+  person's call: a run never runs it, it logs the REFUSED line as a problem.
 
 Ids (one owner each; examples use made-up jobs). Rows with one fault share one line, which names up to 8 of them
 and counts the rest, so a large tracker gives a few lines:
@@ -123,7 +132,8 @@ and counts the rest, so a large tracker gives a few lines:
             word in its how. An ended process is left out: its past steps are history.
   employer  a job not sent yet of an employer the records exclude.
   prep      the new layout (0.74.0): a prep file whose bytes no longer give its row's prep_hash, or a row naming one
-            that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7". There shape
+            that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7 -> a write cut
+            short: run its command again, or records.py prep <id> keep; ...". There shape
             checks jobs.json's rows (templates/schemas/jobs.schema.json) in place of the tracker and PIPELINE.
             A prep file of an archived job (0.78.0: a sweep cut short) has its own line; one no row and no archive
             line names stays "prep files no row names".
@@ -468,7 +478,8 @@ def prep(env, data):
     out = []
     if changed:
         out.append(f"prep: {len(changed)} prep file(s) not matching the row's prep_hash: {listed(changed)} -> "
-                   "a write cut short: run its command again; a hand edit: put the file back")
+                   "a write cut short: run its command again, or records.py prep <id> keep; a hand edit: put the file "
+                   "back")
     if missing:
         out.append(f"prep: {len(missing)} row(s) naming a prep file that does not exist: {listed(missing)}")
     if unread:
@@ -1092,6 +1103,10 @@ def main(argv):
         sys.exit(code)
     if args[:1] == ["reopen"] and len(args) == 2:
         code, line = jobstore.reopen(jsenv.load(env_arg, __file__), args[1], "records.py")
+        print(line)
+        sys.exit(code)
+    if args[:1] == ["prep"] and len(args) == 3 and args[2] == "keep":
+        code, line = jobstore.keep_prep(jsenv.load(env_arg, __file__), args[1], "records.py")
         print(line)
         sys.exit(code)
     if args != ["check"]:

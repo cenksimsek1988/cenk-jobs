@@ -87,6 +87,10 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   "written: <files>" names the files of that write already done: run the same command again. Either line again on
   the next run: name it in the run report (a file marked read-only gives "cannot be written now" every time).
   "written, not logged: <file>": the file is written, its changes.jsonl line is missing: nothing to run again.
+  "REFUSED: apply/jobs.json: J7: its prep file holds a change its row lacks ...": a write of J7 was cut short; run
+  that command again when it is known; when it is not known, or run again it ends in the same line (a cut `track.py
+  regrade --apply` run a day on), it is a problem of the run (`run.py problem`) for the person, not run a third time,
+  never `records.py prep J7 keep` by a run: keep gives up the cut command's row change.
 - A run started over 6 hours ago with no end row is dead: a problem for it is not logged, and says so in one line.
 - The usage log (`USAGE_LOG`): a line that is no JSON object (a write cut by a crash) is moved by `run.py start` to
   `usage-log.broken.jsonl` beside it (under the lock), kept there, and is a problem of the run; the run starts,

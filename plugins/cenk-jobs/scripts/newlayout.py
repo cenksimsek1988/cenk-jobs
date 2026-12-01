@@ -949,17 +949,26 @@ def updated(data, pairs, entries, staged, records, snap, snap_entries):
     return out, preps
 
 
-def save(env, base, old, new, preps, script, ids=(), write=True, was=None):
-    """Write a change of the new layout, in the order of design 15's 2.7: the base of jobs.json checked (STALE, exit
-    3: no file written); the changed rows checked against the schema (REFUSED, exit 1: no file written); each prep
-    file whose content changed (tmp plus replace); then jobs.json through recordlib.save (one change-log line naming
-    apply/jobs.json and the changed ids; equal data: no write). A cut between the files leaves a prep file newer than
-    its row: every read goes on, records.py check names it (prep), and the command run again heals it. Returns the
-    new fingerprint; write=False: the prep files only, and jobs.json's write for recordlib.save_many (plan). was:
-    {id: archived row} of the jobs taken back (0.81.1): each is checked only where the command changed it."""
+def save(env, base, old, new, preps, script, ids=(), was=None, others=(), held=None, away=()):
+    """Write a change of the new layout, and the other records written with it, as one step under the lock of every
+    file (0.84.0), in the order of design 15's 2.7: the base of jobs.json checked (STALE, exit 3); the changed rows
+    checked against the schema (REFUSED, exit 1); jobs.json's text encoded; recordlib.checked of jobs.json and others
+    ([(kind, data, base, ids)]: each base, change and encoding); cut_short (REFUSED, exit 1); a fault so far writes no
+    file. Then each prep file whose content changed (tmp plus replace), then recordlib.written: jobs.json (one
+    change-log line naming apply/jobs.json and the changed ids; equal data: no write), then others, in their order.
+    Returns the new fingerprints, jobs.json's first. was: {id: archived row} of the jobs taken back (0.81.1): each is
+    checked only where the command changed it. held: {id: stored row} cut_short reads (default: old's rows); away:
+    the ids whose prep this write takes away (a row staged with no prep). A fault of a prep file's write, or of a
+    record's after it, is one line naming the files already written (recordlib.not_written: held open, STALE, exit 3;
+    else exit 1), never "nothing written".
+    A cut between a prep file and jobs.json leaves a prep file newer than its row: every read goes on, records.py
+    check names it (prep), the command run again heals it, and a write that would replace that file is refused
+    (cut_short). A command that writes the job with the prep content the file already holds takes the file, whoever
+    was cut: it cannot be told from the cut command run again; the file's content is never lost, the cut command's
+    row change (a status, a note, a history line) can be."""
     path = recordlib.path(env, "jobs")
     # One writer at a time (0.81.0): the base check and the last file are one step; another writer waits, then STALE.
-    with recordlib.locked(env, path):
+    with recordlib.locked(env, path, *(recordlib.path(env, kind) for kind, *_ in others)):
         recordlib.check_base(env, "jobs", base)
         if new != old:
             problems, _ = recordlib.diff("jobs", old, new, was)
@@ -968,16 +977,58 @@ def save(env, base, old, new, preps, script, ids=(), write=True, was=None):
                     sys.stderr.write(f"REFUSED: {recordlib.shown(env, path)}: {problem}\n")
                 raise SystemExit(1)
         # jobs.json's text before the first prep file (0.81.1: a lone surrogate in a row refused jobs.json after its
-        # prep file was written): one line, nothing written, also for plan.
+        # prep file was written): one line, nothing written.
         utf8(text(new), recordlib.shown(env, path))
+        plans = recordlib.checked(env, [("jobs", new, base, ids, was)] + list(others))
+        touched = {i: p for i, (p, raw, _) in preps.items() if raw is not None}
+        touched.update({i: prep_path(os.path.dirname(path), i) for i in away if i not in touched})
+        cut = cut_short(touched, (old.get("jobs") or {}) if held is None else held)
+        if cut:
+            raise Refused(cut_line(cut))
+        done = []  # the prep files written: a fault after the first names them (0.84.0)
         for prep_file, raw, note in preps.values():
             if note:
                 print(note, file=sys.stderr)
             if raw is not None:
-                write_raw(prep_file, raw)
-        if not write:
-            return ("jobs", new, base, ids, was)
-        return recordlib.save(env, "jobs", new, base, script, ids, was=was)
+                try:
+                    write_raw(prep_file, raw)
+                except OSError as problem:
+                    recordlib.not_written(env, prep_file, problem, done)
+                done.append(prep_file)
+        return recordlib.written(env, plans, script, done)
+
+
+def cut_short(touched, held):
+    """The ids, in order, of the jobs whose prep file this write would replace or take away (touched: {id: the file's
+    path}; replaced: raw bytes from prep_bytes; taken away: a row staged with no prep) while the job's stored row (held)
+    holds a prep_hash and the file there is JSON whose bytes do not give it: a write cut between the file and
+    jobs.json, or a hand edit (0.84.0). Not one: the same content again (no bytes: the cut command run again), no
+    stored row or no prep_hash (a file no row names), a file that is no JSON (written anew with its note), no file,
+    a prep taken away while the file gives the row's hash."""
+    out = []
+    for job_id, path in touched.items():
+        want = (held.get(job_id) or {}).get("prep_hash") if isinstance(held.get(job_id), dict) else None
+        if not want:
+            continue
+        try:
+            on_disk = read_bytes(path)
+            recordlib._parse(on_disk)
+        except (OSError, ValueError):
+            continue
+        if digest(on_disk) != want:
+            out.append(job_id)
+    return out
+
+
+def cut_line(ids):
+    """The refusal of cut_short's jobs, after "REFUSED: apply/jobs.json: ". Example: "J7: its prep file holds a change
+    its row lacks (a write cut short, or a hand edit): run the cut command again, or records.py prep J7 keep
+    (records.py check)"."""
+    if len(ids) == 1:
+        return (f"{ids[0]}: its prep file holds a change its row lacks (a write cut short, or a hand edit): run the "
+                f"cut command again, or records.py prep {ids[0]} keep (records.py check)")
+    return (f"{', '.join(ids)}: their prep files hold a change their rows lack (a write cut short, or a hand edit): "
+            "run the cut command again, or records.py prep <id> keep for each (records.py check)")
 
 
 # --- the archive (0.78.0): ended jobs out of jobs.json ----------------------------------------------------------------
