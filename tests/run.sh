@@ -7312,7 +7312,10 @@ rows = lambda name: [json.loads(x) for x in kept(name) if x.strip()]  # noqa: E7
 runs = lambda name: [r for r in rows(name) if r.get("step") == "run"]  # noqa: E731
 read = lambda rel: open(f"{plugin}/{rel}", encoding="utf-8").read()  # noqa: E731
 sums = lambda name: dict(x.rsplit(" ", 1) for x in lines(name))  # noqa: E731
-changed = lambda a, b: {k for k in set(sums(a)) | set(sums(b)) if sums(a).get(k) != sums(b).get(k)}  # noqa: E731
+# An OS lock's empty file (<file>.lock: recordlib.locked's, beside the coordinator's lock and the usage log since
+# 0.82.0) is no write: it stays. The coordinator's lock itself is one.
+changed = lambda a, b: {k for k in set(sums(a)) | set(sums(b))  # noqa: E731
+                        if sums(a).get(k) != sums(b).get(k) and (k == LOCK or not k.endswith(".lock"))}
 flat = lambda text: " ".join(text.split())  # noqa: E731
 munged = lambda home: re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(f"{tmp}/{home}"))  # noqa: E731
 TODAY = datetime.date.today().isoformat()
@@ -30285,28 +30288,14 @@ def problem2(base, root):
 
 
 def mend2(base, root):
-    """CR-002, CR-010: two starts at once; the log's replace refused (held open): the run starts, the problem is
-    logged, and a second start appends nothing more to the broken file."""
+    """CR-010: the log's replace refused (held open): the run starts, the problem is logged, and a second start
+    appends nothing more to the broken file. (Two starts at once: two_starts.)"""
     bad = []
-    home = copy(base, root, "c820m")
     old = (NOW - datetime.timedelta(hours=30)).replace(microsecond=0).isoformat()
     good = [json.dumps({"time": old, "event": "install", "id": "abc123def456"}),
             json.dumps({"time": old, "step": "run", "result": "started", "note": "by hand"}),
             json.dumps({"time": old, "step": "run", "result": "ok", "note": ""})]
     cut = '{"time": "2026-11-28T19:4'
-    write(log_path(home), good[0] + "\n" + cut + "\n" + good[1] + "\n" + good[2] + "\n")
-    env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
-    calls = [subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, "run.py"), "start", sid, "by-hand",
-                               "--env", env_file(home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                              encoding="utf-8", errors="replace", cwd=root, env=env)
-             for sid in ("local_m1", "local_m2")]
-    codes = sorted(c.wait() for c in calls)
-    lines = [ln for ln in open(log_path(home), encoding="utf-8").read().splitlines()]
-    broken = open(os.path.join(home, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read()
-    starts = [ln for ln in lines if '"result": "started"' in ln]
-    if codes[0] != 0 or codes[1] not in (1, 2) or any(g not in lines for g in good) or len(starts) != 2 \
-            or broken != cut + "\n" or cut in lines:
-        bad.append(f"two starts at once: exits {codes}, starts {len(starts)}, broken {broken!r}")
     # The replace refused: the log held open by another program (Windows; elsewhere an open handle blocks nothing).
     if os.name != "nt":
         print("SKIP the refused replace: only Windows blocks a replace of a file another handle holds open")
@@ -30470,6 +30459,178 @@ def start_row(base, root):
     return []
 
 
+# --- after the commit: two starts at once ------------------------------------------------------------------------
+TAKER = """import os, sys, time
+sys.path.insert(0, sys.argv[1])
+import jsenv, sessions
+gate, sid = sys.argv[3], sys.argv[4]
+real = sessions.read_lock
+
+
+def read_then_wait(env, now):  # the read of the take, then a barrier: the other taker reads too (3 s at most)
+    found = real(env, now)
+    open(os.path.join(gate, sid), "w").close()
+    end = time.monotonic() + 3
+    while len(os.listdir(gate)) < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+    return found
+
+
+sessions.read_lock = read_then_wait
+sys.exit(sessions.lock(jsenv.load(sys.argv[2]), sid, True))
+"""
+
+
+def open_held(base, root):
+    """A run open under 6 hours, its session holding the lock: a start by a third session ends 2 with the open run's
+    line, before any lock: .coordinator.lock byte for byte as it was (a scheduled run then says that line; exit 1
+    would start a take-over of a coordinator in the middle of its run)."""
+    home = opened(copy(base, root, "c820o2"), "local_run")
+    run(home, "sessions.py", "lock", "local_run")
+    lock_file = os.path.join(home, ".coordinator.lock")
+    before = open(lock_file, "rb").read()
+    code, out, err = run(home, "run.py", "start", "local_third", "scheduled")
+    began = rows(home)[1]["time"]
+    line = f"a run started {began[:10]} {began[11:16]} has no end row (under 6 hours ago): no new run started"
+    if code != 2 or out.strip() != line or open(lock_file, "rb").read() != before:
+        return [f"a third start while a run is open: exit {code}, {short(out + err)!r}, lock "
+                f"{'unchanged' if open(lock_file, 'rb').read() == before else 'changed'}"]
+    return []
+
+
+def same_id(base, root):
+    """CR-002: two starts of one session at once (each take paused 0.5 s, so both pass the first open-run check):
+    exactly one start row; the other ends 2 with the open run's line, and the lock stays the session's."""
+    bad = []
+    for n in range(3):
+        home = copy(base, root, f"c820i{n}")
+        env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                   CENK_JOBS_LOCK_PAUSE="0.5")
+        calls = [subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, "run.py"), "start", "local_same",
+                                   "by-hand", "--env", env_file(home)], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=root,
+                                  env=env) for _ in range(2)]
+        said = [c.communicate(timeout=120) for c in calls]
+        codes = sorted(c.returncode for c in calls)
+        starts = [r for r in rows(home) if r.get("step") == "run" and r.get("result") == "started"]
+        late = sum("has no end row (under 6 hours ago): no new run started" in out for out, _ in said)
+        lock = os.path.join(home, ".coordinator.lock")
+        holder = json.loads(open(lock, encoding="utf-8").read()).get("id") if os.path.isfile(lock) else None
+        if codes != [0, 2] or len(starts) != 1 or late != 1 or holder != "local_same":
+            bad.append(f"two starts of one session, round {n + 1}: exits {codes}, start rows {len(starts)}, "
+                       f"lock {holder}")
+    return bad
+
+
+def lock_words(base, root):
+    """CR-003, CR-005, CR-006: a bad CENK_JOBS_LOCK_PAUSE or CENK_JOBS_LOCK_WAIT is no traceback (no pause, 10 s);
+    an unlock while a reader holds the lock file a moment is tried again; a stale lock whose take-over cannot be
+    written says no take-over: one line, exit 1."""
+    bad = []
+    home = copy(base, root, "c820w3")
+    lock = os.path.join(home, ".coordinator.lock")
+    for name, value in (("CENK_JOBS_LOCK_PAUSE", "x"), ("CENK_JOBS_LOCK_PAUSE", "nan"),
+                        ("CENK_JOBS_LOCK_PAUSE", "-1"), ("CENK_JOBS_LOCK_PAUSE", "99"),
+                        ("CENK_JOBS_LOCK_WAIT", "x"), ("CENK_JOBS_LOCK_WAIT", "-1")):
+        began = time.monotonic()
+        code, out, err = run(home, "sessions.py", "lock", "local_w", extra={name: value})
+        if code or out.strip() != "lock: local_w" or "Traceback" in err or time.monotonic() - began > 30:
+            bad.append(f"{name}={value}: exit {code}, {short(out + err)!r}")
+    if os.name == "nt":  # an open handle blocks a remove on Windows only
+        keep = open(lock, "rb")
+        threading.Timer(0.3, keep.close).start()
+        code, out, err = run(home, "sessions.py", "unlock", "local_w")
+        if code or out.strip() != "unlock: local_w" or os.path.exists(lock):
+            bad.append(f"an unlock while a reader holds the file: exit {code}, {short(out + err)!r}")
+    else:
+        print("SKIP the held unlock: only Windows refuses a remove of a file another handle holds open")
+        run(home, "sessions.py", "unlock", "local_w")
+    old = (NOW - datetime.timedelta(hours=2)).astimezone().replace(microsecond=0).isoformat()
+    write(lock, json.dumps({"id": "local_dead", "since": old, "beat": old}))
+    os.chmod(lock, 0o444)
+    try:
+        code, out, err = run(home, "sessions.py", "lock", "local_w")
+    finally:
+        os.chmod(lock, 0o666)
+    if code != 1 or "taken over" in out or "Traceback" in err or "could not be written" not in err:
+        bad.append(f"a stale lock that cannot be written: exit {code}, out {out.strip()!r}, err {short(err)!r}")
+    return bad
+
+
+def main_folder(base, root):
+    """CR-004, point 6: the main folder holds .coordinator.lock.lock and a take's .coordinator.lock.<pid>.tmp: a
+    migration dry run and the export say the same and count nothing more."""
+    bad = []
+    plain, extra = copy(base, root, "c820f1"), copy(base, root, "c820f2")
+    for name in (".coordinator.lock.lock", ".coordinator.lock.4242.tmp"):
+        write(os.path.join(extra, name), "")
+    for script, args in (("migrate_records.py", ()), ("export_dashboard.py", ("--check", "--all"))):
+        one = run(plain, script, *args)
+        two = run(extra, script, *args)
+        clean = lambda res, home: (res[0], res[1].replace(home, "<home>").replace(  # noqa: E731
+            home.replace("/", "\\"), "<home>"), res[2].replace(home, "<home>").replace(home.replace("/", "\\"),
+                                                                                       "<home>"))
+        a, b = clean(one, plain), clean(two, extra)
+        tmp = re.compile(r"mig-\w+")  # the dry run's own throwaway copy has a random name
+        a, b = (a[0], tmp.sub("mig-<copy>", a[1]), a[2]), (b[0], tmp.sub("mig-<copy>", b[1]), b[2])
+        if a != b:
+            diff = [f"{x!r} | {y!r}" for x, y in zip((a[1] + a[2]).splitlines(), (b[1] + b[2]).splitlines()) if x != y]
+            bad.append(f"{script}: differs with the lock files: exit {a[0]} | {b[0]}: {diff[:3]}")
+    return bad
+
+
+def two_starts(base, root):
+    """Of two takes of the coordinator's lock in the same moment exactly one gets it: the read, the decision and the
+    write are one step under the OS lock. (1) sessions.lock itself, its read held at a barrier until the other taker
+    has read too (without the OS lock both read no holder and both take it: every time); (2) run.py start twice at
+    once, 10 rounds, the take paused between its read and its write (CENK_JOBS_LOCK_PAUSE): one exit 0, one refusal,
+    one new start row, the cut line once in the broken file."""
+    bad = []
+    taker = os.path.join(root, "c820-taker.py")
+    write(taker, TAKER)
+    for n in range(3):
+        home = copy(base, root, f"c820t{n}")
+        gate = os.path.join(root, f"c820t{n}-gate")
+        shutil.rmtree(gate, ignore_errors=True)
+        os.makedirs(gate)
+        env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+        calls = [subprocess.Popen([sys.executable, "-I", taker, SCRIPTS, env_file(home), gate, sid],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                  errors="replace", cwd=root, env=env) for sid in ("local_a", "local_b")]
+        said = [c.communicate(timeout=60) for c in calls]
+        codes = sorted(c.returncode for c in calls)
+        refused = sum("another coordinator holds the lock" in out for out, _ in said)
+        if codes != [0, 1] or refused != 1:
+            bad.append(f"sessions.lock, two takes at once, round {n + 1}: exits {codes}, refusals {refused}")
+    old = (NOW - datetime.timedelta(hours=30)).replace(microsecond=0).isoformat()
+    good = [json.dumps({"time": old, "event": "install", "id": "abc123def456"}),
+            json.dumps({"time": old, "step": "run", "result": "started", "note": "by hand"}),
+            json.dumps({"time": old, "step": "run", "result": "ok", "note": ""})]
+    cut = '{"time": "2026-11-28T19:4'
+    for n in range(10):
+        home = copy(base, root, f"c820r{n}")
+        write(log_path(home), good[0] + "\n" + cut + "\n" + good[1] + "\n" + good[2] + "\n")
+        env = dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                   CENK_JOBS_LOCK_PAUSE="0.5")
+        calls = [subprocess.Popen([sys.executable, "-I", os.path.join(SCRIPTS, "run.py"), "start", sid, "by-hand",
+                                   "--env", env_file(home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, encoding="utf-8", errors="replace", cwd=root, env=env)
+                 for sid in ("local_m1", "local_m2")]
+        said = [c.communicate(timeout=120) for c in calls]
+        codes = sorted(c.returncode for c in calls)
+        refused = sum("another coordinator holds the lock" in out for out, _ in said)
+        late = sum("has no end row (under 6 hours ago): no new run started" in out for out, _ in said)
+        lines = open(log_path(home), encoding="utf-8").read().splitlines()
+        starts = [ln for ln in lines if '"result": "started"' in ln]
+        broken = open(os.path.join(home, "apply", "usage-log.broken.jsonl"), encoding="utf-8").read()
+        # The loser: the refusal (exit 1), or exit 2 when it read the log after the winner's start row.
+        if codes[0] != 0 or codes[1] not in (1, 2) or refused != (codes[1] == 1) or late != (codes[1] == 2) \
+                or len(starts) != 2 or any(g not in lines for g in good) or broken != cut + "\n" or cut in lines:
+            bad.append(f"run.py start twice at once, round {n + 1}: exits {codes}, refusals {refused}, start rows "
+                       f"{len(starts)}, broken {broken!r}")
+    return bad
+
+
 found = globals()[sys.argv[1]](*sys.argv[2:])
 print("\n".join(found))
 sys.exit(1 if found else 0)
@@ -30519,8 +30680,17 @@ check "0.82.0 round 2: the export's keyed row changes and clears; check_kinds co
     s820 export2 "$T/h820" "$T/k820"
 check "0.82.0 round 2: FAILED before the start row, a failed lock, a cut line, a dead run, another id, a row not logged" \
     s820 problem2 "$T/h820" "$T/k820"
-check "0.82.0 round 2 CR-002, CR-010: two starts at once; a refused replace starts the run and repeats nothing" \
-    s820 mend2 "$T/h820" "$T/k820"
+check "0.82.0 round 2 CR-010: a refused replace starts the run and repeats nothing" s820 mend2 "$T/h820" "$T/k820"
+check "0.82.0 after the commit: the lock's take is one step; two starts at once, 10 rounds: one goes on, one refused" \
+    s820 two_starts "$T/h820" "$T/k820"
+check "0.82.0 after the commit: two starts of one session: one start row, the other ends 2, the lock its own" \
+    s820 same_id "$T/h820" "$T/k820"
+check "0.82.0 after the commit: bad lock settings, an unlock held a moment, a take-over not written: one line each" \
+    s820 lock_words "$T/h820" "$T/k820"
+check "0.82.0 after the commit: .coordinator.lock.lock and a take's tmp in the main folder change no other output" \
+    s820 main_folder "$T/h820" "$T/k820"
+check "0.82.0 after the commit: a run open under 6 hours: a third session's start ends 2, its lock file untouched" \
+    s820 open_held "$T/h820" "$T/k820"
 check "0.82.0 round 3 R2-005: a folder with no env file, or no env file named: jsenv's line at once, no wait" \
     s820 home3 "$T/h820" "$T/k820"
 check "0.82.0 round 3 R2-006, R2-011: the mend tries again after a rewrite, then NotMoved; no line twice" \

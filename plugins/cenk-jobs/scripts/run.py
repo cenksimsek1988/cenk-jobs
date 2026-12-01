@@ -8,20 +8,24 @@ python -I run.py start <session id> by-hand|scheduled
     (RUN_PY_WAIT=<seconds> replaces the limit), with one line when the wait begins ("the main folder is not there
     (~/jobs): looking every 5 s, 120 s at most"): back, the run starts and logs the problem ("the main folder was not
     there for 55 s"); still gone, "the main folder is not there (~/jobs) after 120 s: no run started", exit 1. A
-    folder without its env file, an env file that cannot be read, or none named nor found: jsenv's own line at once.
-    Then the usage log, before any lock, read without its unreadable lines: a run started under 6 hours ago with no
+    folder without its env file, an env file that cannot be read, or none named nor found: jsenv's own line at once. A
+    log that is a folder or cannot be read is "FAILED usage log: not readable (IsADirectoryError): no run started",
+    exit 1. The usage log, before any lock, read without its unreadable lines: a run started under 6 hours ago with no
     end row is one line, exit 2, nothing locked and nothing logged ("a run started 2026-11-29 15:02 has no end row
-    (under 6 hours ago): no new run started"); a log that is a folder or cannot be read is "FAILED usage log: not
-    readable (IsADirectoryError): no run started", exit 1. Then the lock; under it, each line of the log that is no
-    JSON object (cut by a crash) is moved to usage-log.broken.jsonl beside it, kept there (variants.set_aside), with
-    one line ("usage log: 1 line that could not be read moved to apply/usage-log.broken.jsonl") and a problem; a move
-    that fails is a problem ("the usage log's unreadable lines could not be moved (PermissionError)") and the run
-    starts. Then variants.py current, usage.py log run started "<by hand|scheduled>" [variant=<name>], choices.py
-    show, statusline.py read, and one line: "run started 19:02 (scheduled); apply: auto, high fits, sent alone; plan
-    used: 5 hours 23%, 7 days 41%; variant default". apply: APPLY, and for auto APPLY_FITS ("high fits", or "high and
-    normal fits") and "sent alone" ("sent after your yes" when ASK_FIRST holds send). A part no script gives is left
-    out (no status line file: no "plan used"). An open run of 6 hours or more is logged "run stopped" first, and the
-    line ends with "; the run of 2026-11-28 19:02 had no end row: logged stopped".
+    (under 6 hours ago): no new run started"). Then the lock (sessions.py lock: its read, decision and write are one
+    step; of the starts of two sessions at once one goes on, the other gets the refusal, exit 1, or exit 2 when it
+    reads the winner's row; two starts of one session: the open-run check again and the start row under the usage
+    log's OS lock, the second ends 2). Under it, each line of the log
+    that is no JSON object (cut by a crash) is moved to usage-log.broken.jsonl beside it, kept there
+    (variants.set_aside), with one line ("usage log: 1 line that could not be read moved to
+    apply/usage-log.broken.jsonl") and a problem; a move that fails is a problem ("the usage log's unreadable lines
+    could not be moved (PermissionError)") and the run starts. Then variants.py current, usage.py log run started "<by
+    hand|scheduled>" [variant=<name>], choices.py show, statusline.py read, and one line: "run started 19:02
+    (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant default". apply:
+    APPLY, and for auto APPLY_FITS ("high fits", or "high and normal fits") and "sent alone" ("sent after your yes"
+    when ASK_FIRST holds send). A part no script gives is left out (no status line file: no "plan used"). An open run
+    of 6 hours or more is logged "run stopped" first, and the line ends with "; the run of 2026-11-28 19:02 had no end
+    row: logged stopped".
 python -I run.py checks <session id>
     the run's three checks, each logged as a step (shared list, needs, setup check):
     employer.py shared-update, a dry run. Per ask item, one line: "ask: <question> | questions.py add decision
@@ -306,8 +310,9 @@ def home_env(env_arg):
 
 
 def start(env, sid, how, waited=0):
-    # The usage log first, before any lock: a run that is still going, or a log nobody can read, starts nothing. It is
-    # read without its unreadable lines; they are moved out below, under the lock, for a start that goes on.
+    # The usage log first, before any lock: a log nobody can read (a folder), or a run that is still going, starts
+    # nothing. It is read without its unreadable lines; they are moved out below, under the lock. Then the lock, one
+    # step (sessions.py: of the starts of two sessions in the same moment one goes on, the other is refused).
     NOW["held"] = []  # the FAILED lines met before this start's own row
     try:
         last = last_run(env)
@@ -337,14 +342,27 @@ def start(env, sid, how, waited=0):
         reason_ = str(fault) if isinstance(fault, variants.NotMoved) else type(fault).__name__
         mend = f"the usage log's unreadable lines could not be moved ({reason_})"
         print(f"usage log: its unreadable lines could not be moved ({reason_})")
-    closed = left_open and logged(env, sid, "run", "stopped", "no end row: closed by the next start")
-    res = call(env, "variants.py", "current")
-    variant = "" if res.returncode else (res.stdout or "").strip()
-    if res.returncode:
-        failed(env, "variants.py", "current", res)
-    extra = [f"variant={variant}"] if variant not in ("", "default") else []  # off or not set up: no variant
-    held, NOW["held"] = NOW["held"], None
-    if not logged(env, sid, "run", "started", HOW[how], *extra):
+    # The open-run check again and the start row, one step under the usage log's OS lock: two starts of one session
+    # both pass the first check and both hold the lock (the same id); the second sees the first's row here (0.82.0).
+    with recordlib.locked(env, variants.usage_log(env)):
+        try:
+            again = last_run(env)
+        except (OSError, ValueError):
+            again = None
+        began = moment(again.get("time")) if again and again.get("result") == "started" else None
+        if began and datetime.datetime.now() - began < datetime.timedelta(hours=RUN_HOURS):
+            print(f"a run started {began:%Y-%m-%d %H:%M} has no end row (under {RUN_HOURS} hours ago): no new run "
+                  "started")
+            return 2  # the lock stays: it is the open run's, this session's
+        closed = left_open and logged(env, sid, "run", "stopped", "no end row: closed by the next start")
+        res = call(env, "variants.py", "current")  # after the stopped row: the rotation's next, not the dead run's
+        variant = "" if res.returncode else (res.stdout or "").strip()
+        if res.returncode:
+            failed(env, "variants.py", "current", res)
+        extra = [f"variant={variant}"] if variant not in ("", "default") else []  # off or not set up: no variant
+        held, NOW["held"] = NOW["held"], None
+        started = logged(env, sid, "run", "started", HOW[how], *extra)
+    if not started:
         # No start row: no run started. Its held FAILED lines cannot be rows: said on stderr; the lock is freed, or
         # the next start would wait 30 minutes for it (0.82.0).
         for _, line in held:

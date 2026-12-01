@@ -47,7 +47,12 @@ python -I sessions.py unlock <session id>               at the end of the run: f
 Two coordinators in one main folder write the same records (seen: two of them wrote the tracker for two and a half
 hours). Example: `sessions.py lock local_ab12` prints "lock: local_ab12" or "another coordinator holds the lock:
 local_cd34, last beat 18:02"; with `--wait 45` it ends with "lock: local_ab12" or "lock --wait: local_cd34 still
-holds the lock after 45 min (last beat 19:40): write no record; tell the person".
+holds the lock after 45 min (last beat 19:40): write no record; tell the person". The read, the decision and the
+write of lock and unlock are one step under the operating system's lock (0.82.0; its empty file
+.coordinator.lock.lock stays in the main folder; the take writes .coordinator.lock.<pid>.tmp, then replaces): of the
+takes of two sessions in the same moment exactly one gets the lock, the other is refused. A take, an unlock or a
+--wait try that cannot get the OS lock in 10 s: "STALE: .coordinator.lock is being written by another session: run
+the command again", exit 3. On a disk that takes no file lock the take is a read, then a write, as before 0.82.0.
 The coordinator keeps this record; the dashboard only reads it (export_dashboard.py cannot call the app).
 A session: {id, name, title, state, waits, jobs, due, tab, steps, since, active, running, link}. state: you (it waits on
 the person), ready (it works alone), done (its report is recorded): the three title prefixes "You · ", "Ready · ",
@@ -533,30 +538,52 @@ def read_lock(env, now):
 
 def lock(env, sid, take, quiet=False):
     """Take or free the main folder's coordinator lock; the exit code: 0 done, 1 another coordinator holds it (quiet:
-    that refusal is not printed, for lock --wait's later tries).
-    Best effort: two coordinators starting in the same second can both take it; list_sessions is the second check."""
+    that refusal is not printed, for lock --wait's later tries). The read, the decision and the write are one step
+    under the operating system's lock on the file (recordlib.locked; 0.82.0: two starts in the same moment both
+    read no holder and both took it): of the takes of two sessions at once exactly one gets it, the other is refused.
+    The OS lock not had in LOCK_WAIT seconds: STALE, exit 3 (recordlib)."""
+    with recordlib.locked(env, os.path.join(env.home, ".coordinator.lock")):
+        return _lock(env, sid, take, quiet)
+
+
+def pause():
+    """CENK_JOBS_LOCK_PAUSE (tests only): seconds to pause between the read and the write of a take, a number over 0
+    and at most 5; another value, or none: no pause."""
+    try:
+        given = float(os.environ.get("CENK_JOBS_LOCK_PAUSE") or 0)
+    except ValueError:
+        return 0
+    return given if 0 < given <= 5 else 0
+
+
+def _lock(env, sid, take, quiet):
+    """lock() under its OS lock."""
     now = datetime.datetime.now().astimezone()  # written with its offset: "2026-11-29T18:02:10+01:00"
     path, held, beat, fresh = read_lock(env, now)
     other = held.get("id") and held["id"] != sid
     if not take:
         if held.get("id") == sid:
-            os.remove(path)
+            if not recordlib.retried_remove(path):  # tried again for a second while a reader holds it (Windows)
+                sys.exit(f"unlock: {recordlib.shown(env, path)} could not be removed (held open): run it again")
             print(f"unlock: {sid}")
         else:
             print(f"unlock: {sid} holds no lock here")
         return 0
+    if pause():
+        time.sleep(pause())
     if other and fresh:
         if not quiet:
             print(f"another coordinator holds the lock: {held['id']}, last beat {beat:%H:%M}: write no record; ask it "
                   "to hand off and stop, or wait")
         return 1
-    if other:
+    # A tmp of this process and a replace tried again while the file is held open (recordlib.write_file).
+    since = held.get("since") if not other and held else now.isoformat(timespec="seconds")
+    try:
+        recordlib.write_file(path, json.dumps({"id": sid, "since": since, "beat": now.isoformat(timespec="seconds")}))
+    except OSError as fault:  # held open past the retries, read-only: one line, nothing on stdout (no take-over)
+        sys.exit(f"lock: {recordlib.shown(env, path)} could not be written ({type(fault).__name__}): run it again")
+    if other:  # said once written: a write that failed says no take-over
         print(f"stale lock of {held['id']} (last beat {held.get('beat', '?')}) taken over")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"id": sid, "since": held.get("since") if not other and held else now.isoformat(timespec="seconds"),
-                   "beat": now.isoformat(timespec="seconds")}, fh)
-    os.replace(tmp, path)
     print(f"lock: {sid}")
     return 0
 

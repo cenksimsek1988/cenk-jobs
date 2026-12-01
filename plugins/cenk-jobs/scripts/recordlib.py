@@ -169,7 +169,17 @@ def check_base(env, kind, base):
 # One writer at a time (0.81.0): the seconds a writer waits for another's write (CENK_JOBS_LOCK_WAIT: a test's
 # shorter wait), and the wait of an inner lock taken out of order. A write holds its lock for milliseconds, the
 # archive's sweep for a few seconds.
-LOCK_WAIT = float(os.environ.get("CENK_JOBS_LOCK_WAIT") or 10)
+def _lock_wait():
+    """CENK_JOBS_LOCK_WAIT: seconds a writer waits for a record's OS lock, a number over 0 (tests set it low); another
+    value, or none: 10."""
+    try:
+        given = float(os.environ.get("CENK_JOBS_LOCK_WAIT") or 10)
+    except ValueError:
+        return 10.0
+    return given if 0 < given < 86400 else 10.0
+
+
+LOCK_WAIT = _lock_wait()
 LOCK_INNER_WAIT = 1.0
 _held = {}  # a lock file's path, case folded: [how many times this process holds it, its open fd; None: no lock]
 _REFUSED = {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}  # another process holds the lock
@@ -271,7 +281,9 @@ def locked(env, *files):
                     _os_unlock(fd)
 
 
-def _remove(path):
+def retried_remove(path):
+    """os.remove, tried for about a second while another program holds the file open (Windows); True when the file
+    is gone (or was never there), False when it stays."""
     for _ in range(20):  # Windows: a scanner or Drive's sync may hold it open for a moment
         try:
             os.remove(path)
@@ -281,6 +293,9 @@ def _remove(path):
         except OSError:
             time.sleep(0.05)
     return False
+
+
+_remove = retried_remove  # the name the writers here use
 
 
 def _style(raw, fallback_indent=2):

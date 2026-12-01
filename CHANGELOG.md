@@ -75,6 +75,16 @@ carry them. First noticed: a scheduled run met 19 problems and its report named 
   (`the main folder is not there (~/jobs): looking every 5 s, 120 s at most`), then starts and logs `the main folder
   was not there for 55 s`, or ends in one line naming the path, exit 1. A folder without its env file, an env file
   that cannot be read, and a call naming no env file with none around it end at once with jsenv's line.
+- Two `run.py start` in the same moment could both start a run: `sessions.py lock` read the lock, then wrote it, and
+  both read no holder. Its read, decision and write (lock, unlock, `--wait`, a stale lock taken over) are one step
+  under the OS lock (`recordlib.locked` on `.coordinator.lock`): of the starts of two sessions one goes on, the other
+  is refused (exit 1), or ends 2 when it reads the winner's start row. Two starts of one session: the open-run check
+  again and the start row are one step under the usage log's OS lock: the second ends 2. The main folder keeps
+  `.coordinator.lock.lock` (empty, never removed); the take writes `.coordinator.lock.<pid>.tmp`, then replaces.
+  The OS lock not had in 10 s: `STALE: .coordinator.lock is being written by another session: run the command
+  again`, exit 3. On a disk that takes no file lock the take is a read, then a write, as before. An unlock's remove is
+  tried again for a second while a reader holds the file; a stale lock's "taken over" is said after the write.
+  `CENK_JOBS_LOCK_PAUSE` (tests) and `CENK_JOBS_LOCK_WAIT` with a value that is no number: no pause, 10 s.
 - A start that took the lock and could not write its start row kept the lock (the next start waited 30 minutes):
   it frees it, says its held FAILED lines on stderr, and ends 1.
 - One usage log line that is no JSON object (a write cut by a crash) stopped every later `run.py start` (`FAILED
