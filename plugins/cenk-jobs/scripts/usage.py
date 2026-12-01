@@ -111,9 +111,20 @@ def append(row):
 
 
 def append_line(row):
+    """One row at the log's end, on a line of its own: a last line cut while written (no newline after it) is ended
+    first (0.81.1: the log is read past such a line now, and the new row was glued onto it, both lost)."""
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    cut = False
+    try:
+        with open(LOG, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                cut = f.read(1) != b"\n"
+    except FileNotFoundError:
+        pass
     with open(LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.write(("\n" if cut else "") + json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def masker():

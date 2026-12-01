@@ -49,8 +49,9 @@ left. First noticed: an archived job with an older fault can be reopened; a part
 - A usage log line cut while written, no JSON object, or not UTF-8 (a byte 0xFF) is left out by
   `export_dashboard.py` and `usage.py` (`due`, `last-run`, `run-due`, `report`), through the one reader `run.py`
   uses, and named once (`apply/usage-log.jsonl: 1 line(s) not a JSON object: left out`); before, a traceback. A
-  log saved with a BOM is read. `run.py start` still stops on such a line. `run.py`'s help shows the lock's beat
-  with its offset.
+  log saved with a BOM is read. `run.py start` still stops on such a line. `usage.py log` writes its row on a line of
+  its own after a last line cut while written (it ends that line first; the row was glued onto it and lost). `run.py`'s
+  help shows the lock's beat with its offset.
 - `PAY_TABLE` saved with a BOM is read; one that is no JSON object, or no JSON, is one line on stderr naming it
   (`apply/pay-by-city.json: no JSON object of city -> pay figure: no pay table read`), and `collect_postings.py` and
   `tune.py` go on without a table (a list was a traceback, a broken file `{}` in silence).

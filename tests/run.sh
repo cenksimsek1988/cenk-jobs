@@ -2153,6 +2153,7 @@ check "employer_lookup: a name holding \" | \" is printed with \" / \"" grep -q 
 mkdir -p "$T/r1-out"
 echo '{"companies": [{"name": "Acme", "jobs": [{"id": "P2", "title": "Staff Software Engineer"}]}, {"name": "ACME", "jobs": [{"id": "P4", "title": "Engineer"}]}, {"name": "Beta Ltd", "jobs": [{"id": "P3", "title": "Analyst"}]}]}' >"$T/r1-out/search.json"
 echo '{"Beta Ltd": {"verdict": "exclude", "why": "in the list"}, "Acme": {"verdict": "undecided", "why": "two items"}}' >"$T/r1-lookup.json"
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" --search "$T/r1-out/search.json" --lookup "$T/r1-lookup.json" --env "$ENVF" >"$T/r1-args.out" 2>&1
 check "workflow_args: args under 8 KB with the rules in a file; an excluded employer is left out and named" sh -c '
     grep -q "^left out: Beta Ltd | exclude" "$1" && [ "$(wc -c <"$2/args.json")" -lt 8192 ] &&
@@ -6968,8 +6969,7 @@ elif part == "hints":
     import export_dashboard as x
     done = [{"id": "local_a1", "name": "apply-acme", "state": "done", "title": ""}]
     now = datetime.datetime(2026, 11, 29, 12, 0)
-    said = lambda synced: x.session_checks({"synced": synced}, done, [], {}, "2026-11-29", now,  # noqa: E731
-                                           lambda name: set())
+    said = lambda synced: x.session_checks({"synced": synced}, done, [], {}, "2026-11-29", now)  # noqa: E731
     assert said("") == ["the sessions record was never synced -> sessions.py sync - --partial (one line a session: "
                         "/cenk-jobs:coordinate, the handoff check)"], said("")
     old = said("2026-11-26T12:00:00")
@@ -7369,13 +7369,13 @@ elif part == "checks":
     got = lines("checks")
     ask = [x for x in got if x.startswith("ask: ")]
     # One line an employer, as the Questions page keeps one question an employer: both changes in its question
-    # and in its detail, each with its source; the command's category and source are the first change's; the
-    # double quotes of a fact are single ones, so the printed command is whole.
+    # and in its detail, each with its source; the command names every category the update changes (0.81.1), its
+    # source is the first change's; the double quotes of a fact are single ones, so the printed command is whole.
     assert len(ask) == 1 and ask[0].startswith("ask: Shared list update for Delta Inc: "), got
     assert "flagged indirect -> flagged direct" in ask[0] and "clear -> flagged direct" in ask[0], ask[0]
     assert ask[0].endswith(
         '. Your setting: allow since 2026-11-10 (defence). Allow, or exclude? | questions.py add decision "..." '
-        'employer="Delta Inc" category=climate detail="climate: Delta was fined for dumping '
+        'employer="Delta Inc" category=climate,defence detail="climate: Delta was fined for dumping '
         "(https://example.com/s16); defence: Delta sells 'dual-use' parts (https://example.com/s4)\" "
         "source=https://example.com/s16"), ask[0]
     assert ask[0].count('"') == 6, ask[0]  # "...", the employer, the detail: no quote of a value among them
@@ -7509,14 +7509,15 @@ elif part == "broken":
     got = lines("broken-start")
     assert got == ["FAILED usage log: not readable (JSONDecodeError): no run started", "exit=1"], got
     assert changed("sum-broken0", "sum-broken1") == set() and LOCK not in sums("sum-broken1")
-    # An end goes on: the log is named, usage.py's own refusal of the row too, then no start row, the hand-off and
-    # the lock.
+    # An end goes on: the log is named, usage.py logs the end row past the cut line (0.81.1: its reader leaves such
+    # a line out; before, it refused the row), then no start row, the hand-off and the lock.
     end = lines("broken-finish")
     assert end[0] == "FAILED usage log: not readable (JSONDecodeError)", end
-    assert end[1].startswith("FAILED usage.py log run: json.decoder.JSONDecodeError"), end[1]
-    assert end[2] == "no start row: no token line" and end[-2:] == [LAST + "ask", "exit=0"], end
-    moved = changed("sum-broken1", "sum-broken2")
-    assert moved == {"handoffs/job-search-coordinator.md"} and LOCK not in sums("sum-broken2"), moved
+    assert re.fullmatch(r"run finished \d\d:\d\d \(ok\); no start row: no token line", end[1]), end[1]
+    assert end[-2:] == [LAST + "ask", "exit=0"] and len(end) == 4, end
+    moved = changed("sum-broken1", "sum-broken2")  # the log holds the end row now (0.81.1), the hand-off is written
+    assert moved == {"apply/usage-log.jsonl", "handoffs/job-search-coordinator.md"} \
+        and LOCK not in sums("sum-broken2"), moved
 elif part == "finish":
     got = lines("finish")
     assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", got[0]), got
@@ -11983,7 +11984,8 @@ def groups():
                    waits_on_person=tl.waits_on_person)
     assert folders["OPEN"] == old_open
     done_old = ("submitted", "excluded", "skipped", "closed", "declined", "failed")
-    ended_jobs = real("questions.py", ["ended_jobs"], flat_jobs=tl.flat_jobs, is_over=tl.is_over)["ended_jobs"]
+    ended_jobs = real("questions.py", ["jobs_of", "ended_jobs"], flat_jobs=tl.flat_jobs,
+                      is_over=tl.is_over)["ended_jobs"]
     wait_kind = real("track.py", ["WAIT_KIND"])["WAIT_KIND"]
     assert set(wait_kind) == set(tl.STATUS_GROUPS["waiting"]) == {"account-needed", "needs-person", "needs-captcha"}
     places = {
@@ -14711,6 +14713,14 @@ def day(n):
     return (TODAY + datetime.timedelta(days=n)).isoformat()
 
 
+# The end dates the 0.78.0 sweep files by month, whatever the day of the month the suite runs on: B2 (closed 10 days
+# ago) in the month of D1 and D3 (ended 8 days ago), D9 (rejected 30 days ago) in a month before it. Before, on the
+# 1st to the 8th of a month 30 and 8 days ago were one month, and on the 9th and 10th 10 and 8 days ago were two.
+EIGHT = TODAY - datetime.timedelta(days=8)
+B2_DAY = max(day(-10), EIGHT.replace(day=1).isoformat())
+D9_DAY = min(day(-30), (EIGHT.replace(day=1) - datetime.timedelta(days=1)).isoformat())
+
+
 def put(home, name, data):
     os.makedirs(os.path.join(home, "apply"), exist_ok=True)
     with open(os.path.join(home, "apply", name), "w", encoding="utf-8") as f:
@@ -14825,14 +14835,14 @@ def build(home):
                "steps": [{"name": "Call", "date": day(-5), "done": day(-5), "with": "Sam Example"},
                          {"name": "Panel", "date": day(2), "time": "10:00", "how": "video"}]},
         "A6": {"stage": "rejected", "date": day(-3), "reason": "another candidate", "mail": "m-a6"},
-        "B2": {"stage": "closed", "date": day(-10), "reason": "the role closed"},
+        "B2": {"stage": "closed", "date": B2_DAY, "reason": "the role closed"},
         "G3": {"stage": "declined", "date": day(-2), "why": "ethics", "category": "defence"},
         "D6": {"stage": "approved"},
         "D5": {"same_as": "X9"},  # X9 is no job: track.py writes into the entry a same_as names
         "X9": {"stage": "approved", "steps": [{"name": "Group call", "date": day(4)}]},
         "D7": {"stage": "pending", "same_as": "D6"},  # a same_as with keys of its own
         "D8": {"steps": [{"name": "Take-home", "due": day(-1)}]},
-        "D9": {"stage": "rejected", "rejected": {"date": day(-30), "reason": "no fit"}}})
+        "D9": {"stage": "rejected", "rejected": {"date": D9_DAY, "reason": "no fit"}}})
     put(home, "logins.json", {"logins": [
         {"id": wd, "name": wd, "kind": "site", "status": "needs-sign-in", "checked": day(-2) + "T09:00:00",
          "jobs": ["A4"], "link": "https://acme.wd5.myworkdayjobs.com"},
@@ -17724,10 +17734,8 @@ def swept(twin):
     data = load(os.path.join(apply_dir(twin), "jobs.json"))
     code, out, err = sweep(twin)
     print(out.strip())
-    want = [f"archive: 7 job(s) moved ({', '.join(MOVED)}); 0000-00 3, {day(-30)[:7]} 1, {day(-8)[:7]} 3",
+    want = [f"archive: 7 job(s) moved ({', '.join(MOVED)}); 0000-00 3, {d9_day()[:7]} 1, {day(-8)[:7]} 3",
             "archive: 3 prep file(s) of archived jobs removed, each line read back equal: B1, D1, D2"]
-    if day(-30)[:7] == day(-8)[:7]:
-        want[0] = f"archive: 7 job(s) moved ({', '.join(MOVED)}); 0000-00 3, {day(-8)[:7]} 4"
     bad = [] if code == 0 and out.splitlines() == want and not err else [f"sweep: exit {code}, {out!r} {err!r}"]
     after = load(os.path.join(apply_dir(twin), "jobs.json"))
     if sorted(set(data["jobs"]) - set(after["jobs"])) != MOVED:
@@ -17758,6 +17766,13 @@ def swept(twin):
 
 def day(n):
     return (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+
+
+def d9_day():
+    """D9's end date as the 0.74.0 fixture gives it (D9_DAY there): 30 days ago, or the last day of the month before
+    the one of 8 days ago when that is earlier, so D9's month file is never B2's, D1's and D3's."""
+    eight = datetime.date.today() - datetime.timedelta(days=8)
+    return min(day(-30), (eight.replace(day=1) - datetime.timedelta(days=1)).isoformat())
 
 
 def old_layout(old, root):
@@ -17928,7 +17943,7 @@ def lost(old, twin, root):
     data = load(os.path.join(apply_dir(twin), "jobs.json"))
     for job_id in MOVED:
         code, out, err = run(home, "records.py", "reopen", job_id)
-        month = "0000-00" if job_id in ("B1", "D2", "D4") else day(-30)[:7] if job_id == "D9" else day(-8)[:7]
+        month = "0000-00" if job_id in ("B1", "D2", "D4") else d9_day()[:7] if job_id == "D9" else day(-8)[:7]
         if code or out.strip() != f"reopened {job_id}: back among the live jobs (from archive/{month}.jsonl)":
             bad.append(f"reopen {job_id}: exit {code}, {out!r} {err[-120:]!r}")
     after = load(os.path.join(apply_dir(home), "jobs.json"))
@@ -29398,6 +29413,26 @@ def tmp_writers(old, root):
     return bad
 
 
+# --- after the commit: usage.py log ends a cut last line before its row ----------------------------------------------
+def usage_cut(old, root):
+    bad = []
+    home = copy(old, root, "c811uc")
+    log = os.path.join(home, "apply", "usage-log.jsonl")
+    started = json.dumps({"time": "2026-11-28T19:00:00", "step": "run", "result": "started", "note": ""})
+    with open(log, "w", encoding="utf-8", newline="") as f:
+        f.write(started + "\n" + '{"time": "2026-11-28T19:4')  # a write stopped mid-line: no newline after it
+    code, out, err = run(home, "usage.py", "log", "run", "ok")
+    with open(log, encoding="utf-8") as f:
+        rows = f.read().split("\n")
+    try:
+        last = json.loads(rows[-2])
+    except (ValueError, IndexError):
+        last = None
+    if code or not isinstance(last, dict) or last.get("result") != "ok" or rows[1] != '{"time": "2026-11-28T19:4':
+        bad.append(f"usage.py log after a cut line: exit {code}, lines {rows[1:]}, {short(err)!r}")
+    return bad
+
+
 found = globals()[sys.argv[1]](*sys.argv[2:])
 print("\n".join(found))
 sys.exit(1 if found else 0)
@@ -29445,6 +29480,8 @@ check "0.81.1 hunt round 3 CR-101: a title names an employer by its whole key, o
     s811 named "$T/h811o" "$T/k811"
 check "0.81.1 hunt round 3 points 9, 10: write_file's tmp is its own; a stale one goes; a quoted line is masked" \
     s811 tmp_writers "$T/h811o" "$T/k811"
+check "0.81.1 after the commit: usage.py log ends a log's cut last line before its own row; both lines kept apart" \
+    s811 usage_cut "$T/h811o" "$T/k811"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
