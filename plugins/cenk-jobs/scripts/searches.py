@@ -571,6 +571,8 @@ elif cmd == "suggest":
     if len(args) % 2 == 0 or set(opts) - {"--days", "--from"} or not str(opts.get("--days", "30")).isdecimal():
         sys.exit("suggest [--days <n>] [--from <dir>]")
     days, from_dir, SUGGEST_PAGES = int(opts.get("--days", "30")), opts.get("--from"), 60
+    if from_dir and not os.path.isdir(from_dir):  # 0.83.0: read as a folder with no saved page
+        sys.exit(f"suggest --from: {from_dir} is no folder")
     REGION_BOARDS = {"eu": "european-union", "european union": "european-union", "emea": "europe",
                      "anywhere": "worldwide", "global": "worldwide", "uk": "united-kingdom", "us": "united-states",
                      "usa": "united-states"}  # each page checked 21 Nov; emea and anywhere have none
@@ -600,7 +602,7 @@ elif cmd == "suggest":
             if from_dir:
                 path = os.path.join(from_dir, f"rocketship-{key[0]}-{key[1]}.html")
                 if os.path.isfile(path):
-                    with open(path, encoding="utf-8") as fh:
+                    with open(path, encoding="utf-8-sig") as fh:
                         text = fh.read()
             elif sum(1 for s, _ in pages.values() if s != "unchecked") >= SUGGEST_PAGES:
                 state = "unchecked"

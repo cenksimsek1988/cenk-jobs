@@ -9,11 +9,12 @@ layout="old" reads the old files although it exists (the migration and the tests
         prep = st.full(job).get("prep") or {}
 
 open(env, layout=None, read="json", missing=None, unset=None)
-  read     how a file is read: "json" (a missing file raises), "record" (recordlib.load: a missing file gives the
+  read     how a file is read: "json" (a missing file with no default ends in one line, exit 1: 0.83.0), "record"
+           (recordlib.load: a missing file gives the
            default), "lenient" (a missing or unreadable file gives the default; views.py). Each reads a BOM, and a
            file that is no JSON ends in one line, exit 1 (0.81.0: before, a traceback, or lenient's default).
-  missing  {"tracker": value, "pipeline": value}: what a missing file gives. Default: the tracker raises
-           (FileNotFoundError; "record": {}), PIPELINE {}.
+  missing  {"tracker": value, "pipeline": value}: what a missing file gives. Default: the tracker ends the read
+           ("json": one line, exit 1; "lenient": FileNotFoundError raised; "record": {}), PIPELINE {}.
   unset    the same for a key the env file does not set. Default: the tracker exits ("TRACKER is not set in
            <env file>"), PIPELINE {}. RAISE in either map keeps the raise. Example: usage.py report passes
            unset={"pipeline": jobstore.RAISE}.
@@ -240,8 +241,9 @@ def _scope(scope):
 
 
 def broken(env, path, problem):
-    """The one line for a record file that is there and is no JSON (empty, cut, not UTF-8), as jobs.json's."""
-    return f"{recordlib.shown(env, path)} is no valid JSON ({nl.syntax(problem)}): put it right from its last good copy"
+    """The one line for a record file that is there and is no JSON object (empty, cut, not UTF-8, a list, null), as
+    jobs.json's: recordlib.broken."""
+    return recordlib.broken(env, path, problem)
 
 
 def raw_of(env, path):
@@ -271,7 +273,7 @@ def parsed(env, path, raw):
     """A record file's bytes as JSON, a BOM read away (0.81.0: "json" and "lenient" read none before); one line, exit 1,
     for one that is no JSON."""
     try:
-        return recordlib._parse(raw)
+        return recordlib.parse_object(raw)
     except ValueError as problem:
         raise SystemExit(broken(env, path, problem))
 
@@ -321,9 +323,24 @@ class Store:
                 data = copy.deepcopy(missing)
             else:
                 raw = raw_of(self.env, path)
-                if raw is None:  # no file and no default: the fault itself, as before
-                    raise no_file(path)
+                if raw is None:  # no file and no default: one line, exit 1 (0.83.0: a FileNotFoundError traceback)
+                    raise SystemExit(f"{recordlib.shown(self.env, path)} "
+                                     f"{'is a folder' if os.path.isdir(path) else 'does not exist'}: {key} in "
+                                     f"{os.path.basename(self.env.file)} names no record file")
                 data = parsed(self.env, path, raw)
+        if kind == "tracker" and isinstance(data, dict):
+            # Its rows' list of another shape (a number, true) ends here, in the store's line (0.83.0: a TypeError in
+            # every reader of the rows); a tracker with neither key is as before.
+            # A key that is there holds a list: null too is refused (a TypeError in st.jobs(), st.pairs() and
+            # trackerlib's readers); a key that is not there is as before.
+            odd = next((f"its {k} is {recordlib.type_name(data[k])}" for k in ("jobs", "companies")
+                        if k in data and not isinstance(data[k], list)), None)
+            odd = odd or next((f"the jobs of company {n} are {recordlib.type_name(c['jobs'])}"
+                               for n, c in enumerate(data.get("companies") or [], 1)
+                               if isinstance(c, dict) and "jobs" in c and not isinstance(c["jobs"], list)), None)
+            if odd:
+                raise SystemExit(broken(self.env, recordlib.path(self.env, "tracker"),
+                                        recordlib.NotObject(f"{odd}, not a list")))
         self._data[kind] = data
         return data
 

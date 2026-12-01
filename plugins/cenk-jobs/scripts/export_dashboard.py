@@ -204,12 +204,17 @@ def open_questions(path):
     if not os.path.exists(path):
         return {}
     try:
-        with open(path, encoding="utf-8") as f:
-            questions = json.load(f).get("questions", {})
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
     except ValueError as e:
         print(f"warning: {path} is not valid JSON ({e}); Do now shows no questions", file=sys.stderr)
         return {}
-    return {k: q for k, q in questions.items() if q.get("status") == "open"}
+    # 0.83.0: a list or null at the top, or a question that is no object, was an AttributeError
+    questions = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(questions, dict):
+        print(f"warning: {path} holds no questions object; Do now shows no questions", file=sys.stderr)
+        return {}
+    return {k: q for k, q in questions.items() if isinstance(q, dict) and q.get("status") == "open"}
 
 
 def employer_view(env):
@@ -335,7 +340,7 @@ def dates(text):
 
 
 def parse(path):
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         return parse_lines(f.read().splitlines())
 
 
@@ -1325,7 +1330,7 @@ def seen_lines(env, today, path=None):
     is printed once a day, never kept out of sight for ever. path: another file of the same shape (searches.py due
     keeps its held and outside-the-scope lines in searches-due.json, 0.64.0); default seen_path(env)."""
     try:
-        with open(path or seen_path(env), encoding="utf-8") as fh:
+        with open(path or seen_path(env), encoding="utf-8-sig") as fh:
             kept = json.load(fh)
         lines = kept.get("lines")
         if str(kept.get("at") or "")[:10] != today or not isinstance(lines, list):
@@ -1342,17 +1347,11 @@ def keep_seen(env, now, lines, kept, path=None):
     if kept is not None and lines == kept:
         return ""
     path = path or seen_path(env)
-    tmp = path + ".tmp"
+    import recordlib
     try:
-        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump({"at": now.replace(microsecond=0).isoformat(), "lines": lines}, fh, ensure_ascii=False,
-                      indent=1)
-        os.replace(tmp, path)
-    except OSError as e:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        recordlib.write_file(path, json.dumps({"at": now.replace(microsecond=0).isoformat(), "lines": lines},
+                                              ensure_ascii=False, indent=1))
+    except OSError as e:  # write_file removed its tmp
         return type(e).__name__
     return ""
 
@@ -1367,7 +1366,7 @@ def digest(name, rows):
 
 
 def digest_file(path):
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8-sig") as fh:
         return digest(os.path.basename(path), json.load(fh))
 
 
@@ -1448,11 +1447,10 @@ def main():
             sys.exit(f"an exported file is not readable ({e}): export again, then --uploaded. Nothing recorded.")
         have = {name: have[name] for name in FILES if name in have}
         # A tmp file, then one replace: a write cut short never leaves half a record.
-        tmp = uploads_path(env) + ".tmp"
+        import recordlib
         try:
-            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-                json.dump({"at": now.replace(microsecond=0).isoformat(), "files": have}, fh, indent=1)
-            os.replace(tmp, uploads_path(env))
+            recordlib.write_file(uploads_path(env), json.dumps({"at": now.replace(microsecond=0).isoformat(),
+                                                                "files": have}, indent=1))
         except OSError as e:
             sys.exit(f"{uploads_path(env)} was not written ({type(e).__name__}): nothing recorded")
         print(f"recorded as on the page: {' '.join(names)}")

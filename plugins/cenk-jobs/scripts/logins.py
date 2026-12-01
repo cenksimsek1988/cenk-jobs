@@ -116,7 +116,7 @@ if not args or args[0] not in ("sync", "set", "seen", "show", "remove") or (args
         or (args[0] == "seen" and len(args) < 2) or (args[0] == "set" and len(args) < 3):
     sys.exit(cli.usage(__doc__, __file__))
 # The tracker and PIPELINE through the store, each read once, at its first use, as each command read them before:
-# sync: an unset TRACKER exits, a missing one raises, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
+# sync: an unset or missing TRACKER ends in one line, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
 st = jobstore.open(env) if args[0] == "sync" else jobstore.open(env, unset={"tracker": {}})
 data = load()
 V2 = loginlib.version_of(data["logins"]) == 2

@@ -393,7 +393,7 @@ def order(env, rows):
     for meta in glob.glob(os.path.join(folder, "*", "subagents", "**", "agent-*.meta.json"), recursive=True) \
             if os.path.isdir(folder) else []:
         try:
-            with open(meta, encoding="utf-8") as fh:
+            with open(meta, encoding="utf-8-sig") as fh:
                 step = step_of.get(json.load(fh).get("agentType"))
             if step:
                 w = sum(tr.weight(u, m) for t, m, u in tr.messages(meta[:-10] + ".jsonl"))

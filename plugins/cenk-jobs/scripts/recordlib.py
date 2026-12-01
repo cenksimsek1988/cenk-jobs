@@ -141,12 +141,44 @@ def _parse(raw):
     return json.loads(raw.decode("utf-8-sig"))
 
 
+class NotObject(ValueError):
+    """A record file that is JSON with no object at its top: a list, a text, null (every kind's file is an object).
+    Its text says what is there instead. Example: "a list at the top, not a JSON object"."""
+
+
+def parse_object(raw):
+    """A record file's bytes as its JSON object, a BOM read away: ValueError for no JSON (UnicodeDecodeError,
+    JSONDecodeError), NotObject for JSON of another shape (0.83.0: a list or null went on to a traceback)."""
+    data = _parse(raw)
+    if not isinstance(data, dict):
+        raise NotObject(f"{type_name(data)} at the top, not a JSON object")
+    return data
+
+
 def load(env, kind, default=None):
-    """(data, fingerprint) of a kind's file; (a copy of default, "") when it does not exist yet."""
+    """(data, fingerprint) of a kind's file; (a copy of default, "") when it does not exist yet. A file that is no JSON
+    or no JSON object raises ValueError (NotObject); load_or_exit makes it one line."""
     raw = _read(path(env, kind))
     if raw is None:
         return copy.deepcopy(default if default is not None else {}), ""
-    return _parse(raw), _sha(raw)
+    return parse_object(raw), _sha(raw)
+
+
+def broken(env, file, problem):
+    """The one line for a record file that is there and is no JSON object (empty, cut, not UTF-8, a list, null).
+    Example: "apply/logins.json is no valid JSON (line 1 column 2): put it right from its last good copy"."""
+    if isinstance(problem, NotObject):
+        return f"{shown(env, file)} is no record file ({problem}): put it right from its last good copy"
+    where = f"line {problem.lineno} column {problem.colno}" if hasattr(problem, "lineno") else "not UTF-8 text"
+    return f"{shown(env, file)} is no valid JSON ({where}): put it right from its last good copy"
+
+
+def load_or_exit(env, kind, default=None):
+    """load, with a file that is no JSON object as broken's line, exit 1: for a reader with no line of its own."""
+    try:
+        return load(env, kind, default)
+    except ValueError as problem:
+        raise SystemExit(broken(env, path(env, kind), problem))
 
 
 def caller():

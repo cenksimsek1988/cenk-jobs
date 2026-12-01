@@ -44,12 +44,15 @@ def entries(doc, script):
             rest = found.group(2).strip()
             usage = re.split(r"\s{2,}", rest)[0]
             word = usage.split(" ")[0] if usage else ""
+            # A line with its description beside it is the whole usage: a "[" line under it is the description's
+            # (0.83.0: searches.py import's usage took "[{location, remote, queries}]," from it).
+            described = len(re.split(r"\s{2,}", rest)) > 1
             current = [word if COMMAND.match(word) else "", (name + " " + usage).strip(), [line]]
             indent = len(found.group(1))
             out.append(current)
         elif current is not None and line.strip() and len(line) - len(line.lstrip()) > indent:
             more = line.strip()
-            if len(current[2]) == 1 and more[:1] in "[<" and re.split(r"\s{2,}", more)[0] == more:
+            if len(current[2]) == 1 and not described and more[:1] in "[<" and re.split(r"\s{2,}", more)[0] == more:
                 current[1] += " " + more  # the usage itself goes on
             current[2].append(line)
         else:

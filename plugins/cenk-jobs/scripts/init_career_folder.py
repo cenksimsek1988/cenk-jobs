@@ -16,7 +16,7 @@ Creates in the main folder:
   career-records/employer-rules.json, apply/employer-checks.json   employer rules (defaults) and the person's checks
   career-records/interview-lessons/{technical,screening,roadmap}.md   interview study notes, empty (study only)
 A folder that has its job-search.env gets only what that env names and lacks; on the new layout (jobs.json) no
-tracker or PIPELINE file. A first argument that starts with "-" is the usage, exit 1.
+tracker or PIPELINE file. Any argument that starts with "-" is the usage, exit 1 (it takes no option).
 The scripts stay in the plugin; the main folder holds only the person's own files.
 """
 import json
@@ -33,7 +33,8 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder named "Łukasz" (0.81.0)
         sys.stdout.reconfigure(errors="replace")
         sys.stderr.reconfigure(errors="replace")
-if len(sys.argv) < 2 or sys.argv[1].startswith("-"):  # 0.81.0: "--env" was made as a folder
+if len(sys.argv) < 2 or any(a.startswith("-") for a in sys.argv[1:]):  # 0.81.0: "--env" was made as a folder; it
+    # takes no option (0.83.0: a trailing "--env" was read as the person's name and the folder made)
     sys.exit(cli.usage(__doc__, __file__))
 home = os.path.abspath(sys.argv[1])
 if len(sys.argv) > 2:

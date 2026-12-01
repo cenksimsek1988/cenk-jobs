@@ -142,7 +142,6 @@ if SENT_CVS and not os.path.isdir(SENT_CVS):
     sys.exit(f"SENT_CVS_DIR: no folder {SENT_CVS}: fix the line in job-search.env; nothing written")
 SENT_BEFORE = [resolve(p) for p in (env.get("SENT_CVS_BEFORE_DIRS") or "").split(";") if p.strip()]
 NEW_CV_MARK = settings.get("cv_copied_when_note_has", "")
-PREFIX = CV_PREFIX[:-len("-CV-")]  # "<First>-<Last>": the start of the person's CV and letter file names
 
 FULL = 10 ** 6  # safe()'s limit for a name unique() cuts itself
 
@@ -204,7 +203,7 @@ def step_folder(n, step):
 def write(path, text):
     """The file, written only when its text changed: an unchanged one keeps its time, so Google Drive syncs nothing."""
     try:
-        with open(path, encoding="utf-8", newline="") as f:
+        with open(path, encoding="utf-8-sig", newline="") as f:
             if f.read() == text:
                 return
     except (OSError, UnicodeDecodeError):
@@ -244,7 +243,7 @@ def id_in(overview):
     if not os.path.isfile(overview):
         return ""
     try:
-        with open(overview, encoding="utf-8") as f:
+        with open(overview, encoding="utf-8-sig") as f:
             m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
         return m.group(1) if m else ""
     except (OSError, ValueError):
@@ -544,8 +543,22 @@ def code_print():
     return digest.hexdigest()
 
 
+def printed_prefix():
+    """The CV prefix the settings print holds: the older form (each word capitalize()d, before 0.83.0) while a CV file
+    of that form is there, so a name with an inner capital builds no folder again for the new form alone; else the
+    new one."""
+    older = REC.cv_prefixes[-1]
+    for folder in (LIVE_CVS, SENT_CVS):
+        try:
+            if len(REC.cv_prefixes) > 1 and any(n.startswith(older) for n in os.listdir(folder)):
+                return older
+        except OSError:
+            pass
+    return CV_PREFIX
+
+
 # What every folder is made of besides its own records: a change here builds every folder again.
-SETTINGS_PRINT = [FORMAT, code_print(), FIRST_NAME, CV_PREFIX, LIVE_LINK, bool(SENT_CVS), NEW_CV_MARK,
+SETTINGS_PRINT = [FORMAT, code_print(), FIRST_NAME, printed_prefix(), LIVE_LINK, bool(SENT_CVS), NEW_CV_MARK,
                   [[p.pattern, r] for p, r in REC.redact], [[p.pattern, n] for p, n in REC.cv_said]]
 
 rows = {s: [] for s in STAGES}
@@ -715,7 +728,8 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
                              "deadline" if step.get("due") else step.get("time", ""), company["name"],
                              step.get("name", "Step"), step.get("with", ""), how, f"{rel}/{sf}"))
 
-    short = "none" if no_cv else cv.replace(CV_PREFIX, "").replace(".pdf", "") or "-"
+    short = "none" if no_cv else next((cv[len(p):] for p in REC.cv_prefixes if cv.startswith(p)), cv) \
+        .replace(".pdf", "") or "-"
     if sent:
         rows[stage].append((date, company["name"], title, place, short, info, rel))
     else:
@@ -738,7 +752,7 @@ OLD_GENERATED = {"role.md": "# Role: ", "prep.md": "# Prep: "}
 
 def first_line(path):
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             return f.readline()
     except OSError:
         return ""
@@ -774,7 +788,8 @@ def regenerable(folder, name):
     if name in GENERATED or name.lower() in SYSTEM_FILES:
         return name not in OLD_GENERATED or first_line(path).startswith(OLD_GENERATED[name])
     # A CV or letter copy goes only when its source still holds the very same file.
-    return bool(re.fullmatch(re.escape(PREFIX) + r"-(CV|Cover-Letter)-.+\.pdf", name)) \
+    return bool(re.fullmatch("(?:" + "|".join(re.escape(p[:-len("-CV-")]) for p in REC.cv_prefixes)
+                             + r")-(CV|Cover-Letter)-.+\.pdf", name)) \
         and has_twin(path)
 
 

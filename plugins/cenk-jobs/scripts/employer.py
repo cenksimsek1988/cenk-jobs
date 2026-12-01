@@ -464,7 +464,7 @@ elif cmd == "alias":
         print(f"{args[2]} now finds {name} (keys: {', '.join(added)})")
 elif cmd == "split":
     path = env.path("EMPLOYER_CHECKS")
-    data, base = recordlib.load(env, "employer-checks", {"employers": {}})
+    data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
     el.employers_of(data, {})
     summaries, files, names, pairs, st = el.plan_split(env, data)
     if not st["moved"]:
@@ -549,12 +549,13 @@ elif cmd == "decide":
     category = args[3] if len(args) > 3 else None
     if category and category not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
-    el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
     # An older {companies: [...]} tracker keeps a verdict per company: the person's decision replaces it there. A decision
     # on one category: "exclude" still excludes the employer; "allow" replaces only a "discuss", since another category
     # may still exclude it. The new layout (0.79.0): the form's companies, written into jobs.json's employers part.
+    # Read before the decision is written (0.83.0: a broken tracker ended the call after EMPLOYER_CHECKS was written).
     written = jobstore.open(env, write="employer.py")
     tracker = written.tracker()
+    el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
     # A {jobs} tracker holds no company; nor does the new layout's twin of one, whose jobs.json has no employers part
     # (0.79.0: its form's companies have no place for a verdict).
     held = tracker.get("companies", []) if written.company_shape or "jobs" in tracker else []
@@ -585,15 +586,16 @@ elif cmd == "limit":
     if len(args) not in (3, 4) or not all(a.isdigit() for a in args[2:]):
         sys.exit('limit "<name>" <n> [<days>]: numbers; n = 0 removes the limit')
     days = int(args[3]) if len(args) == 4 and int(args[3]) else None
+    every = jobstore.open(env, read="record").jobs("all")  # read first: a broken tracker writes nothing (0.83.0)
     el.record(env, args[1], limit=int(args[2]), limit_days=days)
     print(args[1], "->", (f"at most {args[2]} applications" + (f" in {days} days" if days else ""))
           if int(args[2]) else "no limit")
-    reached = el.at_limit(env, jobstore.open(env, read="record").jobs("all"))  # an ended application counts too
+    reached = el.at_limit(env, every)  # an ended application counts too
     if el.limit_hit(args[1], reached):
         print("reached:", el.limit_hit(args[1], reached), "- its other roles are left out")
 elif cmd == "repair-clear":
     path = env.path("EMPLOYER_CHECKS")
-    data, base = recordlib.load(env, "employer-checks", {"employers": {}})
+    data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
     el.employers_of(data, {})
     counts, employers, changed = {}, set(), {}
     for name, summary in data.get("employers", {}).items():

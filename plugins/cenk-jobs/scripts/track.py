@@ -585,7 +585,7 @@ def pay_of(prepared, company, job_id):
         known[folder] = {}
         for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             try:
-                with open(os.path.join(folder, file), encoding="utf-8") as f:
+                with open(os.path.join(folder, file), encoding="utf-8-sig") as f:
                     data = json.load(f)
             except (OSError, ValueError):
                 continue
@@ -926,6 +926,8 @@ def sync(journals):
     every = "--all" in journals  # every pending job's line, as before 0.64.0
     no_funnel = "--no-funnel" in journals  # tune.py winner: its fit results are no run of the funnel
     journals = [j for j in journals if j not in ("--all", "--no-funnel")]
+    if env.get("EMPLOYER_CHECKS"):  # read before any write: a broken file ends here (0.83.0: after the tracker's)
+        recordlib.load_or_exit(env, "employer-checks")
     rules = load_settings(env).get("sync", {})
     labels = rules.get("labels", {})
     # The plugin's labels (the ones workflows/screen-and-prepare.js gives its agents) always count, first: the judge's

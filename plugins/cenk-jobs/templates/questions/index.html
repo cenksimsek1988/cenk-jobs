@@ -244,6 +244,7 @@ textarea { min-height: 7rem; resize: vertical; }
   function header(c, q) {
     if (q.employer || q.role) c.appendChild(el('p', 'who', [q.employer, q.role].filter(Boolean).join(' · ')));
     c.appendChild(el('p', 'q', q.text || ''));
+    if (q.earlier) c.appendChild(el('p', 'detail', 'answered before: ' + q.earlier));
   }
 
   function noteOf(q) {

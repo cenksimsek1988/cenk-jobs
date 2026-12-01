@@ -237,6 +237,8 @@ def shape(records):
                                      properties=dict(sch["properties"], jobs={"type": "object"}))
             for where, message in rl.faults(row, node, sch, ""):
                 where = where.strip()
+                if kind == "tracker" and rid == "None" and (where, message) == ("", "has no id"):
+                    continue  # every row with no id is one key here: no_id names them all
                 value = re.search(r"'([^']*)'", message)
                 bare = re.sub(r"'[^']*'", "<value>", message, count=1)
                 groups[(kind, re.sub(r"\[\d+\]", "[]", where), bare)].append(
@@ -252,7 +254,30 @@ def shape(records):
         named = f"; values {listed(repr(v) for v in values)}" if values else ""
         out.append(f"shape: {kind} {where + ': ' if where else ''}{bare}: {len(hits)} rows "
                    f"({listed(rid for rid, *_ in hits)}){named}{fix}")
-    return out
+    return out + no_id(records.get("tracker"))
+
+
+def no_id(tracker):
+    """The tracker's rows with no id (added by hand), in one line: their count and each one's employer and title,
+    cut, or its place in the file when it has neither (0.83.0: one line "tracker None has no id", whatever their
+    number). Example: "shape: tracker: 2 rows with no id: Acme Corp - Engineer; companies[3].jobs[1]"."""
+    if not isinstance(tracker, dict):
+        return []
+    # Each list is one: on the old layout the store ends a tracker whose jobs, companies or a company's jobs is no
+    # list before this is read (jobstore's line); on the new layout the form is built from jobs.json, lists only.
+    places = [(f"jobs[{n}]", "", job) for n, job in enumerate(tracker.get("jobs") or [], 1)]
+    for n, company in enumerate(tracker.get("companies") or [], 1):
+        if isinstance(company, dict):
+            places += [(f"companies[{n}].jobs[{k}]", str(company.get("name") or ""), job)
+                       for k, job in enumerate(company.get("jobs") or [], 1)]
+    named = []
+    for place, employer, job in places:
+        if isinstance(job, dict) and job.get("id") in (None, ""):
+            employer = str(job.get("company") or employer).strip()[:30]
+            title = str(job.get("title") or "").strip()[:40]
+            named.append(" - ".join(p for p in (employer, title) if p) or place)
+    return [f"shape: tracker: {len(named)} row{'s' if len(named) > 1 else ''} with no id: {listed(named, '; ')}"] \
+        if named else []
 
 
 def sent(jobs, st):
@@ -906,7 +931,7 @@ def applied_at(ledger, sha, mtime_ns):
     its at. A doubt (no mtime, a row whose at cannot be read) counts not: the lines run again, and a line a record
     already holds is unchanged."""
     try:
-        with open(ledger, encoding="utf-8") as fh:
+        with open(ledger, encoding="utf-8-sig") as fh:
             rows = fh.read().splitlines()
         made = datetime.datetime.fromtimestamp(mtime_ns / 1e9) if mtime_ns is not None else None
     except (OSError, ValueError, OverflowError):

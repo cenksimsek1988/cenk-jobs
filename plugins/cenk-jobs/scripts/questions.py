@@ -325,8 +325,28 @@ def parse_options(text):
     return out
 
 
+def asked_again(qid, fresh):
+    """The question qid as fresh, open again. One answered before keeps that answer and its date in earlier, newest
+    last (0.83.0: an answered record was replaced whole, its answer lost); the page shows the newest under the new
+    question. A question with no answer kept (one recorded before 0.83.0, a fact the profile keeps, a personal one)
+    adds none: a note is no answer. The answer stays in the questions record and on the person's own Questions page,
+    nowhere else. Example: earlier [{"answer": "allow", "date": "2026-11-20"}]."""
+    old = qs.get(qid) or {}
+    given = old.get("answer")
+    answer = given.get("answer") if isinstance(given, dict) else given
+    earlier = [e for e in old.get("earlier") or [] if isinstance(e, dict)]
+    if old.get("status") == "answered" and answer not in (None, ""):  # a note is no answer: none kept (0.83.0)
+        earlier.append({"answer": str(answer), "date": old.get("answered", "")})
+    if earlier:
+        fresh["earlier"] = earlier
+    qs[qid] = fresh
+    return fresh
+
+
 def page_doc(q, jobs):
+    last = (q.get("earlier") or [None])[-1]
     doc = {"kind": q["kind"], "text": q["text"], "detail": q.get("detail", ""), "source": q.get("source", ""),
+           "earlier": f"{last.get('answer', '')}, {last.get('date', '')}".strip(", ") if isinstance(last, dict) else "",
            "employer": q.get("employer", ""), "role": q.get("role", ""),
            "jobs": [job_label(jobs, j) for j in q.get("jobs", [])][:8], "personal": bool(q.get("personal")),
            "category": q.get("category_label", ""), "placeholder": q.get("placeholder", ""),
@@ -364,7 +384,7 @@ def run(script, *argv):
 if not args or args[0] not in ("add", "list", "build", "record", "answer", "note"):
     sys.exit(cli.usage(__doc__, __file__))
 ST = jobstore.open(env, missing={"tracker": {}})  # the reads of add and build; each file read once, at first use
-data, QBASE = recordlib.load(env, "questions", {
+data, QBASE = recordlib.load_or_exit(env, "questions", {
     "_about": "Questions for the person, asked once on their Questions page (questions.py). status: open, answered "
               "(written into the records), closed (its jobs were sent first) or dropped.",
     "questions": {}})
@@ -430,7 +450,7 @@ if args[0] == "add":
     if q and q["status"] == "open":
         q["jobs"] += [j for j in job_ids if j not in q["jobs"]]
     else:
-        q = qs[qid] = {"kind": kind, "text": text, "status": "open", "asked": today, "jobs": list(job_ids)}
+        q = asked_again(qid, {"kind": kind, "text": text, "status": "open", "asked": today, "jobs": list(job_ids)})
         for k in ("key", "detail", "placeholder", "source", "employer", "category"):
             if opts.get(k):
                 q[k] = opts[k]
@@ -491,7 +511,7 @@ elif args[0] == "build":
         more = "".join(f" Also: {m['label']} ({m['level']}): {m['fact']}" for m in a["more"])
         q = qs.get(qid)
         if not q or q["status"] != "open":
-            q = qs[qid] = {"kind": "decision", "status": "open", "asked": today}
+            q = asked_again(qid, {"kind": "decision", "status": "open", "asked": today})
         q.update(text=f"Allow {company}, or exclude?", employer=company, category=a["cat"],
                  categories=[a["cat"]] + [m["cat"] for m in a["more"]], category_label=a["label"],
                  detail=f"{a['label']} ({a['level']}): {a['fact']}{more}"
@@ -595,14 +615,23 @@ else:  # record, answer
         # there at all is a wrong path.
         if not os.path.isdir(args[1]):
             sys.exit(f"record: no folder {args[1]}: the page's answers are saved as <dir>/answers/*.json")
-        given = [(os.path.basename(f)[:-5], (lambda d: d if isinstance(d, dict) else {})(load(f, {})).get("answer", ""),
-                  "Questions page") for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json")))]
+        given = []
+        for f in sorted(glob.glob(os.path.join(args[1], "answers", "*.json"))):
+            try:  # one answer to every fault of a file (no JSON, not UTF-8, another shape, held open): named, left out
+                with open(f, "rb") as fh:
+                    saved = json.loads(fh.read().decode("utf-8-sig"))
+            except (OSError, ValueError):
+                saved = None
+            if not isinstance(saved, dict):  # 0.83.0: read as no answer in silence, or the round ended at it
+                print(f"{os.path.basename(f)}: no answer file (a JSON object with answer): left out")
+                continue
+            given.append((os.path.basename(f)[:-5], saved.get("answer", ""), "Questions page"))
     # The tracker this run writes, through its own store: opened again after a script rewrote the file (call()).
     TST = jobstore.open(env, write="questions.py")
     # Every job, the archived ones too (0.78.0): an ended job reads as ended; a put on one takes it back.
     tracker = TST.tracker(scope="all")
     jobs = raw_jobs(tracker)
-    master, MBASE = recordlib.load(env, "career", {})
+    master, MBASE = recordlib.load_or_exit(env, "career", {})
     at_2 = careerlib.schema_of(master) == 2  # another schema ends here, before anything is written
     if at_2:
         careerlib.answer_entries(master)  # a broken stored answer ends here too, before any write (profile too)
@@ -805,6 +834,11 @@ else:  # record, answer
             changed["tracker"] = True
             go_on += held
             note = "Saved with the application's answers; Claude puts it into the form."
+        # The answer stays on the question (a general one's already holds its label), so asking it again keeps it.
+        # A fact the profile keeps is never copied here: its note stands for it.
+        if not (q["kind"] == "general" or (q.get("keep") and q.get("options")) or q.get("personal")
+                or (q["kind"] == "fact" and profile_key(q))):
+            q["answer"] = {k: v for k, v in entry.items() if k != "typed"}
         q.update(status="answered", answered=today, note=note, noted_at=now)
         delete.append(qid)
         recorded.append(qid)

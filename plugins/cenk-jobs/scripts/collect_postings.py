@@ -633,7 +633,7 @@ def saved_status(base):
     path = base + ".status"
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8-sig") as fh:
         codes = fh.read().split()
     n = SEEN_STATUS.get(path, 0)
     SEEN_STATUS[path] = n + 1
@@ -721,7 +721,7 @@ def rocketship_pages(row, words, from_dir=None):
                 code = saved_status(page)
                 if code:
                     raise Refused(code)
-                with open(page + ".json", encoding="utf-8") as fh:
+                with open(page + ".json", encoding="utf-8-sig") as fh:
                     text = fh.read()
             else:
                 text = paced_fetch("remoterocketship", url)
@@ -813,7 +813,7 @@ def answers(row, from_dir, start, words=(), chrome=None):
             out = []
             for path in pages[:1 if source not in FEEDS else 3]:
                 if os.path.isfile(path):
-                    with open(path, encoding="utf-8") as fh:
+                    with open(path, encoding="utf-8-sig") as fh:
                         out.append(fh.read())
             if not out:
                 raise OSError(f"no saved answer {pages[0]}")
@@ -890,7 +890,7 @@ def own_page(url, from_dir, pid):
     A Greenhouse answer that holds the form's questions also fills FORMS for the posting's link."""
     def read(name, live_url):
         if from_dir:
-            with open(os.path.join(from_dir, name), encoding="utf-8") as fh:
+            with open(os.path.join(from_dir, name), encoding="utf-8-sig") as fh:
                 return fh.read()
         return paced_fetch("page:" + urllib.parse.urlparse(live_url).netloc, live_url)
     m = re.search(r"jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})", url)
@@ -1290,6 +1290,10 @@ def collect():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    # 0.83.0: --from (saved answers in place of every fetch) naming no folder read every source as answering nothing.
+    # --linkedin's folder is made by linkedin.py plan only when it planned a page: one not there is none saved yet.
+    if opts.get("--from") and not os.path.isdir(opts["--from"]):
+        sys.exit(f"--from: {opts['--from']} is no folder")
     ENV = jsenv.load(opts.get("--env"), __file__)
     rows_of_log = [] if opts.get("--since") else log_rows(ENV)
     try:

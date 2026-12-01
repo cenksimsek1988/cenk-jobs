@@ -186,7 +186,7 @@ def free_name(path, day):
 
 def text_chars(path):
     raw = read_bytes(path)
-    return len(raw.decode("utf-8", "replace")) if raw is not None else 0
+    return len(raw.decode("utf-8-sig", "replace")) if raw is not None else 0  # a BOM is no character of the text
 
 
 def write_json(path, data):
@@ -353,8 +353,8 @@ def parse_files(env):
         raw = read_bytes(path)
         if raw is None:
             continue
-        try:
-            parsed[key] = recordlib._parse(raw)
+        try:  # a record file of no object (a list, null) is as bad: the build's load refuses it (0.83.0)
+            parsed[key] = recordlib.parse_object(raw)
         except ValueError:
             bad.append(shown(env, path))
     return parsed, bad
@@ -489,7 +489,7 @@ def plain_copy(env, old_env, work):
     the unsplit one (trackerlib.expand, its details keys dropped): a new-layout row holds the prepared grade and
     variant, as an unsplit tracker's row gives them (design 15, 4.1), where a split row gives none. Its env file."""
     tracker_path = old_env.path("TRACKER")
-    tracker = recordlib.load(old_env, "tracker")[0]
+    tracker = recordlib.load_or_exit(old_env, "tracker")[0]
     if not any(isinstance(c, dict) and c.get(tl.DETAILS) for c in tracker.get("companies") or []) and \
             not any(isinstance(j, dict) and j.get(tl.DETAILS) for _, j in tl.companies(tracker)):
         return old_env.file
@@ -558,7 +558,8 @@ def build(env, work, day, taken=()):
     b.new_records = jobstore.records_dir(new_env)
     parsed, bad = parse_files(old_env)
     b.ids += [(name, "no JSON", "file") for name in bad]
-    b.block(len(bad), "file(s) that are no JSON (ids.tsv): put each right from its last good copy")
+    b.block(len(bad), f"file(s) that are no JSON object ({', '.join(bad[:3])}{' ...' if len(bad) > 3 else ''}; "
+                      "ids.tsv lists each): put each right from its last good copy")
     if bad and ("TRACKER" not in parsed or any(n == shown(old_env, old_env.path("TRACKER")) for n in bad)):
         return b
     if "TRACKER" not in parsed:

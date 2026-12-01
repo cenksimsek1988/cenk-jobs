@@ -201,7 +201,7 @@ def as_result(value):
     path = result_file(value)
     if path:
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:
                 return json.load(f)
         except (OSError, ValueError):
             return value
@@ -723,7 +723,7 @@ def load_settings(env):
 def json_indent(path, default=2):
     """The indent a JSON file already uses, so a rewrite changes only what changed."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             f.readline()
             second = f.readline()
     except OSError:
@@ -844,7 +844,7 @@ def read_detail(tracker_path, row):
     if not path:
         return {}
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             detail = json.load(f)
     except FileNotFoundError:
         raise SystemExit(f"the row names {row[DETAILS]}, which does not exist beside {tracker_path}")
@@ -865,7 +865,7 @@ def write_json(path, data, indent=2):
 def write_detail(path, detail):
     """Write a detail file only when its content changed."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             if json.load(f) == detail:
                 return
     except (FileNotFoundError, ValueError):
@@ -994,7 +994,7 @@ def scope_of(env):
     if not path or not os.path.isfile(path):
         return None, None
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             record = json.load(fh)
     except ValueError as problem:
         raise SystemExit(f"{path}: not readable JSON ({problem})")

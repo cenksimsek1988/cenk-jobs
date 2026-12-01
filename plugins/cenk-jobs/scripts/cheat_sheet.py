@@ -70,7 +70,7 @@ def job_folder(root, job_id, row_name=""):
         for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             overview = os.path.join(base, name, "overview.md")
             try:
-                with open(overview, encoding="utf-8") as f:
+                with open(overview, encoding="utf-8-sig") as f:
                     found = JOB_ID.search(f.read())
             except (OSError, ValueError):
                 continue
@@ -133,19 +133,11 @@ def rich(text):
     return BOLD.sub(r"<b>\1</b>", html.escape(text))
 
 
-def set_env_key(path, key, value):
-    """Write one KEY=value line into job-search.env: its line replaced, or added at the end."""
-    with open(path, encoding="utf-8", newline="") as f:
-        text = f.read()
-    eol = "\r\n" if "\r\n" in text else "\n"
-    lines = text.splitlines()
-    hit = [i for i, line in enumerate(lines) if line.strip().startswith(key + "=")]
-    for i in hit:
-        lines[i] = f"{key}={value}"
-    if not hit:
-        lines.append(f"{key}={value}")
-    import recordlib
-    recordlib.write_file(path, eol.join(lines) + eol)
+def set_env_keys(env, pairs):
+    """Write KEY=value lines into job-search.env through choices.py's one writer, in one write (each line replaced, or
+    added at the end; a BOM, the line endings and every other byte kept); held open: its line names cheat_sheet.py."""
+    import choices
+    choices.write(env, pairs, who="cheat_sheet.py")
 
 
 def monitors():
@@ -276,13 +268,14 @@ def main():
     screens = monitors() if show else []
     if call and screens and int(call) > len(screens):  # before anything is saved: a refused call= is not kept
         sys.exit(f"call={call}, but there are {len(screens)} monitors (cheat_sheet.py --monitors)")
+    # The keys first, in one write: one that cannot be written ends here, in one line, nothing written (0.83.0).
+    keys = ([("CHEAT_SHEET_SPOT", spot)] if pairs.get("spot") and env.get("CHEAT_SHEET_SPOT") != spot else []) + \
+        ([("CALL_MONITOR", call)] if pairs.get("call") and env.get("CALL_MONITOR") != call else [])
+    if keys:
+        set_env_keys(env, keys)
     out = os.path.join(where, "cheat-sheet-wide.html")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(page)
-    if pairs.get("spot") and env.get("CHEAT_SHEET_SPOT") != spot:
-        set_env_key(env.file, "CHEAT_SHEET_SPOT", spot)
-    if pairs.get("call") and env.get("CALL_MONITOR") != call:
-        set_env_key(env.file, "CALL_MONITOR", call)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # the path is read by the caller: as it is, never "?"
     print(out)

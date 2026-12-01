@@ -52,11 +52,13 @@ def log_week(path, week):
         return
     last = {}
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             lines = [ln for ln in fh.read().split("\n") if ln.strip()]  # JSON lines end at "\n" only
         last = json.loads(lines[-1]) if lines else {}
     except (OSError, ValueError):
         pass
+    if not isinstance(last, dict):  # a last line that is no JSON object: a new row (0.83.0: an AttributeError)
+        last = {}
     if last.get("seven_day") == row["seven_day"] and last.get("resets_at") == row["resets_at"]:
         return
     try:
@@ -133,14 +135,17 @@ def main():
         if not os.path.isfile(target):
             return
         try:
-            with open(target, encoding="utf-8") as fh:
+            with open(target, encoding="utf-8-sig") as fh:
                 data = json.load(fh)
         except (OSError, ValueError) as e:
             print(f"statusline read: {target} is unreadable: {e}", file=sys.stderr)
             return
+        if not isinstance(data, dict):  # 0.83.0: a list or null was an AttributeError
+            print(f"statusline read: {target} is unreadable: no JSON object", file=sys.stderr)
+            return
         try:
             age = datetime.datetime.now() - datetime.datetime.fromisoformat(data.get("at", ""))
-        except ValueError:
+        except (TypeError, ValueError):  # "at" that is no text, or no date
             return
         if age > datetime.timedelta(days=1):
             return

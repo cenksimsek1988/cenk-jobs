@@ -75,12 +75,22 @@ class Env(dict):
 
     def file_prefix(self, name=None):
         """'<First>-<Last>' in ASCII, for upload-safe file names: from the name given (profilelib.person), else
-        PERSON_NAME, else "Candidate"."""
+        PERSON_NAME, else "Candidate". A word of mixed case keeps its own capitals, its first letter made one
+        (0.83.0): "Jane McDoe" gives "Jane-McDoe" (before, "Jane-Mcdoe": file_prefixes names both, for a file built
+        before); a word in capitals alone is capitalize()d, as before: "JANE DOE" gives "Jane-Doe"."""
+        return self.file_prefixes(name)[0]
+
+    def file_prefixes(self, name=None):
+        """[the prefix a new file takes, the one a file built before 0.83.0 took (each word capitalize()d)], once each:
+        a reader finds a file under either, the new first. Example: ["Jane-McDoe", "Jane-Mcdoe"]; ["Jane-Doe"]."""
         name = name or self.get("PERSON_NAME") or "Candidate"
         # fold, then what is still not ASCII dropped (0.81.0: a letter outside ASCII's table stayed: "Jiri-Doe" had
         # an r with a caron).
-        plain = fold(name).encode("ascii", "ignore").decode("ascii")
-        return "-".join(w.capitalize() for w in plain.split()) or "Candidate"
+        words = fold(name).encode("ascii", "ignore").decode("ascii").split()
+        # A word of mixed case keeps its inner capitals; one in capitals alone is written as before (JANE: Jane).
+        new = "-".join(w.capitalize() if w.isupper() else w[:1].upper() + w[1:] for w in words) or "Candidate"
+        old = "-".join(w.capitalize() for w in words) or "Candidate"
+        return [new] if new == old else [new, old]
 
 
 ASCII = str.maketrans("ŞşİıĞğÜüÖöÇçÀàÁáÂâÈèÉéÊêÌìÍíÎîÒòÓóÔôÙùÚúÛûÑñÄäËëÏïßÅåØøÆæŁłŃńŚśŹźŻżĆćĘęĄą",

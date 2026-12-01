@@ -334,7 +334,7 @@ def folders(root):
         for name in os.listdir(base) if os.path.isdir(base) else []:
             ov = os.path.join(base, name, "overview.md")
             if os.path.isfile(ov):
-                with open(ov, encoding="utf-8") as f:
+                with open(ov, encoding="utf-8-sig") as f:
                     m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
                 if m:
                     out.setdefault(m.group(1), os.path.join(base, name))
@@ -366,6 +366,18 @@ def main(argv):
                 read_text = fh.read()
         except (OSError, ValueError) as problem:
             sys.exit(f"--text: {options['--text']} is not readable: {problem}")
+        # A posting's text is never JSON (a search file, a tracker: the wrong file) and never shorter than a posting
+        # (0.83.0: a search file was taken as the text and ended "only 159 characters found, not saved", exit 0).
+        try:
+            shape = json.loads(read_text)
+        except ValueError:
+            shape = None
+        if isinstance(shape, (dict, list)):
+            sys.exit(f"--text: {options['--text']} is JSON ({'an object' if isinstance(shape, dict) else 'a list'}),"
+                     " not a posting's text: nothing saved")
+        if len(read_text.strip()) < MIN_TEXT:
+            sys.exit(f"--text: {options['--text']} holds {len(read_text.strip())} characters, under {MIN_TEXT}: "
+                     "not a posting's text: nothing saved")
     env = jsenv.load(options.get("--env"), __file__)
     st = jobstore.open(env)  # a posting to prepare: the live jobs
     jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live") if j.get("id")}  # an id-less row: none

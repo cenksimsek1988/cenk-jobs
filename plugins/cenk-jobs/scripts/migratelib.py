@@ -595,7 +595,7 @@ def archived_by(folder, key, migration, shown):
     for name in sorted(os.listdir(folder)):
         if name == f"{key}.json" or re.fullmatch(re.escape(key) + r"-[0-9]+\.json", name):
             try:
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                with open(os.path.join(folder, name), encoding="utf-8-sig") as f:
                     held = json.load(f)
             except (OSError, ValueError) as problem:
                 print(f"{shown(os.path.join(folder, name))}: cannot be read ({type(problem).__name__}): kept; "
@@ -612,7 +612,7 @@ def logged_paths(path, migration):
     out = set()
     if not os.path.isfile(path):
         return out
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
         for text in f:
             try:
                 line = json.loads(text)
@@ -659,7 +659,7 @@ def read_marker(path, shown, backup_glob):
     """The marker of a run cut short: {migration, digest, after, lists, steps, backup}. One that cannot be read, or
     is no marker, is one line (the error's kind): the person decides."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             marker = json.load(f)
         if not isinstance(marker, dict) or not isinstance(marker.get("migration"), str) \
                 or not isinstance(marker.get("steps"), list) or not marker["steps"] \

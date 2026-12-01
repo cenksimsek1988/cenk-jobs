@@ -43,7 +43,9 @@ import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import recordlib as rl  # noqa: E402
 from trackerlib import json_indent  # noqa: E402
+import cli  # noqa: E402
 
+cli.helped(__doc__, __file__)  # --help: the docstring, exit 0 (0.83.0: exit 2, read as a wrong call)
 if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder or file name outside it (0.81.0)
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
@@ -91,7 +93,7 @@ def read(path):
     try:
         with open(path, "rb") as f:
             raw = f.read()
-        return json.loads(raw.decode("utf-8-sig")), hashlib.sha256(raw).hexdigest()
+        return rl.parse_object(raw), hashlib.sha256(raw).hexdigest()  # a list or null: NotObject (0.83.0)
     except (OSError, ValueError) as e:
         print(f"cannot read {path} ({e}): nothing was changed", file=sys.stderr)
         sys.exit(1)
@@ -421,7 +423,7 @@ def repeats():
             try:
                 if os.path.getsize(path) > MAX_SCAN:
                     continue
-                with open(path, encoding="utf-8", errors="replace") as f:
+                with open(path, encoding="utf-8-sig", errors="replace") as f:
                     text = f.read()
             except OSError:
                 rel = os.path.relpath(path, env.home).replace(os.sep, "/")

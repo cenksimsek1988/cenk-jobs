@@ -124,10 +124,43 @@ def write_json(path, data, indent=1):
 
 
 def read_json(path, default=None):
+    """A file of the run (run.json, round-<n>.json, cands-<n>.json, fit-results.json): its JSON object; default when it
+    is not there. No JSON, or JSON of another shape, is one line, exit 1 (0.83.0: a traceback)."""
     if not os.path.isfile(path):
         return default
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except ValueError as problem:  # 0.83.0: a run file cut or edited by hand was a traceback
+        sys.exit(f"{path}: no valid JSON ({type(problem).__name__}): put it right, or start the run again")
+    except OSError as problem:  # held by another program: as json_lines
+        sys.exit(f"{path}: not readable ({type(problem).__name__})")
+    if not isinstance(data, dict):
+        sys.exit(f"{path}: no JSON object: put it right, or start the run again")
+    return data
+
+
+def shaped(path, items, keys):
+    """The run's own files one level down: each item an object holding keys, else one line naming the file, exit 1.
+    Example: cands-1.json's values with found, other, unread; a pool line with id, title, company."""
+    for item in items:
+        if not isinstance(item, dict) or any(k not in item for k in keys):
+            sys.exit(f"{path}: an entry lacks {', '.join(keys)}: put it right, or make it again")
+
+
+def json_lines(path):
+    """The rows of a JSON lines file of the run (a pool, a journal): each a JSON object; one that is no JSON object,
+    or a file not there, is one line, exit 1."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+    except ValueError as problem:
+        sys.exit(f"{path}: a line is no JSON ({type(problem).__name__}): put it right, or make it again")
+    except OSError as problem:  # 0.83.0: a journal that is not there was a traceback
+        sys.exit(f"{path}: not readable ({type(problem).__name__})")
+    if not all(isinstance(r, dict) for r in rows):
+        sys.exit(f"{path}: a line is no JSON object: put it right, or make it again")
+    return rows
 
 
 def child(env, script, *more):
@@ -153,6 +186,7 @@ class Run:
         self.data = read_json(self.path)
         if self.data is None:
             sys.exit(f"no tune run in {folder}: tune.py start")
+        shaped(self.path, [self.data], ("cache",))
 
     @staticmethod
     def latest(env):
@@ -214,7 +248,7 @@ def install_cache(run, offline):
         path = os.path.join(raw_dir, cache_key(url))
         READ_NOW.append(path)
         if os.path.isfile(path):
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 return fh.read()
         if offline:
             raise OSError(f"not cached: {url}")
@@ -245,6 +279,8 @@ class Context:
 
     def __init__(self, env, run):
         self.env, self.run = env, run
+        self.groups = {}  # group: a title key -> the employer names grouped
+        self.job_keys = {}  # group: (title key, employer name) -> the job's key
         cp.ENV = env
         self.regions = cp.load_places(env)
         self.role_terms = terms(env.get("ROLE_TERMS"))
@@ -278,11 +314,51 @@ class Context:
             self.keys[(name, side)] = sorted(reposts.employer_keys(self.env, name, {}, side))
         return self.keys[(name, side)]
 
+    @staticmethod
+    def _title_name(post):
+        return " ".join(sorted(reposts.title_key(post["title"]))), str(post["company"] or "")
+
+    def group(self, posts):
+        """The jobs of a pool, grouped once: within a title key, the employer names joined by employerlib.same, and
+        each name's whole group (a chain "Acme" - "Acme (Globex)" - "Globex" is one job), whatever the pool's order;
+        each group's key is its first name in sorted order. Names grouped before are grouped again with the new; a
+        title whose names are all grouped already is passed over."""
+        titled = collections.defaultdict(set)
+        for post in posts:
+            title, name = self._title_name(post)
+            if any(el.name_keys(name)):
+                titled[title].add(name)
+        for title, new in titled.items():
+            if new <= self.groups.get(title, set()):
+                continue  # grouped already (score after table): no name to compare again
+            names = sorted(new | self.groups.get(title, set()))
+            root = {n: n for n in names}
+
+            def find(n):
+                while root[n] != n:
+                    root[n] = root[root[n]]
+                    n = root[n]
+                return n
+            for i, a in enumerate(names):
+                for b in names[i + 1:]:
+                    if find(a) != find(b) and el.same(a, b):
+                        root[max(find(a), find(b))] = min(find(a), find(b))
+            self.groups[title] = set(names)
+            for n in names:
+                self.job_keys[(title, n)] = f"{find(n).lower()}|{title}"
+
     def job_of(self, post):
-        """(employer key, title key): one job, however many links it has. The employer's first whole key (0.81.1: the
-        first of every key, which could be a part in brackets that two employers share)."""
-        whole = sorted(el.name_keys(post["company"] or "")[0]) or [str(post["company"] or "").lower()]
-        return f"{whole[0]}|{' '.join(sorted(reposts.title_key(post['title'])))}"
+        """One job's key, however many links it has: postings of one title key whose employers are one employer by
+        employerlib.same, joined in chains over the pool (group, which each command runs on its pool first) (0.83.0:
+        by the employer's first whole key, so "Globex" and "Acme (Globex)" were two jobs and two postings with no
+        employer name one). A posting whose employer name has no key is its own job. Example: "Acme", "Globex" and
+        "Acme (Globex)", all "Java Engineer": one key in any order."""
+        title, name = self._title_name(post)
+        if not any(el.name_keys(name)):
+            return f"#{post.get('id') or id(post)}|{title}"
+        if (title, name) not in self.job_keys:
+            self.group([post])
+        return self.job_keys[(title, name)]
 
     def text_path(self, post):
         return os.path.join(self.texts_dir, post["id"] + ".md")
@@ -293,7 +369,7 @@ class Context:
         if post["id"] not in self.remote:
             if not os.path.isfile(self.text_path(post)):
                 return "unread"
-            with open(self.text_path(post), encoding="utf-8") as fh:
+            with open(self.text_path(post), encoding="utf-8-sig") as fh:
                 plain = html.unescape(re.sub(r"<[^>]+>", " ", fh.read()))
             self.remote[post["id"]] = "yes" if cp.REMOTE_WORDS.search(plain) else "no"
         return self.remote[post["id"]]
@@ -354,6 +430,8 @@ def read_round(run, ctx, cands, offline):
     since = begin.date().isoformat()
     for c in cands:
         for r in c.get("rows") or []:
+            if not isinstance(r, dict):  # 0.83.0: a row that is a number was an AttributeError
+                sys.exit(f"candidate {c.get('name')}: a row is no saved-search row (an object): {str(r)[:40]}")
             if r.get("source") not in cp.BOARDS + cp.FEEDS + ("linkedin",):
                 sys.exit(f"candidate {c.get('name')}: a row's source is no source collect_postings.py reads: "
                          f"{r.get('source')!r}")
@@ -465,6 +543,7 @@ def job_grades(ctx, posts):
 def table(run, ctx, n, pool, found_sets):
     """One line per candidate, the best first; returns the rows in that order (score names the first) and writes
     cands-<n>.json."""
+    ctx.group(pool.values())  # the jobs grouped once, over the whole pool (job_of)
     out = {}
     for name, (found, other, unread) in found_sets.items():
         jobs = collections.OrderedDict()
@@ -497,14 +576,16 @@ def load_pool(run, n):
     path = run.file(f"pool-{n}.jsonl")
     if not os.path.isfile(path):
         sys.exit(f"no pool for round {n}: tune.py round {n}")
-    with open(path, encoding="utf-8") as fh:
-        return {p["id"]: p for p in (json.loads(line) for line in fh if line.strip())}
+    rows = json_lines(path)
+    shaped(path, rows, ("id", "title", "company"))
+    return {p["id"]: p for p in rows}
 
 
 def round_cmd(env, n, offline):
     run = Run.latest(env)
     spec = read_json(run.file(f"round-{n}.json"))
-    if not spec or not spec.get("candidates"):
+    if not spec or not isinstance(spec.get("candidates"), list) or not spec["candidates"] \
+            or not all(isinstance(c, dict) for c in spec["candidates"]):
         sys.exit(f"{run.file(f'round-{n}.json')}: no candidates ({{\"candidates\": [{{\"name\", \"rows\"}}]}})")
     names = [c.get("name") for c in spec["candidates"]]
     if not all(names) or len(set(names)) != len(names):
@@ -525,12 +606,14 @@ def found_sets(run, n):
     cands = read_json(run.file(f"cands-{n}.json"))
     if cands is None:
         sys.exit(f"no candidates' results for round {n}: tune.py round {n}")
+    shaped(run.file(f"cands-{n}.json"), cands.values(), ("found", "other", "unread"))
     return {k: (v["found"], v["other"], v["unread"]) for k, v in cands.items()}
 
 
 def fit_cmd(env, n, recheck):
     run = Run.latest(env)
     ctx, pool = Context(env, run), load_pool(run, n)
+    ctx.group(pool.values())  # the jobs grouped once, over the whole pool (job_of)
     sets = found_sets(run, n)
     model = run.model if recheck else SCREEN
     if recheck and model == SCREEN:
@@ -604,8 +687,7 @@ def fit_cmd(env, n, recheck):
 def journal_results(path):
     """{job id: the fit check's job object} from a run's journal: every prep-fit: result, read as track.py sync
     reads it (trackerlib.as_result). A result that holds no jobs is counted and named in one line."""
-    with open(path, encoding="utf-8") as fh:
-        rows = [json.loads(line) for line in fh if line.strip()]
+    rows = json_lines(path)  # each a JSON object, or json_lines ended
     labels = {r.get("agentId"): r.get("label", "") for r in rows if r.get("type") == "started"}
     out, unreadable = {}, 0
     for r in rows:
@@ -646,6 +728,10 @@ def score_cmd(env, n, journals, recheck):
     run = Run.latest(env)
     model = run.model if recheck else SCREEN
     results = read_json(run.file("fit-results.json"), {})
+    # The round's pool and results first: one that cannot be read ends here, before fit-results.json is written.
+    ctx, pool = Context(env, run), load_pool(run, n)
+    ctx.group(pool.values())  # the jobs grouped once, over the whole pool (job_of)
+    sets = found_sets(run, n)
     got = 0
     for path in journals:
         for job_id, job in journal_results(path).items():
@@ -655,9 +741,8 @@ def score_cmd(env, n, journals, recheck):
         if entry not in run.data["journals"]:
             run.data["journals"].append(entry)
     write_json(run.file("fit-results.json"), results)
-    ctx, pool = Context(env, run), load_pool(run, n)
+    ctx.results = results  # the context was read before the new results: the table grades with them
     print(f"round {n}: {got} fit results on {model} kept")
-    sets = found_sets(run, n)
     top = table(run, ctx, n, pool, sets)[0]  # the table's first line: one order for both
     # A screen high the counted model has not checked yet: the round's count is not final, so the stop rule waits.
     jobs = collections.OrderedDict()
@@ -689,7 +774,7 @@ def winner_cmd(env, n, name, apply):
     if cand is None:
         sys.exit(f"round {n} has no candidate {name!r}")
     today = datetime.date.today().isoformat()
-    data, base = recordlib.load(env, "searches", {
+    data, base = recordlib.load_or_exit(env, "searches", {
         "_about": "Saved searches: read from alert emails, or checked on a schedule (searches.py).", "searches": []})
     rows = data["searches"]
     saved = collections.defaultdict(list)  # a search saved twice: every copy follows the winner
@@ -701,6 +786,7 @@ def winner_cmd(env, n, name, apply):
     off = [r for k, rs in saved.items() if k not in want for r in rs if not r.get("off")]
     back = [r for k in want for r in saved.get(k, []) if r.get("off")]
     ctx, pool = Context(env, run), load_pool(run, n)
+    ctx.group(pool.values())  # the jobs grouped once, over the whole pool (job_of)
     found = found_sets(run, n)[name][0]
     jobs = collections.OrderedDict()
     for i in found:

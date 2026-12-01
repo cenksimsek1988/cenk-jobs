@@ -107,7 +107,7 @@ def facts_of(name, from_dir):
         path = os.path.join(from_dir, re.sub(r"[^A-Za-z0-9]+", "-", name) + ".json")
         if not os.path.isfile(path):
             return None
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             saved = json.load(fh)
         return saved["id"], saved["label"], saved.get("description", ""), saved.get("facts", {}), saved.get("exact", True)
     base = plain(name)
@@ -242,6 +242,8 @@ def main():
     unknown = [a for a in names if a.startswith("--")]
     if unknown:
         sys.exit(f"unknown option {unknown[0]}: employer_lookup.py --help lists them")
+    if opts.get("--from") and not os.path.isdir(opts["--from"]):  # 0.83.0: read as a folder with no saved answer
+        sys.exit(f"--from: {opts['--from']} is no folder")
     env = jsenv.load(opts.get("--env"), __file__)
     if opts.get("--file"):
         try:

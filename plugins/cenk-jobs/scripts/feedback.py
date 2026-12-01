@@ -101,13 +101,9 @@ def write_log(env, rows):
     with recordlib.locked(env, path):  # one writer from the check to the replace
         if recordlib.fingerprint(path) != base:
             recordlib.stale(env, path)
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-            for line in odd:
-                fh.write(line + "\n")
-            for row in sorted(rows.values(), key=lambda r: (r.get("date", ""), r["job"])):
-                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        os.replace(tmp, path)
+        recordlib.write_file(path, "".join(line + "\n" for line in odd) + "".join(
+            json.dumps(row, ensure_ascii=False) + "\n"
+            for row in sorted(rows.values(), key=lambda r: (r.get("date", ""), r["job"]))))
 
 
 def tracker_rows(env):

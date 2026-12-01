@@ -50,7 +50,19 @@ if not WHO['name']:
     sys.exit('no name for the letter: set person.name in the profile (profilelib.py set person.name \'"<name>"\'), '
              'or PERSON_NAME in job-search.env')
 PERSON = WHO['name']
-FILE_PREFIX = ENV.file_prefix(PERSON)
+
+
+def letter_name(folder, slug):
+    """'<First>-<Last>-Cover-Letter-<slug>.pdf': the name the folder already holds for this letter (a letter built
+    before 0.83.0 keeps its older form, by the folder's own names), else the new form (jsenv's file_prefixes, the CV
+    rule)."""
+    names = [p + '-Cover-Letter-' + slug + '.pdf' for p in ENV.file_prefixes(PERSON)]
+    try:
+        listed = set(os.listdir(folder))
+    except OSError:
+        listed = set()
+    return next((n for n in names if n in listed), names[0])
+
 
 OUT_DIR = ENV.path('LETTERS_DIR')
 
@@ -122,15 +134,12 @@ def write_back(path, job_id, paths):
         job.update(paths)
         lines = raw.decode('utf-8-sig').splitlines()
         indent = (len(lines[1]) - len(lines[1].lstrip(' '))) if len(lines) > 1 else 0
-        with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(prepared, f, ensure_ascii=False, indent=indent or 1)
-            f.write('\n')
         with open(path, 'rb') as f:
             moved = f.read() != raw
         if moved:
-            os.remove(path + '.tmp')
             continue
-        os.replace(path + '.tmp', path)
+        import recordlib  # the one whole-file write: a tmp of this process, the replace tried again a moment
+        recordlib.write_file(path, json.dumps(prepared, ensure_ascii=False, indent=indent or 1) + '\n')
         return True
     raise SystemExit(f'{path}: changed five times while the letter paths were written: run the command again')
 
@@ -196,7 +205,7 @@ def main():
     slug = re.sub(r'[^A-Za-z0-9]+', '-', ' '.join(file_words(a.company))).strip('-')[:40] or 'Company'
     if any(c.isalnum() and not c.isascii() for c in jsenv.fold(a.company)):
         slug += '-' + hashlib.sha256(a.company.encode('utf-8')).hexdigest()[:8]
-    out = os.path.join(out_dir, FILE_PREFIX + '-Cover-Letter-' + slug + '.pdf')
+    out = os.path.join(out_dir, letter_name(out_dir, slug))
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, 'letter.html')
         made = os.path.join(tmp, 'letter.pdf')

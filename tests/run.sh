@@ -3031,7 +3031,8 @@ cases = {"shot": call("computer", {"action": "screenshot", "tabId": 1}, main),
          "zoom": call("computer", {"action": "zoom", "region": [0, 0, 9, 9]}, sub),
          "batch": call("browser_batch", {"actions": [{"name": "computer", "input": {"action": "left_click"}},
                                                      {"name": "computer", "input": {"action": "zoom"}}]}, main),
-         "broken": '{"tool_input": {"action": "screenshot"',
+         # 0.83.0: an unreadable call is denied when the folder it names is a main folder (CR-008)
+         "broken": '{"cwd": ' + json.dumps(main) + ', "tool_input": {"action": "screenshot"',
          "click": call("computer", {"action": "left_click", "coordinate": [1, 2]}, main),
          "typed": call("computer", {"action": "type", "text": "screenshot"}, main),
          "other": call("computer", {"action": "screenshot"}, other)}
@@ -3040,7 +3041,7 @@ for name, raw in cases.items():
         f.write(raw)
 PYEOF
 for c in shot zoom batch broken click typed other; do
-    "$PY" -I "$S/../hooks/no_screenshot.py" <"$T/hk/$c.json" >"$T/hk/$c.out" 2>&1
+    (unset CLAUDE_PROJECT_DIR; "$PY" -I "$S/../hooks/no_screenshot.py" <"$T/hk/$c.json" >"$T/hk/$c.out" 2>&1)
     echo "exit $?" >>"$T/hk/$c.out"
 done
 check "hook 0.44.2: a screenshot, a zoom below the main folder, a zoom in a batch and an unreadable call are denied" sh -c '
@@ -3049,8 +3050,8 @@ check "hook 0.44.2: a screenshot, a zoom below the main folder, a zoom in a batc
     done' _ "$T/hk"
 check "hook 0.44.2: a click, a typed word and a screenshot outside a main folder pass with no output" sh -c '
     for c in click typed other; do [ "$(cat "$1/$c.out")" = "exit 0" ] || exit 1; done' _ "$T/hk"
-check "hook 0.44.2: hooks.json runs it on both browsers' computer and browser_batch, with a timeout" \
-    dq "$S/../hooks/hooks.json" 'R["hooks"]["PreToolUse"][0]["matcher"] == "mcp__claude-in-chrome__computer|mcp__claude-in-chrome__browser_batch|mcp__Claude_Browser__computer|mcp__Claude_Browser__browser_batch" and R["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] == 10 and "/hooks/no_screenshot.py" in R["hooks"]["PreToolUse"][0]["hooks"][0]["command"]'
+check "hook 0.44.2: hooks.json runs it on every computer, browser_batch, computer_batch, screenshot and zoom, with a timeout" \
+    dq "$S/../hooks/hooks.json" 'R["hooks"]["PreToolUse"][0]["matcher"] == "^mcp__.+__(computer|browser_batch|computer_batch|screenshot|zoom)$" and R["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] == 10 and "/hooks/no_screenshot.py" in R["hooks"]["PreToolUse"][0]["hooks"][0]["command"]'
 check "rules 0.44.2: the moved parts exist and every skill points to them" sh -c '
     for f in RULES/start.md RULES/tools.md references/install.md references/choices.md references/study.md \
         references/weekly.md references/saved-searches.md; do [ -s "$1/$f" ] || exit 1; done
@@ -5346,7 +5347,7 @@ check "collect 0.52.0: a 429 is tried once more after the wait; a second one, or
 "$PY" -I "$S/fetch_jd.py" B1 --posting --text "$T/text52.txt" --env "$ENVF" >"$T/j52-text.out" 2>&1
 check "fetch_jd 0.52.0: a page no script reads prints a chrome line and makes no call; --text saves what Chrome read" sh -c '
     grep -q "^B1 chrome | https://beta.bamboohr.com/careers/12 | read the posting there in Chrome (get_page_text), write its text to a file, then: fetch_jd.py B1 --posting --text <file>$" "$1" &&
-    ! grep -q "could not read" "$1" && grep -q "^B1 FAILED: only 8 characters found" "$2" &&
+    ! grep -q "could not read" "$1" && grep -q "holds 8 characters, under 300: not a posting.s text: nothing saved$" "$2" &&
     grep -q "^B1 saved [0-9]* chars -> postings$" "$3" &&
     grep -q "^- \*\*Fetched:\*\* .* (read in the person.s Chrome)$" "$4/apply/postings/B1.md" &&
     grep -q "^- \*\*Source:\*\* https://beta.bamboohr.com/careers/12$" "$4/apply/postings/B1.md" &&
@@ -13807,6 +13808,8 @@ def same(env_file, fault):
                 one, two = ("raise", "SystemExit"), two[:2]
             elif (fault, what) == ("PIPELINE with a BOM", "pipeline"):
                 one = outcome(lambda: rl.load(jsenv.load(env_file), "pipeline")[0])
+            elif (fault, what, name) == ("no tracker file", "tracker", "json"):
+                one, two = ("raise", "SystemExit"), two[:2]  # 0.83.0: one line where a FileNotFoundError ended it
             if one != two:
                 bad.append(f"{fault} {name} {what}: {one[:2]} != {two[:2]}")
     return bad
@@ -14452,6 +14455,9 @@ for fault, t, p in (("as it is", "apply/targets.json", "apply/pipeline.json"),
             one, two = ("raise", "SystemExit"), two[:2]
         elif fault == "PIPELINE with a BOM" and one[:2] == ("raise", "JSONDecodeError"):
             one, two = ("ok",), two[:1]
+        elif fault == "no tracker file" and one[:2] == ("raise", "FileNotFoundError") and two[:2] == \
+                ("raise", "SystemExit"):
+            one, two = two[:2], two[:2]  # 0.83.0: a read with no default ends in one line, no FileNotFoundError
         if one != two:  # the kind of each, never the rows
             bad.append(f"{fault} {name}: {one[0] if one[0] == 'ok' else one[:2]} != "
                        f"{two[0] if two[0] == 'ok' else two[:2]}")
@@ -16173,8 +16179,9 @@ def port(home):
     cases = [  # (copy, its change, command, exit, a word of the last line, Old Board gone)
         ("unset", "TRACKER", ["remove", "Old Board"], 1, "TRACKER is not set", True),
         ("unset", "TRACKER", ["sync"], 1, "TRACKER is not set", False),
-        ("missing", "targets.json", ["remove", "Old Board"], 1, "FileNotFoundError", False),
-        ("missing", "targets.json", ["sync"], 1, "FileNotFoundError", False),
+        # 0.83.0: a missing tracker is one line, where a FileNotFoundError traceback ended it
+        ("missing", "targets.json", ["remove", "Old Board"], 1, "TRACKER in job-search.env names no record file", False),
+        ("missing", "targets.json", ["sync"], 1, "TRACKER in job-search.env names no record file", False),
         # 0.81.0: a broken tracker is one line ("is no valid JSON"), no traceback
         ("broken", "targets.json", ["remove", "Old Board"], 1, "is no valid JSON", False),
         ("broken", "targets.json", ["sync"], 1, "is no valid JSON", False),
@@ -19481,6 +19488,17 @@ def same_bytes(old, root, scripts, r490):
     for one, two in pairs:
         a, b = ({k: v for k, v in timeless(h).items() if not k.endswith(("changes.jsonl", "usage-log.jsonl", ".lock"))
                  and "/tune/" not in "/" + k} for h in (one, two))
+        # 0.83.0: a recorded answer stays on its question ("answer"), which the earlier release kept on a general one
+        # alone: today's questions.json is compared without it.
+        # Only that key comes out of today's text, which is written again as recordlib writes it (its own indent, key
+        # order and line ends); the other side stays as it is.
+        import recordlib
+        for k in [k for k in a if k.endswith("questions.json")]:
+            data = json.loads(a[k])
+            for q in (data.get("questions") or {}).values():
+                if isinstance(q, dict) and q.get("kind") != "general" and q.get("status") == "answered":
+                    q.pop("answer", None)
+            a[k] = recordlib._text(data, recordlib._style(a[k].encode("utf-8")))
         trees.append((a, b))
     homes = [homes[0], homes[2]]
     logs = []
@@ -21479,7 +21497,8 @@ def check(old, flat, root):
             f.write("SESSIONS=apply/sessions.json\n")
         code, out, err = run(home, "records.py", "check")
         found = lines_of(out)
-        if code or "Traceback" in err or not any("tracker None has no id" in ln for ln in found) \
+        if code or "Traceback" in err or not any("tracker: 1 row with no id: Acme Corp - Engineer" in ln
+                                                 for ln in found) \
                 or any("(J, 7)" in ln or "q1 (J" in ln for ln in found):
             bad.append(f"no id {name}: exit {code}, {found[:6]}: {err[-300:]}")
     # The old layout's tracker file missing.
@@ -22450,6 +22469,7 @@ def f13():
         f.write(b"\xef\xbb\xbf" + good)
     code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
     assert no_trace(code, out, err, "linkedin BOM") == 0 and f"{rid} | LinkedIn Rome |" in out, out + err
+    os.makedirs(os.path.join(ROOT, "f13-src"), exist_ok=True)  # 0.83.0: a --from that is no folder is refused
     code, out, err = collect(h, "--from", os.path.join(ROOT, "f13-src"), "--out", os.path.join(ROOT, "f13-out.json"))
     assert no_trace(code, out, err, "collect BOM") == 0, err
     data = json.loads(good.decode("utf-8"))
@@ -25840,11 +25860,14 @@ def choices_held(old, root):
     home = copy(old, root, "o806")
     path = env_file(home)
     holder = os.path.join(root, "holder806.py")
-    text(holder, "import os, sys, time\npath, ready, until = sys.argv[1:4]\nf = open(path, 'rb')\n"
+    # 0.83.0: the write is recordlib.write_file's, whose tmp file is <file>.<pid>.tmp: until is a glob pattern.
+    import glob
+    text(holder, "import glob, os, sys, time\npath, ready, until = sys.argv[1:4]\nf = open(path, 'rb')\n"
                  "open(ready, 'w').close()\nend = time.monotonic() + 20\n"
-                 "while time.monotonic() < end and not os.path.exists(until):\n    time.sleep(0.01)\nf.close()\n")
+                 "while time.monotonic() < end and not glob.glob(until):\n    time.sleep(0.01)\nf.close()\n")
     stop = os.path.join(root, "stop806")
-    for name, until, want in (("released when the tmp file appears", path + ".tmp", 0), ("held", stop, 1)):
+    tmps = glob.escape(path) + ".*tmp"
+    for name, until, want in (("released when the tmp file appears", tmps, 0), ("held", stop, 1)):
         ready = os.path.join(root, "ready806-" + str(want))
         with open(path, "rb") as f:
             before = f.read()
@@ -25858,7 +25881,7 @@ def choices_held(old, root):
         with open(path, "rb") as f:
             now = f.read()
         print(f"    {name}: exit {code}; {err.strip()[-70:]!r}")
-        if code != want or os.path.exists(path + ".tmp") or (now == before) != bool(want) \
+        if code != want or glob.glob(tmps) or (now == before) != bool(want) \
                 or (want and not one_line(code, err)):
             bad.append(f"{name}: exit {code}, changed {now != before}, {err[-200:]!r}")
         os.remove(stop)
@@ -25888,19 +25911,22 @@ def choices_cut(old, root):
         def write(self, _):
             raise OSError(28, "No space left on device")
 
-    choices.open = lambda path, mode="r", *a, **k: Cut(real(path, mode, *a, **k)) if "w" in mode \
+    # 0.83.0: choices.write writes through recordlib.write_file: its open is cut, and the call ends in its one line.
+    import glob
+    import recordlib
+    recordlib.open = lambda path, mode="r", *a, **k: Cut(real(path, mode, *a, **k)) if "w" in mode \
         else real(path, mode, *a, **k)
     try:
         choices.write(env, [("APPLY", "list")])
-    except OSError:
+    except (OSError, SystemExit):
         pass
     finally:
-        del choices.open
+        del recordlib.open
     with open(env.file, "rb") as f:
         after = f.read()
     print(f"    a write cut short: the env file {'kept' if after == before else 'changed'}")
-    return [] if after == before and not os.path.exists(env.file + ".tmp") else ["the env file changed or a tmp file "
-                                                                                    "is left"]
+    return [] if after == before and not glob.glob(glob.escape(env.file) + ".*tmp") else [
+        "the env file changed or a tmp file is left"]
 
 
 def choices_read(old, root):
@@ -27018,7 +27044,8 @@ def reads(old, root):
                 got = "no fault"
             except BaseException as e:  # noqa: B902
                 got = type(e).__name__
-            if got != "FileNotFoundError":
+            # 0.83.0: the json read with no default ends in one line (SystemExit); lenient raises the fault itself.
+            if got != {"json": "SystemExit", "lenient": "FileNotFoundError"}[mode]:
                 bad.append(f"a file that came meanwhile, {mode}: {got}")
     finally:
         jobstore.raw_of = first_raw
@@ -29283,15 +29310,20 @@ def no_id(old, root):
     write(path, data)
     search = os.path.join(home, "s.json")
     write(search, {"companies": [{"name": "Acme Corp", "jobs": [{"id": "N1", "title": "Engineer"}]}]})
+    posting = os.path.join(home, "posting.md")  # 0.83.0: --text takes a posting's text, never a search file
+    with open(posting, "w", encoding="utf-8") as f:
+        f.write("# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
+    no_id = "check: shape: tracker: 4 rows with no id: Gamma Inc - No id; Epsilon Co - No id sent; Epsilon Co - No id; " \
+            "Epsilon Co"
     # Round 3, CR-104: each command ends 0 and still says what it must.
     for argv, said in ((("questions.py", "build", os.path.join(home, "qout")), "open and"),
                        (("build_app_folders.py",), "1 applications: {'pending': 1"),
                        (("usage.py", "report"), "Report file: "),
                        (("reposts.py", search), "N1 | Acme Corp | Engineer | repost of J1"),
-                       (("fetch_jd.py", "J1", "--text", search), "J1 "),
-                       (("export_dashboard.py", "--check"), "check: shape: tracker None has no id"),
+                       (("fetch_jd.py", "J1", "--text", posting), "J1 "),
+                       (("export_dashboard.py", "--check"), no_id),
                        (("logins.py", "sync"), "1 sites"),
-                       (("records.py", "check"), "check: shape: tracker None has no id")):
+                       (("records.py", "check"), no_id)):
         code, out, err = run(home, *argv)
         if code or "Traceback" in err or said not in out:
             bad.append(f"{' '.join(argv[:2])}: exit {code}, {short(out + err)[-120:]!r}")
@@ -30705,6 +30737,676 @@ check "0.82.0 round 3 R2-013: a start that cannot write its row frees the lock a
 check "0.82.0 problems: the coordinate skill's report has a Problems part from finish's problems: lines" sh -c '
     sed -n "/^## Ending/,\$p" "$1" | grep -q "Problems" && sed -n "/^## Ending/,\$p" "$1" | grep -q "problems:"' \
     _ "$S/../skills/coordinate/SKILL.md"
+# --- 0.83.0: every command on bad input ---
+# tests/commands.py holds one row a command of every script and runs each on broken files, wrong arguments, a cp1252
+# console and two writers at once, in parallel, on copies of a made-up home; its greps keep each fault class out of
+# scripts/. Then the owner's three answers (the screenshot guard, a CV name's own capitals, a question asked again)
+# and three faults 0.81.1 left (records.py check's rows with no id, fetch_jd.py --text, tune.py's jobs by employer).
+cat >"$T/s830.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jsenv  # noqa: E402
+
+TODAY = datetime.date.today().isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, extra=None):
+    """One call on a made-up home with the pool's environment (tests/commands.py child_env): every folder a script may
+    look in inside the home's own folder, web proxies on a closed port (CR-020)."""
+    sys.path.insert(0, HERE830)
+    import commands
+    root = os.path.dirname(home)
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root,
+                       env=commands.child_env(root, home, extra))
+    return p.returncode, p.stdout, p.stderr
+
+
+HERE830 = os.environ["TESTS830"]
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def short(text):
+    return text.strip()[-240:]
+
+
+# --- point 10: the screenshot guard on the desktop, the linked browser, and a session outside the main folder ------
+def hook(base, root):
+    bad = []
+    main, other, scratch = (os.path.join(root, "k830", n) for n in ("main", "other", "scratch"))
+    for folder in (main, other, scratch):
+        os.makedirs(folder, exist_ok=True)
+    open(os.path.join(main, "job-search.env"), "w").close()
+
+    def call(tool, given, cwd, project=None):
+        raw = json.dumps({"session_id": "s1", "transcript_path": "t.jsonl", "cwd": cwd, "permission_mode": "default",
+                          "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given})
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        if project:
+            env["CLAUDE_PROJECT_DIR"] = project
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "..", "hooks", "no_screenshot.py")],
+                           input=raw, capture_output=True, text=True, encoding="utf-8", env=env)
+        return p.returncode, p.stdout.strip()
+
+    shot = {"action": "screenshot"}
+    batch = lambda *acts: {"actions": [dict(a) for a in acts]}  # noqa: E731
+    denied = {"the desktop's screenshot": ("mcp__computer-use__screenshot", {}, main, None),
+              "the desktop's zoom": ("mcp__computer-use__zoom", {"region": [0, 0, 9, 9]}, main, None),
+              "a desktop batch with a screenshot": ("mcp__computer-use__computer_batch",
+                                                    batch({"action": "left_click"}, shot), main, None),
+              "a desktop batch with a zoom": ("mcp__computer-use__computer_batch", batch({"action": "zoom"}), main,
+                                              None),
+              "the linked browser's screenshot": ("mcp__remote-devices__Claude_Browser__computer", shot, main, None),
+              "a session in a scratchpad, its project the main folder": ("mcp__claude-in-chrome__computer", shot,
+                                                                         scratch, main)}
+    allowed = {"a desktop batch with no screenshot": ("mcp__computer-use__computer_batch",
+                                                      batch({"action": "left_click"},
+                                                            {"action": "type", "text": "screenshot"}), main, None),
+               # CR-018: actions that are no list, or a list of texts, ask no image
+               "a batch whose actions are a text": ("mcp__computer-use__computer_batch", {"actions": "screenshot"},
+                                                    main, None),
+               "a batch whose actions are texts": ("mcp__claude-in-chrome__browser_batch",
+                                                   {"actions": ["screenshot", "zoom"]}, main, None),
+               "a session of another project": ("mcp__computer-use__screenshot", {}, other, other)}
+    for name, (tool, given, cwd, project) in denied.items():
+        code, out = call(tool, given, cwd, project)
+        if code or '"permissionDecision": "deny"' not in out:
+            bad.append(f"{name}: not denied: exit {code}, {out[:120]!r}")
+        elif tool.startswith("mcp__computer-use__") and ("Chrome call" in out or "read_page" in out):
+            bad.append(f"{name}: the deny text names a Chrome tool: {out[:160]!r}")
+
+    # Round 2, CR-008: an unreadable call is denied in the main folder and passes in another project.
+    def broken(cwd, project):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        env["CLAUDE_PROJECT_DIR"] = project
+        raw = '{"cwd": ' + json.dumps(cwd) + ', "tool_name": "mcp__computer-use__screenshot", "tool_input": {'
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "..", "hooks", "no_screenshot.py")],
+                           input=raw, capture_output=True, text=True, encoding="utf-8", env=env)
+        return p.returncode, p.stdout.strip()
+    code, out = broken(main, main)
+    if code or '"permissionDecision": "deny"' not in out:
+        bad.append(f"an unreadable call in the main folder: exit {code}, {out[:120]!r}")
+    code, out = broken(other, other)
+    if code or out:
+        bad.append(f"an unreadable call in another project: exit {code}, {out[:120]!r}")
+    # Round 3, R2-11: no cwd in the text and no CLAUDE_PROJECT_DIR: the hook's own current folder decides, as for a
+    # readable call (0.82.0: such a call passed in the main folder).
+    raw = '{"tool_name": "mcp__computer-use__screenshot", "tool_input": {'
+    for where, want in ((main, True), (other, False)):
+        p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "..", "hooks", "no_screenshot.py")],
+                           input=raw, capture_output=True, text=True, encoding="utf-8", cwd=where,
+                           env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
+        if p.returncode or ('"permissionDecision": "deny"' in p.stdout) != want or (not want and p.stdout.strip()):
+            bad.append(f"an unreadable call with no cwd, run in {os.path.basename(where)}: exit {p.returncode}, "
+                       f"{p.stdout.strip()[:120]!r}")
+    for name, (tool, given, cwd, project) in allowed.items():
+        code, out = call(tool, given, cwd, project)
+        if code or out:
+            bad.append(f"{name}: not let through: exit {code}, {out[:120]!r}")
+    matcher = load(os.path.join(SCRIPTS, "..", "hooks", "hooks.json"))["hooks"]["PreToolUse"][0]["matcher"]
+    for tool in ("mcp__computer-use__screenshot", "mcp__computer-use__zoom", "mcp__computer-use__computer_batch",
+                 "mcp__remote-devices__Claude_Browser__computer", "mcp__remote-devices__Claude_Browser__browser_batch",
+                 "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__browser_batch",
+                 "mcp__Claude_Browser__computer", "mcp__Claude_Browser__browser_batch"):
+        if not re.search(matcher, tool):
+            bad.append(f"the matcher misses {tool}")
+    for tool in ("mcp__computer-use__left_click", "mcp__claude-in-chrome__navigate", "Bash"):
+        if re.search(matcher, tool):
+            bad.append(f"the matcher takes {tool}")
+    return bad
+
+
+# --- point 11: a CV file name keeps the name's own capitals; a file of the older form is found -------------------
+def cv_names(old, root):
+    import appview as av
+    import build_cv
+    import jobstore
+    bad = []
+    home = copy(old, root, "c830c")
+    with open(env_file(home), encoding="utf-8") as f:
+        kept = [x for x in f if not x.startswith("PERSON_NAME=")]
+    write(env_file(home), "".join(kept) + "PERSON_NAME=Jane McDoe\n")
+    write(os.path.join(home, "CVs", "versions", "1 Backend.json"), {"use": "made up"})
+    cvs = os.path.join(home, "CVs")
+    old_pdf, new_pdf = "Jane-Mcdoe-CV-Backend.pdf", "Jane-McDoe-CV-Backend.pdf"
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    env = jsenv.load(env_file(home))
+    # A new build: the new form.
+    if build_cv.pdf_name("1 Backend.json", "Jane McDoe", env, cvs) != new_pdf:
+        bad.append(f"a new build: {build_cv.pdf_name('1 Backend.json', 'Jane McDoe', env, cvs)}")
+    # A PDF of the older form only: found, and rebuilt under its own name.
+    open(os.path.join(cvs, old_pdf), "wb").close()
+    code, out, err = run(home, "career_view.py", "cvs")
+    listed = [os.path.basename(c["file"]) for c in json.loads(out or "[]")] if not code else []
+    code2, out2, err2 = run(home, "check_setup.py", "--all")
+    if listed != [old_pdf] or build_cv.pdf_name("1 Backend.json", "Jane McDoe", env, cvs) != old_pdf \
+            or "No PDF for 1 Backend.json" in out2 + err2:
+        bad.append(f"the older form alone: cvs {listed}, {short(out2)!r}")
+    st = jobstore.open(env)
+    prefixes = av.Records(env, st.tracker(), {}, st).cv_prefixes
+    if prefixes != ["Jane-McDoe-CV-", "Jane-Mcdoe-CV-"]:
+        bad.append(f"appview's prefixes: {prefixes}")
+    # Round 2, CR-007 (c): a word in capitals alone is written as before; one of mixed case keeps its capitals.
+    for given, want in (("JANE DOE", "Jane-Doe"), ("Jane DeLuca", "Jane-DeLuca"), ("jane mcdoe", "Jane-Mcdoe")):
+        if env.file_prefix(given) != want:
+            bad.append(f"file_prefix({given!r}): {env.file_prefix(given)!r}, not {want!r}")
+    # (a) A CV of the older form there: the folders' settings print keeps the older form: no folder built again.
+    with open(env_file(home), encoding="utf-8") as f:
+        lines = [x for x in f if not x.startswith("PERSON_NAME=")]
+    write(env_file(home), "".join(lines) + "PERSON_NAME=Jane Mcdoe\n")
+    run(home, "build_app_folders.py")
+    write(env_file(home), "".join(lines) + "PERSON_NAME=Jane McDoe\n")
+    code, out, err = run(home, "build_app_folders.py")
+    if code or not re.search(r"\b0 written\b", out):
+        bad.append(f"the folders after the new name form: exit {code}, {short(out + err)!r}")
+    # (b) A letter keeps the name the folder holds for it; a new one takes the new form.
+    letters = os.path.join(root, "c830c-letters")
+    os.makedirs(letters, exist_ok=True)
+    helper = os.path.join(root, "c830c-letter.py")
+    write(helper, "import sys\nsys.argv = [sys.argv[0], '--env', sys.argv[1]] + sys.argv[2:]\n"
+                  f"sys.path.insert(0, {SCRIPTS!r})\nimport make_letter_pdf as m\n"
+                  "print(m.letter_name(sys.argv[3], 'Acme'))\n")
+    said = []
+    sys.path.insert(0, HERE830)
+    import commands
+    for made in ([], ["Jane-Mcdoe-Cover-Letter-Acme.pdf"]):
+        for name in made:
+            open(os.path.join(letters, name), "wb").close()
+        # Round 3, R2-12: the pool's environment, as every other call of this part (no folder of the real home).
+        p = subprocess.run([sys.executable, "-I", helper, env_file(home), letters], capture_output=True, text=True,
+                           env=commands.child_env(os.path.dirname(home), home))
+        said.append(p.stdout.strip() or p.stderr.strip()[-200:])
+    if said != ["Jane-McDoe-Cover-Letter-Acme.pdf", "Jane-Mcdoe-Cover-Letter-Acme.pdf"]:
+        bad.append(f"the letter's name, new then built before: {said}")
+    write(env_file(home), "".join(lines) + "PERSON_NAME=Jane McDoe\n")
+    # CR-018: the lookup on a made-up folder listing that holds both forms (a disk that keeps case), on every disk.
+    real_listing = build_cv._listing
+    build_cv._listing = lambda folder: {old_pdf, new_pdf}
+    try:
+        both = (build_cv.pdf_name("1 Backend.json", "Jane McDoe", env, cvs),
+                build_cv.older_pdf("1 Backend.json", "Jane McDoe", env, cvs))
+    finally:
+        build_cv._listing = real_listing
+    if both != (new_pdf, old_pdf):
+        bad.append(f"both forms listed: taken {both[0]}, named as the older {both[1]!r}")
+    # Both: the new one taken; the older named once. A disk that ignores case (Windows) holds one file for the two.
+    open(os.path.join(cvs, new_pdf), "wb").close()
+    if new_pdf not in os.listdir(cvs):
+        print("SKIP 0.83.0 point 11, both forms: this disk ignores case, so the two names are one file")
+        return bad
+    code, out, err = run(home, "career_view.py", "cvs")
+    listed = [os.path.basename(c["file"]) for c in json.loads(out or "[]")] if not code else []
+    code2, out2, err2 = run(home, "check_setup.py", "--all")
+    named = [ln for ln in out2.splitlines() if old_pdf in ln]
+    if listed != [new_pdf] or len(named) != 1 or "Two PDFs for 1 Backend.json" not in named[0]:
+        bad.append(f"both: cvs {listed}, lines naming the older {named}")
+    return bad
+
+
+# --- point 12: a question asked again keeps its earlier answer -----------------------------------------------------
+def asked_again(old, root):
+    bad = []
+    home = copy(old, root, "c830q")
+    cases = (("decision", ["Allow Acme Corp?", "employer=Acme Corp", "category=defence"], "ask-acme-corp", "allow"),
+             ("fact", ["Notice period?", "key=notice_period"], "fact-notice-period", "2 months"),
+             ("job", ["Visa needed?", "job=J1"], None, "no"))
+    for kind, argv, qid, answer in cases:
+        code, out, err = run(home, "questions.py", "add", kind, *argv)
+        qid = qid or out.split(" ->")[0].strip()
+        code2, out2, err2 = run(home, "questions.py", "answer", qid, answer)
+        before = load(os.path.join(home, "apply", "questions.json"))["questions"].get(qid, {})
+        code3, out3, err3 = run(home, "questions.py", "add", kind, *argv)
+        q = load(os.path.join(home, "apply", "questions.json"))["questions"].get(qid, {})
+        if code or code2 or code3 or before.get("status") != "answered":
+            bad.append(f"{kind}: exit {code} {code2} {code3}, {short(out2 + err2)!r}")
+        elif q.get("status") != "open" or q.get("earlier") != [{"answer": answer, "date": TODAY}]:
+            bad.append(f"{kind}: asked again: {q.get('status')}, earlier {q.get('earlier')}")
+    page = os.path.join(root, "c830q-page")
+    run(home, "questions.py", "build", page)
+    doc = load(os.path.join(page, "questions", "fact-notice-period.json")) \
+        if os.path.isfile(os.path.join(page, "questions", "fact-notice-period.json")) else {}
+    if doc.get("earlier") != f"2 months, {TODAY}":
+        bad.append(f"the page's file: {doc.get('earlier')!r}")
+    with open(os.path.join(SCRIPTS, "..", "templates", "questions", "index.html"), encoding="utf-8") as f:
+        if "'answered before: ' + q.earlier" not in f.read():
+            bad.append("the page shows no earlier answer")
+    # Round 2, CR-003: a question answered with no answer kept (before 0.83.0: its note alone) adds no earlier entry.
+    path = os.path.join(home, "apply", "questions.json")
+    data = load(path)
+    data["questions"]["q-old-one"] = {"kind": "general", "text": "Old one?", "status": "answered", "jobs": [],
+                                      "asked": "2026-11-01", "answered": "2026-11-02", "note": "Your answer: done."}
+    write(path, data)
+    run(home, "questions.py", "add", "general", "Old one?")
+    if "earlier" in load(path)["questions"]["q-old-one"]:
+        bad.append(f"a note taken as an answer: {load(path)['questions']['q-old-one'].get('earlier')}")
+    # CR-018: a fact the profile keeps and a personal question, answered, then asked again: no answer kept, no earlier.
+    for argv, answer in ((["fact", "Your pronouns?", "key=person.pronouns"], "she/her"),
+                         (["fact", "Your diet?", "key=diet_note", "personal=yes"], "vegetarian")):
+        code, out, err = run(home, "questions.py", "add", *argv)
+        qid = out.split(" ->")[0].strip()
+        code2, out2, err2 = run(home, "questions.py", "answer", qid, answer)
+        q = load(path)["questions"].get(qid, {})
+        run(home, "questions.py", "add", *argv)
+        again = load(path)["questions"].get(qid, {})
+        if code or code2 or q.get("status") != "answered" or "answer" in q or "earlier" in again \
+                or again.get("status") != "open":
+            bad.append(f"{argv[1]}: exit {code} {code2}, {q.get('status')}, kept {'answer' in q}, earlier "
+                       f"{again.get('earlier')}: {short(out2 + err2)!r}")
+    # CR-004: an answer kept as earlier reaches neither the dashboard's files nor the usage report.
+    canary = "Zanzibarcanary"
+    run(home, "questions.py", "add", "general", "Start date?", "job=J3")
+    qid = next(k for k, q in load(path)["questions"].items() if q.get("text") == "Start date?")
+    run(home, "questions.py", "answer", qid, f"{canary} in March")
+    run(home, "questions.py", "add", "general", "Start date?", "job=J3")
+    dash, report = os.path.join(root, "c830q-dash"), os.path.join(root, "c830q-report.json")
+    run(home, "export_dashboard.py", dash)
+    run(home, "usage.py", "report", "--out", report)
+    kept = canary in json.dumps(load(path)["questions"][qid].get("earlier"))
+    seen = [n for n in (os.listdir(dash) if os.path.isdir(dash) else []) + [report]
+            if os.path.isfile(os.path.join(dash, n) if n != report else n)
+            and canary in open(os.path.join(dash, n) if n != report else n, encoding="utf-8", errors="replace").read()]
+    if not kept or seen or not os.path.isdir(dash) or not os.path.isfile(report):
+        bad.append(f"the canary: kept {kept}, in {seen}")
+    return bad
+
+
+# --- points 13 to 15: records.py check's rows with no id; fetch_jd.py --text; tune.py's jobs -------------------------
+def no_id(flat, root):
+    home = copy(flat, root, "c830i")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["jobs"] += [{"company": "Acme Corp", "title": "Engineer", "status": "found"},
+                     {"title": "Analyst", "status": "found"}, {"status": "found"}]
+    write(path, data)
+    code, out, err = run(home, "records.py", "check")
+    want = "check: shape: tracker: 3 rows with no id: Acme Corp - Engineer; Analyst; jobs[5]"
+    if want not in out.splitlines() or "None" in out:
+        return [f"records.py check: exit {code}, {[ln for ln in out.splitlines() if 'id' in ln]}"]
+    # Round 2, CR-005, and round 3: jobs that is a number or null, a company's that is true or null: the store's own
+    # line in records.py check, and track.py list ends on it with exit 1 (0.82.0: a traceback).
+    bad = []
+    for tracker, said in (({"jobs": 5}, "its jobs is integer"), ({"jobs": None}, "its jobs is null"),
+                          ({"companies": [{"name": "Acme Corp", "jobs": True}]}, "the jobs of company 1 are boolean"),
+                          ({"companies": [{"name": "Acme Corp", "jobs": None}]}, "the jobs of company 1 are null")):
+        write(path, tracker)
+        line = f"apply/targets.json is no record file ({said}, not a list)"
+        code, out, err = run(home, "records.py", "check")
+        code2, out2, err2 = run(home, "track.py", "list")
+        if "Traceback" in err + err2 or f"check: tracker: {line}" not in out.splitlines() \
+                or code2 != 1 or f"{line}: put it right from its last good copy" not in (out2 + err2).splitlines():
+            bad.append(f"{tracker}: check exit {code} {short(out + err)!r}; list exit {code2} {short(out2 + err2)!r}")
+    return bad
+
+
+def text_file(old, root):
+    bad = []
+    home = copy(old, root, "c830t")
+    run(home, "build_app_folders.py")
+    search = os.path.join(root, "c830t-search.json")
+    write(search, {"companies": [{"name": "Acme Corp", "jobs": [{"id": "N1", "title": "Engineer"}]}]})
+    short_text = os.path.join(root, "c830t-short.md")
+    write(short_text, "Engineer at Acme Corp")
+    posting = os.path.join(root, "c830t-posting.md")
+    write(posting, "# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
+    for name, path, want in (("a search file", search, "is JSON (an object), not a posting's text: nothing saved"),
+                             ("a short text", short_text, "holds 21 characters, under 300")):
+        code, out, err = run(home, "fetch_jd.py", "J1", "--text", path)
+        if code != 1 or want not in err or out.strip():
+            bad.append(f"{name}: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "fetch_jd.py", "J1", "--text", posting)
+    if code or not re.search(r"J1 saved \d+ chars", out):
+        bad.append(f"a posting's text: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def cheat_env(old, root):
+    """Round 2, CR-006: cheat_sheet.py writes its key through choices.py's writer: a BOM, CRLF and every other byte
+    kept, the key's line replaced."""
+    import cheat_sheet
+    home = copy(old, root, "c830e")
+    path = env_file(home)
+    with open(path, "rb") as f:
+        raw = f.read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    with open(path, "wb") as f:
+        f.write(b"\xef\xbb\xbf" + raw + b"CHEAT_SHEET_SPOT=top\r\n")
+    cheat_sheet.set_env_keys(jsenv.Env(path), [("CHEAT_SHEET_SPOT", "left"), ("CALL_MONITOR", "2")])
+    with open(path, "rb") as f:
+        now = f.read()
+    if now != b"\xef\xbb\xbf" + raw + b"CHEAT_SHEET_SPOT=left\r\nCALL_MONITOR=2\r\n":
+        return [f"the env file after set_env_keys: {len(now)} bytes, starts {now[:3]!r}, the key's line "
+                f"{b'CHEAT_SHEET_SPOT=left' in now}"]
+    # Round 3, R2-06: the env file held open: one line in cheat_sheet.py's words, the file as it was.
+    import recordlib
+
+    def held(*args, **kw):
+        raise PermissionError(13, "held open")
+    real = recordlib.write_file
+    recordlib.write_file = held
+    try:
+        cheat_sheet.set_env_keys(jsenv.Env(path), [("CHEAT_SHEET_SPOT", "right")])
+        said = "no exit"
+    except SystemExit as stop:
+        said = str(stop.code)
+    finally:
+        recordlib.write_file = real
+    with open(path, "rb") as f:
+        after = f.read()
+    if not said.endswith("not written; run cheat_sheet.py again") or after != now:
+        return [f"held open: {said!r}, the file changed {after != now}"]
+    return []
+
+
+def tune_jobs(old, root):
+    import itertools
+    import tune
+    bad = []
+    post = lambda i, company: {"id": i, "company": company, "title": "Java Engineer"}  # noqa: E731
+
+    def context():
+        ctx = tune.Context.__new__(tune.Context)  # job_of and group alone: no run, no env
+        ctx.groups, ctx.job_keys = {}, {}
+        return ctx
+    ctx = context()
+    posts = [post(i, n) for i, n in (("a", "Globex"), ("b", "Acme (Globex)"), ("c", "Initech"), ("d", ""), ("e", None))]
+    ctx.group(posts)  # as each command groups its pool first
+    one, two, three, four, five = (ctx.job_of(p) for p in posts)
+    if one != two or one == three or four == five or four in (one, three):
+        bad.append(f"keys: Globex {one}, Acme (Globex) {two}, Initech {three}, no name {four} and {five}")
+    # CR-002: a chain is one job in every order of the pool; a name is held once, however often it is asked.
+    for order in itertools.permutations(("Acme", "Globex", "Acme (Globex)")):
+        ctx = context()
+        pool = {str(i): post(str(i), n) for i, n in enumerate(order)}
+        ctx.group(pool.values())
+        keys = {ctx.job_of(p) for _ in range(50) for p in pool.values()}
+        held = [len(names) for names in ctx.groups.values()]
+        if len(keys) != 1 or held != [3]:
+            bad.append(f"order {order}: {len(keys)} jobs, names held {held}")
+    # A large title group: 300 employers grouped once; asked again, each name is held once and keeps its key.
+    ctx = context()
+    pool = {str(i): post(str(i), f"Firm{i:03d} Labs") for i in range(300)}
+    ctx.group(pool.values())
+    first = [ctx.job_of(p) for p in pool.values()]
+    if [ctx.job_of(p) for p in pool.values()] != first or len(set(first)) != 300 or \
+            [len(names) for names in ctx.groups.values()] != [300]:
+        bad.append(f"300 employers: {len(set(first))} jobs, names held {[len(n) for n in ctx.groups.values()]}")
+    # Round 3, R2-10: the pool grouped again (each command groups first) compares no name pair again.
+    calls = []
+    real_same = tune.el.same
+    tune.el.same = lambda a, b: calls.append((a, b)) or real_same(a, b)  # noqa: E731
+    try:
+        ctx.group(pool.values())
+    finally:
+        tune.el.same = real_same
+    if calls:
+        bad.append(f"300 employers grouped again: {len(calls)} name pairs compared, not 0")
+    return bad
+
+
+def held_open(path):
+    """A holder process that locks path's bytes (Windows: another reader gets PermissionError), or None elsewhere;
+    the caller ends it with .stdin.close() and .wait()."""
+    if os.name != "nt":
+        return None
+    p = subprocess.Popen([sys.executable, "-I", "-c",
+                          "import msvcrt, os, sys\n"
+                          "fd = os.open(sys.argv[1], os.O_RDWR)\n"
+                          "msvcrt.locking(fd, msvcrt.LK_NBLCK, max(os.path.getsize(sys.argv[1]), 1))\n"
+                          "print('held', flush=True)\n"
+                          "sys.stdin.read()\n", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p.stdout.readline()
+    return p
+
+
+def run_files(old, root):
+    """Round 3, R2-04: tune.py's run files one level down (a candidates' result that is no object, a pool line with
+    no id, run.json with no cache) and a run file held open: one line naming the file, exit 1 (0.82.0: a KeyError or
+    TypeError traceback). statusline.py read on an "at" that is a number, and --log on a last line that is a list: no
+    traceback."""
+    bad = []
+    home = copy(old, root, "c830r")
+    run(home, "tune.py", "start")
+    base = os.path.join(home, "apply", "tune")
+    folder = os.path.join(base, os.listdir(base)[0])
+    runfile = os.path.join(folder, "run.json")
+    good = load(runfile)
+    write(os.path.join(folder, "round-2.json"), {"candidates": [{"name": "wide", "rows": []}]})
+    journal = os.path.join(root, "c830r-journal.jsonl")
+    write(journal, "")
+    score = ("score", "2", journal)
+    cases = (("cands-2.json", {"wide": ["P1"]}, score, "found, other, unread"),
+             ("pool-2.jsonl", json.dumps({"title": "Engineer", "company": "Acme"}) + "\n", score, "id, title, company"),
+             ("run.json", {k: v for k, v in good.items() if k != "cache"}, score, "cache"))
+    for name, value, argv, keys in cases:
+        write(os.path.join(folder, "cands-2.json"), {"wide": {"found": ["P1"], "other": [], "unread": []}})
+        write(os.path.join(folder, "pool-2.jsonl"), json.dumps({"id": "P1", "title": "Engineer", "company": "Acme"})
+              + "\n")
+        write(runfile, good)
+        target = os.path.join(folder, name)
+        write(target, value)
+        code, out, err = run(home, "tune.py", *argv)
+        want = os.path.normcase(f"{target}: an entry lacks {keys}: put it right, or make it again")
+        if code != 1 or "Traceback" in err or want not in [os.path.normcase(ln) for ln in err.splitlines()]:
+            bad.append(f"{name} of another shape: exit {code}, {short(out + err)!r}")
+    write(runfile, good)
+    holder = held_open(runfile)
+    if holder:
+        try:
+            code, out, err = run(home, "tune.py", *score)
+        finally:
+            holder.stdin.close()
+            holder.wait(timeout=30)
+        if code != 1 or "Traceback" in err or os.path.normcase(f"{runfile}: not readable (PermissionError)") \
+                not in [os.path.normcase(ln) for ln in err.splitlines()]:
+            bad.append(f"run.json held open: exit {code}, {short(out + err)!r}")
+    else:
+        print("SKIP 0.83.0 round 3 R2-04, a run file held open: no byte locks here")
+    plan = os.path.join(home, "apply", "plan-usage.json")
+    write(plan, {"at": 5, "seven_day": {"used_percentage": 41}})
+    code, out, err = run(home, "statusline.py", "read")
+    if code or out.strip() or "Traceback" in err:
+        bad.append(f"statusline.py read, at a number: exit {code}, {short(out + err)!r}")
+    log = os.path.join(root, "c830r-plan.log")
+    write(log, "[1, 2]\n")
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "statusline.py"), "--log", log],
+                       input='{"rate_limits": {"seven_day": {"used_percentage": 12, "resets_at": 1}}}',
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=commands_env(home))
+    with open(log, encoding="utf-8") as f:
+        rows = f.read().splitlines()
+    if p.returncode or "Traceback" in p.stderr or len(rows) != 2 or '"seven_day": 12' not in rows[1]:
+        bad.append(f"statusline.py --log after a list line: exit {p.returncode}, {rows}, {p.stderr[-160:]!r}")
+    return bad
+
+
+def put(path, raw):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(raw)
+
+
+def commands_env(home):
+    sys.path.insert(0, HERE830)
+    import commands
+    return commands.child_env(os.path.dirname(home), home)
+
+
+def qrecord_faults(old, root):
+    """Round 3, R2-05: questions.py record with one answer file of each fault (a list, null, cut, empty, not UTF-8,
+    held open) beside a good one: one line each, the good one recorded, nothing written from a left-out file. A
+    round whose only file is broken: its line and "no answers", exit 0."""
+    bad = []
+    home = copy(old, root, "c830q2")
+    qf = os.path.join(home, "apply", "questions.json")
+    run(home, "questions.py", "add", "decision", "Allow Acme Corp?", "employer=Acme Corp", "category=defence")
+    qid = next(iter(load(qf)["questions"]))
+    good = copy(home, root, "c830q2g")  # the same round with the good file alone: what the records must equal
+    names = {"a-list": b"[1]", "b-null": b"null", "c-cut": b'{"answer": "excl', "d-empty": b"",
+             "e-not-utf8": b'{"answer": "' + bytes([0xE9]) + b'"}', "f-held": b'{"answer": "allow"}'}
+    alone_good = os.path.join(root, "c830q2-good")
+    folder = os.path.join(root, "c830q2-round")
+    for where in (alone_good, folder):
+        write(os.path.join(where, "answers", qid + ".json"), {"answer": "exclude"})
+    for name, raw in names.items():
+        put(os.path.join(folder, "answers", name + ".json"), raw)
+    good_code = run(good, "questions.py", "record", alone_good)[0]
+    holder = held_open(os.path.join(folder, "answers", "f-held.json"))
+    try:
+        code, out, err = run(home, "questions.py", "record", folder)
+    finally:
+        if holder:
+            holder.stdin.close()
+            holder.wait(timeout=30)
+    lines = out.splitlines()
+    left = [n for n in names if f"{n}.json: no answer file (a JSON object with answer): left out" in lines]
+    want = list(names) if holder else [n for n in names if n != "f-held"]
+    status = load(qf)["questions"][qid].get("status")
+    def timeless(value):  # the two runs' times differ: at, recorded_at, noted_at left out
+        if isinstance(value, dict):
+            return {k: timeless(v) for k, v in value.items() if k != "at" and not k.endswith("_at")}
+        return [timeless(v) for v in value] if isinstance(value, list) else value
+    same = [f for f in ("questions.json", "targets.json")
+            if timeless(load(os.path.join(home, "apply", f))) == timeless(load(os.path.join(good, "apply", f)))]
+    if code != good_code or "Traceback" in err or left != want or status != "answered" or len(same) != 2:
+        bad.append(f"record beside a good answer: exit {code}, left out {left}, {status}, as the good one alone "
+                   f"{same}: {short(out + err)!r}")
+    alone = os.path.join(root, "c830q2-alone")
+    put(os.path.join(alone, "answers", "a-list.json"), b"[1]")
+    now = load(qf)
+    code, out, err = run(home, "questions.py", "record", alone)
+    if code or out.splitlines() != ["a-list.json: no answer file (a JSON object with answer): left out", "no answers"] \
+            or load(qf) != now:
+        bad.append(f"record with one broken file: exit {code}, {out.splitlines()}, written {load(qf) != now}")
+    return bad
+
+
+def cv_no_versions(old, root):
+    """Round 3, point 15 (b), CR-018: no CV versions folder, no Chrome reached: build_cv.py with no name and with one, and its
+    build() called as a library, each end on one line (0.82.0: a FileNotFoundError traceback for the first)."""
+    import build_cv
+    bad = []
+    home = copy(old, root, "c830v")
+    shutil.rmtree(os.path.join(home, "CVs"), ignore_errors=True)
+    versions = os.path.join(home, "CVs", "versions")
+    for argv, want in (([], "no CV versions: CV_VERSIONS_DIR ("), (["1 Backend.json"], "1 Backend.json: not readable")):
+        code, out, err = run(home, "build_cv.py", *argv)
+        if code != 1 or "Traceback" in err or not err.strip().startswith(want):
+            bad.append(f"build_cv.py {argv}: exit {code}, {short(out + err)!r}")
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    try:
+        build_cv.build(jsenv.load(env_file(home)), os.path.join(versions, "1 Backend.json"))
+        said = "no exit"
+    except SystemExit as stop:
+        said = str(stop.code)
+    if not said.startswith("1 Backend.json: not readable as JSON"):
+        bad.append(f"build() with no versions folder: {said!r}")
+    if os.path.isdir(os.path.join(home, "CVs")):
+        bad.append("a CVs folder was made")
+    return bad
+
+
+def linkedin_absent(old, root):
+    """Round 2, CR-001: collect_postings.py --linkedin on a folder linkedin.py made none of (no LinkedIn page planned)
+    ends 0 and reads the other sources, as before 0.83.0; --from naming no folder is refused."""
+    bad = []
+    home = copy(old, root, "c830l")
+    run(home, "searches.py", "add", "Remotive", "java engineer", "source=remotive")
+    src = os.path.join(root, "c830l-src")
+    write(os.path.join(src, "remotive-feed.json"), {"jobs": [
+        {"title": "Java Engineer", "company_name": "Rho Soft", "url": "https://r.example/1",
+         "candidate_required_location": "Europe", "publication_date": TODAY}]})
+    out_file = os.path.join(root, "c830l-out.json")
+    code, out, err = run(home, "collect_postings.py", "--from", src, "--linkedin", os.path.join(root, "c830l-li"),
+                         "--out", out_file, "--add")
+    if code or "Traceback" in err or "remotive" not in out.lower() or not os.path.isfile(out_file):
+        bad.append(f"--linkedin with no folder: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "collect_postings.py", "--from", os.path.join(root, "c830l-none"))
+    if code != 1 or "is no folder" not in err:
+        bad.append(f"--from with no folder: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s830() { TESTS830=$(win "$HERE") "$PY" -I "$T/s830.py" "$@"; }
+c830() { "$PY" -I "$(win "$HERE")/commands.py" "$@"; }
+mkhome "$T/h830" old
+mkhome "$T/h830f" flat
+mkdir -p "$T/k830"
+use "$T/h830"
+n830=$(c830 skips)
+check "0.83.0 table: every script with a __main__, and every command its --help lists, has a row ($n830)" \
+    c830 table "$T/h830" "$T/k830/w"
+c830 owners | sed 's/^/     /'  # in every run: the wrong calls kept for the owner
+# Every case of every kind in one pool (one line a kind and layout); each check below reads its kind's lines.
+c830 all "$T/h830" "$T/k830/w" >"$T/k830/all.out" 2>&1
+echo "     0.83.0 $(tail -n 1 "$T/k830/all.out")"
+for l830 in old new; do
+    check "0.83.0 files ($l830): every command's files missing, empty, cut, with a BOM, not UTF-8, of the other shape, null" \
+        c830 result files "$l830" "$T/k830/w"
+    [ "$l830" = old ] && check "0.83.0 args (old): no argument, the last dropped, a flag last, --help, a word for a number, a missing path" \
+        c830 result args old "$T/k830/w"
+    check "0.83.0 console ($l830): a cp1252 console, stdin a pipe, the tracker's names outside cp1252: the UTF-8 run's exit, records" \
+        c830 result console "$l830" "$T/k830/w"
+    check "0.83.0 writers ($l830): two writers of each record kind, two takes of the coordinator's lock, 10 rounds each" \
+        c830 result writers "$l830" "$T/k830/w"
+done
+check "0.83.0 skills: the calls the skills make, as they make them, on a first run's and a normal run's main folder" \
+    c830 result skills old "$T/k830/w"
+check "0.83.0 greps: a whole-file write, a utf-8 read, json.load unguarded, a script with no reconfigure, by their lists" \
+    c830 greps
+check "0.83.0 point 10: the guard denies the desktop's and the linked browser's screenshot, and a session outside" \
+    s830 hook "$T/h830" "$T"
+check "0.83.0 point 11: a CV name keeps its capitals; a PDF of the older form is found, kept; both: the new, the old named" \
+    s830 cv_names "$T/h830" "$T/k830"
+check "0.83.0 point 12: a decision, a fact and a job question asked again keep their answer as earlier; the page shows it" \
+    s830 asked_again "$T/h830" "$T/k830"
+check "0.83.0 point 13: records.py check names the rows with no id; jobs of another shape or null: the store's line" \
+    s830 no_id "$T/h830f" "$T/k830"
+check "0.83.0 point 14: fetch_jd.py --text refuses a JSON file and a short text in one line, exit 1; a posting is saved" \
+    s830 text_file "$T/h830" "$T/k830"
+check "0.83.0 point 15: tune.py groups postings by employerlib.same within a title; a posting with no employer is its own" \
+    s830 tune_jobs "$T/h830" "$T/k830"
+check "0.83.0 round 2 CR-001: --linkedin on a folder not made (no page planned) ends 0, reads the others; --from refused" \
+    s830 linkedin_absent "$T/h830" "$T/k830"
+check "0.83.0 round 2 CR-006: cheat_sheet.py writes its key through choices.py's writer: a BOM and CRLF kept" \
+    s830 cheat_env "$T/h830" "$T/k830"
+check "0.83.0 round 3 R2-04: tune.py's run files of another shape or held open, statusline's odd lines: one line, no traceback" \
+    s830 run_files "$T/h830" "$T/k830"
+check "0.83.0 round 3 R2-05: questions.py record names each broken answer file, records the good one, writes none of them" \
+    s830 qrecord_faults "$T/h830" "$T/k830"
+check "0.83.0 round 3 CR-018: build_cv.py with no CV versions folder, by name, without and as a library: one line, before Chrome" \
+    s830 cv_no_versions "$T/h830" "$T/k830"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

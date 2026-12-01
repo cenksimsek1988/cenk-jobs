@@ -234,7 +234,7 @@ if args == ["cvs"]:
         if not isinstance(data, dict):
             print(f"{name}: not readable as a CV version ({why(data)}); left out", file=sys.stderr)
             continue
-        pdf = env.path("CVS_DIR", pdf_name(name, data.get("name") or person_name, env))
+        pdf = env.path("CVS_DIR", pdf_name(name, data.get("name") or person_name, env, env.path("CVS_DIR")))
         if not os.path.isfile(pdf):
             print(f"no PDF for {name}: build it with build_cv.py; left out", file=sys.stderr)
             continue
@@ -351,6 +351,8 @@ if len(args) == 2 and args[0] in ("get", "answer"):
             value = json.load(f)
     except (OSError, ValueError) as problem:
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {problem}")
+    if not isinstance(value, dict):  # 0.83.0: a list or null read as a record with no such key
+        sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: not a JSON object")
     if args[0] == "get" and args[1].split(".")[0] in ("private", "contacts", "person"):
         sys.exit(f"{args[1]}: the person's own facts are in their profile: profilelib.py get <key>")
     if careerlib.schema_of(value) == 2 and (args[0] == "answer" or args[1].split(".")[0] == "form_answers"):

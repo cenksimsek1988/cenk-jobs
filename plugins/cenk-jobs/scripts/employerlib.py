@@ -1571,7 +1571,7 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     path = env_path(env, "EMPLOYER_CHECKS")
     if not path:
         raise SystemExit("EMPLOYER_CHECKS is not set in job-search.env")
-    data, base = recordlib.load(env, "employer-checks", {"employers": {}})
+    data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
     employers_of(data, {}).setdefault("employers", {})
     found, summary, how, _ = own_match(env, name, data["employers"])
     if how != "exact":

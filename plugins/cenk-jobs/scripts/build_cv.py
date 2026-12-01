@@ -133,16 +133,41 @@ def file_words(text):
     return [w for w in (re.sub(r"[^\x00-\x7f]", "", w) for w in jsenv.fold(text).split()) if w]
 
 
-def pdf_name(json_name, person, env=None):
+def pdf_name(json_name, person, env=None, folder=None):
     """'<First>-<Last>-CV-<Variant>.pdf' in ASCII, e.g. Jane-Doe-CV-Backend-Lead.pdf (upload-safe file names). The
-    name part is env.file_prefix's (the rule appview's CV prefix and the letters use: one rule, never two); with no
-    env, the same method on no env lines. A file name with no space after its number ends the script in one line."""
+    name part is env.file_prefixes's (the rule appview's CV prefixes and the letters use: one rule, never two); with
+    no env, the same method on no env lines. folder (CVS_DIR): the name a PDF there already has, the new form first.
+    A file name with no space after its number ends the script in one line."""
+    names = pdf_names(json_name, person, env)
+    # A PDF built before 0.83.0 under the older form of the name ("Jane-Mcdoe-CV-..."): found, kept and rebuilt
+    # under its own name; a new one takes the new form; both there: the new one. By the folder's own names: on a
+    # disk that ignores case (Windows) the two forms are one file, named as it was first made.
+    listed = _listing(folder)
+    return next((n for n in names if n in listed), names[0])
+
+
+def _listing(folder):
+    try:
+        return set(os.listdir(folder)) if folder else set()
+    except OSError:
+        return set()
+
+
+def pdf_names(json_name, person, env=None):
+    """[the new form's PDF name, the older form's when it differs] (jsenv's file_prefixes)."""
     stem = os.path.splitext(json_name)[0]
     if " " not in stem:
         raise SystemExit(f"{json_name}: a CV version is named '<n> <Variant>.json' (example: '2 Backend Lead.json')")
     variant = "-".join(file_words(stem.split(" ", 1)[1])) or stem.split(" ", 1)[1].replace(" ", "-")
-    who = env.file_prefix(person) if env is not None else jsenv.Env.file_prefix({}, person)
-    return f"{who}-CV-{variant}.pdf"
+    return [f"{who}-CV-{variant}.pdf" for who in (env.file_prefixes(person) if env is not None
+                                                 else jsenv.Env.file_prefixes({}, person))]
+
+
+def older_pdf(json_name, person, env, folder):
+    """The PDF built before 0.83.0 under the older form of the name when the new form's PDF is there too, else "":
+    the reader names it once (check_setup.py)."""
+    names, listed = pdf_names(json_name, person, env), _listing(folder)
+    return names[1] if len(names) > 1 and all(n in listed for n in names) else ""
 
 
 def chrome_of(env):
@@ -190,7 +215,7 @@ def version(json_path):
 
 def build(env, json_path, with_photo=True):
     data = version(json_path)
-    name = pdf_name(os.path.basename(json_path), data["name"], env)
+    name = pdf_name(os.path.basename(json_path), data["name"], env, env.path("CVS_DIR"))
     photo = env.path("PHOTO") if with_photo and env.get("PHOTO") and os.path.exists(env.path("PHOTO")) else None
     footer = env.get("CV_FOOTER", CONSENT)
     out = env.path("CVS_DIR", name if with_photo else name.replace(".pdf", "-no-photo.pdf"))
@@ -229,6 +254,9 @@ if __name__ == "__main__":
     names = [a for i, a in enumerate(args) if a not in ("--no-photo", "--env") and (i == 0 or args[i - 1] != "--env")]
     env = jsenv.load(env_arg, __file__)
     versions = env.path("CV_VERSIONS_DIR")
+    if not names and not os.path.isdir(versions):  # 0.83.0: a FileNotFoundError traceback
+        sys.exit(f"no CV versions: CV_VERSIONS_DIR ({versions}) is no folder: write one from "
+                 "templates/cv-version-example.json")
     names = names or sorted(n for n in os.listdir(versions) if n.endswith(".json") and n[0].isdigit())
     for name in names:
         pdf_name(os.path.basename(name), "", env)  # every name checked before the first build

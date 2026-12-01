@@ -1,13 +1,20 @@
-"""PreToolUse guard: no screenshot and no zoom in any browser in a job-search session (RULES.md, "Claude in Chrome").
-Matched on the `computer` and `browser_batch` tools only (hooks.json), under the names Claude Code and the desktop
-app give them: Claude in Chrome (`mcp__claude-in-chrome__*`, as agents/applier.md lists them) and the app's
-built-in browser (`mcp__Claude_Browser__*`).
+"""PreToolUse guard: no screenshot and no zoom in any browser or on the desktop in a job-search session (RULES.md,
+"Claude in Chrome"). Matched (hooks.json) on every MCP tool named `computer`, `browser_batch`, `computer_batch`,
+`screenshot` or `zoom`, whatever its server: Claude in Chrome (`mcp__claude-in-chrome__*`, as agents/applier.md
+lists them), the app's built-in browser (`mcp__Claude_Browser__*`), a linked computer's browser
+(`mcp__remote-devices__Claude_Browser__*`) and the desktop (`mcp__computer-use__screenshot`, `__zoom`, and a
+`computer_batch` whose actions hold one). A tool named screenshot or zoom is one, whatever its input; another tool
+is one when an "action" anywhere in its input is.
 
-A job-search session works in the main folder, which holds job-search.env; a session anywhere else is not a
-job-search session, and the hook lets its calls through: the plugin's rules do not reach other work.
+A job-search session works in the main folder, which holds job-search.env: the session's folder (cwd) or its
+project (CLAUDE_PROJECT_DIR, which Claude Code sets for a hook), or a folder above either, holds it. A session whose
+current folder is a scratchpad or an applications folder on another drive is still one when its project is the main
+folder. A session of another project is not one, and the hook lets its calls through: the plugin's rules do not
+reach other work.
 Input: the hook's JSON on stdin (tool_name, tool_input, cwd). Output: nothing (allow), or the deny JSON.
 A guardrail for a cooperating session, not an adversary control. It fails closed: a call whose input names a
-screenshot or a zoom and cannot be read is denied. A python that cannot start is a hook error, which Claude Code lets
+screenshot or a zoom and cannot be read is denied by the same rule as a readable one: the cwd its text names, or the
+hook's own current folder when it names none, and CLAUDE_PROJECT_DIR; another project's passes. A python that cannot start is a hook error, which Claude Code lets
 through: hooks.json sets no "onFailure": "block", since the matcher takes every click and keystroke of the computer
 tool too, and one broken interpreter would then stop every form. check_setup.py checks python.
 Example: {"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {"action": "screenshot"}, "cwd": "<main
@@ -15,6 +22,7 @@ folder>"} is denied; the same with "left_click" is allowed.
 """
 import json
 import os
+import re
 import sys
 
 BLOCKED = ("screenshot", "zoom")
@@ -33,16 +41,52 @@ def asks_image(node):
     return False
 
 
+def is_image_tool(name):
+    """A tool that is a screenshot or a zoom by its name (the desktop's mcp__computer-use__screenshot)."""
+    return str(name or "").rsplit("__", 1)[-1].lower() in BLOCKED
+
+
+def holds_env(start):
+    """start, or a folder above it, holds job-search.env; a start that cannot be read as a folder name: False."""
+    try:
+        folder = os.path.abspath(start) if isinstance(start, str) and start else ""
+        while folder:
+            if os.path.isfile(os.path.join(folder, "job-search.env")):
+                return True
+            parent = os.path.dirname(folder)
+            folder = "" if parent == folder else parent
+    except (OSError, ValueError, TypeError):
+        pass
+    return False
+
+
 def in_main_folder(cwd):
-    """The session's folder, or one above it, holds job-search.env."""
-    folder = os.path.abspath(cwd or os.getcwd())
-    while True:
-        if os.path.isfile(os.path.join(folder, "job-search.env")):
-            return True
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            return False
-        folder = parent
+    """The session's folder (cwd; none given: the hook's own current folder) or its project (CLAUDE_PROJECT_DIR), or a
+    folder above either, holds job-search.env. No folder readable (no cwd, getcwd fails, no CLAUDE_PROJECT_DIR): False,
+    and the call passes."""
+    if not cwd:
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            cwd = ""
+    return holds_env(cwd) or holds_env(os.environ.get("CLAUDE_PROJECT_DIR") or "")
+
+
+def readable_folder(raw):
+    """The cwd an unreadable call's text still names, or ""."""
+    found = re.search(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+    try:
+        return json.loads('"' + found.group(1) + '"') if found else ""
+    except ValueError:
+        return ""
+
+
+def reason_for(tool):
+    """The deny text: the desktop's tools have no page to read."""
+    if str(tool or "").startswith("mcp__computer-use__"):
+        return ("No screenshot or zoom of the desktop in a job-search session: read the app's text with its own tool "
+                "or files, or ask the person (RULES.md, \"Claude in Chrome\").")
+    return "No screenshot or zoom in a job-search session: " + READ_INSTEAD
 
 
 def deny(reason):
@@ -56,10 +100,13 @@ def main():
         return  # most calls are clicks and typing: no parse
     try:
         data = json.loads(raw)
-        if asks_image(data.get("tool_input")) and in_main_folder(data.get("cwd")):
-            deny("No screenshot or zoom in a job-search session: " + READ_INSTEAD)
-    except Exception:  # noqa: BLE001 - fails closed: an unreadable call that names a screenshot or zoom is denied
-        deny("This Chrome call names a screenshot or zoom and could not be read, so it is denied: " + READ_INSTEAD)
+        if (is_image_tool(data.get("tool_name")) or asks_image(data.get("tool_input"))) \
+                and in_main_folder(data.get("cwd")):
+            deny(reason_for(data.get("tool_name")))
+    except Exception:  # noqa: BLE001 - fails closed in a job-search session: what could be read says it is one
+        if in_main_folder(readable_folder(raw)):
+            deny("This call names a screenshot or zoom and could not be read, so it is denied in a job-search "
+                 "session: read the page's or the app's text instead (RULES.md, \"Claude in Chrome\").")
 
 
 if __name__ == "__main__":

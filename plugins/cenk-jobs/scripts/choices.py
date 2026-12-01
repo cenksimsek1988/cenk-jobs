@@ -56,7 +56,6 @@ import json
 import os
 import re
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -534,13 +533,14 @@ def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0, cod
     return graded(fit, apply_fits, settings, long_shots, weak)
 
 
-def write(env, pairs):
+def write(env, pairs, who="choices.py set"):
     """Each KEY=value into the env file: every line jsenv reads as the key ("KEY=", " KEY = ") replaced by the first,
     the others removed, else appended; a CRLF line keeps its CR. Written to a tmp file, then replaced: a write cut short
     leaves the file as it was. No other byte changes: comments, order, line endings, a BOM, the last newline or its
     absence. Example: "APPLY=list" and a lower "APPLY = auto" -> one line "APPLY=auto". Another program that holds
-    the file open (a reader, Drive, a scanner): the replace is tried again for about a second, then one line, exit 1."""
-    with open(env.file, encoding="utf-8", newline="") as fh:
+    the file open (a reader, Drive, a scanner): the replace is tried again for about a second, then one line, exit 1,
+    naming who to run again (the caller's command: cheat_sheet.py writes its keys here too)."""
+    with open(env.file, encoding="utf-8", newline="") as fh:  # utf-8: the BOM is read here, and written back
         text = fh.read()
     bom = chr(0xFEFF) if text.startswith(chr(0xFEFF)) else ""
     text = text[len(bom):]
@@ -557,24 +557,13 @@ def write(env, pairs):
             text = "".join(parts) + text[at:]
         else:  # appended; the file's last newline, or its absence, stays as it was
             text = text + line + nl if not text or text.endswith("\n") else text + nl + line
-    tmp = env.file + ".tmp"
+    import recordlib  # its one whole-file write: a tmp of this process, the replace tried for about a second
     try:
-        with open(tmp, "w", encoding="utf-8", newline="") as fh:
-            fh.write(bom + text)
-        for attempt in range(20):  # about a second: Windows refuses the replace while another program holds the file
-            try:
-                os.replace(tmp, env.file)
-                break
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.05)
+        recordlib.write_file(env.file, bom + text)
     except OSError as problem:
-        if os.path.exists(tmp):
-            os.remove(tmp)
         if isinstance(problem, PermissionError):
-            sys.exit(f"{env.file}: held open by another program for a second: not written; run choices.py set again")
-        raise
+            sys.exit(f"{env.file}: held open by another program for a second: not written; run {who} again")
+        sys.exit(f"{env.file}: cannot be written ({type(problem).__name__}): not written")
 
 
 def main():

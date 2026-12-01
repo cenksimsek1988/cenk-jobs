@@ -287,17 +287,22 @@ def content(env, data, jobs=None):
 
 
 def read(env, absent=(), jobs=None):
-    """The rows of LOGINS as a plain reader read it: open, json.load (a missing or broken file raises as before), a
-    file with no "logins" key: absent (default [])."""
-    with open(env.path("LOGINS"), encoding="utf-8-sig") as fh:  # a BOM, as recordlib.load reads it
-        data = json.load(fh)
+    """The rows of LOGINS as a plain reader read it: a missing file raises FileNotFoundError, as before; a broken one,
+    or one of another shape, ends in recordlib.broken's line (SystemExit, 0.83.0); a file with no "logins" key:
+    absent (default [])."""
+    with open(env.path("LOGINS"), "rb") as fh:  # a BOM, as recordlib.load reads it
+        raw = fh.read()
+    try:  # 0.83.0: a file that is no JSON object is broken's one line (a JSONDecodeError traceback in the export)
+        data = recordlib.parse_object(raw)
+    except ValueError as problem:
+        raise SystemExit(recordlib.broken(env, env.path("LOGINS"), problem))
     return rows_of(env, data, [] if absent == () else absent, jobs)
 
 
 def load(env, default=None, absent=None, jobs=None):
     """(rows, base) through recordlib.load: base is the file's fingerprint ("" for a missing file, which gives
     default's rows). absent: what a file with no "logins" key gives (RAISE: one line, exit 1)."""
-    data, base = recordlib.load(env, "logins", default if default is not None else {"logins": []})
+    data, base = recordlib.load_or_exit(env, "logins", default if default is not None else {"logins": []})
     return rows_of(env, data, absent, jobs), base
 
 

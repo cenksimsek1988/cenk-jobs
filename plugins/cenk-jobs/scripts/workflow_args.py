@@ -92,7 +92,7 @@ def jobs_files(out_dir, found, unread=None):
     Example: "Acme (Parent) GmbH" -> jobs/Acme-Parent-GmbH.json."""
     unread = [] if unread is None else unread
     folder = os.path.join(out_dir, "jobs")
-    os.makedirs(folder, exist_ok=True)
+    FOLDERS.append(folder)  # made by write_pending, a run with no employer too (as before 0.83.0)
     taken, out = set(), {}
     for c in found:
         base = re.sub(r"[^A-Za-z0-9]+", "-", c.get("name", "")).strip("-") or "employer"
@@ -102,12 +102,26 @@ def jobs_files(out_dir, found, unread=None):
             name = f"{base}-{n}"
         taken.add(name.lower())
         path = os.path.join(folder, name + ".json")
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            jobs = c.get("jobs", [])
-            jobs = [with_typed(j, unread) for j in jobs] if isinstance(jobs, list) else jobs
-            json.dump({"name": c.get("name", ""), "jobs": jobs}, fh, ensure_ascii=False, indent=1)
+        jobs = c.get("jobs", [])
+        jobs = [with_typed(j, unread) for j in jobs] if isinstance(jobs, list) else jobs
+        PENDING[path] = (json.dumps({"name": c.get("name", ""), "jobs": jobs}, ensure_ascii=False, indent=1), "\n")
         out[c.get("name", "")] = path.replace(os.sep, "/")
     return out
+
+
+PENDING = {}  # path -> (text, line end): the files a run writes, once every check that can stop it has passed (0.83.0)
+FOLDERS = []  # the folders a run makes even with no file in them (jobs/)
+
+
+def write_pending():
+    import recordlib
+    for folder in FOLDERS:
+        os.makedirs(folder, exist_ok=True)
+    for path, (text, newline) in PENDING.items():
+        try:
+            recordlib.write_file(path, text.replace("\n", newline), os.path.basename(path))
+        except OSError as problem:  # the file's name only: its folder is the person's
+            sys.exit(f"{os.path.basename(path)}: cannot be written ({type(problem).__name__})")
 
 
 def run(env, script, *more):
@@ -184,39 +198,8 @@ def main():
     if opts.get("--lookup"):
         lookup = read_json(opts["--lookup"], "--lookup")
 
-    rule_set = el.rules(env)
-    rules_file = os.path.join(out_dir, "rules.json")
-    with open(rules_file, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(rule_set, fh, ensure_ascii=False, indent=1)
-    compact = {"categories": {c: {k: v for k, v in (s or {}).items() if k in KEEP and v not in ("", None, False)}
-                              for c, s in rule_set.get("categories", {}).items()}}
-    # The record parts, one file each, as career_view.py <part> --out writes them: the record and the profile are
-    # read once for the six. facts stays for a session that holds the workflow call of before 0.61.0.
-    import careerlib
-    import profilelib as pl
-    parts, notes = {}, {}
-    try:
-        defined = careerlib.load(env)
-        record, profile = careerlib.record(env), pl.load(env)
-        for scope in PARTS:
-            parts[scope] = os.path.join(out_dir, scope + ".json")
-            view, notes[scope] = careerlib.build(defined, scope, record, profile)
-            try:
-                with open(parts[scope], "w", encoding="utf-8") as fh:
-                    fh.write(careerlib.text_of(view))
-            except OSError as problem:  # the file's name only: its folder is the person's
-                sys.exit(f"{scope}.json: cannot be written ({type(problem).__name__})")
-    except careerlib.PartsError as fault:
-        sys.exit(f"career_view.py parts failed: {fault}")
-    # No readable profile: said once, in the words career_view.py facts prints; the parts are written without it.
-    note = notes.get("facts") or next((n for n in notes.values() if n), "")
-    if note:
-        print(note, file=sys.stderr)
-    try:
-        cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
-    except ValueError:
-        sys.exit("career_view.py cvs: its output is no JSON list")
-
+    # The records first: one that cannot be read ends here, before a file is written (0.83.0: rules.json and the
+    # record parts were written, then the tracker's line ended the call).
     st = jobstore.open(env)
     # (employer, title) of each job sent; an employer's own picked by el.same (0.81.1: a part in brackets alone,
     # "(agency)", joined two employers' titles).
@@ -227,8 +210,39 @@ def main():
     for job in st.archived():  # the archived jobs from the index alone (0.78.0); none on the old layout
         if job.get("status") == "submitted" or job.get("applied"):
             applied.append((job.get("company") or "", str(job.get("title") or "")))
-
     employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
+
+    rule_set = el.rules(env)
+    rules_file = os.path.join(out_dir, "rules.json")
+    compact = {"categories": {c: {k: v for k, v in (s or {}).items() if k in KEEP and v not in ("", None, False)}
+                              for c, s in rule_set.get("categories", {}).items()}}
+    # The record parts, one file each, as career_view.py <part> --out writes them: the record and the profile are
+    # read once for the six. facts stays for a session that holds the workflow call of before 0.61.0. Each is built
+    # before the first file is written.
+    import careerlib
+    import profilelib as pl
+    parts, notes, part_texts = {}, {}, {}
+    try:
+        defined = careerlib.load(env)
+        record, profile = careerlib.record(env), pl.load(env)
+        for scope in PARTS:
+            parts[scope] = os.path.join(out_dir, scope + ".json")
+            view, notes[scope] = careerlib.build(defined, scope, record, profile)
+            part_texts[scope] = careerlib.text_of(view)
+    except careerlib.PartsError as fault:
+        sys.exit(f"career_view.py parts failed: {fault}")
+    PENDING[rules_file] = (json.dumps(rule_set, ensure_ascii=False, indent=1), "\n")
+    # as career_view.py --out writes them: the platform's line ends
+    PENDING.update({parts[scope]: (part_texts[scope], os.linesep) for scope in PARTS})
+    # No readable profile: said once, in the words career_view.py facts prints; the parts are written without it.
+    note = notes.get("facts") or next((n for n in notes.values() if n), "")
+    if note:
+        print(note, file=sys.stderr)
+    try:
+        cvs = json.loads(run(env, "career_view.py", "cvs") or "[]")
+    except ValueError:
+        sys.exit("career_view.py cvs: its output is no JSON list")
+
     no_typed = []
     files = jobs_files(out_dir, found, no_typed)
     passed, known, left = [], {}, []
@@ -298,6 +312,7 @@ def main():
     if not cvs and not listed and any(not e.get("screen_only") for e in passed):
         sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
                  "again; args.json not written")
+    write_pending()  # every check above passed: rules.json, the record parts and the jobs files
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
         "person": opts.get("--person") or pl.person(env)["name"],

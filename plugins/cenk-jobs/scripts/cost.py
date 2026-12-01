@@ -81,7 +81,8 @@ def log_rows(env):
                                                                                    "plan-usage-log.jsonl")
     rows = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        # errors="replace": a byte that is no UTF-8 spoils its line alone, which is passed over (0.83.0: a traceback)
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -151,7 +152,7 @@ def coordinator(env):
     for path in paths:
         title, first, last, weights = "", None, None, {}
         try:
-            fh = open(path, encoding="utf-8", errors="replace")
+            fh = open(path, encoding="utf-8-sig", errors="replace")
         except OSError:
             continue
         with fh:

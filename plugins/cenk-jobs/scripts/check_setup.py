@@ -160,10 +160,11 @@ def profile_checks():
         out.append(("WARN", "Old private record", f"{old} still exists: move_to_profile.py, then --remove-old after "
                     "the person's OK"))
     try:
-        with open(env.path("MASTER_RECORD"), encoding="utf-8") as f:
+        with open(env.path("MASTER_RECORD"), encoding="utf-8-sig") as f:
             master = json.load(f)
     except (OSError, ValueError, SystemExit):
         master = {}
+    master = master if isinstance(master, dict) else {}  # its own line says so (load_json); 0.83.0: an AttributeError
     profile = master.get("profile") if isinstance(master.get("profile"), dict) else {}
     copies = [f"profile.{k}" for k in ("name", "pronouns", "email", "phone", "address", "birth_date",
                                         "work_authorisation", "citizenship", "nationality", "languages", "contact")
@@ -224,6 +225,10 @@ def load_json(path, what, check=None):
     try:
         with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
+        if not isinstance(data, dict):  # 0.83.0: a list or null went on to an AttributeError
+            report("FAIL", what, f"{os.path.basename(path)}: {type(data).__name__ if data is not None else 'null'} at "
+                   "the top, not a JSON object")
+            return None
         if check is not None:
             try:
                 check(data)
@@ -363,7 +368,12 @@ for name in versions:
     data = load_json(os.path.join(vdir, name), f"CV version {name}")
     if data is None:
         continue
-    pdf = env.path("CVS_DIR", builder.pdf_name(name, data.get("name") or person_name, env))
+    who = data.get("name") or person_name
+    pdf = env.path("CVS_DIR", builder.pdf_name(name, who, env, env.path("CVS_DIR")))
+    older = builder.older_pdf(name, who, env, env.path("CVS_DIR"))
+    if older:  # 0.83.0: a name's own capitals; the file built before keeps its name, and is named once here
+        report("WARN", f"Two PDFs for {name}", f"{older} is the older name of {os.path.basename(pdf)}, which is used: "
+               "delete the older one after the person's yes")
     if not os.path.exists(pdf):
         report("WARN", f"No PDF for {name}", "build it with build_cv.py")
     elif os.path.getmtime(pdf) < os.path.getmtime(os.path.join(vdir, name)):
@@ -404,7 +414,7 @@ if env.get("LOGINS"):
 # The main folder's CLAUDE.md is in every session's and every agent's context from its first turn.
 claude_md = os.path.join(env.home, "CLAUDE.md")
 if os.path.isfile(claude_md):
-    with open(claude_md, encoding="utf-8", errors="replace") as f:
+    with open(claude_md, encoding="utf-8-sig", errors="replace") as f:
         size = len(f.read())
     report("WARN" if size > CLAUDE_MD_MAX else "OK", "Main folder CLAUDE.md", f"{size:,} characters" + (
         f", over {CLAUDE_MD_MAX:,}: every session and every agent holds it from its first turn; keep what all of "

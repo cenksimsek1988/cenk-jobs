@@ -122,7 +122,7 @@ _BASE = {}  # the record's fingerprint as load read it, by path (recordlib refus
 
 
 def load(env):
-    data, _BASE[record_path(env)] = recordlib.load(env, "sessions", {
+    data, _BASE[record_path(env)] = recordlib.load_or_exit(env, "sessions", {
         "_about": "The person's open sessions and the order to answer them. Written by the coordinator through "
                   "sessions.py; the dashboard reads it.", "synced": "", "order": [], "sessions": []})
     return data
@@ -518,7 +518,7 @@ def read_lock(env, now):
     held = {}
     if os.path.isfile(path):
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 held = json.load(fh)
         except (OSError, ValueError):
             held = {}  # an unreadable lock is no lock

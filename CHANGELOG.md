@@ -6,6 +6,117 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.83.0] - 2026-12-01
+
+The suite runs every command on bad input: one table of every script's commands, and checks over it that need nobody
+to read the code. First noticed: 85 of the 205 faults of 30 Nov were a broken file, a wrong argument, the console's
+code page or two writers at once, and none had a test that ran its trigger.
+
+### Added
+
+- `tests/commands.py`: one row a command of every script that runs as a program (a `__main__` line, or `cli.helped`
+  or `sys.argv` at its top level: `build_app_folders.py` and `move_to_profile.py` too), its arguments on a made-up
+  home, the files it reads, whether it writes and prints; a skip names its reason (`build_cv.py`: needs Chrome). The
+  suite fails for a script or a command its `--help` lists with no row, a row's file that is not on the made-up home,
+  and a file the row's own call reads that its row does not list (an audit hook on `open`, in `tests/commands.py`).
+- Rows for the calls the skills make as they make them, on a made-up home as a first run and as a normal run meet it.
+  Example: the search skill's `collect_postings.py --linkedin <outDir>/linkedin --out ... --add` with no LinkedIn
+  page saved ends 0.
+- Checks over the table, on both record layouts, in parallel on copies of the made-up home: each file a command reads
+  missing, empty, cut, with a BOM, not UTF-8, of the other shape or null (a broken file read as an empty answer
+  with exit 0 fails too, unless the command names the file); no argument, its last argument dropped, a
+  flag last, `--help`, a word for a number or a date, a path that is not there; a cp1252 console with names outside
+  it; two writers of each record kind at once, and two takes of the coordinator's lock (alone, before the other
+  cases, a minute's lock wait). A failing case is one line:
+  `track.py add | TRACKER null | a traceback: TypeError: ...`. The table check lists the 10 wrong calls a script
+  takes and the owner keeps (`for the owner: ...`).
+- What the checks leave out, for their time (about 7 minutes): the change log's broken copies run on each script's
+  first writing command only, the wrong arguments on the old layout only, the cp1252 console on commands that read
+  the tracker only.
+- Greps over `scripts/`, each with its allowed lines: a whole file written outside `recordlib.write_file`, a person's
+  file read or bytes decoded as `utf-8` (not `utf-8-sig`), `json.load` with no `ValueError` caught, a script that
+  prints with no `reconfigure`.
+
+### Changed
+
+- The screenshot guard takes every MCP tool named `computer`, `browser_batch`, `computer_batch`, `screenshot` or
+  `zoom` (`^mcp__.+__(...)$`): the desktop's screenshot and zoom, a desktop batch that holds one, and the linked
+  computer's browser. A session is a job-search session when its folder or its project (`CLAUDE_PROJECT_DIR`), or a
+  folder above either, holds `job-search.env`: a session in a scratchpad whose project is the main folder is guarded.
+  A call that cannot be read is denied only in such a session (another project's passes); a desktop tool's deny
+  names no Chrome tool.
+- A CV or letter file built from now on keeps the capitals of a name's word of mixed case: `Jane-McDoe-CV-Backend.pdf`,
+  where it was `Jane-Mcdoe-CV-...`; a word in capitals alone is written as before (`JANE DOE`: `Jane-Doe`). No file is
+  renamed: `check_setup.py`, `career_view.py cvs` (and so `workflow_args.py`), `appview` and `build_app_folders.py`
+  find either form, the new first; `build_cv.py` and `make_letter_pdf.py` build again under the name the folder holds;
+  both there: `WARN  Two PDFs for 1 Backend.json - Jane-Mcdoe-CV-Backend.pdf is the older name of ...`. The
+  application folders' settings keep the older form while a CV of it is there: no folder is built again for it.
+- `questions.py add` (and the build's decision ask) over an answered question opens it again and keeps the answer and
+  its date: `"earlier": [{"answer": "allow", "date": "2026-11-20"}]`; the Questions page shows `answered before:
+  allow, 2026-11-20` under it. A recorded answer stays on its question in the questions record and reaches only the
+  person's own Questions page (a fact the profile keeps, or a personal question: no answer kept, and no earlier
+  entry: a note is no answer).
+
+### Fixed
+
+- A record file that is JSON of another shape (a list, null) went on to an AttributeError or a TypeError in 64
+  commands: it is one line, exit 1 (`apply/logins.json is no record file (a list at the top, not a JSON object): put
+  it right from its last good copy`), through `recordlib.parse_object` in every read of a record (`recordlib.load`,
+  the store, `loginlib.read`, the migration's check). recordlib, jobstore, loginlib, migrate_records, check_setup,
+  export_dashboard (the questions), career_view (get, answer).
+- A record file that is empty, cut or not UTF-8 was a traceback where its reader caught nothing (28 commands): `recordlib.load_or_exit`
+  gives the store's line. employer (split, repair-clear, record, own, environment), employerlib, loginlib (track.py
+  signed-in, logins.py), questions, sessions, tune (its run files and journals), migrate_records, cost (calibrate).
+- A required record file that is not there was a FileNotFoundError traceback in 17 commands (`logins.py sync`,
+  `searches.py rates`, `export_dashboard.py`, `fetch_jd.py`, `reposts.py`, ...): `apply/targets.json does not exist:
+  TRACKER in job-search.env names no record file`, exit 1 (jobstore).
+- A command that ended on a broken file had written another first: `employer.py decide` and `limit` wrote
+  EMPLOYER_CHECKS before the tracker's line, `track.py sync` the tracker before EMPLOYER_CHECKS', `workflow_args.py`
+  its rules, record parts and jobs files before a stop (now written once every stop has passed, through
+  `recordlib.write_file`, its `jobs/` folder made as before). Each reads first.
+- A wrong call: `profilelib.py --help` ended in cenk-base's usage line, exit 2; a usage line took the description's
+  bracket line under it (`searches.py import <profile.json> [{location, remote, queries}],`, cli); `--from` (saved
+  answers in place of every fetch) naming no folder read every source as answering nothing (collect_postings,
+  employer_lookup, searches suggest; `--linkedin` with no folder is still no page saved yet);
+  `tune.py score` with a journal that is not there was a traceback; `init_career_folder.py` took a flag after the
+  folder as the person's name and made the folder.
+- A whole file written beside recordlib, through one `<file>.tmp` every writer shared: the env file (`choices.py
+  set`, and `cheat_sheet.py`'s key through that one writer, its BOM kept), the export's check lines and uploads, the
+  reply feedback log, a letter's write-back: five writes, each through `recordlib.write_file`.
+- 46 reads of a file a person may edit took a BOM as text (`encoding="utf-8"`): each reads `utf-8-sig`. Example: a
+  master record saved with a BOM was `not readable JSON` for `track.py reopen` and 10 other commands.
+- `fx.py` printed with no `reconfigure`; `build_cv.py` with no CV versions folder was a traceback; the migration's
+  blocker for files that are no JSON names them (before, `(ids.tsv)` alone).
+- `records.py check` names the tracker's rows with no id in one line, their count and each one's employer and title,
+  cut, or its place: `shape: tracker: 3 rows with no id: Acme Corp - Engineer; Analyst; jobs[5]` (before, `tracker
+  None has no id`, whatever their number).
+- `fetch_jd.py <id> --text <file>` takes a posting's text only: a file that is JSON (`--text: s.json is JSON (an
+  object), not a posting's text: nothing saved`) or under 300 characters is one line, exit 1 (before, "only 159
+  characters found, not saved", exit 0).
+- `tune.py` counts the postings of one title whose employers are one employer by `employerlib.same` as one job,
+  grouped once over each pool, in chains ("Acme", "Globex" and "Acme (Globex)" are one in any order); two postings
+  with no employer name are two (before, the employer's first whole key: two, and one).
+- A tracker whose `jobs`, `companies` or a company's jobs is there and no list (a number, true, null) ends in the
+  store's line in every reader (`apply/targets.json is no record file (its jobs is null, not a list)`), where each
+  reader of the rows ended in a TypeError; `records.py check` names it. A key that is not there is as before.
+- A tune run's own files (`run.json`, `round-<n>.json`, `cands-<n>.json`, the pool, a journal) of another shape, or
+  held open by another program, an entry of them that lacks its keys (`cands-2.json: an entry lacks found, other,
+  unread: put it right, or make it again`; a pool line with no id, `run.json` with no cache), a candidate's row that
+  is no object, `statusline.py read` on a status file that is no object or whose `at` is no text, `statusline.py
+  --log` on a log whose last line is no object, and `move_to_profile.py` on a master record that is a list: one line
+  each, exit 1 for tune, where a traceback ended them; `tune.py score` reads the round before it writes
+  `fit-results.json`; `move_to_profile.py --help` prints its text (exit 2 before).
+- `questions.py record` names each answer file that is no JSON object (a list, null, cut, empty, not UTF-8, held
+  open): `c-cut.json: no answer file (a JSON object with answer): left out`, and records the others; before, a list
+  or null read as no answer in silence and the others ended the round in a traceback.
+- `records.py state` (the coordinator's hand-off) names a sessions record that is there and broken in place of its
+  list: `- apply/sessions.json is no valid JSON (line 1 column 2): put it right from its last good copy`; before, it
+  read as `Open sessions (0)`.
+- `cheat_sheet.py` writes its two keys (`CHEAT_SHEET_SPOT`, `CALL_MONITOR`) in one write before the page file, and a
+  held-open env file says `run cheat_sheet.py again` (before, `run choices.py set again`).
+- The screenshot guard's call that cannot be read and names no folder is judged by the hook's own current folder, as
+  a readable one: denied in the main folder (it passed before).
+
 ## [0.82.0] - 2026-12-01
 
 A run tells its problems: each is logged when it happens, `run.py finish` lists them, the report and the dashboard

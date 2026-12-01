@@ -174,14 +174,17 @@ def state(rec, limit=1500):
     that prints all of it."""
     waiting = q(rec, "waiting")
     steps = q(rec, "steps")
-    import recordlib
+    # A sessions record that is there and broken is said in the list's place (0.83.0: it read as no open session).
+    fault, file = "", recordlib.path(rec.env, "sessions")
     try:
-        with open(recordlib.path(rec.env, "sessions"), encoding="utf-8-sig") as fh:
-            held = json.load(fh)
-        sessions = [s for s in (held.get("sessions") if isinstance(held, dict) else None) or []
-                    if isinstance(s, dict) and s.get("state") != "done"]
-    except (OSError, ValueError):
-        sessions = []
+        held = recordlib.load(rec.env, "sessions", {})[0].get("sessions") or []
+        if not isinstance(held, list):
+            raise recordlib.NotObject(f"its sessions is {recordlib.type_name(held)}, not a list")
+    except ValueError as problem:
+        held, fault = [], recordlib.broken(rec.env, file, problem)
+    except OSError as problem:
+        held, fault = [], f"{recordlib.shown(rec.env, file)} is not readable ({problem.strerror})"
+    sessions = [s for s in held if isinstance(s, dict) and s.get("state") != "done"]
     parts = [(f"Waits on the person ({len(waiting)}; records.py q waiting):",
               [(lambda c: f"- {c[0]} {c[4]}: {c[1]} ({c[2] if c[2] != '-' else c[3]})")(row.split("\t"))
                for row in waiting]),
@@ -190,7 +193,8 @@ def state(rec, limit=1500):
                for row in steps]),
              (f"Open sessions ({len(sessions)}; sessions.py show):",
               [f"- {s.get('name') or s.get('id')}: {s.get('state') or 'ready'}"
-               + (f", {cut(s.get('waits'), 60)}" if s.get("waits") else "") for s in sessions])]
+               + (f", {cut(s.get('waits'), 60)}" if s.get("waits") else "") for s in sessions]
+              + ([f"- {fault}"] if fault else []))]
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [f"# Job search coordinator: state from the records, {stamp}"]
     # Each list gets a share of the room; what a short list leaves goes to the longer ones.

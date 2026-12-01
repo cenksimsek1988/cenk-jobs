@@ -49,7 +49,7 @@ def load_index(root):
     if not os.path.isfile(path):
         return None, ""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
         jobs = data.get("jobs")
     except (OSError, ValueError, AttributeError) as e:
@@ -141,7 +141,9 @@ class Records:
         self._full = {}
         who = profilelib.person(env)  # the name: the profile's person.name, unless job-search.env sets PERSON_NAME
         self.first_name = who["first"]
-        self.cv_prefix = env.file_prefix(who["name"]) + "-CV-"
+        # A CV file under the name's own capitals (0.83.0), or under the older form a file built before has.
+        self.cv_prefixes = [p + "-CV-" for p in env.file_prefixes(who["name"])]
+        self.cv_prefix = self.cv_prefixes[0]
         self.live_cvs = env.path("CVS_DIR") if env.get("CVS_DIR") else ""
         self.sent_cvs = env.path("SENT_CVS_DIR") if env.get("SENT_CVS_DIR") else ""
         self.redact = redactions(env)
@@ -151,8 +153,9 @@ class Records:
                         for n, (p, name) in enumerate(self.settings.get("cv_names", []), 1)]
         for cv_dir in (self.live_cvs, self.sent_cvs):
             for name in sorted(os.listdir(cv_dir)) if cv_dir and os.path.isdir(cv_dir) else []:
-                if name.startswith(self.cv_prefix) and name.endswith(".pdf") and not name.endswith("-no-photo.pdf"):
-                    words = re.escape(name[len(self.cv_prefix):-4].replace("-", " ")) + " CV"
+                prefix = next((p for p in self.cv_prefixes if name.startswith(p)), None)
+                if prefix and name.endswith(".pdf") and not name.endswith("-no-photo.pdf"):
+                    words = re.escape(name[len(prefix):-4].replace("-", " ")) + " CV"
                     self.cv_said.append((re.compile(words), name))
 
     def full(self, company, job):

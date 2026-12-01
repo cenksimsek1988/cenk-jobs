@@ -79,7 +79,7 @@ def messages(path, counted=None):
     set of message ids other files already gave (a forked session copies its history): those are left out, and
     this file's are added."""
     seen = {}
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             if '"assistant"' not in line:
                 continue
@@ -124,7 +124,7 @@ def scan(path, session=True):
     No text is kept."""
     seen, calls, results, title = {}, {}, {}, ""
     stem, copied = os.path.basename(path)[:-6], (set(), set())
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             if '"assistant"' not in line and '"tool_result"' not in line and '"custom-title"' not in line:
                 continue
@@ -279,7 +279,7 @@ def main():
     older = None
     if opts.get("--compare"):
         try:
-            with open(opts["--compare"], encoding="utf-8") as fh:
+            with open(opts["--compare"], encoding="utf-8-sig") as fh:
                 older = json.load(fh)
         except (OSError, ValueError) as problem:
             sys.exit(f"--compare: {opts['--compare']} is not a readable --json file: {problem}")
@@ -301,7 +301,7 @@ def main():
         for a in agents_of[path]:
             kind = "workflow agent" if "workflows" in a.replace("\\", "/") else "agent"
             try:
-                with open(a[:-6] + ".meta.json", encoding="utf-8") as fh:
+                with open(a[:-6] + ".meta.json", encoding="utf-8-sig") as fh:
                     kind = json.load(fh).get("agentType") or kind
             except (OSError, ValueError):
                 pass

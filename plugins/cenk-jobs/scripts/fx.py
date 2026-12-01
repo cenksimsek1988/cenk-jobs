@@ -76,6 +76,9 @@ def amount_of(text):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console: "?" for a sign it lacks, never a fault
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = sys.argv[1:]
     path, per = option(args, "--rates"), option(args, "--per").lower()
     # The workflow hands over a JSON number; a posting's own text may come too. Only a form with one reading is read.

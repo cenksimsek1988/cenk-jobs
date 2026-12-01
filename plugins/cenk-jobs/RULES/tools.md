@@ -37,7 +37,8 @@ folder>/job-search.env"`.
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the
-  lists that hold something; none: `no answers`).
+  lists that hold something; none: `no answers`). A question answered before and asked again is open again and keeps
+  that answer and its date in `earlier`; the page shows `answered before: <answer>, <date>` under it.
 - `questions.py` at schema 2: `add fact` takes an answer key of `templates/answer-keys.json` or the person's
   `answer-keys.json` (`--new-key` adds one); `answer` writes `answers.<key>`, `typed=` to `career-log.jsonl`.
   Example: `questions.py add fact "Shift work?" key=shift_work --new-key`.
@@ -79,7 +80,8 @@ folder>/job-search.env"`.
   employer and title, or the same vacancy id of Greenhouse, Lever, Workable or Ashby in the link.
 - `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
   `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
-  fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome.
+  fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome (a file
+  that is JSON, or under 300 characters, is refused in one line, exit 1).
   `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
   "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
