@@ -19735,11 +19735,12 @@ def migrate(home, *args, stop=None, wrap=None, env=None):
 
 
 def tree(root, lock=False):
-    """{relative path: sha256} of every file under root; the change log without its times; the lock left out."""
+    """{relative path: sha256} of every file under root; the change log without its times; the lock left out, and its
+    OS lock's empty file always (0.82.0: sessions.lock takes it; it stays, as every record's <file>.lock)."""
     out = {}
     for base, _, names in os.walk(root):
         for name in names:
-            if name == LOCK and not lock:
+            if (name == LOCK and not lock) or name == LOCK + ".lock":
                 continue
             path = os.path.join(base, name)
             data = raw(path)
