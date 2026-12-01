@@ -85,27 +85,33 @@ def title_key(title):
 
 
 def repeat_pairs(jobs, pipeline):
-    """[(first id, later job)]: a sent job (submitted, or in PIPELINE) whose employer key and title words match an
-    earlier sent one, in applied order. jobs: trackerlib.flat_jobs rows. The dashboard flags the later job
-    ("re-application of"); records.py check (dupes) names a pair whose later job has no repeat_of=<first id>."""
-    seen, out = {}, []
-    sent = [j for j in jobs if j.get("status") == "submitted" or j["id"] in (pipeline or {})]
+    """[(first id, later job)]: a sent job (submitted, or in PIPELINE) of the same employer (employerlib.same) with the
+    same title words as an earlier sent one, in applied order; the later job pairs with the first such job, a job
+    already paired among them (0.81.1). jobs: trackerlib.flat_jobs rows. The dashboard flags the later job
+    ("re-application of"); records.py check (dupes) names a pair whose later job has no repeat_of=<first id>.
+    Example: "Acme" (R1), "Acme (Globex)" (R2), "Globex" (R3), one title: (R1, R2) and (R2, R3)."""
+    seen, out = {}, []  # title key -> [(id, employer)] of the sent jobs, in applied order
+    sent = [j for j in jobs if j.get("id") and (j.get("status") == "submitted" or j["id"] in (pipeline or {}))]
     for j in sorted(sent, key=lambda j: (str(j.get("applied") or "")[:10], j["id"])):
-        keys = sorted(el.keys(j.get("company") or ""))
-        k = (keys[0] if keys else "", title_key(j.get("title", "")))
-        if k[0] and k[1] and k in seen:
-            out.append((seen[k], j))
-        else:
-            seen.setdefault(k, j["id"])
+        company, tk = j.get("company") or "", title_key(j.get("title", ""))
+        first = next((i for i, c in seen.get(tk, []) if el.same(c, company)), None) if company and tk else None
+        if first:
+            out.append((first, j))
+        seen.setdefault(tk, []).append((j["id"], company))
     return out
 
 
-def employer_keys(env, name, employers):
-    """Every key the employer is known by: its own keys and those of the saved entry it matches (names.json)."""
-    out = set(el.keys(name or ""))
+def employer_keys(env, name, employers, side):
+    """The keys of an employer for an index that decides "the same employer" (employerlib.same, as key sets): side
+    "stored" (employerlib.stored_keys) for a job the index holds, "lookup" (employerlib.lookup_keys) for a posting
+    looked up in it; with the keys of the saved entry the name matches (names.json). A job applied at "Acme (Globex)"
+    is found by "Globex" and by "Acme", not by "Initech (Globex)"; "Acme Recruiting (agency)" is not found by
+    "Beta Staffing (agency)" (0.81.1)."""
+    keys = {"stored": el.stored_keys, "lookup": el.lookup_keys}[side]
+    out = keys(name or "")
     entry, _, how, _ = el.own_match(env, name or "", employers)
     if entry and how in ("exact", "group"):
-        out |= el.keys(entry)
+        out |= keys(entry)
     return out
 
 
@@ -124,6 +130,8 @@ class Index:
         since = (datetime.date.today() - datetime.timedelta(days=FIT_CACHE_DAYS)).isoformat()
         own_note = note_key(tracker)  # outcome on the {companies} shape (and the new layout's form), note on {jobs}
         for company, job in companies(tracker):
+            if not job.get("id"):
+                continue  # a row with no id indexes nothing (0.81.1: a KeyError; records.py check names it)
             history = job.get("history")
             code = reason_code(job)
             own = job.get(own_note) or ""
@@ -145,14 +153,14 @@ class Index:
             if job.get("status") == "skipped" and fit_skip \
                     and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env, job):
                 name = job.get("company") or company.get("name", "")
-                for k in employer_keys(env, name, self.employers):
+                for k in employer_keys(env, name, self.employers, "stored"):
                     for tk in self.title_keys(job, full, title):  # an empty key matches nothing
                         self.fit_skipped.setdefault((k, tk), job["id"])
                 for v in vacancies:
                     self.fit_skipped_vacancy.setdefault(v, job["id"])
             if job.get("status") in ("submitted", "declined") or job.get("applied"):
                 name = job.get("company") or company.get("name", "")
-                for k in employer_keys(env, name, self.employers):
+                for k in employer_keys(env, name, self.employers, "stored"):
                     for tk in self.title_keys(job, full, title):
                         self.applied.setdefault((k, tk), job["id"])
                 for v in vacancies:
@@ -186,7 +194,7 @@ class Index:
             if v in self.fit_skipped_vacancy:
                 return self.fit_skipped_vacancy[v]
         tk = title_key(title)
-        for k in employer_keys(self.env, company, self.employers) if tk else ():
+        for k in employer_keys(self.env, company, self.employers, "lookup") if tk else ():
             if (k, tk) in self.fit_skipped:
                 return self.fit_skipped[(k, tk)]
         return ""
@@ -198,7 +206,7 @@ class Index:
             if v in self.applied_vacancy:
                 return self.applied_vacancy[v]
         tk = title_key(title)
-        for k in employer_keys(self.env, company, self.employers) if tk else ():
+        for k in employer_keys(self.env, company, self.employers, "lookup") if tk else ():
             if (k, tk) in self.applied:
                 return self.applied[(k, tk)]
         return ""

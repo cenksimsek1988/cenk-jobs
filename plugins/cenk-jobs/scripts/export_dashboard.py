@@ -30,8 +30,9 @@ PIPELINE and a folder with different steps, and a folder in another stage than t
 cannot be read ("the folders' index.json is not readable (JSONDecodeError): ..."); with the index, one count of
 the jobs changed since the last build of the folders (not in the index, its folder gone or in another stage), the
 folders the index does not name ("folders not in the index: 2 (not on the page): <8 names at most> -> ..."), and a
-records' view that failed ("the records' view failed (SystemExit): the folders are read instead"); a to-do on an ended
-job, set before its job was sent, without "since", or naming a session the record does not hold; a to-do's past due
+records' view that failed ("the records' view failed (<the script's own line, else the fault's kind>): the folders
+are read instead"); a to-do on an ended job, set before its job was sent, without "since", or naming a session the
+record does not hold; a to-do's past due
 date; a job whose site is signed in and that nobody started; a found or pending job with no owner; a job waiting on
 a sign-in with no row; sign-ins not checked for days; a session that is over, whose title differs from its state or
 names an employer whose jobs ended; a sessions record not synced for a day; an excluded employer without a source;
@@ -222,11 +223,16 @@ def employer_view(env):
             checks = el.lookup(env, company, facts="flagged")
             verdict, _ = el.decide(env, company, checks, rule_set)
             asks, warns = [], []
+            # As questions.py asks (0.81.1): a check that counts (flagged, with its source), in a category no
+            # decision of the person's covers.
+            decided = el.decisions_in_force(env, company)[1]
             for cat, k in checks.items():
                 s = rule_set["categories"].get(cat)
-                if k.get("status") != "flagged" or s is None:
+                if not el.counts(k) or s is None or cat in decided:  # counts first: a check that is no object (0.81.1)
                     continue
-                level = k.get("level", "direct")
+                level = el.level_of(k)  # the second check's own level when there is one, as questions.py reads it
+                if level == "none":
+                    continue
                 act = el.act_for(s, level)  # "ask" for an undecided level: neither a wait nor a warning here
                 item = {"label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
                         "src": k.get("source_url", "")}
@@ -237,12 +243,10 @@ def employer_view(env):
 
 
 def run_rows(env):
-    """The usage log's "run" rows (started, then ok|failed|stopped), oldest first."""
-    path = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
-    if not os.path.isfile(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        return [r for r in (json.loads(line) for line in f if line.strip()) if r.get("step") == "run"]
+    """The usage log's "run" rows (started, then ok|failed|stopped), oldest first, read by variants.usage_rows (0.81.1:
+    a line cut while written ended the export in a traceback)."""
+    import variants
+    return [r for r in variants.usage_rows(env)[1] if r.get("step") == "run" and isinstance(r.get("time"), str)]
 
 
 def last_run_start(env):
@@ -362,6 +366,16 @@ def application_folders(root, by_id, pipeline):
     return [(job_id, stage_dir, f"{stage_dir}/{name}", o) for job_id, stage_dir, name, o in chosen], extra
 
 
+def own_line(env, fault):
+    """The own one line of a SystemExit with a text, for a check line that quotes it: the home folder as "~" and the
+    transcripts folder as "<transcripts>" (run.py's hide, as its FAILED line), pay figures as "[private]"; "" for any
+    other fault (its kind is named instead). Example: "REDACT_FILE names ~\\jobs\\gone.txt, which does not exist"."""
+    if isinstance(fault, SystemExit) and isinstance(fault.code, str):
+        import run as run_script
+        return no_pay(run_script.hide(env, fault.code))
+    return ""
+
+
 def records_view(env, st, index):
     """[(job id, stage folder, folder under APPLICATIONS_DIR or "", parsed overview)] from the records (st: the
     build's store, every job) and the build's index, in application_folders' order: every job the build gives a
@@ -371,6 +385,8 @@ def records_view(env, st, index):
     rec = av.Records(env, st.tracker(), st.pipeline("all"), st)
     chosen, taken = [], set()
     for company, job in st.pairs("all"):
+        if not job.get("id"):
+            continue  # a row with no id has no folder (0.81.1: a KeyError here); records.py check names it
         sent, label = rec.label(company, job)
         if (sent or label) and job["id"] not in taken:  # one id on two rows: the first row, as the build takes it
             taken.add(job["id"])
@@ -463,10 +479,12 @@ def asks_sign_in(note):
     return bool(ASKS_SIGN_IN.search(NOT_ASKING.sub("", note or "")))
 
 
-def session_checks(record, ranked, jobs, pipeline, today, now, keys):
+def session_checks(record, ranked, jobs, pipeline, today, now):
     """The check lines about sessions: one whose date is past or whose jobs are all sent or ended and that is not
     done; a title whose prefix differs from the state; a title that names an employer whose jobs there have ended;
-    a record not synced for more than a day. keys: employerlib.keys, an employer's names without its legal form."""
+    a record not synced for more than a day. An employer named in a title: employerlib.named_in, the tracker's
+    other employers its candidates."""
+    import employerlib as el
     out = []
     by_id = {j["id"]: j for j in jobs}
     at = {}  # employer -> its jobs
@@ -483,16 +501,16 @@ def session_checks(record, ranked, jobs, pipeline, today, now, keys):
             elif not s["date"] and mine and all(over(j) for j in mine):
                 out.append(f"session {name}: its jobs are all sent or ended {fix}")
             # Its title names an employer: over when the session's jobs there (else all the tracker's) have ended.
-            words = " " + re.sub(r"[^a-z0-9]+", " ", sl.split_title(s.get("title", ""))[1].lower()).strip() + " "
+            words = sl.split_title(s.get("title", ""))[1]
             for company, theirs in at.items():
                 there = [j for j in mine if j.get("company", "") == company] or theirs
                 gone = [j for j in there if ended(j, pipeline)[0]]
-                if gone and len(gone) == len(there) and any(len(k) > 3 and f" {k} " in words for k in keys(company)):
+                if gone and len(gone) == len(there) and el.named_in(words, company, at):
                     out.append(f"session {name}: the title names {company}, whose job {gone[0]['id']} is "
                                f"{ended(gone[0], pipeline)[0]}")
                 # No jobs recorded, and the title names an employer with a running job: the session is not linked.
                 running = [j["id"] for j in theirs if not ended(j, pipeline)[0]]
-                if not mine and running and any(len(k) > 3 and f" {k} " in words for k in keys(company)):
+                if not mine and running and el.named_in(words, company, at):
                     out.append(f"session {name}: the title names {company} and it has no jobs "
                                f"-> sessions.py set {name} jobs={','.join(running[:3])}")
         said = sl.split_title(s.get("title", ""))[0]
@@ -672,6 +690,7 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     prefix = env.get("CALENDAR_PREFIX") or "Job search · "
     until = (datetime.date.fromisoformat(today) + datetime.timedelta(days=days)).isoformat()
     by_id = {j["id"]: j for j in jobs}
+    employers = list(dict.fromkeys(j.get("company") or "" for j in jobs))  # the candidates of employerlib.named_in
     ours = lambda e: bool(e["colour"] == colour or e["title"].startswith(prefix.strip()) or e["job"])  # noqa: E731
     rows = event_rows(answer)
     events, loose = [e for e in rows if ours(e)], [e for e in rows if not ours(e)]
@@ -679,14 +698,12 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     def owner(e, among):
         if e["job"] in by_id:
             return [by_id[e["job"]]]
-        title = " " + re.sub(r"[^a-z0-9]+", " ", e["title"].lower()) + " "
-        return [j for j in among if any(f" {k} " in title for k in el.keys(j.get("company") or ""))]
+        return [j for j in among if el.named_in(e["title"], j.get("company"), employers, shortest=1)]
 
     def invites(e, job):
-        """An event outside the category is the company's own invitation: its title holds one of the company's
-        keys, longer than 3 characters, as whole words."""
-        title = " " + " ".join(re.findall(r"[a-z0-9]+", e["title"].lower())) + " "
-        return any(len(k) > 3 and f" {k} " in title for k in el.keys(job.get("company") or ""))
+        """An event outside the category is the company's own invitation: its title names the company
+        (employerlib.named_in, the tracker's other employers its candidates)."""
+        return el.named_in(e["title"], job.get("company"), employers)
 
     # A shared process (PIPELINE "same_as"): its steps are checked once, on the job that owns them, and an event of
     # any job of the process is theirs. Seen: the step's event tagged with J1 read as missing for J2. The process is
@@ -788,7 +805,8 @@ def build(env, now, calendar=None, cap=None):
     pipeline = {k: ({n: v for n, v in e.items() if n != "same_as"}
                     if isinstance(e, dict) and not isinstance(e.get("same_as", ""), str) else e)
                 for k, e in stored.items()}
-    jobs = st.jobs("all")
+    # A row with no id is no application here (0.81.1: a KeyError ended the export); records.py check names it.
+    jobs = [j for j in st.jobs("all") if j.get("id")]
     by_id = {j["id"]: j for j in jobs}
 
     index, problem = av.load_index(root)
@@ -798,8 +816,10 @@ def build(env, now, calendar=None, cap=None):
         # written with the redaction applied, are read as before: the export never stops where it used to work.
         try:
             chosen = records_view(env, st, index)
-        except (SystemExit, Exception) as e:  # noqa: BLE001 (any fault of the view: its kind, never a value)
-            checks.append(f"the records' view failed ({type(e).__name__}): the folders are read instead")
+        except (SystemExit, Exception) as e:  # noqa: BLE001 (any fault of the view: its own line, else its kind)
+            # A SystemExit's text is the script's own one line (0.81.1: "(SystemExit)" alone said nothing).
+            said = own_line(env, e) or type(e).__name__
+            checks.append(f"the records' view failed ({said}): the folders are read instead")
             index = None
         else:
             checks += index_checks(root, chosen, index)
@@ -820,8 +840,8 @@ def build(env, now, calendar=None, cap=None):
     again = repeat_flags(jobs, pipeline)
     try:  # check: <id>: lines; a fault of the check itself is one line, never the export's end
         checks += records.check(env, today, {"tracker": tracker, "pipeline": stored})
-    except (SystemExit, Exception) as e:  # noqa: BLE001 (its kind, never a value)
-        said = f": {e.code}" if isinstance(e, SystemExit) and isinstance(e.code, str) else ""  # its one line
+    except (SystemExit, Exception) as e:  # noqa: BLE001 (its kind, and a SystemExit's own line, masked)
+        said = f": {own_line(env, e)}" if own_line(env, e) else ""
         checks.append(f"records.py check failed ({type(e).__name__}{said}): the records' own faults are not listed "
                       "here")
     shared_by = {}  # the job whose steps are shared -> the applications that share them (PIPELINE "same_as")
@@ -833,7 +853,8 @@ def build(env, now, calendar=None, cap=None):
     for job_id, stage_dir, rel, o in chosen:
         f = o["fields"]
         # Titles and folder names can carry a posted rate ("Java Engineer - EUR 400 a day"): mask them too.
-        company, _, role = no_pay(o["title"]).partition(" - ")
+        # A title with no company ("#  - Engineer") splits there too (0.81.1: company "- Engineer", role "").
+        company, _, role = (" " + no_pay(o["title"])).partition(" - ")
         # The reminder is a date to follow up, and only while the job runs: free text or an ended job's is a check.
         reminder = f.get("reminder", "").strip()
         running = stage_dir in ("approved", "pending")
@@ -1176,7 +1197,7 @@ def build(env, now, calendar=None, cap=None):
     if odd:
         checks.append(f"reads signed in or connected, but its note asks for a sign-in or an account: {', '.join(odd)} "
                       "-> logins.py set <id> needs-sign-in or needs-sign-up")
-    checks += session_checks(record, ranked, jobs, pipeline, today, now, el.keys)
+    checks += session_checks(record, ranked, jobs, pipeline, today, now)
     checks += outcome_checks(jobs, pipeline)
     checks += idle_checks(apps, steps, today)
     if calendar is not None:

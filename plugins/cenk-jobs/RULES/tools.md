@@ -86,7 +86,9 @@ folder>/job-search.env"`.
 - `workflow_args.py`: the funnel's args (`--search`; `--script <run.js>`: the run script for the Workflow tool's
   `scriptPath`, with `--lookup` too); `--screen "<name>" --out <dir>`: the full employer check before
   a first hiring step. Each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file: the
-  figure as a form gets it. Example: `"pay": "73200 EUR gross a year", "pay_typed": 75000`.
+  figure as a form gets it. Example: `"pay": "73200 EUR gross a year", "pay_typed": 75000`. A run that prepares
+  (not `--list`, not `--screen` alone) with no CV version built stops: `no CV version is built (career_view.py cvs
+  lists none): build one with build_cv.py, then run this again; args.json not written`, exit 1.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
   submits. Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a job
   whose review is not `done`. Its script check only reports: an answer that equals the record under its key may

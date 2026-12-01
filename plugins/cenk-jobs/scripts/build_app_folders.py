@@ -402,8 +402,11 @@ before = set(os.listdir(pending_dir))
 
 def named_pairs():
     """Every (company, job) of the store; a company row with no name reads as "", as the records' view reads it
-    (0.81.0: such a row ended the build in a KeyError)."""
+    (0.81.0: such a row ended the build in a KeyError); a job row with no id has no folder (0.81.1: a KeyError;
+    records.py check names it)."""
     for company, job in ST.pairs("all"):
+        if not job.get("id"):
+            continue
         if not isinstance(company.get("name"), str):
             company["name"] = ""
         yield company, job
@@ -582,7 +585,7 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
     # A job with steps of its own keeps them in its own folder, same_as or not; only one with none links the owner's.
     entry = pipeline.get(job["id"]) if isinstance(pipeline.get(job["id"]), dict) else {}
     own_steps = entry.get("steps") if isinstance(entry.get("steps"), list) and entry.get("steps") else []
-    shared = None if own_steps else info.get("same_as")
+    shared = None if own_steps or not isinstance(info.get("same_as"), str) else info.get("same_as")  # a list: none
     s_folder = folders[shared][1] if stage == "approved" and shared and shared in folders else ""
     steps_here = list(enumerate(own_steps, 1)) if own_steps and stage == "approved" else REC.steps(stage, info)
     actual = {}  # step number -> its folder's name, when a rename to the step's new name failed

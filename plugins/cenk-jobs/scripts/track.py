@@ -1326,9 +1326,10 @@ def pipeline_load():
 
 
 def entry_of(pipeline, job_id):
-    """(id, entry) where a job's steps and outcome live: its own entry, or the one its same_as names."""
+    """(id, entry) where a job's steps and outcome live: its own entry, or the one its same_as names (a same_as that
+    is no text names none, 0.81.1: a list was a TypeError)."""
     own = pipeline.get(job_id)
-    if isinstance(own, dict) and own.get("same_as"):
+    if isinstance(own, dict) and isinstance(own.get("same_as"), str) and own["same_as"]:
         print(f"{job_id} shares the process of {own['same_as']} (same_as): written there")
         return own["same_as"], pipeline.setdefault(own["same_as"], {})
     return job_id, pipeline.setdefault(job_id, {})
@@ -1844,8 +1845,9 @@ elif cmd == "signed-in":
     if login.get("jobs"):
         login["jobs"] = [j for j in login["jobs"] if j not in ids]
     # Each file's base is checked, then both are written (recordlib.save_many).
-    recordlib.save_many(env, (st.plan(ids) if freed else [])
-                        + [loginlib.plan(env, listed, logins_base)], "track.py")
+    others = [loginlib.plan(env, listed, logins_base)]  # checked before plan writes a prep file (0.81.1)
+    recordlib.save_many(env, (st.plan(ids, before=[(k, b, d) for k, d, b, *_ in others]) if freed else []) + others,
+                        "track.py")
     n = len(freed)
     print(f"signed-in {no_pay(login['id'])}: {n} job{'' if n == 1 else 's'} back"
           + (": " + ", ".join(f"{job_id} {back}" for job_id, back, _ in freed) if freed else "")
@@ -2078,19 +2080,18 @@ elif cmd == "reopen":
                                    or "").startswith("a hard gap")]
     cuts = [t for t in cuts if t not in hard]
 
-    def job_keys(c, row):
+    def job_keys(c, row, side):  # side: "stored" for a job held, "lookup" for a cut looked up (employerlib.same)
         return {(k, reposts.title_key(title_of(row))) for k in reposts.employer_keys(env, c.get("name", "")
-                                                                                     or row.get("company", ""), {})}
+                                                                                     or row.get("company", ""), {}, side)}
     cut_ids = {row["id"] for _, row, _ in cuts}
     taken = {k: row.get("id") for c, row in companies(data) if row.get("id") not in cut_ids and row.get("status") != "closed"
-             for k in job_keys(c, row)}
+             for k in job_keys(c, row, "stored")}
     kept, twins = [], 0
     for c, row, cut in cuts:
-        keys = job_keys(c, row)
-        if any(k in taken for k in keys):
+        if any(k in taken for k in job_keys(c, row, "lookup")):
             twins += 1
             continue
-        taken.update({k: row["id"] for k in keys})
+        taken.update({k: row["id"] for k in job_keys(c, row, "stored")})
         kept.append((c, row, cut))
     cuts = kept
     for c, row, cut in cuts:

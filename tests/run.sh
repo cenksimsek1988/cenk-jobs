@@ -819,7 +819,7 @@ check "decide exclude: the employer's running applications are printed, for the 
     grep -q "^running: F1 | Developer | sent .* | stage sent$" "$T/qp-decide.out"
 check "keys: a board's name in brackets is no part of the employer's name" "$PY" -I -c '
 import sys; sys.path.insert(0, sys.argv[1]); import employerlib as el
-assert el.keys("Examplia (ashby)") == {"examplia"} and "aws" in el.keys("Amazon (AWS)")' "$S"
+assert el.keys("Examplia (ashby)") == {"examplia"} and "globex" in el.keys("Acme (Globex)")' "$S"
 
 # --- searches ------------------------------------------------------------------------------------------------------------------
 use "$T/flat"
@@ -7824,6 +7824,7 @@ run61 def-setup s61 --all
 run61 help-sizes c61 --help sizes
 f61 search "$H" "$T/r61"
 f61 search "$H" "$T/r61l"
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 run61 args w61 --search "$T/r61/search.json" --tag t61
 run61 args-list w61 --search "$T/r61l/search.json" --list
 # A part's file that cannot be written: a folder is in its place.
@@ -8554,6 +8555,7 @@ run62 collect-again c62 --since 2026-11-01 --from "$T/r62-src" --out "$T/r62-aga
 cp "$T/r62d/search.json" "$T/r62l/search.json"
 cp "$T/r62d/search.json" "$T/r62v/search.json"
 echo "made-up clues" >"$H/apply/fit-clues.md"
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 run62 models-none v62 models
 run62 args w62 --search "$T/r62d/search.json" --tag t62
 run62 args-list w62 --search "$T/r62l/search.json" --list
@@ -9457,6 +9459,7 @@ l63() { "$PY" -I "$S/make_letter_pdf.py" "$@" --env "$ENVF"; }
 use "$T/h63"
 H63=$H
 f63 home "$H" "$T" record
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 # The run: its arguments (each job's pay_typed beside its pay), each employer's prepared file, the journal; a copy of
 # the run's folder as it is before the sync; the sync; then the next run's arguments.
 run63 args w63 --search "$T/r63/search.json" --tag t63
@@ -9467,9 +9470,11 @@ run63 args-next w63 --search "$T/r63n/search.json" --tag t63
 # The same tracker and run against a record with other answers, then against one that is no object.
 use "$T/h63b"
 f63 home "$H" "$T" other
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 run63 sync-other track sync "$T/j63.jsonl"
 use "$T/h63c"
 f63 home "$H" "$T" none
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 run63 sync-none track sync "$T/j63.jsonl"
 # make_letter_pdf.py --write-back, a program in Chrome's place printing the PDF.
 use "$H63"
@@ -10124,6 +10129,7 @@ cp "$H/apply/targets.json" "$T/t64-record.json"
 run64 record2 employer check --file "$T/r64/search.json" --brief --record
 run64 one employer check "Examplia"
 run64 lonely employer check "Examplia" --record
+mkdir -p "$H/CVs/versions"; echo '{"use": "made up"}' >"$H/CVs/versions/1 Backend.json"; : >"$H/CVs/Jane-Doe-CV-Backend.pdf"
 run64 script w64 --search "$T/r64/search.json" --lookup "$T/r64/lookup.json" --script "$T/r64/run.js"
 # The collector: the same folder twice, read by default and with --list.
 use "$T/h64c"
@@ -13545,9 +13551,10 @@ v69() {
     echo "exit=$?" >>"$T/r69/v-$1-f.out"
     mv "$T/r69/v-$1.json" "$H/job-applications/index.json"
 }
+# vok69 <case> <the start of the fault's own line> (0.81.1: the line itself, where 0.69.0 said "(SystemExit)" alone)
 vok69() {
     grep -q "^exit=0$" "$T/r69/v-$1-i.out" && grep -q "^exit=0$" "$T/r69/v-$1-f.out" &&
-        grep -q "^check: the records' view failed ($2): the folders are read instead$" "$T/r69/v-$1-i.out" &&
+        grep -q "^check: the records' view failed ($2.*): the folders are read instead$" "$T/r69/v-$1-i.out" &&
         f69 equal "$T/r69/v-$1-i" "$T/r69/v-$1-f"
 }
 for v in gone regex nosettings badsettings; do cp -R "$T/h69v" "$T/h69v-$v"; done
@@ -13572,20 +13579,21 @@ printf '{"prep": {"title": "Sen' >"$H/apply/details/jobs/J1.json"
 v69 halfdetail
 use "$T/h69w-noname"
 f69 noname "$H"
+b69 >/dev/null 2>&1
 v69 noname
 vboth69() { vok69 "$1" "$2" && vok69 "$3" "$4"; }
 check "0.69.0 records' view: a REDACT_FILE that names no file, or holds no regular expression: one line, the old road" \
-    vboth69 gone SystemExit regex SystemExit
+    vboth69 gone "REDACT_FILE names " regex "REDACT_FILE line 3 is no regular expression "
 check "0.69.0 records' view: a TRACKER_SETTINGS missing, or no JSON: one line, the old road" \
-    vboth69 nosettings SystemExit badsettings SystemExit
+    vboth69 nosettings "TRACKER_SETTINGS names " badsettings "TRACKER_SETTINGS .*: not readable JSON "
 check "0.69.0 records' view: a split tracker's detail file missing, or half written: one line, the old road" \
-    vboth69 nodetail SystemExit halfdetail SystemExit
+    vboth69 nodetail "the row names details/jobs/J1.json, which does not exist " \
+    halfdetail "the detail file details/jobs/J1.json of J1 is no JSON object "
 # 0.81.0: a company row without a name is read as "" (appview's head, as everywhere else): the view works, no line.
-# The two roads differ while the folders hold the name an earlier build wrote, so they are not compared here (the
-# build reads such a company as "" too since the same release; the comparison after a new build is not added yet).
+# build_app_folders.py reads it as "" too (0.81.0), so the folders are built again for it and the two roads compared.
 vnone69() {
     grep -q "^exit=0$" "$T/r69/v-$1-i.out" && grep -q "^exit=0$" "$T/r69/v-$1-f.out" &&
-        ! grep -q "the records' view failed" "$T/r69/v-$1-i.out"
+        ! grep -q "the records' view failed" "$T/r69/v-$1-i.out" && f69 equal "$T/r69/v-$1-i" "$T/r69/v-$1-f"
 }
 check "0.69.0 records' view: a company row without a name: the view works, no line" vnone69 noname
 # The readers: the cheat sheet and fetch_jd find a job's folder by the index, and without it by its overview.md.
@@ -25930,6 +25938,8 @@ def wargs(old, root):
     the entry hiring_step."""
     bad = []
     home = copy(old, root, "w806")
+    write(os.path.join(home, "CVs", "versions", "1 Backend.json"), {"use": "made up"})  # a CV built (0.81.1)
+    open(os.path.join(home, "CVs", "Jane-Doe-CV-Backend.pdf"), "wb").close()
     out = os.path.join(root, "w806out")
     search = os.path.join(out, "search.json")
     lookup = os.path.join(out, "lookup.json")
@@ -28323,6 +28333,1118 @@ check "0.81.0 documents fx: an amount read as paylib reads it; a rates file miss
 grep '^    ' "$T/last.out" | sed 's/^/ /'
 check "0.81.0 documents release: the files of HEAD, whatever the index holds" r809 release
 grep '^    ' "$T/last.out" | sed 's/^/ /'
+
+# --- 0.81.1: the follow-ups of the hunt ---
+# What a fix of 0.81.0 needed in another owner's file: a take-back of an archived row with an older fault; one
+# employer by its whole name; a decision covers its category; a PIPELINE same_as that is a list; the usage log, the pay
+# table and "employers": null read leniently; the CV a run needs; tune keyed as reposts; the export's id-less rows,
+# its view's own line and a title with no company; one CV name rule; a lone surrogate written nowhere.
+cat >"$T/s811.py" <<'PYEOF'
+import codecs
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+TODAY = datetime.date.today()
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data, bom=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write((codecs.BOM_UTF8 if bom else b"") + json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, extra=None, env_path=None):
+    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args, "--env", env_path or env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                **(extra or {})))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def to_new(home):
+    """The home on the new layout (nl.convert from a copy of it), its tracker and PIPELINE gone."""
+    src = copy(home, os.path.dirname(home), os.path.basename(home) + "-old")
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), os.path.join(home, "apply"))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(home, "apply", f))
+    return home
+
+
+def short(text):
+    return text.strip()[-200:]
+
+
+# --- store F3: a take-back of an archived row that holds an older fault -----------------------------------------------
+FAULTS = {
+    "submitted, no applied date": lambda r: r.update(status="submitted", applied=""),
+    "an applied date that is no date": lambda r: r.update(applied="soon"),
+    "a reason outside the list": lambda r: r.update(reason="zz-gone"),
+}
+COMMANDS = {
+    "records.py reopen": ("records.py", "reopen", "E1"),
+    "track.py step add": ("track.py", "step", "E1", "add", "name=call", f"date={TODAY.isoformat()}"),
+    "track.py set": ("track.py", "set", "E1", "closed", "posting gone"),
+}
+
+
+def takeback(old, root):
+    bad = []
+    base = copy(old, root, "c811a")
+    path = os.path.join(base, "apply", "targets.json")
+    data = load(path)
+    data["companies"][3]["jobs"][0]["status"] = "excluded"  # E1: ended, so the sweep archives it
+    write(path, data)
+    base = to_new(base)
+    code, out, err = run(base, "records.py", "archive")
+    if code or "E1" not in out:
+        return [f"the sweep: exit {code}, {short(out + err)!r}"]
+    for fault, change in FAULTS.items():
+        for name, argv in COMMANDS.items():
+            home = copy(base, root, "c811b")
+            records = os.path.join(home, "apply")
+            month = nl.months(records)[0]
+            lines = nl.read_month(records, month)
+            for line in lines:
+                if line["id"] == "E1":
+                    change(line["row"])
+            with open(nl.month_path(records, month), "wb") as f:
+                f.write(nl.month_bytes(lines))
+            code, out, err = run(home, *argv)
+            live = load(os.path.join(records, "jobs.json"))["jobs"]
+            left = [x["id"] for m in nl.months(records) for x in nl.read_month(records, m)]
+            if code or "E1" not in live or "E1" in left or "REFUSED" in err:
+                bad.append(f"{fault}, {name}: exit {code}, live {'E1' in live}, archived {'E1' in left}, "
+                           f"{short(err)!r}")
+    import recordlib
+    held = {"employer": "Acme Corp", "title": "Tester", "status": "excluded", "applied": "soon"}
+    made = dict(held, status="submitted", applied="")
+    problems, ids = recordlib.diff("jobs", {"jobs": {}}, {"jobs": {"E1": made}}, {"E1": held})
+    if problems != ["E1 is made submitted with no applied date"] or ids != ["E1"]:
+        bad.append(f"a fault the command makes on a row taken back: {problems}, ids {ids}")
+    # An id the file holds is compared with the file's row, whatever was holds: a fault made on it is refused.
+    sound = dict(held, applied="2026-11-02")
+    problems, ids = recordlib.diff("jobs", {"jobs": {"E1": sound}}, {"jobs": {"E1": made}}, {"E1": made})
+    if problems != ["E1 is made submitted with no applied date"] or ids != ["E1"]:
+        bad.append(f"an id in the file and in was: {problems}, ids {ids}")
+    return bad
+
+
+# --- employers F1: two employers joined by a part in brackets alone ---------------------------------------------------
+AGENCY_A, AGENCY_B = "Acme Recruiting (agency)", "Beta Staffing (agency)"
+
+
+def agency_home(old, root, name, layout):
+    """Acme Recruiting (agency): X1 excluded, X3 sent, X4 found; Beta Staffing (agency): X2 found, with X3's title."""
+    home = copy(old, root, name)
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"] += [
+        {"name": AGENCY_A, "jobs": [
+            {"id": "X1", "title": "Recruiter", "url": "https://example.com/x1", "status": "excluded", "outcome": ""},
+            {"id": "X3", "title": "Platform Engineer", "url": "https://example.com/x3", "status": "submitted",
+             "applied": "2026-11-02", "outcome": ""},
+            {"id": "X4", "title": "Sourcer", "url": "https://example.com/x4", "status": "found", "outcome": ""}]},
+        {"name": AGENCY_B, "jobs": [
+            {"id": "X2", "title": "Platform Engineer", "url": "https://example.com/x2", "status": "found",
+             "outcome": ""}]}]
+    write(path, data)
+    return to_new(home) if layout == "new" else home
+
+
+def brackets(old, root):
+    bad = []
+    for layout in ("old", "new"):
+        home = agency_home(old, root, "c811e" + layout, layout)
+        code, out, err = run(home, "records.py", "check")
+        said = [x for x in (out + err).splitlines() if "employer:" in x]
+        if any("X2" in x for x in said) or not any("X4" in x for x in said):
+            bad.append(f"{layout}: records.py check names X2 under {AGENCY_A}: {said}")
+        code, out, err = run(home, "records.py", "q", "employer", AGENCY_A)
+        if code or "X1" not in out or "X2" in out:
+            bad.append(f"{layout}: records.py q employer: exit {code}, {short(out + err)!r}")
+        code, out, err = run(home, "track.py", "list", "--employer", AGENCY_B)
+        if code or "X2" not in out or "X1" in out or "X3" in out or "X4" in out:
+            bad.append(f"{layout}: track.py list --employer: exit {code}, {short(out + err)!r}")
+        search = os.path.join(home, "search.json")
+        write(search, {"companies": [{"name": AGENCY_B, "jobs": [{"id": "N1", "title": "Platform Engineer",
+                                                                 "url": "https://example.com/n1"}]},
+                                     {"name": "Acme Recruiting", "jobs": [{"id": "N2", "title": "Platform Engineer",
+                                                                          "url": "https://example.com/n2"}]}]})
+        code, out, err = run(home, "reposts.py", search)
+        if code or "N1" in out or "N2 | Acme Recruiting | Platform Engineer | repost of X3" not in out:
+            bad.append(f"{layout}: reposts.py: exit {code}, {short(out + err)!r}")
+    import reposts
+    jobs = [{"id": "Y1", "company": "Zeta Hiring (acme)", "title": "Engineer", "status": "submitted",
+             "applied": "2026-11-01"},
+            {"id": "Y2", "company": "Yolo Jobs (acme)", "title": "Engineer", "status": "submitted",
+             "applied": "2026-11-03"},
+            {"id": "Y3", "company": "Zeta Hiring", "title": "Engineer", "status": "submitted", "applied": "2026-11-04"}]
+    pairs = [(a, b["id"]) for a, b in reposts.repeat_pairs(jobs, {})]
+    if pairs != [("Y1", "Y3")]:
+        bad.append(f"repeat_pairs: {pairs}, not [('Y1', 'Y3')]")
+    return bad
+
+
+# --- employers review 1: a decision covers its category ---------------------------------------------------------------
+def flagged(fact, source="https://example.com/f"):
+    return {"status": "flagged", "level": "direct", "fact": fact, "source_url": source, "checked": "2026-11-01"}
+
+
+def covered(old, root):
+    bad = []
+    home = copy(old, root, "c811d")
+    write(os.path.join(home, "apply", "employer-checks.json"), {"employers": {"Acme Corp": {
+        "checks": {"defence": flagged("Acme sells to an army"), "climate": flagged("Acme dumps waste"),
+                   "sexism": flagged("a rumour", source="")},
+        "decisions": [{"verdict": "allow", "category": "defence", "date": "2026-11-20"}]}}})
+    import export_dashboard
+    env = jsenv.load(env_file(home))
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    verdict, asks, warns = export_dashboard.employer_view(env)("Acme Corp")
+    labels = [a["label"] for a in asks + warns]
+    if verdict != "discuss" or len(labels) != 1 or "limate" not in labels[0]:
+        bad.append(f"the dashboard's discuss list: {verdict}, {labels}")
+    code, out, err = run(home, "usage.py", "stats")
+    try:
+        waiting = json.loads(out[out.index("{"):])["waiting_on_discuss"]["by_category"]
+    except ValueError:
+        waiting = f"exit {code}: {short(out + err)}"
+    if waiting != {"climate": 1}:
+        bad.append(f"usage.py stats, waiting on discuss: {waiting}")
+    import run as runpy_
+    item = {"employer": "Acme Corp", "category": "defence", "categories": ["defence", "climate"],
+            "question": "Shared list update for Acme Corp", "source": "https://example.com/d",
+            "changes": [{"category": "defence", "fact": "army", "source": "https://example.com/d"},
+                        {"category": "climate", "fact": "waste", "source": "https://example.com/c"}]}
+    line = runpy_.ask_line(item)
+    if " category=defence,climate " not in line:
+        bad.append(f"run.py ask_line: {line}")
+    one = runpy_.ask_line({"employer": "Acme Corp", "category": "climate", "fact": "waste", "question": "Q"})
+    if " category=climate" not in one:
+        bad.append(f"run.py ask_line, one change: {one}")
+    return bad
+
+
+# --- dashboard needs: a PIPELINE same_as that is no text --------------------------------------------------------------
+def same_list(old, root):
+    bad = []
+    home = copy(old, root, "c811s")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"][0]["jobs"][0].update(status="submitted", applied="2026-11-02")  # J1: sent, approved
+    write(path, data)
+    write(os.path.join(home, "apply", "pipeline.json"), {
+        "J1": {"stage": "approved", "date": "2026-11-10", "same_as": ["J3"]},
+        "J2": {"stage": "declined", "date": "2026-11-09", "why": "ethics", "same_as": ["J1"]}})
+    code, out, err = run(home, "records.py", "check")
+    lines = (out + err).splitlines()
+    if "Traceback" in err or any("cannot be read" in x for x in lines) \
+            or not any("same_as naming no PIPELINE entry: J1" in x for x in lines):
+        bad.append(f"records.py check: exit {code}, {[x for x in lines if 'same_as' in x or 'employer' in x]}, "
+                   f"{short(err)!r}")
+    import employerlib as el
+    try:
+        rows = el.excluded_list(jsenv.load(env_file(home)), [{"id": "J2", "company": "Beta Ltd", "status": "found"}],
+                                load(os.path.join(home, "apply", "pipeline.json")))
+    except TypeError as problem:
+        rows = [f"TypeError: {problem}"]
+    if [r.get("how") if isinstance(r, dict) else r for r in rows] != ["Withdrawn"]:
+        bad.append(f"employerlib.excluded_list: {rows}")
+    code, out, err = run(home, "build_app_folders.py")
+    if code or "Traceback" in err:
+        bad.append(f"build_app_folders.py: exit {code}, {short(err)!r}")
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=onsite", f"date={TODAY.isoformat()}")
+    steps = load(os.path.join(home, "apply", "pipeline.json"))["J1"].get("steps") or []
+    if code or "Traceback" in err or len(steps) != 1:
+        bad.append(f"track.py step add: exit {code}, steps {len(steps)}, {short(err)!r}")
+    return bad
+
+
+# --- dashboard needs, postings needs: the usage log through one lenient reader ----------------------------------------
+def usage_log(old, root):
+    bad = []
+    home = copy(old, root, "c811u")
+    with open(os.path.join(home, "job-search.env"), "a", encoding="utf-8") as f:
+        f.write("USAGE_SHARING=yes\n")
+    rows = [{"time": "2026-11-28T19:00:00", "step": "run", "result": "started", "note": ""},
+            {"time": "2026-11-28T19:40:00", "step": "run", "result": "ok", "note": ""},
+            {"time": "2026-11-29T19:00:00", "event": "report-drafted"}, ["no", "object"], {"step": "run"}]
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows) + "not json\n" + '{"time": "2026-11-30T19:0')
+    for argv in (("export_dashboard.py", os.path.join(root, "c811u-out")), ("export_dashboard.py", "--check"),
+                 ("usage.py", "last-run"), ("usage.py", "due"), ("usage.py", "run-due")):
+        code, out, err = run(home, *argv)
+        if code or "Traceback" in err:
+            bad.append(f"{' '.join(argv[:2])}: exit {code}, {short(err)!r}")
+    code, out, err = run(home, "usage.py", "last-run")
+    if out.strip() != "2026-11-28T19:00:00":
+        bad.append(f"usage.py last-run: {out.strip()!r}")
+    import export_dashboard
+    line = export_dashboard.run_line(jsenv.load(env_file(home)))
+    if "2026-11-28 19:00 to 19:40: finished" not in line:
+        bad.append(f"export_dashboard.run_line: {line!r}")
+    with open(os.path.join(SCRIPTS, "run.py"), encoding="utf-8") as f:
+        if "(last beat 2026-11-29T17:02:10+01:00)" not in f.read():
+            bad.append("run.py's docstring: the example beat has no offset")
+    return bad
+
+
+# --- documents needs: the pay table -----------------------------------------------------------------------------------
+def pay(old, root):
+    import contextlib
+    import io
+    import trackerlib
+    bad = []
+    home = copy(old, root, "c811p")
+    env = jsenv.load(env_file(home))
+    table = os.path.join(home, "apply", "pay-by-city.json")
+    for name, raw, want, said in (
+            ("no file", None, {}, ""),
+            ("a BOM", b"\xef\xbb\xbf" + json.dumps({"Rome": "60000 EUR gross a year"}).encode(),
+             {"Rome": "60000 EUR gross a year"}, ""),
+            ("a list", b'["Rome"]', {}, "apply/pay-by-city.json: no JSON object"),
+            ("no JSON", b'{"Rome": ', {}, "apply/pay-by-city.json: not readable as JSON (JSONDecodeError)")):
+        if raw is not None:
+            with open(table, "wb") as f:
+                f.write(raw)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                got = trackerlib.pay_table(env)[1]
+                trackerlib.pay_for(got, "Rome, Italy")
+            except Exception as problem:  # noqa: BLE001 - a traceback is the fault looked for
+                got = f"{type(problem).__name__}"
+        lines = err.getvalue().strip().splitlines()
+        if got != want or (said and (len(lines) != 1 or not lines[0].startswith(said))) or (not said and lines):
+            bad.append(f"{name}: {got!r}, stderr {lines}")
+    return bad
+
+
+# --- store needs, screen: tune keys a job as reposts does; a null place -----------------------------------------------
+class FakeRun:
+    def __init__(self, folder):
+        self.folder, self.data = folder, {"cache": os.path.join(folder, "cache")}
+        self.start = datetime.datetime.combine(TODAY, datetime.time()) - datetime.timedelta(days=7)
+
+    def file(self, name):
+        return os.path.join(self.folder, name)
+
+    def save(self):
+        pass
+
+
+def tune_keys(old, root):
+    import collect_postings as cp
+    import reposts
+    import tune
+    bad = []
+    for layout in ("old", "new"):
+        home = copy(old, root, "c811t" + layout)
+        home = to_new(home) if layout == "new" else home
+        env = jsenv.load(env_file(home))
+        os.makedirs(os.path.join(root, "c811t-run"), exist_ok=True)
+        ctx = tune.Context(env, FakeRun(os.path.join(root, "c811t-run")))
+        keys = {tk for (k, tk), job in ctx.by_job.items() if job.get("id") == "J1"}
+        want = {reposts.title_key("Engineer"), reposts.title_key("Senior Engineer")}
+        if keys != want:
+            bad.append(f"{layout}: J1 keyed by {sorted(map(sorted, keys))}")
+    home = copy(old, root, "c811tn")
+    env = jsenv.load(env_file(home))
+    ctx = tune.Context(env, FakeRun(os.path.join(root, "c811t-run")))
+    row = {"source": "greenhouse", "board": "acme", "query": "engineer"}
+    tune.install_cache = lambda run, offline: None
+    cp.answers = lambda r, x, begin, words: ["page"]
+    cp.parse = lambda source, board, text: [("Platform Engineer", "Acme Corp", None, "", "https://example.com/n1")]
+    try:
+        pool = tune.read_round(FakeRun(os.path.join(root, "c811t-run")), ctx, [{"rows": [row]}], True)
+        tune.run_candidate({"rows": [row]}, pool, ctx)
+    except Exception as problem:  # noqa: BLE001 - a traceback is the fault looked for
+        bad.append(f"a posting whose place is null: {type(problem).__name__}: {problem}")
+    return bad
+
+
+# --- screen F15, employers F1 in the workflow's args: no CV version, no prepared run; applied titles by employer ------
+def wargs(old, root):
+    bad = []
+    home = agency_home(old, root, "c811w", "old")
+    path = os.path.join(home, "apply", "targets.json")  # round 2: a sent job with no title adds no "" title
+    data = load(path)
+    data["companies"][-1]["jobs"].append({"id": "X5", "url": "https://example.com/x5", "status": "submitted",
+                                          "applied": "2026-11-06", "outcome": ""})
+    write(path, data)
+    out = os.path.join(root, "c811w-out")
+    search = os.path.join(out, "search.json")
+    write(search, {"companies": [
+        {"name": AGENCY_B, "jobs": [{"id": "N1", "title": "Platform Engineer", "url": "https://example.com/n1"}]},
+        {"name": "Acme Recruiting", "jobs": [{"id": "N2", "title": "Sourcer", "url": "https://example.com/n2"}]}]})
+    args = os.path.join(out, "args.json")
+    code, said, err = run(home, "workflow_args.py", "--search", search)
+    lines = [x for x in err.splitlines() if x.strip()]
+    if code != 1 or os.path.exists(args) or len(lines) != 1 or not lines[0].startswith("no CV version is built"):
+        bad.append(f"no CV, a run that prepares: exit {code}, args.json {os.path.exists(args)}, {lines}")
+    for name, more in (("--list", ("--search", search, "--list")), ("screens alone", ("--screen", "Gamma Inc",
+                                                                                      "--out", out))):
+        code, said, err = run(home, "workflow_args.py", *more)
+        if code or not os.path.exists(args):
+            bad.append(f"no CV, {name}: exit {code}, {short(err)!r}")
+        if os.path.exists(args):
+            os.remove(args)
+    write(os.path.join(home, "CVs", "versions", "1 Backend.json"), {"use": "made up"})
+    open(os.path.join(home, "CVs", "Jane-Doe-CV-Backend.pdf"), "wb").close()
+    code, said, err = run(home, "workflow_args.py", "--search", search)
+    titles = {c["name"]: c.get("applied_jobs") for c in load(args)["companies"]} if os.path.exists(args) else {}
+    if code or titles != {AGENCY_B: None, "Acme Recruiting": ["Platform Engineer"]}:
+        bad.append(f"a CV built: exit {code}, applied titles {titles}, {short(err)!r}")
+    return bad
+
+
+# --- store needs: the export: a row with no id, a view's own line, a title with no company ----------------------------
+def export(old, root):
+    bad = []
+    home = copy(old, root, "c811x")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"][0]["jobs"][0].update(status="submitted", applied="2026-11-02")  # J1 sent
+    data["companies"].append({"name": "", "jobs": [
+        {"id": "K1", "title": "Engineer", "url": "https://example.com/k1", "status": "submitted",
+         "applied": "2026-11-03", "outcome": ""}]})
+    write(path, data)
+    out = os.path.join(root, "c811x-out")
+    code, said, err = run(home, "build_app_folders.py")
+    if code:
+        return [f"build_app_folders.py: exit {code}, {short(err)!r}"]
+    code, said, err = run(home, "export_dashboard.py", out)
+    apps = {a["id"]: (a["company"], a["role"]) for a in load(os.path.join(out, "applications.json"))} \
+        if not code and os.path.exists(os.path.join(out, "applications.json")) else {}
+    if code or apps.get("K1") != ("", "Engineer") or apps.get("J1", ("",))[0] != "Acme Corp":
+        bad.append(f"a title with no company: exit {code}, K1 {apps.get('K1')}, J1 {apps.get('J1')}, {short(err)!r}")
+    data["companies"][2]["jobs"].append({"title": "No id", "url": "https://example.com/noid", "status": "found"})
+    write(path, data)
+    for argv in (("export_dashboard.py", out), ("export_dashboard.py", "--check", "--all"),
+                 ("sessions.py", "add", "local_x1", "name=Acme", "jobs=J1"), ("sessions.py", "show")):
+        code, said, err = run(home, *argv)
+        if code or "Traceback" in err:
+            bad.append(f"a row with no id, {argv[0]} {argv[1][-9:]}: exit {code}, {short(err)!r}")
+    data["companies"][2]["jobs"].pop()  # the row with no id out: the view's own line alone
+    write(path, data)
+    with open(os.path.join(home, "redact.txt"), "w", encoding="utf-8") as f:
+        f.write("# made up\n+43 660 0000000 => [phone]\n")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("REDACT_FILE=redact.txt\n")
+    code, said, err = run(home, "export_dashboard.py", "--check", "--all")
+    line = next((x for x in said.splitlines() if "the records' view failed" in x), "")
+    if code or "(REDACT_FILE line 2 is no regular expression (nothing to repeat): escape it or fix it)" not in line:
+        bad.append(f"a view that ends in its own line: exit {code}, {line!r}, {short(err)!r}")
+    return bad
+
+
+# --- documents needs: one CV name rule: check_setup, appview, build_cv ------------------------------------------------
+NAMES = ("".join(map(chr, (0x4A, 0x69, 0x159, 0xED, 0x20, 0x44, 0x76, 0x6F, 0x159, 0xE1, 0x6B))),  # Jiri Dvorak, accented
+         "".join(map(chr, (0x110, 0x6F, 0x72, 0x111, 0x65, 0x20, 0x44, 0x6F, 0x65))),  # Dorde Doe, with D-strokes
+         "Jane McDoe")
+
+
+def cv_names(old, root):
+    import appview as av
+    import build_cv
+    import profilelib as pl
+    bad = []
+    home = copy(old, root, "c811c")
+    write(os.path.join(home, "CVs", "versions", "1 Backend.json"), {"use": "made up"})
+    open(os.path.join(home, "CVs", "Jane-Doe-CV-Backend.pdf"), "wb").close()
+    # PERSON_NAME out first: the PDF's name comes from the profile's name, as build_cv.py gives it.
+    with open(env_file(home), encoding="utf-8") as f:
+        lines = [x for x in f if not x.startswith("PERSON_NAME=")]
+    with open(env_file(home), "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    code, out, err = run(home, "check_setup.py", "--all")
+    said = (out + err).splitlines()
+    if "Traceback" in err or "No PDF for 1 Backend.json" in out + err \
+            or not any(x.startswith("OK") and "CV versions - 1 found" in x for x in said):
+        bad.append(f"check_setup.py: exit {code}, {[x for x in said if 'CV' in x or 'Backend' in x]}")
+    # CR-005: a profile that cannot be read is one WARN line with the fault's kind; another fault is no silent "".
+    wrap = os.path.join(root, "c811c-wrap.py")
+    with open(wrap, "w", encoding="utf-8") as f:
+        f.write("import os, runpy, sys\n"
+                "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
+                "import profilelib\n"
+                "kind = {'os': OSError, 'bug': ZeroDivisionError}[sys.argv[2]]\n"
+                "def person(env):\n"
+                "    raise kind('made up')\n"
+                "profilelib.person = person\n"
+                "sys.argv = [sys.argv[1]] + sys.argv[3:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    for kind, want in (("os", "WARN  CV file names - the profile's name not read (OSError)"),
+                       ("bug", "ZeroDivisionError: made up")):
+        p = subprocess.run([sys.executable, "-I", wrap, os.path.join(SCRIPTS, "check_setup.py"), kind, "--env",
+                            env_file(home)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+        if want not in p.stdout + p.stderr:
+            bad.append(f"check_setup.py, profilelib.person raises {kind}: {short(p.stdout + p.stderr)!r}")
+    profile = os.path.join(home, "profile", "profile.json")
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    for name in NAMES:
+        data = load(profile)
+        data["person"]["name"] = name
+        write(profile, data)
+        env = jsenv.load(env_file(home))
+        st = jobstore.open(env)
+        prefix = av.Records(env, st.tracker(), {}, st).cv_prefix
+        built = build_cv.pdf_name("1 Backend.json", pl.person(env)["name"], env)
+        if not built.startswith(prefix) or (name == NAMES[0] and prefix != "Jiri-Dvorak-CV-"):
+            bad.append(f"{ascii(name)}: appview {prefix!r}, build_cv {built!r}")
+    return bad
+
+
+# --- documents needs: a lone surrogate is one line, nothing written ---------------------------------------------------
+def tree(home):
+    out = {}
+    for base, _, names in os.walk(home):
+        for name in names:
+            with open(os.path.join(base, name), "rb") as f:
+                out[os.path.relpath(os.path.join(base, name), home)] = f.read()
+    return out
+
+
+def surrogate(old, root):
+    import contextlib
+    import io
+    import recordlib
+    bad = []
+    lone = "Acme " + chr(0xD800)
+    for layout in ("old", "new"):
+        home = copy(old, root, "c811g" + layout)
+        home = to_new(home) if layout == "new" else home
+        env = jsenv.load(env_file(home))
+        before = tree(home)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                if layout == "old":
+                    data, base = recordlib.load(env, "logins", {"logins": []})
+                    data["logins"].append({"id": lone, "status": "signed-in"})
+                    recordlib.save(env, "logins", data, base, "s811")
+                else:
+                    st = jobstore.open(env, write="s811")
+                    row = st.find("J1")[1]
+                    job = st.full(row)
+                    job["prep"]["reason"] = lone
+                    st.put(row, job)
+                    st.save(["J1"])
+                code = 0
+            except SystemExit as problem:
+                code = problem.code
+                if isinstance(code, str):
+                    err.write(code + "\n")
+                    code = 1
+            except Exception as problem:  # noqa: BLE001 - a traceback is the fault looked for
+                code = type(problem).__name__
+        lines = err.getvalue().strip().splitlines()
+        changed = sorted(k for k in set(before) | set(tree(home)) if before.get(k) != tree(home).get(k)
+                         and not k.endswith(".lock"))
+        want = "apply/logins.json" if layout == "old" else "prep/J1.json"
+        if code != 1 or len(lines) != 1 or not lines[0].startswith(want + ": cannot be written (UnicodeEncodeError") \
+                or changed:
+            bad.append(f"{layout}: exit {code}, {lines}, files changed {changed}")
+    return bad
+
+
+# --- employers point 7: "employers": null; a search file with a BOM ---------------------------------------------------
+def null_employers(old, root):
+    bad = []
+    home = copy(old, root, "c811n")
+    checks = os.path.join(home, "apply", "employer-checks.json")
+    null = os.path.join(root, "c811n-null.json")
+    write(null, {"employers": None})
+    search = os.path.join(root, "c811n-search.json")
+    write(search, {"companies": [{"name": "Gamma Inc", "jobs": [{"id": "J3", "title": "Designer"}]}]}, bom=True)
+    for name, argv in (("check", ("employer.py", "check", "Acme Corp")),
+                       ("records.py check", ("records.py", "check")),
+                       ("record", ("employer.py", "record", "Acme Corp", "defence", "flagged", "level=direct",
+                                   "fact=Acme sells to an army", "source=https://example.com/d")),
+                       ("shared-update --from", ("employer.py", "shared-update", "--from", null)),
+                       ("merge --into", ("employer.py", "merge", null, "--into", null)),
+                       ("split", ("employer.py", "split")), ("split --apply", ("employer.py", "split", "--apply")),
+                       ("repair-clear", ("employer.py", "repair-clear")),
+                       ("repair-clear --apply", ("employer.py", "repair-clear", "--apply")),
+                       ("check --file with a BOM", ("employer.py", "check", "--file", search))):
+        write(checks, {"employers": None})
+        code, out, err = run(home, *argv)
+        if "Traceback" in err or (code and name != "records.py check") \
+                or (name == "check --file with a BOM" and "Gamma Inc" not in out):
+            bad.append(f"{name}: exit {code}, {short(out + err)!r}")
+    # CR-009: a companies that is a text or an object is no search file (one line, exit 1); null is none.
+    for value, want in (("Acme", 1), ({"name": "Acme"}, 1), (None, 0)):
+        write(search, {"companies": value})
+        code, out, err = run(home, "employer.py", "check", "--file", search)
+        if code != want or "Traceback" in err or (want and "is not a search file (companies is no list)" not in err):
+            bad.append(f"check --file, companies {value!r}: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- round 2, CR-001: one rule for "the same employer" in every key index ---------------------------------------------
+NAMES_ONE = ("Acme (Globex)", "Globex", "Acme", "Initech (Globex)", "Acme Recruiting (agency)", "Beta Staffing (agency)",
+             "Acme (Globex) (agency)", "Acme GmbH", "X", "", "Examplia (ashby)", "Examplia", "Nimbus (NBS)", "NBS")
+SAME_TITLE = "Platform Engineer"
+
+
+def globex_home(old, root, name, layout):
+    """Acme (Globex): G1 sent (grade high); Acme Recruiting (agency): A1 sent; Globex: G2 and Initech (Globex): G3,
+    skipped by a cut APPLY_FITS=normal no longer makes."""
+    home = copy(old, root, name)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("APPLY_FITS=normal\n")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    cut = "fit: not a high fit (APPLY_FITS=high): Go"
+    data["companies"] += [
+        {"name": "Acme (Globex)", "jobs": [{"id": "G1", "title": SAME_TITLE, "url": "https://example.com/g1",
+                                           "status": "submitted", "applied": "2026-11-02", "grade": "high",
+                                           "outcome": ""}]},
+        {"name": AGENCY_A, "jobs": [{"id": "A1", "title": "Recruiter", "url": "https://example.com/a1",
+                                     "status": "submitted", "applied": "2026-11-03", "outcome": ""}]},
+        {"name": "Globex", "jobs": [{"id": "G2", "title": SAME_TITLE, "url": "https://example.com/g2",
+                                     "status": "skipped", "date": "2026-11-04", "outcome": cut}]},
+        {"name": "Initech (Globex)", "jobs": [{"id": "G3", "title": SAME_TITLE, "url": "https://example.com/g3",
+                                               "status": "skipped", "date": "2026-11-05", "outcome": cut}]}]
+    write(path, data)
+    return to_new(home) if layout == "new" else home
+
+
+def one_rule(old, root):
+    import collect_postings as cp
+    import employerlib as el
+    import reposts
+    import tune
+    bad = []
+    postings = [("N1", "Globex", SAME_TITLE), ("N2", "Acme", SAME_TITLE), ("N3", "Initech (Globex)", SAME_TITLE),
+                ("N4", AGENCY_B, "Recruiter")]
+    for layout in ("old", "new"):
+        home = globex_home(old, root, "c811o" + layout, layout)
+        env = jsenv.load(env_file(home))
+        search = os.path.join(home, "search.json")
+        write(search, {"companies": [{"name": c, "jobs": [{"id": i, "title": t, "url": f"https://example.com/{i}"}]}
+                                     for i, c, t in postings]})
+        code, out, err = run(home, "reposts.py", search)
+        said = {x.split(" | ")[0]: x.split(" | ")[-1] for x in out.splitlines() if " | " in x}
+        if code or said != {"N1": "repost of G1", "N2": "repost of G1"}:
+            bad.append(f"{layout}: reposts.py: exit {code}, {said}, {short(err)!r}")
+        cp.ENV = env
+        tracked = cp.tracked_keys()
+        try:
+            twins = {i: next((tracked[(k, reposts.title_key(t))] for k in reposts.employer_keys(env, c, {}, "lookup")
+                              if (k, reposts.title_key(t)) in tracked), "") for i, c, t in postings}
+        except TypeError as problem:  # employer_keys of round 1 takes no side
+            twins = {"error": str(problem)}
+        if twins != {"N1": "G1", "N2": "G1", "N3": "", "N4": ""}:
+            bad.append(f"{layout}: collect_postings' tracked twins: {twins}")
+        try:
+            ctx = tune.Context(env, FakeRun(os.path.join(root, "c811o-run")))
+            known = {i: ctx.known({"id": i, "url": f"https://example.com/{i}", "title": t, "company": c})
+                     for i, c, t in postings}
+        except TypeError as problem:
+            known = {"error": str(problem)}
+        if known.get("N1") != "high" or known.get("N2") != "high" or known.get("N3") == "high" or known.get("N4"):
+            bad.append(f"{layout}: tune's known jobs: {known}")
+        code, out, err = run(home, "track.py", "reopen")
+        listed = [x.split(" | ")[0] for x in out.splitlines() if " | " in x]
+        if code or listed != ["G3"]:
+            bad.append(f"{layout}: track.py reopen lists {listed} (G2 is G1's job by its employer): exit {code}, "
+                       f"{short(out + err)!r}")
+    jobs = [{"id": "R1", "company": "Acme (Globex)", "title": "Engineer", "status": "submitted", "applied": "2026-11-01"},
+            {"id": "R2", "company": "Globex", "title": "Engineer", "status": "submitted", "applied": "2026-11-03"},
+            {"id": "R3", "company": "Initech (Globex)", "title": "Engineer", "status": "submitted",
+             "applied": "2026-11-04"}]
+    pairs = [(a, b["id"]) for a, b in reposts.repeat_pairs(jobs, {})]
+    if pairs != [("R1", "R2"), ("R2", "R3")]:  # round 3: R2, paired, stays an earlier job; Initech (Globex) is Globex
+        bad.append(f"repeat_pairs: {pairs}, not [('R1', 'R2'), ('R2', 'R3')]")
+    chain = [{"id": f"R{n}", "company": c, "title": "Engineer", "status": "submitted", "applied": f"2026-11-0{n}"}
+             for n, c in ((1, "Acme"), (2, "Acme (Globex)"), (3, "Globex"))]
+    pairs = [(a, b["id"]) for a, b in reposts.repeat_pairs(chain, {})]
+    if pairs != [("R1", "R2"), ("R2", "R3")]:
+        bad.append(f"repeat_pairs, Acme, Acme (Globex), Globex: {pairs}")
+    # CR-107: two jobs with no employer name are not one employer in tune.
+    home = copy(old, root, "c811oe")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"].append({"name": "", "jobs": [{"id": "Z1", "title": SAME_TITLE, "url": "https://example.com/z1",
+                                                    "status": "submitted", "applied": "2026-11-02", "grade": "high",
+                                                    "outcome": ""}]})
+    write(path, data)
+    ctx = tune.Context(jsenv.load(env_file(home)), FakeRun(os.path.join(root, "c811o-run")))
+    if ctx.known({"id": "N9", "url": "https://example.com/n9", "title": SAME_TITLE, "company": ""}):
+        bad.append("tune: a posting with no employer name is the known job of a job with none")
+    if not hasattr(el, "stored_keys"):
+        return bad + ["employerlib has no stored_keys and lookup_keys"]
+    wrong = [(a, b) for a in NAMES_ONE for b in NAMES_ONE
+             if el.same(a, b) != bool(el.stored_keys(a) & el.lookup_keys(b))]
+    if wrong:
+        bad.append(f"same(a, b) is not stored_keys(a) & lookup_keys(b) for {wrong[:4]}")
+    # CR-011 (b): the person's saved entries: a part in brackets alone joins no two (names.json holds every key).
+    employers = {AGENCY_A: {}}
+    index = el._Index(employers, {k: AGENCY_A for k in el.entry_keys(AGENCY_A, {})}, set())
+    if index.match(AGENCY_B)[1] == "exact" or index.match("Acme Recruiting")[1] != "exact":
+        bad.append(f"saved entries: {AGENCY_B} is {index.match(AGENCY_B)[1]}")
+    return bad
+
+
+# --- round 2, CR-002: new layout, a lone surrogate in a jobs.json row: no prep file written; the archive ----------------
+def surrogate_rows(old, root):
+    import contextlib
+    import io
+    bad = []
+    lone = "Lead " + chr(0xD800)
+    base = to_new(copy(old, root, "c811r"))
+    for how in ("save", "plan"):
+        home = copy(base, root, "c811r" + how)
+        env = jsenv.load(env_file(home))
+        before = tree(home)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                st = jobstore.open(env, write="s811")
+                row = st.find("J1")[1]
+                job = st.full(row)
+                job["title"] = lone
+                job["prep"]["reason"] = "changed"
+                st.put(row, job)
+                st.save(["J1"]) if how == "save" else st.plan(["J1"])
+                code = 0
+            except SystemExit as problem:
+                code = problem.code
+                if isinstance(code, str):
+                    err.write(code + "\n")
+                    code = 1
+        lines = err.getvalue().strip().splitlines()
+        after = tree(home)
+        changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".lock"))
+        if code != 1 or len(lines) != 1 or not lines[0].startswith("apply/jobs.json: cannot be written (Unicode") \
+                or changed:
+            bad.append(f"st.{how}: exit {code}, {lines}, files changed {changed}")
+    return bad + surrogate_archive(old, root, lone)
+
+
+def archived_home(old, root, name, field, lone):
+    """E1 and J2 archived (month 0000-00, no end date), the row of E1 holding the surrogate in field (an index
+    column: title; none: note); J3 then ended, so the next sweep moves it into this month's file."""
+    home = copy(old, root, name)
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"][3]["jobs"][0]["status"] = "excluded"
+    write(path, data)
+    home = to_new(home)
+    run(home, "records.py", "archive")
+    records = os.path.join(home, "apply")
+    month = nl.months(records)[0]
+    lines = nl.read_month(records, month)
+    next(x for x in lines if x["id"] == "E1")["row"][field] = lone
+    with open(nl.month_path(records, month), "wb") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in lines).encode("ascii"))
+    run(home, "track.py", "set", "J3", "excluded", "employer excluded: Gamma Inc")
+    return home, month
+
+
+def changed_files(before, after):
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and not k.endswith(".lock"))
+
+
+def surrogate_archive(old, root, lone):
+    """CR-002, CR-102: a sweep refuses only what it would write; a take-back encodes its month before jobs.json; a read
+    (records.py check) never says "cannot be written"."""
+    bad = []
+    for field, want in (("title", 1), ("note", 0)):
+        home, month = archived_home(old, root, "c811ra" + field, field, lone)
+        before = tree(home)
+        code, out, err = run(home, "records.py", "archive")
+        said = [x for x in (out + err).splitlines() if x.strip()]
+        changed = changed_files(before, tree(home))
+        if want and (code != 1 or "Traceback" in err or changed
+                     or not any(x.startswith("archive/index.tsv: cannot be written (Unicode") for x in said)):
+            bad.append(f"the sweep, a title in the index: exit {code}, {said[-2:]}, files changed {changed}")
+        if not want and (code or "Traceback" in err or "J3" not in out):
+            bad.append(f"the sweep, a note in a month it leaves alone: exit {code}, {said[-2:]}")
+    home, month = archived_home(old, root, "c811rt", "note", lone)
+    before = tree(home)
+    code, out, err = run(home, "records.py", "reopen", "J2")
+    said = [x for x in (out + err).splitlines() if x.strip()]
+    changed = changed_files(before, tree(home))
+    if code != 1 or changed or said != [f"archive/{month}.jsonl: cannot be written (UnicodeEncodeError: surrogates not "
+                                         f"allowed at character {said[0].split('character ')[-1].split(')')[0]}): "
+                                         "nothing written"]:
+        bad.append(f"a take-back from a month holding a surrogate: exit {code}, {said}, files changed {changed}")
+    home, month = archived_home(old, root, "c811rc", "title", lone)
+    code, out, err = run(home, "records.py", "check")
+    if "Traceback" in err or "cannot be written" in out + err or "check:" not in out + err:
+        bad.append(f"records.py check, a title in the archive: exit {code}, {short(out + err)!r}")
+    return bad + take_back_files(old, root, lone)
+
+
+def take_back_files(old, root, lone):
+    """Round 4, CR-202: a take-back checks exactly what its release writes: a month whose only taken job stays is not
+    checked; a kept second line of the taken id is; the index without the taken rows is."""
+    bad = []
+    home, month = archived_home(old, root, "c811rs", "note", lone)  # E1's line holds the surrogate, J2 is taken
+    records = os.path.join(home, "apply")
+    lines = nl.read_month(records, month)
+    j2 = next(x for x in lines if x["id"] == "J2")
+    try:  # J2's line holds a prep, its live row's prep_hash is one no file gives: it stays, the month is not written
+        nl.release_check(records, {"J2": (month, j2, {"prep_hash": "0" * 12})}, lambda job_id, want: False)
+    except SystemExit as problem:
+        bad.append(f"a month whose only taken job stays is checked: {problem.code}")
+    except TypeError as problem:  # a release_check of another shape (round 3's)
+        bad.append(f"release_check: {problem}")
+    # A second line of E1 (the taken id) holding the surrogate: release keeps it, so the take-back checks it.
+    home, month = archived_home(old, root, "c811r2", "note", "a note")
+    records = os.path.join(home, "apply")
+    lines = nl.read_month(records, month)
+    second = json.loads(json.dumps(next(x for x in lines if x["id"] == "E1")))
+    second["row"]["note"] = lone
+    with open(nl.month_path(records, month), "wb") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in lines + [second]).encode("ascii"))
+    before = tree(home)
+    code, out, err = run(home, "records.py", "reopen", "E1")
+    said = [x for x in (out + err).splitlines() if x.strip()]
+    changed = changed_files(before, tree(home))
+    if code != 1 or changed or len(said) != 1 or not said[0].startswith(f"archive/{month}.jsonl: cannot be written"):
+        bad.append(f"a kept second line of the taken id: exit {code}, {said}, files changed {changed}")
+    # An index cell of another job (J2's urls) holding the escape of a lone surrogate: the index is checked.
+    home, month = archived_home(old, root, "c811ri", "note", "a note")
+    index = os.path.join(home, "apply", "archive", "index.tsv")
+    with open(index, encoding="utf-8") as f:
+        rows = f.read().split("\n")
+    cells = rows[0].split("\t")
+    at, urls = cells.index("id"), cells.index("urls")
+    bs = chr(92)
+    for n, row in enumerate(rows[1:], 1):
+        part = row.split("\t")
+        if len(part) == len(cells) and part[at] == "J2":
+            part[urls] = '["https://example.com/' + bs + bs + 'ud800"]'
+            rows[n] = "\t".join(part)
+    with open(index, "w", encoding="utf-8", newline="") as f:
+        f.write("\n".join(rows))
+    before = tree(home)
+    code, out, err = run(home, "records.py", "reopen", "E1")
+    said = [x for x in (out + err).splitlines() if x.strip()]
+    changed = changed_files(before, tree(home))
+    if code != 1 or changed or len(said) != 1 or not said[0].startswith("archive/index.tsv: cannot be written"):
+        bad.append(f"an index cell of another job: exit {code}, {said}, files changed {changed}")
+    return bad
+
+
+
+# --- round 2, CR-006, CR-008, CR-011 (a), (c), (d): the masked view line, a categories list with no text, a text that
+# names an employer, a sent job with no title, a check that is no object -----------------------------------------------
+def round2_small(old, root):
+    import export_dashboard
+    import run as run_script
+    bad = []
+    home = copy(old, root, "c811m")
+    run(home, "build_app_folders.py")  # the index: the records' view runs
+    # Round 3, CR-103: a missing file named under the home folder itself (made up, never made), its name holding a pay
+    # figure: the line reads "~" for the home and "[private]" for the figure.
+    home_dir = os.path.expanduser("~")
+    gone = os.path.join(home_dir, "made-up-811 75000 EUR.txt")
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write(f"REDACT_FILE={gone}\n")
+    code, out, err = run(home, "export_dashboard.py", "--check", "--all")
+    line = next((x for x in out.splitlines() if "the records' view failed" in x), "")
+    spelled = {home_dir.lower(), home_dir.replace("\\", "/").lower()}
+    if code or "(REDACT_FILE names ~" not in line or any(s in line.lower() for s in spelled) or "75000" in line \
+            or "[private]" not in line:
+        bad.append(f"the view's line: exit {code}, {line!r}")
+    item = {"employer": "Acme Corp", "categories": [None], "question": "Q",
+            "changes": [{"category": "defence", "fact": "army", "source": "https://example.com/d"}]}
+    said = run_script.ask_line(item)
+    if " category=defence" not in said:
+        bad.append(f"run.py ask_line, categories [null]: {said}")
+    env = {"CALENDAR_COLOR": "3"}
+    jobs = [{"id": "J1", "company": AGENCY_A, "status": "submitted"},
+            {"id": "J2", "company": AGENCY_B, "status": "submitted"}]
+    pipe = {"J1": {"stage": "approved", "steps": [{"date": "2026-12-01", "name": "Call"}]}}
+    event = {"id": "a", "summary": "agency call", "colorId": "3", "start": {"date": "2026-12-01"}}
+    out = export_dashboard.calendar_checks(env, [event], jobs, pipe, "2026-11-20")
+    if not any("no event for J1" in x for x in out):
+        bad.append(f"a calendar event titled by a part in brackets alone is an employer's: {out}")
+    write(os.path.join(home, "apply", "employer-checks.json"),
+          {"employers": {"Acme Corp": {"checks": {"defence": "flagged", "climate": flagged("Acme dumps waste")}}}})
+    try:
+        os.environ["CENK_HOME"] = os.path.join(home, "profile")
+        export_dashboard.employer_view(jsenv.load(env_file(home)))("Acme Corp")
+    except (AttributeError, TypeError) as problem:
+        bad.append(f"the dashboard's discuss list, a check that is no object: {type(problem).__name__}")
+    code, out, err = run(home, "usage.py", "stats")
+    if code or "Traceback" in err:
+        bad.append(f"usage.py stats, a check that is no object: exit {code}, {short(err)!r}")
+    return bad
+
+
+# --- round 2, point 12: a usage log line that is not UTF-8 ----------------------------------------------------------
+def usage_bytes(old, root):
+    bad = []
+    home = copy(old, root, "c811b")
+    with open(os.path.join(home, "job-search.env"), "a", encoding="utf-8") as f:
+        f.write("USAGE_SHARING=yes\n")
+    rows = [{"time": "2026-11-28T19:00:00", "step": "run", "result": "started", "note": ""},
+            {"time": "2026-11-28T19:40:00", "step": "run", "result": "ok", "note": ""}]
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), "wb") as f:
+        f.write(json.dumps(rows[0]).encode() + b"\n" + b'{"time": "2026-11-28T19:10:00", "step": "x\xff"}\n'
+                + json.dumps(rows[1]).encode() + b"\n")
+    for argv in (("usage.py", "last-run"), ("usage.py", "due"), ("usage.py", "run-due"), ("usage.py", "report"),
+                 ("export_dashboard.py", "--check")):
+        code, out, err = run(home, *argv)
+        if code or "Traceback" in err:
+            bad.append(f"{' '.join(argv)}: exit {code}, {short(err)!r}")
+        elif argv[1] == "last-run" and (out.strip() != "2026-11-28T19:00:00"
+                                        or "apply/usage-log.jsonl: 1 line(s) not a JSON object: left out" not in err):
+            bad.append(f"usage.py last-run: {out.strip()!r}, {short(err)!r}")
+    import variants
+    try:
+        variants.usage_rows(jsenv.load(env_file(home)), strict=True)
+        bad.append("usage_rows strict: no ValueError")
+    except ValueError:
+        pass
+    return bad
+
+
+# --- round 2, point 13: a tracker row with no id in every reader; a lone surrogate in the writers outside recordlib ---
+def no_id(old, root):
+    bad = []
+    home = copy(old, root, "c811i")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["companies"][0]["jobs"][0].update(status="submitted", applied="2026-11-02")
+    data["companies"][2]["jobs"][0].update(status="account-needed", platform="Workday",  # J3 waits on Workday
+                                           url="https://acme.wd5.myworkdayjobs.com/en-US/careers/job/3")
+    data["companies"][2]["jobs"].append({"title": "No id", "url": "https://example.com/noid", "status": "found"})
+    data["companies"][3]["jobs"] += [{"title": "No id sent", "status": "submitted", "applied": "2026-11-05"},
+                                     {"title": "No id", "status": "account-needed", "platform": "Workday",
+                                      "url": "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/1"},
+                                     {"status": "excluded"}]
+    write(path, data)
+    search = os.path.join(home, "s.json")
+    write(search, {"companies": [{"name": "Acme Corp", "jobs": [{"id": "N1", "title": "Engineer"}]}]})
+    # Round 3, CR-104: each command ends 0 and still says what it must.
+    for argv, said in ((("questions.py", "build", os.path.join(home, "qout")), "open and"),
+                       (("build_app_folders.py",), "1 applications: {'pending': 1"),
+                       (("usage.py", "report"), "Report file: "),
+                       (("reposts.py", search), "N1 | Acme Corp | Engineer | repost of J1"),
+                       (("fetch_jd.py", "J1", "--text", search), "J1 "),
+                       (("export_dashboard.py", "--check"), "check: shape: tracker None has no id"),
+                       (("logins.py", "sync"), "1 sites"),
+                       (("records.py", "check"), "check: shape: tracker None has no id")):
+        code, out, err = run(home, *argv)
+        if code or "Traceback" in err or said not in out:
+            bad.append(f"{' '.join(argv[:2])}: exit {code}, {short(out + err)[-120:]!r}")
+            continue
+        if argv[0] == "usage.py":  # the sent job with an id is counted; the one with none is not
+            report = load(out.split("Report file: ")[1].split("; ")[0].strip())
+            if len(report.get("outcomes") or []) != 1:
+                bad.append(f"usage.py report: {len(report.get('outcomes') or [])} outcomes, not 1 (J1)")
+        if argv[0] == "logins.py":  # the account-needed row with no id is left out, J3 is kept
+            rows = load(os.path.join(home, "apply", "logins.json"))["logins"]
+            if [r.get("jobs") for r in rows] != [["J3"]]:
+                bad.append(f"logins.py sync: {[(r.get('id'), r.get('jobs')) for r in rows]}")
+    return bad
+
+
+def writers(old, root):
+    import contextlib
+    import io
+    import employerlib as el
+    import trackerlib as tl
+    bad = []
+    folder = os.path.join(root, "c811w2")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    lone = {"name": "Acme " + chr(0xD800)}
+    for name, write_it in (("employerlib.save_json", el.save_json), ("trackerlib.write_json", tl.write_json)):
+        target = os.path.join(folder, name + ".json")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                write_it(target, lone)
+                code = 0
+            except SystemExit as problem:
+                code = problem.code
+            except UnicodeEncodeError:
+                code = "UnicodeEncodeError"
+        left = sorted(os.listdir(folder))
+        if not (isinstance(code, str) and code.startswith(name + ".json: cannot be written (UnicodeEncodeError")) \
+                or left:
+            bad.append(f"{name}: {code!r}, files left {left}")
+        for f in left:
+            os.remove(os.path.join(folder, f))
+    return bad
+
+
+# --- round 3, CR-101: a text names an employer: its whole key, or a part in brackets no other employer holds ----------
+def named(old, root):
+    import employerlib as el
+    import export_dashboard as x
+    bad = []
+    env, since = {"CALENDAR_COLOR": "3"}, "2026-11-20"
+    step = {"stage": "approved", "steps": [{"date": "2026-12-01", "name": "Call"}]}
+    event = lambda summary: {"id": "a", "summary": summary, "colorId": "3", "start": {"date": "2026-12-01"}}  # noqa
+    for title, jobs, owned in (
+            ("Globex interview", [{"id": "J1", "company": "Acme (Globex)", "status": "submitted"}], True),
+            ("agency call", [{"id": "J1", "company": AGENCY_A, "status": "submitted"},
+                             {"id": "J2", "company": AGENCY_B, "status": "submitted"}], False),
+            ("agency call", [{"id": "J1", "company": AGENCY_A, "status": "submitted"}], True)):
+        out = x.calendar_checks(env, [event(title)], jobs, {"J1": step}, since)
+        if any("no event for J1" in line for line in out) == owned:
+            bad.append(f"calendar: {title!r} with {[j['company'] for j in jobs]}: {out}")
+    session = {"id": "s1", "name": "s1", "state": "ready", "title": "Ready \u00b7 Globex prep", "date": "", "due": "",
+               "jobs": []}
+    jobs = [{"id": "J1", "company": "Acme (Globex)", "status": "submitted"}]
+    out = x.session_checks({}, [session], jobs, {"J1": dict(step, stage="pending")}, "2026-11-20", None)
+    if not any("the title names Acme (Globex) and it has no jobs" in line for line in out):
+        bad.append(f"a session titled Globex prep: {out}")
+    mu = "M" + chr(0xFC) + "ller"
+    if not hasattr(el, "named_in"):
+        return bad + ["employerlib.named_in: none"]
+    for text, company, others, want in (
+            (f"Interview at {mu}", f"{mu} GmbH", (), True), ("Globex prep", "Acme (Globex)", ("Globex Labs",), True),
+            ("Globex prep", "Acme (Globex)", ("Initech (Globex)",), False), ("Eta dinner", "Eta", (), False),
+            ("Alphabeta lunch", "Beta", (), False)):
+        if el.named_in(text, company, others) != want:
+            bad.append(f"named_in({text!r}, {company!r}, {others}): not {want}")
+    if not el.named_in("Eta dinner", "Eta", (), shortest=1):
+        bad.append("named_in with shortest=1: Eta is not named")
+    # Round 4, CR-201: the same employer under another name takes no bracket part away. J1 at "Globex" ended, J2 at
+    # "Acme (Globex)" with a step that day: "Globex interview" is the event of both.
+    jobs = [{"id": "J1", "company": "Globex", "status": "submitted"},
+            {"id": "J2", "company": "Acme (Globex)", "status": "submitted"}]
+    pipe = {"J1": {"stage": "rejected", "date": "2026-11-18"}, "J2": step}
+    out = x.calendar_checks(env, [event("Globex interview")], jobs, pipe, since)
+    if any("which ended" in line or "no event for J2" in line for line in out):
+        bad.append(f"calendar, Globex and Acme (Globex): {out}")
+    both = ("Acme (Globex)", "Acme GmbH (Globex)")
+    if not all(el.named_in("Globex interview", c, both) for c in both):
+        bad.append("named_in: two spellings of one employer take the bracket part from each other")
+    if el.named_in("Globex interview", "Acme (Globex)", both + ("Initech (Globex)",)):
+        bad.append("named_in: Initech (Globex) among others no longer takes globex away")
+    return bad
+
+
+# --- round 3, point 9 and 10: write_file's tmp is its process's own; a quoted line is masked by one helper -----------
+def tmp_writers(old, root):
+    import export_dashboard as x
+    import recordlib
+    bad = []
+    folder = os.path.join(root, "c811tw")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    target = os.path.join(folder, "shared.json")
+    child = os.path.join(folder, "b.py")
+    with open(child, "w", encoding="utf-8") as f:
+        f.write(f"import os, sys\nsys.path.insert(0, {SCRIPTS!r})\nimport recordlib\n"
+                "def refused(*a):\n    raise OSError(13, 'held by another program')\n"
+                "os.replace = refused\n"
+                f"try:\n    recordlib.write_file({target!r}, 'B')\nexcept OSError:\n    pass\n")
+    real = os.replace
+
+    def replace_after_b(src, dst):  # writer B, another process, writes the same file and fails meanwhile
+        subprocess.run([sys.executable, "-I", child], check=False)
+        return real(src, dst)
+    old_tmp = target + ".4242.tmp"  # a killed writer's tmp, old: removed by the next write
+    open(old_tmp, "w").close()
+    os.utime(old_tmp, (time.time() - 3600, time.time() - 3600))
+    os.replace = replace_after_b
+    try:
+        recordlib.write_file(target, "A")
+    except OSError as problem:
+        bad.append(f"writer A: {type(problem).__name__}")
+    finally:
+        os.replace = real
+    held = None
+    if os.path.exists(target):
+        with open(target, encoding="utf-8") as f:
+            held = f.read()
+    left = sorted(n for n in os.listdir(folder) if n.endswith(".tmp"))
+    if held != "A" or left:
+        bad.append(f"two writers of one file: the file holds {held!r}, tmp files left {left}")
+    env = jsenv.load(env_file(copy(old, root, "c811tw-home")))
+    home_dir = os.path.expanduser("~")
+    said = x.own_line(env, SystemExit(f"records.py check: {os.path.join(home_dir, 'made-up 75000 EUR.txt')} is gone"))
+    if said != "records.py check: ~" + os.sep + "made-up [private].txt is gone" or x.own_line(env, KeyError("x")):
+        bad.append(f"export_dashboard.own_line: {said!r}")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s811() { "$PY" -I "$T/s811.py" "$@"; }
+s811two() { s811 "$1" "$3" "$4" && s811 "$2" "$3" "$4"; }
+mkhome "$T/h811o" old
+mkdir -p "$T/k811"
+use "$T/h811o"
+check "0.81.1 hunt store F3: an archived row with an older fault is taken back by reopen, step add and set" \
+    s811 takeback "$T/h811o" "$T/k811"
+check "0.81.1 hunt employers F1: a part in brackets alone joins no two employers in check, q, list, reposts, repeats" \
+    s811 brackets "$T/h811o" "$T/k811"
+check "0.81.1 hunt employers review 1: a decision covers its category on the dashboard, in usage stats and run.py's ask" \
+    s811 covered "$T/h811o" "$T/k811"
+check "0.81.1 hunt dashboard needs: a PIPELINE same_as that is a list names no entry in check, the exclusions, step, folders" \
+    s811 same_list "$T/h811o" "$T/k811"
+check "0.81.1 hunt dashboard needs: a cut or broken usage log line is left out by the export and usage.py; run.py's help" \
+    s811 usage_log "$T/h811o" "$T/k811"
+check "0.81.1 hunt documents needs: the pay table with a BOM is read; a list or no JSON is one line and no table" \
+    s811 pay "$T/h811o" "$T/k811"
+check "0.81.1 hunt store needs, screen: tune keys a job by its own and its prepared title; a null place is no traceback" \
+    s811 tune_keys "$T/h811o" "$T/k811"
+check "0.81.1 hunt screen F15, employers F1: no CV version built, no run that prepares; applied titles by the employer" \
+    s811 wargs "$T/h811o" "$T/k811"
+check "0.81.1 hunt store needs: the export passes a row with no id, prints a view's own line, splits a title with no company" \
+    s811 export "$T/h811o" "$T/k811"
+check "0.81.1 hunt documents needs: check_setup names a CV's PDF as build_cv does; appview's CV prefix is build_cv's" \
+    s811 cv_names "$T/h811o" "$T/k811"
+check "0.81.1 hunt documents needs: a value with a lone surrogate is one line naming the file, nothing written, both layouts" \
+    s811 surrogate "$T/h811o" "$T/k811"
+check "0.81.1 hunt employers point 7: \"employers\": null reads as none in every reader; check --file reads a BOM" \
+    s811 null_employers "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 2 CR-001: one rule for the same employer: reposts, twins, tune, the cut list, repeats, saved entries" \
+    s811 one_rule "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 2 CR-002: a lone surrogate in a jobs.json row or a month line: one line, no prep or month written" \
+    s811 surrogate_rows "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 2: the view's line masked; ask_line's null category; a text names an employer; a check no object" \
+    s811 round2_small "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 2 point 12: a usage log line that is not UTF-8 is a broken line, no traceback; strict: ValueError" \
+    s811 usage_bytes "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 2 point 13: a tracker row with no id in every reader; a lone surrogate in the other writers" \
+    s811two no_id writers "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 3 CR-101: a title names an employer by its whole key, or a part in brackets no other holds" \
+    s811 named "$T/h811o" "$T/k811"
+check "0.81.1 hunt round 3 points 9, 10: write_file's tmp is its own; a stale one goes; a quoted line is masked" \
+    s811 tmp_writers "$T/h811o" "$T/k811"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

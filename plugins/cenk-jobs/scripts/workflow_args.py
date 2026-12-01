@@ -20,7 +20,9 @@
         saved form (questions_files: {job id: file}, from the jobs' questions_file; none on a list run), which the
         fit prompt's second version names beside the texts. No readable profile: the parts are
         written without the person's facts and stderr says so once, as career_view.py facts does. A part's file
-        that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)".
+        that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)". A
+        run that prepares applications (not --list, not screens alone) with no CV version built (career_view.py cvs
+        lists none): one line, exit 1, no args.json.
         --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
         passes it with quick and its lookup line.
     workflow_args.py --search <file> --list [--fit-model sonnet|opus|opus-max] [--script <run.js>]
@@ -216,15 +218,15 @@ def main():
         sys.exit("career_view.py cvs: its output is no JSON list")
 
     st = jobstore.open(env)
-    applied = {}
+    # (employer, title) of each job sent; an employer's own picked by el.same (0.81.1: a part in brackets alone,
+    # "(agency)", joined two employers' titles).
+    applied = []
     for company, job in st.pairs():
         if job.get("status") == "submitted" or job.get("applied"):
-            for k in el.keys(job.get("company") or company.get("name", "")):
-                applied.setdefault(k, []).append(job.get("title", ""))
+            applied.append((job.get("company") or company.get("name", ""), str(job.get("title") or "")))
     for job in st.archived():  # the archived jobs from the index alone (0.78.0); none on the old layout
         if job.get("status") == "submitted" or job.get("applied"):
-            for k in el.keys(job.get("company") or ""):
-                applied.setdefault(k, []).append(job.get("title", ""))
+            applied.append((job.get("company") or "", str(job.get("title") or "")))
 
     employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
     no_typed = []
@@ -255,7 +257,7 @@ def main():
             known[name] = {"checks": view["checks"]}
         if free.get("verdict") == "undecided":
             entry.update(quick=True, lookup=str(free.get("why", ""))[:240])
-        titles = sorted({t for k in el.keys(name) for t in applied.get(k, [])})
+        titles = sorted({t for company, t in applied if t and el.same(name, company)})  # a job with no title: none
         if titles:
             entry["applied_jobs"] = titles[:10]
         passed.append(entry)
@@ -291,6 +293,11 @@ def main():
             known[name] = {"checks": view["checks"]}
         passed.append(entry)
 
+    # A run that prepares applications needs a CV version built (0.81.1: it started with "cvs": [], and the fit prompt
+    # listed none); a list run and a run of screens alone prepare nothing.
+    if not cvs and not listed and any(not e.get("screen_only") for e in passed):
+        sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
+                 "again; args.json not written")
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
         "person": opts.get("--person") or pl.person(env)["name"],

@@ -94,14 +94,20 @@ def text(data):
     return recordlib._text(data, STYLE)
 
 
+def utf8(value, where):
+    """recordlib.utf8: a lone surrogate is one line naming where, before any file is written (0.81.1)."""
+    return recordlib.utf8(value, where)
+
+
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()[:12]
 
 
-def write(path, data):
+def write(path, data, where=None):
     """Write data whole through a tmp file and a replace; a file already holding the same bytes is left as it is. A
-    write or a replace that fails leaves no tmp file."""
-    raw = text(data).encode("utf-8")
+    write or a replace that fails leaves no tmp file. where: the file's name in a fault line (default its own name,
+    never the full path)."""
+    raw = utf8(text(data), where or os.path.basename(path))
     try:
         with open(path, "rb") as fh:
             if fh.read() == raw:
@@ -753,15 +759,15 @@ def convert(st_old, target, codes=None):
         if job_id in pipeline:
             form = form._replace(entry=copy.deepcopy(pipeline[job_id]))
         if prep_file is not None:
-            form = form._replace(prep_hash=digest(text(prep_file).encode("utf-8")))
+            form = form._replace(prep_hash=digest(utf8(text(prep_file), prep_rel(job_id))))
             preps[job_id] = prep_file
         jobs[job_id] = to_stored(form)
     processes = {k: item_of(v, k) for k, v in pipeline.items() if not k.startswith("_") and k not in jobs}
     if processes:
         data["processes"] = processes
     data["jobs"] = jobs
-    files = {prep_path(target, job_id): text(p).encode("utf-8") for job_id, p in preps.items()}
-    files[os.path.join(target, "jobs.json")] = text(data).encode("utf-8")
+    files = {prep_path(target, job_id): utf8(text(p), prep_rel(job_id)) for job_id, p in preps.items()}
+    files[os.path.join(target, "jobs.json")] = utf8(text(data), "jobs.json")
     held = []
     for path, raw in files.items():
         try:
@@ -876,7 +882,7 @@ def prep_bytes(records, job_id, content):
                 return path, None, digest(held), ""
         except ValueError as problem:
             note = f"{prep_rel(job_id)} was no valid JSON ({syntax(problem)}): written anew from the job's prep"
-    raw = text(content).encode("utf-8")
+    raw = utf8(text(content), prep_rel(job_id))
     return path, raw, digest(raw), note
 
 
@@ -943,31 +949,35 @@ def updated(data, pairs, entries, staged, records, snap, snap_entries):
     return out, preps
 
 
-def save(env, base, old, new, preps, script, ids=(), write=True):
+def save(env, base, old, new, preps, script, ids=(), write=True, was=None):
     """Write a change of the new layout, in the order of design 15's 2.7: the base of jobs.json checked (STALE, exit
     3: no file written); the changed rows checked against the schema (REFUSED, exit 1: no file written); each prep
     file whose content changed (tmp plus replace); then jobs.json through recordlib.save (one change-log line naming
     apply/jobs.json and the changed ids; equal data: no write). A cut between the files leaves a prep file newer than
     its row: every read goes on, records.py check names it (prep), and the command run again heals it. Returns the
-    new fingerprint; write=False: the prep files only, and jobs.json's write for recordlib.save_many (plan)."""
+    new fingerprint; write=False: the prep files only, and jobs.json's write for recordlib.save_many (plan). was:
+    {id: archived row} of the jobs taken back (0.81.1): each is checked only where the command changed it."""
     path = recordlib.path(env, "jobs")
     # One writer at a time (0.81.0): the base check and the last file are one step; another writer waits, then STALE.
     with recordlib.locked(env, path):
         recordlib.check_base(env, "jobs", base)
         if new != old:
-            problems, _ = recordlib.diff("jobs", old, new)
+            problems, _ = recordlib.diff("jobs", old, new, was)
             if problems:
                 for problem in problems:
                     sys.stderr.write(f"REFUSED: {recordlib.shown(env, path)}: {problem}\n")
                 raise SystemExit(1)
+        # jobs.json's text before the first prep file (0.81.1: a lone surrogate in a row refused jobs.json after its
+        # prep file was written): one line, nothing written, also for plan.
+        utf8(text(new), recordlib.shown(env, path))
         for prep_file, raw, note in preps.values():
             if note:
                 print(note, file=sys.stderr)
             if raw is not None:
                 write_raw(prep_file, raw)
         if not write:
-            return ("jobs", new, base, ids)
-        return recordlib.save(env, "jobs", new, base, script, ids)
+            return ("jobs", new, base, ids, was)
+        return recordlib.save(env, "jobs", new, base, script, ids, was=was)
 
 
 # --- the archive (0.78.0): ended jobs out of jobs.json ----------------------------------------------------------------
@@ -1092,8 +1102,21 @@ def line_text(line):
     return json.dumps(line, ensure_ascii=False)
 
 
-def month_bytes(lines):
-    return "".join(line_text(line) + "\n" for line in lines).encode("utf-8")
+def month_bytes(lines, month=None):
+    """A month file's bytes; a lone surrogate is one line naming archive/<month>.jsonl (recordlib.utf8)."""
+    return utf8("".join(line_text(line) + "\n" for line in lines),
+                month_rel(month) if month else f"{ARCHIVE_DIR}/ (a month file)")
+
+
+def release_check(records, taken, gives=None):
+    """Before a take-back writes jobs.json (0.81.1): the files release will write, as release_plan gives them, encoded
+    (each month it rewrites, the index without the taken rows), so a lone surrogate there ends in one line, nothing
+    written. taken and gives: release_plan's."""
+    _, months_, index = release_plan(records, taken, gives)
+    for month, (_, _, keep) in months_.items():
+        month_bytes(keep, month)
+    if index is not None:
+        index_bytes(index[0])
 
 
 def line_fault(line, rel, n):
@@ -1187,9 +1210,14 @@ def _uncell(text_cell):
     return re.sub(r"\\(.)", lambda m: {"t": "\t", "n": "\n", "r": "\r"}.get(m.group(1), m.group(1)), text_cell)
 
 
-def index_bytes(rows):
+def index_text(rows):
+    """The index file's text (index_bytes encodes it; a reader compares texts, records.py check)."""
     lines = ["\t".join(INDEX_COLUMNS)] + ["\t".join(_cell(r[c]) for c in INDEX_COLUMNS) for r in rows]
-    return ("\n".join(lines) + "\n").encode("utf-8")
+    return "\n".join(lines) + "\n"
+
+
+def index_bytes(rows):
+    return utf8(index_text(rows), f"{ARCHIVE_DIR}/{INDEX}")
 
 
 def index_of(by_month):
@@ -1259,7 +1287,7 @@ def write_month(records, month, lines, held):
     """archive/<month>.jsonl as these lines, written when its bytes differ (a month with no line left: its file is
     written empty, never deleted), then read back and compared line by line. held: the bytes the caller read (None:
     no file); a file that is no longer those bytes is STALE (exit 3), nothing written."""
-    raw = month_bytes(lines)
+    raw = month_bytes(lines, month)
     path = month_path(records, month)
     try:
         with open(path, "rb") as fh:
@@ -1415,7 +1443,7 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
         if job_id not in live or job_id in conflicts or line.get("prep") is None or not want \
                 or file_gives(records, job_id, want):
             continue
-        raw = text(line["prep"]).encode("utf-8")
+        raw = utf8(text(line["prep"]), prep_rel(job_id))
         if not os.path.exists(prep_path(records, job_id)) and digest(raw) == want \
                 and not prep_fault(line["prep"], job_id):
             restore[job_id] = raw
@@ -1440,6 +1468,16 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
         month = date[:7]
         by_month.setdefault(month, []).append(line)
         moved[job_id] = month
+    # Every file's text before the first write (0.81.1): a lone surrogate in a line, an index cell or a row of
+    # jobs.json is one line, and nothing is written (before, the month file was written and the index ended in a
+    # traceback).
+    for month in by_month:  # the months this sweep writes (below), not the others it read
+        if by_month[month] != held.get(month, ([], None))[0] or held.get(month, ([], None))[1] is None:
+            month_bytes(by_month[month], month)
+    index_bytes(index_of(by_month))
+    if moving:
+        utf8(text(dict(data, jobs={k: v for k, v in live.items() if k not in moving})),
+             recordlib.shown(env, recordlib.path(env, "jobs")))
     for job_id, raw in restore.items():  # before its line goes: the prep content is then in the prep file again
         write_raw(prep_path(records, job_id), raw)
         with open(prep_path(records, job_id), "rb") as fh:
@@ -1536,15 +1574,17 @@ def salvage_index(records):
     return rows, unread
 
 
-def release(records, taken):
-    """The take-back's last two writes (2.7 row 5). taken: {job id: (month, its line, its live row)}, now live in
-    jobs.json. Only their months are read: each written without that line (STALE when it moved since it was read),
-    read back; then the index without their rows (STALE the same way; a missing index stays missing). A line that
-    holds a prep stays while the prep file on disk does not give the live row's prep_hash. Returns the ids whose
-    lines stayed so."""
+def release_plan(records, taken, gives=None):
+    """What release writes, read and decided once (0.81.1: release_check encodes the same): (stay, {month: (lines,
+    raw, keep)} of each month it rewrites, (index rows, the index's bytes) or None). taken: {job id: (month, its line,
+    its live row)}. A line that holds a prep stays while the prep file does not give the live row's prep_hash
+    (gives(id, hash): default the file on disk; a take-back about to write the prep file passes what it will hold).
+    In a month only the taken line itself goes, once per id; a second line of the id and every other line stay."""
+    gives = gives or (lambda job_id, want: file_gives(records, job_id, want))
     stay = sorted(i for i, (_, line, row) in taken.items() if line.get("prep") is not None and row.get("prep_hash")
-                  and not file_gives(records, i, row["prep_hash"]))
+                  and not gives(i, row["prep_hash"]))
     gone_ids = {i: v for i, v in taken.items() if i not in stay}
+    months_ = {}
     for month in sorted({m for m, _, _ in gone_ids.values()}):
         lines, raw = read_month_raw(records, month)
         keep, gone = [], set()
@@ -1555,7 +1595,8 @@ def release(records, taken):
                 continue
             keep.append(line)
         if keep != lines:
-            write_month(records, month, keep, raw)
+            months_[month] = (lines, raw, keep)
+    index = None
     path = index_path(records)
     if gone_ids and os.path.exists(path):
         with open(path, "rb") as fh:
@@ -1567,5 +1608,19 @@ def release(records, taken):
                 gone.add(row["id"])
                 continue
             rows.append(row)
-        write_index_rows(records, rows, held)
+        index = (rows, held)
+    return stay, months_, index
+
+
+def release(records, taken):
+    """The take-back's last two writes (2.7 row 5). taken: {job id: (month, its line, its live row)}, now live in
+    jobs.json. Only their months are read: each written without that line (STALE when it moved since it was read),
+    read back; then the index without their rows (STALE the same way; a missing index stays missing). A line that
+    holds a prep stays while the prep file on disk does not give the live row's prep_hash (release_plan). Returns
+    the ids whose lines stayed so."""
+    stay, months_, index = release_plan(records, taken)
+    for month, (_, raw, keep) in months_.items():
+        write_month(records, month, keep, raw)
+    if index is not None:
+        write_index_rows(records, index[0], index[1])
     return stay

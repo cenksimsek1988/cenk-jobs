@@ -323,10 +323,8 @@ def main():
         print(" | ".join(str(x).replace(" | ", " / ") for x in (name, out[name]["verdict"], out[name]["why"],
                                                                  out[name].get("item", ""), f"{out[name]['seconds']} s")))
     if record and cache_path:
-        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-        with open(cache_path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(cache, fh, ensure_ascii=False, indent=1)
-        os.replace(cache_path + ".tmp", cache_path)
+        import recordlib
+        recordlib.write_file(cache_path, json.dumps(cache, ensure_ascii=False, indent=1))
     if opts.get("--out"):
         with open(opts["--out"], "w", encoding="utf-8", newline="\n") as fh:
             json.dump(out, fh, ensure_ascii=False, indent=1)

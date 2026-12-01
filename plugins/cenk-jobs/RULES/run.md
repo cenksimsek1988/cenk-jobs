@@ -54,7 +54,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   Two lines say what the folders lag, from names alone: `<n> jobs changed since the last build of the folders`
   and `folders not in the index: <n> (not on the page)`. A folder with no job id, and a second folder of one job,
   are on the page only without an index. A records' view that fails (a `REDACT_FILE` gone, a detail file half
-  written) is one line, `the records' view failed (<error>)`, and the folders are read for that export.
+  written) is one line, `the records' view failed (<its own line, else the error's kind>)`, and the folders are read
+  for that export. Example: `the records' view failed (REDACT_FILE line 2 is no regular expression ...)`.
 - Without an index (a tree an older build made, or one that cannot be read) it reads the folders, and only then
   prints the lines of a folder that lags the records: `duplicate folders`, `stale folders`, `folder stage`,
   `<n> steps in PIPELINE, <m> in its folder`. Example: `check: folder stage: J3 is in pending/, the records say

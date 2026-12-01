@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profilelib  # noqa: E402
+import recordlib  # noqa: E402
 from trackerlib import (applied_on, expand_company, is_company_shape, is_open,  # noqa: E402
                         load_settings, note_key, pipeline_entry, step_done, waits_on_person)
 
@@ -78,19 +79,10 @@ def folder_of(root, jobs, job_id):
 
 
 def write_index(root, jobs, built):
-    """The whole index at once: a temporary file, then a replace, so a reader never sees half of it."""
-    path = index_path(root)
-    try:
-        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"version": INDEX_VERSION, "built": built, "jobs": jobs}, f, ensure_ascii=False, indent=1,
-                      sort_keys=True)
-        os.replace(path + ".tmp", path)
-    except OSError:  # no temporary file is left behind; the caller says the index was not written
-        try:
-            os.remove(path + ".tmp")
-        except OSError:
-            pass
-        raise
+    """The whole index at once: a temporary file, then a replace, so a reader never sees half of it
+    (recordlib.write_file: no temporary file is left behind; the caller says the index was not written)."""
+    recordlib.write_file(index_path(root), json.dumps({"version": INDEX_VERSION, "built": built, "jobs": jobs},
+                                                      ensure_ascii=False, indent=1, sort_keys=True))
 
 
 def fingerprint(*parts):
@@ -208,7 +200,8 @@ class Records:
         """The PIPELINE entry the folder shows; a shared one ("same_as") gives the stage, date and reason, and the
         steps stay in the application that owns them."""
         info = pipeline_entry(self.pipeline, job_id)
-        return {k: v for k, v in info.items() if k != "steps"} if info.get("same_as") else info
+        shared = isinstance(info.get("same_as"), str) and info.get("same_as")  # a list names no process (0.81.1)
+        return {k: v for k, v in info.items() if k != "steps"} if shared else info
 
     def cv_sent(self, job, prep):
         """The CV recorded on the job wins, then the one its note names (a note may say another CV was sent than the
@@ -264,7 +257,8 @@ class Records:
 
     def steps(self, stage, info):
         """The steps the overview lists: an approved job's own, none for one that shares another's process."""
-        return list(enumerate(info.get("steps") or [], 1)) if stage == "approved" and not info.get("same_as") else []
+        shared = isinstance(info.get("same_as"), str) and info.get("same_as")
+        return list(enumerate(info.get("steps") or [], 1)) if stage == "approved" and not shared else []
 
     def step_line(self, n, step, links=""):
         """One step's line in the overview's Hiring steps; links: the build's links to the step's files."""

@@ -127,7 +127,7 @@ if args[0] == "remove":
     if key not in rows:
         sys.exit(f"no login {login_id!r}: `logins.py show` lists them")
     waiting = sorted(set(rows[key].get("jobs") or []) | {
-        j["id"] for j in st.jobs("live") if j.get("status") == "account-needed" and login_of(j) == key})
+        j["id"] for j in st.jobs("live") if j.get("id") and j.get("status") == "account-needed" and login_of(j) == key})
     if waiting:
         sys.exit(f"{login_id} is kept: {len(waiting)} job(s) wait on it ({', '.join(waiting[:5])})")
     del rows[key]
@@ -174,7 +174,7 @@ elif args[0] == "sync":
                       key=lambda r: (len(str(r.get("name") or r["id"])), r["id"])):
         same_site.setdefault(site_key(row), row["id"])
     for job in st.jobs("live"):
-        if job.get("status") == "account-needed":
+        if job.get("status") == "account-needed" and job.get("id"):  # a row with no id waits on nothing (0.81.1)
             login = named.get(workday_host(*job_urls(job))) or login_of(job)
             if not login:
                 continue  # no site named yet (a job board that only forwards): export_dashboard.py --check names it

@@ -120,10 +120,7 @@ def pid_of(url):
 
 
 def write_json(path, data, indent=1):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=indent)
-    os.replace(path + ".tmp", path)
+    recordlib.write_file(path, json.dumps(data, ensure_ascii=False, indent=indent))
 
 
 def read_json(path, default=None):
@@ -236,9 +233,7 @@ def install_cache(run, offline):
             run.save()  # the count survives a stop mid-round, so the next round keeps to the limit
         # An empty answer is read again next time, never kept as the answer.
         if text.strip():
-            with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
-            os.replace(path + ".tmp", path)
+            recordlib.write_file(path, text)
         return text
     cp.get = get
     cp.paced_fetch = lambda source, url: cp.fetch(url)  # the pacing is the cache's, per host
@@ -267,20 +262,27 @@ class Context:
             name = job.get("company") or company.get("name", "")
             for u in job_urls(job):
                 self.by_link.setdefault(link_key(u), job)
-            title = self.st.title(job)
-            for k in self.employer_keys(name):
-                self.by_job.setdefault((k, reposts.title_key(title)), job)
+            # The job's own title and its prepared one, as reposts and collect_postings key it (0.81.1: the own one
+            # alone, a third rule).
+            for tk in reposts.Index.title_keys(job, self.st.full, self.st.title if self.st.layout == "new" else None):
+                for k in self.employer_keys(name, "stored"):
+                    self.by_job.setdefault((k, tk), job)
         self.rule_set = el.rules(env)
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
 
-    def employer_keys(self, name):
-        if name not in self.keys:
-            self.keys[name] = sorted(reposts.employer_keys(self.env, name, {})) or [str(name or "").lower()]
-        return self.keys[name]
+    def employer_keys(self, name, side):
+        """reposts.employer_keys of a side ("stored" for a tracked job, "lookup" for a posting), read once. A job
+        with no employer name has no key: two such jobs are not one employer, as employerlib.same("", "") says
+        (0.81.1: both had the key "")."""
+        if (name, side) not in self.keys:
+            self.keys[(name, side)] = sorted(reposts.employer_keys(self.env, name, {}, side))
+        return self.keys[(name, side)]
 
     def job_of(self, post):
-        """(employer key, title key): one job, however many links it has."""
-        return f"{self.employer_keys(post['company'])[0]}|{' '.join(sorted(reposts.title_key(post['title'])))}"
+        """(employer key, title key): one job, however many links it has. The employer's first whole key (0.81.1: the
+        first of every key, which could be a part in brackets that two employers share)."""
+        whole = sorted(el.name_keys(post["company"] or "")[0]) or [str(post["company"] or "").lower()]
+        return f"{whole[0]}|{' '.join(sorted(reposts.title_key(post['title'])))}"
 
     def text_path(self, post):
         return os.path.join(self.texts_dir, post["id"] + ".md")
@@ -327,7 +329,7 @@ class Context:
     def _known(self, post):
         job = self.by_link.get(link_key(post["url"]))
         if job is None:
-            for k in self.employer_keys(post["company"]):
+            for k in self.employer_keys(post["company"], "lookup"):
                 job = self.by_job.get((k, reposts.title_key(post["title"])))
                 if job is not None:
                     break
@@ -383,11 +385,14 @@ def read_round(run, ctx, cands, offline):
             continue
         n = 0
         for t, c, p, d, u in parsed:
+            # A null title or place ("name": null) is "", as collect_postings reads it (0.81.1: a traceback in wanted).
+            t, c, p, u = (str(x or "") for x in (t, c, p, u))
             if not u or not t or (d and d < since):
                 continue
             post = pool.setdefault(pid_of(u), {"id": pid_of(u), "url": u, "title": t,
                                                "company": cp.employer_of(row, c), "place": p,
-                                               "places": cp.PLACES_OF.get(u, []), "date": d, "rows": [],
+                                               "places": [str(x) for x in cp.PLACES_OF.get(u, []) if x], "date": d,
+                                               "rows": [],
                                                "found_by": cp.found_by(row)})
             if key not in post["rows"]:
                 post["rows"].append(key)

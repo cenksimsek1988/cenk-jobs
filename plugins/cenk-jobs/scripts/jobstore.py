@@ -1009,7 +1009,20 @@ class NewStore(Store):
                         and (new.get("jobs") or {}).get(job_id, {}).get("prep_hash"):
                     path, raw, _, note = nl.prep_bytes(self._records(), job_id, content)
                     preps[job_id] = (path, raw, note)
-            done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, write)
+            # Each job taken back is compared with its archive line's row (0.81.1): an older fault there is no fault
+            # of this write, as for a live row; the parts the command changed are checked.
+            was = {i: self._arch[i][2] for i in self._taken if i in self._arch}
+            # The files the release will write (its months, the index), encoded before jobs.json (0.81.1): a lone
+            # surrogate there is one line, nothing written. A prep file this write makes counts as on disk.
+            rows = new.get("jobs") or {}
+
+            def gives(job_id, want):
+                if job_id in preps and preps[job_id][1] is not None:
+                    return nl.digest(preps[job_id][1]) == want
+                return nl.file_gives(self._records(), job_id, want)
+            nl.release_check(self._records(), {i: (m, self._arch[i][4], rows.get(i) or {})
+                                               for i, m in self._taken.items() if i in self._arch}, gives)
+            done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, write, was)
         except nl.Refused as problem:
             sys.exit(f"REFUSED: {recordlib.shown(self.env, jobs_path(self.env))}: {problem}")
         return new, done
@@ -1131,14 +1144,17 @@ class NewStore(Store):
             self._release()
 
     def plan(self, ids=(), before=()):
-        """[("jobs", data, base, ids)] for recordlib.save_many, after the changed prep files are written. before:
-        [(kind, base)] of the other files of that save_many, checked first, so no prep file is written for a write
-        save_many would refuse as STALE (the old side checks them in save_many itself)."""
+        """[("jobs", data, base, ids, was)] for recordlib.save_many (was: the archive rows of the jobs taken back),
+        after the changed prep files are written. before: [(kind, base)] or [(kind, base, data)] of the other files
+        of that save_many, checked first, so no prep file is written for a write save_many would refuse: STALE by
+        the base, a lone surrogate in data (0.81.1); the old side checks them in save_many itself."""
         self._writer()
         self._load("tracker")
         recordlib.check_base(self.env, "jobs", self.base())
-        for kind, base in before:
+        for kind, base, *data in before:
             recordlib.check_base(self.env, kind, base)
+            if data:
+                recordlib.encodable(self.env, kind, data[0])
         self._loose()
         settled = self._settle(self._entries)
         ids = [i for i in ids if i not in settled]

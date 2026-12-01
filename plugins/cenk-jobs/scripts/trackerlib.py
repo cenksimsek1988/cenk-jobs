@@ -617,13 +617,24 @@ def job_urls(job):
 
 def pay_table(env):
     """(path, {city: figure}) of PAY_TABLE (default apply/pay-by-city.json): the person's private pay figure per city,
-    each worked out once from their pay rule. Example: {"Vienna": "75000 EUR gross a year"}."""
+    each worked out once from their pay rule. Example: {"Vienna": "75000 EUR gross a year"}.
+    No file: {}. A file saved with a BOM is read; one that cannot be read, or holds no JSON object, is one line on
+    stderr naming it, and the caller goes on without a table (0.81.1: {} in silence, or a traceback for a list)."""
     path = env.path("PAY_TABLE") if env.get("PAY_TABLE") else os.path.join(env.home, "apply", "pay-by-city.json")
     try:
-        with open(path, encoding="utf-8") as fh:
-            return path, json.load(fh)
-    except (OSError, ValueError):
+        with open(path, encoding="utf-8-sig") as fh:
+            table = json.load(fh)
+    except FileNotFoundError:
         return path, {}
+    except (OSError, ValueError) as problem:
+        print(f"{recordlib.shown(env, path)}: not readable as JSON ({type(problem).__name__}): no pay table read",
+              file=sys.stderr)
+        return path, {}
+    if not isinstance(table, dict):
+        print(f"{recordlib.shown(env, path)}: no JSON object of city -> pay figure: no pay table read",
+              file=sys.stderr)
+        return path, {}
+    return path, table
 
 
 def pay_for(table, location):
@@ -847,11 +858,8 @@ def read_detail(tracker_path, row):
 
 
 def write_json(path, data, indent=2):
-    """tmp plus os.replace, like every write of the tracker."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=indent)
-    os.replace(path + ".tmp", path)
+    """tmp plus os.replace, like every write of the tracker (recordlib.write_file: a lone surrogate is one line)."""
+    recordlib.write_file(path, json.dumps(data, ensure_ascii=False, indent=indent))
 
 
 def write_detail(path, detail):

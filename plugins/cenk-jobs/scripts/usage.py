@@ -64,6 +64,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
 import jsenv  # noqa: E402
+import variants  # noqa: E402
 from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
 import cli  # noqa: E402
 
@@ -93,10 +94,9 @@ now = datetime.datetime.now().replace(microsecond=0)
 
 
 def events():
-    if not os.path.exists(LOG):
-        return []
-    with open(LOG, encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    """The log's rows with a time, read by variants.usage_rows (0.81.1: a line cut while written was a traceback
+    here)."""
+    return [r for r in variants.usage_rows(env)[1] if isinstance(r.get("time"), str)]
 
 
 def ensure_install():
@@ -256,9 +256,11 @@ def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
                 continue
             target = discuss
             found = []
+            # As questions.py asks (0.81.1): a check that counts, in a category no decision of the person's covers.
+            covered = el.decisions_in_force(env, company)[1]
             for c, k in checks.items():
                 s = rule_set["categories"].get(c)
-                if k.get("status") != "flagged" or s is None:
+                if not el.counts(k) or s is None or c in covered:
                     continue
                 level = el.level_of(k)  # the second check's own level when there is one
                 if level != "none" and el.act_for(s, level) == "discuss":
@@ -293,7 +295,9 @@ def report():
     logins = el.load_json(env.path("LOGINS") if env.get("LOGINS") else "", {"logins": []})
     note = st.note_key
     jobs = st.jobs("all")
-    sent = [(j, applied_on(j, note)) for j in jobs if j.get("status") == "submitted" or j.get("id") in pipeline]
+    # A row with no id is no application here (0.81.1: a KeyError; records.py check names it).
+    sent = [(j, applied_on(j, note)) for j in jobs
+            if j.get("id") and (j.get("status") == "submitted" or j["id"] in pipeline)]
     sent = [(j, d) for j, d in sent if d]
     weeks = collections.Counter(week(d) for _, d in sent)
     if sent:

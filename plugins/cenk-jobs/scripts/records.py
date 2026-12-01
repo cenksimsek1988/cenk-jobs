@@ -332,7 +332,8 @@ def links(jobs, records):
     if strays:
         out.append(f"links: PIPELINE entries of no tracker job: {listed(strays)}")
     shared = [f"{pid} ({entry['same_as']})" for pid, entry in sorted(entries.items())
-              if isinstance(entry, dict) and entry.get("same_as") and entry["same_as"] not in entries]
+              if isinstance(entry, dict) and entry.get("same_as")
+              and (not isinstance(entry["same_as"], str) or entry["same_as"] not in entries)]
     if shared:
         out.append(f"links: same_as naming no PIPELINE entry: {listed(shared)}")
     repeats = [f"{j['id']} ({j['repeat_of']})" for j in jobs if j.get("repeat_of") and j["repeat_of"] not in ids]
@@ -407,9 +408,9 @@ def employer(env, jobs, pipeline):
     out, open_jobs = [], [j for j in jobs if (j.get("status") or "") not in ("submitted",) + ENDED_STATUS]
     for row in excluded:
         names = row.get("names") or [row["id"]]
-        keys = set().union(*(el.keys(n) for n in names))
         group = row["employer"].endswith(" and its group")
-        hits = [j["id"] for j in open_jobs if el.keys(j.get("company") or "") & keys
+        # One employer by el.same (0.81.1): a part in brackets alone never joins two ("Acme (agency)", "Beta (agency)").
+        hits = [j["id"] for j in open_jobs if any(el.same(j.get("company") or "", n) for n in names)
                 or (group and el.covered_by(j.get("company") or "", names))]
         if hits:
             since = f", since {row['since']}" if row.get("since") else ""
@@ -502,7 +503,7 @@ def prep(env, data):
     if twice:
         out.append(f"archive: {len(twice)} id(s) on two archive lines: {listed(twice)} -> kept as they are: compare "
                    "them by hand")
-    if not lost and (by_month or index) and nl.index_bytes(nl.index_of(by_month)) != nl.index_bytes(index):
+    if not lost and (by_month or index) and nl.index_text(nl.index_of(by_month)) != nl.index_text(index):
         out.append("archive: the index is not the month files' own -> records.py archive --reindex")
     files = [n for n in files if n not in of_archived]
     orphans = [n for n in files if n not in named]

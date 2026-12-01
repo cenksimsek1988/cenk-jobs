@@ -272,10 +272,11 @@ def context(rec, job_id):
 
 def open_rows(rec, employer=None):
     """The jobs that are not ended, or one employer's rows (ended ones too): [(id, status, grade, employer, title)]."""
-    wanted = el.keys(employer) if employer else None
+    wanted = employer or None
+    # One employer by el.same (0.81.1): a part in brackets alone never joins two ("Acme (agency)", "Beta (agency)").
     return [(j["id"], str(j.get("status") or ""), rec.grade(j), str(j.get("company") or ""), cut(j.get("title"), 50))
             for j in (rec.live if wanted is None else rec.live + rec.archived())  # 0.78.0: the index's too
-            if (wanted is not None and el.keys(str(j.get("company") or "")) & wanted)
+            if (wanted is not None and el.same(str(j.get("company") or ""), wanted))
             or (wanted is None and not rec.over(j))]
 
 
@@ -327,7 +328,7 @@ def queue(rec):
             # the batch, and held in a line, so that it is seen. Before: in the batch.
             held.append((shown[row["id"]], f"held: {job['id']} | {employer} | to-apply, its fit is no apply"))
             continue
-        if any(el.keys(name) & el.keys(employer) for name in uncounted):
+        if any(el.same(name, employer) for name in uncounted):
             held.append((shown[row["id"]], f"held: {job['id']} | {employer} | its limit cannot be counted: the "
                          "archive's index cannot be read (records.py archive --reindex)"))
             continue

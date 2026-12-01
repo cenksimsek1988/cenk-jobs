@@ -1142,7 +1142,7 @@ def tracked_keys():
         if j.get("status") == "closed" or (j.get("status") == "skipped" and choices.setting_cut(note, ENV, j)):
             continue
         tk = reposts.title_key(j.get("title", ""))
-        for k in reposts.employer_keys(ENV, j.get("company", ""), {}):
+        for k in reposts.employer_keys(ENV, j.get("company", ""), {}, "stored"):
             out.setdefault((k, tk), j.get("id", ""))
     return out
 
@@ -1362,17 +1362,18 @@ def main():
         print(" | ".join((p["company"], p["title"], p["location"], p["date"] or "-", p["url"], p["found_by"])))
     left = {}  # posting id -> why it is left out of the funnel; recorded "skipped" with --add
     # The same job from two sources in one run (the same employer and title): one screen, not two.
-    # Any shared employer key counts ("Acme" and "Acme GmbH"), as for reposts; a posting with no employer name is
-    # never taken for another one.
+    # The same employer by employerlib.same ("Acme" and "Acme GmbH"; "Globex" and "Acme (Globex)"), as for reposts; a
+    # posting with no employer name is never taken for another one.
     first = {}
     for p in new:
         tk = reposts.title_key(p["title"])
-        keys = [(k, tk) for k in reposts.employer_keys(ENV, p["company"], {})]
+        keys = [(k, tk) for k in reposts.employer_keys(ENV, p["company"], {}, "lookup")]
         twin = next((first[k] for k in keys if k in first), "")
         if twin:
             left[p["id"]] = f"the same job as {twin} (found twice this run)"
         else:
-            first.update({k: p["id"] for k in keys})
+            for k in reposts.employer_keys(ENV, p["company"], {}, "stored"):
+                first.setdefault((k, tk), p["id"])  # the first posting keeps a key (0.81.1)
     if opts.get("--out"):
         raw = (ENV.get("MAX_NEW_PER_RUN") or "30").strip().lower()
         if raw != "unlimited" and not raw.isdecimal():
@@ -1383,7 +1384,7 @@ def main():
         backlog = [dict(id=j["id"], title=j.get("title", ""), company=j.get("company", ""), url=j.get("url", ""),
                         location=j.get("location", ""), date=j.get("date", ""), found_by=j.get("found_by", ""),
                         search=j.get("search", ""), unread=j.get("unread", ""))
-                   for j in held.jobs()
+                   for j in held.jobs() if j.get("id")  # a row with no id is no backlog job (0.81.1)
                    # Any finder (0.47.0; before, only "script:" ones: a job added by track.py add --file or
                    # by hand reached no run). track.py reopen: from its "reopened" day on (--per-day paces
                    # them); the field stays on the row, so a reopened job left found and unprepared comes back
@@ -1411,7 +1412,7 @@ def main():
         for p in new:
             if p["id"] not in left:
                 tk = reposts.title_key(p["title"])
-                twin = next((tracked[(k, tk)] for k in reposts.employer_keys(ENV, p["company"], {})
+                twin = next((tracked[(k, tk)] for k in reposts.employer_keys(ENV, p["company"], {}, "lookup")
                              if (k, tk) in tracked), "")
                 if twin and twin != p["id"]:
                     left[p["id"]] = f"the same job as {twin} (already in the tracker)"

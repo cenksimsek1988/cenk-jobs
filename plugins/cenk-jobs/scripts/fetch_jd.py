@@ -368,7 +368,7 @@ def main(argv):
             sys.exit(f"--text: {options['--text']} is not readable: {problem}")
     env = jsenv.load(options.get("--env"), __file__)
     st = jobstore.open(env)  # a posting to prepare: the live jobs
-    jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live")}
+    jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live") if j.get("id")}  # an id-less row: none
     scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
     postings = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
     d = datetime.date.today()

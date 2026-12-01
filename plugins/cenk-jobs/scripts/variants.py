@@ -49,6 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import recordlib  # noqa: E402
 from trackerlib import DETAILS, flat_jobs  # noqa: E402,F401
 import cli  # noqa: E402
 
@@ -83,20 +84,24 @@ def variants_file(env):
 
 def usage_rows(env, strict=False):
     """(path, rows) of the usage log. A line that is no JSON object is left out: a cut last line (a write stopped
-    mid-line) silently, any other named once on stderr. strict (run.py start, which cannot tell then whether a run is
-    open): a line that is no JSON raises ValueError, as before."""
+    mid-line) silently, any other named once on stderr. A line that is not UTF-8 is such a line (0.81.1: a
+    UnicodeDecodeError ended every reader). strict (run.py start, which cannot tell then whether a run is open): a
+    line that is no JSON, or not UTF-8, raises ValueError, as before."""
     path = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
     if not os.path.isfile(path):
         return path, []
-    with open(path, encoding="utf-8") as fh:
-        lines = [line for line in fh if line.strip()]
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if raw.startswith(b"\xef\xbb\xbf"):  # a BOM
+        raw = raw[3:]
+    lines = [line for line in raw.split(b"\n") if line.strip()]
     if strict:
-        return path, [json.loads(line) for line in lines]
+        return path, [json.loads(line.decode("utf-8")) for line in lines]
     rows, broken = [], 0
     for n, line in enumerate(lines, 1):
         try:
-            row = json.loads(line)
-        except ValueError:
+            row = json.loads(line.decode("utf-8"))
+        except ValueError:  # no JSON, or not UTF-8 (UnicodeDecodeError is a ValueError)
             row = None
             if n == len(lines):
                 continue  # a cut last line
@@ -105,7 +110,7 @@ def usage_rows(env, strict=False):
         else:
             broken += 1
     if broken:
-        print(f"{path}: {broken} line(s) not a JSON object: left out", file=sys.stderr)
+        print(f"{recordlib.shown(env, path)}: {broken} line(s) not a JSON object: left out", file=sys.stderr)
     return path, rows
 
 

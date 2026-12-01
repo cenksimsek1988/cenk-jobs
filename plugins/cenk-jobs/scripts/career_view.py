@@ -167,10 +167,8 @@ if len(args) == 2 and args[0] == "pay":
         for key in [k for k in table if k.lower() == args[1].lower()]:
             del table[key]  # one key per city, whatever its case
         table[args[1]] = set_to
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-            json.dump(table, f, ensure_ascii=False, indent=1)
-        os.replace(path + ".tmp", path)
+        import recordlib
+        recordlib.write_file(path, json.dumps(table, ensure_ascii=False, indent=1))
     figure = next((v for k, v in table.items() if k.lower() == args[1].lower()), "")
     print(figure or f"no figure for {args[1]}: work it out from the pay rule, then --set it")
     sys.exit(0)

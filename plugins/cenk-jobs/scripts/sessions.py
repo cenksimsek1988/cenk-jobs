@@ -187,7 +187,7 @@ def steps_left(session):
 def ranked(data, jobs, pipeline, today):
     """Every session as a row with its rank (1.. for the ones that wait on the person, 0 for the others), date and
     why it stands there: the waiting ones in the order to answer them, then the ones that work alone, then done."""
-    by_id = {j["id"]: j for j in jobs}
+    by_id = {j["id"]: j for j in jobs if j.get("id")}  # a tracker row with no id is no job here (0.81.1)
     explicit = {sid: n for n, sid in enumerate(data.get("order") or [])}
     rows = []
     for s in data.get("sessions") or []:
@@ -354,7 +354,7 @@ def job_ids(env, value):
     """The ids of a jobs= value; the script ends on one the tracker does not know."""
     ids = [j for j in value.split(",") if j]
     st = jobstore.open(env)
-    tracked = {j["id"] for j in st.jobs()}
+    tracked = {j["id"] for j in st.jobs() if j.get("id")}
     if any(j not in tracked for j in ids):  # an archived job's id too, from the index (0.78.0): asked only then
         tracked |= {j["id"] for j in st.archived()}
     unknown = [j for j in ids if j not in tracked]

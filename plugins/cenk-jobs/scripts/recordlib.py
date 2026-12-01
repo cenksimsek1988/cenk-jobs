@@ -284,9 +284,57 @@ def _text(data, style):
     return text + (newline if final else "")
 
 
-def save(env, kind, data, base, script, ids=(), indent=2):
-    """Write data as the kind's file when its base is unchanged; returns the new fingerprint (see the module doc)."""
-    return save_many(env, [(kind, data, base, ids)], script, indent)[0]
+def utf8(text, where):
+    """A text's UTF-8 bytes. A lone surrogate (a JSON escape such as \\ud800, which no UTF-8 file holds) ends in one
+    line naming where, exit 1, before anything is written (0.81.1: a UnicodeEncodeError traceback at the write, a
+    tmp file left). Every writer of a record or a JSON file of the plugin takes its bytes here. Example:
+    "apply/logins.json: cannot be written (UnicodeEncodeError: surrogates not allowed at character 41): nothing
+    written"."""
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError as problem:
+        raise SystemExit(f"{where}: cannot be written (UnicodeEncodeError: {problem.reason} at character "
+                         f"{problem.start}): nothing written")
+
+
+def write_file(path, text, where=None):
+    """A file written whole outside the records' save (employerlib.save_json, trackerlib.write_json, questions.py's
+    own answer keys): its bytes first (utf8: a lone surrogate is one line naming where, default the file's own name,
+    exit 1, nothing written), then a tmp of this process, <file>.<pid>.tmp, and a replace; the tmp removed on any
+    fault (0.81.1: a UnicodeEncodeError mid-write left the tmp; one <file>.tmp for every writer, so one that failed
+    removed another's). A killed writer's tmp of the file is removed once BARE_TMP_AGE seconds old (_sweep with
+    held=False: no lock is held here, so a fresh one may be another writer's this moment); the folder is listed once
+    a process (a tune run writes a cache file a posting)."""
+    raw = utf8(text, where or os.path.basename(path))
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    if folder not in _LISTED:
+        try:
+            _LISTED[folder] = set(os.listdir(folder))
+        except OSError:
+            _LISTED[folder] = set()
+    _sweep(path, held=False, names=_LISTED[folder])
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(raw)
+        os.replace(tmp, path)
+    except BaseException:
+        _remove(tmp)
+        raise
+
+
+def encodable(env, kind, data):
+    """utf8 on a kind's data as a write would hold it: a check before a writer writes files ahead of save_many
+    (jobstore's plan writes prep files first)."""
+    utf8(json.dumps(data, ensure_ascii=False), shown(env, path(env, kind)))
+
+
+def save(env, kind, data, base, script, ids=(), indent=2, was=None):
+    """Write data as the kind's file when its base is unchanged; returns the new fingerprint (see the module doc).
+    was: {id: row} to compare with for ids the file lacks (0.81.1: an archived job taken back is checked only in the
+    parts the command changed, as a live row is)."""
+    return save_many(env, [(kind, data, base, ids, was)], script, indent)[0]
 
 
 BARE_TMP_AGE = 60.0  # see _sweep
@@ -294,15 +342,16 @@ REPLACE_TRIES = 20  # Windows: a reader, a scanner or Drive's sync holding the f
 
 
 def save_many(env, writes, script, indent=2):
-    """writes: [(kind, data, base, ids)]. Every base and every change is checked before the first write. Each file's
-    lock is held from the base check to its log line (0.81.0: two writers that overlapped both passed the check)."""
+    """writes: [(kind, data, base, ids)] or [(kind, data, base, ids, was)] (was: as save's). Every base and every
+    change is checked before the first write. Each file's lock is held from the base check to its log line (0.81.0:
+    two writers that overlapped both passed the check)."""
     with locked(env, *(path(env, kind) for kind, *_ in writes)):
         return _save_many(env, writes, script, indent)
 
 
 def _save_many(env, writes, script, indent):
     plans = []
-    for kind, data, base, ids in writes:
+    for kind, data, base, ids, *was in writes:
         file = path(env, kind)
         raw = _read(file)
         if _sha(raw) != base:
@@ -311,13 +360,15 @@ def _save_many(env, writes, script, indent):
         if raw and old == data:  # nothing changed: no write, no log line (seen: questions.py flushed it unchanged)
             plans.append((file, None, base))
             continue
-        problems, changed_ids = diff(kind, old, data)
+        problems, changed_ids = diff(kind, old, data, was[0] if was else None)
         if problems:
             for p in problems:
                 sys.stderr.write(f"REFUSED: {shown(env, file)}: {p}\n")
             raise SystemExit(1)
         every = sorted({str(i) for i in ids} | set(changed_ids))
-        plans.append((file, _text(data, _style(raw, indent)), every))
+        text = _text(data, _style(raw, indent))
+        utf8(text, shown(env, file))  # a lone surrogate: one line, before the first tmp (0.81.1)
+        plans.append((file, text, every))
     # Every tmp first, then the replaces one after another: a fault before the first replace writes nothing.
     writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, _ in plans if text is not None]
     made = []
@@ -394,20 +445,25 @@ def _replace(env, tmp, file, written):
         raise SystemExit(code)
 
 
-def _sweep(file):
-    """The tmp files of earlier writers of this file that were killed before their replace: <file>.<pid>.tmp (run
-    under its lock, so no other writer's own tmp is in use), and a bare <file>.tmp once BARE_TMP_AGE seconds old: a
-    release before 0.81.0 wrote one, and scripts that write outside recordlib and its lock (employerlib.save_json,
-    trackerlib, questions.py) still do, so a fresh one may be another script's write this moment."""
+_LISTED = {}  # write_file: a folder -> its names at its first write in this process
+
+
+def _sweep(file, held=True, names=None):
+    """The tmp files of earlier writers of this file that were killed before their replace: <file>.<pid>.tmp (held:
+    run under its lock, so no other writer's own tmp is in use; held=False, write_file's: once BARE_TMP_AGE seconds
+    old), and a bare <file>.tmp once BARE_TMP_AGE seconds old: a release before 0.81.0 wrote one, and the writers
+    outside recordlib's save wrote one before 0.81.1, so a fresh one may be another script's write this moment."""
     folder, name = os.path.split(file)
     try:
-        names = os.listdir(folder)
+        names = os.listdir(folder) if names is None else list(names)
     except OSError:
         return
     for other in names:
         try:
-            if re.fullmatch(re.escape(name) + r"\.\d+\.tmp", other) or other == name + ".tmp" \
-                    and time.time() - os.path.getmtime(os.path.join(folder, other)) > BARE_TMP_AGE:
+            pid_tmp = re.fullmatch(re.escape(name) + r"\.\d+\.tmp", other)
+            old = (pid_tmp or other == name + ".tmp") \
+                and time.time() - os.path.getmtime(os.path.join(folder, other)) > BARE_TMP_AGE
+            if (pid_tmp and held) or old:
                 os.remove(os.path.join(folder, other))
         except OSError:
             pass
@@ -472,28 +528,34 @@ def rows(kind, data):
     return out
 
 
-def diff(kind, old, new):
-    """(faults in the changed parts, the ids of the rows that changed, were added or were removed)."""
+def diff(kind, old, new, was=None):
+    """(faults in the changed parts, the ids of the rows that changed, were added or were removed). was: {id: row}
+    compared with for an id old lacks (an archived job taken back): its id counts as changed, its row is checked only
+    where it differs from was's."""
     if kind == "career":  # the master record: its "rows" are its top-level keys; their names are logged, no value
-        was, now = (old if isinstance(old, dict) else {}), (new if isinstance(new, dict) else {})
+        prior, now = (old if isinstance(old, dict) else {}), (new if isinstance(new, dict) else {})
         meta = now.get("meta")
         # At schema 2 (0.65.0) the parts a write changed are checked against career.schema.json; schema 1 has none.
         root = schema(kind) if isinstance(meta, dict) and meta.get("schema") == 2 else None
-        problems = [f"{where}: {message}" for where, message in changed(was, now, root, root, "career")] if root else []
-        return problems, sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
+        problems = [f"{where}: {message}" for where, message in changed(prior, now, root, root, "career")] if root else []
+        return problems, sorted(k for k in set(prior) | set(now) if prior.get(k) != now.get(k))
     before, after = rows(kind, old), rows(kind, new)
     ids = [i for i in before if i not in after]
     problems = []
     sch = schema(kind)
     for rid, row in after.items():
-        was = before.get(rid, _MISSING)
-        if was == row:
+        held = before.get(rid, _MISSING)
+        if held == row:
             continue
         ids.append(rid)
+        if held is _MISSING and isinstance(was, dict) and rid in was:
+            held = was[rid]
+            if held == row:
+                continue
         node = sch["$defs"]["company"] if rid.startswith("company:") and kind == "tracker" else \
             sch["$defs"][ROW_DEF[kind]]
-        problems += [f"{where}: {message}" for where, message in changed(was, row, node, sch, rid)]
-        problems += rules(kind, rid, was, row)
+        problems += [f"{where}: {message}" for where, message in changed(held, row, node, sch, rid)]
+        problems += rules(kind, rid, held, row)
     return problems, ids
 
 

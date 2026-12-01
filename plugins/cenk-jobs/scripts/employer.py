@@ -177,7 +177,7 @@ def pairs(items):
 
 
 def merge(reports, into, only_excluded, only_flagged, only_hits):
-    data = el.load_json(into, {"employers": []})
+    data = el.employers_of(el.load_json(into, {"employers": []}), [])
     data["_about"] = ("The shared employer blacklist of the cenk-jobs plugin: per employer and category, a sourced "
                       "check (flagged, or clear when someone checked and found nothing). Built from users' usage "
                       "reports by employer.py merge; it holds no person's data. A flagged check needs its source. An "
@@ -394,11 +394,15 @@ if cmd == "check":
     names, jobs_of = list(args[1:]), {}
     if search_file:
         try:
-            with open(search_file, encoding="utf-8") as fh:
-                found = json.load(fh).get("companies", [])
+            with open(search_file, encoding="utf-8-sig") as fh:  # a BOM is read (0.81.1: "not a search file")
+                found = json.load(fh).get("companies")
         except (OSError, ValueError, AttributeError) as problem:
             sys.exit(f"--file: {search_file} is not a search file ({type(problem).__name__})")
-        for c in found:
+        if found is not None and not isinstance(found, list):  # a text or an object: no search file (0.81.1)
+            sys.exit(f"--file: {search_file} is not a search file (companies is no list)")
+        for c in found or []:
+            if not isinstance(c, dict):
+                continue
             name = str(c.get("name") or "").strip()
             if name:
                 jobs_of.setdefault(name, []).extend(str(j.get("id")) for j in c.get("jobs") or []
@@ -424,7 +428,8 @@ elif cmd == "shared-update":
     source = args[args.index("--from") + 1] if "--from" in args else ""
     if source and not os.path.isfile(source):
         sys.exit(f"no such file: {source}")
-    out = el.shared_update(env, el.load_json(source, {"employers": []}) if source else None, apply_flag)
+    out = el.shared_update(env, el.employers_of(el.load_json(source, {"employers": []}), []) if source else None,
+                           apply_flag)
     if out["first"]:
         print("first time: the shared list's fingerprints are " + ("saved; updates start with its next version"
                                                                   if apply_flag else "not saved yet (dry run): add --apply"))
@@ -457,6 +462,7 @@ elif cmd == "alias":
 elif cmd == "split":
     path = env.path("EMPLOYER_CHECKS")
     data, base = recordlib.load(env, "employer-checks", {"employers": {}})
+    el.employers_of(data, {})
     summaries, files, names, pairs, st = el.plan_split(env, data)
     if not st["moved"]:
         print(f"nothing to split: {st['entries']} entries, none with checks or an environment left in the summary")
@@ -585,6 +591,7 @@ elif cmd == "limit":
 elif cmd == "repair-clear":
     path = env.path("EMPLOYER_CHECKS")
     data, base = recordlib.load(env, "employer-checks", {"employers": {}})
+    el.employers_of(data, {})
     counts, employers, changed = {}, set(), {}
     for name, summary in data.get("employers", {}).items():
         # a split entry whose status map shows no clear israel or defence check needs no detail file opened

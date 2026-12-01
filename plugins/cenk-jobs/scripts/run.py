@@ -52,7 +52,7 @@ python -I run.py finish <session id> ok|failed|stopped
     written; usage report: <word>", exit 1.
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
-stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10) taken
+stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
 over"). A script that fails: "FAILED <script> <step>: <its first error line>", and the others still run (exit 0).
 Example: "FAILED employer.py shared-update: EMPLOYER_CHECKS is not set in job-search.env". In such a line the
 home folder reads "~" and this main folder's transcripts folder "<transcripts>".
@@ -247,9 +247,9 @@ def quoted(value):
 
 def ask_line(item):
     """An ask item of the shared-list update as one line: its question, then the questions.py add decision command
-    that asks it. The Questions page keeps one question an employer ("ask-<employer>", one category, one source):
-    the command's category and source are the first change's, and with several changes the detail names each
-    one's category, fact and source."""
+    that asks it. The Questions page keeps one question an employer ("ask-<employer>", one source): the command
+    names every category the update changes (category=defence,climate: the answer decides each), its source is the
+    first change's, and with several changes the detail names each one's category, fact and source."""
     changes = [c for c in item.get("changes") or [] if isinstance(c, dict)] or [item]
     if len(changes) == 1:
         detail = changes[0].get("fact") or ""
@@ -257,7 +257,12 @@ def ask_line(item):
         detail = "; ".join(str(c.get("category") or "") + (f": {c['fact']}" if c.get("fact") else "")
                            + (f" ({c['source']})" if c.get("source") else "") for c in changes)
     first = changes[0]
-    more = [f'employer="{quoted(item.get("employer"))}"', f"category={first.get('category') or ''}"]
+    def texts(values):
+        return list(dict.fromkeys(c for c in values if isinstance(c, str) and c))
+    # The item's categories, else the changes' (0.81.1: a list with no text in it gave an empty category=).
+    listed = item.get("categories") if isinstance(item.get("categories"), list) else []
+    cats = texts(listed) or texts(c.get("category") for c in changes)
+    more = [f'employer="{quoted(item.get("employer"))}"', f"category={','.join(cats)}"]
     more += [f'detail="{quoted(detail)}"'] if detail else []
     more += [f"source={first['source']}"] if first.get("source") else []
     return no_pay(f'ask: {item.get("question") or ""} | questions.py add decision "..." {" ".join(more)}')

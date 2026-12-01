@@ -176,10 +176,7 @@ def vocabulary_check(held, key, new_key):
         data = load(own, None) or {"_about": "The person's own answer keys (questions.py add fact --new-key), read "
                                              "after templates/answer-keys.json.", "version": 1, "keys": {}}
         data.setdefault("keys", {})[key] = {"type": "text", "unit": None, "aliases": []}
-        with open(own + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-            f.write("\n")
-        os.replace(own + ".tmp", own)
+        recordlib.write_file(own, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
         print(f"answer key {key} added to {own}")
     return add_key
 
@@ -241,13 +238,19 @@ def pairs(items):
 def raw_jobs(tracker):
     """The tracker's own job dicts (flat_jobs gives copies), in both tracker shapes."""
     if "jobs" in tracker:
-        return {j["id"]: j for j in tracker["jobs"]}
-    return {j["id"]: j for c in tracker.get("companies", []) for j in c.get("jobs", [])}
+        return {j["id"]: j for j in tracker["jobs"] if isinstance(j, dict) and j.get("id")}
+    return {j["id"]: j for c in tracker.get("companies", []) for j in c.get("jobs", []) if isinstance(j, dict)
+            and j.get("id")}
+
+
+def jobs_of(tracker):
+    """flat_jobs of the tracker, a row with no id left out (0.81.1: a KeyError; records.py check names such a row)."""
+    return [j for j in flat_jobs(tracker) if j.get("id")]
 
 
 def labels(tracker):
     """{job id: "Company · title"}; flat_jobs gives each job its company in both tracker shapes."""
-    return {j["id"]: f"{j.get('company') or ''} · {j.get('title') or ''}"[:80] for j in flat_jobs(tracker)}
+    return {j["id"]: f"{j.get('company') or ''} · {j.get('title') or ''}"[:80] for j in jobs_of(tracker)}
 
 
 def job_label(names, job_id):
@@ -261,7 +264,7 @@ def asks(tracker, pipeline):
     import employerlib as el
     rule_set = el.rules(env)
     out = {}
-    for job in flat_jobs(tracker):
+    for job in jobs_of(tracker):
         company = job.get("company") or ""  # "company": null counts under ""
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
         if not entry or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
@@ -291,14 +294,14 @@ def asks(tracker, pipeline):
 
 def ended_jobs(tracker, pipeline):
     """({job id: applied date} of the jobs sent, set of the jobs sent or ended): is_over or a PIPELINE row."""
-    flat = flat_jobs(tracker)
+    flat = jobs_of(tracker)
     sent = {j["id"]: j.get("applied") or "" for j in flat if j.get("status") == "submitted" or j["id"] in pipeline}
     return sent, set(sent) | {j["id"] for j in flat if is_over(j.get("status"))}
 
 
 def ended_text(job_ids, tracker, pipeline, names):
     """What happened to a question's jobs, for its note. Example: "Acme · Engineer was skipped"."""
-    flat = {j["id"]: j for j in flat_jobs(tracker)}
+    flat = {j["id"]: j for j in jobs_of(tracker)}
     parts = []
     for j in job_ids:
         entry = pipeline_entry(pipeline, j) if j in pipeline else {}
@@ -440,7 +443,7 @@ if args[0] == "add":
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
         if kind == "job":
-            j = next((x for x in ST.jobs("all") if x["id"] == opts["job"]), {})
+            j = next((x for x in ST.jobs("all") if x.get("id") == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
         if opts.get("personal") in YES:
             q["personal"] = True
@@ -618,7 +621,7 @@ else:  # record, answer
         The tracker, QUESTIONS and the master record go together: every base is checked before the first write."""
         global QBASE, MBASE
         # before: the new layout writes its prep files in plan(), after these bases (the old side checks them below).
-        before = [("questions", QBASE)] + ([("career", MBASE)] if changed["master"] else [])
+        before = [("questions", QBASE, data)] + ([("career", MBASE, master)] if changed["master"] else [])
         writes = (TST.plan(before=before) if changed["tracker"] else []) + [("questions", data, QBASE, ())] \
             + ([("career", master, MBASE, ())] if changed["master"] else [])
         bases = recordlib.save_many(env, writes, "questions.py")

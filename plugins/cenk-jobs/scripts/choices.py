@@ -234,11 +234,8 @@ def set_work_languages(env, value):
         except (OSError, ValueError) as problem:
             sys.exit(f"{path}: not readable as JSON: {problem}")
     own["work_languages"] = names
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(own, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
-    os.replace(path + ".tmp", path)
+    import recordlib
+    recordlib.write_file(path, json.dumps(own, ensure_ascii=False, indent=1) + "\n")
     print(f"work_languages={','.join(names)} in {path}")
 
 

@@ -351,11 +351,19 @@ report("OK" if versions else "WARN", "CV versions", f"{len(versions)} found" if 
 spec = importlib.util.spec_from_file_location("build_cv", os.path.join(HERE, "build_cv.py"))
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
+# The PDF's name as build_cv.py and career_view.py cvs give it (0.81.1: no env and no profile name, so "Candidate"
+# where the PDF is "Jane-Doe-CV-..."): the version's name, else the profile's, else PERSON_NAME.
+try:
+    person_name = pl.person(env)["name"] if versions else ""
+except (SystemExit, OSError, ValueError, KeyError, AttributeError, TypeError) as problem:  # no readable profile
+    person_name = ""
+    report("WARN", "CV file names", f"the profile's name not read ({type(problem).__name__}): the CV PDFs are looked "
+           "for under the CV version's name, else PERSON_NAME")
 for name in versions:
     data = load_json(os.path.join(vdir, name), f"CV version {name}")
     if data is None:
         continue
-    pdf = env.path("CVS_DIR", builder.pdf_name(name, data.get("name", "")))
+    pdf = env.path("CVS_DIR", builder.pdf_name(name, data.get("name") or person_name, env))
     if not os.path.exists(pdf):
         report("WARN", f"No PDF for {name}", "build it with build_cv.py")
     elif os.path.getmtime(pdf) < os.path.getmtime(os.path.join(vdir, name)):

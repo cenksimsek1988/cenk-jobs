@@ -6,6 +6,101 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.81.1] - 2026-11-30
+
+The follow-ups of the bug hunt: what a fix of 0.81.0 needed in another owner's file, and the faults it listed and
+left. First noticed: an archived job with an older fault can be reopened; a part in brackets alone joins no employers.
+
+### Fixed
+
+- A take-back of an archived job (`records.py reopen`, `track.py step`, `track.py set` on it) was refused when its
+  archive row held an older fault (`REFUSED: apply/jobs.json: E1 is made submitted with no applied date`): the job
+  could never be reopened or changed. Its row is compared with the archive line's (`recordlib.save` and `save_many`
+  take `was={id: row}` for ids the file lacks), and only what the command changed is checked, as for a live row.
+- Two employers joined by a part in brackets alone ("Acme Recruiting (agency)", "Beta Staffing (agency)") are two
+  employers in `records.py check` (an excluded employer's open jobs), `records.py q employer`, `track.py list
+  --employer`, the queue's held line and the applied titles of `workflow_args.py` (`employerlib.same`), and in every
+  key index of "the same employer": `reposts.py` (a repost, a fit skip), `collect_postings.py`'s twins, `tune.py`'s
+  known jobs and `track.py reopen`'s cut list. Their one rule is `employerlib.stored_keys` for a job the index holds
+  and `employerlib.lookup_keys` for a posting looked up, the two halves of `employerlib.same`: a job applied at
+  "Acme (Globex)" is found by "Globex" and by "Acme", not by "Initech (Globex)", as in 0.81.0; "Beta Staffing
+  (agency)" no longer finds "Acme Recruiting (agency)". A re-application pair (`repeat_of`, the dashboard's
+  "re-application of") is two sent jobs of one employer by `employerlib.same` with the same title words, the later
+  one paired with the first such earlier one, a job already paired among them: "Acme" (R1), "Acme (Globex)" (R2),
+  "Globex" (R3) are (R1, R2) and (R2, R3), and `records.py check` asks for `repeat_of=R2` on R3 (before, the first
+  sorted key of each name had to be equal, and a paired job was no earlier one). A calendar event or a session's
+  title names an employer (`employerlib.named_in`) by a whole key of its name, or by a part in brackets of its name
+  that no other tracked employer holds (the same employer under another name is no other: "Globex" and "Acme GmbH
+  (Globex)" leave "Globex" to "Acme (Globex)"): "Globex interview" is the event of a job at "Acme (Globex)";
+  "agency call" is nobody's while "Acme Recruiting (agency)" and "Beta Staffing (agency)" are both tracked, and Acme
+  Recruiting's when it alone is (before, any employer's part in brackets). The title is read as names are read:
+  accents folded and dots dropped, so a title with "Müller" names "Müller GmbH" (before, the word was cut at the
+  accented letter). tune.py groups the postings of one job by the employer's first whole key; a job
+  with no employer name is no known job of a posting with none (before, both had the key ""). The person's saved
+  entries were already matched by this rule (names.json's keys are read against each entry's own whole and
+  bracket keys).
+- A decision covers its category on the dashboard's discuss list and in `usage.py stats` (`waiting_on_discuss`), as
+  on the Questions page: a decided category, a flagged check with no source and a second check's `none` are not
+  listed. `run.py`'s ask line of a shared-list update that changes two categories asks with both
+  (`category=defence,climate`).
+- A PIPELINE `same_as` that is a list names no entry: `records.py check` names it (`links: same_as naming no PIPELINE
+  entry: J1 (['J3'])`) where it ended in a TypeError; so do the exclusion list, `track.py step` (the job's own entry),
+  `build_app_folders.py` and the folders' overview.
+- A usage log line cut while written, no JSON object, or not UTF-8 (a byte 0xFF) is left out by
+  `export_dashboard.py` and `usage.py` (`due`, `last-run`, `run-due`, `report`), through the one reader `run.py`
+  uses, and named once (`apply/usage-log.jsonl: 1 line(s) not a JSON object: left out`); before, a traceback. A
+  log saved with a BOM is read. `run.py start` still stops on such a line. `run.py`'s help shows the lock's beat
+  with its offset.
+- `PAY_TABLE` saved with a BOM is read; one that is no JSON object, or no JSON, is one line on stderr naming it
+  (`apply/pay-by-city.json: no JSON object of city -> pay figure: no pay table read`), and `collect_postings.py` and
+  `tune.py` go on without a table (a list was a traceback, a broken file `{}` in silence).
+- `workflow_args.py`: a run that prepares applications with no CV version built stops: `no CV version is built
+  (career_view.py cvs lists none): build one with build_cv.py, then run this again; args.json not written`, exit 1. A
+  `--list` run and `--screen` alone go on.
+- `tune.py` keys a known job by its own title and its prepared one, as `reposts.py` and `collect_postings.py` do (the
+  own title alone before); a job whose title has no word (empty, or filler words alone) is no known job of a posting
+  with no title word either (before, the two matched); a posting whose place is null is `""` (a traceback in the
+  place check before).
+- A tracker row with no id (added by hand) is passed over where it ended in a KeyError: `export_dashboard.py`,
+  `sessions.py show` and `add`, `questions.py build`, `build_app_folders.py`, `usage.py report`, `reposts.py`,
+  `fetch_jd.py`, `logins.py remove` (an account-needed row with no id keeps no login) and `sync`, the sync of the
+  logins file, the backlog of `collect_postings.py --out`, and the exclusion list, where an excluded job with no title
+  and no id reads `a job with no title`; `records.py check` names it (`shape: tracker None has no id`).
+- `export_dashboard.py`: a records' view that ends in its own line prints it, and `records.py check failed (...)`
+  prints the check's own line, each with the home folder as `~` and pay figures as `[private]`, as run.py's FAILED
+  line (`the records' view failed (REDACT_FILE names ~\jobs\gone.txt, which does not exist ...)`, where
+  `(SystemExit)` said nothing); an application whose overview has no company (`#  - Engineer`) has company "" and
+  role "Engineer" (company `- Engineer` before); a check that is no object is passed over on the discuss list (an
+  AttributeError before).
+- `check_setup.py` names a CV's PDF as `build_cv.py` does: the version's name, else the profile's, through
+  `job-search.env` (`Jane-Doe-CV-Backend.pdf`, where it looked for `Candidate-CV-Backend.pdf` and warned `No PDF`).
+  A profile whose name cannot be read is one line, `WARN  CV file names - the profile's name not read (OSError)
+  ...`; another fault ends the script as before.
+- A value with a lone surrogate (a JSON escape) is one line naming the file, exit 1, nothing written:
+  `apply/logins.json: cannot be written (UnicodeEncodeError: surrogates not allowed at character 41): nothing
+  written`; before, a traceback at the tmp's write. On the new layout jobs.json's text is checked before the first
+  prep file, also when another file is written with it (`track.py signed-in`, `questions.py`): no prep file is
+  written for a refused write. A sweep checks the month files it writes and the index before its first write
+  (`archive/2026-11.jsonl: cannot be written ...`, `archive/index.tsv: cannot be written ...`, nothing written; a
+  month it leaves as it is is not checked; the index is, from every month); a take-back checks, before jobs.json,
+  exactly what its release writes: each month it rewrites (the taken line out; a line that stays, a second line of
+  the id and every other line kept) and the index without the taken rows (one line, nothing written; before,
+  jobs.json and the prep file were written, then the month's or the index's rewrite failed);
+  `records.py check` compares the index with the month files as text and says nothing of writing. The writers
+  outside the records' save (the employer records, a detail file, the folders' index, the pay table, the fit
+  settings, the answer keys, the lookup cache, the tune cache, the settings line of `cheat_sheet.py`) take the same
+  line and leave no tmp file; each writes a tmp of its own process, `<file>.<pid>.tmp` (before, one `<file>.tmp`
+  for every writer, so one that failed removed another's), and a killed writer's tmp of the file is removed once a
+  minute old.
+- `"employers": null` in EMPLOYER_CHECKS or the shared list reads as none in every reader and writer (`employer.py
+  check`, `record`, `merge`, `shared-update`, `split`, `repair-clear`); `employer.py check --file` reads a search file
+  saved with a BOM, reads a `companies` that is null as none, passes an entry that is no object, and ends a
+  `companies` that is a text or an object in one line (`--file: <file> is not a search file (companies is no list)`,
+  exit 1).
+- `run.py`'s ask line takes the item's categories that are text, else the changes' (`categories: [null]` printed an
+  empty `category=`).
+- `workflow_args.py`: a sent job with no title adds no empty title to an employer's `applied_jobs`.
+
 ## [0.81.0] - 2026-11-30
 
 A bug hunt over every script: eight read-only reviews of all 27,300 lines found 205 faults (11 of them high), each

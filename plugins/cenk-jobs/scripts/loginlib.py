@@ -244,7 +244,7 @@ def _view(env, stored, jobs):
         if host:
             named.setdefault(host, row)
     for job in live:
-        if not isinstance(job, dict) or job.get("status") != "account-needed":
+        if not isinstance(job, dict) or job.get("status") != "account-needed" or not job.get("id"):
             continue
         host = workday_host(*job_urls(job))
         row = named.get(host) if host else None

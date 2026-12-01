@@ -144,9 +144,8 @@ def set_env_key(path, key, value):
         lines[i] = f"{key}={value}"
     if not hit:
         lines.append(f"{key}={value}")
-    with open(path + ".tmp", "w", encoding="utf-8", newline="") as f:
-        f.write(eol.join(lines) + eol)
-    os.replace(path + ".tmp", path)
+    import recordlib
+    recordlib.write_file(path, eol.join(lines) + eol)
 
 
 def monitors():

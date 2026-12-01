@@ -111,11 +111,7 @@ def load_json(path, default):
 
 
 def save_json(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    recordlib.write_file(path, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _words(text):
@@ -154,7 +150,7 @@ def _name_keys(name, words):
 @functools.lru_cache(maxsize=8192)
 def name_keys(name):
     """(whole keys, bracket keys) of an employer name, as frozensets. Whole: the name with its brackets' words
-    ("amazon aws") and without them ("amazon"); bracket: each part in brackets ("aws"). Legal forms are cut at the
+    ("acme globex") and without them ("acme"); bracket: each part in brackets ("globex"). Legal forms are cut at the
     end of the name and of each part. A whole name that would reduce below 2 characters keeps its legal form ("A Co"
     -> "a co"); a name with no key so (one letter: "X") is its own key in lower case. A job board's name in brackets
     is not a part: "Examplia (ashby)" -> "examplia"."""
@@ -162,21 +158,58 @@ def name_keys(name):
 
 
 def keys(name):
-    """Every lookup key of an employer name: name_keys' whole and bracket keys ("Amazon (AWS)" -> "amazon aws",
-    "amazon", "aws"). Two names are one employer only by same(): a bracket key alone never joins them."""
+    """Every lookup key of an employer name: name_keys' whole and bracket keys ("Acme (Globex)" -> "acme globex",
+    "acme", "globex"). Two names are one employer only by same(): a bracket key alone never joins them."""
     whole, parts = name_keys(name)
     return set(whole | parts)
 
 
 def _one(a, b):
-    """Whether two name_keys pairs are one employer: a shared key that is a whole key on at least one side. "Amazon
-    (AWS)" is "AWS" and "Amazon"; "Acme Recruiting (agency)" is not "Beta Staffing (agency)"."""
+    """Whether two name_keys pairs are one employer: a shared key that is a whole key on at least one side. "Acme
+    (Globex)" is "Globex" and "Acme"; "Acme Recruiting (agency)" is not "Beta Staffing (agency)"."""
     return bool(a[0] & (b[0] | b[1]) or a[1] & b[0])
 
 
 def same(a, b):
     """Whether two employer names are one employer (see _one)."""
     return _one(name_keys(a or ""), name_keys(b or ""))
+
+
+def named_in(text, company, others=(), shortest=4):
+    """Whether a text (a calendar event's or a session's title) names an employer: a whole key of its name, or a part
+    in brackets of its name that no other employer among others holds as a key, of at least shortest characters, as
+    whole words of the text, read as keys are read (accents folded, lower case). others: the other employers that
+    could be meant (the company's own name among them is passed over). Examples: "Globex interview" names "Acme
+    (Globex)"; "agency call" names "Acme Recruiting (agency)" only when no other "(agency)" employer is among others;
+    "Alphabeta lunch" names no "Beta"; "Eta dinner" names "Eta" only with shortest=1 (0.81.1)."""
+    words = " " + _words(text or "") + " "
+    whole, parts = name_keys(company or "")
+    if any(len(k) >= shortest and f" {k} " in words for k in whole):
+        return True
+    if not parts:
+        return False
+    held = set()
+    for other in others:  # another employer: the same one under another name is none (0.81.1)
+        if other and not same(other, company):
+            held |= name_keys(other)[0] | name_keys(other)[1]
+    return any(len(k) >= shortest and k not in held and f" {k} " in words for k in parts)
+
+
+def stored_keys(name):
+    """The keys a name is filed under in an index of employers: ("w", k) for each whole key, ("p", k) for each part in
+    brackets. With lookup_keys, the two halves of _one as key sets: same(a, b) is exactly
+    bool(stored_keys(a) & lookup_keys(b)), in either order (0.81.1). Example: an index of "Acme (Globex)" holds
+    ("w", "acme globex"), ("w", "acme"), ("p", "globex")."""
+    whole, parts = name_keys(name or "")
+    return {("w", k) for k in whole} | {("p", k) for k in parts}
+
+
+def lookup_keys(name):
+    """The keys a name is looked up by in an index of stored_keys: ("w", k) and ("p", k) for each whole key, ("w", k)
+    for each part in brackets. "Globex" finds "Acme (Globex)" (("p", "globex")); "Initech (Globex)" does not (its
+    part is looked up only against whole keys)."""
+    whole, parts = name_keys(name or "")
+    return {("w", k) for k in whole} | {("p", k) for k in whole} | {("w", k) for k in parts}
 
 
 def _covers(group, unit):
@@ -315,13 +348,21 @@ def second_check_due(rule_set, cat, check):
     return check.get("own_level") not in OWN_LEVELS or check.get("own_rules") != notes_key(rule_set, cat)
 
 
+def employers_of(data, empty):
+    """data with "employers": null read as none (0.81.1: an AttributeError in every reader). empty: [] for the
+    shared list, {} for EMPLOYER_CHECKS."""
+    if isinstance(data, dict) and data.get("employers", empty) is None:
+        data["employers"] = empty
+    return data
+
+
 def blacklist():
-    return load_json(BLACKLIST, {"employers": []})
+    return employers_of(load_json(BLACKLIST, {"employers": []}), [])
 
 
 def checks_file(env):
     """The person's summary file as stored: {employers: {name: entry}}, entries not expanded (see expand_entry)."""
-    return load_json(env_path(env, "EMPLOYER_CHECKS"), {"employers": {}})
+    return employers_of(load_json(env_path(env, "EMPLOYER_CHECKS"), {"employers": {}}), {})
 
 
 # --- the layout: names.json, the summary, one folder per employer ------------------------------------------------------
@@ -872,17 +913,20 @@ def lookup(env, name, facts=True, history=False, employers=None):
     no result in."""
     out = {}
     _, shared = find_entry(blacklist().get("employers", []), name)
-    for cat, check in (shared or {}).get("checks", {}).items():
-        out[cat] = dict(check, origin="shared")
+    for cat, check in ((shared or {}).get("checks") or {}).items():
+        if isinstance(check, dict):  # a check that is no object is none (0.81.1)
+            out[cat] = dict(check, origin="shared")
     employers = checks_file(env).get("employers", {}) if employers is None else employers
     entry_name, own, how, _ = own_match(env, name, employers)
-    mine = dict(entry_checks(env, own or {}, facts, history))
+    mine = {c: k for c, k in entry_checks(env, own or {}, facts, history).items() if isinstance(k, dict)}
     if how == "exact" and not (own or {}).get("group"):
         _, group = group_cover(env, name, employers, entry_name)
         for cat, check in entry_checks(env, group or {}, facts, history).items():
+            if not isinstance(check, dict):
+                continue
             if cat not in mine or (mine[cat].get("status") == "unknown" and check.get("status") != "unknown"):
                 mine[cat] = check
-    for cat, check in mine.items():
+    for cat, check in mine.items():  # a check that is no object is none (0.81.1: a ValueError in every reader)
         if cat not in out or check.get("status") != "unknown":
             out[cat] = dict(check, origin="own")
     return out
@@ -946,9 +990,14 @@ def decide_due(env, name, checks, rule_set=None):
 
 
 def pipeline_row(pipeline, job_id):
-    """A job's PIPELINE row; a row marked same_as follows that row."""
-    p = pipeline.get(job_id) or {}
-    return (pipeline.get(p["same_as"]) or p) if p.get("same_as") else p
+    """A job's PIPELINE row; a row marked same_as follows that row. A row that is no object is none; a same_as that is
+    no text names no row (0.81.1: a list was a TypeError), as trackerlib.pipeline_entry reads it."""
+    p = (pipeline or {}).get(job_id) or {}
+    if not isinstance(p, dict):
+        return {}
+    same = p.get("same_as")
+    shared = (pipeline or {}).get(same) if isinstance(same, str) and same else None
+    return shared if isinstance(shared, dict) and shared else p
 
 
 def set_own(env, name, cat, own_level, why=""):
@@ -1351,14 +1400,12 @@ def _excluded_list(env, jobs, pipeline, employers):
         return row
 
     for job in jobs:
-        p = pipeline.get(job.get("id")) or {}
-        if p.get("same_as"):
-            p = pipeline.get(p["same_as"]) or p
+        p = pipeline_row(pipeline, job.get("id"))
         withdrawn = p.get("stage") == "declined" and p.get("why") == "ethics"
         if job.get("status") != "excluded" and not withdrawn:
             continue
         row = row_for(job.get("company") or "")
-        row["jobs"].append(job.get("title") or job["id"])
+        row["jobs"].append(job.get("title") or job.get("id") or "a job with no title")
         row["withdrawn"] = row["withdrawn"] or withdrawn
         row["note"] = row["note"] or (job.get("outcome") or "").removeprefix("employer excluded: ")
         row["reason"] = row["reason"] or (p.get("reason") or "" if withdrawn else "")
@@ -1485,7 +1532,7 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     if not path:
         raise SystemExit("EMPLOYER_CHECKS is not set in job-search.env")
     data, base = recordlib.load(env, "employer-checks", {"employers": {}})
-    data.setdefault("employers", {})
+    employers_of(data, {}).setdefault("employers", {})
     found, summary, how, _ = own_match(env, name, data["employers"])
     if how != "exact":
         # What is said about a unit a group covers ("Acme Cloud" beside the group "Acme") is the unit's own entry;
