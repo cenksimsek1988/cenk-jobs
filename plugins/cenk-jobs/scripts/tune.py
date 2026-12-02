@@ -167,7 +167,7 @@ def child(env, script, *more):
     """One of the plugin's scripts on this env file: it prints UTF-8 (-X utf8) whatever the code page, read with
     errors="replace"; a STALE answer (exit 3: another session wrote the records meanwhile) is run once more, as
     records.run_script does; no output read is a failed call."""
-    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", env.file]
+    cmd = cli.child(os.path.join(HERE, script), *more, "--env", env.file)
     how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
     res = subprocess.run(cmd, **how)
     if res.returncode == recordlib.STALE_EXIT:

@@ -623,7 +623,7 @@ def build(parts, name, data, profile=None):
             if item == "employment" and own.get("employment"):
                 view["employment"] = own["employment"] if as_stored else settled(own["employment"])
             elif item == "form_facts":
-                view["form_facts"] = pl.form_facts(profile)[0]
+                view["form_facts"] = pl.form_facts(profile)
     elif any(item in PROFILE_EXTRA for item in part["extra"]):
         # A part with only person keys (fit) says nothing, as before 0.61.0.
         note = (f"No readable profile: the {name} view has no person facts. "

@@ -285,13 +285,13 @@ def raw_of(env, path):
     """A record file's bytes; None when the path is no file (missing, a folder); one that is there and cannot be read
     (held by another program) ends in one line, exit 1 (0.81.0: a reader's default, so it read as a file with no
     rows). Example: "apply/targets.json cannot be read (PermissionError)". A PermissionError is tried again for about
-    a second first (nl.read_bytes): another session's replace holds the file a moment."""
-    if not os.path.isfile(path):
+    a second first: another session's replace holds the file a moment. A miss is recordlib's (0.88.0, one rule for
+    every record read): while another process holds the file's lock, a write is under way, waited for and read again
+    (a replace on Google Drive for desktop leaves a moment with no file)."""
+    if os.path.isdir(path):
         return None
     try:
-        return nl.read_bytes(path)
-    except FileNotFoundError:  # removed this moment: no file
-        return None
+        return recordlib._read(path)
     except OSError as problem:
         raise SystemExit(f"{recordlib.shown(env, path)} cannot be read ({type(problem).__name__})")
 
@@ -352,12 +352,13 @@ class Store:
                 data = parsed(self.env, path, raw)
         else:
             path = self.env.path(key)
-            # isfile, not exists (0.71.0): a path that names a folder gives the default, as the export, the folders'
-            # build, the cheat sheet, sessions.py and track.py regrade read PIPELINE before the store.
-            if missing is not RAISE and not os.path.isfile(path):
+            # A path that names a folder gives the default (0.71.0), as the export, the folders' build, the cheat sheet,
+            # sessions.py and track.py regrade read PIPELINE before the store. A file missing this moment is raw_of's
+            # to tell (0.88.0: a write under way on a cloud drive), never an isfile before it.
+            raw = None if os.path.isdir(path) else raw_of(self.env, path)
+            if raw is None and missing is not RAISE:
                 data = copy.deepcopy(missing)
             else:
-                raw = raw_of(self.env, path)
                 if raw is None:  # no file and no default: one line, exit 1 (0.83.0: a FileNotFoundError traceback)
                     raise SystemExit(f"{recordlib.shown(self.env, path)} "
                                      f"{'is a folder' if os.path.isdir(path) else 'does not exist'}: {key} in "

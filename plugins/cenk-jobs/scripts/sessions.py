@@ -31,8 +31,8 @@ python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|do
                                                         left to finish it), name=<short name> (not another row's,
                                                         ignoring case; never empty); state=done is refused while
                                                         tab=yes
-python -I sessions.py order <id|name> ... | auto        these first, in this order; the rule orders the rest.
-                                                        auto: the rule alone
+python -I sessions.py order [<id|name> ... | auto]      these first, in this order; the rule orders the rest.
+                                                        auto: the rule alone; none: the order as it is, printed
 python -I sessions.py show                              the order, one line per session, and each title to set
 python -I sessions.py lock <session id> [--wait <min>]  before a coordinator writes any record: takes the main
                                                         folder's lock (.coordinator.lock) or refreshes its own; exit 1
@@ -93,7 +93,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_done  # noqa: E402
+from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_closed  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -168,7 +168,7 @@ def facts(session, by_id, pipeline, today):
             urgent = urgent or kind == "urgent" or (kind in ("task", "todo", "info") and today <= due <= tomorrow)
             coming += [due] if due >= today else []
         for step in pipeline_entry(pipeline, job["id"]).get("steps") or []:
-            if not step.get("cancelled") and not step_done(step):
+            if not step_closed(step):
                 coming += [d for d in (str(step.get(k) or "")[:10] for k in ("date", "due")) if d >= today]
                 urgent = urgent or step_urgent(step, today, tomorrow)
     sends = sum(1 for j in open_jobs if j.get("status") != "submitted")

@@ -6,8 +6,8 @@ wins over this file.
 
 ## draft_answers
 
-- The setting `draft_answers` (the profile's `settings.cenk-jobs`, `profilelib.py get cenk-jobs draft_answers`;
-  unset or `no`: open free-text answers are never filled for the person) set to `yes`: Claude writes each open
+- The setting `draft_answers` (`profilelib.py get cenk-jobs draft_answers` prints `true` or `false`; unset:
+  `false`, open free-text answers are never filled for the person) set to `true`: Claude writes each open
   free-text answer in full from the person's records, shows it, and fills it only after their approval or changes.
   A fact the records do not hold is asked as a specific question, never guessed. A self-rating stays theirs. With
   `free_text` left out of `ASK_FIRST`, a drafted answer is filled without that approval (`choices.py show`: "essays:

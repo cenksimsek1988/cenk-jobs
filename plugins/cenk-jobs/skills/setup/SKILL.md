@@ -48,10 +48,16 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
 - The search runs on weekdays (Monday to Friday) at 19:00 your local time (`SEARCH_TIME`, `SEARCH_DAYS`;
   `/cenk-jobs:schedule` changes it, also to every day).
 - Optional consents stay off: newsletters, talent pools, job alerts, marketing, SMS, AI analysis of interviews,
-  extra data retention. A job alert you say yes to for a site is the exception: it replaces repeat searches.
+  extra data retention. A job alert you say yes to for a site is the exception: it replaces repeat searches. The
+  consent a form needs to send your application is ticked only when you turn on `consent.required_to_apply`.
 - Your birth date, references, criminal record and relatives at the company: a form asking for one waits for you,
-  unless you let forms answer it from your profile (`form_facts`). Example: "let forms answer my birth date" sets
-  `settings.cenk-jobs.form_facts` to `["birth_date"]`, after your yes to that key and value. ID numbers never.
+  unless you let forms answer it from your profile (`form_facts`). Example: "let forms answer my birth date":
+  `profilelib.py set settings.cenk-jobs.form_facts birth_date --common --yes`, after your yes to that key, value and
+  place. ID numbers never.
+- Forms reach you by email and phone (`contact.allowed_channels`, `contact.preferred_channel`); an address for this
+  job search only (a work mail, WhatsApp) goes into its own folder's settings with `--here`.
+- Your permissions in one go: `profilelib.py full --common` lists them (drafting essays, guarded items, the
+  required consent) and writes nothing; after your yes, `profilelib.py full --common --yes`.
 - Open free-text questions, essays and self-ratings are never filled for you (unless you turn on the setting
   `draft_answers`: then Claude drafts each answer and fills it only after your approval): they wait for you on your
   Questions page, with every other question your records do not answer. Each answer goes into your records, so it
@@ -60,8 +66,9 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
 - Applications: by your cost choices below (`APPLY`, `ASK_FIRST`); you hear what was sent after each run. Only what
   Claude cannot do waits for you in Do now: CAPTCHAs, passwords, sign-ups, emailed codes, ID numbers, essays, pay below your
   target, answers your records do not hold.
-- Job-search mails Claude has finished get the Gmail label `cenk-jobs/Done` (`GMAIL_DONE_LABEL`); create it once
-  the defaults are accepted. Mails waiting on you stay unlabelled.
+- Job-search mails Claude has finished get the Gmail label `cenk-jobs/Done` (`GMAIL_DONE_LABEL`); one whose task
+  waits on you gets `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) and its item on your Questions page. Create both
+  labels once the defaults are accepted.
 - Your two private pages, "cenk-jobs · Job applications" (the dashboard) and "cenk-jobs · Questions for you", are
   pinned to your claude.ai sidebar, so each is one click away.
 - Pay figures go only into forms and onto your own Questions page (only you read it); your address only into
@@ -165,6 +172,8 @@ With the defaults accepted, create the scheduled run with `/cenk-jobs:schedule` 
 - The report, in short lines: what was set up (the main folder, the profile, the CV versions, the two pages with
   their links, the schedule), the choices made, and what waits on the person. Example: "Set up: main folder in
   Drive, 3 CV versions, both pages pinned, runs weekdays at 19:00. Waiting on you: sign in to LinkedIn in Chrome."
+  Then its Problems (RULES.md). Example: "1. Programs: pypdf not installed (pip failed); CVs read as text by
+  Claude; run python -I -m pip install pypdf."
 - Then the main session, fresh, so its context starts without setup's long reads: start a session in the main
   folder (`start_session`, title "Job search coordinator") with the brief "Run /cenk-jobs:coordinate for the first
   run: `searches.py sites --add`, one saved search per other site and query with its free email alert

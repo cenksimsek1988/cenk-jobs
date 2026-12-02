@@ -23,8 +23,12 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     left out is skipped with its sentence and the reason code beside it (track.py end --file; example: "repost of
     J7" -> repost, detail J7; a location -> location; one that matches no kind -> other).
     --linkedin <dir>: the LinkedIn rows' pages, read in the person's signed-in Chrome (linkedin.py plan,
-    references/sites/linkedin-search.md): <dir>/<row id>.json, {"postings": [{title, company, place, date, url,
-    text}]}. A LinkedIn row without its file is not read and stays due; no script reads LinkedIn.
+    references/sites/linkedin-search.md): <dir>/<row id>.json, {"place": <the place the page showed>, "geo": <its
+    geoId>, "postings": [{title, company, place, date, url or id, text}]} (linkedin.py save writes it). A card's id
+    makes the link (/jobs/view/<id>/); a title's "Selected, " before it and " (Verified job)" after it are the page's,
+    not the title's. A page whose geoId is not the row's geo, or with no geo on either, whose place is not the row's
+    (collect_postings.same_place), is not read: one line, it stays due. A LinkedIn row without its file is not read
+    and stays due; no script reads LinkedIn.
     --from <dir>: reads each source's answer from <dir>/<source>-<board>.json (linkedin-search.json for every
     LinkedIn row, -p2 and -p3 for a feed's next pages; <source>-<board>.status holding an HTTP code answers with
     that error) instead of the web; tests.
@@ -111,7 +115,15 @@ no fit check. Example: "Staff Golang Engineer" or "Senior Android Engineer" for 
 Inside a run (0.82.0), each of these is also a problem of the run (run.py problem): a HELD line, a "no Remote
 Rocketship page" line, a search read in part, "saved LinkedIn pages: 1 posting left out by its row's terms:
 "Product Designer" (row 12)" (a posting saved under a row whose terms its title lacks, its place passing), and
-an end by one of its own exits with a text. Its last line: "took 742 s".
+an end by one of its own exits with a text. 0.88.0: one row a source and cause, with its count and every search id,
+each with its fix: "no Remote Rocketship page: 14 pages of searches 146, 177 and 180", "read in part: 2 searches of
+remoterocketship (12, 14); each stays due"; the lines printed a page or a search stay as they were.
+A Remote Rocketship title with no page in two runs in a row (a 404, or the generic list) is held (searches.py
+no-page, kept on its row): not fetched, not logged again, and one question on the Questions page: 'Search 146:
+Remote Rocketship has no page for "principal engineer". Give other titles, or drop it?' (options "titles:I give
+other titles|drop:Drop that title"; questions.py's act-on line). "titles": searches.py query <id> "<titles>";
+"drop": searches.py query <id> "<the other titles>"; either takes the held title out, and searches.py release <id>
+"<title>" fetches it again. Its last line: "took 742 s".
 A text file saved earlier is never written over (a shorter one saved before stays).
 Add --env <job-search.env> anywhere to pick the env file.
 """
@@ -139,7 +151,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
 from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
-from trackerlib import CAPS, shorten  # noqa: E402
+from trackerlib import CAPS, held_titles, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, greenhouse_form, save_form, to_text  # noqa: E402
 import variants  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
@@ -156,6 +168,18 @@ TEXTS = {}
 # by link: the place check passes the posting when one of its places passes (0.48.0; seen 23 Nov: a role open in a
 # second country of the person's was left out by its first place).
 PLACES_OF = {}
+GEO_PLACE = {}  # LinkedIn row id -> the place name its page of the row's own geoId showed ("Munich") (0.88.0)
+
+
+def geo_place(row, place):
+    """A card's place as the row's filter reads it: on a LinkedIn page of the row's own geoId, a place that names
+    the page's place ("Munich, Bavaria, Germany" for a row "München") is read with the row's place before it, so the
+    row's and the person's places take it; the posting keeps its own text. Example: "München, Munich, Bavaria,
+    Germany"."""
+    name = GEO_PLACE.get(row.get("id")) if row.get("source") == "linkedin" else None
+    if not name or not row.get("place") or name.casefold() not in str(place).casefold():
+        return place
+    return f"{row['place']}, {place}"
 # A Greenhouse posting's form, by link, from the job's own JSON the location check reads (0.62.0): saved beside the
 # posting's text as <id>.questions.json, which the fit check copies in place of fetching the board's API.
 FORMS = {}
@@ -302,22 +326,45 @@ class Refused(Exception):
         self.code = code
 
 
+# A card's first line on LinkedIn's signed-in search page (30 Nov 2026): "Selected, " before the title of the card
+# that is open, " (Verified job)" after a verified posting's.
+CARD_TITLE = re.compile(r"(?:Selected,\s+)?(.*?)(?:\s+\(Verified job\))?")
+
+
+def card_title(title):
+    """A LinkedIn card's title without the page's own words. Example: "Selected, Backend Engineer (Verified job)" ->
+    "Backend Engineer"; "Backend Engineer" stays."""
+    return CARD_TITLE.fullmatch(" ".join(str(title or "").split())).group(1)
+
+
+def same_place(row_place, shown):
+    """True when the place a saved LinkedIn page showed is the row's (0.88.0): its first part (the city, or a country
+    alone) is one of the row's place terms, case and accents aside; a row with no place takes any. Example: row
+    "Rome" and "Rome, Lazio, Italy" -> True; row "Italy" and "Milan, Lombardy, Italy" -> False."""
+    def fold(text):
+        return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold().strip()
+    wanted = [fold(t) for t in terms(row_place)]
+    return not wanted or fold(str(shown or "").split(",")[0]) in wanted
+
+
 def parse(source, board, text):
     """[(title, company, place, date, url)] from one source's answer."""
     if source == "linkedin":
-        # A page saved from Chrome (0.50.3): its postings, each with its text from the list's detail view. A link is
-        # kept as /jobs/view/<number>/, whatever tracking the page added.
+        # A page saved from Chrome (0.50.3): its postings, each with its text read in Chrome. A link is kept as
+        # /jobs/view/<number>/, whatever tracking the page added; a card of the signed-in search page (0.88.0) has no
+        # link, its id (componentkey "job-card-component-ref-<id>") makes it.
         out = []
         for j in json.loads(text).get("postings", []):
             url = str(j.get("url") or "")
+            card = str(j.get("id") or "").strip()
             # The last number of the path, as searches.py key_of reads it: a slug's title may hold another one
             # ("software-engineer-r-123456-at-acme-4012345678").
             m = re.search(r"currentJobId=(\d{6,})", url)
             view = urllib.parse.urlparse(url).path.partition("/view/")[2].split("/")[0]
-            found = [m.group(1)] if m else re.findall(r"\d{6,}", view)
+            found = [card] if re.fullmatch(r"[0-9]{6,}", card) else [m.group(1)] if m else re.findall(r"\d{6,}", view)
             url = f"https://www.linkedin.com/jobs/view/{found[-1]}/" if found else url.split("?")[0]
             keep_text(url, str(j.get("text") or ""))
-            out.append((str(j.get("title") or "").strip(), str(j.get("company") or "").strip(),
+            out.append((card_title(j.get("title")), str(j.get("company") or "").strip(),
                         str(j.get("place") or "").strip(), day(j.get("date")), url))
         return out
     data = next_data(text) if source == "remoterocketship" else text if source == "weworkremotely" else json.loads(text)
@@ -434,12 +481,20 @@ NATIVE_NAMES = {"deutsch": "german", "turkce": "turkish", "espanol": "spanish", 
                 "francais": "french", "italiano": "italian", "portugues": "portuguese", "nederlands": "dutch",
                 "polski": "polish", "svenska": "swedish", "norsk": "norwegian", "dansk": "danish", "suomi": "finnish",
                 "cestina": "czech", "magyar": "hungarian", "romana": "romanian"}
+# An entry that is a language's code alone (ISO 639-1, a region after it allowed: "en", "en-US"), read as its English
+# name (0.88.0; seen 2 Dec: Remote Rocketship's "en" left out every posting for a person who lists English).
+CODES = {"en": "english", "de": "german", "tr": "turkish", "es": "spanish", "fr": "french", "it": "italian",
+         "pt": "portuguese", "nl": "dutch", "pl": "polish", "sv": "swedish", "no": "norwegian", "nb": "norwegian",
+         "da": "danish", "fi": "finnish", "cs": "czech", "hu": "hungarian", "ro": "romanian"}
 
 
 def language_words(text):
-    """A language entry's words in ASCII and lowercase, a native name read as its English one. Example: "Deutsch (C1)"
-    -> {"german", "c"}."""
+    """A language entry's words in ASCII and lowercase, a native name read as its English one, an entry that is a
+    code alone as its name. Example: "Deutsch (C1)" -> {"german", "c"}; "en-US" -> {"english"}."""
     plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    code = re.fullmatch(r"\s*([a-z]{2})(?:[-_][a-z]{2})?\s*", plain)
+    if code and code.group(1) in CODES:
+        return {CODES[code.group(1)]}
     return {NATIVE_NAMES.get(w, w) for w in re.findall(r"[a-z]+", plain)}
 
 
@@ -480,7 +535,8 @@ def known_languages():
 def language_ok(job):
     """False when a Remote Rocketship posting requires a language the records do not list at all, so it never costs a
     fit check (0.46.6; seen 21 Nov: 9 hard skips for a language). A language matches by any word of its name, in its
-    own spelling too ("Deutsch" is German). With no languages recorded, every posting passes."""
+    own spelling too ("Deutsch" is German), or by its code ("en" is English, 0.88.0). With no languages recorded,
+    every posting passes."""
     need = [str(x).strip() for x in job.get("requiredLanguages") or [] if str(x).strip()]
     known = known_languages() if need else set()
     missing = [x for x in need if known and not language_words(x) & known]
@@ -714,7 +770,10 @@ def rocketship_pages(row, words, from_dir=None):
     with that code."""
     out, missing, urls = [], 0, feed_urls(row, words)
     base = os.path.join(from_dir, f"remoterocketship-{row.get('board', '')}") if from_dir else ""
+    held = held_titles(row)  # 0.88.0: no page in two runs in a row: not fetched until the person answers
     for n, url in enumerate(urls):
+        if words[n] in held:
+            continue
         try:
             if from_dir:
                 page = base + ("" if n == 0 else f"-p{n + 1}")
@@ -734,8 +793,7 @@ def rocketship_pages(row, words, from_dir=None):
                 print(f"no Remote Rocketship page for that title: {url} gave the generic list of every remote job: "
                       f'drop that title from search {row.get("id")} (searches.py query {row.get("id")} "<the other '
                       'titles>"; searches.py suggest names them)')
-                note_problem(f"no Remote Rocketship page for that title: {url}",
-                        f'searches.py query {row.get("id")} "<the other titles>"')
+                NO_PAGE.setdefault(row.get("id"), []).append(words[n])  # one row a cause, after every row (0.88.0)
                 continue
             out.append(text)
         except Refused as problem:
@@ -743,7 +801,7 @@ def rocketship_pages(row, words, from_dir=None):
                 missing += 1
                 print(f"no Remote Rocketship page: {url}: drop that title or stack from search {row.get('id')} "
                       f'(searches.py query {row.get("id")} "<the other titles>")')
-                note_problem(f"no Remote Rocketship page: {url}", f'searches.py query {row.get("id")} "<the other titles>"')
+                NO_PAGE.setdefault(row.get("id"), []).append(words[n])
                 continue
             if not out:
                 raise
@@ -756,9 +814,71 @@ def rocketship_pages(row, words, from_dir=None):
             print(f"remoterocketship: {url} not read ({problem}); {len(out)} page(s) kept")
             PARTIAL[row.get("id")] = problem
             break
-    if urls and missing == len(urls):
+    if urls and missing and missing == len([w for w in words if w not in held]):
         raise Refused(404)
     return out
+
+
+NO_PAGE = {}  # row id -> the Remote Rocketship titles with no page in this collection (a 404 or the generic list)
+
+
+def joined(ids):
+    """Ids as a sentence names them: "146", "146 and 177", "146, 177 and 180"."""
+    ids = [str(i) for i in ids]
+    return ids[0] if len(ids) == 1 else ", ".join(ids[:-1]) + " and " + ids[-1]
+
+
+def no_page_titles(rows_read):
+    """After every row (0.88.0): each Remote Rocketship row read in a run is counted (searches.py no-page <id> <the
+    run's start> "<title>" ...): a title with no page in two runs in a row is held, and asked once on the Questions
+    page; the rest are one problem row, every search id named. Outside a run nothing is counted or logged."""
+    begun = ""
+    try:
+        started = variants.open_run(variants.usage_rows(ENV)[1])
+        begun = str(started.get("time") or "") if started else ""
+    except (OSError, ValueError) as fault:
+        print(f"the usage log not read ({type(fault).__name__}): no Remote Rocketship title counted in this run",
+              file=sys.stderr)
+    newly = {}  # row id -> titles held now
+    for row in rows_read:
+        if row.get("source") != "remoterocketship" or not begun:
+            continue
+        mine = NO_PAGE.get(row["id"], [])
+        if not mine and not row.get("no_page"):
+            continue
+        try:  # a count that fails costs its row's count, never the collection
+            said = run("searches.py", "no-page", str(row["id"]), begun, *mine)
+        except SystemExit as fault:
+            print(f"not counted: search {row['id']}: {fault.code}")
+            note_problem(f"search {row['id']}: its titles with no page not counted ({str(fault.code)[:120]})",
+                         "nothing now: the next run counts them again", key=f"search: no-page {row['id']}")
+            continue
+        for line in said.splitlines():
+            print(line)
+            if line.startswith("held: "):
+                title = line.split('"')[1]
+                newly.setdefault(row["id"], []).append(title)
+                ask = (f'Search {row["id"]}: Remote Rocketship has no page for "{title}". Give other titles, or drop '
+                       "it?")
+                try:
+                    print(run("questions.py", "add", "general", ask, "options=titles:I give other titles|drop:Drop that "
+                              "title", f"detail=searches.py query {row['id']} with the titles; searches.py release "
+                              f'{row["id"]} "{title}" fetches it again').splitlines()[0])
+                except SystemExit as fault:
+                    # Never held unasked: the title is released, fetched and counted again; the page row names it.
+                    print(f"not asked: {fault.code}")
+                    newly[row["id"]].remove(title)
+                    try:
+                        print(run("searches.py", "release", str(row["id"]), title).strip())
+                    except SystemExit as again:
+                        print(f"not released: {again.code}")
+    pages = [(rid, t) for rid, titles in NO_PAGE.items() for t in titles if t not in newly.get(rid, [])]
+    if pages:
+        ids = list(dict.fromkeys(rid for rid, _ in pages))
+        note_problem(f"no Remote Rocketship page: {len(pages)} page{'s' if len(pages) > 1 else ''} of search"
+                     f"{'es' if len(ids) > 1 else ''} {joined(ids)}",
+                     'searches.py query <id> "<the other titles>" for each (searches.py suggest names them)',
+                     key="search: no Remote Rocketship page")
 
 
 def older_than(text, start):
@@ -799,6 +919,23 @@ def answers(row, from_dir, start, words=(), chrome=None):
             page = None
         if not isinstance(page, dict) or not isinstance(page.get("postings"), list):
             raise ValueError(f"{path}: not a {{\"postings\": [...]}} page")
+        # The place the page showed when its list was read (0.88.0: the page sets its place in a dropdown, whatever
+        # the address says): another place's list is no read of this row. By the page's geoId when the page and the
+        # row both hold one (LinkedIn names a place its own way: "Munich" for a row "München"), else by the names. A
+        # page that records neither is read as before.
+        shown, seen, own = page.get("place"), str(page.get("geo") or ""), str(row.get("geo") or "")
+        if seen and own:
+            if seen != own:
+                raise ValueError(f"{os.path.basename(path)}: the page showed geoId {seen} "
+                                 f"({' '.join(str(shown or '').split())}), not the row's geoId {own}")
+            # The row's own place, as LinkedIn names it (0.88.0): "Munich" for a row "München" counts as the row's
+            # place when its cards are filtered (geo_place).
+            name = " ".join(str(shown or "").split(",")[0].split())
+            if name:
+                GEO_PLACE[row["id"]] = name
+        elif shown is not None and not same_place(row.get("place", ""), str(shown)):
+            raise ValueError(f"{os.path.basename(path)}: the page showed {' '.join(str(shown).split())!r}, not the "
+                             f"row's place {row.get('place', '')!r}")
         return [text]
     if source == "remoterocketship":
         return rocketship_pages(row, list(words), from_dir)
@@ -1161,7 +1298,7 @@ def run(script, *more, none_written_ok=False):
     """The script's output; its failure ends this script. none_written_ok: a --file command that could write no line
     (each line named in its output) is no failure."""
     # -X utf8: the child writes UTF-8 on any code page (seen: a cp1252 child's "München" read as no output at all).
-    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", ENV.file]
+    cmd = cli.child(os.path.join(HERE, script), *more, "--env", ENV.file)
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode == 3:  # STALE (recordlib): another command wrote the file meanwhile; once more, on the new one
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -1246,11 +1383,11 @@ def refused(row, refusals):
         note_problem(f"HELD {row['source']}: {cause}", f"searches.py release {row['source']} once it answers again")
 
 
-def note_problem(what, do=""):
-    """A problem of the open run (variants.note, step "search"); none outside a run, and a log that cannot take it is
-    one stderr line, never a stop."""
+def note_problem(what, do, key=""):
+    """A problem of the open run (variants.note, step "search"), with its fix (0.88.0: every row has one); none
+    outside a run, and a log that cannot take it is one stderr line, never a stop."""
     if "ENV" in globals():  # set once the env file is read
-        variants.note(ENV, "search", what, do)
+        variants.note(ENV, "search", what, do, key=key)
 
 
 def job_id(url):
@@ -1267,7 +1404,8 @@ def main():
         collect()
     except SystemExit as stop:
         if isinstance(stop.code, str):
-            note_problem(f"collect_postings.py ended: {stop.code}")
+            note_problem(f"collect_postings.py ended: {stop.code}", "put right what it names, then run the search "
+                         "step again")
         raise
     print(f"took {time.monotonic() - began:.0f} s")
 
@@ -1323,6 +1461,7 @@ def collect():
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
     rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
     found, read, refusals, by_terms = [], [], {}, {}  # by_terms: link -> '"<title>" (row <id>)'
+    answered, in_part = [], {}  # the rows with an answer; source -> the ids of its searches read in part
     owed = {}  # row id -> the window's start a row left due without a read still owes (searches.py owe)
 
     def owe(row, start):
@@ -1369,6 +1508,7 @@ def collect():
             read.append(f"search {row['id']} {row['site']}: not read ({problem}); it stays due")
             owe(row, start)
             continue
+        answered.append(row)  # a row with an answer: its titles with no page are counted (no_page_titles)
         part = PARTIAL.get(row.get("id"))
         if isinstance(part, Refused) and part.code == 429:
             refused(row, refusals)  # its last page refused: the source still refuses
@@ -1393,15 +1533,16 @@ def collect():
             t, c, p, u = (str(x or "") for x in (t, c, p, u))  # a null title or place ("name": null) is ""
             if not u or (d and since and d < since):
                 continue
-            # Every place the board names (PLACES_OF): the first one that passes is the posting's place.
-            place = next((x for x in [p] + PLACES_OF.get(u, []) if wanted(row, t, x, role_terms, regions, term_rules)),
-                         None)
+            # Every place the board names (PLACES_OF): the first one that passes is the posting's place. A LinkedIn
+            # page of the row's own geoId: the place name it shows counts as the row's (geo_place).
+            place = next((x for x in [p] + PLACES_OF.get(u, [])
+                          if wanted(row, t, geo_place(row, x), role_terms, regions, term_rules)), None)
             if place is None:
                 # A posting saved from Chrome under a row whose terms its title lacks, and whose place passes (the
                 # same row with the title as its terms takes it): named with its title and row (0.82.0; four were
                 # dropped with no line, and added again by hand).
                 if row["source"] == "linkedin" and not title_has(t, terms(row.get("query")) or role_terms) \
-                        and any(wanted(dict(row, query=t), t, x, role_terms, regions, term_rules)
+                        and any(wanted(dict(row, query=t), t, geo_place(row, x), role_terms, regions, term_rules)
                                 for x in [p] + PLACES_OF.get(u, [])):
                     by_terms.setdefault(u, f'"{t}" (row {row["id"]})')
                 continue
@@ -1421,10 +1562,15 @@ def collect():
                   for t, c, p, d, u in kept]
         if part is not None:
             read.append(f"search {row['id']} {row['site']}: read in part ({part}); it stays due")
-            note_problem(read[-1])
+            in_part.setdefault(row["source"], []).append(row["id"])  # one row a source, after every row (0.88.0)
             owe(row, start)
             continue
         read.append((row, len(kept), by))
+    for source, ids in in_part.items():
+        note_problem(f"read in part: {len(ids)} search{'es' if len(ids) > 1 else ''} of {source} ({joined(ids)}); "
+                     f"{'each stays' if len(ids) > 1 else 'it stays'} due", "nothing now: the next run reads "
+                     f"{'each' if len(ids) > 1 else 'it'} again from its own last read", key=f"search: in part {source}")
+    no_page_titles(answered)
     if by_terms:
         n = len(by_terms)
         said = (f"saved LinkedIn pages: {n} posting{'s' if n > 1 else ''} left out by {'their' if n > 1 else 'its'} "

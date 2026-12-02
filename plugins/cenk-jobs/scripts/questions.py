@@ -3,7 +3,7 @@ page (QUESTIONS_PAGE: an artifact with a small database), and each answer writte
 
 python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [personal=yes] [detail="..."] [placeholder="..."]
     every add (0.68.0): a question over 200 characters, or a key add does not take (key, job, personal, detail,
-    placeholder, source, employer, category, options, keep), is refused, nothing written
+    placeholder, source, employer, category, options, keep; a task's link, kind, mail), is refused, nothing written
     a fact forms ask for; key: the form-answer key it becomes (example: notice_period), or a key in the person's
     profile (person.birth_date, person.phone). personal=yes: a private fact (health, family, identity), kept only in
     the profile's private.<key>. The same key again adds the job to the same question. A master record at schema
@@ -13,7 +13,9 @@ python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [person
 python -I questions.py add job "<question>" job=<id> [job=<id> ...] [detail="..."] [options="yes:Yes,no:No"]
     writing only the person can do for one application (a motivation answer, an essay); with options, buttons
     instead of a reply box: the chosen label becomes each job's form answer, and "decline" (options
-    "apply:Apply,decline:Don't apply") makes the job declined. A text and detail with several links and one job=
+    "apply:Apply,decline:Don't apply") makes the job declined, "skip" (0.88.0: track.py sync's question on a posting
+    unread in two runs, "apply:Prepare it unread|skip:Skip it") skipped; with either, "apply" puts the job under "go on
+    with" and writes no form answer. A text and detail with several links and one job=
     is refused: name each posting's job (--one-job: the links all belong to that job)
 python -I questions.py add decision "<question>" employer="<name>" category=<category> [job=<id> ...] [detail="..."]
     [source=<url>]
@@ -25,6 +27,14 @@ python -I questions.py add general "<question>" [job=<id> ...] [detail="..."] [o
     options: value:label pairs separated by "|" (a label may hold a comma: "fix:Yes, I correct them|no:No"); with no
     "|", by commas. keep=yes: the build keeps a question with jobs open until it is answered, even once its jobs are
     sent; set by itself when a job was already sent or ended at add (example: withdraw from a sent application)
+python -I questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test|message|other [job=<id>]
+    [mail=<message id>] [detail="..."]
+    a task item (0.88.0): something only the person does, with its link (a sign-in or sign-up: open its tab in their
+    Chrome too), shown first on the page with the link and a Done button, and in the dashboard's Do now. mail=: the
+    Gmail message it came from, labelled GMAIL_WAITING_LABEL meanwhile. Their Done is recorded at once and printed
+    under "finish" (the mail's GMAIL_DONE_LABEL on, GMAIL_WAITING_LABEL off); a wait put on a job with question=<its
+    id> ends with it. link=, kind= and mail= are a task's only. Example: add task "Take the AI interview of Acme"
+    link=https://example.com/ai/123 kind=ai-interview job=J7 -> t-take-the-ai-interview-of-acme
 python -I questions.py list [--open]         (--open changes nothing: the list holds only open questions)
     the open questions, one line each
 python -I questions.py build <out dir> [--page <dir>]
@@ -47,15 +57,20 @@ python -I questions.py record <answers dir>
     fact, or a job question without options) is not recorded: it is printed under "read first", and its question
     stays open, for Claude to read it: a plain answer is recorded with answer (spelling and grammar fixed, meaning
     unchanged), a question or remark to Claude is replied to. A button answer is recorded at once: a decision goes to
-    employer.py decide (exclude: its jobs not sent yet become excluded), a fact into the master record's form_answers
+    employer.py decide (exclude: its jobs not sent yet become excluded; Seen, on a warned employer's booking that
+    track.py step add asked: closed, nothing decided), a fact into the master record's form_answers
     or the profile, a job answer into that job's prepared answers. Each handled question gets a note saying what
     happened (example: "Allowed: Acme is cleared by your decision; 1 job goes on.") and stays on the page as done.
     Prints the jobs that can go on and the answers to delete on the page. "discuss" (the middle button on every
     allow-or-exclude and yes-or-no question) records nothing: the question stays open with a note, and is printed
     under "discuss", for Claude to bring up with the person in the chat. A general question's answer, and a keep
-    question's button answer, is kept with a note and printed under "act on". After record, run build and write the
+    question's button answer, is kept with a note and printed under "act on"; a task's Done is recorded at once, and
+    one with a mail printed under "finish" (its labels to change). After record, run build and write the
     page in the same turn: until then the page shows the recorded questions as open. It prints only the lists that
-    hold something; with none, one line: "no answers". Example: one button answer prints its "recorded" line, "go on
+    hold something; with none, one line: "no answers". An answer (a decision's discuss too) ends the wait its question
+    put on a job (track.py wait ... question=<id>, 0.88.0), in the same save: the to-do out, the job back to the
+    status it waited from, its id under "go on with" (excluded: not); the waits are found by the question's id on the
+    jobs, a question with no job= too. Example: one button answer prints its "recorded" line, "go on
     with: J7", "delete these answers ...: job-j7-relocate", the "next" line and "pages behind".
 python -I questions.py answer <id> "<answer>"|--file <text file> [typed="<their words>"] [replace=yes]
     record one answer the person gave in the chat (example: after discussing it), the same way as record; --file:
@@ -94,6 +109,7 @@ from trackerlib import ENDED_STAGE, flat_jobs  # noqa: E402
 from trackerlib import answered as employer_answered  # noqa: E402  (this script's answered() records an answer)
 from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
+from trackerlib import is_waiting, note_key, waited_from  # noqa: E402  (0.88.0: an answer ends the wait it names)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -102,7 +118,13 @@ for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(errors="replace")  # a name the console cannot print: "?", never a traceback
 
-KINDS = ("fact", "job", "decision", "general")
+KINDS = ("fact", "job", "decision", "general", "task")
+# A task item's kinds (0.88.0): what the person does with its link. The Questions page lists them first, as their
+# task list; the dashboard's Do now shows each as its own row kind (TASK_ROW in export_dashboard.py).
+TASK_KINDS = recordlib.vocabulary("questions", "task")  # sign-in, sign-up, ai-interview, test, message, other
+TASK_KEYS = ("link", "kind", "mail")  # add's keys only a task takes
+DONE = "done"  # a task's one answer: the page's Done button
+SEEN = {"value": "seen", "label": "Seen"}  # a warned employer's booking (track.py step add): its answer besides Exclude
 # Question statuses shown under Done. "done" is an older word for answered (seen in a record, 17 Nov): read as answered
 # at load and never written (0.67.0). A dropped question (nobody needs it any more) shows there too, with its note,
 # so it never leaves the page unsaid.
@@ -128,6 +150,10 @@ def path_of(key, default):
 
 
 QUESTIONS = path_of("QUESTIONS", "apply/questions.json")
+# The Gmail labels a task item's mail gets (RULES/hiring-steps.md, "Mail"): Waiting while the task is open, Done once
+# the person pressed Done (0.88.0).
+DONE_LABEL = env.get("GMAIL_DONE_LABEL") or "cenk-jobs/Done"
+WAITING_LABEL = env.get("GMAIL_WAITING_LABEL") or "cenk-jobs/Waiting"
 PROFILE_SECTIONS = ("person.", "private.")  # a fact key starting with one of these is a key in the profile
 
 
@@ -223,7 +249,8 @@ def free_id(base, whole, same):
     return base
 
 
-ADD_KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep")
+ADD_KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep",
+            *TASK_KEYS)
 
 
 def pairs(items):
@@ -387,7 +414,8 @@ def page_doc(q, jobs):
            "jobs": [job_label(jobs, j) for j in q.get("jobs", [])][:8], "personal": bool(q.get("personal")),
            "category": q.get("category_label", ""), "placeholder": q.get("placeholder", ""),
            "open": q["status"] == "open", "done": q["status"] in SHOWN_DONE, "note": q.get("note", ""),
-           "noted_at": q.get("noted_at", ""), "order": q.get("order", 0), "options": q.get("options", [])}
+           "noted_at": q.get("noted_at", ""), "order": q.get("order", 0), "options": q.get("options", []),
+           "task": q.get("task", ""), "link": q.get("link", "")}  # a task item's kind and its page (0.88.0)
     return {k: v for k, v in doc.items() if v not in ("", [], None) or k in ("open", "personal", "done")}
 
 
@@ -406,7 +434,7 @@ def recent(q):
 
 def run(script, *argv):
     # -X utf8: a child under -I writes the console's code page otherwise (cp1252), which UTF-8 cannot read.
-    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *argv, *env_args]
+    cmd = cli.child(os.path.join(HERE, script), *argv, *env_args)
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode == recordlib.STALE_EXIT:  # another command wrote the file meanwhile: once more, on the new one
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -464,6 +492,10 @@ if args[0] == "add":
         add_key = None
     if kind == "job" and not opts.get("job"):
         sys.exit("a job question needs job=<id>")
+    if kind != "task" and any(k in opts for k in TASK_KEYS):
+        sys.exit("link=, kind= and mail= are a task's: questions.py add task \"<what>\" link=<url> kind=<kind>")
+    if kind == "task" and (not re.match(r"https?://\S+$", opts.get("link", "")) or opts.get("kind") not in TASK_KINDS):
+        sys.exit(f"a task needs link=<its http(s) page> and kind= one of {', '.join(TASK_KINDS)}")
     if kind == "decision" and not (opts.get("employer") and opts.get("category")):
         sys.exit("a decision needs employer=<name> and category=<category>")
     cats = [c.strip() for c in opts.get("category", "").split(",") if c.strip()] if kind == "decision" else []
@@ -476,11 +508,12 @@ if args[0] == "add":
     qid = {"fact": lambda: f"fact-{slug(opts['key'])}",
            "job": lambda: f"job-{slug(opts['job'])}-{slug(text)[:30].rstrip('-')}",
            "decision": lambda: f"ask-{slug(opts['employer'])}",
-           "general": lambda: f"q-{slug(text)[:40].rstrip('-')}"}[kind]()
+           "general": lambda: f"q-{slug(text)[:40].rstrip('-')}",
+           "task": lambda: f"t-{slug(text)[:40].rstrip('-')}"}[kind]()
     # The same id for another open question (two texts of one start, two employers of one slug): its own id.
     if kind == "decision":
         qid = free_id(qid, opts["employer"], lambda o: o.get("employer") == opts["employer"])
-    elif kind in ("job", "general"):
+    elif kind in ("job", "general", "task"):
         qid = free_id(qid, text, lambda o: o.get("text") == text)
     q = qs.get(qid)
     if q and q["status"] == "open":
@@ -498,6 +531,8 @@ if args[0] == "add":
             q["manual"] = True  # asked by hand: the build keeps it until it is answered
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
+        if kind == "task":  # its link, its kind (q["task"]) and the mail it came from
+            q.update(link=opts["link"], task=opts["kind"], **({"mail": opts["mail"]} if opts.get("mail") else {}))
         if kind == "job":
             j = next((x for x in ST.jobs("all") if x.get("id") == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
@@ -674,7 +709,7 @@ else:  # record, answer
     beside = os.path.dirname(env.path("MASTER_RECORD"))
     later = {"career-history.jsonl": [], CAREER_LOG: []}  # appended once the record holding them is written
     changed = {"tracker": False, "master": False}
-    go_on, delete, discuss, read_first, ask_person, no_profile, act_on = [], [], [], [], [], [], []
+    go_on, delete, discuss, read_first, ask_person, no_profile, act_on, finish = [], [], [], [], [], [], [], []
     recorded = []  # this round's recorded ids; delete also lists answers of questions handled earlier
     names = labels(tracker)
 
@@ -708,6 +743,39 @@ else:  # record, answer
         except pl.ProfileError as e:
             return False, ("different" if e.code == 3 else str(e))
 
+    def end_waits(qid):
+        """The waits this question's answer ends (0.88.0): every job's to-dos that name it (track.py wait ...
+        question=<id>) taken out, and a wait on it (waits_on.question) over: the job back to the status it waited from
+        (trackerlib.waited_from), both kept in a history row, as track.py signed-in ends a sign-in's wait. Written with
+        the answer, in the same save. The waits are found by the question's id on the jobs, never by its jobs list: a
+        question added with no job=, or a task item's Done, ends a wait on it too. Returns the jobs freed. Example: J7
+        needs-person "go on, or exclude?" -> submitted, its to-do gone."""
+        freed = []
+        for job_id, row in list(jobs.items()):
+            gone = [t for t in row.get("todo") or [] if isinstance(t, dict) and t.get("question") == qid]
+            held = row.get("waits_on") if isinstance(row.get("waits_on"), dict) else {}
+            waits = held.get("question") == qid and is_waiting(row.get("status"))
+            if not gone and not waits:
+                continue
+            job = TST.full(row)
+            left = [t for t in job.get("todo") or [] if not (isinstance(t, dict) and t.get("question") == qid)]
+            if left:
+                job["todo"] = left
+            else:
+                job.pop("todo", None)
+            change = {"date": today, "status": job.get("status", ""),
+                      note_key(tracker): f"answered on the Questions page: {qid}"}  # the older shape's: outcome
+            if waits:
+                change["status"] = job["status"] = waited_from(job)
+                change["waits_on"] = job.pop("waits_on")
+            if gone:
+                change["todo_dropped"] = gone
+            job.setdefault("history", []).append(change)
+            TST.put(row, job)
+            changed["tracker"] = True
+            freed.append(job_id)
+        return freed
+
     def call(script, *argv):
         """Run employer.py or track.py, which rewrite the tracker: flush first, then read the tracker back."""
         global tracker, jobs, TST
@@ -734,19 +802,26 @@ else:  # record, answer
             if not q.get("note", "").startswith("You chose Discuss"):
                 q.update(note="You chose Discuss: Claude brings it up with you in your main session.", noted_at=now)
             discuss.append(f"{qid} ({q.get('employer') or ', '.join(q.get('jobs', []))}: {q['text']})")
+            if q["kind"] == "decision":  # a discuss is an answer of an allow-or-exclude ask: its jobs go on meanwhile
+                go_on += end_waits(qid)
             continue
         # Typed text is what the page shows as a reply box: no buttons (index.html), never a decision.
-        if source == "Questions page" and q["kind"] != "decision" and not q.get("options"):
+        if source == "Questions page" and q["kind"] not in ("decision", "task") and not q.get("options"):
             # Typed text: Claude reads it first. A plain answer is recorded with answer, its spelling and grammar
             # fixed; a question or remark to Claude ("did we already send this?") gets a reply, nothing recorded.
             read_first.append(("[private] " if q.get("personal") else "") + f"{qid} | {q['text']} | {answer}")
             continue
         entry = {"answer": answer, "date": today, "source": source}
+        keep_wait = False  # an allow that another category still overrides: the job does not go on, its wait stays
         if args[0] == "answer" and typed and typed != answer:
             entry["typed"] = typed
-        if q["kind"] == "decision":
+        if q["kind"] == "decision" and answer == "seen" and SEEN in (q.get("options") or []):
+            # A warned employer's booking (0.88.0, track.py step add): the person saw the warning; nothing is decided,
+            # its applications go on. Exclude takes the decision road below.
+            note = f"Seen: {q.get('employer', '')}'s warning; nothing decided, its applications go on."
+        elif q["kind"] == "decision":
             if answer not in ("allow", "exclude"):
-                print(f"{qid}: skipped (a decision is allow or exclude)")
+                print(f"{qid}: skipped (a decision is allow, exclude, or seen where it offers it)")
                 continue
             # The answer covers every category the question named (its detail lists them), each a decision.
             for cat in q.get("categories") or [q["category"]]:
@@ -756,6 +831,7 @@ else:  # record, answer
             # a held exclusion (0.85.0) stays too: "when screened"
             still = [f["category"] or ("" if f["origin"] != "held" else "held")
                      for f in el.excluding(env, q["employer"])] if answer == "allow" else []
+            keep_wait = bool(still)
             waiting = [j for j in q.get("jobs", []) if not is_over((jobs.get(j) or {}).get("status")) or
                        (answer == "allow" and not still and (jobs.get(j) or {}).get("status") == "excluded")]
             labels_ = el.rules(env)["categories"] if still else {}
@@ -779,6 +855,16 @@ else:  # record, answer
                              shorten(f"employer cleared: your decision ({source}, {q.get('category_label', '')}), "
                                      f"{today}", CAPS["note"]))
                     go_on.append(job_id)
+        elif q["kind"] == "task":
+            # The person's Done (0.88.0): recorded at once; Claude's side is printed under "finish" (the mail's
+            # labels), and a wait on it ends below (end_waits), its to-do out.
+            if answer != DONE:
+                print(f"{qid}: skipped (a task's answer is done)")
+                continue
+            if q.get("mail"):
+                finish.append(f"{qid} | {q['text']} | mail {q['mail']}: {DONE_LABEL} on, {WAITING_LABEL} off"
+                              + (f" | {', '.join(q['jobs'])}" if q.get("jobs") else ""))
+            note = (f"Done on {today}." + (" Claude labels its mail done." if q.get("mail") else ""))
         elif q["kind"] == "general" or (q.get("keep") and q.get("options")):
             # Not a form field: Claude acts on it (example: drafts the withdrawal mail after "Withdraw").
             if q.get("options") and answer not in [o["value"] for o in q["options"]]:
@@ -838,10 +924,11 @@ else:  # record, answer
                 continue
             label = next(o["label"] for o in q["options"] if o["value"] == answer)
             note = ("Not applying: the job is marked declined." if answer == "decline"
+                    else "Not applying: the job is marked skipped." if answer == "skip"
                     else f"{label}: the application goes on; Claude prepares and sends it, and notes here how far it got.")
             # A Yes/No field's choice is the form's answer too, kept with each job's prepared answers; an
-            # apply-or-decline question is a decision about the job, not a form field.
-            if not any(o["value"] == "decline" for o in q["options"]):
+            # apply-or-decline (or apply-or-skip, 0.88.0) question is a decision about the job, not a form field.
+            if not any(o["value"] in ("decline", "skip") for o in q["options"]):
                 for row in [jobs[j] for j in q.get("jobs", []) if j in jobs]:
                     job = TST.full(row)  # a split row: the detail with the prep is merged in
                     given = job.setdefault("prep", {}).setdefault("answers", [])
@@ -853,7 +940,10 @@ else:  # record, answer
                 if answer == "decline" and not is_over((jobs.get(job_id) or {}).get("status")):
                     call("track.py", "end", job_id, "person-declined", "",
                          shorten(f"your answer ({source}): {q['text']} - no, {today}", CAPS["note"]))
-                elif answer != "decline":
+                elif answer == "skip" and not is_over((jobs.get(job_id) or {}).get("status")):
+                    call("track.py", "end", job_id, "other", "",
+                         shorten(f"your answer ({source}): skip it, {today}", CAPS["note"]))
+                elif answer not in ("decline", "skip"):
                     go_on.append(job_id)
         else:
             # The answer goes into each job of the question (one job= per posting), as an options answer does.
@@ -876,6 +966,11 @@ else:  # record, answer
         if not (q["kind"] == "general" or (q.get("keep") and q.get("options")) or q.get("personal")
                 or (q["kind"] == "fact" and profile_key(q))):
             q["answer"] = {k: v for k, v in entry.items() if k != "typed"}
+        # 0.88.0: the wait this question put on a job ends with its answer, same save; an allow that another category
+        # still overrides frees nothing (the employer stays excluded): the wait and its to-do stay.
+        freed = [] if keep_wait else end_waits(qid)
+        if not (q["kind"] == "decision" and answer == "exclude"):
+            go_on += freed
         q.update(status="answered", answered=today, note=note, noted_at=now)
         delete.append(qid)
         recorded.append(qid)
@@ -895,6 +990,8 @@ else:  # record, answer
              ("delete these answers on the page (their questions stay as done; then run build):", " ".join(delete)),
              ("discuss with the person:", "; ".join(discuss)),
              ("act on (do what the answer says, then questions.py note):", "; ".join(act_on)),
+             (f"finish (the person did these: label each mail {DONE_LABEL}, take {WAITING_LABEL} off; label_message "
+              "and unlabel_message):", "; ".join(finish)),
              ("ask the person (not recorded; the answer stays on the page):", "; ".join(ask_person)),
              ("no profile (not recorded; ask the person where it goes, then profilelib.py create <folder>):",
               "; ".join(no_profile)))

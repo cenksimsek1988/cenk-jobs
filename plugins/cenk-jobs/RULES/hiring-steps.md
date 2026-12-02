@@ -27,8 +27,12 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
 - Otherwise create the event (a deadline: all-day, free, reminders 3 days and 1 day before), with the job id and
   step in the description (`[job-search: <id> step <n>]`).
 - Every event the person owns holds the step's own link (meeting, test, booking, interview page) and the email's
-  Gmail link; the same two go into the step: `track.py step <id> add name="Interview" date=<date> time=<HH:MM>
-  link=<url> mail=<message id>` (or `step <id> set <n> link=... mail=...`).
+  Gmail link; the same two and the event's id go into the step: `track.py step <id> add name="Interview"
+  date=<date> time=<HH:MM> link=<url> mail=<message id> event=<event id>` (or `step <id> set <n> event=...`).
+  With `CALENDAR=auto`, `run.py checks` names each step with a confirmed date and time from today on and no event
+  recorded: a line, a problem of the run and the to-do "Claude: calendar event for step <n>", which `event=` takes
+  out. Look the step up in the calendar by its link first and record that event's id; create one only when none
+  holds it. Example: a call booked on 30 Nov, held on 1 Dec, never in the calendar.
 - An online interview without a video link: draft a request for it to the recruiter the day before (a draft).
 - Each run, compare the category's coming events with the records: `export_dashboard.py --check --calendar
   <events.json>` prints a `calendar:` line for each event of an ended job, each coming step with no event on its
@@ -40,6 +44,11 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
 - A date an employer proposed and nobody confirmed is a step added with `proposed=yes`: Hiring steps reads
   "Proposed", and it is no task in Do now. Confirmed: `track.py step <id> set <n> proposed=no` (with `date=` and
   `time=` when they changed). Example: a recruiter offers a call on 18 Nov at 10:00 and the person has not answered.
+- A step whose date the employer has not set (slots asked) is added with `proposed=yes` and no date: never a
+  made-up date. The date the employer confirms goes in with `step set <n> date=<day> time=<HH:MM> proposed=no`.
+  Example: `track.py step J7 add name="Interview" proposed=yes` reads "Proposed, no date yet".
+- A past step that never took place: `track.py step <id> not-held <n> [<date>]`: its date kept, the process open
+  for a new date. `set <n> <key>=` with no value takes a key out (a hand edit's `feedback=` too).
 - A deadline event follows its to-do or step: a new due date moves it; a step marked done, or a to-do removed,
   removes it.
 
@@ -56,6 +65,17 @@ Drafts (a reply, a withdrawal, an application by email), each one a draft the pe
 A job-search message whose action is done gets the Gmail label `GMAIL_DONE_LABEL` (default `cenk-jobs/Done`).
 - Done: the step is booked and in the calendar, a deadline is in the calendar, a rejection, closed post or
   receipt is recorded, or the person's reply is sent (the thread has their sent reply after it).
+- A message read whose task waits on the person (a sign-in, a reply only they write, an AI interview, a test; a
+  LinkedIn message's notification mail too) gets `GMAIL_WAITING_LABEL` (default `cenk-jobs/Waiting`) and its task
+  item on the Questions page in the same step: `questions.py add task "<what>" link=<its page> kind=<kind>
+  mail=<message id> [job=<id>]` (RULES/questions.md). Done only when the task is truly finished, whatever way it was
+  answered (a mail, a booking link, a form, a portal): the Done label on and Waiting off (`unlabel_message`) in one
+  step, from the item's Done (`questions.py record`: its "finish" line) or the done action seen in the thread.
+  Example: a recruiter asks for an AI interview: the mail labelled Waiting, `questions.py add task "Take Acme's AI
+  interview" link=https://example.com/ai/7 kind=ai-interview mail=18c2b job=J7`.
+- Done by any channel: an answer that went out by a booking page, a form or a portal, not a mail reply, is
+  recorded on its step, `track.py step <id> answered <n> link|form|portal|mail [<date>]`; then the message gets the
+  label. Example: slots sent on the booking page: `track.py step J7 answered 1 link`, the thread labelled.
 - An automatic receipt of an application ("we received your application"), from the employer or its job site:
   `track.py received <id> <the mail's date> mail=<message id>`, the mail's own date, never the day it is read; the
   No answer count starts again from it. Example: a receipt of 10 Nov read on 12 Nov: `track.py received J7
@@ -64,15 +84,19 @@ A job-search message whose action is done gets the Gmail label `GMAIL_DONE_LABEL
   signed-in Chrome in the same run and act on it; when that cannot happen, an Urgent to-do with its link
   (RULES/urgent.md). Example: an employer portal's interview invitation.
 - Not done: a reply draft not sent yet, a CAPTCHA, a sign-in or an answer only the person can give. The message
-  stays unlabelled and its to-do stays in Do now.
+  gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
-- Search for new work with `-label:"<GMAIL_DONE_LABEL>"`. Example: `newer_than:3d -label:"cenk-jobs/Done"
-  (interview OR availability OR assessment)`.
+- Search for work with `-label:"<GMAIL_DONE_LABEL>" -label:"<GMAIL_WAITING_LABEL>"` and no date window: every
+  job-search mail without either label, whatever its age, and an old one is handled as a new one; a Waiting message
+  is followed by its item, and a new reply in its thread comes unlabelled. Example: `-label:"cenk-jobs/Done"
+  -label:"cenk-jobs/Waiting" (interview OR availability OR application OR assessment)`. Seen 1 Dec 2026: two
+  rejections a week old stayed unlabelled.
 - Gmail's list shows a thread with the label when any of its messages has it; a new reply shows there as unread.
 - Gmail's search lags new mail by minutes: before calling a receipt or a code missing, search again after a minute,
   or read the known thread (`get_thread`).
-- Setup creates the label (`create_label`, purple; parents are created with it). Missing at a run: create it.
+- Setup creates both labels (`create_label`, purple; parents are created with it). One missing at a run: create it.
 - The mail connector is down: read and label the mail in the person's signed-in Chrome instead, say so, and keep
-  asking for the reconnect. Search `newer_than:1d -label:<GMAIL_DONE_LABEL>`; to label, tick the handled rows, open
+  asking for the reconnect. Search `-label:<GMAIL_DONE_LABEL> -label:<GMAIL_WAITING_LABEL>`, no date window; to
+  label, tick the handled rows, open
   the Labels menu, type the label, press Enter. A mail's snippet can show a one-time code: mask every code in what
   is printed. Example: `security code: ******`.

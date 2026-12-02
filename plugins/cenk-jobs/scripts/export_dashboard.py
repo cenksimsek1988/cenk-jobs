@@ -66,8 +66,9 @@ Writes, in <out dir>:
                      export time. The page's tiles read only this, so it opens fast. 0.82.0: the run line names the
                      last run's problems ("finished, 5 problems"), and each is a row, group "problem" ("problem:1",
                      its label "<step>: <what> -> <do>", and 0.86.0 its parts step, what and do: "" for no do);
-                     inside a run the check lines are one problem ("check lines: 15: folders not in the index 15, no
-                     owner 6"); --check logs none.
+                     inside a run the check lines are one problem a kind (0.88.0: "check lines: no owner 6", fix
+                     "export_dashboard.py --check --all"), and the kinds the last run logged with the same text one
+                     row ("check lines: 2 standing kinds: no owner 6; records 1"); --check logs none.
   applications.json  one row per application, keyed by the tracker's job id: company, role, stage, applied, where,
                      CV, folder, reminder (a date, running jobs only), again ("re-application of <id>"), ended. With
                      APPLICATIONS_DIR/index.json (build_app_folders.py writes it): every job the build gives a
@@ -78,7 +79,8 @@ Writes, in <out dir>:
                      records give. Example: a sent job whose old not-applied folder is kept for its notes.md is one
                      row, under Waiting for reply.
   steps.json         one row per hiring step: its job id (app), name, date, due, details and state (upcoming, proposed:
-                     offered or with no date yet, done, past, cancelled, ended: a step left open on a job that is
+                     offered or with no date yet, done, past, cancelled, not held: a past step that never took
+                     place, ended: a step left open on a job that is
                      over) - no company or role, which the page takes from applications.json by the id. A job whose
                      folder lists no step takes them from PIPELINE. The page turns upcoming into past after its day.
                      The words come from the overview's step lines; date, due, done and cancelled from PIPELINE, the
@@ -87,7 +89,8 @@ Writes, in <out dir>:
                      employer (a "waiting" to-do) is on the job's last done step (awaits, since), else a row of its
                      own (state waiting).
   actions.json       one row per thing the person can do now: kind click (sign in, open a page), info (an open
-                     question on the Questions page, from QUESTIONS), todo (anything else a job waits on the person
+                     question on the Questions page, from QUESTIONS; a task item there, 0.88.0, is a click, task or
+                     todo row with its own link), todo (anything else a job waits on the person
                      for, from its note), task (a test, online tasks, an AI interview, a deadline), urgent (a step only the
                      person can do that expires: an emailed code, a filled form's CAPTCHA, a task due within 24
                      hours; first in the list), working (Claude or a
@@ -135,7 +138,7 @@ import records  # noqa: E402
 import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
-                        is_ready, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
+                        is_ready, login_of, no_pay, pipeline_entry, step_closed, step_done, waits_on_person)
 from trackerlib import WAITING_STAGE, answered, made_by_sync, site_key  # noqa: E402
 import cli  # noqa: E402
 
@@ -162,6 +165,9 @@ from variants import RUN_HOURS  # noqa: E402  (a run started this long ago with 
 # (the person waits), everything else by deadline and age, then Claude's own queue. Every kind is counted.
 KINDS = {"urgent": (0, 0), "session": (1, 0), "working": (2, 0), "late": (3, 0), "task": (3, 1), "click": (3, 2),
          "todo": (3, 3), "info": (3, 4), "queued": (4, 0)}
+# A Questions page task item's row kind (0.88.0, questions.py TASK_KINDS): a sign-in or sign-up is a click, an AI
+# interview or a test a task, a message or another one a to-do.
+TASK_ROW = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "test": "task"}
 # A to-do that is Claude's own work ("Claude: score the fit"), not the person's: Claude's next, never To do.
 CLAUDES = re.compile(r"(?i)^\s*claude\b\s*[:,-]")
 # A rejection's reason that says the role itself ended: "closed" (RULES/hiring-steps.md, Outcomes), not "rejected".
@@ -230,27 +236,8 @@ def employer_view(env):
 
     def view(company):
         if company not in memo:
-            checks = el.lookup(env, company, facts="flagged")
-            verdict, _ = el.decide(env, company, checks, rule_set)
-            asks, warns = [], []
-            # As questions.py asks (0.81.1): a check that counts (flagged, with its source), in a category no
-            # decision of the person's covers.
-            decided = el.decisions_in_force(env, company)[1]
-            for cat, k in checks.items():
-                s = rule_set["categories"].get(cat)
-                if not el.counts(k) or s is None or cat in decided:  # counts first: a check that is no object (0.81.1)
-                    continue
-                level = el.level_of(k)  # the second check's own level when there is one, as questions.py reads it
-                if level == "none":
-                    continue
-                act = el.act_for(s, level)  # "ask" for an undecided level: neither a wait nor a warning here
-                item = {"label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
-                        "src": k.get("source_url", "")}
-                (asks if act == "discuss" else warns if act == "warn" else []).append(item)
-            if verdict == "discuss" and not asks:  # 0.85.0, the middle state: as questions.py asks (el.middle_ask)
-                asks = [{"label": a["label"], "level": a["level"], "fact": a["fact"], "src": a["source"]}
-                        for a in el.middle_ask(env, company, rule_set)[1]]
-            memo[company] = (verdict, asks, warns)
+            # As questions.py asks (0.81.1), one rule with track.py step add's warned booking (el.findings, 0.88.0)
+            memo[company] = el.findings(env, company, rule_set)
         return memo[company]
     return view
 
@@ -321,10 +308,40 @@ LEAD = re.compile(r"\d+(?= |$)")  # "folders not in the index: 15 (...)": a coun
 
 
 def check_kinds(lines):
-    """The export's check lines in one problem text: "check lines: 3: no owner 6, past due 1, records 1". A kind is a
-    line's text before ": " ("records" for a records.py line "J3: ..."); a line counts the distinct job ids it names
-    before a command or a quoted text, else its leading number, else once. Example: 'past due: J9 "call Acme, Beta"'
-    counts 1."""
+    """The export's check lines in one text: "check lines: 3: no owner 6, past due 1, records 1" (kinds_of)."""
+    kinds = kinds_of(lines)
+    return f"check lines: {len(lines)}: " + ", ".join(f"{k} {n}" for k, n in
+                                                     sorted(kinds.items(), key=lambda kv: -kv[1]))
+
+
+CHECK_FIX = "export_dashboard.py --check --all: each line with its fix"
+CHECK_STANDING = "check standing"  # the key of the one row of the standing kinds (0.88.0)
+
+
+def log_checks(env, lines):
+    """The export's check lines as problems of the open run (0.88.0, variants.log_lines): one row a kind ("check
+    lines: no owner 6", keyed "check: no owner"), each with the fix CHECK_FIX; a kind the last run logged with the
+    same text is standing, all of them one row ("check lines: 2 standing kinds: no owner 6; records 1"); a kind gone
+    since an earlier export of this run is cleared. A row that cannot be logged: one stderr line (variants.note)."""
+    import variants
+    kinds = sorted(kinds_of(lines).items(), key=lambda kv: (-kv[1], kv[0]))
+    parts = [(f"check: {k}", f"check lines: {k} {n}", CHECK_FIX) for k, n in kinds]
+    variants.log_lines(env, "dashboard", parts, CHECK_STANDING, lambda stand: f"check lines: {len(stand)} standing "
+                       "kinds: " + "; ".join(text[len("check lines: "):] for _, text in stand), CHECK_FIX)
+    try:
+        earlier = {r["key"] for r in variants.run_problems(variants.usage_rows(env)[1])
+                   if str(r.get("key") or "").startswith("check: ")}
+    except (OSError, ValueError) as fault:
+        earlier = set()
+        print(f"check kinds of this run not read ({type(fault).__name__}): a kind gone stays logged", file=sys.stderr)
+    for key in sorted(earlier - {key for key, _, _ in parts}) + ["check lines"]:  # and the one row before 0.88.0
+        variants.note(env, "dashboard", "", key=key)
+
+
+def kinds_of(lines):
+    """{kind: count} of the export's check lines. A kind is a line's text before ": " ("records" for a records.py
+    line "J3: ..."); a line counts the distinct job ids it names before a command or a quoted text, else its leading
+    number, else once. Example: 'past due: J9 "call Acme, Beta"' counts 1."""
     kinds = {}
     for line in lines:
         head, sep, rest = line.partition(": ")
@@ -336,8 +353,7 @@ def check_kinds(lines):
         named = {w for w in re.findall(r"[\w-]+", part) if JOB_ID.fullmatch(w)}
         lead = LEAD.match(rest)
         kinds[head] = kinds.get(head, 0) + (len(named) or (int(lead.group(0)) if lead else 1))
-    return f"check lines: {len(lines)}: " + ", ".join(f"{k} {n}" for k, n in
-                                                     sorted(kinds.items(), key=lambda kv: -kv[1]))
+    return kinds
 
 
 def dates(text):
@@ -480,7 +496,8 @@ def index_checks(root, chosen, index):
 
 def step_rows(job_id, overview, pipeline, also, today, over=""):
     """(rows, a check line or ""): one row per hiring step of an application. The overview's step lines give the
-    words; PIPELINE's steps, when there are as many, give each one's date, due, done, cancelled and proposed (else
+    words; PIPELINE's steps, when there are as many, give each one's date, due, done, cancelled, not_held and
+    proposed (else
     the dates in the words, and a line that says the two differ). over: how the job ended ("rejected"), or "": a
     step of an ended job that was not done is "ended", never upcoming or past due. A proposed step is a date offered
     and not confirmed yet; a step with no date at all is proposed too, never past. A job whose folder lists no step
@@ -502,7 +519,8 @@ def step_rows(job_id, overview, pipeline, also, today, over=""):
         done = step_done(ps)
         last = max(date, due)
         coming = bool(last) and last >= today
-        state = ("cancelled" if ps.get("cancelled") else "done" if done else "ended" if over else
+        closed = step_closed(ps)  # 0.88.0: "not held", a past step that never took place, is closed as cancelled is
+        state = (closed if closed in ("cancelled", "not held") else "done" if done else "ended" if over else
                  "proposed" if (ps.get("proposed") and coming) or not last else "upcoming" if coming else "past")
         rows.append({"key": f"{job_id}#{i}", "app": job_id, "n": i, "step": no_pay(s["name"]), "date": date,
                      "due": due, "detail": short(s["detail"], 160), "state": state, "done": done if ISO_DATE.fullmatch(done) else "", "awaits": "", "since": "",
@@ -796,7 +814,7 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
         mine = [e for e in events if any(j in owner(e, [j]) for j in family)]
         for n, step in enumerate(pipeline_entry(pipeline, job["id"]).get("steps") or [], 1):
             day = str(step.get("date") or "")[:10]
-            if not ISO_DATE.fullmatch(day) or not today <= day <= until or step.get("cancelled") or step_done(step):
+            if not ISO_DATE.fullmatch(day) or not today <= day <= until or step_closed(step):
                 continue
             name = f"{job['id']} {job.get('company', '')} step {n} \"{short(step.get('name') or 'Step', 50)}\""
             same = [e for e in mine if e["day"] == day] or [e for e in loose if e["day"] == day and invites(e, job)]
@@ -820,7 +838,7 @@ def page_check(saved):
         return ["the saved dashboard page has no \"text\" field: save the store's files/index.html again "
                 "(ArtifactData list with out_dir)"]
     text = saved["text"] if isinstance(saved, dict) else str(saved)
-    with open(TEMPLATE, encoding="utf-8") as fh:
+    with open(TEMPLATE, encoding="utf-8-sig") as fh:
         want = fh.read()
     # The heading may be the person's own (templates/dashboard/datasets.json offers it): left out of both texts.
     bare = lambda t: HEADING.sub("", t.replace("\r\n", "\n"), count=1).strip()  # noqa: E731
@@ -1008,10 +1026,14 @@ def build(env, now, calendar=None, cap=None, log=False):
     owned |= asked_jobs
     for qid, q in qs_open.items():
         first = (q.get("jobs") or [""])[0]
-        actions.append({"key": f"q:{qid}", "app": first if first in known else "", "login": "", "kind": "info",
+        # A task item (0.88.0) is the person's to do, with its own page: its row kind and link; a question is a
+        # Question row that links to the Questions page.
+        task = q.get("kind") == "task"
+        actions.append({"key": f"q:{qid}", "app": first if first in known else "", "login": "",
+                        "kind": TASK_ROW.get(q.get("task"), "todo") if task else "info",
                         "text": short(q.get("text", ""), 240),
-                        "link": env.get("QUESTIONS_PAGE") or job_links.get(first, ""), "due": "",
-                        "since": q.get("asked", "")})
+                        "link": (q.get("link") if task else "") or env.get("QUESTIONS_PAGE")
+                        or job_links.get(first, ""), "due": "", "since": q.get("asked", "")})
     for job in jobs:
         app = job["id"] if job["id"] in known else ""
         how, end = ended(job, pipeline)
@@ -1271,9 +1293,7 @@ def build(env, now, calendar=None, cap=None, log=False):
     if bare:
         checks.append(f"excluded employers without a source: {', '.join(bare)}")
     if log:
-        import variants  # a row that cannot be logged: one stderr line (variants.note), and the export goes on
-        variants.note(env, "dashboard", check_kinds(checks) if checks else "",
-                      "export_dashboard.py --check --all: each line with its fix" if checks else "", key="check lines")
+        log_checks(env, checks)  # a row that cannot be logged: one stderr line, and the export goes on
 
     # Urgent first (it expires), then the sessions to answer, in their order, then "working" (Claude or a session is
     # on it: the person waits), then by deadline (a past one on top), then the rows of a session's jobs in the
@@ -1401,10 +1421,9 @@ def questions_check(env):
     if not os.path.isfile(qpath):
         return ""
     # -X utf8: a child under -I writes the ANSI code page otherwise, and an employer's "ü" ends the read.
-    res = subprocess.run([sys.executable, "-I", "-X", "utf8",
-                          os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"),
-                          "build", "--check", "--env", env.file], capture_output=True, text=True, encoding="utf-8",
-                         errors="replace")
+    res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"),
+                                   "build", "--check", "--env", env.file), capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
     out = (res.stdout or "").strip().splitlines()
     if res.returncode or not out:
         return f"questions.py build --check failed: {((res.stderr or '').strip().splitlines() or ['no output'])[-1]}"

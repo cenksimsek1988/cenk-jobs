@@ -13,10 +13,12 @@ the tracker, and nothing is prepared or sent.
 
 1. The person's rules (places, pay, roles, languages, employers) are read by the scripts of the next steps: this
    session opens no record for them.
-2. First LinkedIn in Chrome: `linkedin.py plan --dir <outDir>/linkedin`, each line read as
-   `../../references/sites/linkedin-search.md` says (at most 10 pages and 60 texts). Then `collect_postings.py
-   --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last finished run;
-   the search file holds at most `MAX_NEW_PER_RUN` postings, the rest wait for the next run; a repost of a role
+2. First LinkedIn in Chrome, by reader agents (`cenk-jobs:reader`), one at a time: `linkedin.py plan --dir
+   <outDir>/linkedin` into a file, each line handed to one as `../../references/sites/linkedin-search.md` says (at
+   most 10 pages and 60 texts, counted from their hand-backs; this session opens no LinkedIn page and saves each
+   hand-back, `linkedin.py save`). Then
+   `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last
+   finished run; the search file holds at most `MAX_NEW_PER_RUN` postings, the rest wait for the next run; a repost of a role
    already applied to or declined is left out and recorded `skipped`, `reposts.py`; it prints counts by source and
    by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
    read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
@@ -42,6 +44,12 @@ the tracker, and nothing is prepared or sent.
    - A blocked source stops only itself: a `HELD <source>` line, or LinkedIn blocked in Chrome, is told to the
      person at once in the chat and asked on the Questions page (`../../references/sites/linkedin-search.md`,
      "Blocked"); the other sources go on. `searches.py due` names a held source until `release`.
+   - A source found signed out (LinkedIn, Himalayas, Mercor, another board) is asked as an apply sign-in: one tab per
+     site in the person's Chrome, left open on its sign-in page, and a sign-in task item with its link (`run.py held
+     <own id> search "Sign in to <site> in Chrome" why="signed out" task=sign-in link=<its sign-in page>`), in the
+     run's first list to the person, not only in Problems; they sign in themselves (never a password, a code or a
+     new account typed by Claude), then that source is read.
+   - Mercor is a source of its own (`../../references/sites/mercor.md`): its explore list in Chrome, an agent row.
    - Its lines for the session: "outside the scope" (from `searches.py due`): one question each on the Questions
      page, `questions.py add general "Turn off the saved search <site> (<place>)? It is outside your search scope."
      options="off:Turn it off|keep:Keep it"`; the answer runs `searches.py every <id> off` or `searches.py scope-ok
@@ -88,7 +96,11 @@ the tracker, and nothing is prepared or sent.
    unsure: the job waits (`track.py set <id> needs-person`) and the page asks: `questions.py add general "Is <name>
    the same employer as <saved name>?" job=<id> options="same:Same|other:Different"`; its answer is `alias` or
    `alias --not`. Example: "Examplia" against the saved "Examplia Internet GmbH".
-4. The funnel, `workflows/screen-and-prepare.js`, by its run script: `workflow_args.py --search
+4. First the postings with no full text: `fetch_jd.py --missing <outDir>/search.json` into a file (a script reads
+   some at once); each `chrome` line to a reader agent, its text saved by `fetch_jd.py <id> --posting --text`. One
+   still without its text is graded unread, a problem with its link; one unread in two runs in a row is asked once
+   on the Questions page (`track.py sync`); one the person answered "Prepare it unread" is prepared so.
+   The funnel, `workflows/screen-and-prepare.js`, by its run script: `workflow_args.py --search
    <outDir>/search.json --lookup <outDir>/lookup.json --script <outDir>/run.js`, then the Workflow tool with
    `scriptPath` `<outDir>/run.js` (the args written in; it leaves out each excluded employer and names it; one jobs
    file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). The funnel: the
@@ -119,12 +131,14 @@ None saved, a site with no alert decision yet, or the rows to tune: `../../refer
 
 The counts and the exceptions, never a row per posting: the collector's counts, the employer check's counts and
 the sync's counts per grade; each exception on its own line: an excluded employer, a possible match, a held
-source; then each job to apply to, by company and role, with its fit and the account it needs. Example: "found 14:
+source; then each job to apply to, by company and role, with its fit and the account it needs (a job sync names
+"prepared unread (your answer)": that its posting was not read). Example: "found 14:
 5 to apply, 7 skipped, 2 excluded; excluded: Acme Defence (defence)". A posting at an employer where the person has
 applications running is shown with them, as information. Every fitting role at one employer is proposed at the
 same time: a running application there never holds another back. Example: "Acme, Staff Engineer · running there:
 Engineer (interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
-Log it: `usage.py log search ok "<n found, n cleared>"`.
+Then its Problems (RULES.md). Example: "collect: search 12 Acme Board not read (HTTP 503); it stays due." Log it:
+`usage.py log search ok "<n found, n cleared>"`.
 
 The session's writes, where it has several, go in one file of lines: `records.py apply <file>`. Example: `set J9
 closed "the posting closed"`, then the log line. A sub-session then writes its hand-off by

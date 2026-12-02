@@ -127,9 +127,10 @@ and counts the rest, so a large tracker gives a few lines:
             naming nothing.
   dupes     one id on two tracker or LOGINS rows; the same employer and role sent twice with no repeat_of (one line
             per pair, with its command, up to 8 pairs).
-  steps     a running process's step whose due date, else its date, passed with neither done nor cancelled (a
-            take-home given on Monday and due Friday is not late on Tuesday); an older step whose done is only the
-            word in its how. An ended process is left out: its past steps are history.
+  steps     a running process's step whose due date, else its date, passed with neither done nor cancelled nor not
+            held (a take-home given on Monday and due Friday is not late on Tuesday); an older step whose done is
+            only the word in its how. An ended process is left out: its past steps are history. Fix: track.py step
+            <id> done|cancel|not-held <n> <date> (not-held: it never took place; the process waits for a new date).
   employer  a job not sent yet of an employer the records exclude.
   prep      the new layout (0.74.0): a prep file whose bytes no longer give its row's prep_hash, or a row naming one
             that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7 -> a write cut
@@ -162,7 +163,7 @@ import loginlib  # noqa: E402
 import recordlib as rl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
-                        PAY, STATUSES, TODO_KINDS, flat_jobs, login_of, no_pay, step_done,
+                        PAY, STATUSES, TODO_KINDS, flat_jobs, login_of, no_pay, step_closed, step_done,
                         waits_on_person)
 from trackerlib import CAPS, is_over, shorten  # noqa: E402
 import cli  # noqa: E402
@@ -405,7 +406,7 @@ def steps(pipeline, today):
         if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE:
             continue  # an ended process: its past steps are history
         for n, step in enumerate(entry.get("steps") or [], 1):
-            if not isinstance(step, dict) or step.get("cancelled"):
+            if not isinstance(step, dict) or step_closed(step) in ("cancelled", "not held"):
                 continue
             if step_done(step):
                 if not step.get("done"):
@@ -419,10 +420,40 @@ def steps(pipeline, today):
     out = []
     if late:
         out.append(f"steps: {len(late)} past step(s) not done: {listed(late, '; ')} -> track.py step <id> done <n> "
-                   "<date>, or cancel <n>")
+                   "<date>, cancel <n>, or not-held <n> <date> (it never took place)")
     if worded:
         out.append(f"steps: {len(worded)} step(s) done only in its how text: {listed(worded)} -> track.py step <id> "
                    "done <n> <date>")
+    return out
+
+
+TIME = re.compile(r"\d{1,2}:\d{2}")  # a step's time as track.py step takes it: HH:MM[-HH:MM]
+
+
+def no_event(env, pipeline, today, now=""):
+    """[(job id, n, name, date, time)] of every step with a confirmed date and time from now on (today, and now: its
+    HH:MM, a step of today whose time passed left out) and no calendar event recorded on it (its "event", track.py
+    step ... event=): not proposed, not closed, its process running (0.88.0). [] when CALENDAR is self: the person
+    keeps the calendar. run.py checks' list (each a line, a problem and a Claude to-do); no line of check: the
+    export's own calendar lines compare the live calendar. Example: J7 step 1 "Interview" 2026-12-05 10:00, booked
+    with no event."""
+    import choices
+    try:
+        if choices.value(env, "CALENDAR")[0] != "auto":
+            return []
+    except SystemExit:  # a CALENDAR no choice takes: choices.py show names it; no step is judged by a guess
+        return []
+    out = []
+    for pid, entry in sorted(rl.rows("pipeline", pipeline).items()):
+        if not isinstance(entry, dict) or entry.get("stage") in ENDED_STAGE:
+            continue
+        for n, step in enumerate(entry.get("steps") or [], 1):
+            if not isinstance(step, dict) or step.get("proposed") or step.get("event") or step_closed(step):
+                continue
+            day, at = str(step.get("date") or "")[:10], str(step.get("time") or "")
+            if ISO_DATE.fullmatch(day) and day >= today and TIME.match(at) \
+                    and not (day == today and now and TIME.match(at).group(0).zfill(5) < now):
+                out.append((pid, n, str(step.get("name") or ""), day, at))
     return out
 
 
@@ -591,13 +622,14 @@ def check(env, today=None, loaded=None):
 # --- apply: a batch of record writes, one action a line -------------------------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 FORMS = {  # an action and its line, as a refusal shows it
-    "set": 'set <id> <status> "<note>" [key=value ...]',
+    "set": 'set <id> <status> ["<note>"] [key=value ...]',
     "sent": 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]',
     "signed-in": 'signed-in "<site>"',
-    "wait": 'wait <id> needs-person|needs-captcha|account-needed "<what>" [link=<url>] [login=<site>]',
+    "wait": 'wait <id> needs-person|needs-captcha|account-needed "<what>" [link=<url>] [login=<site>] '
+            "[question=<question id>]",
     "todo": 'todo <id> add <kind> "<text>" [key=value ...] | todo <id> done <n>|all|kind=<kind>|session=<id>',
-    "step": 'step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel <n> [<date>] | '
-            "step <id> set <n> key=value ...",
+    "step": 'step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel|not-held <n> [<date>] | '
+            "step <id> answered <n> mail|link|form|portal [<date>] | step <id> set <n> key=value ...",
     "outcome": "outcome <id> rejected|closed|declined|withdrawn <date> [key=value ...]",
     "login": 'login <site> <status> "<note>" [key=value ...]',
     "log": 'log <step> <result> ["<note>"] [variant=<name>] [session=<id>]',
@@ -661,7 +693,7 @@ def line_fault(words, known):
     if action == "signed-in":
         return "" if len(a) == 1 and a[0].strip() else form
     if action == "wait":
-        if len(a) < 3 or not a[2].strip() or not pairs(a[3:], ("link", "login")):
+        if len(a) < 3 or not a[2].strip() or not pairs(a[3:], ("link", "login", "question")):
             return form
         return job(a[0]) or ("" if a[1] in rl.WAITING else f"no waiting status {a[1]!r}")
     if action == "todo":
@@ -670,8 +702,10 @@ def line_fault(words, known):
         return job(a[0]) or ("" if a[1] == "done" or a[2] in TODO_KINDS else f"no to-do kind {a[2]!r}")
     if action == "step":
         right = (len(a) >= 3 and a[1] == "add" and pairs(a[2:])
-                 or len(a) in (3, 4) and a[1] in ("done", "cancel") and a[2].isdigit()
+                 or len(a) in (3, 4) and a[1] in ("done", "cancel", "not-held") and a[2].isdigit()
                  and all(ISO_DATE.fullmatch(day) for day in a[3:])
+                 or len(a) in (4, 5) and a[1] == "answered" and a[2].isdigit()  # 0.88.0: the channel, its day
+                 and a[3] in ("mail", "link", "form", "portal") and all(ISO_DATE.fullmatch(day) for day in a[4:])
                  or len(a) >= 4 and a[1] == "set" and a[2].isdigit() and pairs(a[3:]))
         return job(a[0]) if right else form
     if action == "outcome":
@@ -722,7 +756,7 @@ def run_script(env, script, *more, timeout=None):
     comes first: every script takes the first one, so a line can name no other folder. timeout: the seconds a run
     may take (None: no limit, as apply calls it); one that takes longer is ended, and subprocess.TimeoutExpired
     is the caller's to catch (run.py)."""
-    cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), "--env", env.file, *more]
+    cmd = cli.child(os.path.join(HERE, script), "--env", env.file, *more)
     how = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                timeout=timeout)
     res = subprocess.run(cmd, **how)

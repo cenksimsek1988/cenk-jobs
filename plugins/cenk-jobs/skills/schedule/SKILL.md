@@ -23,11 +23,12 @@ Read `../../RULES.md` first.
 - The dashboard header reads the two keys ("Next: weekdays at 19:00."). Each run, compare them with the task's real
   schedule (the scheduled-tasks list) and correct the keys. A task that runs every day stays so until the person
   changes it. Example: the task has cron `0 19 * * *` and the key says `weekdays`: write `SEARCH_DAYS=daily`.
-- Each run also reads the task's prompt: `run.py prompt <the file at its path in that list>`. `prompt: another
-  prompt` becomes one question, `questions.py add general "The scheduled run's prompt is not the plugin's line;
-  replace it?" detail="<what it adds or lacks>" options="yes:Yes, replace it|no:No, keep mine"`, and on yes
-  `update_scheduled_task` gets the text of `run.py prompt`. Example: the older one-line prompt, or one that names a
-  version.
+- Each run also reads the task's prompt at its start: `run.py prompt <the file at its path in that list> --session
+  <own id>`. `prompt: another prompt` is one problem row naming the write actions its text holds back, and one
+  question it puts on the Questions page itself (its `asked:` line: `questions.py add general "The scheduled run's
+  prompt is not the plugin's line; replace it?" detail="It lacks: ..." options="yes:Yes, replace it|no:No, keep
+  mine"`); on yes `update_scheduled_task` gets the text of `run.py prompt`. Example: the older one-line prompt holds
+  back every write action. Each action such a run holds back goes through `run.py held` (/cenk-jobs:coordinate).
 - Say the result in one line: "Scheduled run: weekdays at 19:00, in a fresh main session."
 - A trigger's turn may not start other sessions: the run, a fresh session, does its pieces itself and applies through
   `cenk-jobs:applier` subagents (the one exception, /cenk-jobs:coordinate "Pieces"), or proposes a piece as a card.

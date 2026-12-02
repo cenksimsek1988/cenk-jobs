@@ -118,20 +118,29 @@ anything is sent.
 - It never creates accounts, types passwords, verification codes or ID numbers, solves CAPTCHAs, or sends an email
   or message without your go-ahead. Setup asks each cost choice with its token cost (letters, employer check, applying, which fits, what
   waits for you), kept in `job-search.env`: change one by saying so.
-- It ticks only the data-processing consent a form needs; optional consents (talent pools, marketing) stay off.
+- It ticks the consent a form needs to send your application only when you said yes to that (`consent.required_to_apply`);
+  optional consents (talent pools, marketing) stay off.
 - Your pay expectations stay private: never in a CV, letter or the dashboard.
 - Your birth date, references, criminal record and relatives at the company: a form that asks for one waits for
   you, unless you let forms answer it from your profile. ID numbers never.
 
 ## Settings in your profile
 
-Under `settings.cenk-jobs` in your profile (or `settings.common`, for every cenk plugin). Claude changes a setting
-only after your yes to its key and value, also one you asked for:
+Read through the base plugin cenk-base (0.3.0 or later), each key checked against its list: cenk-jobs' own in
+`plugins/cenk-jobs/setting-keys/cenk-jobs.json`, contact and consent in cenk-base's. A value in your job-search
+folder's `cenk-settings.json` wins over your profile's (an address for work only). Claude changes a setting only
+after your yes to its key, value and place (`--common`: every cenk plugin; `--here`: this job search only), also one
+you asked for. `profilelib.py list` shows them all; `profilelib.py full --common` the permissions, which `full --common
+--yes` turns on in one write after your yes.
 
 | Setting | Default | Example |
 |---|---|---|
-| `form_facts` | none: each waits for you | `["birth_date"]`: forms answer your birth date from your profile. Allowed: `birth_date`, `address`, `references`, `criminal_record`, `relatives`, `health` |
-| `draft_answers` | `no`: open free-text answers are yours to write | `yes`: Claude writes each open free-text answer from your records and fills it only after your approval |
+| `cenk-jobs.form_facts` | none: each waits for you | `birth_date`: forms answer your birth date from your profile. Allowed: `birth_date`, `address`, `references`, `criminal_record`, `relatives`, `health` |
+| `cenk-jobs.draft_answers` | `false`: open free-text answers are yours to write | `true`: Claude writes each open free-text answer from your records and fills it only after your approval |
+| `consent.required_to_apply` | `false`: a form with a consent it requires waits for you | `true`: Claude ticks the consent a form needs to send the application, never an optional one |
+| `contact.allowed_channels` | `email, phone` | `email, whatsapp`: a form's contact fields name only these |
+| `contact.preferred_channel` | `email` | `whatsapp`: where a form takes one channel |
+| `contact.email`, `phone`, `teams`, `whatsapp`, `linkedin` | your profile's own | a work address in the job-search folder only (`--here`) |
 
 In `job-search.env`, `CHROME_PROFILE` names the Chrome profile your job search uses, when you have more than one.
 
@@ -234,7 +243,7 @@ Main commands (S = this skill's scripts folder, run from your job-search folder 
   python -I S/usage.py log <step> <ok|failed|stopped> ["<note>"]
   python -I S/usage.py due | report | mark-drafted   the weekly usage report (only with USAGE_SHARING=yes)
   python -I S/usage.py stats                         jobs turned down by your employer rules (for you; sends nothing)
-  python -I S/profilelib.py home | path | get [<plugin>] <key> | set <key> <json|-> [--old <json>] [--yes] | erase <key> [--yes] | create [<folder>] | pin <folder> --yes
+  python -I S/profilelib.py home | path | get [<topic>] <key> | list [<topic>] | set <key> <value|-> [--old <value>] [--yes] [--common|--here] | erase <key> [--yes] [--common|--here] | full [--off] [--yes] [--common|--here] | create [<folder>] | pin <folder> --yes
   python -I S/move_to_profile.py [--apply [--confirm <key>] | --remove-old]   once: your facts into the profile
 For the developer: python -I S/employer.py merge <report.json> [...]   users' reports into data/blacklist.json
 ```

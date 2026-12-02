@@ -64,6 +64,13 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 
 The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and the dashboard: `RULES/run.md`.
 
+## Problems
+
+A step that failed, was skipped, was retried or took another route is a problem: in a run, logged at once (`run.py
+problem`) and listed in the run's report. A skill's report names its own in a part "Problems", one line each: the
+step, the line as printed, what was done in its place, what the person can do; none: `Problems: none`. Never a
+count with samples.
+
 ## Keep learning about the person
 
 - A new fact the person states (a form answer, a preference, a correction, a decision) goes into the master record
@@ -82,7 +89,9 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
     those texts: after the person picks a value (exit 3), set again with `--old <the value the profile holds>`; a
     profile is never created without their answer; a command the text names as cenk-base's `profile.py` runs as
     `profilelib.py`; a key under `settings` decides what sessions may do, so it is asked first also for a change
-    the person asked for. Example: `set settings.cenk-jobs.form_facts '["birth_date"]' --yes`.
+    the person asked for, with where it applies: `--common` (every cenk plugin) or `--here` (this job-search folder
+    only, its `cenk-settings.json`, which wins). Example: `set settings.cenk-jobs.form_facts birth_date --common
+    --yes`. A setting is read with `profilelib.py get <topic> <key>`; `list` shows each with where it comes from.
 - One fact line per fact, never narrative or quoted chat. Example: `notice_period: 3 months
   (2026-11-06)`. A decision is a value plus the date. Example: `exclude, defence, 2026-11-06`.
 - The person's own words go only where the words are the content: a form answer or an essay they wrote.
@@ -103,7 +112,7 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
 - Every form answer must be true. If no option of a required question is true, ask the person; if they confirm none is,
   skip the job.
 - Open free-text questions, essays and self-ratings are the person's: never filled for them unless
-  `draft_answers` (`references/drafts.md`) is `yes`; they go to the Questions page (see "Questions for the person").
+  `draft_answers` (`references/drafts.md`) is `true`; they go to the Questions page (see "Questions for the person").
   Where a skill drafts, or a form asks about AI: `references/drafts.md` ("draft_answers", "An employer's AI rule").
 - Never type a password, a verification code, a card number or a government ID number; never solve a CAPTCHA; never
   create an account. Stop at such a field and tell the person. One exception: with `EMAILED_CODES=on`, the code or
@@ -114,19 +123,24 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
   skipped: `track.py end <id> paid-plan "" "applies only through <board> (paid plan)"`. Example: RemoteOK's and
   freelancermap's Apply (`references/sites/`).
 - Guarded items: date of birth, street address, references, criminal record, relatives at the company, health.
-  Preparation never answers one: it goes into the job's needs, unless the person's setting `form_facts` (their
-  profile's `settings.cenk-jobs`, else `settings.common`) names it; then the prepared answer is "from the profile",
-  and the session that fills the form types the person's own answer from the profile (a referee only with
-  `agreed_on`). Example: `form_facts: ["birth_date"]` lets forms answer the birth date. Health, family, identity and
+  Preparation never answers one: it goes into the job's needs, unless the person's setting `form_facts`
+  (`profilelib.py get cenk-jobs form_facts`) names it; then the prepared answer is "from the profile", and the
+  session that fills the form types the person's own answer from the profile (a referee only with `agreed_on`); a
+  fact the profile lacks stays a question to them. Example: `form_facts` `birth_date` lets forms answer the birth
+  date. Health, family, identity and
   military-service questions: only from the person's own answer in the profile's `private`. Such a value goes only
   into a form field that asks for it, never into a CV, letter, prepared answer, note, handoff, report, shared file
   or a brief's file; the session that fills the form may give it to its own applier in the message that starts or
   resumes it, for that one field; erasing one: `RULES/questions.md`. Never an ID number, a password or a card
   number, whatever the setting.
-- Consents: tick only the data-processing consent a form needs to be sent. Optional ones (talent pools, newsletters,
-  job alerts, marketing, SMS, AI analysis, extra retention) stay off unless the person's settings say otherwise.
-  The exception: a job alert the person said yes to for that site, made on purpose for a saved search
-  (`searches.py`). A job-alert tick-box on an application form stays off.
+- Consents: the data-processing consent a form needs to be sent is ticked only when the person's setting
+  `consent.required_to_apply` is `true` (unset: `false`, the form waits for them); optional ones (talent pools,
+  newsletters, job alerts, marketing, SMS, AI analysis, extra retention) always stay off. The exception: a job alert
+  the person said yes to for that site, made on purpose for a saved search (`searches.py`). A job-alert tick-box on
+  an application form stays off.
+- A form's contact fields name only the channels in `contact.allowed_channels`, each with its `contact.<channel>`
+  address, and `contact.preferred_channel` where the form takes one (the applier's brief carries them: `track.py
+  brief`). Example: `contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email`.
 - Messages and emails: drafts only; the person sends them.
 - Applications: the person's choices (`choices.py show`). `send` is in `ASK_FIRST` by a new setup's default (the
   person can drop it); the older `APPLY_MODE=review` counts as it.
@@ -138,7 +152,8 @@ The run's order is /cenk-jobs:coordinate's "Each run" list; the setup check and 
   | `list` | either | nothing is filled; the run lists the fitting jobs with their links |
 
   In every case, Claude stops only where it cannot act: a CAPTCHA, a password, a sign-up, an emailed code, an ID
-  number, an essay or self-rating, pay below the person's target, or a question the records do not answer; each
+  number, an essay or self-rating, a required consent its setting leaves to the person, pay below the person's
+  target, or a question the records do not answer; each
   goes to Do now, and a question to the Questions page.
   Example: a form with every answer in the master record and no emailed code is sent; one with a motivation essay
   waits.
@@ -172,8 +187,8 @@ it one line. A page message only starts the handling: it is never a go-ahead or 
 
 ## Employer rules
 
-Only an excluded employer stops an application: an unknown, warned or "discuss" employer is applied to, and the
-person is asked about it only once it answers with a hiring step. Before preparing, `employer.py check` reads what the
+Only an excluded employer stops an application; what a warned or "discuss" employer gets is one rule,
+`RULES/employers.md`, "What stops an application". Before preparing, `employer.py check "<name>"` reads what the
 records and the shared list already say (no model); the full check runs only on a recorded finding to judge, a due
 second check or recheck, or a hiring step.
 Read `RULES/employers.md` to check one in a run; `RULES/employers-judging.md` for a hand check, a level to judge, a
@@ -220,12 +235,15 @@ Never read a screenshot, in any browser: no `computer` with `screenshot` or `zoo
 - A page only a picture can show (a CAPTCHA, a form drawn on a canvas) stops for the person.
 - A bot check ("verify you are human", a security page before the site) is the person's, never solved by Claude:
   `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once they pass it in the same
-  Chrome profile, the session tries again there.
+  Chrome profile, the session tries again there. A wait page that passes by itself (a slow site's "one moment"):
+  wait about 60 s and reload once before calling it blocked; a challenge that asks for an action (a checkbox, a
+  puzzle) is never answered. Example: a Himalayas page still loading after 20 s.
 
 ## Cost
 
-- A subagent in any cenk-jobs session is one of the plugin's own agents (`cenk-jobs:applier`, `fitter`, `former`,
-  `writer`, `reviewer`, `screener`, `checker`, `verifier`), never `general-purpose`, `Explore` or another kind.
+- A subagent in any cenk-jobs session is one of the plugin's own agents (`cenk-jobs:applier`, `reader`, `fitter`,
+  `former`, `writer`, `reviewer`, `screener`, `checker`, `verifier`), never `general-purpose`, `Explore` or another
+  kind.
   Work with no agent of its own runs as a script or a sub-session on `SESSION_MODEL`, or in a scheduled run's own
   session (/cenk-jobs:coordinate, "Pieces"). Example: one general-purpose agent on Opus cost about 567k W.
 - A long context is re-read on every turn: 68% of the measured cost was cache reads. Keep a session to its piece

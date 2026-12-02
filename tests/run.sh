@@ -841,8 +841,8 @@ check "searches seen: a link nobody saw is new" grep -q "^new https://example.co
 searches sites >"$T/sites1.out" 2>&1
 check "searches sites: a site with a saved search is left out" sh -c '! grep -q linkedin "$1"' _ "$T/sites1.out"
 # 2026-11-06 is a Friday, 2026-11-12 a Thursday, 2026-11-14 a Saturday, 2026-11-16 a Monday.
-searches done 1 --today 2026-11-06 >/dev/null 2>&1
-searches done 2 --today 2026-11-06 >/dev/null 2>&1
+searches done 1 found=0 --today 2026-11-06 >/dev/null 2>&1  # 0.88.0: found= is needed
+searches done 2 found=0 --today 2026-11-06 >/dev/null 2>&1
 searches due --today 2026-11-12 >"$T/due3.out" 2>&1
 check "searches due: a site search of every 7 days is not due after 6; the alert is" sh -c 'grep -q LinkedIn "$1" && ! grep -q "Acme careers" "$1"' _ "$T/due3.out"
 searches due --today 2026-11-14 >"$T/due4.out" 2>&1
@@ -852,10 +852,10 @@ check "searches due: the site search is due on the Monday after" sh -c 'grep -q 
 searches add "Beta board" "analyst" alert=no note="no alert offered, 2026-11-13" >/dev/null 2>&1
 searches list >"$T/list.out" 2>&1
 check "searches add note=: the list shows why a site has no alert" grep -q "Beta board .*| no alert offered, 2026-11-13" "$T/list.out"
-searches done 3 --today 2026-11-12 >/dev/null 2>&1
+searches done 3 found=0 --today 2026-11-12 >/dev/null 2>&1
 searches due --today 2026-11-13 >"$T/due6.out" 2>&1
 check "searches due: a site without an alert is due on the next weekday by default" grep -q "Beta board" "$T/due6.out"
-searches done 3 --today 2026-11-13 >/dev/null 2>&1
+searches done 3 found=0 --today 2026-11-13 >/dev/null 2>&1
 searches due --today 2026-11-14 >"$T/due7.out" 2>&1
 check "searches due: and not on the Saturday after a Friday check" sh -c '! grep -q "Beta board" "$1"' _ "$T/due7.out"
 
@@ -976,32 +976,43 @@ pf set person.phone 'not json' >/dev/null 2>&1
 rc3=$?
 check "profile set: history, a list index and a value that is not JSON are refused (exit 2)" sh -c '
     [ "$1" -eq 2 ] && [ "$2" -eq 2 ] && [ "$3" -eq 2 ]' _ "$rc1" "$rc2" "$rc3"
-pf set settings.common.form_facts '["address"]' --yes >/dev/null 2>&1
+pf set settings.common.form_facts '["address"]' --common --yes >/dev/null 2>&1
 check "profile get <plugin> <key>: settings.common when the plugin has none" sh -c '
     [ "$("$1" -I "$2/profilelib.py" --env "$3" get cenk-jobs form_facts)" = address ]' _ "$PY" "$S" "$ENVF"
-pf set settings.cenk-jobs.form_facts '["birth_date", "id_number"]' --yes >/dev/null 2>&1
-check "profile get <plugin> <key>: the plugin's own setting first, a list joined by commas" sh -c '
-    [ "$("$1" -I "$2/profilelib.py" --env "$3" get cenk-jobs form_facts)" = "birth_date, id_number" ]' _ "$PY" "$S" "$ENVF"
 cp "$PF" "$T/pf-before.json"
-pf set settings.common.form_facts '["address", "health"]' --old '["address"]' >/dev/null 2>"$T/pf-ask.err"
+pf set settings.cenk-jobs.form_facts '["birth_date", "id_number"]' --common --yes >/dev/null 2>&1
+rc=$?
+check "profile set (0.88.0, cenk-jobs' key list): a name that is no guarded item is refused, exit 2, nothing written" \
+    sh -c '[ "$1" -eq 2 ] && cmp -s "$2" "$3"' _ "$rc" "$PF" "$T/pf-before.json"
+pf set settings.cenk-jobs.form_facts '["birth_date"]' --yes >/dev/null 2>&1
+rc=$?
+check "profile set (0.88.0): a setting's write names where it applies (--common or --here), else exit 2" sh -c '
+    [ "$1" -eq 2 ] && cmp -s "$2" "$3"' _ "$rc" "$PF" "$T/pf-before.json"
+pf set settings.cenk-jobs.form_facts 'birth_date, address' --common --yes >/dev/null 2>&1
+check "profile get <plugin> <key>: the plugin's own setting first, a list joined by commas" sh -c '
+    [ "$("$1" -I "$2/profilelib.py" --env "$3" get cenk-jobs form_facts)" = "birth_date, address" ]' _ "$PY" "$S" "$ENVF"
+pf erase settings.cenk-jobs.form_facts --common --yes >/dev/null 2>&1
+pf set settings.cenk-jobs.form_facts birth_date --common --yes >/dev/null 2>&1
+cp "$PF" "$T/pf-before.json"
+pf set settings.common.form_facts '["address", "health"]' --old '["address"]' --common >/dev/null 2>"$T/pf-ask.err"
 rc=$?
 check "profile set under settings without --yes: nothing written, exit 1, the key and both values to ask about" sh -c '
     [ "$1" -eq 1 ] && cmp -s "$2" "$3" && grep -qF "settings.common.form_facts is a setting" "$4" &&
     grep -qF "old value ([\"address\"])" "$4" && grep -qF "new one ([\"address\", \"health\"])" "$4" &&
     grep -qF -- "--yes" "$4"' _ "$rc" "$PF" "$T/pf-before.json" "$T/pf-ask.err"
-pf set settings.common.form_facts '["address", "health"]' --old '["address"]' --yes >/dev/null 2>&1
+pf set settings.common.form_facts '["address", "health"]' --old '["address"]' --common --yes >/dev/null 2>&1
 rc1=$?
-pf set settings.common.form_facts '["address", "health"]' >"$T/pf-same2.out" 2>&1
+pf set settings.common.form_facts '["address", "health"]' --common >"$T/pf-same2.out" 2>&1
 rc2=$?
 check "profile set under settings --yes: written, the old value in history; the value it holds already needs no yes" sh -c '
     [ "$1" -eq 0 ] && "$2" -I "$3/q.py" "$4" settings.common.form_facts.1 eq health &&
     grep -q "\"field\": \"settings.common.form_facts\"" "$4" && [ "$5" -eq 0 ] && grep -q "^unchanged" "$6"' \
     _ "$rc1" "$PY" "$T" "$PF" "$rc2" "$T/pf-same2.out"
 cp "$PF" "$T/pf-before.json"
-pf erase settings.common.form_facts >/dev/null 2>"$T/pf-ask2.err"
+pf erase settings.common.form_facts --common >/dev/null 2>"$T/pf-ask2.err"
 rc1=$?
 cp "$PF" "$T/pf-after-ask.json"
-pf erase settings.common.form_facts --yes >/dev/null 2>&1
+pf erase settings.common.form_facts --common --yes >/dev/null 2>&1
 rc2=$?
 check "profile erase under settings: without --yes asks and writes nothing; with it the setting and its history go" sh -c '
     [ "$1" -eq 1 ] && cmp -s "$2" "$3" && grep -qF "old value ([\"address\", \"health\"])" "$4" && [ "$5" -eq 0 ] &&
@@ -1023,8 +1034,8 @@ check "career_view facts: person without address or birth date, form_facts names
     "$1" -I "$2/q.py" "$3" form_facts len 1 && "$1" -I "$2/q.py" "$3" private absent &&
     "$1" -I "$2/q.py" "$3" contacts absent && ! grep -q "vegetarian\|1990-01-02\|Example Street\|sam@example.com" "$3"' _ "$PY" "$T" "$T/pf-facts.json"
 "$PY" -I "$S/check_setup.py" --all --env "$ENVF" >"$T/pf-setup.out" 2>&1
-check "check_setup: the profile is found; a form_facts name that is no guarded item is warned about" sh -c '
-    grep -q "^OK .*Profile (the person" "$1" && grep -q "^WARN.*form_facts.*id_number" "$1"' _ "$T/pf-setup.out"
+check "check_setup: the profile is found; form_facts as its key list takes it, no line for it" sh -c '
+    grep -q "^OK .*Profile (the person" "$1" && ! grep -q "^WARN.*form_facts" "$1"' _ "$T/pf-setup.out"
 questions add fact "What is your date of birth?" key=person.birth_date job=F2 >/dev/null 2>&1
 questions answer fact-person-birth-date "1990-02-01" >"$T/pf-q1.out" 2>&1
 check "answer to a profile key holding another value: not recorded, asked, the question stays open" sh -c '
@@ -1157,9 +1168,11 @@ cp -R "$T/flat" "$T/todo-flat"
 use "$T/todo-flat"
 TF="$H/apply/targets.json"
 track todo F1 add waiting "reply on the interview date" >/dev/null 2>&1
+D1=$(day 0)  # the day after the command: a run across midnight wrote one of the two
 check "todo add: the kind, the text and today as since" sh -c '
-    "$1" -I "$2/q.py" "$3" jobs.0.todo.0.kind eq waiting && "$1" -I "$2/q.py" "$3" jobs.0.todo.0.since eq "$4" &&
-    "$1" -I "$2/q.py" "$3" jobs.0.todo.0.text eq "reply on the interview date"' _ "$PY" "$T" "$TF" "$D0"
+    "$1" -I "$2/q.py" "$3" jobs.0.todo.0.kind eq waiting &&
+    { "$1" -I "$2/q.py" "$3" jobs.0.todo.0.since eq "$4" || "$1" -I "$2/q.py" "$3" jobs.0.todo.0.since eq "$5"; } &&
+    "$1" -I "$2/q.py" "$3" jobs.0.todo.0.text eq "reply on the interview date"' _ "$PY" "$T" "$TF" "$D0" "$D1"
 check "todo add: an unknown kind is refused and nothing is written" sh -c '
     ! "$1" -I "$2/track.py" todo F1 add someday "x" --env "$3" >/dev/null 2>&1 && "$1" -I "$4/q.py" "$5" jobs.0.todo len 1' \
     _ "$PY" "$S" "$ENVF" "$T" "$TF"
@@ -2984,13 +2997,14 @@ with open(journal, "w", encoding="utf-8") as f:
         f.write(json.dumps({"type": "started", "agentId": agent, "label": label}) + "\n")
         f.write(json.dumps({"type": "result", "agentId": agent, "result": result}) + "\n")
 PYEOF
+S441=$(day 0)  # the day before the sync: a run across midnight writes it or the next
 track sync "$T/journal441.jsonl" >"$T/s441.out" 2>&1
 check "sync 0.44.1: a prepared file named in a sentence is read, merged with the fit result by job id" \
     dq "$H/apply/targets.json" '[(j["prep"]["answers"][0]["answer"], j["prep"]["requirements"][0]["text"], j["status"]) for c in R["companies"] if c["name"] == "Epsilon Co" for j in c["jobs"]] == [("1 month", "Testing", "pending")]'
 check "sync 0.44.1: a job whose review is still due is held: no prep, still found, marked unreviewed" \
     dq "$H/apply/targets.json" '[(j["status"], "prep" in j, bool(j.get("unreviewed"))) for c in R["companies"] if c["name"] == "Gamma Inc" for j in c["jobs"]] == [("found", False, True)]'
 check "sync 0.44.1: an employer whose full check completed is marked screened today" \
-    dq "$H/apply/targets.json" '[c.get("screened") for c in R["companies"] if c["name"] == "Epsilon Co"] == [__import__("datetime").date.today().isoformat()]'
+    dq "$H/apply/targets.json" '[c.get("screened") for c in R["companies"] if c["name"] == "Epsilon Co"] in (["'"$S441"'"], [__import__("datetime").date.today().isoformat()])'
 CLAUDE_CONFIG_DIR="$T/no-config" "$PY" -I "$S/workflow_args.py" --screen "Epsilon Co" --screen "Gamma Inc" --out "$T/scr441" --env "$ENVF" >"$T/scr441.out" 2>&1
 check "workflow_args 0.44.1: --screen runs once per employer: a screened one is named, another is screen-only" sh -c '
     grep -q "^screened on .*: Epsilon Co$" "$1" &&
@@ -3539,17 +3553,17 @@ lever = c.parse("lever", "Acme", json.dumps([{"text": "Engineer", "categories": 
                                               "createdAt": 1763280000000, "hostedUrl": "https://jobs.example.com/l/1"}]))
 assert lever[0][2] == "Remote", lever
 ' "$S"
-check "linkedin 0.50.3: the Chrome address asks newest first, OR-joined terms, remote filter; no script reads LinkedIn" "$PY" -I -c '
+check "linkedin 0.50.3: the Chrome address asks newest first, OR-joined terms, geoId (0.88.0); no script reads LinkedIn" "$PY" -I -c '
 import datetime, sys, urllib.parse
 sys.path.insert(0, sys.argv[1])
 import collect_postings as c
 import linkedin as li
 c.fetch = c.get = lambda url: sys.exit("a script read " + url)
 start = datetime.datetime.now() - datetime.timedelta(days=1)
-q = urllib.parse.parse_qs(urllib.parse.urlparse(li.address({"place": "Rome", "mode": "remote"}, start,
-                                                            ["engineering manager", "cto"])).query)
-assert q["keywords"] == ["\"engineering manager\" OR cto"] and q["sortBy"] == ["DD"] and q["f_WT"] == ["2"], q
-assert q["location"] == ["Rome"] and 93200 < int(q["f_TPR"][0][1:]) < 94200, q
+q = urllib.parse.parse_qs(urllib.parse.urlparse(li.address({"place": "Rome", "mode": "remote", "geo": "103350119"},
+                                                           start, ["engineering manager", "cto"])).query)
+assert q["keywords"] == ["\"engineering manager\" OR cto"] and q["sortBy"] == ["DD"] and "f_WT" not in q, q
+assert "location" not in q and q["geoId"] == ["103350119"] and 93200 < int(q["f_TPR"][0][1:]) < 94200, q
 try:
     c.answers({"id": 7, "source": "linkedin", "query": "cto"}, None, start, ["cto"])
     raise AssertionError("read without a saved page")
@@ -4199,6 +4213,7 @@ PYEOF
 echo "LONG_SHOTS_PER_DAY=3" >>"$ENVF"
 track split --apply >/dev/null 2>&1
 track regrade >"$T/r468-regrade.out" 2>&1
+R468=$(day 0)  # the day before the write: a run across midnight stamps it or the next
 track regrade --apply >"$T/r468-apply.out" 2>&1
 track reopen >"$T/r468-reopen.out" 2>&1
 check "track regrade 0.46.8: a dry run names the waiting Go role and counts the sent one; it changes nothing" sh -c '
@@ -4211,9 +4226,10 @@ check "track regrade --apply 0.46.8: the waiting Go role is skipped with the rea
     "$1" -I "$2/q.py" "$3/apply/targets.json" companies.1.jobs.id=R4.status eq pending &&
     "$1" -I "$2/q.py" "$3/apply/targets.json" companies.1.jobs.id=R6.status eq pending &&
     "$1" -I "$2/q.py" "$3/apply/details/jobs/R6.json" prep.grade eq long-shot &&
-    "$1" -I "$2/q.py" "$3/apply/details/jobs/R1.json" prep.regraded eq "$(date +%F)" &&
+    { "$1" -I "$2/q.py" "$3/apply/details/jobs/R1.json" prep.regraded eq "$4" ||
+      "$1" -I "$2/q.py" "$3/apply/details/jobs/R1.json" prep.regraded eq "$5"; } &&
     "$1" -I "$2/dq.py" "$3/apply/targets.json" "R[\"companies\"][0][\"jobs\"][0][\"outcome\"].startswith(\"fit: a hard gap: other-language role\")"' \
-    _ "$PY" "$T" "$H"
+    _ "$PY" "$T" "$H" "$R468" "$(day 0)"
 check "track reopen 0.46.8: a cut whose stored fit is a hard gap today stays skipped; the other comes back" sh -c '
     grep -q "^1 left skipped: a hard gap under today.s fit rules$" "$1" &&
     grep -q "^R5 | Examplia | Platform Lead | LONG_SHOTS_PER_DAY no longer cuts it$" "$1" && ! grep -q "^R3 " "$1"' \
@@ -4258,7 +4274,7 @@ echo '{"platforms": {"Broken": ["(", ""]}}' >"$H/apply/bad-pattern.json"
 "$PY" -I "$S/check_setup.py" --env "$H/bad-pattern.env" >"$T/r470-badpat.out" 2>&1
 check "fit settings 0.47.0: a platforms entry of the wrong shape, or a pattern that does not compile, is named" sh -c '
     grep -q "platforms Android: each is \[pattern, flags\], two strings" "$1" &&
-    grep -q "^FAIL  Fit settings (FIT_SETTINGS) - fit settings: platforms .Broken.: not a valid pattern" "$2"' \
+    grep -q "^FAIL  Fit settings (FIT_SETTINGS) - not usable: put it right (choices.py fit): fit settings: platforms .Broken.: not a valid pattern" "$2"' \
     _ "$T/r470-badplat.out" "$T/r470-badpat.out"
 # Platform titles and hires_in, made-up roles; the person: Java, places Rome, remote regions Italy and the EU, Turin ruled out.
 "$PY" -I - "$T/grade470.json" <<'PYEOF'
@@ -4978,10 +4994,12 @@ use "$T/l53"
 { echo "ROLE_TERMS=engineer"; echo "PLACES=Rome"; echo "REMOTE_REGIONS=Italy, Europe"; } >>"$ENVF"
 for n in 1 2 3 4 5 6 7 8 9 10 11; do searches add "LinkedIn $n" "engineer" source=linkedin place=Rome >/dev/null 2>&1; done
 searches add "LinkedIn remote" "engineer" source=linkedin place=Italy mode=remote >/dev/null 2>&1
+# 0.88.0: a row's place is its geo id (searches.py set), the signed-in search page's geoId
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do searches set "$n" geo=103350119 >/dev/null 2>&1; done
 "$PY" -I "$S/linkedin.py" plan --dir "$T/l53-li" --env "$ENVF" >"$T/l53-plan.out" 2>&1
 check "linkedin plan 0.50.3: at most 10 addresses a run, city rows first; the rest named and left due" sh -c '
-    [ "$(grep -c " | https://www.linkedin.com/jobs/search/?keywords=engineer&location=Rome&f_TPR=r[0-9]*&sortBy=DD | " "$1")" -eq 10 ] &&
-    grep -q "^1 | LinkedIn 1 | .* | .*/l53-li/1.json$" "$1" &&
+    [ "$(grep -c " | https://www.linkedin.com/jobs/search-results/?keywords=engineer&geoId=103350119&f_TPR=r[0-9]*&sortBy=DD | " "$1")" -eq 10 ] &&
+    grep -q "^1 | LinkedIn 1 | .* | .*/l53-li/1.json | Rome$" "$1" &&
     grep -q "^11 | LinkedIn 11: stays due (10 LinkedIn pages a run)$" "$1" &&
     grep -q "^12 | LinkedIn remote: stays due" "$1" && grep -q "^10 LinkedIn pages to read in Chrome; at most 60 " "$1" &&
     test -d "$2"' _ "$T/l53-plan.out" "$T/l53-li"
@@ -5764,7 +5782,7 @@ PYEOF
 "$PY" -I "$S/check_setup.py" --env "$ENVF" >"$T/n55-setup-big.out" 2>&1
 check "check_setup 0.55.0: a tracker over 1 MB in one file is a warning that names the split; a small one is none" sh -c '
     ! grep -q "Tracker in one file" "$1" &&
-    grep -q "^WARN .*Tracker in one file.* KB, rewritten at every change: track.py split (a dry run" "$2"' \
+    grep -q "^WARN .*Tracker in one file.* KB, rewritten at every change: split it, track.py split (a dry run" "$2"' \
     _ "$T/n55-setup-small.out" "$T/n55-setup-big.out"
 cat >"$T/t55.py" <<'PYEOF'
 import sys
@@ -5810,7 +5828,7 @@ track brief A1 --out "$T/briefs58" >"$T/b58-out.out" 2>&1
 check "track brief --out 0.56.0: the brief as a file: every answer whole, the letter text, name, email and phone" sh -c '
     grep -q "^A1 -> .*/briefs58/A1.txt$" "$1" && [ "$(grep -c "" "$1")" -eq 1 ] && ! grep -q "jane@example.com" "$1" &&
     grep -q "^filling: LETTERS=asked EMAILED_CODES=off OPTIONAL_FIELDS=off first_name=Jane$" "$2" &&
-    grep -q "^contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000$" "$2" &&
+    grep -q "^contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email$" "$2" &&
     grep -q "^   letter_txt: apply/letters/A1.txt$" "$2" && grep -q "=> x\{400\}$" "$2" &&
     ! grep -q "1990-01-02\|Example Street\|vegetarian" "$2"' _ "$T/b58-out.out" "$T/briefs58/A1.txt"
 check "track brief 0.56.0: without --out the output is the one it was: answers cut, no contact line" sh -c '
@@ -6153,7 +6171,9 @@ elif part == "same":
     # The change log names the same scripts, files and rows: each write went through its own command.
     changes = lambda home: [(r["script"], r["file"], r["ids"])  # noqa: E731
                             for r in rows(home, "apply/changes.jsonl")]
-    assert changes(first) == changes(c) and len(changes(c)) == 16, changes(first)
+    # 17 since 0.88.0: B4's first step at an employer with no full check also writes its to-do into the tracker.
+    assert changes(first) == changes(c) and len(changes(c)) == 17, changes(first)
+    assert "Claude: full employer check before the step" in texts(first, "B4"), texts(first, "B4")
     assert {s for s, _, _ in changes(c)} == {"track.py", "logins.py", "questions.py", "career_view.py", "sessions.py"}
     assert job(first, "B1")["status"] == "submitted" and job(first, "B1")["letter"] == "none"
     assert job(first, "B2")["waits_on"]["login"] == "Workday Acme" and not texts(first, "B6")
@@ -6666,7 +6686,7 @@ if part == "add":
     # The known id kept its state and jobs: add changed only the name.
     a1 = got["local_a1"]
     assert (a1["name"], a1["state"], a1["jobs"], a1["steps"]) == ("apply-acme-2", "you", ["F1"], 1), a1
-    assert a1["since"] == TODAY, a1["since"]
+    assert a1["since"] in (TODAY, datetime.date.today().isoformat()), a1["since"]  # a run across midnight: either
     assert got["local_b2"]["state"] == "you" and got["local_c3"]["state"] == "ready" and got["local_c3"]["jobs"] == []
     # A title's prefix gives the state when none is named.
     titled = sessions("title.json")["local_t1"]
@@ -6872,8 +6892,10 @@ elif part == "setup":
     assert "OK    Main folder CLAUDE.md - 100 characters" in full and "OK    handoffs/ holds only hand-offs" in full
     big, numbers_big, _ = split("setup-big")
     assert numbers_big == [ok - 2, warn + 2, fail], (numbers_big, ok, warn, fail)
-    assert any(x.startswith("WARN  Main folder CLAUDE.md - 6,000 characters, over 5,000: ") for x in big), big
-    assert any(x.startswith("WARN  handoffs/ holds only hand-offs - 2 other: data/, report.csv: ") for x in big), big
+    assert any(x.startswith("WARN  Main folder CLAUDE.md - 6,000 characters, over 5,000, held by every session and "
+                            "every agent from its first turn: keep ") for x in big), big  # 0.88.0: its fix after ": "
+    assert any(x.startswith("WARN  handoffs/ holds only hand-offs - 2 other (data/, report.csv): move each out of "
+                            "handoffs/") for x in big), big
 elif part == "seen":
     assert lines("seen") == ["connected: gmail, calendar", PAGES, "exit=0"], out("seen")
     before, after = rows("changes0.jsonl"), rows("changes1.jsonl")
@@ -7326,6 +7348,7 @@ LAST = "hand-off written; lock freed; usage report: "
 LOCK, KEPT, LOG = ".coordinator.lock", "apply/dashboard-checks.json", "apply/usage-log.jsonl"
 STEPS = lambda name: [(r["step"], r["result"], r["note"]) for r in rows(name) if "step" in r][-3:]  # noqa: E731
 PROBLEMS = lambda got: next(n for n, x in enumerate(got) if x.startswith("problems: "))  # noqa: E731 (0.82.0)
+TOKEN_FIX = " -> run token_report.py --days 1 alone and fix what it says"  # 0.88.0: a FAILED line's row has its fix
 OPEN = r" \d\d:\d\d has no end row \(under 6 hours ago\): no new run started"
 
 
@@ -7422,7 +7445,7 @@ elif part == "failing":
     assert re.fullmatch(r"run started \d\d:\d\d \(scheduled\); .*", lines("slow-start")[0]), lines("slow-start")
     assert re.fullmatch(r"run finished \d\d:\d\d \(ok\)", slow[0]), slow
     assert slow[1:] == ["FAILED token_report.py --days 1: timed out after 10 s", "problems: 1",  # 0.82.0: its row
-                        "- run: token_report.py --days 1: timed out after 10 s", LAST + "ask", "exit=0"], slow
+                        "- run: token_report.py --days 1: timed out after 10 s" + TOKEN_FIX, LAST + "ask", "exit=0"], slow
     assert LOCK not in sums("sum-slow") and "handoffs/job-search-coordinator.md" in sums("sum-slow")
 elif part == "nocount":
     # The setup check ended with no count line: its WARN and FAIL lines (no OK line), then that it did not finish.
@@ -7486,8 +7509,8 @@ elif part == "old":
     assert re.fullmatch(r"tokens: run " + started + r" a \d+ min main \d+\.\d\dM agents 0\.00M good-fit - per "
                         r"good-fit - \(counted 7 days after the run\)", end[2]), end[2]
     assert end[-2:] == ["lock not held: no hand-off written; usage report: not due", "exit=1"], end
-    assert PROBLEMS(end) == 3 and "- run: lock not held: another coordinator took the lock; no hand-off written" \
-        in end, end  # 0.82.0: the run's problems before the last line
+    assert PROBLEMS(end) == 3 and "- run: lock not held: another coordinator took the lock; no hand-off written -> " \
+        "ask that coordinator to write its hand-off (records.py state --write) and stop" in end, end  # 0.82.0, 0.88.0
     last = runs("log-lost")[-1]
     assert (last["result"], last["session"]) == ("failed", "local_o1"), last
     assert changed("sum-lost0", "sum-lost1") == {LOG} and LOCK in sums("sum-lost1")
@@ -7511,7 +7534,7 @@ elif part == "clean":
     end = lines("bare-finish")
     failed = "token_report.py --days 1: no transcripts for this main folder on this computer (<transcripts>)"
     assert end[1] == "FAILED " + failed and end[-2:] == [LAST + "ask", "exit=0"], end
-    assert "- run: " + failed in end[PROBLEMS(end):], end  # 0.82.0: a FAILED line is a problem of the run
+    assert "- run: " + failed + TOKEN_FIX in end[PROBLEMS(end):], end  # 0.82.0: a FAILED line is a problem of the run
     no_folder("bare-finish", "h60c")
 elif part == "broken":
     # A usage log with a line cut short (0.82.0): the start moves that line to usage-log.broken.jsonl, says so, and
@@ -7528,8 +7551,8 @@ elif part == "broken":
     failed = "token_report.py --days 1: no transcripts for this main folder on this computer (<transcripts>)"
     assert end[1:] == ["FAILED " + failed, "problems: 2",
                        "- run: the usage log held 1 line(s) that could not be read: moved to "
-                       "apply/usage-log.broken.jsonl",
-                       "- run: " + failed, LAST + "ask", "exit=0"], end
+                       "apply/usage-log.broken.jsonl -> nothing: the lines are kept in usage-log.broken.jsonl",
+                       "- run: " + failed + TOKEN_FIX, LAST + "ask", "exit=0"], end
     moved = changed("sum-broken1", "sum-broken2")
     assert moved == {"apply/usage-log.jsonl", "handoffs/job-search-coordinator.md", LOCK} \
         and LOCK not in sums("sum-broken2"), moved
@@ -7549,7 +7572,7 @@ elif part == "finish":
     assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
-    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt",
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held",  # held: 0.88.0
              "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
              "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
@@ -8220,7 +8243,7 @@ elif part == "setup":
     assert slash(missing[0]).endswith("/h61c/apply/my-parts.json: no such file (CAREER_PARTS in job-search.env)")
     assert not any(x.startswith("FAIL  Master record") for x in out("at-missing-setup").splitlines())
     gone = out("at-missing-setup-norecord").splitlines()
-    assert any(x.startswith("FAIL  Master record - not valid JSON: ") for x in gone), gone
+    assert any(x.startswith("FAIL  Master record - not valid JSON (") for x in gone), gone  # 0.88.0: then its fix
     assert parts("at-missing-setup-norecord") == missing
     for name in ("broken-setup-norecord", "at-missing-setup", "at-missing-setup-norecord"):
         assert "Traceback" not in out(name) + "".join(err(name)) and err(name)[-1] == "exit=1", err(name)
@@ -9636,7 +9659,9 @@ def rows(home="h63"):
 
 
 def held(job):
-    return job["status"] == "found" and "prep" not in job and job.get("unreviewed") == TODAY
+    # The day the sync wrote: this suite's day, or the next one when the run crossed midnight.
+    return job["status"] == "found" and "prep" not in job and job.get("unreviewed") in (
+        TODAY, datetime.date.today().isoformat())
 
 
 def attached(job):
@@ -9708,8 +9733,8 @@ elif part == "args":
     private(open(f"{tmp}/r63/args.json", encoding="utf-8").read(), "args.json")
     # No argument of 0.62.0 is gone and none is new, before a sync and after one that held Beta Ltd's B1.
     again = load(f"{tmp}/r63n/args.json")
-    assert rows()["B1"].get("unreviewed") == TODAY and [c["name"] for c in again["companies"]] == ["Beta Ltd",
-                                                                                                  "Lambda Ltd"]
+    assert rows()["B1"].get("unreviewed") in (TODAY, datetime.date.today().isoformat()) \
+        and [c["name"] for c in again["companies"]] == ["Beta Ltd", "Lambda Ltd"]
     known = {"name", "jobs_file", "text_files", "questions_files", "verdict", "ties", "screen", "screen_only", "known",
              "own", "quick", "lookup", "applied_jobs", "recheck"}  # the keys of an employer's entry at 0.62.0
     for args in (A, again):
@@ -9840,10 +9865,12 @@ elif part == "prompts":
                   "A job with pay_typed (beside its field pay in C:/made-up/run/jobs/Acme.json: its pay figure "
                   "rounded up until its significant part ends in 0 or 5) whose salary from the fit check is that pay "
                   "figure's amount and whose form asks pay in that pay figure's "
-                  'currency, or names none: its salary is pay_typed, with no "python" -I "C:/made-up/scripts/fx.py".',
+                  'currency, or names none: its salary is pay_typed, with no "python" -I -B -X utf8 '
+                  '"C:/made-up/scripts/fx.py".',  # 0.88.0: the workflow's child Python is cli.child's form
                   "Any other salary (it is not the pay figure's amount, the form's currency differs, or the job has "
                   "no pay_typed) keeps its value from "
-                  'the fit check and becomes the figure the form gets: run "python" -I "C:/made-up/scripts/fx.py" '):
+                  'the fit check and becomes the figure the form gets: run "python" -I -B -X utf8 '
+                  '"C:/made-up/scripts/fx.py" '):
         assert words in form, words
     assert form.endswith("Write it with the Write tool (UTF-8), never with Python in the shell. Then reply with one "
                          "line: the file path."), form[-200:]
@@ -10946,7 +10973,8 @@ elif part == "schema3":
     for name in ("c-fit", "c-sizes", "c-check", "c-scope", "c-get", "c-answer", "c-set", "c-evidence", "c-add",
                  "c-q-answer", "c-languages"):
         assert out(name) == "" and err(name) == [line, "exit=1"], (name, out(name)[:200], err(name))
-    assert f"FAIL  Master record shape - {line}" in out("c-setup") and code("c-setup") == "exit=1", out("c-setup")
+    assert f"FAIL  Master record shape - not readable: put it right (career_view.py check): {line}" in out("c-setup") \
+        and code("c-setup") == "exit=1", out("c-setup")  # 0.88.0: the fix before the fault
     assert " career part " not in out("c-setup")
     assert f"line 1: refused: {line}" in out("c-apply"), out("c-apply")
     for name in ("c-args", "c-due", "c-move"):
@@ -10959,7 +10987,8 @@ elif part == "schema3":
         assert out(name) == "" and err(name) == [broken, "exit=1"], (name, err(name))
     assert rec("c-broken-before") == rec("c-broken-after")
     # check_setup: the broken answer is a FAIL line, and the check goes on to its end (G5).
-    assert f"FAIL  Master record shape - {broken}" in out("c-broken-setup"), out("c-broken-setup")
+    assert f"FAIL  Master record shape - not readable: put it right (career_view.py check): {broken}" \
+        in out("c-broken-setup"), out("c-broken-setup")
     assert " career part " not in out("c-broken-setup") and code("c-broken-setup") == "exit=1"
     assert rec("c-before") == rec("c-after")
 elif part == "schemafile":
@@ -11018,8 +11047,8 @@ elif part == "ownparts":
     places = {"locations": f65.RECORD2["preferences"]["locations"]}
     assert fit["preferences"] == places and "75000" not in out("d-fit") and fit["skills"] == f65.RECORD2["skills"], fit
     warn = [x for x in out("d-setup").splitlines() if x.startswith("WARN  career parts file - ")]
-    assert len(warn) == 1 and 'no "schema 2" set: its parts written for schema 1 apply to the record at schema 2: ' \
-        in warn[0], out("d-setup")
+    assert len(warn) == 1 and 'no "schema 2" set, so its parts written for schema 1 apply to the record at schema 2 (' \
+        in warn[0] and "): add one to narrow them there" in warn[0], out("d-setup")
     assert [x for x in out("d-setup").splitlines() if " career part fit " in x][0].startswith("OK ")
     assert "WARN  career parts file" not in out("b-setup")
 elif part == "half":
@@ -13873,13 +13902,14 @@ OPENS = {
                     RECORD, 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
-    "fetch_jd.py": ["env"],
+    "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env"],
     "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
+    "run.py": ["env"] * 3,  # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check
     "searches.py": ["env"] * 5,
     "sessions.py": ["env"] * 2,
     "track.py": ['env, write="track.py", missing={"pipeline": NEW_PIPELINE}', "env"],
@@ -14013,8 +14043,8 @@ URL = "https://example.com/n1"
 # ids), in their order.
 LOG = {"flat": [("track.py", "apply/targets.json", ["N1"]), ("track.py", "apply/targets.json", ["F2"]),
                 ("track.py", "apply/targets.json", ["F1"]), ("track.py", "apply/targets.json", ["F2"]),
-                ("track.py", "apply/pipeline.json", ["F2"]), ("track.py", "apply/pipeline.json", ["F2"]),
-                ("track.py", "apply/targets.json", ["F2"])],
+                ("track.py", "apply/pipeline.json", ["F2"]), ("track.py", "apply/targets.json", ["F2"]),
+                ("track.py", "apply/pipeline.json", ["F2"]), ("track.py", "apply/targets.json", ["F2"])],
        "decide": [("employer.py", "apply/employer-checks.json", ["Acme Corp"]),
                   ("employer.py", "apply/targets.json", ["company:Acme Corp"])]}
 
@@ -14122,6 +14152,10 @@ def files(home):
 
     def step():
         ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20"}], "stage": "approved"}
+        # 0.88.0: a first step at an employer with no full check puts its Claude to-do on the job
+        _, row = ex.row(a)
+        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "Claude: full employer check before the "
+                                                  "step", "since": TODAY}]
 
     def outcome():
         ex.pipeline[a].update(stage="rejected", date="2026-11-21")
@@ -14530,8 +14564,8 @@ if part == "safety":
         ("skills/apply/SKILL.md", "`send` in `ASK_FIRST` (or the older `APPLY_MODE=review`): stop at the review page; "
                                   "submit after the person's go-ahead for that job or batch."),
         ("RULES.md", "In every case, Claude stops only where it cannot act: a CAPTCHA, a password, a sign-up, an "
-                     "emailed code, an ID number, an essay or self-rating, pay below the person's target, or a "
-                     "question the records do not answer"),
+                     "emailed code, an ID number, an essay or self-rating, a required consent its setting leaves to "
+                     "the person, pay below the person's target, or a question the records do not answer"),
         ("RULES.md", "Guarded items: date of birth, street address, references, criminal record, relatives at the "
                      "company, health. Preparation never answers one"),
         # 0.76.0, the person's choice: the session may also give the value to its own applier, for the one field.
@@ -14670,10 +14704,11 @@ elif part == "sizes":
     assert sheet.index("Pay figures never go on the page") < sheet.index("## Steps")
     assert "The sheet is the person's" in sheet.split("## Steps")[0]
 elif part == "screenshot":
-    # The screenshot rule in RULES.md, the applier's file and the hook; no fourth copy in a page.
+    # The screenshot rule in RULES.md, the two Chrome agents' files (the applier's; the reader's, 0.88.0) and the
+    # hook; no other copy in a page.
     named = [rel for rel in pages if "screenshot" in read(rel).lower()]
-    assert named == ["RULES.md", "agents/applier.md"], named
-    assert "never a screenshot" in read("agents/applier.md")
+    assert named == ["RULES.md", "agents/applier.md", "agents/reader.md"], named
+    assert "never a screenshot" in read("agents/applier.md") and "Never a screenshot" in flat(read("agents/reader.md"))
     assert '"screenshot"' in read("hooks/no_screenshot.py") and "deny(" in read("hooks/no_screenshot.py")
 elif part == "brief":
     # Contradiction 6, by the person's choice (0.76.0): a guarded or private value never goes into a brief's FILE;
@@ -17056,7 +17091,8 @@ def keep(pristine, root):
         same = rl._text(rebuilt, rl._style(raw)).encode("utf-8") == new_raw
         log = [c["ids"] for c in changes(home)[logged:]]
         print(f"{command[0]} {job_id}: exit {code}, changed {changed}, logged {log}, the rest byte for byte: {same}")
-        if code or changed != [job_id] or not same or log != [[job_id]]:
+        # 0.88.0: G3's first step at an employer with no full check is two writes of G3: the step, then its to-do.
+        if code or changed != [job_id] or not same or log != [[job_id]] * (2 if job_id == "G3" else 1):
             bad.append(f"{command[0]} {job_id}: {changed}, {log}, {same}, {err[-120:]}")
         bad += [] if preps_state(home) == preps else [f"{command[0]} {job_id}: a prep file moved"]
         if job_id == "A2" and after["jobs"]["A2"].get("prep_hash") != before["jobs"]["A2"].get("prep_hash"):
@@ -18991,7 +19027,7 @@ def journal(old, new, root, sweep=""):
             or list(data["jobs"])[-len(new_ids):] != new_ids:
         bad.append(f"the rows' order: {list(data['jobs'])}")
     marks = {i: (data["jobs"][i].get("unread"), data["jobs"][i].get("unreviewed")) for i in ("M11", "M12")}
-    if marks != {"M11": (TODAY, None), "M12": (None, TODAY)}:
+    if marks not in ({"M11": (day, None), "M12": (None, day)} for day in (TODAY, datetime.date.today().isoformat())):
         bad.append(f"unread and unreviewed: {marks}")
     if sweep and ("B1" in data["jobs"] or "R9" in data["jobs"]):
         bad.append("an archived job found again came back")
@@ -22212,7 +22248,7 @@ def f4():
     cp.subprocess.run = spy
     rows = json.loads(cp.run("searches.py", "due", "--json"))
     cmd, kw = seen[0]
-    assert cmd[1:4] == ["-I", "-X", "utf8"] and kw.get("errors") == "replace", seen
+    assert cmd[1:5] == ["-I", "-B", "-X", "utf8"] and kw.get("errors") == "replace", seen  # cli.child (0.88.0)
     assert {r["place"] for r in rows} == {"M\u00fcnchen", "\u0141\u00f3d\u017a"}, rows
     cp.subprocess.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, None, None)
     try:
@@ -22472,7 +22508,8 @@ def f13():
     with open(searches_file(h), "wb") as f:
         f.write(b"\xef\xbb\xbf" + good)
     code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
-    assert no_trace(code, out, err, "linkedin BOM") == 0 and f"{rid} | LinkedIn Rome |" in out, out + err
+    # 0.88.0: a row with no geo is planned as needs geo, its place as text
+    assert no_trace(code, out, err, "linkedin BOM") == 0 and f"{rid} | needs geo | Rome" in out, out + err
     os.makedirs(os.path.join(ROOT, "f13-src"), exist_ok=True)  # 0.83.0: a --from that is no folder is refused
     code, out, err = collect(h, "--from", os.path.join(ROOT, "f13-src"), "--out", os.path.join(ROOT, "f13-out.json"))
     assert no_trace(code, out, err, "collect BOM") == 0, err
@@ -23605,8 +23642,9 @@ function node (tag) {
 }
 const attached = (n) => { while (n) { if (n.root) return true; n = n.parent } return false }
 const walk = (n, out) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out }
-const ids = ['tally', 'handled', 'dash-link', 'notice', 'sec-decision', 'list-decision', 'sec-fact', 'list-fact', 'sec-job',
-  'list-job', 'sec-general', 'list-general', 'sendbar', 'send', 'send-hint', 'empty', 'sec-done', 'list-done']
+const ids = ['tally', 'handled', 'dash-link', 'notice', 'sec-task', 'list-task', 'sec-decision', 'list-decision', 'sec-fact',
+  'list-fact', 'sec-job', 'list-job', 'sec-general', 'list-general', 'sendbar', 'send', 'send-hint', 'empty', 'sec-done',
+  'list-done']  // 0.88.0: the tasks' section first
 const root = node('main'); root.root = true
 ids.forEach((i) => { const n = node('div'); n.id = i; root.appendChild(n) })
 global.document = {
@@ -24550,8 +24588,8 @@ def e14(old, root):
     finally:
         x.subprocess.run = real
     argv, kw = seen[0] if seen else ([], {})
-    print(f"    questions.py build --check: {argv[1:3]}, encoding {kw.get('encoding')}, errors {kw.get('errors')}")
-    return [] if argv[1:3] == ["-I", "-X"] and argv[3] == "utf8" and kw.get("errors") == "replace" \
+    print(f"    questions.py build --check: {argv[1:5]}, encoding {kw.get('encoding')}, errors {kw.get('errors')}")
+    return [] if argv[1:5] == ["-I", "-B", "-X", "utf8"] and kw.get("errors") == "replace" \
         and not line.startswith("questions.py build --check failed") else [f"{argv} {kw} {line!r}"]
 
 
@@ -26073,15 +26111,15 @@ def calls(old, root):
         except SystemExit as problem:
             print(f"    workflow_args.run with no output: {problem}")
         cmd, kw = seen[-1]
-        if cmd[1:4] != ["-I", "-X", "utf8"] or kw.get("errors") != "replace":
-            bad.append(f"workflow_args.run: {cmd[1:4]}, errors {kw.get('errors')!r}")
+        if cmd[1:5] != ["-I", "-B", "-X", "utf8"] or kw.get("errors") != "replace":  # cli.child (0.88.0)
+            bad.append(f"workflow_args.run: {cmd[1:5]}, errors {kw.get('errors')!r}")
         if not hasattr(tune, "child"):
             return bad + ["tune.child: none"]
         subprocess.run = fake([(0, None)])
         res = tune.child(env, "track.py", "sync", "j.jsonl")
         cmd, kw = seen[-1]
-        if not res.returncode or cmd[1:4] != ["-I", "-X", "utf8"] or kw.get("errors") != "replace":
-            bad.append(f"tune.child: exit {res.returncode}, {cmd[1:4]}, errors {kw.get('errors')!r}")
+        if not res.returncode or cmd[1:5] != ["-I", "-B", "-X", "utf8"] or kw.get("errors") != "replace":
+            bad.append(f"tune.child: exit {res.returncode}, {cmd[1:5]}, errors {kw.get('errors')!r}")
         n = len(seen)
         subprocess.run = fake([(3, "STALE"), (0, "synced")])
         res = tune.child(env, "track.py", "sync", "j.jsonl")
@@ -29706,7 +29744,10 @@ def setup_rows(base, root):
     if not failed or "employer.py shared-update: EMPLOYER_CHECKS is not set in" not in failed[0]:
         bad.append(f"run.py checks: no FAILED line of the fixture: {failed}")
     fixed = [r for r in setup if r.get("do")]
-    if not fixed or any(not any(r["do"] in ln and r["what"].split(" - ")[0] in " ".join(ln.split()) for ln in warn)
+    # A row's texts are masked (the home folder reads ~): a line's fix that names a path is compared so too (0.88.0:
+    # a missing folder's line has its fix, and the path after it).
+    masked = [ln.replace(os.path.expanduser("~"), "~") for ln in warn]
+    if not fixed or any(not any(r["do"] in ln and r["what"].split(" - ")[0] in " ".join(ln.split()) for ln in masked)
                         for r in fixed):
         bad.append(f"run.py checks: a setup row's do is not its line's fix: {[(r['what'], r.get('do')) for r in setup]}")
     run(home, "run.py", "checks", "local_p1")
@@ -29772,11 +29813,11 @@ def collector(base, root):
     code, out, err = run(home, "collect_postings.py", "--from", src, "--since", since, "--out",
                          os.path.join(root, "c820k.json"), "--add")
     whats = [r["what"] for r in problems(home)]
+    # 0.88.0: one row a source and cause, every search id named
     want = {"held": lambda w: w.startswith("HELD jobicy: 2 refusals in a row (HTTP 429)"),
-            "no page": lambda w: w == "no Remote Rocketship page: https://www.remoterocketship.com/country/italy/jobs/"
-                                      "principal-engineer",
-            "read in part": lambda w: re.fullmatch(r"search \d+ Remote Rocketship Spain: read in part \(HTTP 500\); "
-                                                   r"it stays due", w),
+            "no page": lambda w: re.fullmatch(r"no Remote Rocketship page: 1 page of search \d+", w),
+            "read in part": lambda w: re.fullmatch(r"read in part: 1 search of remoterocketship \(\d+\); it stays due",
+                                                   w),
             "row terms": lambda w: re.fullmatch(r'saved LinkedIn pages: 1 posting left out by its row.s terms: '
                                                 r'"Product Designer" \(row \d+\)', w)}
     for kind, test in want.items():
@@ -29920,18 +29961,20 @@ def export(base, root):
         code, out, err = run(home, "export_dashboard.py", out_dir)
     checks = [ln for ln in out.splitlines() if ln.startswith("check: ") and not ln.startswith("check: the ")
               and not re.match(r"check: \d+ mismatches", ln)]
-    keyed = [r for r in problems(home) if r.get("key") == "check lines"]
-    if not checks or len(keyed) != 1 or not keyed[0]["what"].startswith(f"check lines: {len(checks)}: "):
+    # 0.88.0: one row a kind, each keyed "check: <kind>", written once though the export ran twice
+    keyed = [r for r in problems(home) if str(r.get("key") or "").startswith("check: ")]
+    if not checks or not keyed or len({r["key"] for r in keyed}) != len(keyed) \
+            or any(not r["what"].startswith("check lines: ") for r in keyed):
         bad.append(f"the export's check lines: {len(checks)} lines, rows {[r['what'] for r in keyed]}")
     index = {r["key"]: r for r in load(os.path.join(out_dir, "index.json"))}
-    if not index["meta:run"]["label"].startswith("Running now, since ") or ", 2 problems. " not in \
+    if not index["meta:run"]["label"].startswith("Running now, since ") or f", {1 + len(keyed)} problems. " not in \
             index["meta:run"]["label"]:
         bad.append(f"the header's run line: {index['meta:run']['label']!r}")
     sep = os.sep
     one = index.get("problem:1", {}).get("label")
     two = index.get("problem:2", {}).get("label", "")
     if one != f"apply: a form asked [private] in ~{sep}made-up.json -> answer it" or \
-            not two.startswith("dashboard: check lines: ") or index["problem:1"].get("group") != "problem":
+            not two.startswith("dashboard: check lines: ") or index["problem:1"].get("group") != "problem":  # a kind's
         bad.append(f"the problem rows: {one!r}, {two!r}")
     before = rows(home)
     run(home, "export_dashboard.py", "--check", "--all")
@@ -29958,13 +30001,15 @@ def sync(base, root):
           + json.dumps({"type": "result", "agentId": "u1", "result": {"jobs": results}}) + "\n")
     code, out, err = run(home, "track.py", "sync", journal)
     found = [r for r in problems(home) if r.get("in") == "screen"]
-    want = ("not read in full: 3: 1 no text, 1 a summary only, 1 no requirements returned; himalayas-search 2, "
-            "linkedin 1: U1, U2, U3")
-    if [r["what"] for r in found] != [want] or not found[0].get("do", "").startswith("read each in Chrome"):
-        return [f"track.py sync's unread row: {[r['what'] for r in found]}, {short(out + err)!r}"]
+    # 0.88.0: a row a job, with its link (before: one row of counts and ids)
+    want = ["not read in full: U1 https://example.com/u/U1 (no text, himalayas-search)",
+            "not read in full: U2 https://example.com/u/U2 (a summary only, himalayas-search)",
+            "not read in full: U3 https://example.com/u/U3 (no requirements returned, linkedin)"]
+    if [r["what"] for r in found] != want or not all(r.get("do", "").startswith("read it in Chrome") for r in found):
+        return [f"track.py sync's unread rows: {[r['what'] for r in found]}, {short(out + err)!r}"]
     run(home, "track.py", "sync", journal)
     again = [r for r in problems(home) if r.get("in") == "screen"]
-    if len(again) != 1:
+    if len(again) != 3:
         return [f"track.py sync twice on one journal: {len(again)} rows"]
     return []
 
@@ -30244,20 +30289,28 @@ def export2(base, root):
     bad = []
     home = opened(copy(base, root, "c820x"))
     out_dir = os.path.join(root, "c820x-out")
+    # 0.88.0: one keyed row a kind ("check: <kind>"): a kind whose count changes is written again, a kind gone is
+    # cleared, and no lines at all clear every one.
+    def kinds():
+        last = {}
+        for r in problems(home):
+            if str(r.get("key") or "").startswith("check: "):
+                last[r["key"]] = r["what"]
+        return last
     run(home, "export_dashboard.py", out_dir)
-    first = [r["what"] for r in problems(home) if r.get("key") == "check lines"]
+    first = kinds()
     data = load(os.path.join(home, "apply", "targets.json"))
     data["companies"] = data["companies"][:1]  # fewer jobs: other check lines
     write(os.path.join(home, "apply", "targets.json"), data)
     run(home, "export_dashboard.py", out_dir)
-    second = [r["what"] for r in problems(home) if r.get("key") == "check lines"]
+    second = kinds()
     write(os.path.join(home, "apply", "targets.json"), {"jobs": []})
     code, out, err = run(home, "export_dashboard.py", out_dir)
-    rows_now = [r for r in problems(home) if r.get("key") == "check lines"]
+    rows_now = kinds()
     index = {r["key"]: r for r in load(os.path.join(out_dir, "index.json"))}
-    if len(first) != 1 or len(second) != 2 or second[0] == second[1] or rows_now[-1]["what"] != "" \
+    if not first or second == first or any(rows_now.values()) \
             or any(k.startswith("problem:") for k in index) or "problem" in index["meta:run"]["label"]:
-        bad.append(f"the keyed row: {first}, {second}, last {rows_now[-1:]}, {short(out + err)!r}")
+        bad.append(f"the keyed rows: {first}, {second}, last {rows_now}, {short(out + err)!r}")
     import export_dashboard as x
     said = x.check_kinds(['past due: J9 "call Acme, Beta, and Gamma", due 2026-11-01'])
     if said != "check lines: 1: past due 1":
@@ -30303,7 +30356,8 @@ def problem2(base, root):
     os.makedirs(lock, exist_ok=True)
     code, out, err = run(failing, "run.py", "finish", "local_q2", "ok")
     got = listed(out) or []
-    if not any(x == "- run: lock not held: sessions.py lock failed; no hand-off written" for x in got) \
+    if not any(x == "- run: lock not held: sessions.py lock failed; no hand-off written -> run sessions.py lock alone "
+               "and fix what it says" for x in got) \
             or not any(x.startswith("- run: sessions.py lock: ") for x in got):
         bad.append(f"finish with a lock that failed: {got}, {short(out + err)!r}")
     # A run started 7 hours ago with no end row is dead: no row goes to it.
@@ -30689,9 +30743,9 @@ check "0.82.0 point 14: a Himalayas description is the posting's text file, writ
     s820 texts "$T/h820" "$T/k820"
 check "0.82.0 point 14: Remotive, RemoteOK, Jobicy, Arbeitnow: a long text kept; a summary, a short or no text not" \
     s820 feed_texts "$T/h820" "$T/k820"
-check "0.82.0 problems: the export's check lines are one row a run; the header counts the problems and lists them" \
+check "0.82.0 problems: the export's check lines are one row a kind (0.88.0); the header counts and lists the problems" \
     s820 export "$T/h820" "$T/k820"
-check "0.82.0 problems: track.py sync logs its unread jobs in one row, by cause and source, with the ids" \
+check "0.82.0 problems: track.py sync logs its unread jobs, a row each (0.88.0), with cause, source and link" \
     s820 sync "$T/h820" "$T/k820"
 check "0.82.0 problems: the usage report and stats count problems by step and hold none of their text" \
     s820 report "$T/h820" "$T/k820"
@@ -32782,7 +32836,8 @@ def marker(twin, root):
     base, res = merged(twin, root, "m14")
     marks = (load(os.path.join(apply_dir(base), "jobs.json")).get("one_verdict"), checks(base).get("one_verdict"))
     print(f"the markers (jobs.json, EMPLOYER_CHECKS): {marks}")
-    if res[0] or marks != (TODAY, TODAY):
+    now = __import__("datetime").date.today().isoformat()  # a run across midnight: the next day's marks
+    if res[0] or marks not in ((TODAY, TODAY), (now, now)):
         bad.append(f"the apply: exit {res[0]}, markers {marks}")
         return bad
     ec, jobs = os.path.join(apply_dir(base), "employer-checks.json"), os.path.join(apply_dir(base), "jobs.json")
@@ -35846,6 +35901,79 @@ def no_answer(home, root):
     return bad
 
 
+def moved_stages(home, root):
+    """0.88.0: a moved home's builds make no stage folder (the six of the sent stages), the ones the person removed
+    stay gone, and a new job, sent too, gets its fixed folder; not-applied/ stays for its list (README.md). Before any
+    move the build makes each stage folder, as before."""
+    bad = []
+    six = STAGE_DIRS[1:]
+
+    def remove_empty(c):
+        """The empty ones of the six removed, as the person's session does after the move; a stage folder that holds
+        a job left by the move stays."""
+        gone = []
+        for stage in six:
+            base = os.path.join(apps(c), stage)
+            if os.path.isdir(base) and not os.listdir(base):
+                os.rmdir(base)
+                gone.append(stage)
+        return gone
+
+    def back(c, gone):
+        return [s for s in gone if os.path.isdir(os.path.join(apps(c), s))]
+    c = moved_copy(home, root, "stg1")
+    gone = remove_empty(c)
+    if not gone:
+        return ["the fixture: no stage folder is empty after the move"]
+    must(c, "build_app_folders.py")
+    if back(c, gone):
+        bad.append(f"moved, a build: removed stage folders made again: {back(c, gone)} (of {gone})")
+    must(c, "track.py", "add", "N6", "Initech", "Engineer", "https://example.com/n6")
+    must(c, "build_app_folders.py")
+    must(c, "track.py", "set", "N6", "submitted", "sent", "applied=2026-01-07")
+    must(c, "build_app_folders.py")
+    if back(c, gone) or named(c, "N6") != ["N6 Initech - Engineer"] \
+            or rows_of(c)["N6"].get("folder") != "N6 Initech - Engineer" \
+            or not os.path.isfile(os.path.join(apps(c), "not-applied", "README.md")):
+        bad.append(f"moved, a new job added and sent: made again {back(c, gone)}, N6 {named(c, 'N6')}, key "
+                   f"{rows_of(c)['N6'].get('folder')!r}")
+    bad += [f"moved: link {x}" for x in links_resolve(c)]
+    c = fresh(home, root, "stg2")
+    gone = remove_empty(c)
+    must(c, "build_app_folders.py")
+    if not gone or back(c, gone) != gone:
+        bad.append(f"not moved, a build: of the removed {gone}, made again {back(c, gone)}")
+    return bad
+
+
+def moved_setup(home, root):
+    """0.88.0: check_setup.py on a moved home requires no stage folder but not-applied/ (the build's list is there);
+    before a move every stage folder, as before."""
+    bad = []
+
+    def stage_lines(c):
+        code, out, err = run(c, "check_setup.py")
+        return [ln for ln in out.splitlines() if ln.startswith(("FAIL  applications/", "WARN  applications/"))]
+    c = moved_copy(home, root, "set1")
+    for stage in STAGE_DIRS[1:]:
+        base = os.path.join(apps(c), stage)
+        if os.path.isdir(base) and not os.listdir(base):
+            os.rmdir(base)
+    said = stage_lines(c)
+    if said:
+        bad.append(f"moved, the stage folders removed: {said}")
+    shutil.rmtree(os.path.join(apps(c), "not-applied"))
+    said = stage_lines(c)
+    if len(said) != 1 or not said[0].startswith("FAIL  applications/not-applied - missing"):
+        bad.append(f"moved, not-applied/ missing: {said}")
+    c = fresh(home, root, "set2")
+    os.rename(os.path.join(apps(c), "closed"), os.path.join(apps(c), "closed-aside"))
+    said = stage_lines(c)
+    if len(said) != 1 or not said[0].startswith("FAIL  applications/closed - missing"):
+        bad.append(f"not moved, closed/ missing: {said}")
+    return bad
+
+
 def wrap(kind, arg, script, argv):
     if kind == "rename":  # the arg-th os.rename of the process raises PermissionError (a file held open)
         real, count = os.rename, [0]
@@ -35888,7 +36016,8 @@ TESTS = {"fixture": fixture, "dry": dry, "decisions": decisions, "kinds": kinds,
          "form": form, "after": after, "new": new_job, "blocked": blocked, "readers": readers, "nothing": nothing,
          "journal": journal_cut, "added": added_file, "odd": odd_names, "sdone": stale_done, "hashing": hashing,
          "links": links_edge, "badid": bad_id, "renamed": renamed_fixed, "nomarker": no_marker,
-         "pending": pending_readers, "gone": gone_fixed, "noanswer": no_answer}
+         "pending": pending_readers, "gone": gone_fixed, "noanswer": no_answer, "stages": moved_stages,
+         "setup": moved_setup}
 try:
     found = TESTS[cmd](*sys.argv[2:])
 except Exception as e:  # noqa: BLE001 (a fault of the check itself: a FAIL line with what it saw, never a traceback)
@@ -35950,6 +36079,2546 @@ check "0.87.0 a keyed job's folder gone: fetch_jd.py, cheat_sheet.py, track.py g
     s86 gone "$T/k86/h86" "$T/k86"
 check "0.87.0 no-answer/: the dry run maps a job there, --apply moves it, a build makes no second; No answer after: one folder" \
     s86 noanswer "$T/k86/h86" "$T/k86"
+check "0.88.0 a moved home: no stage folder made again, a new job's fixed folder; before a move each stage folder made" \
+    s86 stages "$T/k86/h86" "$T/k86"
+check "0.88.0 check_setup on a moved home: no stage folder required but not-applied/; before a move each one" \
+    s86 setup "$T/k86/h86" "$T/k86"
+# --- 0.88.0: a run's problems and the mail ---
+# One row a cause and one for the standing lines; every row with its fix; what a run holds back put where the person
+# sees it (run.py held, run.py prompt --session); a Remote Rocketship title with no page held after two runs; the step
+# commands: an empty value takes a key out, not held, a proposed step with no date, an answer by any channel, the
+# full employer check before a first step, the calendar event; an answer clears its ask; LinkedIn messages handled;
+# the ten calls the owner answered. All made up.
+cat >"$T/s880.py" <<'PYEOF'
+import ast
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+NOW = datetime.datetime.now()
+TODAY = NOW.date()
+SOON = (TODAY + datetime.timedelta(days=5)).isoformat()
+PAST = (TODAY - datetime.timedelta(days=3)).isoformat()
+FIX = re.compile(r"[a-z]{2,} ")  # a setup line's fix starts with a word (run.py's rule since 0.82.0)
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, extra=None):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                **(extra or {})))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def add_env(home, text):
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write(text)
+
+
+def log_path(home):
+    return os.path.join(home, "apply", "usage-log.jsonl")
+
+
+def rows(home):
+    if not os.path.isfile(log_path(home)):
+        return []
+    with open(log_path(home), encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def stamp(minutes):
+    return (NOW - datetime.timedelta(minutes=minutes)).replace(microsecond=0).isoformat()
+
+
+def start_run(home, minutes=1, sid="local_p1"):
+    """A run's start row, minutes ago, after the log's rows (a run before it ended first)."""
+    with open(log_path(home), "a", encoding="utf-8") as f:
+        if any(r.get("step") == "run" for r in rows(home)):
+            f.write(json.dumps({"time": stamp(minutes + 1), "step": "run", "result": "ok", "session": sid}) + "\n")
+        f.write(json.dumps({"time": stamp(minutes), "step": "run", "result": "started", "note": "by hand",
+                            "session": sid}) + "\n")
+    return home
+
+
+def opened(home, sid="local_p1"):
+    write(log_path(home), json.dumps({"time": stamp(2), "event": "install", "id": "abc123def456"}) + "\n")
+    return start_run(home, 1, sid)
+
+
+def mine(home):
+    """The problems of the last started run: of one key the last row only, an empty one left out."""
+    import variants
+    return variants.run_problems(rows(home))
+
+
+def short(text):
+    return text.strip()[-300:]
+
+
+def jobs_of(home):
+    data = load(os.path.join(home, "apply", "targets.json"))
+    return {j["id"]: j for c in data.get("companies", []) for j in c.get("jobs", [])}
+
+
+def steps_of(home, job):
+    return (load(os.path.join(home, "apply", "pipeline.json")).get(job) or {}).get("steps") or []
+
+
+def questions(home):
+    path = os.path.join(home, "apply", "questions.json")
+    return load(path).get("questions", {}) if os.path.isfile(path) else {}
+
+
+def check_lines(home, word):
+    code, out, err = run(home, "records.py", "check")
+    return [ln for ln in out.splitlines() if word in ln]
+
+
+# --- p87 point 1, p88 point 6: what a run holds back, by script ---------------------------------------------------
+def prompt_session(base, root):
+    bad = []
+    home = opened(copy(base, root, "c88p"))
+    task = os.path.join(root, "c88p-task")
+    write(os.path.join(task, "old.md"), "---\nname: job-search-daily-run\n---\n\nRun /cenk-jobs:coordinate for today's "
+          "run.\n")
+    code, line, _ = run(base, "run.py", "prompt")
+    write(os.path.join(task, "mine.md"), "---\nname: job-search-daily-run\n---\n\n" + line.strip() + "\n")
+    code, out, err = run(home, "run.py", "prompt", os.path.join(task, "old.md"), "--session", "local_p1")
+    said = out.splitlines()
+    held = [r for r in mine(home) if r.get("key") == "start: prompt"]
+    want = ("the scheduled task's text is not the plugin's line; it holds back: records, hand-offs, lessons, schedule "
+            "keys, title, messages, calendar, prompt, drafts, urgent notices, applications, report")
+    if code or said[:1] != ["prompt: another prompt"] or not said[1].startswith(
+            "asked: questions.py add general \"The scheduled run's prompt is not the plugin's line; replace it?\"") \
+            or "-> Questions page: q-" not in said[1]:
+        bad.append(f"another prompt with --session: exit {code}, {short(out + err)!r}")
+    if len(held) != 1 or held[0]["in"] != "start" or held[0]["what"] != want \
+            or "Questions page" not in held[0].get("do", ""):
+        bad.append(f"its row: {held}")
+    asked = [q for q in questions(home).values() if q.get("text", "").startswith("The scheduled run's prompt")]
+    if len(asked) != 1 or [o["value"] for o in asked[0].get("options", [])] != ["yes", "no"]:
+        bad.append(f"its question: {asked}")
+    run(home, "run.py", "prompt", os.path.join(task, "old.md"), "--session", "local_p1")
+    if len([r for r in mine(home) if r.get("key") == "start: prompt"]) != 1 or len(
+            [q for q in questions(home).values() if q.get("text", "").startswith("The scheduled run's")]) != 1:
+        bad.append("twice in a run: a second row or question")
+    code, out, err = run(home, "run.py", "prompt", os.path.join(task, "mine.md"), "--session", "local_p1")
+    if code or out.strip() != "prompt: the plugin's line" or any(r.get("key") == "start: prompt" for r in mine(home)):
+        bad.append(f"the plugin's line does not clear the row: {short(out + err)!r}, {mine(home)}")
+    code, out, err = run(home, "run.py", "prompt", os.path.join(task, "none.md"))
+    if code != 1 or out.strip() != "prompt: none.md is not readable (FileNotFoundError)":
+        bad.append(f"no file, no --session: exit {code}, {short(out + err)!r}")
+    before = rows(home)
+    code, out, err = run(home, "run.py", "prompt", os.path.join(task, "old.md"))
+    if code or out.strip() != "prompt: another prompt" or rows(home) != before:
+        bad.append(f"no --session: as before: {short(out + err)!r}")
+    return bad
+
+
+def held(base, root):
+    """A held booking, a held shared-list update, a held second check: three rows, three places."""
+    bad = []
+    home = opened(copy(base, root, "c88h"))
+    calls = [("booking", "send the interview slots on the booking page", "why=a warned employer", "job=J1",
+              "employer=Acme Corp", "link=https://example.com/book"),
+             ("shared list", "ask about the new defence finding of Beta Ltd", "why=a scheduled run",
+              "employer=Beta Ltd", "question=Allow Beta Ltd, or exclude? A new defence finding (shared list)."),
+             ("second check", "the second employer check of Gamma Inc", "why=a cost choice", "employer=Gamma Inc",
+              "job=J3", "question=Run the second employer check of Gamma Inc now?")]
+    outs = [run(home, "run.py", "held", "local_p1", *c) for c in calls]
+
+    def qid(text):  # questions.py's id of a general question: "q-" and its text's slug
+        return "q-" + re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60][:40].rstrip("-")
+    if any(code for code, _, _ in outs) or [o.strip().split(";")[0] for _, o, _ in outs] != [
+            "held: booking: Do now: J1's to-do", "held: shared list: Questions page: " + qid(calls[1][4][9:]),
+            "held: second check: Questions page: " + qid(calls[2][5][9:])]:
+        bad.append(f"run.py held: {[(c, o.strip(), e.strip()[-200:]) for c, o, e in outs]}")
+    rows_ = [r for r in mine(home) if r.get("in") == "held"]
+    if len(rows_) != 3 or not all(r.get("do", "").startswith(("Do now: ", "Questions page: ")) for r in rows_) \
+            or rows_[0]["what"] != ("booking held (a warned employer): send the interview slots on the booking page "
+                                    "[J1 Acme Corp]"):
+        bad.append(f"three rows: {[(r['what'], r.get('do')) for r in rows_]}")
+    todo = [t for t in jobs_of(home)["J1"].get("todo") or []]
+    if [(t["kind"], t["text"], t.get("link")) for t in todo] != [
+            ("click", "Acme Corp: send the interview slots on the booking page (booking held: a warned employer)",
+             "https://example.com/book")]:
+        bad.append(f"the booking's Do now row: {todo}")
+    qs = {q["text"]: q for q in questions(home).values()}
+    second = qs.get("Run the second employer check of Gamma Inc now?") or {}
+    if "Allow Beta Ltd, or exclude? A new defence finding (shared list)." not in qs or second.get("jobs") != ["J3"] \
+            or "kind: second check; employer: Gamma Inc; held because a cost choice" != second.get("detail"):
+        bad.append(f"the two questions: {list(qs)}, {second}")
+    run(home, "run.py", "held", "local_p1", *calls[0])
+    if len([r for r in mine(home) if r.get("in") == "held"]) != 3 or len(jobs_of(home)["J1"].get("todo") or []) != 1:
+        bad.append("the same held action twice in a run: a second row or to-do")
+    before = (rows(home), jobs_of(home))
+    code, out, err = run(home, "run.py", "held", "local_p1", "booking", "word " * 30, "why=a cost choice", "job=J1")
+    if code != 1 or not out.startswith("the to-do is ") or (rows(home), jobs_of(home)) != before:
+        bad.append(f"a to-do over its cap: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "held", "local_p1", "booking", "x")
+    if code != 1 or not (out + err).startswith("usage: run.py held"):
+        bad.append(f"no why=: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- p87 point 2: one cause, one row ---------------------------------------------------------------------------------
+def rocket_page(link):
+    job = {"id": 9, "roleTitle": "Java Engineer", "company": {"name": "Sigma Soft"}, "url": link,
+           "locationType": "remote", "created_at": NOW.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return ('<html><script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps({"props": {"pageProps": {"initialJobOpenings": [job]}}}) + "</script></html>")
+
+
+def rocket_home(base, root, name, boards):
+    """A home with one Remote Rocketship row a board: (board, titles, codes of its pages after the first)."""
+    home = opened(copy(base, root, name))
+    add_env(home, "PLACES=Rome, Italy\nREMOTE_REGIONS=Italy, Europe\n")
+    src = os.path.join(root, name + "-src")
+    shutil.rmtree(src, ignore_errors=True)
+    ids = []
+    for board, titles, codes in boards:
+        code, out, err = run(home, "searches.py", "add", f"Remote Rocketship {board}", ", ".join(titles),
+                             "source=remoterocketship", f"board={board}")
+        ids.append(int(out.split()[0]))
+        write(os.path.join(src, f"remoterocketship-{board}.json"), rocket_page(f"https://jobs.example.com/{board}-1"))
+        for n, status in enumerate(codes, 2):
+            write(os.path.join(src, f"remoterocketship-{board}-p{n}.status"), status)
+    return home, src, ids
+
+
+def collect(home, src, root):
+    return run(home, "collect_postings.py", "--from", src, "--since", (TODAY - datetime.timedelta(days=2)).isoformat(),
+               "--out", os.path.join(root, os.path.basename(home) + "-out.json"))
+
+
+def one_cause(base, root):
+    bad = []
+    t = ["java engineer", "staff engineer", "lead engineer", "principal engineer", "platform engineer",
+         "backend engineer"]
+    home, src, ids = rocket_home(base, root, "c88c", [("italy", t, ["404"] * 5), ("spain", t, ["404"] * 5),
+                                                     ("france", t[:5], ["404"] * 4), ("germany", t[:2], ["500"])])
+    code, out, err = collect(home, src, root)
+    found = [r for r in mine(home) if r.get("in") == "search"]
+    pages = [r for r in found if r["what"].startswith("no Remote Rocketship page")]
+    want = f"no Remote Rocketship page: 14 pages of searches {ids[0]}, {ids[1]} and {ids[2]}"
+    if len(pages) != 1 or pages[0]["what"] != want or not pages[0].get("do", "").startswith("searches.py query "):
+        bad.append(f"the missing pages: {[(r['what'], r.get('do')) for r in pages]}, {short(err)!r}")
+    part = [r for r in found if r["what"].startswith("read in part")]
+    if [r["what"] for r in part] != [f"read in part: 1 search of remoterocketship ({ids[3]}); it stays due"] \
+            or not part[0].get("do"):
+        bad.append(f"a second cause: {[r['what'] for r in found]}")
+    if sum(1 for ln in out.splitlines() if ln.startswith("no Remote Rocketship page: ")) != 14:
+        bad.append(f"the lines a page: {short(out)!r}")
+    return bad
+
+
+# --- p87 point 5: a saved search's title whose page is gone -------------------------------------------------------
+def held_title(base, root):
+    bad = []
+    home, src, ids = rocket_home(base, root, "c88t", [("italy", ["java engineer", "principal engineer"], ["404"])])
+    rid = ids[0]
+    collect(home, src, root)  # run 1
+    run1 = [r["what"] for r in mine(home) if r["what"].startswith("no Remote Rocketship page")]
+    row = next(r for r in load(os.path.join(home, "apply", "searches.json"))["searches"] if r["id"] == rid)
+    if run1 != [f"no Remote Rocketship page: 1 page of search {rid}"] or \
+            (row.get("no_page") or {}).get("principal engineer", {}).get("runs") != 1:
+        bad.append(f"run 1: {run1}, {row.get('no_page')}")
+    start_run(home, 0)
+    code, out, err = collect(home, src, root)  # run 2
+    ask = f'Search {rid}: Remote Rocketship has no page for "principal engineer". Give other titles, or drop it?'
+    q = next((x for x in questions(home).values() if x.get("text") == ask), None)
+    if f'held: search {rid} "principal engineer": no Remote Rocketship page in 2 runs in a row' not in out or not q \
+            or [o["value"] for o in q.get("options", [])] != ["titles", "drop"] \
+            or any(r["what"].startswith("no Remote Rocketship page") for r in mine(home)):
+        bad.append(f"run 2: {short(out)!r}, {q}, {[r['what'] for r in mine(home)]}")
+    start_run(home, 0)
+    code, out, err = collect(home, src, root)  # run 3: not fetched, not logged
+    if "principal-engineer" in out or any(r["what"].startswith("no Remote Rocketship page") for r in mine(home)):
+        bad.append(f"run 3 fetched or logged the held title: {short(out)!r}")
+    code, out, err = run(home, "searches.py", "list")
+    if f'| held: "principal engineer" since {TODAY.isoformat()}' not in out:
+        bad.append(f"searches.py list: {short(out)!r}")
+    data = load(os.path.join(home, "apply", "searches.json"))
+    for r in data["searches"]:
+        r["last_checked"] = ""  # due again
+    write(os.path.join(home, "apply", "searches.json"), json.dumps(data))
+    code, out, err = run(home, "searches.py", "due", "--all")
+    if f'held: search {rid} "principal engineer" since {TODAY.isoformat()}: no Remote Rocketship page' not in out:
+        bad.append(f"searches.py due: {short(out)!r}")
+    released = copy(home, root, "c88t2")
+    code, out, err = run(released, "searches.py", "release", str(rid), "principal engineer")
+    kept = next(r for r in load(os.path.join(released, "apply", "searches.json"))["searches"] if r["id"] == rid)
+    if code or "no_page" in kept or not out.startswith(f'released: search {rid} "principal engineer"'):
+        bad.append(f"release of a title: {short(out + err)!r}, {kept.get('no_page')}")
+    for answer, terms in (("drop", "java engineer"), ("titles", "java engineer, staff engineer")):
+        other = copy(home, root, "c88t-" + answer)
+        run(other, "searches.py", "query", str(rid), terms)
+        kept = next(r for r in load(os.path.join(other, "apply", "searches.json"))["searches"] if r["id"] == rid)
+        code, out, err = run(other, "searches.py", "list")
+        if "no_page" in kept or "held:" in out:
+            bad.append(f"the answer {answer}: {kept.get('no_page')}, {short(out)!r}")
+    return bad
+
+
+# --- p87 point 3: standing lines ---------------------------------------------------------------------------------
+def standing(base, root):
+    bad = []
+    home = copy(base, root, "c88s")
+    write(log_path(home), "")
+    start_run(home, 20)
+    write(os.path.join(home, "CLAUDE.md"), "x" * 6000)
+    run(home, "run.py", "checks", "local_p1")
+    first = [r for r in mine(home) if r.get("in") == "setup check"]
+    heads = sorted(r["key"] for r in first)
+    if not first or any(r["key"] == "setup standing" for r in first):
+        bad.append(f"run 1: {[(r['key'], r['what']) for r in first]}")
+    start_run(home, 10)
+    run(home, "run.py", "checks", "local_p1")
+    two = [r for r in mine(home) if r.get("in") == "setup check"]
+    names = [k[len("setup: "):].split(" ", 1)[1] for k in heads]
+    if len(two) != 1 or two[0]["key"] != "setup standing" or two[0].get("do") != "check_setup.py" \
+            or not two[0]["what"].startswith(f"{len(heads)} standing ") or sorted(two[0].get("lines", {})) != heads \
+            or not all(" ".join(n.split()[:4]) in two[0]["what"] for n in names) or "..." in two[0]["what"] \
+            or " more" in two[0]["what"]:
+        bad.append(f"run 2 unchanged: {[(r['key'], r['what']) for r in two]}")
+    write(os.path.join(home, "CLAUDE.md"), "x" * 7000)  # its text changes
+    os.makedirs(os.path.join(home, "handoffs", "old-reports"), exist_ok=True)  # a new line
+    with open(env_file(home), encoding="utf-8") as f:
+        text = f.read()
+    write(env_file(home), text + "USAGE_SHARING=no\n")  # a standing line fixed
+    run(home, "run.py", "checks", "local_p1")
+    now = {r["key"]: r for r in mine(home) if r.get("in") == "setup check"}
+    lone = sorted(k for k in now if k != "setup standing")
+    keep = sorted(now.get("setup standing", {}).get("lines", {}))
+    if lone != ["setup: WARN Main folder CLAUDE.md", "setup: WARN handoffs/ holds only hand-offs"] \
+            or keep != sorted(set(heads) - {"setup: WARN Main folder CLAUDE.md", "setup: WARN USAGE_SHARING"}) \
+            or any(not now[k].get("do") for k in lone):
+        bad.append(f"run 2 changed: rows {lone}, standing {keep}")
+    start_run(home, 5)
+    run(home, "run.py", "checks", "local_p1")
+    three = [r for r in mine(home) if r.get("in") == "setup check"]
+    if len(three) != 1 or three[0]["key"] != "setup standing" or "Main folder CLAUDE.md" not in three[0]["what"]:
+        bad.append(f"run 3: {[(r['key'], r['what']) for r in three]}")
+    # The dashboard's check kinds: run A one row a kind; run B unchanged: one standing row.
+    out_dir = os.path.join(root, "c88s-out")
+    start_run(home, 3)
+    run(home, "export_dashboard.py", out_dir)
+    kinds = [r for r in mine(home) if r.get("in") == "dashboard"]
+    if not kinds or any(not r["key"].startswith("check: ") or r.get("do", "") != "export_dashboard.py --check --all: "
+                        "each line with its fix" for r in kinds):
+        bad.append(f"the export, run A: {[(r['key'], r['what']) for r in kinds]}")
+    start_run(home, 1)
+    run(home, "export_dashboard.py", out_dir)
+    b = [r for r in mine(home) if r.get("in") == "dashboard"]
+    if len(b) != 1 or b[0]["key"] != "check standing" or sorted(b[0].get("lines", {})) != sorted(r["key"] for r in kinds):
+        bad.append(f"the export, run B: {[(r['key'], r['what']) for r in b]}")
+    return bad
+
+
+# --- p87 point 4: every row has a fix -----------------------------------------------------------------------------
+def setup_fix(line):
+    head, _, detail = line.partition(" - ")
+    what, _, fix = detail.partition(": ")
+    return fix if fix and FIX.match(fix) else ""
+
+
+def fixes(base, root):
+    bad = []
+    many = copy(base, root, "c88f")
+    write(os.path.join(many, "CLAUDE.md"), "x" * 6000)
+    os.makedirs(os.path.join(many, "handoffs", "old-reports"), exist_ok=True)
+    write(os.path.join(many, "handoffs", "data.csv"), "a,b\n")
+    write(os.path.join(many, "career-records", "personal.json"), "{}")
+    write(os.path.join(many, "apply", "settings.json"), "not json")
+    write(os.path.join(many, "apply", "rules.json"), "[]")
+    write(os.path.join(many, "CVs", "versions", "1 Backend.json"), json.dumps({"name": "Jane Doe"}))
+    write(os.path.join(many, "apply", "logins.json"), json.dumps({"logins": [
+        {"id": "gmail", "kind": "connector", "name": "Gmail", "status": "needs-reconnect"}]}))
+    profile = load(os.path.join(many, "profile", "profile.json"))
+    profile["settings"] = {"cenk-jobs": {"form_facts": ["shoe size"]}}
+    write(os.path.join(many, "profile", "profile.json"), json.dumps(profile))
+    add_env(many, "REDACT_FILE=apply/nope.txt\nSENT_CVS_DIR=old-cvs\nSENT_CVS_BEFORE_DIRS=gone1\nPHOTO=photo.jpg\n"
+                  "TRACKER_SETTINGS=apply/settings.json\nEMPLOYER_RULES=apply/rules.json\nDOCUMENTS_INBOX_DIR=inbox\n")
+    keys = copy(base, root, "c88f2")
+    with open(env_file(keys), encoding="utf-8") as f:
+        write(env_file(keys), "".join(ln for ln in f if not ln.startswith("MASTER_RECORD=")))
+    seen = []
+    for home in (base, many, keys):
+        code, out, err = run(home, "check_setup.py")
+        seen += [ln for ln in out.splitlines() if ln.startswith(("WARN", "FAIL"))]
+        # A required key left out ends the check at the master record (as before this version): no count line there.
+        if "Traceback" in out + err or (home != keys and not (out.splitlines() or [""])[-1].startswith("setup check: ")):
+            bad.append(f"check_setup.py on {os.path.basename(home)}: no count line, or a traceback: {short(out + err)!r}")
+    lacking = [ln for ln in seen if not setup_fix(ln)]
+    heads = {ln.split(" - ")[0].split(None, 1)[1] for ln in seen}
+    if lacking or len(heads) < 20:
+        bad.append(f"{len(lacking)} of {len(seen)} lines with no fix ({len(heads)} kinds): {lacking[:6]}")
+    # No script of the plugin logs a row with no fix: every call of note_problem, variants.note or log_problem gives
+    # one, or clears a row (an empty what).
+    for name in sorted(os.listdir(SCRIPTS)):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(SCRIPTS, name), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if called not in ("note_problem", "note", "log_problem") or (called == "note" and not (
+                    isinstance(node.func, ast.Attribute) and getattr(node.func.value, "id", "") == "variants")):
+                continue
+            if name == "variants.py":
+                continue  # the functions themselves, passing their own arguments on
+            at = 0 if name == "collect_postings.py" and called == "note_problem" else 2  # (what, do) or (env, step, ..)
+            args = node.args[at:]
+            empty = args and isinstance(args[0], ast.Constant) and args[0].value == ""
+            given = len(args) > 1 or any(k.arg == "do" for k in node.keywords)
+            if not (empty or given) and not (name == "run.py" and called == "log_problem"):
+                bad.append(f"{name}:{node.lineno}: {called} with no fix")
+    return bad
+
+
+# --- p87 points 6 and 7: an empty value; a step not held ----------------------------------------------------------
+def step_empty(base, root):
+    bad = []
+    home = copy(base, root, "c88e")
+    run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}", "how=video")
+    data = load(os.path.join(home, "apply", "pipeline.json"))
+    data["J1"]["steps"][0]["feedback"] = "made up"  # a hand edit's key
+    write(os.path.join(home, "apply", "pipeline.json"), json.dumps(data))
+    if not check_lines(home, "feedback"):
+        bad.append("records.py check names no feedback key")
+    code, out, err = run(home, "track.py", "step", "J1", "set", "1", "feedback=", "how=")
+    step = steps_of(home, "J1")[0]
+    if code or "feedback" in step or "how" in step or step.get("name") != "Interview" or check_lines(home, "feedback"):
+        bad.append(f"step set feedback= how=: exit {code}, {step}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "step", "J1", "set", "1", "bogus=x")
+    if code != 1 or "bogus" in steps_of(home, "J1")[0]:
+        bad.append(f"a key it does not take, with a value: exit {code}")
+    return bad
+
+
+def not_held(base, root):
+    bad = []
+    home = copy(base, root, "c88n")
+    run(home, "track.py", "sent", "J1", "cv=Backend", "letter=none")
+    run(home, "track.py", "step", "J1", "add", "name=Call", f"date={PAST}")
+    if not any("J1 step 1" in ln for ln in check_lines(home, "steps: ")):
+        bad.append("records.py check does not name the past step")
+    code, out, err = run(home, "track.py", "step", "J1", "not-held", "1", PAST)
+    step = steps_of(home, "J1")[0]
+    stage = load(os.path.join(home, "apply", "pipeline.json"))["J1"].get("stage")
+    if code or step.get("not_held") != PAST or step.get("date") != PAST or "done" in step or stage != "approved" \
+            or f"J1 step 1 Call: not held {PAST}" not in out:
+        bad.append(f"not-held: exit {code}, {step}, {stage}, {short(out + err)!r}")
+    if check_lines(home, "steps: "):
+        bad.append(f"records.py check still names it: {check_lines(home, 'steps: ')}")
+    out_dir = os.path.join(root, "c88n-out")
+    run(home, "build_app_folders.py")  # the export reads the folders' index
+    run(home, "export_dashboard.py", out_dir)
+    states = [s.get("state") for s in load(os.path.join(out_dir, "steps.json")) if s.get("app") == "J1"]
+    if states != ["not held"]:
+        bad.append(f"the dashboard's step: {states}")
+    code, out, err = run(home, "records.py", "q", "steps")
+    if "J1" in out:
+        bad.append(f"records.py q steps lists a not-held step as coming: {short(out)!r}")
+    run(home, "track.py", "step", "J1", "done", "1", PAST)
+    step = steps_of(home, "J1")[0]
+    if step.get("done") != PAST or "not_held" in step:
+        bad.append(f"done on a not-held step: {step}")
+    return bad
+
+
+# --- p87 point 10: the ten calls ------------------------------------------------------------------------------------
+def ten_calls(base, root):
+    bad = []
+    home = opened(copy(base, root, "c88x"))
+    code, out, err = run(home, "employer.py", "check")
+    if code != 1 or "[]" in out or not (out + err).startswith("usage: employer.py check"):
+        bad.append(f"employer.py check with no name: exit {code}, {short(out + err)!r}")
+    run(home, "searches.py", "add", "Globex Board", "java engineer", "alert=no")
+    before = load(os.path.join(home, "apply", "searches.json"))
+    code, out, err = run(home, "searches.py", "done", "1")
+    if code != 1 or not (out + err).startswith("usage: searches.py done") \
+            or load(os.path.join(home, "apply", "searches.json")) != before:
+        bad.append(f"searches.py done with no found=: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "seen")
+    if code != 1 or not (out + err).startswith("usage: searches.py seen"):
+        bad.append(f"searches.py seen with no link: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "sent", "J3", "cv=Backend")
+    row = [r for r in mine(home) if r.get("key") == "letter: J3"]
+    if code or jobs_of(home)["J3"].get("status") != "submitted" or len(row) != 1 \
+            or "the letter is not on record" not in row[0]["what"] or "letter=none" not in row[0].get("do", ""):
+        bad.append(f"track.py sent with no letter= in a run: exit {code}, {row}, {short(out + err)!r}")
+    alone = copy(base, root, "c88x2")
+    code, out, err = run(alone, "track.py", "sent", "J3", "cv=Backend")
+    if code or "J3: sent with no letter= named: the letter is not on record -> " not in err:
+        bad.append(f"track.py sent with no letter= outside a run: exit {code}, {short(err)!r}")
+    for script, word, want in (("track.py", "set", 'set <id> <status> ["<note>"]'),
+                               ("track.py", "brief", "brief [<id> ...]"),
+                               ("track.py", "sync", "sync [<journal.jsonl> ...]"),
+                               ("logins.py", "set", 'set <id> <status> ["<note>"]'),
+                               ("sessions.py", "order", "order [<id|name> ... | auto]"),
+                               ("statusline.py", "", "statusline.py [--out <file>]")):
+        code, out, err = run(home, script, "--help", *([word] if word else []))
+        if code or want not in out:
+            bad.append(f"{script} --help {word}: {want!r} not in it")
+    texts = []
+    for folder, _, files in os.walk(PLUGIN):
+        texts += [os.path.join(folder, f) for f in files if f.endswith(".md")]
+    for path in texts:
+        with open(path, encoding="utf-8") as f:
+            body = f.read()
+        for bare in ("`employer.py check`", "`searches.py done <id>`", "`searches.py seen`"):
+            if bare in body:
+                bad.append(f"{os.path.relpath(path, PLUGIN)}: {bare}")
+    with open(os.path.join(PLUGIN, "skills", "apply", "SKILL.md"), encoding="utf-8") as f:
+        if 'employer.py check "<name>"' not in f.read():
+            bad.append("skills/apply/SKILL.md does not name the employer in employer.py check")
+    return bad
+
+
+# --- p88 points 2 to 5 and 7: the step commands; an answer clears its ask -------------------------------------------
+def steps(base, root):
+    bad = []
+    home = copy(base, root, "c88d")
+    run(home, "track.py", "sent", "J1", "cv=Backend", "letter=none")
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview")
+    if code != 1 or steps_of(home, "J1"):
+        bad.append(f"a step with no date and not proposed: exit {code}")
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", "proposed=yes")
+    if code or steps_of(home, "J1") != [{"name": "Interview", "proposed": True}] \
+            or "J1 step 1: Interview, proposed, no date yet" not in out:
+        bad.append(f"slots asked, no date: exit {code}, {steps_of(home, 'J1')}, {short(out + err)!r}")
+    out_dir = os.path.join(root, "c88d-out")
+    run(home, "build_app_folders.py")
+    run(home, "export_dashboard.py", out_dir)
+    got = [(s.get("state"), s.get("date")) for s in load(os.path.join(out_dir, "steps.json")) if s.get("app") == "J1"]
+    if got != [("proposed", "")]:
+        bad.append(f"the dashboard's proposed step: {got}")
+    code, out, err = run(home, "track.py", "step", "J1", "answered", "1", "link")
+    if code or steps_of(home, "J1")[0].get("answered") != {"by": "link", "date": TODAY.isoformat()}:
+        bad.append(f"answered by link: exit {code}, {steps_of(home, 'J1')}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "step", "J1", "answered", "1", "mail", PAST)
+    if code or steps_of(home, "J1")[0].get("answered") != {"by": "mail", "date": PAST}:
+        bad.append(f"answered with a day: {steps_of(home, 'J1')}")
+    for wrong in (("pigeon",), ("form", SOON)):
+        code, out, err = run(home, "track.py", "step", "J1", "answered", "1", *wrong)
+        if code != 1:
+            bad.append(f"answered {wrong}: exit {code}")
+    if check_lines(home, "shape: pipeline"):
+        bad.append(f"records.py check: {check_lines(home, 'shape: pipeline')}")
+    code, out, err = run(home, "track.py", "step", "J1", "set", "1", f"date={SOON}", "time=10:00", "proposed=no")
+    if code or steps_of(home, "J1")[0].get("date") != SOON or "proposed" in steps_of(home, "J1")[0]:
+        bad.append(f"the date confirmed: {steps_of(home, 'J1')}")
+    return bad
+
+
+def ask_clears(base, root):
+    bad = []
+    home = copy(base, root, "c88a")
+    run(home, "track.py", "set", "J1", "pending", "ready to send")  # its status in its history, as every write keeps it
+    code, out, err = run(home, "questions.py", "add", "decision", "Allow Acme Corp, or exclude?", "employer=Acme Corp",
+                         "category=defence", "job=J1")
+    qid = out.split()[0] if out else ""
+    code, out, err = run(home, "track.py", "wait", "J1", "needs-person", "go on, or exclude?", f"question={qid}")
+    job = jobs_of(home)["J1"]
+    if code or job.get("status") != "needs-person" or [t.get("question") for t in job.get("todo") or []] != [qid] \
+            or (job.get("waits_on") or {}).get("question") != qid:
+        bad.append(f"the ask and its to-do: exit {code}, {job.get('todo')}, {job.get('waits_on')}, {short(out + err)!r}")
+    answers = os.path.join(root, "c88a-answers")
+    write(os.path.join(answers, "answers", qid + ".json"), json.dumps({"answer": "allow"}))
+    code, out, err = run(home, "questions.py", "record", answers)
+    job = jobs_of(home)["J1"]
+    if code or job.get("todo") or job.get("status") != "pending" or "waits_on" in job \
+            or "go on with: J1" not in out or questions(home)[qid]["status"] != "answered":
+        bad.append(f"the answer allow: exit {code}, {job.get('status')}, {job.get('todo')}, {short(out + err)!r}")
+    last = (job.get("history") or [{}])[-1]
+    if last.get("todo_dropped", [{}])[0].get("text") != "go on, or exclude?" or "waits_on" not in last:
+        bad.append(f"the history row: {last}")
+    return bad
+
+
+def first_step(base, root):
+    bad = []
+    home = opened(copy(base, root, "c88g"))
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}")
+    todo = "Claude: full employer check before the step"
+    if code or 'J1: Acme Corp has no full employer check (last: never): run it before the step: workflow_args.py ' \
+            '--screen "Acme Corp"' not in out or [t["text"] for t in jobs_of(home)["J1"].get("todo") or []] != [todo]:
+        bad.append(f"a first step: exit {code}, {jobs_of(home)['J1'].get('todo')}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=Second", f"date={SOON}")
+    if "full employer check" in out or len(jobs_of(home)["J1"].get("todo") or []) != 1:
+        bad.append(f"a second step: {short(out)!r}")
+    data = load(os.path.join(home, "apply", "targets.json"))
+    for c in data["companies"]:
+        if c["name"] == "Epsilon Co":
+            c["screened"] = (TODAY - datetime.timedelta(days=10)).isoformat()
+    write(os.path.join(home, "apply", "targets.json"), json.dumps(data))
+    code, out, err = run(home, "track.py", "step", "E1", "add", "name=Call", f"date={SOON}")
+    if "full employer check" in out or jobs_of(home)["E1"].get("todo"):
+        bad.append(f"an employer checked 10 days ago: {short(out)!r}")
+    finish = copy(home, root, "c88g2")
+    code, out, err = run(finish, "run.py", "finish", "local_p1", "ok")
+    rows_ = [r for r in mine(finish) if r.get("key") == "full check: J1"]
+    if len(rows_) != 1 or not rows_[0].get("do", "").startswith('workflow_args.py --screen "Acme Corp"'):
+        bad.append(f"run.py finish: {rows_}, {short(out)!r}")
+    import employerlib as el
+    import jsenv
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    cats = el.categories(jsenv.load(env_file(home)))
+    journal = os.path.join(root, "c88g.jsonl")
+    write(journal, json.dumps({"type": "started", "agentId": "a1", "label": "excl-screen:Acme Corp"}) + "\n"
+          + json.dumps({"type": "result", "agentId": "a1", "result": {"verdict": "allow", "checks": [
+              {"category": c, "status": "clear"} for c in cats]}}) + "\n")
+    code, out, err = run(home, "track.py", "sync", journal, "--no-funnel")
+    if jobs_of(home)["J1"].get("todo") or "J1: the full employer check of Acme Corp is done: its to-do taken out" not in out:
+        bad.append(f"the check done: {jobs_of(home)['J1'].get('todo')}, {short(out + err)!r}")
+    return bad
+
+
+def calendar(base, root):
+    bad = []
+    home = opened(copy(base, root, "c88k"))
+    data = load(os.path.join(home, "apply", "targets.json"))
+    for c in data["companies"]:
+        c["screened"] = TODAY.isoformat()  # no first-step to-do in the way
+    write(os.path.join(home, "apply", "targets.json"), json.dumps(data))
+    run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}", "time=10:00")
+    run(home, "track.py", "step", "J1", "add", "name=Offered", f"date={SOON}", "time=11:00", "proposed=yes")
+    code, out, err = run(home, "run.py", "checks", "local_p1")
+    said = [ln for ln in out.splitlines() if ln.startswith("calendar: ")]
+    row = [r for r in mine(home) if r.get("key") == "calendar: J1 1"]
+    todo = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
+    if len(said) != 1 or not said[0].startswith(f'calendar: J1 step 1 "Interview" {SOON} 10:00: no calendar event') \
+            or len(row) != 1 or not row[0].get("do") or todo != ["Claude: calendar event for step 1"]:
+        bad.append(f"run.py checks: {said}, {row}, {todo}, {short(out)!r}")
+    if check_lines(home, "event"):
+        bad.append(f"records.py check names it: {check_lines(home, 'event')}")
+    run(home, "run.py", "checks", "local_p1")
+    if len(jobs_of(home)["J1"].get("todo") or []) != 1 or len([r for r in mine(home) if r.get("in") == "calendar"]) != 1:
+        bad.append("checks twice: a second to-do or row")
+    code, out, err = run(home, "track.py", "step", "J1", "set", "1", "event=evt123")
+    if code or jobs_of(home)["J1"].get("todo") or steps_of(home, "J1")[0].get("event") != "evt123" \
+            or 'J1: the to-do "Claude: calendar event for step 1" is done: taken out' not in out:
+        bad.append(f"the event recorded: {jobs_of(home)['J1'].get('todo')}, {short(out + err)!r}")
+    code, out, err = run(home, "run.py", "checks", "local_p1")
+    if any(ln.startswith("calendar: ") for ln in out.splitlines()):
+        bad.append(f"run.py checks after the event: {short(out)!r}")
+    self_ = opened(copy(base, root, "c88k2"))
+    add_env(self_, "CALENDAR=self\n")
+    run(self_, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}", "time=10:00")
+    code, out, err = run(self_, "run.py", "checks", "local_p1")
+    if any(ln.startswith("calendar: ") for ln in out.splitlines()) or jobs_of(self_)["J1"].get("todo") != \
+            [t for t in jobs_of(self_)["J1"].get("todo") or [] if "calendar" not in t.get("text", "")]:
+        bad.append("CALENDAR=self: a calendar line or to-do")
+    return bad
+
+
+def messages(base, root):
+    bad = []
+    home = copy(base, root, "c88m")
+    code, out, err = run(home, "linkedin.py", "messages", "2-AbC=2026-12-01T09:30", "2-XyZ=2026-11-28T18:00")
+    if code or out.splitlines() != ["new 2-AbC", "new 2-XyZ", "2 new, 0 handled"]:
+        bad.append(f"new: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "linkedin.py", "handled", "2-AbC", "2026-12-01T09:30")
+    if code or out.strip() != "2-AbC: handled up to 2026-12-01T09:30":
+        bad.append(f"handled: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "linkedin.py", "messages", "2-AbC=2026-12-01T09:30")
+    if out.splitlines() != ["handled 2-AbC", "0 new, 1 handled"]:
+        bad.append(f"again: {short(out)!r}")
+    code, out, err = run(home, "linkedin.py", "messages", "2-AbC=2026-12-02T08:15")
+    if out.splitlines()[:1] != ["new 2-AbC"]:
+        bad.append(f"a newer message: {short(out)!r}")
+    code, out, err = run(home, "linkedin.py", "handled", "2-AbC", "2026-11-30T10:00")
+    path = os.path.join(home, "apply", "linkedin-messages.json")
+    kept = load(path)["conversations"]["2-AbC"]["last"] if os.path.isfile(path) else None
+    if "nothing written" not in out or kept != "2026-12-01T09:30":
+        bad.append(f"an older time: {short(out)!r}, {kept}")
+    for wrong in (("messages",), ("messages", "2-AbC=yesterday"), ("handled", "2-AbC")):
+        code, out, err = run(home, "linkedin.py", *wrong)
+        if code != 1:
+            bad.append(f"linkedin.py {' '.join(wrong)}: exit {code}")
+    return bad
+
+
+def docs(base, root):
+    """p88 points 1, 8 and 9 in the texts."""
+    bad = []
+
+    def text(rel):
+        with open(os.path.join(PLUGIN, rel), encoding="utf-8") as f:
+            return f.read()
+    rules, employers, steps_, prepare = (text("RULES.md"), text("RULES/employers.md"), text("RULES/hiring-steps.md"),
+                                         text("skills/prepare/SKILL.md"))
+    if "a booking included" not in employers or "RULES/employers.md" not in rules.split("## Employer rules")[1][:600] \
+            or "warned or \"discuss\" employer is applied to, and the\nperson is asked" in rules:
+        bad.append("the warn rule is not one rule in RULES/employers.md, pointed to from RULES.md")
+    if "warn" not in prepare.split("## Mail and calendar")[1].split("## ")[0]:
+        bad.append("the prepare skill's Mail and calendar has no line for a warned employer")
+    mail = steps_.split("## Mail")[1]
+    if "newer_than" in mail or "newer_than" in prepare:
+        bad.append("the Gmail step still reads a window (newer_than)")
+    if not os.path.isfile(os.path.join(PLUGIN, "references", "sites", "linkedin-messages.md")) \
+            or "linkedin-messages.md" not in prepare:
+        bad.append("no LinkedIn messages step")
+    return bad
+
+
+# --- the final round: the reviews' inputs, the calendar's first run, three faults found, part B's two ---------------
+def screened_all(home):
+    """Every employer of the made-up tracker fully checked today: no first-step to-do or warned item in the way."""
+    data = load(os.path.join(home, "apply", "targets.json"))
+    for c in data["companies"]:
+        c["screened"] = TODAY.isoformat()
+    write(os.path.join(home, "apply", "targets.json"), json.dumps(data))
+
+
+def in_env(home):
+    import jsenv
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    return jsenv.load(env_file(home))
+
+
+def final_calendar(base, root):
+    """The first run's fix line names the lookup by the step's link; a row whose event is recorded since is cleared
+    (checks twice in a run); a step cancelled takes its calendar to-do along; a fault reading the steps has a fix that
+    is a command; a step of today whose time passed is no row."""
+    bad = []
+    home = opened(copy(base, root, "c88z"))
+    screened_all(home)
+    run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}", "time=10:00")
+    code, out, err = run(home, "run.py", "checks", "local_p1")
+    fix = ("look the step up in the calendar by its link and record its event's id (track.py step J1 set 1 "
+           "event=<event id>), else create the event")
+    said = [ln for ln in out.splitlines() if ln.startswith("calendar: ")]
+    row = [r for r in mine(home) if r.get("key") == "calendar: J1 1"]
+    if said != [f'calendar: J1 step 1 "Interview" {SOON} 10:00: no calendar event recorded -> {fix}'] \
+            or [r.get("do") for r in row] != [fix]:
+        bad.append(f"the first run's line: {said}, {[r.get('do') for r in row]}")
+    run(home, "track.py", "step", "J1", "set", "1", "event=evt1")
+    run(home, "run.py", "checks", "local_p1")
+    if any(r.get("key") == "calendar: J1 1" for r in mine(home)):
+        bad.append("an event recorded since: its row stays in the run's problems")
+    run(home, "track.py", "step", "J1", "add", "name=Second", f"date={SOON}", "time=11:00")
+    run(home, "run.py", "checks", "local_p1")
+    had = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
+    run(home, "track.py", "step", "J1", "cancel", "2")
+    left = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
+    if "Claude: calendar event for step 2" not in had or "Claude: calendar event for step 2" in left:
+        bad.append(f"a cancelled step's calendar to-do: before {had}, after {left}")
+    import records
+    env = in_env(home)
+    steps = {"J9": {"stage": "approved", "steps": [{"name": "Gone", "date": "2031-03-04", "time": "09:00"},
+                                                    {"name": "Later", "date": "2031-03-04", "time": "20:00"}]}}
+    try:
+        got = [s[2] for s in records.no_event(env, steps, "2031-03-04", "19:00")]  # "today" is the call's own
+    except TypeError as fault:
+        got = f"no time of day taken ({fault})"
+    if got != ["Later"]:
+        bad.append(f"a step of today whose time passed: {got}")
+    broken = opened(copy(base, root, "c88z2"))
+    write(os.path.join(broken, "apply", "pipeline.json"), "not json")
+    run(broken, "run.py", "checks", "local_p1")
+    faults = [r for r in mine(broken) if r.get("in") == "calendar"]
+    if not faults or faults[0].get("do") != "run records.py check and fix what it says":
+        bad.append(f"the steps not read: {[(r['what'], r.get('do')) for r in faults]}")
+    return bad
+
+
+def final_held(base, root):
+    """Two held actions of one kind on one job are two rows; a prompt file that cannot be read is the start's row; a
+    job's to-dos not read is one stderr line."""
+    bad = []
+    home = opened(copy(base, root, "c88y"))
+    for what in ("tell apply-acme its form waits", "tell apply-acme its letter waits"):
+        run(home, "run.py", "held", "local_p1", "message", what, "why=a scheduled run", "job=J1")
+    rows_ = [r for r in mine(home) if r.get("in") == "held"]
+    if len(rows_) != 2 or len(jobs_of(home)["J1"].get("todo") or []) != 2:
+        bad.append(f"two held actions on J1: {len(rows_)} rows, {jobs_of(home)['J1'].get('todo')}")
+    code, out, err = run(home, "run.py", "prompt", os.path.join(root, "c88y-none.md"), "--session", "local_p1")
+    start = [r for r in mine(home) if r.get("key") == "start: prompt"]
+    if code or out.strip() != "prompt: c88y-none.md is not readable (FileNotFoundError)" or len(start) != 1 \
+            or not start[0]["what"].startswith("the scheduled task's prompt file is not readable") \
+            or not start[0].get("do"):
+        bad.append(f"a prompt file not readable: exit {code}, {start}, {short(out + err)!r}")
+    write(os.path.join(home, "apply", "targets.json"), "not json")
+    code, out, err = run(home, "run.py", "held", "local_p1", "booking", "send the slots", "why=a cost choice", "job=J1")
+    if "run.py: the to-dos of J1 not read (" not in err:
+        bad.append(f"the to-dos not read: {short(out + err)!r}")
+    return bad
+
+
+def final_first_step(base, root):
+    """A full check done since is cleared from the run's problems; a tracker not read is a FAILED row with a fix; a
+    job whose employer is not named gets no screen of "" as its fix."""
+    bad = []
+    home = opened(copy(base, root, "c88w"))
+    run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}")
+    run(home, "run.py", "finish", "local_p1", "ok")
+    first = [r for r in mine(home) if r.get("key") == "full check: J1"]
+    run(home, "track.py", "todo", "J1", "done", "all")
+    run(home, "run.py", "finish", "local_p1", "ok")
+    if len(first) != 1 or any(r.get("key") == "full check: J1" for r in mine(home)):
+        bad.append(f"a full check done since: {first}, now {[r['key'] for r in mine(home) if r.get('key')]}")
+    nameless = opened(copy(base, root, "c88w2"))
+    data = load(os.path.join(nameless, "apply", "targets.json"))
+    data["companies"][2]["name"] = ""  # Gamma Inc's row, J3
+    write(os.path.join(nameless, "apply", "targets.json"), json.dumps(data))
+    run(nameless, "track.py", "todo", "J3", "add", "todo", "Claude: full employer check before the step")
+    run(nameless, "run.py", "finish", "local_p1", "ok")
+    row = [r for r in mine(nameless) if r.get("key") == "full check: J3"]
+    if len(row) != 1 or '--screen ""' in row[0].get("do", "") or not row[0].get("do", "").startswith("name J3's"):
+        bad.append(f"no employer named: {row}")
+    broken = opened(copy(base, root, "c88w3"))
+    write(os.path.join(broken, "apply", "targets.json"), "not json")
+    run(broken, "run.py", "finish", "local_p1", "ok")
+    faults = [r for r in mine(broken) if r.get("in") == "employer check"]
+    if not faults or faults[0].get("do") != "run records.py check and fix what it says":
+        bad.append(f"the tracker not read at finish: {[(r['what'], r.get('do')) for r in faults]}")
+    return bad
+
+
+def no_log(env, strict=False):
+    raise PermissionError("the usage log is held by another program")
+
+
+def final_logs(base, root):
+    """A usage log that cannot be read: one stderr line for the standing lines and one for the export's kinds."""
+    import contextlib
+    import io
+    bad = []
+    home = opened(copy(base, root, "c88v"))
+    env = in_env(home)
+    import variants
+    import export_dashboard as xd
+    err = io.StringIO()
+    readable = variants.usage_rows
+    variants.usage_rows = no_log  # a log that exists and cannot be read (a folder is read as no log)
+    try:
+        with contextlib.redirect_stderr(err):
+            variants.log_lines(env, "setup check", [("setup: WARN X", "WARN X - y", "fix it")], "setup standing",
+                               lambda s: "", "check_setup.py")
+            xd.log_checks(env, ["no owner: J3 (found)"])
+    finally:
+        variants.usage_rows = readable
+    said = err.getvalue()
+    if "standing lines not read (" not in said or "check kinds of this run not read (" not in said:
+        bad.append(f"an unreadable usage log: {said[-300:]!r}")
+    return bad
+
+
+def final_texts(base, root):
+    """The notes the reviews asked for, the LinkedIn conversations all marked handled, one held_titles, no line of
+    RULES/tools.md over 120 characters."""
+    bad = []
+
+    def text(*rel):
+        with open(os.path.join(PLUGIN, *rel), encoding="utf-8") as f:
+            return f.read()
+    run_py = text("scripts", "run.py")
+    if "an older line that names an action in other words" not in run_py \
+            or "A standing row an earlier checks of" not in run_py:
+        bad.append("run.py: the notes on an older prompt line and on the early end's standing row")
+    code, out, err = run(base, "statusline.py", "--help")
+    if "with its flags given never" not in out or "With no argument it prints nothing" in out:
+        bad.append("statusline.py --help: what no argument does")
+    if "for every conversation read, one left as it is" not in text("references", "sites", "linkedin-messages.md"):
+        bad.append("linkedin-messages.md: a conversation left as it is is not marked handled")
+    defs = sum(text("scripts", n).count("\ndef held_titles(") for n in os.listdir(os.path.join(PLUGIN, "scripts"))
+               if n.endswith(".py"))
+    if defs != 1:
+        bad.append(f"held_titles defined {defs} times")
+    long = [n for n, ln in enumerate(text("RULES", "tools.md").splitlines(), 1) if len(ln) > 120]
+    if long:
+        bad.append(f"RULES/tools.md: lines over 120 characters: {long}")
+    return bad
+
+
+def final_decision(base, root):
+    """An allow while another category still excludes the employer: no "go on with", the job keeps its wait."""
+    bad = []
+    home = copy(base, root, "c88u")
+    rules = load(os.path.join(PLUGIN, "templates", "employer-rules.json"))
+    for cat in ("defence", "climate"):
+        rules["categories"][cat]["action"] = "exclude"
+    write(os.path.join(home, "apply", "rules.json"), json.dumps(rules))
+    add_env(home, "EMPLOYER_RULES=apply/rules.json\n")
+    for cat, fact in (("defence", "makes arms"), ("climate", "was fined for dumping")):
+        run(home, "employer.py", "record", "Acme Corp", cat, "flagged", "level=direct", f"fact={fact}",
+            f"source=https://example.com/{cat}")
+    run(home, "track.py", "set", "J1", "pending", "ready to send")
+    code, out, err = run(home, "questions.py", "add", "decision", "Allow Acme Corp, or exclude?", "employer=Acme Corp",
+                         "category=defence", "job=J1")
+    qid = out.split()[0] if out else ""
+    run(home, "track.py", "wait", "J1", "needs-person", "go on, or exclude?", f"question={qid}")
+    answers = os.path.join(root, "c88u-answers")
+    write(os.path.join(answers, "answers", qid + ".json"), json.dumps({"answer": "allow"}))
+    code, out, err = run(home, "questions.py", "record", answers)
+    if "go on with: J1" in out or jobs_of(home)["J1"].get("status") != "needs-person" or "stays excluded" not in out:
+        bad.append(f"allow, climate still excluding: status {jobs_of(home)['J1'].get('status')}, {short(out + err)!r}")
+    return bad
+
+
+def final_collector(base, root):
+    """The collector's count of titles with no page: a failed count is a problem row and the collection goes on; a
+    held title whose question could not be added is released; a usage log not read is one stderr line."""
+    import contextlib
+    import io
+    bad = []
+    home = opened(copy(base, root, "c88t9"))
+    import collect_postings as cp
+    cp.ENV = in_env(home)
+    calls = []
+
+    def stale(script, *more, **kw):
+        calls.append((script,) + more)
+        raise SystemExit("searches.py no-page 7 failed: STALE: apply/searches.json is being written by another session")
+    cp.NO_PAGE.clear()
+    cp.NO_PAGE[7] = ["principal engineer"]
+    cp.run = stale
+    try:
+        cp.no_page_titles([{"id": 7, "source": "remoterocketship", "no_page": {}}])
+    except SystemExit as fault:
+        bad.append(f"a failed count ended the collection: {fault.code}")
+    if not any(r.get("key") == "search: no-page 7" and r.get("do") for r in mine(home)):
+        bad.append(f"a failed count: no row: {[r.get('key') for r in mine(home)]}")
+
+    def unasked(script, *more, **kw):
+        calls.append((script,) + more)
+        if more[:1] == ("no-page",):
+            return 'held: search 7 "principal engineer": no Remote Rocketship page in 2 runs in a row: not fetched\n'
+        if script == "questions.py":
+            raise SystemExit("questions.py add general failed: apply/questions.json is no file")
+        return 'released: search 7 "principal engineer": fetched again at the next run\n'
+    calls.clear()
+    cp.run = unasked
+    cp.no_page_titles([{"id": 7, "source": "remoterocketship", "no_page": {}}])
+    if ("searches.py", "release", "7", "principal engineer") not in calls:
+        bad.append(f"a held title not asked is not released: {calls}")
+    import variants
+    err = io.StringIO()
+    readable = variants.usage_rows
+    variants.usage_rows = no_log
+    try:
+        with contextlib.redirect_stderr(err):
+            cp.no_page_titles([{"id": 7, "source": "remoterocketship", "no_page": {}}])
+    finally:
+        variants.usage_rows = readable
+    if "the usage log not read (" not in err.getvalue():
+        bad.append(f"a usage log not read: {err.getvalue()[-200:]!r}")
+    return bad
+
+
+def final_step_set(base, root):
+    """step set refuses what step add refuses: a confirmed step with no date, an emptied name or date; nothing
+    written."""
+    bad = []
+    home = copy(base, root, "c88s9")
+    screened_all(home)
+    run(home, "track.py", "step", "J1", "add", "name=Interview", "proposed=yes")
+    run(home, "track.py", "step", "J1", "add", "name=Call", f"date={SOON}")
+    before = steps_of(home, "J1")
+    for argv in (("1", "proposed=no"), ("2", "name="), ("2", "date=")):
+        code, out, err = run(home, "track.py", "step", "J1", "set", *argv)
+        if code != 1 or steps_of(home, "J1") != before:
+            bad.append(f"step set {' '.join(argv)}: exit {code}, {steps_of(home, 'J1')}")
+    code, out, err = run(home, "track.py", "step", "J1", "set", "1", f"date={SOON}", "proposed=no")
+    if code or steps_of(home, "J1")[0].get("date") != SOON:
+        bad.append(f"a date with proposed=no: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def final_setup(base, root):
+    """check_setup.py ends with its count line on a CV version named another way and with a required key left
+    out."""
+    bad = []
+    misnamed = copy(base, root, "c88r")
+    write(os.path.join(misnamed, "CVs", "versions", "1-backend.json"), json.dumps({"name": "Jane Doe"}))
+    keys = copy(base, root, "c88r2")
+    with open(env_file(keys), encoding="utf-8") as f:
+        write(env_file(keys), "".join(ln for ln in f if not ln.startswith(("MASTER_RECORD=", "CVS_DIR="))))
+    for home, line in ((misnamed, "WARN  CV version 1-backend.json - not named '<n> <Variant>.json'"),
+                       (keys, "FAIL  job-search.env has every required value - MASTER_RECORD, CVS_DIR empty or")):
+        code, out, err = run(home, "check_setup.py")
+        last = (out.splitlines() or [""])[-1]
+        if not last.startswith("setup check: ") or not any(ln.startswith(line) for ln in out.splitlines()) \
+                or "Traceback" in err:
+            bad.append(f"{os.path.basename(home)}: last {last!r}, {short(out + err)!r}")
+    return bad
+
+
+def final_norm(base, root):
+    """tests/commands.py's normal form of an output: a path's length in characters is a size, of any number of
+    digits (a slot's number one digit longer made 99 into 100)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(PLUGIN)), "tests"))
+    import commands as cm
+    home = os.path.join(root, "s", "new-9", "h")
+    pair = [cm.norm(f"longest path: {n} characters (at most 259)", home) for n in (99, 100)]
+    return [] if pair[0] == pair[1] else [f"two slots' outputs differ: {pair}"]
+
+
+def final_language(base, root):
+    """A Remote Rocketship posting's required language given as a code ("en") is the language of that name: a
+    made-up profile with English keeps it; one with German alone leaves it out, counted for the collector's line."""
+    import collect_postings as cp
+    bad = []
+    english = copy(base, root, "c88l")  # the made-up profile and master record list English
+    german = copy(base, root, "c88l2")
+    path = os.path.join(german, "profile", "profile.json")
+    data = load(path)
+    data["person"]["languages"] = [{"language": "German", "level": "native"}]
+    write(path, json.dumps(data))
+    record = load(os.path.join(german, "career-records", "career.json"))
+    record["languages"] = ["German"]
+    write(os.path.join(german, "career-records", "career.json"), json.dumps(record))
+    for home, need, want in ((english, ["en"], True), (english, ["EN-us"], True), (english, ["English"], True),
+                             (german, ["en"], False), (german, ["de"], True)):
+        cp.ENV, cp.LANGUAGES, cp.LANGUAGE_LEFT = in_env(home), None, {}
+        got = cp.language_ok({"requiredLanguages": need})
+        if got != want or (not want and cp.LANGUAGE_LEFT != {need[0]: 1}):
+            bad.append(f"{os.path.basename(home)} {need}: kept {got}, counted {cp.LANGUAGE_LEFT}")
+    return bad
+
+
+def final_geo_place(base, root):
+    """A LinkedIn page of the row's own geoId: its place name ("Munich, Bavaria, Germany" for a row "München") counts
+    as the row's place for the cards."""
+    home = copy(base, root, "c88q")
+    munich = "M" + chr(0xFC) + "nchen"
+    add_env(home, f"ROLE_TERMS=engineer\nPLACES={munich}\nLOCATION_CHECKS=0\n")
+    run(home, "searches.py", "add", "LinkedIn Munich", "engineer", "source=linkedin", f"place={munich}")
+    rid = str(max(r["id"] for r in load(os.path.join(home, "apply", "searches.json"))["searches"]))
+    run(home, "searches.py", "set", rid, "geo=100000001")
+    folder = os.path.join(root, "c88q-li")
+    write(os.path.join(folder, f"{rid}.json"), {"place": "Munich, Bavaria, Germany", "geo": "100000001", "postings": [
+        {"id": "4700000106", "title": "Java Engineer", "company": "Acme", "place": "Munich, Bavaria, Germany",
+         "date": "2026-11-26", "text": "Build the platform with Java and Kafka in a small team. " * 12}]})
+    code, out, err = run(home, "collect_postings.py", "--list", "--since", "2026-11-01", "--linkedin", folder,
+                         "--out", os.path.join(root, "c88q-search.json"))
+    if not any("jobs/view/4700000106/" in ln for ln in out.splitlines()):
+        return [f"the card of the row's own geoId: {[ln for ln in out.splitlines() if ln.startswith('search ')]}"]
+    return []
+
+
+if __name__ == "__main__":
+    found = globals()[sys.argv[1]](os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]))
+    for line in found:
+        print(line)
+    sys.exit(1 if found else 0)
+PYEOF
+s880() { "$PY" -I -B "$T/s880.py" "$@"; }
+mkhome "$T/h880" old
+mkdir -p "$T/h880/handoffs" "$T/k880"
+use "$T/h880"
+check "0.88.0 run.py prompt --session: another prompt is one row naming what it holds back and one question; the line clears it" \
+    s880 prompt_session "$T/h880" "$T/k880"
+check "0.88.0 run.py held: a held booking, shared-list update and second check: three rows, a to-do and two questions" \
+    s880 held "$T/h880" "$T/k880"
+check "0.88.0 one cause, one row: 14 missing Rocketship pages of three searches in one row; a part read its own" \
+    s880 one_cause "$T/h880" "$T/k880"
+check "0.88.0 a Rocketship title with no page in two runs is held and asked; not fetched; list, due, release, query" \
+    s880 held_title "$T/h880" "$T/k880"
+check "0.88.0 standing lines: run 2 one row naming each; a changed and a new line their own; a fixed one gone; export" \
+    s880 standing "$T/h880" "$T/k880"
+check "0.88.0 every row has a fix: each WARN and FAIL line of the made-up homes; no script logs a row with none" \
+    s880 fixes "$T/h880" "$T/k880"
+check "0.88.0 step set <n> feedback= takes the key out (any key: one rule); records.py check's shape line goes" \
+    s880 step_empty "$T/h880" "$T/k880"
+check "0.88.0 step not-held: its date kept, the process open, check's steps line gone, the dashboard's not held, done" \
+    s880 not_held "$T/h880" "$T/k880"
+check "0.88.0 the ten calls: three refused, sent with no letter= a problem row, six usage lines; no bare call in texts" \
+    s880 ten_calls "$T/h880" "$T/k880"
+check "0.88.0 steps: proposed with no date, answered by a channel and a day, a date confirmed" \
+    s880 steps "$T/h880" "$T/k880"
+check "0.88.0 an answer clears its ask: the wait's to-do out, the job back, go on with it" \
+    s880 ask_clears "$T/h880" "$T/k880"
+check "0.88.0 a first step with no full employer check: a line and a Claude to-do; finish logs it; sync takes it out" \
+    s880 first_step "$T/h880" "$T/k880"
+check "0.88.0 a confirmed step with no calendar event: run.py checks' line, a row, a to-do; event= ends them; self: none" \
+    s880 calendar "$T/h880" "$T/k880"
+check "0.88.0 LinkedIn messages: new, handled, again nothing new; a newer one new" \
+    s880 messages "$T/h880" "$T/k880"
+check "0.88.0 the texts: one warn rule, the Gmail step with no window, LinkedIn messages each run" \
+    s880 docs "$T/h880" "$T/k880"
+check "0.88.0 the calendar: the first run's lookup fix; a recorded event's row cleared; cancel takes its to-do; faults" \
+    s880 final_calendar "$T/h880" "$T/k880"
+check "0.88.0 held: two of one kind on one job two rows; a prompt file not readable its row; to-dos not read a line" \
+    s880 final_held "$T/h880" "$T/k880"
+check "0.88.0 the full check at finish: done since cleared; no employer named; the tracker not read a FAILED row" \
+    s880 final_first_step "$T/h880" "$T/k880"
+check "0.88.0 standing lines and check kinds: a usage log not read is one stderr line each" \
+    s880 final_logs "$T/h880" "$T/k880"
+check "0.88.0 notes, LinkedIn conversations all handled, one held_titles, RULES/tools.md's lines" \
+    s880 final_texts "$T/h880" "$T/k880"
+check "0.88.0 allow while another category still excludes: no go on, the wait stays" \
+    s880 final_decision "$T/h880" "$T/k880"
+check "0.88.0 the collector's titles: a failed count a row, an unasked held title released, a log not read a line" \
+    s880 final_collector "$T/h880" "$T/k880"
+check "0.88.0 step set refuses what step add refuses: no date while confirmed, an emptied name or date" \
+    s880 final_step_set "$T/h880" "$T/k880"
+check "0.88.0 check_setup ends with its count line: a CV version named another way, required keys left out" \
+    s880 final_setup "$T/h880" "$T/k880"
+check "0.88.0 commands.py: a path's length in characters is normalised at any number of digits" \
+    s880 final_norm "$T/h880" "$T/k880"
+check "0.88.0 a LinkedIn page of the row's own geoId: its place name counts as the row's for the cards" \
+    s880 final_geo_place "$T/h880" "$T/k880"
+check "0.88.0 a required language given as a code (en) is that language: English keeps it, German alone leaves it out" \
+    s880 final_language "$T/h880" "$T/k880"
+
+# --- 0.88.0: settings, the task list, five lessons ---
+# cenk-base 0.3's strict settings (cenk-jobs' key list, the job-search folder's own settings first, a stored true, the
+# setup check's hint as typed, the applier's contact and consent, an older cenk-base); the Questions page as the
+# person's task list (a task item, its Done, Do now's row, a held action that is theirs to do); a wait ended by its
+# question's id; the lessons' texts; a record read while it is written on a cloud drive. All made up.
+cat >"$T/s88c.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+NOW = datetime.datetime.now()
+HINT = re.compile(r"profilelib\.py (set settings\.cenk-jobs\.draft_answers true --common --yes)")
+FORM_FACTS = ["birth_date", "address", "references", "criminal_record", "relatives", "health"]
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def environ(home, extra):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"), **(extra or {}))
+
+
+def run(home, script, *args, extra=None):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=environ(home, extra))
+    return p.returncode, p.stdout, p.stderr
+
+
+def py(home, code, extra=None):
+    """A snippet with the scripts importable, on this home's env: (exit, stdout, stderr)."""
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", f"import sys\nsys.path.insert(0, {SCRIPTS!r})\n{code}"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=environ(home, extra))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def short(text):
+    return text.strip()[-300:]
+
+
+def profile(home):
+    return os.path.join(home, "profile", "profile.json")
+
+
+def settings(home, common, folder=None):
+    """The profile's settings (common) and the job-search folder's own cenk-settings.json (folder; None: no file)."""
+    data = load(profile(home))
+    data["settings"] = common
+    write(profile(home), data)
+    own = os.path.join(home, "cenk-settings.json")
+    if folder is None:
+        if os.path.exists(own):
+            os.remove(own)
+    else:
+        write(own, {"settings": folder})
+
+
+def questions(home):
+    path = os.path.join(home, "apply", "questions.json")
+    return load(path).get("questions", {}) if os.path.isfile(path) else {}
+
+
+def job(home, job_id):
+    data = load(os.path.join(home, "apply", "targets.json"))
+    return next(j for c in data.get("companies", []) for j in c.get("jobs", []) if j["id"] == job_id)
+
+
+def drafts(home, extra=None):
+    code, out, err = py(home, f"import jsenv, workflow_args\nprint(workflow_args.draft_answers(jsenv.load({env_file(home)!r})))",
+                        extra)
+    return out.strip() or f"exit {code}: {short(err)}"
+
+
+def brief(home, root, name, extra=None):
+    out_dir = os.path.join(root, name)
+    shutil.rmtree(out_dir, ignore_errors=True)
+    code, out, err = run(home, "track.py", "brief", "J1", "--out", out_dir, extra=extra)
+    path = os.path.join(out_dir, "J1.txt")
+    if not os.path.isfile(path):
+        return [f"no brief: exit {code}, {short(out + err)}"]
+    with open(path, encoding="utf-8") as f:
+        return [ln for ln in f.read().splitlines() if ln.startswith(("contact:", "consent:"))]
+
+
+def rows_of(data):
+    """Every dict in an export file, whatever its shape."""
+    if isinstance(data, dict):
+        yield data
+        for value in data.values():
+            yield from rows_of(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from rows_of(value)
+
+
+# --- step B: cenk-base 0.3's strict settings ---------------------------------------------------------------------
+def key_list(base, root):
+    """Point 1: cenk-jobs' key list, in cenk-base's format, loaded by cenk-base itself; no key for a password, an ID
+    number, a CAPTCHA or an account."""
+    path = os.path.join(PLUGIN, "setting-keys", "cenk-jobs.json")
+    if not os.path.isfile(path):
+        return ["no setting-keys/cenk-jobs.json"]
+    code, out, err = py(base, "import json, profilelib as pl\n"
+                              "print(json.dumps(pl.base.key_lists([pl.KEYS_DIR])['cenk-jobs']['keys']))")
+    if code:
+        return [f"cenk-base does not load it: {short(err)}"]
+    keys = json.loads(out)
+    bad = []
+    if set(keys) != {"draft_answers", "form_facts"}:
+        bad.append(f"keys: {sorted(keys)}")
+    d, f = keys.get("draft_answers") or {}, keys.get("form_facts") or {}
+    if (d.get("type"), d.get("default"), d.get("permission")) != ("bool", False, "full"):
+        bad.append(f"draft_answers: {d}")
+    if (f.get("type"), f.get("allowed"), f.get("default"), f.get("permission")) != ("choices", FORM_FACTS, [], "full"):
+        bad.append(f"form_facts: {f}")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read().lower()
+    bad += [f"a key list names {w}" for w in ("password", "id_number", "captcha", "account") if w in text]
+    return bad
+
+
+def strict_reads(base, root):
+    """Point 2: every read through the strict get: a stored true is true (workflow_args.py counted only "yes"), a
+    stored "yes" too, unset false; the job-search folder's cenk-settings.json wins; form_facts the same way."""
+    bad = []
+    home = copy(base, root, "c8cs")
+    for common, folder, want in (({"cenk-jobs": {"draft_answers": True}}, None, "True"),
+                                 ({"cenk-jobs": {"draft_answers": "yes"}}, None, "True"),
+                                 ({}, None, "False"),
+                                 ({"cenk-jobs": {"draft_answers": True}}, {"cenk-jobs": {"draft_answers": False}}, "False"),
+                                 ({}, {"cenk-jobs": {"draft_answers": True}}, "True")):
+        settings(home, common, folder)
+        got = drafts(home)
+        if got != want:
+            bad.append(f"draft_answers {common} folder {folder}: {got}, not {want}")
+    settings(home, {"cenk-jobs": {"form_facts": ["birth_date"]}}, {"cenk-jobs": {"form_facts": ["address"]}})
+    code, out, err = run(home, "career_view.py", "facts")
+    got = json.loads(out).get("form_facts") if not code and out.strip() else short(err)
+    code, line, _ = run(home, "profilelib.py", "get", "cenk-jobs", "form_facts")
+    if got != ["address"] or line.strip() != "address":
+        bad.append(f"form_facts with the folder's own: facts {got}, get {line.strip()!r}")
+    settings(home, {"cenk-jobs": {"form_facts": ["birth_date"]}})
+    code, out, err = run(home, "career_view.py", "facts")
+    if not out.strip() or json.loads(out).get("form_facts") != ["birth_date"]:
+        bad.append(f"form_facts from the profile: {short(out + err)}")
+    return bad
+
+
+def setup_hint(base, root):
+    """Point 3: the setup check's hint works as typed; an unset consent.required_to_apply is asked too; a held value
+    the key does not take is named with its fix, never printed (a text key holds an address)."""
+    bad = []
+    home = copy(base, root, "c8ch")
+    settings(home, {})
+    code, out, err = run(home, "check_setup.py", "--all")
+    line = next((ln for ln in out.splitlines() if "Setting draft_answers" in ln), "")
+    hint = HINT.search(line)
+    if not line.startswith("WARN  Setting draft_answers - not set, so no essay is drafted: ask the person") or not hint:
+        return [f"the line: {line!r}"]
+    if not any(ln.startswith("WARN  Setting required_to_apply - not set, so a form with a consent it requires waits")
+               for ln in out.splitlines()):
+        bad.append("no line for an unset consent.required_to_apply")
+    code, out2, err2 = run(home, "profilelib.py", *hint.group(1).split())
+    if code or load(profile(home))["settings"]["cenk-jobs"]["draft_answers"] is not True:
+        bad.append(f"the hint as typed: exit {code}, {short(out2 + err2)}")
+    code, out, err = run(home, "check_setup.py", "--all")
+    if "Setting draft_answers" in out:
+        bad.append("the line stays after the hint ran")
+    settings(home, {"cenk-jobs": {"form_facts": ["birth_date", "id_number"]}, "contact": {"email": ["jane@example.com"]}})
+    code, out, err = run(home, "check_setup.py", "--all")
+    lines = [ln for ln in out.splitlines() if ln.startswith("WARN  Setting cenk-jobs.form_facts")
+             or ln.startswith("WARN  Setting contact.email")]
+    if len(lines) != 2 or not all("holds a value the key does not take (common), so reading it fails: set it again" in ln
+                                  for ln in lines):
+        bad.append(f"the problem lines: {lines}")
+    if "id_number" in out or "jane@example.com" in out or "Traceback" in out + err:
+        bad.append("a held value printed, or a traceback")
+    return bad
+
+
+def contact_consent(base, root):
+    """Points 4 and 5: the applier's brief names only the allowed channels, each with its address, and the preferred
+    one; the job-search folder's own values win (a work mail, WhatsApp); a required consent by its setting (unset:
+    no)."""
+    bad = []
+    home = copy(base, root, "c8cb")
+    settings(home, {})
+    got = brief(home, root, "c8cb-1")
+    want = ["contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email",
+            "consent: required=no optional=no"]
+    if got != want:
+        bad.append(f"the defaults: {got}")
+    settings(home, {}, {"contact": {"allowed_channels": ["email", "whatsapp"], "email": "jane.work@example.com",
+                                    "whatsapp": "+39 333 000 0000", "preferred_channel": "whatsapp"}})
+    got = brief(home, root, "c8cb-2")
+    if got[:1] != ["contact: name=Jane Doe | email=jane.work@example.com | whatsapp=+39 333 000 0000 | "
+                   "preferred=whatsapp"]:
+        bad.append(f"the folder's own: {got}")
+    settings(home, {})
+    code, out, err = run(home, "profilelib.py", "set", "settings.consent.required_to_apply", "true", "--common", "--yes")
+    got = brief(home, root, "c8cb-3")
+    if code or got[1:] != ["consent: required=yes optional=no"]:
+        bad.append(f"the consent set: exit {code}, {got}, {short(out + err)}")
+    return bad
+
+
+def old_base(base, root):
+    """A cenk-base older than 0.3.0 (no read_setting): one setup line to update it, no traceback, and the reads as
+    before 0.88.0: a stored "yes" drafts, the profile's email and phone, the required consent ticked."""
+    bad = []
+    lib = os.path.join(root, "c8co-base", "lib")
+    os.makedirs(lib, exist_ok=True)
+    shutil.copy(os.path.join(os.environ["CENK_BASE"], "lib", "profile.py"), lib)
+    with open(os.path.join(lib, "profile.py"), "a", encoding="utf-8") as f:
+        f.write("\ndel read_setting, settings_report\n")
+    old = {"CENK_BASE": os.path.dirname(lib)}
+    home = copy(base, root, "c8co")
+    settings(home, {"cenk-jobs": {"draft_answers": "yes"}})
+    code, out, err = run(home, "check_setup.py", "--all", extra=old)
+    if not any(ln.startswith("WARN  cenk-base settings - older than 0.3.0") and "claude plugin update cenk-base@cenk"
+               in ln for ln in out.splitlines()) or "Traceback" in out + err:
+        bad.append(f"the setup line: {short(out + err)}")
+    if drafts(home, old) != "True":
+        bad.append(f"draft_answers yes: {drafts(home, old)}")
+    got = brief(home, root, "c8co-brief", old)
+    if got != ["contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email",
+               "consent: required=yes optional=no"]:
+        bad.append(f"the brief: {got}")
+    return bad
+
+
+# --- lesson 271: the Questions page as the person's task list ----------------------------------------------------
+def task_item(base, root):
+    """Point 12: questions.py add task: its link and kind, refused without them; the page's file and Do now's row
+    (its own kind and link) from the one record."""
+    bad = []
+    home = copy(base, root, "c8ct")
+    code, out, err = run(home, "questions.py", "add", "task", "Sign in to Acme Careers", "link=https://example.com/acme",
+                         "kind=sign-in", "job=J1")
+    tid = out.split(" ")[0]
+    q = questions(home).get(tid) or {}
+    if code or tid != "t-sign-in-to-acme-careers" or (q.get("kind"), q.get("task"), q.get("link"), q.get("jobs")) != \
+            ("task", "sign-in", "https://example.com/acme", ["J1"]):
+        return [f"add task: exit {code}, {tid}, {q}, {short(out + err)}"]
+    run(home, "questions.py", "add", "task", "Take Acme's AI interview", "link=https://example.com/ai/7",
+        "kind=ai-interview", "mail=18c2b")
+    before = open(os.path.join(home, "apply", "questions.json"), "rb").read()
+    for wrong in (("Sign in to Beta", "kind=sign-in"), ("Sign in to Beta", "link=https://example.com/b"),
+                  ("Sign in to Beta", "link=ftp://example.com/b", "kind=sign-in"),
+                  ("Sign in to Beta", "link=https://example.com/b", "kind=phone-call")):
+        code, out, err = run(home, "questions.py", "add", "task", *wrong)
+        if code != 1 or open(os.path.join(home, "apply", "questions.json"), "rb").read() != before:
+            bad.append(f"add task {wrong}: exit {code}, or written")
+    code, out, err = run(home, "questions.py", "add", "general", "Which team first?", "link=https://example.com/x")
+    if code != 1:
+        bad.append(f"a general question with link=: exit {code}")
+    page = os.path.join(root, "c8ct-page")
+    run(home, "questions.py", "build", page)
+    doc = load(os.path.join(page, "questions", tid + ".json"))
+    if (doc.get("kind"), doc.get("task"), doc.get("link"), doc.get("open")) != ("task", "sign-in",
+                                                                               "https://example.com/acme", True):
+        bad.append(f"the page's file: {doc}")
+    dash = os.path.join(root, "c8ct-dash")
+    code, out, err = run(home, "export_dashboard.py", dash)
+    rows = {r.get("key"): r for r in rows_of(load(os.path.join(dash, "actions.json"))) if isinstance(r.get("key"), str)}
+    sign = rows.get(f"q:{tid}") or {}
+    ai = next((r for k, r in rows.items() if k.startswith("q:t-take-acme")), {})
+    if (sign.get("kind"), sign.get("link")) != ("click", "https://example.com/acme") or \
+            (ai.get("kind"), ai.get("link")) != ("task", "https://example.com/ai/7"):
+        bad.append(f"Do now's rows: {sign}, {ai}, {short(err)}")
+    return bad
+
+
+def task_done(base, root):
+    """Point 12: the person's Done is recorded at once; its mail's labels printed under finish; the wait put on a job
+    with question=<its id> ends with it (the to-do out, the job back). A Done in the chat the same; another answer
+    is skipped."""
+    bad = []
+    home = copy(base, root, "c8cd")
+    code, out, err = run(home, "questions.py", "add", "task", "Take Acme's AI interview", "link=https://example.com/ai/7",
+                         "kind=ai-interview", "mail=18c2b", "job=J1")
+    tid = out.split(" ")[0]
+    code, out, err = run(home, "track.py", "wait", "J1", "needs-person", "take the AI interview", f"question={tid}")
+    if code or job(home, "J1").get("status") != "needs-person":
+        return [f"the wait: exit {code}, {short(out + err)}"]
+    answers = os.path.join(root, "c8cd-answers")
+    write(os.path.join(answers, "answers", tid + ".json"), {"answer": "done", "at": NOW.isoformat()})
+    code, out, err = run(home, "questions.py", "record", answers)
+    q = questions(home)[tid]
+    j = job(home, "J1")
+    finish = next((ln for ln in out.splitlines() if ln.startswith("finish (")), "")
+    if code or q.get("status") != "answered" or "mail 18c2b: cenk-jobs/Done on, cenk-jobs/Waiting off" not in finish:
+        bad.append(f"record: exit {code}, {q.get('status')}, {short(out + err)}")
+    # back to the status it waited from (trackerlib.waited_from: the made-up J1's history says found)
+    if j.get("status") != "found" or any(t.get("question") == tid for t in j.get("todo") or []) \
+            or "go on with: J1" not in out:
+        bad.append(f"the wait not ended: {j.get('status')}, {j.get('todo')}, {short(out)}")
+    run(home, "questions.py", "add", "task", "Read Beta's message", "link=https://example.com/m/1", "kind=message")
+    code, out, err = run(home, "questions.py", "answer", "t-read-beta-s-message", "later")
+    if "skipped (a task's answer is done)" not in out or questions(home)["t-read-beta-s-message"]["status"] != "open":
+        bad.append(f"another answer: {short(out + err)}")
+    code, out, err = run(home, "questions.py", "answer", "t-read-beta-s-message", "done")
+    finish = next((ln for ln in out.splitlines() if ln.startswith("finish (")), "")
+    if code or questions(home)["t-read-beta-s-message"]["status"] != "answered" or not finish.endswith(" none"):
+        bad.append(f"done in the chat (no mail: nothing to finish): exit {code}, {short(out + err)}")
+    return bad
+
+
+def wait_by_id(base, root):
+    """Point 19: a question added with no job=, a wait on it, its answer: the wait ends (found by the
+    question's id on the job, never by the question's jobs list)."""
+    home = copy(base, root, "c8cw")
+    code, out, err = run(home, "questions.py", "add", "general", "Go on with Acme?")
+    qid = out.split(" ")[0]
+    run(home, "track.py", "wait", "J1", "needs-person", "go on, or exclude?", f"question={qid}")
+    code, out, err = run(home, "questions.py", "answer", qid, "yes")
+    j = job(home, "J1")
+    if j.get("status") != "found" or j.get("todo") or "go on with: J1" not in out:  # waited_from: its history's found
+        return [f"the wait stays: {j.get('status')}, {j.get('todo')}, {short(out + err)}"]
+    return []
+
+
+def warned_home(base, root, name):
+    """A made-up home whose rules warn about Acme Corp (defence, indirect), its full check fresh (no check to-do)."""
+    home = copy(base, root, name)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("EMPLOYER_RULES=apply/employer-rules.json\n")
+    write(os.path.join(home, "apply", "employer-rules.json"),
+          {"categories": {"defence": {"action": "exclude", "indirect": "warn"}}, "changes": []})
+    run(home, "employer.py", "record", "Acme Corp", "defence", "flagged", "level=indirect",
+        "fact=supplies parts to a navy", "source=https://example.com/acme-navy")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    for company in data["companies"]:
+        company["screened"] = NOW.date().isoformat()
+    write(path, data)
+    return home
+
+
+def warned_booking(base, root):
+    """Point 20 (the owner's answer of 2 Dec, "Book, then tell me"): a warned employer's first step booked gives one
+    Questions page item (the booking, the finding in words, its source) and no to-do; Seen closes it, nothing decided;
+    Exclude excludes the employer by the road an "Allow, or exclude?" answer takes."""
+    bad = []
+    soon = (NOW.date() + datetime.timedelta(days=5)).isoformat()
+    home = warned_home(base, root, "c8cv")
+    code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={soon}", "time=10:00")
+    run(home, "track.py", "step", "J1", "add", "name=Second interview", f"date={soon}", "time=15:00")
+    items = {k: q for k, q in questions(home).items() if q.get("employer") == "Acme Corp"}
+    q = next(iter(items.values()), {})
+    if code or len(items) != 1 or q.get("kind") != "decision" or [o.get("value") for o in q.get("options") or []] != \
+            ["seen", "exclude"] or not q.get("text", "").startswith(f"Acme Corp: Interview booked ({soon}); warned for") \
+            or "supplies parts to a navy" not in q.get("detail", "") or q.get("source") != "https://example.com/acme-navy":
+        return [f"the item: exit {code}, {items}, {short(out + err)}"]
+    if job(home, "J1").get("todo"):
+        bad.append(f"a to-do: {job(home, 'J1').get('todo')}")
+    qid = next(iter(items))
+    code, out, err = run(home, "questions.py", "answer", qid, "seen")
+    code2, check, _ = run(home, "employer.py", "check", "Acme Corp")
+    if questions(home)[qid].get("status") != "answered" or "Seen" not in questions(home)[qid].get("note", "") \
+            or job(home, "J1").get("status") != "pending" or "exclude" in check.split("\n")[0]:
+        bad.append(f"Seen: {questions(home)[qid]}, {job(home, 'J1').get('status')}, {short(out + err)}, {check[:200]}")
+    home = warned_home(base, root, "c8cv2")
+    run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={soon}", "time=10:00")
+    qid = next((k for k, q in questions(home).items() if q.get("employer") == "Acme Corp"), "")
+    code, out, err = run(home, "questions.py", "answer", qid, "exclude")
+    code2, check, _ = run(home, "employer.py", "check", "Acme Corp")
+    if code or "exclude" not in check or job(home, "J1").get("status") == "pending":
+        bad.append(f"Exclude: exit {code}, {job(home, 'J1').get('status')}, {short(out + err)}, {check[:200]}")
+    return bad
+
+
+def held_task(base, root):
+    """Point 12 with part A: run.py held task=<kind> link=<url>: an action that is the person's to do is a task item
+    and a problem row; refused without its link, with a kind no task has, or with options=."""
+    bad = []
+    home = copy(base, root, "c8hh")
+    log = os.path.join(home, "apply", "usage-log.jsonl")
+    write(log, json.dumps({"time": (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat(),
+                           "step": "run", "result": "started", "note": "by hand", "session": "local_p1"}) + "\n")
+    code, out, err = run(home, "run.py", "held", "local_p1", "held form", "type the emailed code in the held Acme form "
+                         "tonight, or it is filled again", "why=an emailed code", "task=other",
+                         "link=https://example.com/apply/7", "job=J1")
+    tasks = [q for q in questions(home).values() if q.get("kind") == "task"]
+    if code or not re.match(r"held: held form: Questions page: t-type-the-emailed-code", out) or len(tasks) != 1 \
+            or (tasks[0].get("task"), tasks[0].get("link")) != ("other", "https://example.com/apply/7"):
+        bad.append(f"held task: exit {code}, {tasks}, {short(out + err)}")
+    with open(log, encoding="utf-8") as f:
+        if not any(json.loads(ln).get("in") == "held" for ln in f if ln.strip()):
+            bad.append("no problem row")
+    qpath = os.path.join(home, "apply", "questions.json")
+    before = open(qpath, "rb").read() if os.path.isfile(qpath) else None
+    for wrong in (("task=other",), ("task=phone-call", "link=https://example.com/a"),
+                  ("task=other", "link=https://example.com/a", "options=a:A|b:B")):
+        code, out, err = run(home, "run.py", "held", "local_p1", "held form", "type the code", "why=a code", *wrong)
+        if code == 0 or (open(qpath, "rb").read() if os.path.isfile(qpath) else None) != before:
+            bad.append(f"held {wrong}: exit {code}, or written")
+    return bad
+
+
+def page(base, root):
+    """Points 12 and 14: the Questions page lists tasks first with their page and a Done button; a link in any
+    item's text is a link (an item made before the task kind)."""
+    with open(os.path.join(PLUGIN, "templates", "questions", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    want = ('id="sec-task"', "id=\"list-task\"", "q.kind === 'task' ? [['done', 'Done']]", "function linked(",
+            "linked('p', 'q', q.text", "OPEN[q.task]")
+    bad = [f"the page lacks {w}" for w in want if w not in html]
+    if not -1 < html.find('id="sec-task"') < html.find('id="sec-decision"'):
+        bad.append("the tasks are not first")
+    return bad
+
+
+def docs(base, root):
+    """Points 7 to 11 and 13: the lessons' texts."""
+    def text(rel):
+        with open(os.path.join(PLUGIN, rel), encoding="utf-8") as f:
+            return f.read()
+    bad = []
+    apply_, run_, session, applier = (text("skills/apply/SKILL.md"), text("RULES/run.md"),
+                                      text("references/filling-session.md"), text("references/filling-applier.md"))
+    before = apply_.split("Every form is filled by a `cenk-jobs:applier`")[0]
+    if "createIfEmpty" not in before.split("## Before filling")[1]:
+        bad.append("264: the apply skill makes no tab group before the appliers")
+    if "do it tonight, or it is filled again" not in run_ or "filled again from the records by the next run, with no " \
+            "question" not in run_ or "do it tonight, or it is filled again" not in text("skills/coordinate/SKILL.md") \
+            or "task=" not in session:
+        bad.append("265: a held form's task item, report line and refill")
+    if not os.path.isfile(os.path.join(PLUGIN, "references", "sites", "mercor.md")) or "work.mercor.com/explore" not in \
+            text("references/sites/mercor.md") or "mercor.md" not in text("references/sites/himalayas.md") or \
+            "mercor.md" not in text("skills/search/SKILL.md"):
+        bad.append("266: Mercor as a source, a Himalayas link that lands there")
+    if "about 60 s and" not in applier or "never answered" not in applier or "about 60 s" not in \
+            text("references/sites/himalayas.md"):
+        bad.append("268: the wait page and the challenge")
+    search = text("skills/search/SKILL.md")
+    if "task=sign-in" not in search or "first list" not in search or "first list" not in run_:
+        bad.append("270: a source signed out asked as an apply sign-in, in the first list")
+    steps = text("RULES/hiring-steps.md").split("## Mail")[1]
+    if "GMAIL_WAITING_LABEL" not in steps or "questions.py add task" not in steps or "unlabel_message" not in steps \
+            or "GMAIL_WAITING_LABEL=cenk-jobs/Waiting" not in text("templates/job-search.env.template") \
+            or "both" not in text("skills/setup/SKILL.md").split("cenk-jobs/Waiting")[1][:200]:
+        bad.append("13: the Waiting label, its item, setup's two labels")
+    if "add task" not in text("RULES/questions.md"):
+        bad.append("12: RULES/questions.md has no task item")
+    return bad
+
+
+# --- part D: a record read while it is written on a cloud drive ----------------------------------------------------
+HOLDER = r'''
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+import recordlib
+path, hold = sys.argv[2], float(sys.argv[3])
+fd = os.open(path + ".lock", os.O_CREAT | os.O_RDWR)
+recordlib._os_lock(fd)
+os.replace(path, path + ".away")  # the moment a replace on Google Drive for desktop leaves with no file
+open(path + ".ready", "w").close()
+time.sleep(hold)
+os.replace(path + ".away", path)
+recordlib._os_unlock(fd)
+'''
+
+
+def drive_read(base, root):
+    """Point 17 (a): a reader meets the record missing while another process holds its lock (a write under way): it
+    waits and reads the file, not the default; recordlib.load, the store's raw_of (the export, sync) and loginlib.read
+    (the logins' plain reader) alike."""
+    bad = []
+    home = copy(base, root, "c8dr")
+    run(home, "questions.py", "add", "general", "Which team first?")
+    questions_file = os.path.join(home, "apply", "questions.json")
+    holder = os.path.join(root, "c8dr-holder.py")
+    write(holder, HOLDER)
+    for path, reader in ((questions_file, "recordlib.load(env, 'questions', {'questions': 'default'})[0]"),
+                         (questions_file, "json.loads(jobstore.raw_of(env, " + repr(questions_file) + "))"),
+                         (os.path.join(home, "apply", "logins.json"), "{'questions': loginlib.read(env)}")):
+        ready = path + ".ready"
+        if os.path.exists(ready):
+            os.remove(ready)
+        child = subprocess.Popen([sys.executable, "-I", "-B", holder, SCRIPTS, path, "1.5"])
+        end = time.monotonic() + 20
+        while not os.path.exists(ready) and time.monotonic() < end:
+            time.sleep(0.02)
+        code, out, err = py(home, "import json, time, jsenv, jobstore, loginlib, recordlib\n"
+                                  f"env = jsenv.load({env_file(home)!r})\nstart = time.monotonic()\n"
+                                  f"data = {reader}\nprint(json.dumps(data.get('questions')))\n"
+                                  "print(round(time.monotonic() - start, 2))")
+        child.wait(30)
+        lines = out.splitlines()
+        if code or len(lines) != 2 or lines[0] == '"default"' or lines[0] == "null" or float(lines[1]) < 0.5:
+            bad.append(f"{reader.split('(')[0]}: exit {code}, {lines}, {short(err)}")
+    return bad
+
+
+def drive_stale(base, root):
+    """Point 17 (b): a write whose base was read as missing (fingerprint "") meets the file at write time: STALE,
+    exit 3, the file unchanged."""
+    home = copy(base, root, "c8ds")
+    path = os.path.join(home, "apply", "questions.json")
+    code, out, err = py(home, "import json, jsenv, recordlib\n"
+                              f"env = jsenv.load({env_file(home)!r})\n"
+                              "data, base = recordlib.load(env, 'questions', {'questions': {}})\n"
+                              "assert base == '', base\n"
+                              f"open({path!r}, 'w', encoding='utf-8').write('{{\"questions\": {{}}, \"_about\": \"another\"}}')\n"
+                              "data['questions']['q-x'] = {'kind': 'general', 'status': 'open', 'asked': '2026-01-01', 'text': 'x'}\n"
+                              "recordlib.save(env, 'questions', data, base, 'test')")
+    with open(path, encoding="utf-8") as f:
+        held = f.read()
+    if code != 3 or "STALE" not in err or held != '{"questions": {}, "_about": "another"}':
+        return [f"exit {code}, {short(err)}, the file: {held[:80]}"]
+    return []
+
+
+def drive_missing(base, root):
+    """Point 17 (c): no writer: a missing record is no file at once (no lock file, or a free one), and the read
+    makes no lock file."""
+    bad = []
+    home = copy(base, root, "c8dm")
+    path = os.path.join(home, "apply", "questions.json")
+    for lock in (False, True):
+        if lock:
+            open(path + ".lock", "w").close()
+        code, out, err = py(home, "import json, time, jsenv, recordlib\n"
+                                  f"env = jsenv.load({env_file(home)!r})\nstart = time.monotonic()\n"
+                                  "data, base = recordlib.load(env, 'questions', {'questions': 'default'})\n"
+                                  "print(data['questions'], repr(base), round(time.monotonic() - start, 3))")
+        words = out.split()
+        if code or words[:2] != ["default", "''"] or float(words[2]) > 0.3:
+            bad.append(f"lock file {lock}: exit {code}, {out.strip()}, {short(err)}")
+        if not lock and os.path.exists(path + ".lock"):
+            bad.append("the read made a lock file")
+    return bad
+
+
+if __name__ == "__main__":
+    found = globals()[sys.argv[1]](os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]))
+    for line in found:
+        print(line)
+    sys.exit(1 if found else 0)
+PYEOF
+s88c() { "$PY" -I -B "$T/s88c.py" "$@"; }
+mkhome "$T/h88c" old
+mkdir -p "$T/k88c"
+use "$T/h88c"
+check "0.88.0 settings: cenk-jobs' key list in cenk-base's format, two keys, both permissions; no key for a password" \
+    s88c key_list "$T/h88c" "$T/k88c"
+check "0.88.0 settings: a stored true drafts; the job-search folder's own value wins; form_facts the same" \
+    s88c strict_reads "$T/h88c" "$T/k88c"
+check "0.88.0 settings: the setup check's hint works as typed; required consent asked; a held value never printed" \
+    s88c setup_hint "$T/h88c" "$T/k88c"
+check "0.88.0 settings: the brief names only the allowed channels, the preferred one and the consent setting" \
+    s88c contact_consent "$T/h88c" "$T/k88c"
+check "0.88.0 settings: a cenk-base older than 0.3.0: one setup line to update it; the reads as before" \
+    s88c old_base "$T/h88c" "$T/k88c"
+check "0.88.0 a task item: its link and kind, refused without; the page's file and Do now's row from one record" \
+    s88c task_item "$T/h88c" "$T/k88c"
+check "0.88.0 a task's Done: recorded, its mail's labels under finish, its wait ended; another answer skipped" \
+    s88c task_done "$T/h88c" "$T/k88c"
+check "0.88.0 a wait on a question with no job= ends with its answer (found by the question's id)" \
+    s88c wait_by_id "$T/h88c" "$T/k88c"
+check "0.88.0 run.py held task=: the person's to do as a task item and a problem row; refused without its link" \
+    s88c held_task "$T/h88c" "$T/k88c"
+check "0.88.0 a warned employer's first step booked: one item, no to-do; Seen closes it; Exclude excludes the employer" \
+    s88c warned_booking "$T/h88c" "$T/k88c"
+check "0.88.0 the Questions page: tasks first with their page and Done; a link in an item's text is a link" \
+    s88c page "$T/h88c" "$T/k88c"
+# The page's script on a stand-in DOM and store (as 0.81.0's page807.js): a task card shows its page as a link and Done
+# alone; Done saves "done"; a link in a general item's text is a link.
+cat >"$T/page88c.js" <<'JSEOF'
+const fs = require('fs')
+const html = fs.readFileSync(process.argv[2], 'utf8')
+const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
+const byId = {}
+function node (tag) {
+  const n = {
+    tag, children: [], parent: null, hidden: false, value: '', textContent: '', className: '', attrs: {}, listeners: {},
+    href: '',
+    set id (v) { this._id = v; byId[v] = this }, get id () { return this._id || '' },
+    appendChild (c) { c.parent = this; this.children.push(c); return c },
+    replaceChildren (...cs) { this.children.forEach((c) => { c.parent = null }); this.children = []; cs.forEach((c) => this.appendChild(c)) },
+    setAttribute (k, v) { this.attrs[k] = v }, getAttribute (k) { return this.attrs[k] },
+    addEventListener (e, f) { (this.listeners[e] = this.listeners[e] || []).push(f) },
+    querySelector (sel) { return sel === 'a' ? (this.children.find((c) => c.tag === 'a') || node('a')) : null },
+    focus () {}, setSelectionRange () {}, click () { (this.listeners.click || []).forEach((f) => f()) },
+    get childNodes () { return this.children }
+  }
+  return n
+}
+const attached = (n) => { while (n) { if (n.root) return true; n = n.parent } return false }
+const walk = (n, out) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out }
+const root = node('main'); root.root = true
+;['tally', 'handled', 'dash-link', 'notice', 'sec-task', 'list-task', 'sec-decision', 'list-decision', 'sec-fact',
+  'list-fact', 'sec-job', 'list-job', 'sec-general', 'list-general', 'sendbar', 'send', 'send-hint', 'empty', 'sec-done',
+  'list-done'].forEach((i) => { const n = node('div'); n.id = i; root.appendChild(n) })
+global.document = {
+  getElementById: (i) => (byId[i] && attached(byId[i]) ? byId[i] : null), createElement: node,
+  createTextNode: (t) => { const n = node('#text'); n.textContent = t; return n },
+  querySelectorAll: () => [], activeElement: null, addEventListener () {}, hidden: false
+}
+const store = { questions: {
+  't-sign-in-acme': { kind: 'task', task: 'sign-in', link: 'https://example.com/acme', text: 'Sign in to Acme Careers', open: true },
+  'q-reply-beta': { kind: 'general', text: 'Reply to Beta on LinkedIn: https://example.com/m/1.', open: true,
+    options: [{ value: 'done', label: 'Done' }] } }, answers: {} }
+const subs = { questions: [], answers: [] }
+const snap = (c) => ({ metadata: { fromCache: false }, docs: Object.entries(store[c]).map(([id, d]) => ({ id, data: () => d })) })
+const db = { collection: (c) => ({
+  onSnapshot: (f) => { if (c in subs) { subs[c].push(f); f(snap(c)) } },
+  doc: (id) => ({ set: async (d) => { store[c][id] = d; subs[c].forEach((f) => f(snap(c))) }, delete: async () => {},
+    onSnapshot: (f) => f({ exists: false }) }) }) }
+global.window = { claude: { use: async (what) => (what === 'db' ? db : { canSendToClaude: async () => 'off' }) } }
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
+const out = [];
+(async () => {
+  new Function(js)()
+  await tick()
+  const card = document.getElementById('q-t-sign-in-acme')
+  const all = card ? walk(card, []) : []
+  const open = all.find((n) => n.tag === 'a' && n.href === 'https://example.com/acme')
+  const buttons = all.filter((n) => n.tag === 'button').map((n) => n.textContent)
+  out.push('T1 ' + (card && card.parent === byId['list-task'] && open && open.textContent === 'Open the sign-in page'
+    && buttons.join(',') === 'Done' ? 'task card' : 'wrong: ' + buttons.join(',')))
+  all.find((n) => n.tag === 'button').click()
+  await tick()
+  out.push('T2 ' + ((store.answers['t-sign-in-acme'] || {}).answer === 'done' ? 'done saved' : 'not saved'))
+  const old = walk(document.getElementById('q-q-reply-beta') || node('div'), [])  // a card's id: q- and the item's
+  out.push('T3 ' + (old.some((n) => n.tag === 'a' && n.href === 'https://example.com/m/1') ? 'link' : 'no link'))
+  console.log(out.join('\n'))
+})().catch((e) => { console.log('error ' + e.stack); process.exit(1) })
+JSEOF
+if command -v node >/dev/null 2>&1; then
+    check "0.88.0 the Questions page's script: a task card with its page and Done alone; Done saved; a link in a text is a link" \
+        sh -c 'node "$1" "$2" >"$3" 2>&1 && grep -qx "T1 task card" "$3" && grep -qx "T2 done saved" "$3" &&
+            grep -qx "T3 link" "$3"' _ "$T/page88c.js" "$S/../templates/questions/index.html" "$T/page88c.out"
+else
+    echo "SKIP 0.88.0 the Questions page's script: node not found"
+fi
+check "0.88.0 the texts: tab group first, held forms tonight or refilled, Mercor, a wait page, sources' sign-ins, Waiting" \
+    s88c docs "$T/h88c" "$T/k88c"
+check "0.88.0 a record read while its writer holds the lock with the file away: read after the write, not the default" \
+    s88c drive_read "$T/h88c" "$T/k88c"
+check "0.88.0 a write whose base was read as missing meets the file: STALE, exit 3, the file unchanged" \
+    s88c drive_stale "$T/h88c" "$T/k88c"
+check "0.88.0 no writer: a missing record is no file at once, with or without a lock file; none made" \
+    s88c drive_missing "$T/h88c" "$T/k88c"
+# --- 0.88.0: the six warnings, the suite's dates, a posting's text ---
+# The workbench check's warnings (the hook's output, one form of a child Python, a BOM on every read, Chrome found by
+# its setting, the PATH, then its install places), and how a posting's text is read: a LinkedIn row's place id and
+# the signed-in search page, a saved page of cards, the postings with no full text before the fit check, and a job
+# unread in two runs asked once. No date of today: a stored day is one the test sets, far in the past.
+cat >"$T/s880.py" <<'PYEOF'
+import contextlib
+import datetime
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+import jsenv  # noqa: E402
+
+NOW = datetime.datetime.now()
+FAR = "2000-01-03"  # a day of a run long before any day the suite runs on
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data, raw=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if raw or isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def source(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+DEAD = "http://127.0.0.1:9"  # a closed port: a script that fetches by mistake is refused, never a site
+
+
+def run(home, script, *args, cwd=None):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=cwd or os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, ALL_PROXY=DEAD))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def short(text):
+    return text.strip()[-240:]
+
+
+def opened(home, sid="local_p8"):
+    """A run open in the usage log: its start row a minute before now (a span, no day)."""
+    began = (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    write(os.path.join(home, "apply", "usage-log.jsonl"), "".join(json.dumps(r) + "\n" for r in (
+        {"time": began, "event": "install", "id": "abc123def456"},
+        {"time": began, "step": "run", "result": "started", "note": "by hand", "session": sid})))
+    return home
+
+
+def problems(home):
+    path = os.path.join(home, "apply", "usage-log.jsonl")
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            row = json.loads(line)
+            if row.get("event") == "problem":
+                out.append(row)
+    return out
+
+
+def rows_of(data):
+    return data.get("jobs") or [j for c in data.get("companies", []) for j in c.get("jobs", [])]
+
+
+def tracker_job(home, job_id):
+    return next(j for j in rows_of(load(os.path.join(home, "apply", "targets.json"))) if j.get("id") == job_id)
+
+
+def set_on_job(home, job_id, **keys):
+    """A stored key of a job row, as an earlier run left it (the fixture's own day)."""
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    next(j for j in rows_of(data) if j.get("id") == job_id).update(keys)
+    write(path, data)
+
+
+# --- the six warnings ------------------------------------------------------------------------------------------------
+def hook(base, root):
+    """The screenshot guard's deny line, which holds the middle dot of "Job search · ", comes out as UTF-8 on a
+    cp1252 console (strict), for a main folder whose path holds a letter outside cp1252: the hook sets its output to
+    UTF-8 first, stderr too. A hook that prints the dot in the console's code page, or escapes it, fails."""
+    bad = []
+    main = os.path.join(root, "w" + chr(0x142) + "o880", "main")
+    write(os.path.join(main, "job-search.env"), "TRACKER=apply/targets.json\n")
+    call = json.dumps({"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {"action": "screenshot"},
+                       "cwd": main}, ensure_ascii=False).encode("utf-8")
+    wrap = ("import io, runpy, sys\n"
+            "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict', line_buffering=True)\n"
+            "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='cp1252', errors='strict', line_buffering=True)\n"
+            "runpy.run_path(sys.argv[1], run_name='__main__')\n")
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", wrap, os.path.join(PLUGIN, "hooks", "no_screenshot.py")],
+                       input=call, capture_output=True, cwd=root, env=env)
+    try:
+        said = json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]
+    except (ValueError, KeyError, TypeError):
+        said = {}
+    dot = chr(0xB7).encode("utf-8")  # the dot itself in the line's bytes, as UTF-8: no escape, no code page
+    print(f"    the deny line on a cp1252 console: exit {p.returncode}, {said.get('permissionDecision')}, the dot as "
+          f"UTF-8 {dot in p.stdout}, stderr {len(p.stderr)} bytes")
+    if p.returncode or said.get("permissionDecision") != "deny" or p.stderr or dot not in p.stdout \
+            or not str(said.get("permissionDecisionReason", "")).startswith("Job search " + chr(0xB7) + " "):
+        bad.append(f"the hook on a cp1252 console: exit {p.returncode}, {p.stdout[:120]!r}, {p.stderr[-160:]!r}")
+    text = source(os.path.join(PLUGIN, "hooks", "no_screenshot.py"))
+    body = text[text.index("def main():"):]
+    first = body.index("print(") if "print(" in body else len(body)
+    sets = body.find('stream.reconfigure(encoding="utf-8", errors="replace")')
+    if not (0 <= sets < body.index("sys.stdin")) or "sys.stdout, sys.stderr" not in body[:first]:
+        bad.append("no_screenshot.py: main does not set stdout and stderr to UTF-8 before it reads or prints")
+    return bad
+
+
+CHILD_SCRIPTS = ("collect_postings.py", "employer.py", "export_dashboard.py", "migrate_records.py", "questions.py",
+                 "records.py", "tune.py", "workflow_args.py", "track.py")
+
+
+def child(base, root):
+    """One form of a child Python, cli.child: -I -B -X utf8 before the script; every script that starts one takes
+    it, no other holds sys.executable (the workflow's python arg aside, which it starts the same way)."""
+    bad = []
+    import cli
+    if not hasattr(cli, "child"):
+        return ["cli.child: none"]
+    want = [sys.executable, "-I", "-B", "-X", "utf8", "x.py", "a", "--env", "e"]
+    if cli.child("x.py", "a", "--env", "e") != want:
+        bad.append(f"cli.child: {cli.child('x.py', 'a', '--env', 'e')}")
+    for name in sorted(os.listdir(SCRIPTS)):
+        if not name.endswith(".py") or name == "cli.py":
+            continue
+        lines = [ln for ln in source(os.path.join(SCRIPTS, name)).splitlines() if "sys.executable" in ln
+                 and not ln.strip().startswith("#")]
+        if name == "workflow_args.py":
+            lines = [ln for ln in lines if '"python": slash(sys.executable)' not in ln]
+        if lines:
+            bad.append(f"{name} starts a child Python by hand: {lines[0].strip()[:100]}")
+    for name in CHILD_SCRIPTS:
+        if "cli.child(" not in source(os.path.join(SCRIPTS, name)):
+            bad.append(f"{name}: no cli.child")
+    js = source(os.path.join(PLUGIN, "workflows", "screen-and-prepare.js"))
+    if not re.search(r"const PY = `\"\$\{A\.python \|\| 'python'\}\" -I -B -X utf8`", js):
+        bad.append("the workflow's PY: not -I -B -X utf8")
+    print(f"    cli.child: {' '.join(cli.child('x.py')[1:5])}; {len(CHILD_SCRIPTS)} scripts take it")
+    return bad
+
+
+def utf8_reads(text):
+    """The line of each open(...) or .read_text(...) call that reads a file with the plain encoding "utf-8", however
+    its arguments run over lines (read by ast); a write mode ("w", "a", "x", with "b", "t" or "+") is no read."""
+    import ast
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if name not in ("open", "read_text"):
+            continue
+        given = {k.arg: k.value for k in node.keywords}
+        enc = given.get("encoding")
+        mode = node.args[1] if name == "open" and len(node.args) > 1 else given.get("mode")
+        enc = enc.value if isinstance(enc, ast.Constant) else None
+        mode = mode.value if isinstance(mode, ast.Constant) else "r"
+        if str(enc).lower() in ("utf-8", "utf8") and not str(mode)[:1] in ("w", "a", "x"):
+            found.append(node.lineno)
+    return found
+
+
+def bom(base, root):
+    """Every read of a text file is utf-8-sig (no open(..., encoding="utf-8") of a read left in scripts/, its
+    arguments on one line or over several), and the one of a person's file among them, job-search.env in choices.py
+    set, gives with a BOM what the plain file gives, the BOM kept."""
+    bad = []
+    # The finder itself: a read over two lines is caught; a write, and a utf-8-sig read, are not.
+    planted = "\n".join(["with open(", "        path,", '        encoding="utf-8") as fh:', "    pass",
+                         'open(path, "w", encoding="utf-8").close()', 'open(path, encoding="utf-8-sig").read()', ""])
+    if utf8_reads(planted) != [1]:
+        bad.append(f"the finder on a read over two lines, a write, a utf-8-sig read: lines {utf8_reads(planted)}")
+    for name in sorted(n for n in os.listdir(SCRIPTS) if n.endswith(".py")):
+        for n in utf8_reads(source(os.path.join(SCRIPTS, name))):
+            bad.append(f"{name}:{n} reads as utf-8")
+    plain, marked = copy(base, root, "b880p"), copy(base, root, "b880b")
+    with open(env_file(marked), "rb") as f:
+        raw = f.read()
+    with open(env_file(marked), "wb") as f:
+        f.write(b"\xef\xbb\xbf" + raw)
+    said = [run(h, "choices.py", "set", "MAX_NEW_PER_RUN=20") for h in (plain, marked)]
+    with open(env_file(plain), "rb") as f:
+        one = f.read()
+    with open(env_file(marked), "rb") as f:
+        two = f.read()
+    kept = two == b"\xef\xbb\xbf" + one
+    print(f"    choices.py set on a plain and a BOM env file: exits {said[0][0]} {said[1][0]}; the BOM kept: {kept}")
+    if said[0] != said[1] or not kept or b"MAX_NEW_PER_RUN=20" not in one:
+        bad.append(f"choices.py set with a BOM: {said[0][:2]} against {said[1][:2]}; bytes {two[:40]!r}")
+    return bad
+
+
+OLD_CHROME = ("C:" + chr(92) + "Program Files" + chr(92) + "Google" + chr(92) + "Chrome" + chr(92) + "Application"
+              + chr(92) + "chrome.exe",
+              "C:" + chr(92) + "Program Files (x86)" + chr(92) + "Google" + chr(92) + "Chrome" + chr(92)
+              + "Application" + chr(92) + "chrome.exe",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def chrome(base, root):
+    """Chrome by CHROME, then the PATH, then its install places: with the setting and the PATH giving nothing, the
+    install places looked at are the three of before, in their order; one on the PATH wins over them; check_setup.py
+    takes the same lookup; each install place's line says why it may stay."""
+    bad = []
+    import build_cv
+    import shutil as sh
+    env = jsenv.load(env_file(base))
+    real_exists, real_which = os.path.exists, sh.which
+    seen = []
+    try:
+        os.path.exists = lambda p: seen.append(p) or False  # noqa: E731
+        sh.which = lambda *a, **k: None  # noqa: E731
+        got = build_cv.chrome_of(env)
+        if got is not None or tuple(seen) != OLD_CHROME:
+            bad.append(f"nothing set, nothing on PATH: {got!r}, looked at {seen}")
+        print(f"    no CHROME, nothing on PATH: looked at {len(seen)} install places, as before")
+        seen.clear()
+        on_path = os.path.join(root, "bin880", "google-chrome")
+        sh.which = lambda name, *a, **k: on_path if name == "google-chrome" else None  # noqa: E731
+        got = build_cv.chrome_of(env)
+        if got != on_path or seen:
+            bad.append(f"Chrome on PATH: {got!r}, install places looked at first: {seen}")
+    finally:
+        os.path.exists, sh.which = real_exists, real_which
+    setup = source(os.path.join(SCRIPTS, "check_setup.py"))
+    if "chrome_of(env)" not in setup or "Google" + chr(92) + "Chrome" in setup:
+        bad.append("check_setup.py: its own Chrome lookup, not build_cv.chrome_of")
+    # Its docstring names its callers as they are: each script that calls chrome_of, and print_pdf's user.
+    doc = build_cv.chrome_of.__doc__ or ""
+    callers = [n for n in sorted(os.listdir(SCRIPTS)) if n.endswith(".py") and n != "build_cv.py"
+               and "chrome_of(" in source(os.path.join(SCRIPTS, n))]
+    printers = [n for n in sorted(os.listdir(SCRIPTS)) if n.endswith(".py") and n != "build_cv.py"
+                and "print_pdf" in source(os.path.join(SCRIPTS, n))]
+    if not callers or any(n not in doc for n in callers + printers) or "print_pdf" not in doc:
+        bad.append(f"chrome_of's docstring names {doc!r}; its callers {callers}, print_pdf's {printers}")
+    marked = re.compile(r"[\"'](?:[A-Za-z]:[\\/]|/(?:usr|home|Users|opt|var|etc|mnt)/)")
+    for name in sorted(n for n in os.listdir(SCRIPTS) if n.endswith(".py")):
+        for n, line in enumerate(source(os.path.join(SCRIPTS, name)).splitlines(), 1):
+            if marked.search(line) and not line.strip().startswith("#") and "check-plugin: allow" not in line:
+                bad.append(f"{name}:{n} holds an absolute path: {line.strip()[:90]}")
+    return bad
+
+
+# --- a posting's text ------------------------------------------------------------------------------------------------
+def linkedin_home(base, root, name):
+    """Four LinkedIn rows: 1 Rome, 2 Italy (remote), 3 Berlin, 4 Milan. No posting's own page is read
+    (LOCATION_CHECKS=0)."""
+    home = copy(base, root, name)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("ROLE_TERMS=engineer\nPLACES=Rome, Milan\nREMOTE_REGIONS=Italy, Europe\nLOCATION_CHECKS=0\n")
+    for site, place, more in (("LinkedIn Rome", "Rome", []), ("LinkedIn Italy", "Italy", ["mode=remote"]),
+                              ("LinkedIn Berlin", "Berlin", []), ("LinkedIn Milan", "Milan", [])):
+        run(home, "searches.py", "add", site, "engineer", "source=linkedin", f"place={place}", *more)
+    return home
+
+
+def geo(base, root):
+    """searches.py set <id> geo=<digits> on a LinkedIn row, shown by list; anything else one line, exit 1, nothing
+    written."""
+    bad = []
+    home = linkedin_home(base, root, "g880")
+    run(home, "searches.py", "add", "Acme Board", "engineer", "source=greenhouse", "board=acme")  # row 5
+    path = os.path.join(home, "apply", "searches.json")
+    code, out, err = run(home, "searches.py", "set", "1", "geo=103350119")
+    row = next(r for r in load(path)["searches"] if r["id"] == 1)
+    if code or out.strip() != "1 LinkedIn Rome: geo 103350119" or row.get("geo") != "103350119":
+        bad.append(f"set 1 geo=103350119: exit {code}, {short(out + err)!r}, {row.get('geo')!r}")
+    code, out, err = run(home, "searches.py", "list")
+    if code or not re.search(r"^1 LinkedIn Rome \| engineer \| .* \| geo 103350119$", out, re.M) \
+            or " geo " in next(ln for ln in out.splitlines() if ln.startswith("3 ")):
+        bad.append(f"list: {short(out + err)!r}")
+    with open(path, "rb") as f:
+        before = f.read()
+    for argv, want in ((["set", "1", "geo=12a"], "geo is LinkedIn's id of a place, digits only: got '12a'"),
+                       (["set", "1", "geo="], "geo is LinkedIn's id of a place, digits only: got ''"),
+                       (["set", "1", "geo=" + chr(0x661) + chr(0x662)], "digits only"),
+                       (["set", "1", "place=Rome"], "set takes geo=<digits>: got 'place=Rome'"),
+                       (["set", "9", "geo=1"], "searches.py set <id> geo=<digits>; see searches.py list"),
+                       (["set", "1"], "searches.py set <id> geo=<digits>; see searches.py list"),
+                       (["set", "5", "geo=1"], "is no LinkedIn search: geo is LinkedIn's place id")):
+        code, out, err = run(home, "searches.py", *argv)
+        lines = (out + err).strip().splitlines()
+        if code != 1 or len(lines) != 1 or want not in lines[0] or "Traceback" in err:
+            bad.append(f"{' '.join(argv)}: exit {code}, {short(out + err)!r}")
+    with open(path, "rb") as f:
+        if f.read() != before:
+            bad.append("a refused set wrote the searches file")
+    print(f"    set geo: written, listed; {7} refusals one line each, nothing written")
+    return bad
+
+
+def plan(base, root):
+    """linkedin.py plan: the signed-in search page with geoId and no location= or f_WT, the place as text; a row with
+    no geo: a needs geo line, no address."""
+    bad = []
+    home = linkedin_home(base, root, "p880")
+    for rid, number in (("1", "103350119"), ("2", "103350119"), ("4", "100506914")):
+        run(home, "searches.py", "set", rid, f"geo={number}")
+    folder = os.path.join(root, "p880-li")
+    code, out, err = run(home, "linkedin.py", "plan", "--dir", folder)
+    lines = out.splitlines()
+    one = next((ln for ln in lines if ln.startswith("1 | ")), "")
+    parts = one.split(" | ")
+    if code or len(parts) != 5 or parts[1] != "LinkedIn Rome" or parts[4] != "Rome" \
+            or not parts[3].endswith("/p880-li/1.json") \
+            or not re.fullmatch(r"https://www\.linkedin\.com/jobs/search-results/\?keywords=engineer&geoId=103350119"
+                                r"&f_TPR=r[0-9]+&sortBy=DD", parts[2]):
+        bad.append(f"row 1: {one!r}; exit {code}, {short(err)!r}")
+    remote = next((ln for ln in lines if ln.startswith("2 | ")), "")
+    if not remote.endswith(" | Italy") or "geoId=103350119" not in remote:
+        bad.append(f"the remote row: {remote!r}")
+    if "3 | needs geo | Berlin" not in lines or any(ln.startswith("3 | ") and "http" in ln for ln in lines):
+        bad.append(f"the row with no geo: {[ln for ln in lines if ln.startswith('3 ')]}")
+    if "location=" in out or "f_WT" in out:
+        bad.append("an address holds location= or f_WT")
+    if not any(ln.startswith("3 LinkedIn pages to read in Chrome; at most 60 ") for ln in lines) \
+            or not any(ln.startswith("1 LinkedIn rows need their place id first (needs geo)") for ln in lines):
+        bad.append(f"the count lines: {lines[-2:]}")
+    print(f"    plan: {sum(1 for ln in lines if 'search-results' in ln)} addresses with geoId, 1 needs geo")
+    # The run's 10 pages hold across its plans: 12 due rows, 4 with no geo. The first plan gives 10 lines; the
+    # reader finds the 4 ids; the next plan, told the 10 pages read (--done), gives none; told 4, gives 6.
+    many = linkedin_home(base, root, "p880m")
+    for n in range(5, 13):
+        run(many, "searches.py", "add", f"LinkedIn {n}", "engineer", "source=linkedin", "place=Rome")
+    for rid in range(5, 13):
+        run(many, "searches.py", "set", str(rid), "geo=103350119")
+    page = lambda ln: re.match(r"^\d+ \| (needs geo|.*search-results.*) \| ", ln) is not None  # noqa: E731
+    first = [ln for ln in run(many, "linkedin.py", "plan", "--dir", folder)[1].splitlines() if page(ln)]
+    for ln in first:  # the reader's hand-back of each needs geo line, saved by the run
+        if " | needs geo | " in ln:
+            run(many, "searches.py", "set", ln.split(" | ")[0], "geo=103350119")
+    said = {}
+    for done in ("10", "4"):
+        code, out, err = run(many, "linkedin.py", "plan", "--dir", folder, "--done", done)
+        said[done] = (code, [ln for ln in out.splitlines() if page(ln)], out)
+    code, out, err = run(many, "linkedin.py", "plan", "--dir", folder, "--done", "x")
+    print(f"    12 due, 4 with no geo: {len(first)} lines, then --done 10: {len(said['10'][1])}, --done 4: "
+          f"{len(said['4'][1])}; --done x: exit {code}")
+    if len(first) != 10 or not any("needs geo" in ln for ln in first) or said["10"][0] or said["10"][1] \
+            or "every page of this run is read (10 LinkedIn pages a run)" not in said["10"][2] \
+            or len(said["4"][1]) != 6 or code != 1 or "--done takes" not in err or "Traceback" in err:
+        bad.append(f"the cap across the run: {len(first)}, {said['10'][:2]}, {len(said['4'][1])}, {short(err)!r}")
+    return bad
+
+
+CARD_TEXT = "Build the platform with Java and Kafka in a small team. " * 12
+
+
+def cards(base, root):
+    """The collector on saved pages of the signed-in page's cards: the link from the card's id, a title with
+    "Selected, " before it or " (Verified job)" after it taken bare; a page whose recorded place is not the row's
+    is not read, one line, the row stays due; a page that records no place is read as before."""
+    bad = []
+    home = linkedin_home(base, root, "c880")
+    folder = os.path.join(root, "c880-li")
+    card = lambda n, title, place, text=CARD_TEXT: {"id": str(n), "title": title, "company": "Acme",  # noqa: E731
+                                                    "place": place, "date": "2026-11-26", "text": text}
+    write(os.path.join(folder, "1.json"), {"place": "Rome, Lazio, Italy", "postings": [
+        card(4700000101, "Selected, Backend Engineer", "Rome, Lazio, Italy"),
+        card(4700000102, "Platform Engineer (Verified job)", "Rome, Lazio, Italy"),
+        card(4700000103, "Selected, Data Engineer (Verified job)", "Rome, Lazio, Italy")]})
+    write(os.path.join(folder, "2.json"), {"postings": [
+        card(4700000104, "Cloud Engineer", "Milan, Lombardy, Italy", "A fully remote role. " * 20)]})
+    write(os.path.join(folder, "4.json"), {"place": "Rome, Lazio, Italy", "postings": [
+        card(4700000105, "Java Engineer", "Rome, Lazio, Italy")]})
+    # A row with a geo is judged by the geoId the page showed, whatever name LinkedIn gives its place: row 5 München
+    # (its geo 100000001) and a page of that geoId named "Munich" is read; row 6 Köln (100000003) and a page of
+    # another geoId is not.
+    for site, place, number in (("LinkedIn Munich", "M" + chr(0xFC) + "nchen", "100000001"),
+                                ("LinkedIn Cologne", "K" + chr(0xF6) + "ln", "100000003")):
+        run(home, "searches.py", "add", site, "engineer", "source=linkedin", f"place={place}")
+    run(home, "searches.py", "set", "5", "geo=100000001")
+    run(home, "searches.py", "set", "6", "geo=100000003")
+    write(os.path.join(folder, "5.json"), {"place": "Munich, Bavaria, Germany", "geo": "100000001", "postings": [
+        card(4700000106, "Java Engineer", "Munich, Bavaria, Germany")]})
+    write(os.path.join(folder, "6.json"), {"place": "Cologne, North Rhine-Westphalia, Germany", "geo": "100000004",
+                                           "postings": [card(4700000107, "Java Engineer", "Cologne, Germany")]})
+    code, out, err = run(home, "collect_postings.py", "--list", "--since", "2026-11-01", "--linkedin", folder,
+                         "--out", os.path.join(root, "c880-search.json"), "--add")
+    lines = out.splitlines()
+    if not any(ln.startswith("search 5 LinkedIn Munich: ") and ln.endswith("matching, read") for ln in lines):
+        bad.append(f"the page of the row's geoId, named otherwise: {[ln for ln in lines if ln.startswith('search 5 ')]}")
+    other = ("search 6 LinkedIn Cologne: not read (6.json: the page showed geoId 100000004 (Cologne, North "
+             "Rhine-Westphalia, Germany), not the row's geoId 100000003); it stays due")
+    if other not in lines or any("4700000107" in ln for ln in lines):
+        bad.append(f"a page of another geoId: {[ln for ln in lines if ln.startswith('search 6 ')]}")
+    for n, title in ((4700000101, "Backend Engineer"), (4700000102, "Platform Engineer"), (4700000103, "Data Engineer")):
+        want = f"Acme | {title} | Rome, Lazio, Italy | 2026-11-26 | https://www.linkedin.com/jobs/view/{n}/ | " \
+               "script:linkedin:search"
+        if want not in lines:
+            bad.append(f"card {n}: no line {want!r}")
+    if not any("jobs/view/4700000104/" in ln for ln in lines):
+        bad.append("a page that records no place: not read")
+    refused = "search 4 LinkedIn Milan: not read (4.json: the page showed 'Rome, Lazio, Italy', not the row's place " \
+              "'Milan'); it stays due"
+    if refused not in lines or any("4700000105" in ln for ln in lines):
+        bad.append(f"another place's page: {[ln for ln in lines if ln.startswith('search 4 ')]}")
+    code2, due, _ = run(home, "searches.py", "due")
+    if code or not re.search(r"^4 LinkedIn Milan \| ", due, re.M) or re.search(r"^1 LinkedIn Rome \| ", due, re.M):
+        bad.append(f"due after the read: exit {code}, {short(due)!r}, {short(err)!r}")
+    sys.path.insert(0, SCRIPTS)
+    import collect_postings as cp
+    if not hasattr(cp, "same_place"):
+        return bad + ["collect_postings.same_place: none"]
+    for row, shown, want in (("Rome", "Rome, Lazio, Italy", True), ("Italy", "Milan, Lombardy, Italy", False),
+                             ("Rome, Italy", "Italy", True), ("", "anywhere", True),
+                             ("M" + chr(0xFC) + "nchen", "Mu" + chr(0x308) + "nchen, Bavaria, Germany", True)):
+        if cp.same_place(row, shown) != want:
+            bad.append(f"same_place({row!r}, {shown!r}) is not {want}")
+    print(f"    cards: 3 links from ids, the title forms bare; another place's page refused; exit {code}")
+    return bad
+
+
+def missing(base, root):
+    """fetch_jd.py --missing on a made-up search file: a posting a script reads is fetched once and saved; a
+    LinkedIn and a Chrome-only one are named, no call; one saved before is never fetched; run again, nothing saved is
+    fetched; workflow_args.py passes each saved one as its text_file."""
+    bad = []
+    home = copy(base, root, "m880")
+    jobs = (("P1", "https://jobs.example.com/acme/1"), ("P2", "https://www.linkedin.com/jobs/view/4700000201/"),
+            ("P3", "https://acme.bamboohr.com/careers/12"), ("P4", "https://jobs.example.com/acme/4"),
+            ("P6", "https://jobs.example.com/acme/6"))
+    for job_id, link in jobs:
+        run(home, "track.py", "add", job_id, "Acme", f"Engineer {job_id}", link)
+    set_on_job(home, "P6", unread=FAR)  # unread by the last fit check: the collector fetched it this run
+    postings = os.path.join(home, "apply", "postings")
+    write(os.path.join(postings, "P4.md"), "# Job description: Acme - Engineer P4\n\n" + CARD_TEXT)
+    search = os.path.join(root, "m880-out", "search.json")
+    write(search, {"companies": [{"name": "Acme", "jobs": [
+        {"id": i, "title": f"Engineer {i}", "url": u} for i, u in jobs + (("P5", "https://jobs.example.com/acme/5"),)]}]})
+    import fetch_jd
+    calls = []
+    page = "<html><body><h1>Engineer</h1><p>" + CARD_TEXT + "</p></body></html>"
+
+    def get(url, final=None):
+        calls.append(url)
+        return page
+    real = fetch_jd.get
+    fetch_jd.get = get
+    outs = []
+    try:
+        for _ in range(2):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                fetch_jd.main(["--missing", search, "--env", env_file(home)])
+            outs.append(out.getvalue().splitlines())
+    finally:
+        fetch_jd.get = real
+    texts = os.path.join(root, "m880-out", "texts").replace(os.sep, "/")
+    want = [f"chrome | P2 | https://www.linkedin.com/jobs/view/4700000201/ | {texts}/P2.txt",
+            f"chrome | P3 | https://acme.bamboohr.com/careers/12 | {texts}/P3.txt",
+            f"chrome | P6 | https://jobs.example.com/acme/6 | {texts}/P6.txt"]
+    first = want + ["missing: 5 postings without a full text: 1 saved now, 3 for Chrome, 1 not in the tracker (P5)"]
+    second = want + ["missing: 4 postings without a full text: 0 saved now, 3 for Chrome, 1 not in the tracker (P5)"]
+    if outs != [first, second]:
+        bad.append(f"--missing twice: {outs}")
+    if calls != ["https://jobs.example.com/acme/1"]:
+        bad.append(f"the calls: {calls}")
+    if not os.path.isfile(os.path.join(postings, "P1.md")) or CARD_TEXT.strip()[:40] not in source(
+            os.path.join(postings, "P1.md")):
+        bad.append("P1's text: not saved")
+    code, out, err = run(home, "workflow_args.py", "--search", search, "--list")
+    jobs_file = os.path.join(root, "m880-out", "jobs", "Acme.json")
+    held = {j["id"]: j.get("text_file", "") for j in load(jobs_file)["jobs"]} if os.path.isfile(jobs_file) else {}
+    if code or not held.get("P1", "").endswith("apply/postings/P1.md") or not held.get("P4", "").endswith("P4.md") \
+            or held.get("P2"):
+        bad.append(f"workflow_args.py --list: exit {code}, {held}, {short(err)!r}")
+    code, out, err = run(home, "fetch_jd.py", "--missing", os.path.join(root, "m880-none.json"))
+    if code != 1 or "--missing:" not in err or "Traceback" in err:
+        bad.append(f"--missing on no file: exit {code}, {short(err)!r}")
+    print(f"    --missing: {len(calls)} call, 2 for Chrome, run twice: nothing fetched again")
+    return bad
+
+
+def journal_of(root, name, results):
+    path = os.path.join(root, name + ".jsonl")
+    write(path, json.dumps({"type": "started", "agentId": "u8", "label": "prep-jobs:Upsilon Labs"}) + "\n"
+          + json.dumps({"type": "result", "agentId": "u8", "result": {"jobs": results}}) + "\n")
+    return path
+
+
+ASK = "Upsilon Labs " + chr(0xB7) + " Java Engineer 1: the posting could not be read in two runs. Prepare it unread, " \
+      "or skip it?"
+
+
+PREV, BETWEEN = "2000-01-03T19:00:00", "2000-01-10T19:00:00"  # runs long before any day the suite runs on
+
+
+def runs(home, earlier, sid="local_p8"):
+    """The usage log of finished runs started at the times given, then the open run, started a minute ago (a span,
+    no day). Its start is the open run's id, which sync writes as a job's unread mark."""
+    began = (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    rows = [{"time": earlier[0] if earlier else began, "event": "install", "id": "abc123def456"}]
+    for at in earlier:
+        rows += [{"time": at, "step": "run", "result": "started", "note": "by hand", "session": "local_old"},
+                 {"time": at[:11] + "20:00:00", "step": "run", "result": "ok", "note": "", "session": "local_old"}]
+    rows.append({"time": began, "step": "run", "result": "started", "note": "by hand", "session": sid})
+    write(os.path.join(home, "apply", "usage-log.jsonl"), "".join(json.dumps(r) + "\n" for r in rows))
+    return began
+
+
+def unread_home(base, root, name, earlier):
+    home = copy(base, root, name)
+    began = runs(home, earlier)
+    for jid, title, by, link in (("U1", "Java Engineer 1", "script:linkedin:search",
+                                  "https://www.linkedin.com/jobs/view/4700000301/"),
+                                 ("U2", "Java Engineer 2", "script:himalayas-search:Italy", "https://example.com/u/U2")):
+        run(home, "track.py", "add", jid, "Upsilon Labs", title, link, f"found_by={by}")
+    return home, began
+
+
+UNREAD_RESULTS = [
+    {"id": "U1", "action": "skip", "grade": "unread", "reason": "unread", "read": "none", "title": "Java Engineer 1"},
+    {"id": "U2", "action": "skip", "grade": "unread", "reason": "unread", "read": "summary", "title": "Java Engineer 2"}]
+
+
+def runs_in_a_row(base, root):
+    """Two runs in a row are a job's own reads (the owner's word, 2 Dec): sync writes the open run's start as a job's
+    unread mark; a job graded unread whose mark is an earlier run's, or an older mark's day, is asked, whatever runs
+    between read other rows; a second sync in the same run asks nothing. Each takes this run's id."""
+    bad = []
+    journal = journal_of(root, "r880", UNREAD_RESULTS)
+    for name, earlier, mark, want in (("in a row", [PREV], PREV, True),
+                                      ("a run between", [PREV, BETWEEN], PREV, True),
+                                      ("an older mark, a day", [PREV], PREV[:10], True),
+                                      ("the same run twice", [PREV], None, False)):
+        home, began = unread_home(base, root, "r880-" + name.split()[1], earlier)
+        set_on_job(home, "U1", unread=mark or began)
+        code, out, err = run(home, "track.py", "sync", journal)
+        path = os.path.join(home, "apply", "questions.json")
+        asked = os.path.isfile(path) and any("U1" in q.get("jobs", []) for q in load(path)["questions"].values())
+        print(f"    unread before, {name}: {'asked' if asked else 'not asked'}; the mark now "
+              f"{tracker_job(home, 'U1').get('unread')!r}")
+        if code or asked != want or tracker_job(home, "U1").get("unread") != began:
+            bad.append(f"{name}: exit {code}, asked {asked}, mark {tracker_job(home, 'U1').get('unread')!r}, "
+                       f"{short(out + err)!r}")
+    return bad
+
+
+def twice(base, root):
+    """A job graded unread in a second run in a row (its unread mark the run just before) gets one question, once;
+    each unread job is a problem row with its link, the asked one's fix the question in place of another wait; a third
+    unread grade asks nothing again; skip ends the job skipped, apply puts it under go on with, no form answer."""
+    bad = []
+    home, began = unread_home(base, root, "t880", [PREV])
+    set_on_job(home, "U1", unread=PREV)  # graded unread by the run before this one
+    journal = journal_of(root, "t880", UNREAD_RESULTS)
+    code, out, err = run(home, "track.py", "sync", journal)
+    if not os.path.isfile(os.path.join(home, "apply", "questions.json")):
+        return [f"the second unread run asked nothing: exit {code}, {short(out + err)!r}"]
+    qs = load(os.path.join(home, "apply", "questions.json"))["questions"]
+    mine = [(k, q) for k, q in qs.items() if "U1" in q.get("jobs", [])]
+    if code or len(mine) != 1 or mine[0][1]["text"] != ASK or mine[0][1]["kind"] != "job" \
+            or [o["value"] for o in mine[0][1].get("options", [])] != ["apply", "skip"] \
+            or any("U2" in q.get("jobs", []) for q in qs.values()) or f"asked: {mine[0][0]} -> U1" not in out:
+        return [f"the second unread run: exit {code}, {mine}, {short(out + err)!r}"]
+    qid = mine[0][0]
+    rows = [(r["what"], r.get("do", "")) for r in problems(home) if r.get("in") == "screen"]
+    want = [("not read in full: U1 https://www.linkedin.com/jobs/view/4700000301/ (no text, linkedin)",
+             "asked on the Questions page: prepare it unread, or skip it"),
+            ("not read in full: U2 https://example.com/u/U2 (a summary only, himalayas-search)",
+             "read it in Chrome and save its text (fetch_jd.py U2 --posting --text <file>), or it waits for the next "
+             "run")]
+    if rows != want:
+        bad.append(f"the problem rows: {rows}")
+    if tracker_job(home, "U1").get("status") != "found" or tracker_job(home, "U2").get("unread") != began:
+        bad.append("the jobs' rows after the sync")
+    answered = {}
+    for answer in ("skip", "apply"):
+        h = copy(home, root, f"t880{answer}")
+        answered[answer] = run(h, "questions.py", "answer", qid, answer)
+        answered[answer] += (tracker_job(h, "U1"),)
+    code, out, err, job = answered["skip"]
+    if code or job.get("status") != "skipped" or "Not applying: the job is marked skipped." not in out:
+        bad.append(f"skip: exit {code}, {job.get('status')}, {short(out + err)!r}")
+    code, out, err, job = answered["apply"]
+    if code or job.get("status") != "found" or "go on with: U1" not in out or (job.get("prep") or {}).get("answers"):
+        bad.append(f"apply: exit {code}, {job.get('status')}, {job.get('prep')}, {short(out + err)!r}")
+    set_on_job(home, "U1", unread=PREV)  # a third unread run in a row, the question still open
+    code, out, err = run(home, "track.py", "sync", journal)
+    qs = load(os.path.join(home, "apply", "questions.json"))["questions"]
+    again = [k for k, q in qs.items() if "U1" in q.get("jobs", [])]
+    rows = [r for r in problems(home) if r.get("in") == "screen"]
+    if code or again != [qid] or qs[qid]["status"] != "open" or "asked:" in out or len(rows) != 2:
+        bad.append(f"the third unread run: exit {code}, {again}, {len(rows)} rows, {short(out + err)!r}")
+    print(f"    asked once ({qid[:30]}...), skip skipped, apply goes on, the third run asks nothing")
+    return bad
+
+
+def prepare_unread(base, root):
+    """The answer "Prepare it unread": a job the person answered apply for is passed by the workflow's grade (unreadOk, the jobs
+    file's prepare_unread) and prepared by sync as pending, grade unread, named; one asked and not answered, or never
+    asked, is held unread as before; a hard gap stays a skip."""
+    bad = []
+    home, began = unread_home(base, root, "u880", [PREV])
+    set_on_job(home, "U1", unread=PREV)
+    run(home, "track.py", "sync", journal_of(root, "u880a", UNREAD_RESULTS))  # asks about U1
+    qs = load(os.path.join(home, "apply", "questions.json"))["questions"]
+    qid = next((k for k, q in qs.items() if "U1" in q.get("jobs", [])), "")
+    run(home, "questions.py", "answer", qid, "apply")
+    # The next run's search file holds both found jobs: the args name U1 alone.
+    search = os.path.join(root, "u880-out", "search.json")
+    write(search, {"companies": [{"name": "Upsilon Labs", "jobs": [
+        {"id": "U1", "title": "Java Engineer 1", "url": "https://www.linkedin.com/jobs/view/4700000301/"},
+        {"id": "U2", "title": "Java Engineer 2", "url": "https://example.com/u/U2"}]}]})
+    code, out, err = run(home, "workflow_args.py", "--search", search, "--list")
+    args_file = os.path.join(root, "u880-out", "args.json")
+    jobs_file = os.path.join(root, "u880-out", "jobs", "Upsilon-Labs.json")
+    given = load(args_file).get("unreadOk") if os.path.isfile(args_file) else None
+    flags = {j["id"]: j.get("prepare_unread") for j in load(jobs_file)["jobs"]} if os.path.isfile(jobs_file) else {}
+    if code or given != ["U1"] or flags != {"U1": True, "U2": None}:
+        bad.append(f"workflow_args: exit {code}, unreadOk {given}, {flags}, {short(err)!r}")
+    js = source(os.path.join(PLUGIN, "workflows", "screen-and-prepare.js"))
+    held = js.count("if (UNREAD_OK.has(j.id)) return ['unread', '']")
+    if "const UNREAD_OK = new Set(A.unreadOk || [])" not in js or held != 2 or "prepare_unread" not in js:
+        bad.append(f"the workflow's grade: UNREAD_OK set {'const UNREAD_OK' in js}, honoured at {held} of 2 unread grades")
+    # The workflow prepared U1 (read none, the fit check's apply); U2 and a hard gap U3 come back too.
+    run(home, "track.py", "add", "U3", "Upsilon Labs", "Java Engineer 3", "https://example.com/u/U3")
+    set_on_job(home, "U3", unread=PREV)
+    prepared = [dict(UNREAD_RESULTS[0], action="apply", reason="", variant="Backend Lead", platform="LinkedIn",
+                     review="done", answers=[], gaps=[], must_haves=[]),
+                UNREAD_RESULTS[1],
+                {"id": "U3", "action": "skip", "grade": "", "reason": "a hard gap: on-site in Oslo", "read": "none",
+                 "title": "Java Engineer 3", "gaps": [{"kind": "place", "what": "on-site in Oslo"}]}]
+    code, out, err = run(home, "track.py", "sync", journal_of(root, "u880b", prepared))
+    one, two = tracker_job(home, "U1"), tracker_job(home, "U2")
+    named = f"prepared unread (your answer): U1 Upsilon Labs {chr(0xB7)} Java Engineer 1"
+    print(f"    U1 {one.get('status')} {(one.get('prep') or {}).get('grade')!r}; U2 {two.get('status')}; U3 "
+          f"{tracker_job(home, 'U3').get('status')}; named {named in out}")
+    if code or one.get("status") != "pending" or (one.get("prep") or {}).get("grade") != "unread" \
+            or (one.get("prep") or {}).get("action") != "apply" or named not in out \
+            or two.get("status") != "found" or "prep" in two or tracker_job(home, "U3").get("status") != "skipped":
+        bad.append(f"sync: exit {code}, U1 {one.get('status')} {one.get('prep')}, U2 {two.get('status')}, "
+                   f"{short(out + err)!r}")
+    return bad
+
+
+def reader_save(base, root):
+    """The reader agent has no Bash and no Write: it hands back what it read in one fixed shape, which the session
+    saves with linkedin.py save: the row's page in the collector's shape (place, geo, postings), each posting's
+    keys only; a hand-back of another shape: one line, exit 1, nothing written."""
+    bad = []
+    home = linkedin_home(base, root, "s880")
+    folder = os.path.join(root, "s880-li")
+    os.makedirs(folder, exist_ok=True)
+    hand = {"row": 1, "place": "Rome, Lazio, Italy", "geo": "103350119", "postings": [
+        {"id": "4700000401", "title": "Backend Engineer", "company": "Acme", "place": "Rome, Lazio, Italy",
+         "date": "2026-11-26", "text": CARD_TEXT, "note": "a key the page has not"},
+        {"id": "4700000402", "title": "Platform Engineer", "company": "Acme", "place": "Rome, Lazio, Italy",
+         "date": "2026-11-26", "text": ""}]}
+    write(os.path.join(root, "s880-hand.json"), hand)
+    code, out, err = run(home, "linkedin.py", "save", os.path.join(root, "s880-hand.json"), "--dir", folder)
+    page = load(os.path.join(folder, "1.json")) if os.path.isfile(os.path.join(folder, "1.json")) else {}
+    want = {"place": "Rome, Lazio, Italy", "geo": "103350119",
+            "postings": [{k: v for k, v in p.items() if k != "note"} for p in hand["postings"]]}
+    print(f"    save: exit {code}, {out.strip()[:90]!r}")
+    if code or page != want or not out.startswith("saved: 1 2 cards 1 texts -> "):
+        bad.append(f"save: exit {code}, {page}, {short(out + err)!r}")
+    for name, data, line in (("a list", [], "not a reader's hand-back"),
+                             ("no row", dict(hand, row="one"), "row is a search id"),
+                             ("a row of no LinkedIn search", dict(hand, row=9), "no LinkedIn search 9"),
+                             ("an id that is no number", dict(hand, postings=[dict(hand["postings"][0], id="x1")]),
+                              "a posting's id is LinkedIn's number"),
+                             ("a geo that is no number", dict(hand, geo="Rome"), "geo is LinkedIn's id of a place")):
+        write(os.path.join(root, "s880-bad.json"), data)
+        before = sorted(os.listdir(folder))
+        code, out, err = run(home, "linkedin.py", "save", os.path.join(root, "s880-bad.json"), "--dir", folder)
+        lines = (out + err).strip().splitlines()
+        if code != 1 or len(lines) != 1 or line not in lines[0] or sorted(os.listdir(folder)) != before:
+            bad.append(f"save, {name}: exit {code}, {short(out + err)!r}")
+    agent = source(os.path.join(PLUGIN, "agents", "reader.md"))
+    tools = next((ln for ln in agent.splitlines() if ln.startswith("tools: ")), "")
+    if tools != ("tools: Read, ToolSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__navigate, "
+                 "mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, "
+                 "mcp__claude-in-chrome__javascript_tool"):
+        bad.append(f"the reader's tools: {tools}")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s880() { "$PY" -I -B "$T/s880.py" "$@"; }
+mkhome "$T/h880" flat
+mkdir -p "$T/k880"
+use "$T/h880"
+check "0.88.0 the hook: its deny line, the middle dot of Job search in it, is UTF-8 on a cp1252 console; set first" \
+    s880 hook "$T/h880" "$T/k880"
+check "0.88.0 a child Python: one form, cli.child (-I -B -X utf8), in every script that starts one, and the workflow" \
+    s880 child "$T/h880" "$T/k880"
+check "0.88.0 every read is utf-8-sig, its call on one line or over several; job-search.env with a BOM, as the plain" \
+    s880 bom "$T/h880" "$T/k880"
+check "0.88.0 Chrome: CHROME, the PATH, then the three install places of before in order; its callers in its docstring" \
+    s880 chrome "$T/h880" "$T/k880"
+check "0.88.0 searches.py set <id> geo=<digits>: written and listed; a wrong value, key, id or row: one line, exit 1" \
+    s880 geo "$T/h880" "$T/k880"
+check "0.88.0 linkedin.py plan: search-results with geoId, no location= or f_WT, the place as text; needs geo; --done" \
+    s880 plan "$T/h880" "$T/k880"
+check "0.88.0 collect --linkedin: a card's link from its id, its title bare; the page's geoId, else its place, decides" \
+    s880 cards "$T/h880" "$T/k880"
+check "0.88.0 fetch_jd.py --missing: one fetch saved, LinkedIn and Chrome-only named, nothing fetched twice; text_file" \
+    s880 missing "$T/h880" "$T/k880"
+mkhome "$T/h880o" old  # track.py sync works on the {companies} tracker
+check "0.88.0 unread in two runs: asked once, a row with its link each; skip skips, apply goes on; a third asks nothing" \
+    s880 twice "$T/h880o" "$T/k880"
+check "0.88.0 two runs in a row are the job's own reads: an earlier run's mark asks, a run between or a day too; the same run not" \
+    s880 runs_in_a_row "$T/h880o" "$T/k880"
+check "0.88.0 Prepare it unread: the args and the workflow pass the job; sync prepares it pending, grade unread, named" \
+    s880 prepare_unread "$T/h880o" "$T/k880"
+check "0.88.0 the reader hands back what it read; linkedin.py save writes the row's page; another shape: one line" \
+    s880 reader_save "$T/h880" "$T/k880"
+check "0.88.0 the reader agent: listed in RULES.md's agents; the search skill and its LinkedIn note hand it the lines" \
+    sh -c 'grep -q "^model: haiku$" "$1/agents/reader.md" && grep -q "cenk-jobs:applier.*reader" "$1/RULES.md" &&
+        grep -q "cenk-jobs:reader" "$1/skills/search/SKILL.md" && grep -q "fetch_jd.py --missing" "$1/skills/search/SKILL.md" &&
+        grep -q "linkedin.py save" "$1/skills/search/SKILL.md" && grep -q "needs geo" "$1/references/sites/linkedin-search.md" &&
+        grep -q "no place:" "$1/references/sites/linkedin-search.md" && grep -q "linkedin.py save" "$1/references/sites/linkedin-search.md"' \
+    _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

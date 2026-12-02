@@ -2,6 +2,14 @@
 
 Usage: python -I fetch_jd.py [--env <job-search.env>] <job id> [<job id> ...] [--force] [--posting] [--start "<text>"] [--end "<text>"]
        python -I fetch_jd.py [--env <job-search.env>] <job id> --text <file> [--force] [--posting]
+       python -I fetch_jd.py [--env <job-search.env>] --missing <search file>
+--missing <search file>: before the fit check (0.88.0), each posting of the run's search file with no full text
+saved (no text_file, no <job id>.md in POSTINGS_DIR): one a script reads is fetched and saved at once, as --posting
+saves it; one only Chrome reads (LinkedIn, the hosts below, a link that gave no text) is one line "chrome | <job id> |
+<link> | <file>", <file> the text file the reader agent writes before --posting --text. A saved posting is never
+fetched again, nor one unread in the tracker (collect_postings.py fetched it in this run): named for Chrome; and
+workflow_args.py passes a saved one as the job's text_file. Last line: "missing: 5 postings without a full
+text: 2 saved now, 3 for Chrome". A search file that cannot be read: one line, exit 1.
 --text <file>: the posting's text as the session read it in the person's Chrome (`get_page_text`, written to a file):
 saved in the same form, for a page no script can read. Such a page prints "<job id> chrome | <link> | ..." instead of
 being read: BambooHR, Zoho Recruit and Dover (drawn by script), Himalayas (403), and any link that gave no text.
@@ -27,8 +35,10 @@ A 429 (too many requests) waits 60 s once.
 them with one job id at a time.
 Postings change and close: save the text while it is live, best right after applying.
 """
+import contextlib
 import datetime
 import html
+import io
 import json
 import os
 import re
@@ -57,6 +67,63 @@ def chrome_only(url):
     """True for a link on one of CHROME_ONLY's hosts. Example: "https://acme.bamboohr.com/careers/12"."""
     host = urllib.parse.urlparse(str(url or "")).netloc.lower()
     return any(host == h or host.endswith("." + h) for h in CHROME_ONLY)
+
+
+def linkedin(url):
+    """True for a LinkedIn link: read only in the person's Chrome (0.50.3), never by a script."""
+    host = urllib.parse.urlparse(str(url or "")).netloc.lower()
+    return host == "linkedin.com" or host.endswith(".linkedin.com")
+
+
+def postings_dir(env):
+    """POSTINGS_DIR, default apply/postings: the unread postings' texts, <job id>.md each (posting_file)."""
+    return env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
+
+
+def posting_file(env, job_id):
+    """Where a posting's text waits for the fit check, as --posting saves it and workflow_args.py passes it."""
+    return os.path.join(postings_dir(env), f"{job_id}.md")
+
+
+def missing(env, path):
+    """--missing: the run's search file's postings with no full text saved, each fetched once by script or named for
+    Chrome (the docstring); a job id twice in the file is one posting. Prints ids, links and counts, never a text."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            found = json.load(fh)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"--missing: {path} is not readable as JSON ({type(problem).__name__})")
+    companies = found.get("companies") if isinstance(found, dict) else None
+    if not isinstance(companies, list):
+        sys.exit(f'--missing: {path} is no search file (a JSON object with a "companies" list)')
+    lacking = {}  # job id -> its links, in the file's order
+    for c in companies:
+        for j in c.get("jobs") if isinstance(c, dict) and isinstance(c.get("jobs"), list) else []:
+            job_id = str(j.get("id") or "").strip() if isinstance(j, dict) else ""
+            given = str(j.get("text_file") or "") if job_id else ""
+            if not job_id or (given and os.path.isfile(given)) or os.path.isfile(posting_file(env, job_id)):
+                continue
+            lacking.setdefault(job_id, [str(u) for u in (j.get("url"), j.get("apply_url")) if u])
+    st = jobstore.open(env)
+    live = [j for _, j in st.pairs("live")]
+    tracked = {j.get("id") for j in live}
+    # A job the last fit check could not read (unread): collect_postings.py fetched it in this run already.
+    tried = {j.get("id") for j in live if j.get("unread")}
+    untracked = [i for i in lacking if i not in tracked and st.job(i) is None]
+    readable = [i for i in lacking if i not in untracked and i not in tried
+                and any(not chrome_only(u) and not linkedin(u) for u in lacking[i])]
+    if readable:
+        with contextlib.redirect_stdout(io.StringIO()):  # its lines name pages: the run gets ids and counts
+            main(readable + ["--posting", "--env", env.file])
+    saved = [i for i in readable if os.path.isfile(posting_file(env, i))]
+    chrome = [i for i in lacking if i not in saved and i not in untracked]
+    texts = os.path.join(os.path.dirname(os.path.abspath(path)), "texts")  # the reader writes each file there
+    for job_id in chrome:
+        links = lacking[job_id]
+        link = next((u for u in links if linkedin(u) or chrome_only(u)), links[0] if links else "no link")
+        print(f"chrome | {job_id} | {link} | {os.path.join(texts, job_id + '.txt').replace(os.sep, '/')}")
+    print(f"missing: {len(lacking)} postings without a full text: {len(saved)} saved now, {len(chrome)} for Chrome"
+          + (f", {len(untracked)} not in the tracker ({', '.join(untracked)})" if untracked else ""))
 
 
 class Text(HTMLParser):
@@ -346,7 +413,7 @@ def folders(root):
 
 def main(argv):
     args, options = list(argv), {}
-    for flag in ("--env", "--start", "--end", "--text"):
+    for flag in ("--env", "--start", "--end", "--text", "--missing"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -355,11 +422,13 @@ def main(argv):
             del args[i:i + 2]
     force, posting = "--force" in args, "--posting" in args
     ids = [a for a in args if a not in ("--force", "--posting")]
-    if not ids:
+    if not ids and not options.get("--missing") or ids and options.get("--missing"):
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):  # a link or an id a code page lacks: "?", never a fault
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    if options.get("--missing"):
+        return missing(jsenv.load(options.get("--env"), __file__), options["--missing"])
     read_text = None  # --text: the posting as the session read it in Chrome
     if options.get("--text"):
         if len(ids) != 1:
@@ -387,7 +456,7 @@ def main(argv):
         sys.exit(av.move_under_way(env, "fetch_jd"))
     jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live") if j.get("id")}  # an id-less row: none
     scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
-    postings = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
+    postings = postings_dir(env)
     d = datetime.date.today()
     fetched = f"{d.day} {d:%b %Y}"
     for job_id in ids:

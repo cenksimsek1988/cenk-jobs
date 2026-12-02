@@ -130,7 +130,7 @@ def after(step):
 
 def plugin_version():
     try:
-        with open(os.path.join(HERE, "..", ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+        with open(os.path.join(HERE, "..", ".claude-plugin", "plugin.json"), encoding="utf-8-sig") as fh:
             return str(json.load(fh).get("version") or "")
     except (OSError, ValueError):
         return ""
@@ -477,7 +477,7 @@ def stayed(data, day, kept):
             continue
         entry = tl.pipeline_entry(pipeline, job_id)
         coming = entry.get("stage") not in tl.ENDED_STAGE and any(
-            isinstance(s, dict) and not tl.step_done(s) and not s.get("cancelled") for s in entry.get("steps") or [])
+            isinstance(s, dict) and not tl.step_closed(s) for s in entry.get("steps") or [])
         why = "to-do" if stored.get("todo") else "step to come" if coming else "same_as pair" if job_id in pairs \
             else "prep file form" if job_id in kept else "outcome with no date" if not when else "other"
         out[why] += 1
@@ -513,9 +513,8 @@ def run_commands(old_env_file, new_env_file):
         for env_file in (old_env_file, new_env_file):
             child = dict(os.environ, JOB_SEARCH_ENV=env_file)
             child.pop(STOP, None)
-            pair.append(subprocess.Popen([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, argv[0]), *argv[1:],
-                                          "--env",
-                                          env_file], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child,
+            pair.append(subprocess.Popen(cli.child(os.path.join(HERE, argv[0]), *argv[1:], "--env", env_file),
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child,
                                          cwd=os.path.dirname(env_file)))
         procs.append((argv, pair))
     differ, old_only, both = [], [], []

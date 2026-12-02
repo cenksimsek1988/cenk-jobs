@@ -43,6 +43,10 @@ no_answer(job, entry, today, others) (0.86.0) True when a sent job never answere
 step_done(step)      the date a PIPELINE step was done ("yes" when no date is known), "" when it is not done: its
                      "done" field (a date, written by track.py step <id> done), else a "how" that says done (older
                      records: records.py check names each one).
+step_closed(step)    (0.88.0) the word of a step's closed state: "done", "cancelled" or "not held" (a past step that
+                     never took place), "" for an open step; every reader of a step's state asks it.
+screened_on, screen_fresh: an employer's last full check (its tracker company's "screened") and whether it counts
+                     (SCREEN_AGE_DAYS); waited_from(job): the status a wait goes back to.
 The vocabularies (STATUSES, TODO_KINDS) come from templates/schemas/tracker.schema.json, where each is listed once.
 is_open, is_waiting, is_to_send, is_ready, is_sent, is_ended, is_over: the status groups (schema: status_<group>).
 reason_code(job)     an ended job's reason code (REASONS, 0.67.0), "" when none or unknown: then the note's words count.
@@ -133,6 +137,35 @@ def made_by_sync(row):
     return row.get("origin") == "sync" if row.get("origin") else (row.get("note") or "").startswith(SYNC_NOTE)
 # Printed by every script that changes a record the two pages show (RULES/run.md, "Dashboard").
 PAGES_BEHIND = 'pages behind: refresh both (RULES/run.md, "Dashboard")'
+# The question a job unread in two runs in a row gets once (0.88.0), in place of a third wait (track.py sync asks it):
+# its text after "<employer> · <title>: ", and its answers (questions.py record: skip ends the job, apply goes on, and
+# the funnel then prepares it unread: workflow_args.py, track.py sync).
+UNREAD_ASK = "the posting could not be read in two runs. Prepare it unread, or skip it?"
+UNREAD_OPTIONS = "apply:Prepare it unread|skip:Skip it"
+_UNREAD_ANSWERS = {}
+
+
+def unread_answers(env):
+    """The jobs of the UNREAD_ASK questions on the Questions page (QUESTIONS), read once a process: {"asked": every
+    one asked, in any state; "apply": answered Prepare it unread; "skip": answered Skip it; "broken": "" or the line
+    for a file that cannot be read, which counts as none asked}. Example: {"asked": {"P1"}, "apply": {"P1"}, ...}."""
+    if env.file not in _UNREAD_ANSWERS:
+        out = {"asked": set(), "apply": set(), "skip": set(), "broken": ""}
+        try:
+            held = recordlib.load(env, "questions", {"questions": {}})[0]
+        except ValueError as problem:
+            held, out["broken"] = {}, recordlib.broken(env, recordlib.path(env, "questions"), problem)
+        held = held.get("questions") if isinstance(held, dict) else None
+        for q in (held or {}).values() if isinstance(held, dict) else ():
+            if not isinstance(q, dict) or not str(q.get("text") or "").endswith(UNREAD_ASK):
+                continue
+            jobs = {str(j) for j in q.get("jobs") or [] if isinstance(j, str)}
+            out["asked"] |= jobs
+            given = q.get("answer") if isinstance(q.get("answer"), dict) else {}
+            if q.get("status") == "answered" and given.get("answer") in ("apply", "skip"):
+                out[given["answer"]] |= jobs
+        _UNREAD_ANSWERS[env.file] = out
+    return _UNREAD_ANSWERS[env.file]
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 # A day is never taken out of a longer number ("2026 Nov 3" holds none); a year written after the month is read.
 DAY_MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?(?![a-z])(?:,?\s+((?:19|20)\d\d)(?!\d))?")
@@ -587,6 +620,65 @@ def step_done(step):
         found = ISO_DATE.search(step["how"][said.end():])
         return found.group(0) if found else str(step.get("date") or "yes")[:10]
     return ""
+
+
+# A step's three closed states (0.88.0): done, cancelled, and not held (a past step that never took place: its date
+# kept, the process open, waiting for a new date). The newest one written stands: track.py step writes one and takes
+# the other two out.
+STEP_STATES = (("done", "done"), ("cancelled", "cancelled"), ("not_held", "not held"))
+
+
+def step_closed(step):
+    """The word of a step's closed state, "" for an open one: "cancelled", "not held", else "done" (step_done: its
+    done date, or an older how that says done). Every reader of a step's state asks this. Example: {"date":
+    "2026-12-01", "not_held": "2026-12-02"} -> "not held"."""
+    if not isinstance(step, dict):
+        return ""
+    if step.get("cancelled"):
+        return "cancelled"
+    if step.get("not_held"):
+        return "not held"
+    return "done" if step_done(step) else ""
+
+
+# The full employer check before a first hiring step (RULES/employers.md): track.py sync writes the company's
+# "screened" date when the check completed (a clean screen, or a second check after it); one at most this many days
+# old counts, else the check runs again (approved 20 Nov 2026). workflow_args.py --screen and track.py step read it.
+SCREEN_AGE_DAYS = 90
+FULL_CHECK_TODO = "Claude: full employer check before the step"  # the Claude to-do of a first step (0.88.0)
+EVENT_TODO = "Claude: calendar event for step {n}"  # a confirmed step with no event (run.py checks; step set event=)
+
+
+def screened_on(tracker, name):
+    """The date of an employer's last full check ("screened" on its tracker company row), "" when none."""
+    return next((str(c.get("screened") or "")[:10] for c in (tracker or {}).get("companies") or []
+                 if isinstance(c, dict) and c.get("name") == name), "")
+
+
+def screen_fresh(when, today):
+    """True when a full check of that date is at most SCREEN_AGE_DAYS old on today (both YYYY-MM-DD); an unreadable
+    date counts as none."""
+    try:
+        age = (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(when)).days if when else None
+    except ValueError:
+        return False
+    return age is not None and age <= SCREEN_AGE_DAYS
+
+
+def held_titles(row):
+    """{title: the day it was held} of a Remote Rocketship row's titles held for having no page in two runs in a row
+    (0.88.0: searches.py no-page keeps "no_page" on the row: {title: {"runs", "run", "held"}}); one rule for
+    searches.py and collect_postings.py."""
+    kept = row.get("no_page") if isinstance(row.get("no_page"), dict) else {}
+    return {t: str(v.get("held")) for t, v in kept.items() if isinstance(v, dict) and v.get("held")}
+
+
+def waited_from(job):
+    """The status a waiting job goes back to when its wait is over: the newest open, not waiting status in its
+    history; pending without one (track.py signed-in, questions.py record)."""
+    return next((h.get("status") for h in reversed(job.get("history") or [])
+                 if isinstance(h, dict) and is_open(h.get("status")) and not is_waiting(h.get("status"))),
+                "pending")
 
 
 def flat_jobs(tracker):

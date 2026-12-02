@@ -7,7 +7,7 @@ This script turns each one into an HTML page and prints it to PDF with headless 
 Usage: python -I build_cv.py [--env <job-search.env>] [--no-photo] ["<n> <Variant>.json" ...]
       no names -> every version; --no-photo -> copies named "...-no-photo.pdf" for employers that ask for no photo.
 A version needs name, title, contact, summary and education; one without, a file name with no space after the
-number, or no Chrome (CHROME in job-search.env, else the usual install paths): one line, exit 1.
+number, or no Chrome (CHROME in job-search.env, else on PATH, else its standard install places): one line, exit 1.
 Why HTML + Chrome: exact layout control, real text in the PDF for applicant-tracking systems, and the content stays in
 small JSON files the person (or Claude) edits; never edit a PDF.
 """
@@ -25,9 +25,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 
-# Where Chrome is when CHROME in job-search.env names none, or a file that is not there.
-CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+# Chrome's standard install places on Windows and macOS, the last fallback: after CHROME in job-search.env (a file
+# that is there) and after the PATH (chrome_of). Chrome's installer puts it on no PATH there.
+CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",  # check-plugin: allow the OS's install place
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",  # check-plugin: allow the same, 32-bit
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 REQUIRED = ("name", "title", "contact", "summary", "education")
 
@@ -171,12 +172,14 @@ def older_pdf(json_name, person, env, folder):
 
 
 def chrome_of(env):
-    """Chrome's program: CHROME when that file is there, else the usual install paths, else on PATH; None: none."""
+    """Chrome's program: CHROME when that file is there, else on PATH (google-chrome, then chrome), else its standard
+    install places (CHROME_PATHS); None: none. The one lookup: print_pdf here (the CVs, and the letters of
+    make_letter_pdf.py, which calls print_pdf), check_setup.py and cheat_sheet.py call it."""
     chrome = env.get("CHROME")
     if chrome and os.path.exists(chrome):
         return chrome
-    return next((c for c in CHROME_PATHS if os.path.exists(c)), None) or shutil.which("google-chrome") \
-        or shutil.which("chrome")
+    return shutil.which("google-chrome") or shutil.which("chrome") \
+        or next((c for c in CHROME_PATHS if os.path.exists(c)), None)
 
 
 def print_pdf(env, page, made):

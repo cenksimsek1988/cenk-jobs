@@ -5,6 +5,7 @@
                                              <command>" that command's lines only, and the script ends (exit 0);
                                              any other call goes on
     sys.exit(cli.usage(__doc__, __file__))   a wrong call: that command's usage line(s), then where the rest is
+    cli.child(<script>, *args)               the command of a child Python (-I -B -X utf8), in every script
 
 A usage line of a docstring is a line that names the script, with or without "python -I" before it: what follows
 the script's name up to the first run of two or more spaces is the usage, the rest of the line and the indented
@@ -98,3 +99,11 @@ def helped(doc, script):
         sys.stdout.reconfigure(errors="replace")
     print("\n".join(lines) if lines else (doc or "").strip())
     sys.exit(0)
+
+
+def child(script, *args):
+    """The command of a child Python, the one form every script starts one in: isolated (-I), no bytecode written
+    beside the plugin's scripts (-B), its output UTF-8 on any code page (-X utf8; the caller reads it with
+    encoding="utf-8"). Example: child(os.path.join(HERE, "track.py"), "list") ->
+    [<python>, "-I", "-B", "-X", "utf8", "<scripts>/track.py", "list"]."""
+    return [sys.executable, "-I", "-B", "-X", "utf8", script, *args]

@@ -15,6 +15,7 @@ for permission the first time. If its tools do not answer, say so and ask the pe
 - Read a page with the smallest read that answers, capped: `find`, `read_page` (`filter: interactive`,
   `max_chars` 5000), `javascript_tool` returning JSON, or `fetch_jd.py`; `get_page_text` has no cap, so only on a
   short page. A booking page: `find` or `read_page`. Example: `find` "Submit" to click it.
+- `javascript_tool` cuts its result at about 1,000 characters: a script returns ids or counts, never a page's text.
 
 ## One browser
 

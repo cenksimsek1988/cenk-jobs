@@ -6,6 +6,341 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.88.0] - 2026-12-02
+
+A run's problems are one row a cause, each with its fix, and what a run holds back is put where the person sees it.
+The hiring steps get their own commands (not held, answered, proposed with no date, the calendar event, the first
+step's full employer check); LinkedIn is read by a reader agent by each row's place id, and its messages each run;
+settings are read through cenk-base 0.3's strict get, with the job-search folder's own layer; the Questions page is
+the person's task list. Fixed first: a record read while it is written on a cloud drive.
+
+### Added
+
+- `run.py held <session id> <kind> "<the action held>" why="<cause>" [job=<id>] [employer="<name>"]
+  [question="<text>"] [options="a:A|b:B"] [link=<url>] [task=<kind> link=<url>]`: an action a run holds back, of any
+  cause (the task's text, a scheduled run, a cost choice, the person's word needed), put where the person sees it and
+  logged as one problem (step `held`, keyed by kind, job or employer, and the action: the same action twice in a run
+  is one row, two actions of one kind on one job two): with `job=` and no `question=`, a Do now row, the job's to-do
+  (`click` with `link=`); with `task=` (sign-in, sign-up, ai-interview, test, message, other) a task item; else a
+  Questions page item (`questions.py add general`, options "yes:Yes, do it|no:No, leave it" when none are given).
+  Example: `run.py held local_ab12 booking "send the interview slots on the booking page" why="a warned employer"
+  job=J7 employer=Acme` prints `held: booking: Do now: J7's to-do; problem logged: 3 in this run`, the to-do "Acme:
+  send the interview slots on the booking page (booking held: a warned employer)". A text over its cap (to-do 120,
+  question 200) is refused before any write, exit 1.
+- `run.py prompt <file> --session <id>`: another prompt is one problem row (step `start`) naming the write actions
+  the plugin's line names that its text lacks, read by this version's words (`ACTIONS`), and its question on the
+  Questions page: `asked: questions.py add general "The scheduled run's prompt is not the plugin's line; replace it?"
+  detail="It lacks: records, ..." ... -> Questions page: q-...`. The row: `the scheduled task's text is not the
+  plugin's line; it holds back: records, hand-offs, lessons, schedule keys, title, messages, calendar, prompt, drafts,
+  urgent notices, applications, report`. The plugin's line clears it; a file that cannot be read is that row too
+  (`the scheduled task's prompt file is not readable (FileNotFoundError): ...`), exit 0. Without `--session`: as
+  before (a file not readable: one line, exit 1).
+- `track.py step <id> not-held <n> [<date>]`: a past step that never took place keeps its date and gets `not_held`;
+  the process stays open for a new date. done, cancelled and not held are one state at a time: the newest written
+  stands, the other two go (before, done on a cancelled step kept both). Every reader asks one rule,
+  `trackerlib.step_closed`: `records.py check` no longer names it, the overview reads `1. **Call** - 2026-11-29, not
+  held`, Hiring steps "Not held"; `records.py q steps`, the hand-off, the cheat sheet, the sessions' dates and the
+  archive's sweep take it as closed. Example: `track.py step J7 not-held 1 2026-11-29` prints `J7 step 1 Call: not
+  held 2026-11-29`.
+- `track.py step <id> answered <n> mail|link|form|portal [<date>]`: the person's answer to the step's message went
+  out by that channel (today when no date; a later day is refused): `{"answered": {"by": "link", "date": ...}}`.
+  Example: slots sent on a booking page: `track.py step J7 answered 1 link`.
+- `track.py step <id> add name="<step>" proposed=yes` with no `date=` or `due=`: a step whose date the employer has
+  not set ("slots asked"): `J7 step 1: Interview, proposed, no date yet`; Hiring steps "Proposed, no date yet".
+- `track.py step ... event=<calendar event id>` (add and set): the step's calendar event; `set <n> event=` takes the
+  to-do "Claude: calendar event for step <n>" off the job, and so does the step's done, cancel or not-held.
+- A first hiring step at an employer with no full check in 90 days (its tracker company's `screened`, which `track.py
+  sync` writes): `track.py step add` prints `J7: Acme has no full employer check (last: never): run it before the
+  step: workflow_args.py --screen "Acme" --out <dir>, the workflow, then track.py sync <journal>` and puts the to-do
+  "Claude: full employer check before the step" on the job, once; sync takes it out when the check completes (`J7:
+  the full employer check of Acme is done: its to-do taken out`); `run.py finish` logs one problem a job whose to-do
+  is still open, and clears it once the check is done. One rule, `trackerlib.screened_on` and `screen_fresh`, read by
+  `workflow_args.py --screen` too.
+- `run.py checks`' last part, `CALENDAR=auto`: each step with a confirmed date and time from now on (not proposed,
+  not closed, its process running; a step of today whose time passed is none) and no event recorded is one line, one
+  problem (step `calendar`) and the to-do "Claude: calendar event for step <n>" (once): `calendar: J7 step 1
+  "Interview" 2026-12-05 10:00: no calendar event recorded -> look the step up in the calendar by its link and record
+  its event's id (track.py step J7 set 1 event=<event id>), else create the event` (the first run names every booked
+  step: most have their event, its id not recorded). A row whose step has its event since is cleared at the next
+  checks. The list is `records.no_event`; it is no line of `records.py check`, whose lines feed the export.
+- `track.py wait <id> needs-person "<what>" question=<question id>`: the wait names the Questions page's question (on
+  `waits_on` and its to-do). `questions.py record` ends every wait on the question, found by the question's id on the
+  jobs (a question added with no job=, and a task item's Done, end theirs too), with the answer, allow, exclude or
+  discuss, in the same save: the to-do out, the job back to the status it waited from (`trackerlib.waited_from`, one
+  rule with `track.py signed-in`), both in a history row; `go on with: J7`. An allow while another category still
+  excludes the employer ends no wait: `Allowed for Defence industry; Acme Corp stays excluded by Climate.`, the job
+  waiting, its to-do kept.
+- `searches.py no-page <id> <run start> ["<title>" ...]` and `release <id> "<title>"`: a Remote Rocketship title with
+  no page (a 404 or the generic list) is counted once a run on its row (`no_page`, in searches.json); two runs in a
+  row hold it: `held: search 146 "principal engineer": no Remote Rocketship page in 2 runs in a row: not fetched; ask
+  the person`. The collector asks once: `Search 146: Remote Rocketship has no page for "principal engineer". Give
+  other titles, or drop it?` (options `titles:I give other titles|drop:Drop that title`), and fetches and logs it no
+  more. `searches.py list` (`| held: "principal engineer" since 2026-12-02`) and `due` (a `held:` line) show it;
+  `query` with other terms, or `release`, takes it out. A count that fails is a problem row, `nothing now: the next
+  run counts them again`, and the collection goes on; a held title whose question could not be added is released.
+- `linkedin.py messages <id>=<time> ...` (`new <id>` or `handled <id>`, then the counts; writes nothing) and
+  `linkedin.py handled <id> <time>` (kept in `linkedin-messages.json` beside the tracker; an earlier time changes
+  nothing): each run reads the person's LinkedIn messages in their signed-in Chrome
+  (`references/sites/linkedin-messages.md`) right after Gmail, handles each new one as a mail, and marks every
+  conversation read handled, a sales or network message left as it is too.
+- `track.py sent <id> cv=<variant>` with no `letter=`: recorded as sent, as before, and one problem of the run
+  (outside a run, a stderr line): `J7: sent with no letter= named: the letter is not on record -> track.py set J7
+  submitted "" letter=<the letter file>, or letter=none when none went out`.
+- A reader agent, `agents/reader.md` (`cenk-jobs:reader`, Haiku, effort low): reads LinkedIn's search pages and
+  posting texts in the person's Chrome; tools Read, ToolSearch and Chrome's tabs_context_mcp, navigate,
+  get_page_text, find, javascript_tool (no Bash, no Write). It hands back what it read in one shape, `{"row": 12,
+  "place": "Rome, Lazio, Italy", "geo": "103350119", "postings": [{"id", "title", "company", "place", "date",
+  "text"}]}`, a `geo: 12 103350119` line, a posting's text alone, or `no place:`, `no geo:`, `no text:`, `blocked:`;
+  the session saves it. One at a time in LinkedIn, 8 to 20 s between pages (a page script); 10 pages and 60 texts a
+  run, counted by the run.
+- `linkedin.py save <hand-back file> --dir <dir>`: a reader's hand-back, checked and written as the row's page
+  (`saved: 12 25 cards 9 texts -> <dir>/12.json`); another shape, a row of no LinkedIn search, an id or a geo that is
+  no number: one line, exit 1, nothing written.
+- `linkedin.py plan --done <n>`: the pages read in this run so far, off the run's 10. Example: after 4 `needs geo`
+  lines and 6 pages, `plan --done 10` plans none: `every page of this run is read (10 LinkedIn pages a run)`.
+- `searches.py set <id> geo=<digits>`: a LinkedIn row's place id, its search address's `geoId`; `list` shows it
+  (`1 LinkedIn Rome | engineer | every 1 days | script | last never | geo 103350119`). Another value, key, row or a
+  row of another source: one line, exit 1, nothing written (`geo is LinkedIn's id of a place, digits only: got
+  '12a'`). Schema: `geo`, digits.
+- `fetch_jd.py --missing <search file>`, before the fit check: each posting of the run's search file with no full
+  text saved is fetched once by script and saved as `--posting` saves it, or named for the reader agent, `chrome |
+  P1a2b3c4d | https://www.linkedin.com/jobs/view/4123456789/ | <outDir>/texts/P1a2b3c4d.txt`; a saved posting, or
+  one unread in the tracker (the collector fetched it this run), is never fetched again. Last line: `missing: 5
+  postings without a full text: 2 saved now, 3 for Chrome`. A search file that cannot be read: one line, exit 1.
+- `track.py sync`: a job graded unread in two runs in a row, counted by its own reads (its `unread` mark is the open
+  run's id, its start in the usage log; outside a run, the day; a full grade takes it away; two syncs of one run count
+  once), gets one question, written by `questions.py add job "Acme · Engineer: the posting could not be read in two
+  runs. Prepare it unread, or skip it?" job=P1 options="apply:Prepare it unread|skip:Skip it"`, printed `asked:
+  job-p1-acme-engineer-the-posting-c -> P1`. Example: unread in the run of 1 Dec, a run on 10 Dec that read other
+  rows, unread on 20 Dec: asked. One asked before, open or answered, is asked nothing again. Answered "Prepare it
+  unread": prepared, grade unread, `prepared unread (your answer): P1 Acme · Engineer` (`workflow_args.py --search`
+  marks it `prepare_unread` and lists it in the args' `unreadOk`; the workflow's grade lets it on; the v2 fit prompt
+  takes its variant and letter field from its title and card). `trackerlib.unread_answers` is the one reader of that
+  question's answers.
+- `cli.child(<script>, *args)`: the one form of a child Python, `[<python>, "-I", "-B", "-X", "utf8", <script>,
+  ...]`, in every script that starts one (collect_postings, employer, export_dashboard, migrate_records, questions,
+  records, track, tune, workflow_args); the workflow starts its own as `"<python>" -I -B -X utf8`.
+- `setting-keys/cenk-jobs.json`: cenk-jobs' key list in cenk-base 0.3's format: `draft_answers` (true or false,
+  default false) and `form_facts` (any of birth_date, address, references, criminal_record, relatives, health;
+  default none), both permissions that full mode sets (`profilelib.py full --common`, then `--yes`). No key for a
+  password, an ID number, a CAPTCHA or an account.
+- `questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test|message|other [job=<id>]
+  [mail=<message id>]`: the Questions page as the person's task list: each step only they do is a task item, listed
+  first ("To do") with its page and a Done button, and in Do now as its own row (a sign-in a click, an AI interview
+  or a test a task) with its link, from one record. Their Done is recorded at once; with a mail: `finish (...):
+  t-take-acme-s-ai-interview | Take Acme's AI interview | mail 18c2b: cenk-jobs/Done on, cenk-jobs/Waiting off`; a
+  wait on it ends. Example: `questions.py add task "Sign in to Acme Careers" link=https://example.com/acme
+  kind=sign-in job=J7` prints `t-sign-in-to-acme-careers -> J7`.
+- `GMAIL_WAITING_LABEL` (default `cenk-jobs/Waiting`): a job-search message read whose task waits on the person gets
+  it and its task item (`mail=`); the Done label only once the task is truly finished, by any channel, and Waiting
+  comes off then. The Gmail search leaves out both labels; setup creates both.
+- A warned employer's first step booked: `track.py step <id> add` puts one item on the Questions page, never a
+  to-do: `Acme Corp: Interview booked (2026-12-05); warned for Defence industry (indirect). Seen, or exclude?`, each
+  finding in words with its source. Seen closes it, nothing decided; Exclude excludes the employer as an "Allow, or
+  exclude?" answer does. `employerlib.findings` (verdict, asks, warnings) is the one rule for it and the dashboard.
+- `references/sites/mercor.md`: Mercor as a source of its own (its explore list in the person's signed-in Chrome,
+  `searches.py add "Mercor" "<terms>" alert=no`); a Himalayas link that lands on Mercor is a Mercor posting, never a
+  blocked form.
+
+### Changed
+
+- One problem row a source and cause, with its count, every id and one fix: the collector's `no Remote Rocketship
+  page: 14 pages of searches 146, 177 and 180 -> searches.py query <id> "<the other titles>" for each` (before, a
+  row a page) and `read in part: 2 searches of remoterocketship (12, 14); each stays due` (before, a row a search).
+  The lines printed a page or a search are as before.
+- Standing lines (`variants.log_lines`, one implementation): a setup check line (`run.py checks`) and a dashboard
+  check kind (`export_dashboard.py`) the last run logged with the same key and text are one row of the step, each
+  named by its first words, never cut: `setup check: 5 standing warnings: job-search.env repeats the profile; Setting
+  draft_answers; career part fit; ... -> check_setup.py`, `dashboard: check lines: 2 standing kinds: no owner 6;
+  records 1 -> export_dashboard.py --check --all: each line with its fix`. A new or changed line is a row of its
+  own; a standing line fixed is no row. The export's check lines are one row a kind (`check lines: no owner 6`,
+  keyed `check: no owner`) in place of one row for all. The first run after this version: the setup lines keep
+  their keys and are compared at once (a line this version reworded is new, once); the dashboard's kinds are new
+  keys, each one row, once. A usage log that cannot be read: one stderr line (`standing lines not read
+  (PermissionError): each line its own row`).
+- Every problem row has its fix: each WARN and FAIL line of `check_setup.py` reads `<what>: <fix>` (example: `FAIL
+  CVS_DIR - missing: create it, or correct CVS_DIR in job-search.env: <path>`), as do `run.py`'s FAILED rows (`run
+  token_report.py --days 1 alone and fix what it says`; a read of the records inside run.py: `run records.py check
+  and fix what it says`), a main folder that was away, the usage log's mend, a lock not held, the collector's own end.
+- A warned employer: one rule, in `RULES/employers.md`, "What stops an application", pointed to from `RULES.md`: warn
+  goes on, a booking included; the warning reaches the person as the Questions page item above and a line of the
+  run's report; "discuss" as before.
+- The Gmail step takes every job-search mail without the done label, whatever its age: no date window in the search
+  (`-label:"cenk-jobs/Done" (interview OR availability OR application OR assessment)`), in the connector's search and
+  in Chrome's; an old unlabelled mail is handled as a new one. A message is done when its action is done by any
+  channel (`track.py step ... answered`), then labelled.
+- Every held action of a run goes through `run.py held` (coordinate and prepare skills); a scheduled run reads its
+  task's text at its start with `run.py prompt <file> --session <own id>` (coordinate and schedule skills).
+- Usage lines say what the script does with the part left out (behaviour unchanged): `track.py set <id> <status>
+  ["<note>"]`, `track.py brief [<id> ...]` (the settings alone), `track.py sync [<journal.jsonl> ...]` (the overrides
+  applied, the queue again), `logins.py set <id> <status> ["<note>"]`, `sessions.py order [<id|name> ... | auto]`
+  (the order printed), `statusline.py [--out <file>]` (without `--out`: the line printed, no file written; with its
+  flags given it never ends other than 0).
+- `records.py apply` takes the new step lines (`not-held`, `answered`) and `wait ... question=`.
+- `linkedin.py plan`: the signed-in search page, `https://www.linkedin.com/jobs/search-results/?keywords=...&geoId=
+  <the row's geo>&f_TPR=r...&sortBy=DD`: no `location=`, no `f_WT` (the page takes neither; a remote row's cards are
+  judged by their place, as the other sources'). Each line ends with the row's place, for the reader's check: `12 |
+  LinkedIn Rome | <address> | <dir>/12.json | Rome`. A row with no geo: `12 | needs geo | Rome`, no address,
+  counted among the 10 pages; then `1 LinkedIn rows need their place id first (needs geo): ...`.
+- `collect_postings.py --linkedin`: a card's `id` makes its link (`/jobs/view/<id>/`); "Selected, " before a title
+  and " (Verified job)" after it are the page's (`Selected, Backend Engineer (Verified job)` -> `Backend Engineer`).
+  A saved page records the place and the geoId it showed; a geo that is not the row's, or with no geo on either a
+  place that is not the row's, is not read, one line, the row stays due: `search 4 LinkedIn Milan: not read (4.json:
+  the page showed 'Rome, Lazio, Italy', not the row's place 'Milan'); it stays due`. A page of the row's own geoId
+  is read, and its place name counts as the row's for its cards: a row München (geo 100000001), its page "Munich,
+  Bavaria, Germany": a Munich card passes `PLACES=München`. A page that records neither is read as before.
+- `track.py sync`: each job it records unread is a problem row of its own with its link, `not read in full: P1
+  https://www.linkedin.com/jobs/view/4123456789/ (no text, linkedin)` (before: one row of counts and ids); its fix
+  the Chrome read, or for an asked job `asked on the Questions page: prepare it unread, or skip it`.
+- `questions.py record` and `answer`: a job question with a `skip` option is a decision about the job, like one with
+  `decline`: "skip" ends the job skipped (`track.py end <id> other`), "apply" puts it under `go on with`; neither
+  writes a form answer.
+- `workflow_args.py --search`: a job with no `text_file` whose `<id>.md` is in POSTINGS_DIR (saved by `--missing` or
+  the reader after the collector wrote the search file) gets it as its text_file.
+- The skills search, apply, plan, prepare, setup and write end their report with its Problems (RULES.md,
+  "Problems": one line a problem, the step, the line as printed, what was done in its place, the person's fix, or
+  `Problems: none`; never a count with samples). Example: `fill: Acme's Workday form timed out twice at the review
+  page; held in its tab; press Submit there.`
+- The search skill and `references/sites/linkedin-search.md`: the run gives each LinkedIn line to a reader agent and
+  opens no LinkedIn page; the reader checks the place beside the result count and sets it in the page's dropdown
+  when it differs; the run plans again after the `needs geo` lines with `--done`; `fetch_jd.py --missing` before the
+  funnel, its `chrome` lines to a reader. `references/chrome.md`: `javascript_tool` cuts its result at about 1,000
+  characters. RULES.md lists the reader among the agents; RULES/tools.md names `searches.py set`, `linkedin.py
+  plan`'s lines and `--missing`.
+- Chrome is found by CHROME, then the PATH (google-chrome, chrome), then its standard install places (before: the
+  install places before the PATH), in one lookup, `build_cv.chrome_of`, which check_setup.py takes too; Google
+  Drive for desktop by the PATH (GoogleDriveFS), then its install places.
+- hooks/no_screenshot.py: its deny reasons start "Job search · ", printed as UTF-8.
+- Settings are read through cenk-base 0.3's strict get, with cenk-jobs' key list and the job-search folder named: a
+  value in its `cenk-settings.json` wins over the profile's (a work address, WhatsApp). A stored `true` turns drafts
+  on (before, only the text "yes" did, so `true` turned them off); a stored "yes" still reads. `profilelib.py` passes
+  the key list and the folder to every command: a setting's `set`, `erase` and `full` say `--common` or `--here`;
+  `list` and `full` work through it; `get cenk-jobs form_facts` prints `none` for no item.
+- `check_setup.py`: `WARN  Setting draft_answers - not set, so no essay is drafted: ask the person (true: ...), then
+  profilelib.py set settings.cenk-jobs.draft_answers true --common --yes (false: off)`, a hint that works as typed;
+  the same line for `consent.required_to_apply`; each problem of the settings in the topics cenk-jobs reads, with its
+  fix and never its value (`WARN  Setting cenk-jobs.form_facts - holds a value the key does not take (common), so
+  reading it fails: set it again ...`). A cenk-base older than 0.3.0: `WARN  cenk-base settings - older than 0.3.0,
+  so the settings read as before 0.88.0 ...: update it (claude plugin update cenk-base@cenk), then start a new
+  session`; every read as before 0.88.0 until then.
+- The applier's brief (`track.py brief --out`): `contact:` names only the allowed channels (`contact.allowed_channels`,
+  default email and phone), each with its address, and `preferred=`; `consent: required=yes|no optional=no` from
+  `consent.required_to_apply` (unset: no). The applier ticks a form's required consent only with `required=yes`, else
+  returns it; an optional consent never; a contact field only by a named channel. Example: `contact: name=Jane Doe |
+  email=jane@example.com | phone=+39 06 0000 0000 | preferred=email`.
+- The Questions page: the person's tasks first, each with its page and Done; a link in any item's text is a link.
+- An applier on a wait page waits about 60 s and reloads once before it reports "blocked"; a challenge that asks
+  for an action (a checkbox, a puzzle, a CAPTCHA) is never answered.
+- The apply skill makes the session's Chrome tab group (`tabs_context_mcp` with `createIfEmpty`) before the first
+  applier: appliers started without one stopped at once.
+- A form held for the person's step is a task item with its link and a line of the evening's report, both saying
+  "do it tonight, or it is filled again": held tabs do not survive the night. A held form whose tab is gone the next
+  morning is filled again by the next run from the records, with no question; its task item stays.
+- A search source found signed out (LinkedIn, Himalayas, Mercor) is asked as an apply sign-in: one tab a site, a
+  sign-in task item, in the run's first list, not only in Problems.
+- LinkedIn messages: a sign-in page, and a message whose task waits on the person, are task items with their link.
+- `trackerlib.held_titles`: the one reader of a search row's held titles (`collect_postings.py`, `searches.py`).
+- `RULES/employers.md` stays under its 7,000 bytes: the warn rule and the full check said shorter, and "One verdict"
+  moved to `RULES/employers-judging.md` (a decision). The coordinate skill stays under 25,000 bytes, its run steps 4,
+  5 and 11 and the held paragraph said shorter.
+
+### Fixed
+
+- A record read while it is written on a cloud drive: on Google Drive for desktop a replace leaves a moment with no
+  file, and a reader then saw the record's empty default (the dashboard export, `questions.py build`,
+  `build_app_folders.py`, `track.py sync`). A read that finds no file while another process holds its lock now waits
+  for that write and reads again (`recordlib._read`, which the store's reads and `loginlib.read` use too); with no
+  writer, a missing file is missing at once. A write whose base was read as missing ends STALE, exit 3, the file
+  unchanged.
+- `build_app_folders.py` on a home whose folder move ended (its done marker, `appview.moved_home`) makes no stage
+  folder of a sent stage: one the person removed after the move stays gone (before, all six came back at every
+  build); a new job gets its fixed folder, as in 0.87.0; `not-applied/` stays for its README.md, the list of the jobs
+  not applied yet; a job left in a stage folder makes that one. Before a move, every stage folder as before. Nothing
+  deletes a folder: removing the empty ones is the person's own step. `check_setup.py` there requires no stage folder
+  but `not-applied/` (before, six FAIL lines, `FAIL  applications/pending - missing: ...` and the others).
+- `collect_postings.py`: a Remote Rocketship posting's required language given as a code (`en`, `en-US`) is that
+  language (`CODES`, beside the native names): a person who lists English keeps it (before, every such posting was
+  left out, `en: a required language the records do not list`); one who lists German alone still leaves it out, in
+  the same line.
+- `check_setup.py` ends with its count line where it stopped without one: a CV version file named another way is one
+  line, `WARN  CV version 1-backend.json - not named '<n> <Variant>.json', so its PDF is not looked for: rename it
+  (example: '2 Backend Lead.json')`; a required key left out of job-search.env is its FAIL line alone, each part that
+  reads it passed over (before, a traceback).
+- `track.py step <id> set <n>` refuses what `step add` refuses, nothing written: a confirmed step left with no date
+  (`proposed=no` on a proposed step with none), a name or a date emptied (`J7 step 1: a step keeps its name, and a
+  date (or a due date, or proposed=yes while the employer has set none): nothing written`).
+- `run.py finish`: a job whose employer is not named gets `name J7's employer in the records (track.py set), then its
+  full employer check` as its fix (before, `workflow_args.py --screen ""`); a tracker that cannot be read is a FAILED
+  row with its fix (before, no row).
+- `run.py checks`: steps that cannot be read are a FAILED row whose fix is a command (`run records.py check and fix
+  what it says`).
+- A held action whose job's to-dos cannot be read says so on stderr (`run.py: the to-dos of J7 not read (...): a
+  to-do may be added twice`); the export's check kinds the same (`check kinds of this run not read (...): a kind gone
+  stays logged`); the collector's count of titles with no page the same (`the usage log not read (...): no Remote
+  Rocketship title counted in this run`).
+- `employer.py check` with no name, `searches.py done <id>` with no `found=` and `searches.py seen` with no link are
+  refused, one usage line, exit 1, nothing written (before: `[]`, a search marked read with no count, nothing
+  printed). The texts that named `employer.py check` bare name the employer: `employer.py check "<name>"`.
+- The `handoffs/` setup line's fix is its own: `WARN handoffs/ holds only hand-offs - 2 other (old-reports/,
+  data.csv): move each out of handoffs/, ...; example: a folder old-reports/ to the main folder's archive/` (before,
+  the names stood where the fix is read, and its row had none).
+- Lesson 261: `track.py step <id> set <n> <key>=` with an empty value takes that key out, any key (a hand edit's
+  `feedback=` too): one rule for an empty value; records.py check's shape line for it has a way out by script.
+- A question's answer no longer leaves the to-do of its wait in Do now (`wait ... question=`).
+- hooks/no_screenshot.py sets stdout and stderr to UTF-8 first: its deny line is whole on a cp1252 console.
+- Every child Python runs with -B (no bytecode beside the plugin's scripts) through `cli.child`; workflow_args.py's
+  `python` arg is started by the workflow with -I -B -X utf8 (before: -I alone, its output in the console's code page).
+- The nine reads of a text file as utf-8 read utf-8-sig: the plugin's own templates, cost table, schemas, manifest
+  and workflow (none holds a BOM), and job-search.env in `choices.py set` (its bytes read once, the BOM still written
+  back).
+- No absolute path in scripts/ but the operating systems' install places of Chrome and Drive, each the last
+  fallback on a line marked `check-plugin: allow`; the docstring examples of newlayout.py and variants.py are
+  relative (`twin/apply`, `<home>/x.json`).
+
+### Tests
+
+- `# --- 0.88.0: a run's problems and the mail ---`: 27 checks: prompt --session, held, one cause, the held title
+  over three runs, standing lines over three runs and the export over two, every row's fix on three made-up homes and
+  an AST read of every problem call, an empty value, not held, the ten calls, the step commands, an answer clearing
+  its ask, the first step's check, the calendar event, LinkedIn messages, the texts; then the calendar's first run
+  and its faults, two held actions on one job, the full check at finish, a usage log not read, the notes, an allow
+  while another category excludes, the collector's titles, `step set`'s refusals, `check_setup.py`'s count line, the
+  suite's normal form of a path's length, a LinkedIn page of the row's own geoId, a required language as a code.
+  Each failed on the tree before its change first.
+- `# --- 0.88.0: settings, the task list, five lessons ---`: 16 checks (the key list; strict reads and the folder's
+  layer; the setup hint as typed; contact and consent in the brief; an older cenk-base; a task item, its Done, a wait
+  ended by its question's id, `run.py held task=`; a warned booking: item, Seen, Exclude; the page's texts and its
+  script on a stand-in DOM; the lessons' texts; a record read during a write, a base read as missing ends STALE, no
+  writer no wait).
+- `# --- 0.88.0: the six warnings, the suite's dates, a posting's text ---`: the hook on a cp1252 console for a
+  folder outside cp1252; one child form; no utf-8 read left (each call read with ast) and job-search.env with a BOM;
+  Chrome's lookup order; `searches.py set` and its seven refusals; `linkedin.py plan` with and without geo and
+  `--done`; the reader's hand-back saved; the collector on made-up cards; `--missing` twice on a made-up search file;
+  unread in two runs by the job's own reads (a run between asks, the same run twice does not), prepared unread.
+- Existing checks changed to the new behaviour: the searches part (`done` with `found=0`), 0.47.0 (Fit settings'
+  line), 0.59.0 (the CLAUDE.md and handoffs lines), 0.60.0 (each problem line with its fix; run.py's command list),
+  0.61.0 (not valid JSON), 0.65.0 (Master record shape twice, the schema 2 parts line), 0.82.0 (the collector's rows,
+  the export's rows a kind and its name, export2's keyed rows, a setup row's masked fix, a lock that failed, sync's
+  row a job), 0.50.3 plan and address, 0.81.0 F13 (`needs geo`), the three child-flag checks, the profile section
+  (settings written with `--common`), 0.56.0's brief contact line, 0.81.0's page807.js stand-in DOM. The eight that
+  compared with today's date (0.44.1, 0.46.8, 0.59.0, 0.63.0 twice, 0.79.0, 0.85.0, the to-dos) compare with the day
+  before their command or today: a run across midnight passes. Changed to this version's behaviour too: 0.55.0 (the
+  tracker size line's fix), 0.58.0, 0.71.0 and 0.77.0 (a first step's to-do: one more tracker write), 0.63.0 (the
+  workflow's `-I -B -X utf8`), 0.70.0 (run.py's and fetch_jd.py's store reads), 0.73.0 (the stop rule's required
+  consent; the reader's screenshot line).
+- `# --- 0.87.0: one fixed folder a job ---`: a moved home with its emptied stage folders removed: a build makes
+  none again and a new job, sent too, gets its fixed folder; an unmoved one: each removed stage folder made again.
+  check_setup.py on it: no line for them; with `not-applied/` gone, one; an unmoved home's missing `closed/`, its
+  FAIL as before.
+- `tests/commands.py`: the ten owner rows are ordinary (`for the owner: 0 calls`); rows for `run.py held` (and
+  `task=`), `prompt --session`, `track.py step not-held|answered|set <key>=|add proposed=yes|set event=`, `wait
+  question=`, `sent` with no letter, `searches.py no-page|release|set`, `linkedin.py messages|handled|save|plan
+  --done`, `fetch_jd.py --missing`, `questions.py add task`, `profilelib.py list` and `full --common`; skill calls
+  for them; the made-up home seeds in/task.md and linkedin-messages.json. A path's length in characters is
+  normalised at any number of digits: a case folder one digit longer made `99 characters` into `100` and failed the
+  "files new" case of `move_folders.py` now and then. `prompt --session` has no missing-path case: that file is the
+  start's row, exit 0.
+
 ## [0.87.0] - 2026-12-02
 
 One fixed folder a job: `APPLICATIONS_DIR/<id> <employer> - <title>/` (the id first, cut as the build cuts a name),
@@ -626,6 +961,8 @@ carry them. First noticed: a scheduled run met 19 problems and its report named 
 
 The follow-ups of the bug hunt: what a fix of 0.81.0 needed in another owner's file, and the faults it listed and
 left. First noticed: an archived job with an older fault can be reopened; a part in brackets alone joins no employers.
+
+Whole read: 2026-11-30, 50 scripts, 205 findings.
 
 ### Fixed
 

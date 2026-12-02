@@ -81,6 +81,8 @@ T, P, L, Q, SE, EC, SR, CL, MR, UL = ("TRACKER", "PIPELINE", "LOGINS", "QUESTION
 IX = "job-applications/index.json"
 REC = (T, P)
 START = ("run.py", "start", "local_r1", "by-hand")
+RR_ROW = ("searches.py", "add", "RR Italy", "java engineer, principal engineer", "source=remoterocketship",
+          "board=italy")  # search 2 of the made-up home (0.88.0)
 TUNE = ("tune.py", "start")
 # A tune run on the made-up home: started, its round 1 one candidate of one feed row, read offline (no answer cached:
 # the row is "not read", the pool empty) into pool-1.jsonl and cands-1.json.
@@ -97,11 +99,13 @@ ROWS = [
     R("track.py", ["add", "J9", "Zeta Labs", "Platform Engineer", "https://example.com/j9"], REC + (CL,), w=True),
     R("track.py", ["add", "--file", "{H}/in/search.json"], REC + (CL, "in/search.json"), w=True, f=2),
     R("track.py", ["role", "J1", "Lead Engineer"], (T, CL), w=True),
-    R("track.py", ["set", "J3", "closed", "posting gone"], (T, CL), w=True, d=2,
-      owner="track.py set J3 closed: no note, ends 0 and writes (its usage names the note)"),
+    # 0.88.0: the owner's answers of 2 Dec: set, brief, sync, logins.py set, sessions.py order and statusline.py with
+    # their optional part left out do as before, their usage lines say so (the 0.88.0 section pins each); employer.py
+    # check, searches.py done and seen are refused without it; sent with no letter= is a problem row.
+    R("track.py", ["set", "J3", "closed", "posting gone"], (T, CL), w=True, d=2),  # no note: ends 0, writes
     R("track.py", ["set", "--file", "{H}/in/set.tsv"], (T, CL, "in/set.tsv"), w=True, f=2),
-    R("track.py", ["sent", "J1", "cv=Backend", "letter=none"], (T, CL), w=True, d=1,
-      owner="track.py sent J1 cv=Backend: no letter=, ends 0 (its usage names letter=)"),
+    R("track.py", ["sent", "J1", "cv=Backend", "letter=none"], (T, CL), w=True, d=1),
+    R("track.py", ["sent", "J1", "cv=Backend"], (T, CL, UL), w=True, d=1),  # no letter=: sent, a problem row or line
     R("track.py", ["signed-in", "Workday"], (T, L, CL), w=True),
     R("track.py", ["end", "J3", "repost", "J1"], (T, CL), w=True, d=2),
     R("track.py", ["end", "--file", "{H}/in/end.tsv"], (T, CL, "in/end.tsv"), w=True, f=2),
@@ -109,25 +113,31 @@ ROWS = [
     R("track.py", ["todo", "J1", "done", "1"], (T, CL), w=True, n=3),
     R("track.py", ["todo", "J1", "list"], (T,)),
     R("track.py", ["wait", "J3", "needs-person", "a phone number"], (T, CL), w=True),
+    R("track.py", ["wait", "J3", "needs-person", "a phone number", f"question={QID}"], (T, CL), w=True, d=2),
     R("track.py", ["step", "J1", "add", "name=Interview", f"date={SOON}"], REC + (CL,), w=True, n=4),
     R("track.py", ["step", "J1", "done", "1"], REC + (CL,), w=True, n=3),
     R("track.py", ["step", "J1", "set", "1", "time=10:00"], REC + (CL,), w=True, n=3),
+    # 0.88.0: not held, answered by a channel, a key taken out, a step with no date yet, its calendar event
+    R("track.py", ["step", "J1", "not-held", "1"], REC + (CL,), w=True, n=3),
+    R("track.py", ["step", "J1", "answered", "1", "link"], REC + (CL,), w=True, n=3),
+    R("track.py", ["step", "J1", "set", "1", "how="], REC + (CL,), w=True, n=3),
+    R("track.py", ["step", "J1", "add", "name=Interview", "proposed=yes"], REC + (CL,), w=True),
+    R("track.py", ["step", "J1", "set", "1", "event=evt1"], REC + (CL,), w=True, n=3),
     R("track.py", ["outcome", "J1", "rejected", PAST], REC + (CL,), w=True, n=3),
     R("track.py", ["received", "J1", PAST], REC + (CL,), w=True, n=2),  # 0.86.0; J1 has a step: in PIPELINE
     R("track.py", ["no-answer", "--apply"], REC, w=True, d=None, bare=False),  # 0.86.0: no sent job moves here
     R("track.py", ["show", "J1"], (T,)),
     R("track.py", ["get", "J1", "status"], REC + (L, Q)),
     R("track.py", ["queue"], REC + (L, Q, EC)),
-    R("track.py", ["brief", "J1", "--out", "{W}"], (T,), v=2, bare=False,
-      owner="track.py brief: no id, ends 0 printing the filling settings"),
+    R("track.py", ["brief", "J1", "--out", "{W}"], (T,), v=2, bare=False),  # no id: the filling settings, ends 0
     R("track.py", ["reopen"], (T, MR)),
     R("track.py", ["regrade"], REC + (MR,)),
     R("track.py", ["list"], (T,), bare=False),
     R("track.py", ["list", "--employer", "Acme Corp"], REC + (L, Q), v=1, bare=False),
     R("track.py", ["summary"], (T,)),
     R("track.py", ["replies"], REC),
-    R("track.py", ["sync", "{H}/in/journal.jsonl"], (T, CL, EC, MR, "in/journal.jsonl"), w=True, f=1, bare=False,
-      owner="track.py sync: no journal, ends 0"),
+    R("track.py", ["sync", "{H}/in/journal.jsonl"], (T, CL, EC, MR, "in/journal.jsonl"), w=True, f=1,
+      bare=False),  # no journal: the overrides applied, the queue printed again, ends 0
     R("track.py", ["split"], (T,), old=True),
     # --- records.py ---
     R("records.py", ["show", "J1"], REC + (L, Q, "job-applications/")),
@@ -143,6 +153,9 @@ ROWS = [
       why="the old layout holds no prep files; on the new, J3's row names none: one line each, nothing written"),
     # --- questions.py ---
     R("questions.py", ["add", "general", "Which team first?"], REC + (Q, CL), w=True),
+    # 0.88.0: a task item, the person's to do with its page; link= dropped is refused
+    R("questions.py", ["add", "task", "Sign in to Acme Careers", "link=https://example.com/acme", "kind=sign-in",
+                       "job=J1"], REC + (Q, CL), w=True, d=3),
     R("questions.py", ["list"], (Q,)),
     R("questions.py", ["build", "{W}"], REC + (Q, EC, CL), w=True),
     R("questions.py", ["record", "{H}/in/answers"], (T, Q, MR, "in/answers/answers/" + QID + ".json"), w=True, f=1),
@@ -150,8 +163,7 @@ ROWS = [
     R("questions.py", ["note", QID, "asked twice"], (Q, CL), w=True),
     # --- logins.py ---
     R("logins.py", ["sync"], REC + (L, EC, CL), w=True),
-    R("logins.py", ["set", "Workday", "signed-in", "account made"], (L, CL), w=True, d=2,
-      owner="logins.py set Workday signed-in: no note, ends 0 (its usage names the note)"),
+    R("logins.py", ["set", "Workday", "signed-in", "account made"], (L, CL), w=True, d=2),  # no note: ends 0
     R("logins.py", ["seen", "gmail"], (L, CL), w=True),
     R("logins.py", ["show"], (L,)),
     R("logins.py", ["remove", "Workday"], (T, L, CL), w=True),
@@ -162,14 +174,12 @@ ROWS = [
     R("sessions.py", ["drop", "local_s1"], (SE, CL), w=True),
     R("sessions.py", ["stale-handoffs"], (SE,)),
     R("sessions.py", ["set", "local_s1", "state=you"], (SE, CL), w=True),
-    R("sessions.py", ["order", "auto"], (SE,), w=True, bare=False,
-      owner="sessions.py order: no argument, ends 0 printing the order"),
+    R("sessions.py", ["order", "auto"], (SE,), w=True, bare=False),  # no argument: the order printed, ends 0
     R("sessions.py", ["show"], REC + (SE,)),
     R("sessions.py", ["lock", "local_c1"], (), w=True),
     R("sessions.py", ["unlock", "local_c1"], (), pre=[("sessions.py", "lock", "local_c1")]),
     # --- employer.py ---
-    R("employer.py", ["check", "Acme Corp"], (EC,), bare=False,
-      owner="employer.py check: no name, ends 0 printing []"),
+    R("employer.py", ["check", "Acme Corp"], (EC,)),  # no name: refused (0.88.0)
     R("employer.py", ["check", "--file", "{H}/in/search.json", "--brief"], (EC, "in/search.json"), f=2, d=2,
       bare=False),
     R("employer.py", ["own", "Beta Ltd", "defence", "none"], (EC, CL), w=True),
@@ -208,11 +218,17 @@ ROWS = [
       goes_on={"in/links.txt": "a file of links with no link finds no board: its counts say 0"}),
     R("searches.py", ["suggest", "--from", "{H}/in/src"], (SR, T, MR), f=2, v=1, bare=False),
     R("searches.py", ["rules"], ("apply/search-rules.json",)),
-    R("searches.py", ["done", "1", "found=2"], (SR, CL), w=True, d=1,
-      owner="searches.py done 1: no found=, ends 0 (its usage names found=)"),
+    R("searches.py", ["done", "1", "found=2"], (SR, CL), w=True),  # no found=: refused (0.88.0)
     R("searches.py", ["owe", "1", f"{SOON}T10:00"], (SR, CL), w=True, n=2),
-    R("searches.py", ["seen", "https://example.com/j1"], (SR, T), bare=False,
-      owner="searches.py seen: no link, ends 0"),
+    R("searches.py", ["set", "1", "geo=103350119"], (SR,), x=1,  # 0.88.0
+      why="row 1 of the made-up home is an agent row, no LinkedIn search: one line, nothing written"),
+    R("searches.py", ["seen", "https://example.com/j1"], (SR, T)),  # no link: refused (0.88.0)
+    # 0.88.0: a Remote Rocketship title with no page, counted a run; held after two runs; released
+    R("searches.py", ["no-page", "2", "2026-12-01T19:00:00", "principal engineer"], (SR, CL), w=True, n=2, d=1,
+      pre=[RR_ROW]),
+    R("searches.py", ["release", "2", "principal engineer"], (SR, CL), w=True,
+      pre=[RR_ROW, ("searches.py", "no-page", "2", "2026-12-01T19:00:00", "principal engineer"),
+           ("searches.py", "no-page", "2", "2026-12-02T19:00:00", "principal engineer")]),
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),
@@ -223,12 +239,23 @@ ROWS = [
     R("usage.py", ["stats"], REC + (UL, EC)),
     # --- run.py ---
     R("run.py", ["start", "local_r1", "by-hand"], (UL,), w=True),
-    R("run.py", ["checks", "local_r1"], (UL,), w=True, pre=[START]),
+    R("run.py", ["checks", "local_r1"], (UL,) + REC, w=True, pre=[START]),  # 0.88.0: the steps, for the calendar
     R("run.py", ["turn", "local_r1"], (UL, "apply/dashboard-checks.json"), pre=[START],
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
-    R("run.py", ["finish", "local_r1", "ok"], (UL,), w=True, pre=[START]),
+    R("run.py", ["finish", "local_r1", "ok"], (UL, T), w=True, pre=[START]),  # 0.88.0: a first step's check to-dos
     R("run.py", ["problem", "local_r1", "search", "a board did not answer"], (UL,), w=True, pre=[START]),
     R("run.py", ["prompt"], ()),
+    # 0.88.0: another prompt at a run's start, and an action a run holds back
+    # no argument: the line itself (the row above); a prompt file that cannot be read is the start's problem row,
+    # exit 0 (the run goes on): no missing-path case (f)
+    R("run.py", ["prompt", "{H}/in/task.md", "--session", "local_r1"], (UL, "in/task.md"), w=True, v=2,
+      bare=False, pre=[START]),
+    R("run.py", ["held", "local_r1", "booking", "send the slots", "why=a cost choice", "job=J1"], (UL, T), w=True,
+      d=4, pre=[START]),
+    # 0.88.0: one that is the person's to do: a task item (questions.py add task, a child: its reads listed here)
+    R("run.py", ["held", "local_r1", "held form", "type the code in the held form", "why=an emailed code",
+                 "task=other", "link=https://example.com/apply/1", "job=J1"], REC + (UL, Q, CL), w=True, d=6,
+      pre=[START]),
     # --- variants.py ---
     R("variants.py", ["current"], (UL,)),
     R("variants.py", ["models"], (UL,)),
@@ -285,9 +312,15 @@ ROWS = [
     R("practice.py", ["where"], ()),
     R("practice.py", ["set", "project={H}/practice"], (), w=True),
     R("linkedin.py", ["plan", "--dir", "{W}"], (SR, UL, MR, "apply/searches-due.json"), v=1),  # + searches.py due
+    R("linkedin.py", ["plan", "--dir", "{W}", "--done", "3"], (SR, UL, MR, "apply/searches-due.json"), v=3,
+      n=4),  # 0.88.0: the pages this run read so far
+    R("linkedin.py", ["save", "{H}/in/search.json", "--dir", "{W}"], ("in/search.json",), f=1, v=2, x=1,  # 0.88.0
+      why="the made-up home holds no reader's hand-back: a search file is no hand-back, one line, nothing written"),
     R("linkedin.py", ["wait"], (), skip="sleeps 8 to 20 s and reads nothing: no input to break"),
-    R("statusline.py", ["--out", "{W}/plan.json"], (), v=0, stdin='{"rate_limits": {}}', c="", bare=False,
-      owner="statusline.py: no --out, ends 0 printing nothing"),
+    R("statusline.py", ["--out", "{W}/plan.json"], (), v=0, stdin='{"rate_limits": {}}', c="",
+      bare=False),  # no --out: prints nothing, ends 0 (a status line never fails)
+    R("linkedin.py", ["messages", "2-AbC=2026-12-01T09:30"], ("apply/linkedin-messages.json",)),  # 0.88.0
+    R("linkedin.py", ["handled", "2-AbC", "2026-12-01T09:30"], ("apply/linkedin-messages.json",), w=True, n=2),
     R("statusline.py", ["install"], (), w=True),
     R("statusline.py", ["read"], ("apply/plan-usage.json",)),
     # --- one-command scripts ---
@@ -306,6 +339,7 @@ ROWS = [
     R("export_dashboard.py", ["--check"], REC + (L, Q, SE, EC, SR, UL, IX, "apply/dashboard-checks.json"),
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
     R("fetch_jd.py", ["J1", "--text", "{H}/in/posting.md"], (T, IX, "in/posting.md"), f=2),
+    R("fetch_jd.py", ["--missing", "{H}/in/search.json"], (T, "in/search.json"), f=1, c=""),  # 0.88.0
     R("fx.py", ["60000", "EUR", "USD", "--per", "year", "--rates", "{H}/in/rates.xml"], ("in/rates.xml",), n=0, f=6,
       e=False),
     R("init_career_folder.py", ["{W}/newhome"], (), w=True, e=False),
@@ -321,10 +355,14 @@ ROWS = [
       x={"old": 1, "new": 1}, why="the old layout: one line; on the new, no dry run before it (map.tsv): one line"),
     R("profilelib.py", ["home"], (), c="home"),
     R("profilelib.py", ["get", "cenk-jobs", "form_facts"], (), c="get"),
+    # 0.88.0: cenk-base 0.3's settings with cenk-jobs' key list and the job-search folder
+    R("profilelib.py", ["list"], (), c="list"),
+    R("profilelib.py", ["full", "--common"], (), c="full", x=1,
+      why="full without --yes lists the permissions and asks first: exit 1, nothing written"),
     R("reposts.py", ["{H}/in/search.json"], (T, EC, "in/search.json"), f=0),
     R("token_report.py", [], (), x=1,
       why="it reads this main folder's transcripts, which no made-up home has (Claude Code writes them)"),
-    R("workflow_args.py", ["--search", "{H}/in/search.json", "--list"], (T, EC, MR, UL, "in/search.json"), f=1),
+    R("workflow_args.py", ["--search", "{H}/in/search.json", "--list"], (T, EC, MR, UL, Q, "in/search.json"), f=1),
     # + its variants.py (the usage log) and career_view.py cvs (no CV version on the made-up home)
 ]
 
@@ -453,6 +491,7 @@ def seed(scripts, root, home):
              ("usage.py", "log", "search", "ok", "by hand"),
              ("track.py", "todo", "J1", "add", "task", "Call Acme"),
              ("track.py", "step", "J1", "add", "name=Call", f"date={SOON}"),
+             ("linkedin.py", "handled", "2-Seed", "2026-11-30T09:00"),  # 0.88.0: linkedin-messages.json
              ("feedback.py", "add", "J3", "silence"),
              ("career_view.py", "pay", "Rome", "--set", "50000 EUR"),
              ("practice.py", "set", f"project={os.path.join(home, 'practice')}"),
@@ -465,6 +504,7 @@ def seed(scripts, root, home):
         code, out, err = run(scripts, root, home, script, argv, env_arg=script != "statusline.py", stdin=stdin)
         if code:
             raise SystemExit(f"the made-up home: {script} {' '.join(argv)} ended {code}: {(out + err).strip()[-300:]}")
+    write(os.path.join(i, "task.md"), "Run /cenk-jobs:coordinate for today's run.\n")  # 0.88.0: another prompt
     write(os.path.join(i, "search.json"), {"companies": [{"name": "Zeta Labs", "jobs": [
         {"id": "Z1", "title": "Platform Engineer", "url": "https://example.com/z1"}]}]})
     write(os.path.join(i, "set.tsv"), "J3\tclosed\tposting gone\n")
@@ -745,6 +785,10 @@ def norm(text, home):
     """An output without its case folder (its slot's root) and its clock."""
     text = text.replace("\\", "/").replace(os.path.dirname(home).replace("\\", "/"), "<R>")
     text = re.sub(r"\d\d:\d\d(:\d\d)?|took \d+ s|\b\d+(\.\d+)? ?s\b|-\d{6}\b", "<t>", text)
+    # A path's length in characters, of any number of digits (0.88.0: move_folders.py's "longest path: 99
+    # characters" in one case's slot and "100" in the next one's, whose number has one digit more: <n> for the one,
+    # 99 kept for the other, so the BOM case failed now and then).
+    text = re.sub(r"\b\d+ characters\b", "<n> characters", text)
     # A size (3 digits or more): a BOM adds 3 bytes to a file, and a case folder's name its length to a path inside.
     return re.sub(r"\b\d{3,}\b", "<n>", text)
 
@@ -1249,6 +1293,8 @@ SEARCH, COORD, APPLY, SETUP, WRITE = ("skills/search", "skills/coordinate", "ski
 SKILL_CALLS = [
     K(SEARCH, "linkedin.py", "plan", "--dir", "{W}/linkedin"),
     K(SEARCH, "collect_postings.py", "--linkedin", "{W}/linkedin", "--out", "{W}/search.json", "--add"),
+    K(SEARCH, "fetch_jd.py", "--missing", "{W}/search.json",  # 0.88.0, step 4; the collector's file, here none
+      pre=[("@write", "../w/search.json", json.dumps({"companies": [{"name": "Zeta Labs", "jobs": []}]}))]),
     K(SEARCH, "searches.py", "due"),
     K(SEARCH, "searches.py", "due", "--all"),
     K(SEARCH, "searches.py", "list"),
@@ -1265,6 +1311,18 @@ SKILL_CALLS = [
     K(COORD, "run.py", "problem", "local_s1", "apply", "no tab group", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K(COORD, "run.py", "finish", "local_s1", "ok", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K(COORD, "run.py", "prompt"),
+    # 0.88.0: the run's start reads the task's text; an action held back goes through run.py held
+    K(COORD, "run.py", "prompt", "{W}/task.md", "--session", "local_s1",
+      pre=[("run.py", "start", "local_s1", "by-hand"), ("@write", "../w/task.md", "Run /cenk-jobs:coordinate.\n")]),
+    K(COORD, "run.py", "held", "local_s1", "message", "tell apply-acme its form waits", "why=a scheduled run",
+      pre=[("run.py", "start", "local_s1", "by-hand")]),
+    # 0.88.0: a step the person does is a task item; a source found signed out is one too, by run.py held
+    K("RULES/hiring-steps.md", "questions.py", "add", "task", "Take Acme's AI interview",
+      "link=https://example.com/ai/7", "kind=ai-interview", "mail=18c2b"),
+    K(SEARCH, "run.py", "held", "local_s1", "search", "Sign in to LinkedIn in Chrome", "why=signed out",
+      "task=sign-in", "link=https://www.linkedin.com/login", pre=[("run.py", "start", "local_s1", "by-hand")]),
+    K("skills/prepare", "linkedin.py", "messages", "2-AbC=2026-12-01T09:30"),
+    K("skills/prepare", "linkedin.py", "handled", "2-AbC", "2026-12-01T09:30"),
     K(COORD, "export_dashboard.py", "--check"),
     K(COORD, "records.py", "state", "--write"),
     # references/migrate.md (0.85.0): the dry run; the old layout and a first run's folder: one line, exit 1
@@ -1301,6 +1359,8 @@ SKILL_CALLS = [
     K(SETUP, "choices.py", "fit", "--set", "work_languages=Java"),
     K(SETUP, "profilelib.py", "home"),
     K(SETUP, "profilelib.py", "coordinator"),
+    K(SETUP, "profilelib.py", "full", "--common", x={"first": 1, "old": 1},
+      line=r"nothing was written\. Ask the person first|[Nn]o profile"),  # the permissions listed; a yes first
     K(SETUP, "career_view.py", "pay", "Rome", "--set", "50000 EUR"),
     K(SETUP, "tune.py", "start"),
 ]
@@ -1405,22 +1465,7 @@ REPLACES = [  # os.replace( outside recordlib: a whole file is written through r
     ("statusline.py", "os.replace(tmp, opts[\"--out\"])",
      "the copy in the main folder runs alone, with no recordlib beside it"),
 ]
-UTF8 = [  # open(..., encoding="utf-8") of a file read: only the plugin's own files (a person's may hold a BOM)
-    ("cheat_sheet.py", "with open(TEMPLATE, encoding=\"utf-8\") as f:", "the plugin's own page template"),
-    ("cost.py", "with open(TABLE, encoding=\"utf-8\") as fh:", "the plugin's own cost table"),
-    ("export_dashboard.py", "with open(TEMPLATE, encoding=\"utf-8\") as fh:", "the plugin's own page template"),
-    ("choices.py", "with open(env.file, encoding=\"utf-8\", newline=\"\") as fh:  # utf-8: the BOM is read here, and "
-                   "written back", "reads the env file's BOM itself, to write it back"),
-    ("init_career_folder.py", 'json.load(open(os.path.join(HERE, "..", "templates", "employer-rules.json"), '
-                              'encoding="utf-8")),', "the plugin's own employer rules template"),
-    ("init_career_folder.py", 'template = open(os.path.join(HERE, "..", "templates", "job-search.env.template"), '
-                              'encoding="utf-8").read()', "the plugin's own env template"),
-    ("migrate_records.py", "with open(os.path.join(HERE, \"..\", \".claude-plugin\", \"plugin.json\"), "
-                           "encoding=\"utf-8\") as fh:", "the plugin's own manifest"),
-    ("recordlib.py", "with open(os.path.join(SCHEMAS, kind + \".schema.json\"), encoding=\"utf-8\") as f:",
-     "the plugin's own schemas"),
-    ("workflow_args.py", "with open(os.path.join(HERE, \"..\", \"workflows\", \"screen-and-prepare.js\"), "
-                         "encoding=\"utf-8\") as fh:", "the plugin's own workflow script"),
+UTF8 = [  # open(..., encoding="utf-8") of a file read: none since 0.88.0 (every read is utf-8-sig, a BOM or not)
 ]
 DECODES = [  # bytes decoded as utf-8 by hand: a web answer, the plugin's own file, or a BOM read away before
     ("collect_postings.py", 'return r.read().decode("utf-8", errors="replace")', "a web answer"),
@@ -1456,7 +1501,7 @@ JSON_LOADS = [  # json.load or json.loads with no try around it that catches Val
     ("fetch_jd.py", 'data = json.loads(get(f"https://apply.workable.com/api/v3/accounts/{account}/jobs/{code}"))', "a board's web answer: main catches any fault of a link as 'could not read'"),
     ("fetch_jd.py", 'data = json.loads(get(f"https://apply.workable.com/api/v2/accounts/{account}/jobs/{code}"))', "a board's web answer: main catches any fault of a link as 'could not read'"),
     ("init_career_folder.py", 'json.load(open(os.path.join(HERE, "..", "templates", "employer-rules.json"), '
-                              'encoding="utf-8")),', "the plugin's own employer-rules template"),
+                              'encoding="utf-8-sig")),', "the plugin's own employer-rules template"),
     ("linkedin.py", 'rows = [r for r in json.loads(cp.run("searches.py", "due", "--json", *since_args) or "[]")',
      "searches.py due --json's own output"),
     ("newlayout.py", "if read_month(records, month) != json.loads(json.dumps(lines)):", "its own text, just made"),

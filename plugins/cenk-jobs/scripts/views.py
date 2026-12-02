@@ -17,7 +17,7 @@ import jobstore  # noqa: E402
 import loginlib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (ENDED_STAGE, ENDED_STATUS, ISO_DATE, JOB_DETAIL_KEYS, login_of,  # noqa: E402
-                        is_to_send, needs_of, pipeline_entry, site_key, step_done, waits_on_person)
+                        is_to_send, needs_of, pipeline_entry, site_key, step_closed, waits_on_person)
 
 OK_LOGIN = ("connected", "signed-in")
 ORDER = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
@@ -123,7 +123,7 @@ class Records:
     def next_step(self, job_id):
         """(name, date) of the job's next open hiring step, the earliest; ("", "") when it has none."""
         steps = [s for s in self.entry(job_id).get("steps") or []
-                 if isinstance(s, dict) and not step_done(s) and not s.get("cancelled")]
+                 if isinstance(s, dict) and not step_closed(s)]
         steps.sort(key=lambda s: str(s.get("date") or s.get("due") or "9999"))
         return (str(steps[0].get("name") or ""), str(steps[0].get("date") or steps[0].get("due") or "")) \
             if steps else ("", "")
@@ -425,7 +425,7 @@ def q(rec, name, arg=""):
                 continue
             listed.add(owner)
             for s in entry.get("steps") or []:
-                if isinstance(s, dict) and not step_done(s) and not s.get("cancelled"):
+                if isinstance(s, dict) and not step_closed(s):
                     rows.append((str(s.get("date") or s.get("due") or ""), str(s.get("time") or "-"), job_id,
                                  rec.live_by_id[job_id].get("company"), cut(s.get("name"), 50)))
         rows.sort(key=lambda r: (r[0] == "", r))  # a step with no date last, printed "-" (0.81.0: first before)

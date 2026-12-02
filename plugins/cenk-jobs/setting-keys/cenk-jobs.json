@@ -1,0 +1,21 @@
+{
+  "topic": "cenk-jobs",
+  "about": "What cenk-jobs may do for the person on a job application form.",
+  "keys": {
+    "draft_answers": {
+      "type": "bool",
+      "default": false,
+      "meaning": "Claude writes each open free-text answer of a form from the person's records, shows it, and fills it only after their approval.",
+      "read_by": ["cenk-jobs"],
+      "permission": "full"
+    },
+    "form_facts": {
+      "type": "choices",
+      "allowed": ["birth_date", "address", "references", "criminal_record", "relatives", "health"],
+      "default": [],
+      "meaning": "The guarded items a form may answer from facts in the person's profile; a fact the profile lacks stays a question to them.",
+      "read_by": ["cenk-jobs"],
+      "permission": "full"
+    }
+  }
+}

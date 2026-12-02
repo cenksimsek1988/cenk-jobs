@@ -109,7 +109,7 @@ FILES = {
         "employers": {}},
     # The person's employer rules start as the plugin's defaults: every category "warn and ask".
     at("EMPLOYER_RULES", os.path.join("career-records", "employer-rules.json")):
-        json.load(open(os.path.join(HERE, "..", "templates", "employer-rules.json"), encoding="utf-8")),
+        json.load(open(os.path.join(HERE, "..", "templates", "employer-rules.json"), encoding="utf-8-sig")),
 }
 OLD_ONLY = {at("TRACKER", os.path.join("apply", "targets.json")),
             at("PIPELINE", os.path.join("apply", "pipeline.json"))}
@@ -130,7 +130,7 @@ for name_md in ("technical.md", "screening.md", "roadmap.md"):
 
 env_path = os.path.join(home, "job-search.env")
 if not os.path.exists(env_path):
-    template = open(os.path.join(HERE, "..", "templates", "job-search.env.template"), encoding="utf-8").read()
+    template = open(os.path.join(HERE, "..", "templates", "job-search.env.template"), encoding="utf-8-sig").read()
     with open(env_path, "w", encoding="utf-8") as f:
         f.write(template.replace("{home}", home.replace(os.sep, "/")))
     made.append(env_path)

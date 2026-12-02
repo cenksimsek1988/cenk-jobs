@@ -11,21 +11,35 @@ steps first; a far-off step's prep waits.
 
 ## Mail and calendar
 
-1. Gmail, messages without the label `GMAIL_DONE_LABEL`: interview invitations, availability requests, booking
-   links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails. An
-   automatic receipt of an application: `track.py received <id> <the mail's date> mail=<message id>`
-   (RULES/hiring-steps.md, "Mail").
+1. Gmail, every job-search message without the label `GMAIL_DONE_LABEL` or `GMAIL_WAITING_LABEL`, whatever its age
+   (no date window in the search; an old one is handled as a new one): interview invitations, availability requests,
+   booking links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails.
+   Example: `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" (interview OR availability OR application OR
+   assessment)`. An automatic receipt of an application: `track.py
+   received <id> <the mail's date> mail=<message id>` (RULES/hiring-steps.md, "Mail").
+   Then the person's LinkedIn messages, each run (`../../references/sites/linkedin-messages.md`), each handled as a
+   mail.
+   A warned employer's step is booked as any other; its warning goes to the Questions page as one item (Seen, or
+   exclude; `track.py step add` puts it) and to the report (RULES/employers.md, "What stops an application").
+   Example: Acme, warned for defence, asks for slots: booked.
 2. With `CALENDAR=auto` (`choices.py show`): book slots by the person's scheduling rules (`career_view.py get
    preferences.interview_scheduling`); with `interview` in `ASK_FIRST`, propose the slot and book it after their
    yes. With `CALENDAR=self`: book nothing and write no event; record the date the person gives. A reply to a
    recruiter is a draft the person sends.
 3. With `CALENDAR=auto`, each step and deadline into the calendar (RULES.md, "Calendar"), with its own link and the email link; the same
-   two into the step (`track.py step <id> add name="<step>" date=<date> link=<url> mail=<message id>`); a step due
+   two and the event's id into the step (`track.py step <id> add name="<step>" date=<date> link=<url> mail=<message
+   id> event=<event id>`); slots asked and no date yet: `proposed=yes` with no date, never a made-up one; a step due
    within 24 hours: RULES/urgent.md. Rejections, closed posts and declines: `track.py outcome` (RULES/hiring-steps.md).
    Each employer reply also gets its feedback line: `feedback.py add <id> invitation|rejection
    not_fit="<what did not fit, from the reply and the posting>"`. Example: `not_fit="payments domain; Kotlin"`.
-4. Each message whose action is done gets the label `GMAIL_DONE_LABEL` (RULES.md, "Mail"). A reply waiting as a
-   draft gets it on the run that finds the person's sent reply.
+4. Each message whose action is done, by any channel, gets the label `GMAIL_DONE_LABEL` (RULES.md, "Mail"): an
+   answer sent on a booking page, a form or a portal is recorded first (`track.py step <id> answered <n>
+   link|form|portal`). A reply waiting as a draft gets it on the run that finds the person's sent reply. A message
+   whose task waits on the person gets `GMAIL_WAITING_LABEL` and its task item (`questions.py add task ...
+   mail=<message id>`; RULES/hiring-steps.md, "Mail"); Waiting comes off when the Done label goes on.
+5. An action held back (the task's text, a cost choice, the person's word needed) goes where the person sees it:
+   `run.py held <own id> <kind> "<action>" why="<cause>" job=<id> employer="<name>"`, never a report line alone.
+   Example: `run.py held local_ab12 booking "send the slots on Acme's booking page" why="your yes first" job=J7`.
 
 ## Employer check first
 
@@ -59,7 +73,8 @@ coordinator to start one, with the step and the list of likely questions. Exampl
 
 The session ends with one line per step it handled, by company and role: the step and its date, what was booked,
 drafted or prepared, and what waits on the person. Example: "Acme, Staff Engineer: technical interview 18 Nov
-14:00, booked; prep notes ready. Waiting on you: send the reply draft." Log it: `usage.py log prep ok`.
+14:00, booked; prep notes ready. Waiting on you: send the reply draft." Then its Problems (RULES.md). Example:
+"Gmail: the connector did not answer; Acme's invitation not read; read it in Gmail." Log it: `usage.py log prep ok`.
 
 Its steps, outcomes and the log line, where it has several, go in one file of lines: `records.py apply <file>`.
 Example: `step J7 add name="technical interview" date=2026-12-03 link=<url> mail=<message id>`.

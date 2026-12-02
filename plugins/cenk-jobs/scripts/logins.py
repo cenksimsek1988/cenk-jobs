@@ -1,7 +1,9 @@
 """The person's logins: connectors (Gmail, Google Calendar, Google Drive, Claude in Chrome, ...) and job-site sign-ins.
 
 python -I logins.py sync                                   rebuild the job-site rows from the tracker's open jobs
-python -I logins.py set <id> <status> "<note>" [key=value]  record a check (keys: name, kind, fix, link, account,
+python -I logins.py set <id> <status> ["<note>"] [key=value]
+                                                           record a check (the note is optional; keys: name, kind,
+                                                           fix, link, account,
                                                            origin=person when the person said it; claude otherwise;
                                                            another key is refused with these); a note over 120
                                                            characters is refused (0.68.0)

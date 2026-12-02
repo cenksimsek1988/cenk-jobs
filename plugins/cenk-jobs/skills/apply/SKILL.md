@@ -5,9 +5,9 @@ description: "Apply to planned jobs in the person's Chrome: fills each form from
 
 # Apply: fill, review, send
 
-Read `../../RULES.md` first: never an ID number, password, verification code or CAPTCHA; optional consents off;
-open free-text questions stay the person's. Read `../../RULES/urgent.md` and `../../RULES/questions.md` when a form
-waits on the person, and `../../references/drafts.md` before a drafted answer (`draft_answers` `yes`) or a form's
+Read `../../RULES.md` first: never an ID number, password, verification code or CAPTCHA; optional consents off, a
+required one only by `consent.required_to_apply`; open free-text questions stay the person's. Read `../../RULES/urgent.md` and `../../RULES/questions.md` when a form
+waits on the person, and `../../references/drafts.md` before a drafted answer (`draft_answers` `true`) or a form's
 question on AI.
 
 ## Before filling
@@ -26,7 +26,7 @@ question on AI.
   application by email counts as a letter field. Its PDF is built on the day it is sent
   (`../../references/filling-session.md`).
   Each essay question goes to the Questions page before filling.
-- Check the employer again if the last check is old (`employer.py check`).
+- Check the employer again if the last check is old (`employer.py check "<name>"`).
 - Before telling the person a job "only needs a yes", `records.py show <id>` (its status and hiring process, one
   call): a job already sent or rejected needs nothing. Example: a form marked ready whose job was rejected two days
   earlier.
@@ -53,6 +53,9 @@ question on AI.
   limit on the employer with its window in days (`employer.py limit "<employer>" 3 60`): while its jobs sent in
   those days reach it, the search leaves its other roles out and `track.py sync` holds them ("held: <id> |
   <employer> | ... (its limit)"). A limit with no window stays until `limit "<employer>" 0`.
+- Before the first applier starts: `tabs_context_mcp` with `createIfEmpty`, so the session's Chrome tab group is
+  there; an applier started with none stops at once (seen 2 Dec 2026) and may not make it (`../../references/chrome.md`,
+  "Tabs").
 - Every form is filled by a `cenk-jobs:applier`, a single one too. The session opens no form itself: it builds the
   briefs, starts the appliers (at most `APPLY_PARALLEL` at once, default 2, never two on one site), records each
   returned block, and handles what an applier returns as `needs-person`. A step only the person can do live (a
@@ -111,4 +114,6 @@ RULES.md, "Claude in Chrome").
 - A report to the person: one block per job, by company and role: status (submitted, ready at review,
   needs-person and which field, closed, failed), the CV and letter sent, the fields answered by name (a value only
   from the master record's form answers; never a profile, private, guarded or pay value), the next step seen.
+- Then its Problems (RULES.md). Example: "fill: Acme's Workday form timed out twice at the review page; held in its
+  tab; press Submit there."
 - Log it: `usage.py log apply ok "<n sent>"`.

@@ -1,10 +1,12 @@
 """The plan's usage share for the run report, opt-in: Claude Code gives it only to a status line script.
 
-    statusline.py --out <file> [--log <file>] [--then "<command>"]
+    statusline.py [--out <file>] [--log <file>] [--then "<command>"]
         the status line itself: reads Claude Code's JSON on stdin, writes rate_limits (5 hours, 7 days) to <file>
         and prints "5h 23% · 7d 41%"; with --log, adds a row (at, seven_day, resets_at) to the calibration log
         whenever the 7-day share changes (cost.py calibrate); with --then, runs the person's own status line
-        command on the same input and prints its line instead
+        command on the same input and prints its line instead. Without --out it writes no file and prints the
+        line of what stdin gives (an empty line for no rate_limits). A status line call with its flags given never
+        ends other than 0 (a status line that fails blanks the person's own); a flag with no value: one line, exit 1
     statusline.py install [--env <job-search.env>]
         copies this script into the main folder (apply/statusline.py) and prints the statusLine setting to add to
         the person's Claude Code settings; written there only after their yes

@@ -39,7 +39,13 @@ python -I searches.py rates                                                     
                                                                                  and the rate; then the rows with 20+
                                                                                  screened and no real fit, to ask the
                                                                                  person about
-python -I searches.py list                                                       one line per search
+python -I searches.py list                                                       one line per search (a LinkedIn row's
+                                                                                 place id: "| geo <id>"; a held title:
+                                                                                 | held: "<title>" since <date>)
+python -I searches.py set <id> geo=<digits>                                      a LinkedIn row's place id, as its
+                                                                                 search address takes it (geoId=,
+                                                                                 0.88.0); digits only, else one line,
+                                                                                 exit 1
 python -I searches.py due [--json] [--all]                                       the searches due today; with none
                                                                                  saved, one line that says so; --json:
                                                                                  the due rows as one JSON list. A
@@ -52,7 +58,8 @@ python -I searches.py due [--json] [--all]                                      
                                                                                  outside the scope 2: searches.py due
                                                                                  --all" (kept in searches-due.json
                                                                                  beside the tracker); --all: every
-                                                                                 line, nothing kept
+                                                                                 line, nothing kept. A held title of a
+                                                                                 due row: its "held:" line too
 python -I searches.py scope-ok <id>                                              keep a row outside the scope: the
                                                                                  person said so
 python -I searches.py query <id> "<terms>"                                       a row's terms, replaced; example: a
@@ -75,6 +82,19 @@ python -I searches.py hold <source> "<cause>"                                   
                                                                                  page"): its rows leave "due" until
                                                                                  release; the person is asked at once
 python -I searches.py release <source>                                           the person fixed it or said skip
+python -I searches.py release <id> "<title>"                                     a Remote Rocketship title held for no
+                                                                                 page (no-page): fetched again, its
+                                                                                 count from 0
+python -I searches.py no-page <id> <run start> ["<title>" ...]                   a Remote Rocketship row's titles with
+                                                                                 no page in the run that started then
+                                                                                 (collect_postings.py, 0.88.0): each
+                                                                                 counted once a run, kept on the row as
+                                                                                 no_page {title: {runs, run, held}};
+                                                                                 two runs in a row hold it: "held:
+                                                                                 search 146 "principal engineer": no
+                                                                                 page in 2 runs in a row" (not fetched,
+                                                                                 asked once); a title not held and not
+                                                                                 named (its page came back) is dropped
 python -I searches.py discover --file <links file>                               board discovery: one link per line
                                                                                  (web search results); prints each
                                                                                  board a script reads that has no
@@ -99,12 +119,15 @@ python -I searches.py rules [--write]                                           
                                                                                  cannot be read; --write: the default
                                                                                  (templates/search-rules-example.json)
                                                                                  when there is no file yet
-python -I searches.py done <id> found=<n>                                        record that a search was read
+python -I searches.py done <id> found=<n>                                        record that a search was read, and
+                                                                                 how many postings it found (found= is
+                                                                                 needed: 0 when none)
 python -I searches.py owe <id> <YYYY-MM-DDTHH:MM>                                a row left due before it was ever
                                                                                  read whole keeps the window's start
                                                                                  it still owes (since; the earliest
                                                                                  kept); done clears it
-python -I searches.py seen <url> [<url> ...]                                     says "new" or "known" per link
+python -I searches.py seen <url> [<url> ...]                                     says "new" or "known" per link (at
+                                                                                 least one)
 python -I searches.py seen --file <links file>                                   the same, one link per line in a file
 Outside the scope: a script row of office or hybrid postings (mode not remote) whose every place is in NOT_PLACES, or,
 once the person has set the scope's any_mode_places (career_view.py scope), names none of them and is named by none,
@@ -127,7 +150,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import flat_jobs, route_key, scope_of, terms, title_has  # noqa: E402
+from trackerlib import flat_jobs, held_titles, route_key, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -152,7 +175,8 @@ if "--today" in args:
         sys.exit("--today takes a date, YYYY-MM-DD")
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
-                               "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe"):
+                               "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe", "set",
+                               "no-page"):
     sys.exit(cli.usage(__doc__, __file__))
 for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
     if hasattr(stream, "reconfigure"):
@@ -340,8 +364,53 @@ rows = data["searches"]
 # row, and each run tried it again). Example: {"linkedin": {"cause": "429 on every page", "since": "2026-11-27"}}.
 holds = data.get("holds") if isinstance(data.get("holds"), dict) else {}
 cmd = args[0]
+if cmd == "release" and len(args) == 3:
+    # A held title (0.88.0): its count from 0, fetched again at the next run.
+    row = next((r for r in rows if str(r["id"]) == args[1]), None)
+    if row is None or args[2] not in held_titles(row):
+        sys.exit(f'release <id> "<title>": search {args[1]} holds no title {args[2]!r} (searches.py list names them)')
+    row["no_page"].pop(args[2])
+    if not row["no_page"]:
+        row.pop("no_page")
+    save(data)
+    print(f'released: search {row["id"]} "{args[2]}": fetched again at the next run')
+    sys.exit(0)
 if cmd in ("hold", "release") and len(args) > 1 and args[1] not in SOURCES and args[1] not in holds:
     sys.exit(f"source is one of {', '.join(SOURCES)}: got {args[1]!r}")  # a hold under another name holds nothing
+if cmd == "no-page":
+    # A Remote Rocketship row's titles with no page in one run (0.88.0): counted once a run (the run's start), two in
+    # a row hold the title; one not named and not held came back: dropped. Example: run 1 "principal engineer" 1
+    # run; run 2 again: held.
+    row = next((r for r in rows if len(args) >= 3 and str(r["id"]) == args[1]), None)
+    if row is None or row.get("source") != "remoterocketship":
+        sys.exit('no-page <id> <run start> ["<title>" ...]: a Remote Rocketship row (searches.py list)')
+    try:
+        datetime.datetime.fromisoformat(args[2][:19])
+    except ValueError:
+        sys.exit(f"no-page takes the run's start, YYYY-MM-DDTHH:MM[:SS]: got {args[2]!r}")
+    titles = [t.strip() for t in args[3:] if t.strip()]
+    kept = row.get("no_page") if isinstance(row.get("no_page"), dict) else {}
+    now = {t: v for t, v in kept.items() if t in titles or (isinstance(v, dict) and v.get("held"))}
+    held_now = []
+    for t in titles:
+        mark = dict(now.get(t) or {}) if isinstance(now.get(t), dict) else {}
+        if mark.get("run") != args[2]:
+            mark.update(runs=int(mark.get("runs") or 0) + 1, run=args[2])
+        if mark["runs"] >= 2 and not mark.get("held"):
+            mark["held"] = today.isoformat()
+            held_now.append(t)
+        now[t] = mark
+    if now != kept:
+        if now:
+            row["no_page"] = now
+        else:
+            row.pop("no_page", None)
+        save(data)
+    for t in titles:
+        print(f'held: search {row["id"]} "{t}": no Remote Rocketship page in 2 runs in a row: not fetched; ask the '
+              "person" if t in held_now else f'search {row["id"]} "{t}": no page in {now[t]["runs"]} run'
+              + ("s" if now[t]["runs"] > 1 else "") + ("" if not now[t].get("held") else " (held)"))
+    sys.exit(0)
 if cmd == "hold":
     if len(args) != 3 or not args[1].strip() or not args[2].strip():
         sys.exit('hold <source> "<cause>"')
@@ -474,7 +543,9 @@ elif cmd == "list":
     for r in rows:
         print(r["id"], r["site"], "|", r["query"], "| alert" if r["alert"] else f"| every {r['every_days']} days",
               "|", r.get("method", "agent"), "| last", r["last_checked"] or "never",
+              *(["| geo", r["geo"]] if r.get("geo") else []),
               *(["| gone since", r["gone"]] if r.get("gone") else []), *(["| off since", r["off"]] if r.get("off") else []),
+              *[f'| held: "{t}" since {since}' for t, since in sorted(held_titles(r).items())],
               *(["|", r["note"]] if r.get("note") else []))
 elif cmd == "due" and "--json" in args:
     # --since <date[Thh:mm]>: a script search read since then counts as due too, so a window given by hand reaches it.
@@ -511,6 +582,9 @@ elif cmd == "due":
         how = f"gmail: {r['gmail']}" if r["alert"] else f"script: {r['source']}" if r.get("method") == "script" else "no alert"
         out.append(("", " ".join(str(x) for x in (r["id"], r["site"], "|", r["query"], "|", how, "| last",
                                                     r["last_checked"] or "never"))))
+        for t, since in sorted(held_titles(r).items()):  # 0.88.0: a title with no page in two runs, not fetched
+            out.append(("held", f'held: search {r["id"]} "{t}" since {since}: no Remote Rocketship page in 2 runs in a '
+                                f'row; the Questions page asks the person (searches.py release {r["id"]} "{t}")'))
     state = os.path.join(jobstore.records_dir(env), "searches-due.json") if env.get("TRACKER") else ""
     now = datetime.datetime.now()
     kept = None if every or not state else xd.seen_lines(env, today.isoformat(), state)
@@ -550,6 +624,22 @@ elif cmd == "scope-ok":
     hit[0]["scope_ok"] = today.isoformat()
     save(data)
     print(f"{hit[0]['id']} {hit[0]['site']}: kept outside the scope")
+elif cmd == "set":
+    # set <id> geo=<digits>: a LinkedIn row's place id (0.88.0): its search address asks geoId=<id>, since the signed-in
+    # search page takes no place name. Found once in Chrome by the reader agent (references/sites/linkedin-search.md).
+    hit = [r for r in rows if len(args) == 3 and str(r["id"]) == args[1]]
+    if not hit:
+        sys.exit("searches.py set <id> geo=<digits>; see searches.py list")
+    key, _, value = args[2].partition("=")
+    if key != "geo":
+        sys.exit(f"set takes geo=<digits>: got {args[2]!r}")
+    if not re.fullmatch(r"[0-9]+", value):
+        sys.exit(f"geo is LinkedIn's id of a place, digits only: got {value!r}")
+    if hit[0].get("source") != "linkedin":
+        sys.exit(f"search {hit[0]['id']} {hit[0]['site']} is no LinkedIn search: geo is LinkedIn's place id")
+    hit[0]["geo"] = value
+    save(data)
+    print(f"{hit[0]['id']} {hit[0]['site']}: geo {value}")
 elif cmd == "query":
     # query <id> "<terms>": the row's terms, replaced (comma-separated; a script row needs at least one, or ROLE_TERMS).
     hit = [r for r in rows if len(args) == 3 and str(r["id"]) == args[1]]
@@ -558,6 +648,13 @@ elif cmd == "query":
     if hit[0].get("method") == "script" and not terms(args[2]) and not env.get("ROLE_TERMS"):
         sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
     hit[0]["query"] = ", ".join(t.strip() for t in args[2].split(",") if t.strip())
+    kept = hit[0].get("no_page") if isinstance(hit[0].get("no_page"), dict) else {}
+    if kept:  # 0.88.0: a title the new terms leave out has no count, held or not; one they keep is counted as it was
+        left = {t: v for t, v in kept.items() if t in terms(hit[0]["query"])}
+        if left:
+            hit[0]["no_page"] = left
+        else:
+            hit[0].pop("no_page")
     save(data)
     print(f"{hit[0]['id']} {hit[0]['site']}: {hit[0]['query'] or '(ROLE_TERMS)'}")
 elif cmd == "suggest":
@@ -723,7 +820,9 @@ elif cmd == "done":
     if not row:
         sys.exit("no such search; see searches.py list")
     found = pairs(args[2:]).get("found")
-    if found and not found.isdecimal():
+    if found is None:  # 0.88.0: before, the search was marked read with no count
+        sys.exit(cli.usage(__doc__, __file__))
+    if not found.isdecimal():
         sys.exit(f"found is a number: got {found!r}")
     # Date and time: the next run's window starts here (collect_postings.py), not at the start of the day.
     row["last_checked"] = (f"{as_of}T12:00" if as_of else datetime.datetime.now().strftime("%Y-%m-%dT%H:%M"))
@@ -804,5 +903,7 @@ elif cmd == "seen":
                 links = [line.strip() for line in f if line.strip()]
         except (OSError, ValueError) as e:
             sys.exit(f"seen: cannot read {links[1]}: {type(e).__name__}")
+    elif not links:  # 0.88.0: before, nothing was printed, which reads as an answer
+        sys.exit(cli.usage(__doc__, __file__))
     for url in links:
         print("known" if key_of(url) in known else "new", url)

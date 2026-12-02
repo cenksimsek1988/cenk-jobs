@@ -4,7 +4,7 @@ python -I cheat_sheet.py <job id> [step=<n>] [spot=top|bottom|left|right|corner]
     writes cheat-sheet-wide.html in the step's folder, from that folder's keywords.md (the keyword sheet for the
     call; cheat-sheet.md is the study sheet read before it), and prints its path.
     step=<n>: the step's number in PIPELINE (1 is the first); without it, the first step that is not done, not
-    cancelled and dated today or later, else the last one.
+    cancelled, not marked not held, and dated today or later, else the last one.
     spot=: where the page sits on its screen; it sets the columns: top or bottom half 3, left or right side 1, a
     corner (top right) 2. Given once, it is written to CHEAT_SHEET_SPOT in job-search.env (default: top).
     call=<n>: the monitor that holds the call, numbered as --monitors prints them; given once, it is written to
@@ -34,7 +34,7 @@ import appview as av  # noqa: E402
 from build_cv import chrome_of  # noqa: E402  (one lookup for the CVs, the letters and this page)
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import pipeline_entry, step_done  # noqa: E402
+from trackerlib import pipeline_entry, step_closed  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -97,13 +97,14 @@ def job_folder(root, job_id, row_name="", fixed="", keyed=False):
 
 
 def pick_step(steps, wanted, today):
-    """The step's number (1..): the one asked for, else the next one not done or cancelled, else the last."""
+    """The step's number (1..): the one asked for, else the next one not closed (done, cancelled, not held), else
+    the last."""
     if wanted:
         if not (wanted.isascii() and wanted.isdigit()) or not 1 <= int(wanted) <= len(steps):
             sys.exit(f"step is a number from 1 to {len(steps)}")
         return int(wanted)
     coming = [n for n, s in enumerate(steps, 1)
-              if not s.get("cancelled") and not step_done(s) and max(str(s.get("date") or "")[:10],
+              if not step_closed(s) and max(str(s.get("date") or "")[:10],
                                                                     str(s.get("due") or "")[:10]) >= today]
     return coming[0] if coming else len(steps)
 
@@ -270,7 +271,7 @@ def main():
     body = "\n".join(
         '    <div class="block">' + (f"<h2>{rich(t)}</h2>" if t else "") + "".join(f"<p>{rich(x)}</p>" for x in lines)
         + "</div>" for t, lines in blocks)
-    with open(TEMPLATE, encoding="utf-8") as f:
+    with open(TEMPLATE, encoding="utf-8-sig") as f:
         page = f.read()
     parts = {"TITLE": html.escape(title), "COLUMNS": str(SPOTS[spot]), "TOP": "".join(top), "BLOCKS": body}
     page = re.sub(r"__(TITLE|COLUMNS|TOP|BLOCKS)__", lambda m: parts[m.group(1)], page)

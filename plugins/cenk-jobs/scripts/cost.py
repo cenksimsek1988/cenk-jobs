@@ -39,7 +39,7 @@ MIN_RISE = 5
 
 
 def load_table():
-    with open(TABLE, encoding="utf-8") as fh:
+    with open(TABLE, encoding="utf-8-sig") as fh:
         return json.load(fh)
 
 

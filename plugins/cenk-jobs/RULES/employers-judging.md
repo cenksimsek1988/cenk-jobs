@@ -1,6 +1,7 @@
 # cenk-jobs rules: judging an employer
 
-A part of `RULES.md`. Read for a hand check, a level to judge, a finding to record, a decision or a withdrawal. The
+A part of `RULES.md`. Read for a hand check, a level to judge, a finding to record, a decision (one verdict's
+listed companies too) or a withdrawal. The
 run's steps (the lookup order, a possible match, reviews, the shared list, running applications):
 `RULES/employers.md`.
 
@@ -37,7 +38,7 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   (`excl-own:`); by hand: `employer.py own "<name>" <category>
   <direct|indirect|none> why="<the rule>"`. No finding, no second check. Each second check keeps the fingerprint of
   the notes it judged against (`own_rules`); other notes make it due again, and the earlier one counts until then.
-  `employer.py check` lists the due ones in `recheck` and says "discuss" instead of "allow" while one is due.
+  `employer.py check "<name>"` lists the due ones in `recheck` and says "discuss" instead of "allow" while one is due.
 - **What happens** is the person's choice per category, in `EMPLOYER_RULES`: direct `exclude` / `discuss` (default) /
   `allow`; indirect `exclude` / `discuss` (default) / `warn` / `allow`; or a whole category allowed. They change any of them by
   saying so ("exclude defence companies", "indirect ties are fine there, just warn me"): write it there at
@@ -119,3 +120,11 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   employer's own site (example: `careers@` on its FAQ page), else the privacy contact on the posting; check each on
   its page, never guess an address. An employer kept only for practice, or one that already rejected the person,
   gets none.
+
+## One verdict (0.85.0)
+
+- After `employer.py one-verdict --apply` (`references/migrate.md`) a company's verdict is the records' alone, which
+  `track.py` and the folders read too. One it listed keeps its word until the person's `employer.py decide` settles
+  it: a whole decision always; a category one an allow, clear or discuss, or an exclude whose own cause it lifts,
+  never a `verifying`. A listed `override` is never settled (a whole exclude typed on it excludes at once by the
+  records; its keys wait): the override out of TRACKER_SETTINGS, one `track.py sync`, then decide.

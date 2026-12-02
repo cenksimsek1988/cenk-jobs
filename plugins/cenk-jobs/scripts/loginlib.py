@@ -25,6 +25,7 @@ the key's sha256 when the slug loses a character. Example: "Acme Careers" -> sit
 -> site:workday-acme~<8 hex>; "Müller Karriere" and "Möller Karriere" get two ids.
 """
 import copy
+import errno
 import hashlib
 import json
 import os
@@ -289,9 +290,11 @@ def content(env, data, jobs=None):
 def read(env, absent=(), jobs=None):
     """The rows of LOGINS as a plain reader read it: a missing file raises FileNotFoundError, as before; a broken one,
     or one of another shape, ends in recordlib.broken's line (SystemExit, 0.83.0); a file with no "logins" key:
-    absent (default [])."""
-    with open(env.path("LOGINS"), "rb") as fh:  # a BOM, as recordlib.load reads it
-        raw = fh.read()
+    absent (default []). The read is recordlib's (0.88.0): a file missing while another process holds its lock (a
+    write under way on a cloud drive) is waited for and read."""
+    raw = recordlib._read(env.path("LOGINS"))  # a BOM, as recordlib.load reads it
+    if raw is None:
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", env.path("LOGINS"))
     try:  # 0.83.0: a file that is no JSON object is broken's one line (a JSONDecodeError traceback in the export)
         data = recordlib.parse_object(raw)
     except ValueError as problem:

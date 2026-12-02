@@ -18,7 +18,9 @@
         none, and one line counts those jobs, with no figure. An entry also names each posting's saved text
         (text_files: {job id: file}; none on a list run), which the writer reads for a letter, and each posting's
         saved form (questions_files: {job id: file}, from the jobs' questions_file; none on a list run), which the
-        fit prompt's second version names beside the texts. No readable profile: the parts are
+        fit prompt's second version names beside the texts. A job the person answered "Prepare it unread" for (its
+        posting could not be read in two runs, 0.88.0) has prepare_unread in its jobs file and its id in unreadOk,
+        and the grade lets it on unread. No readable profile: the parts are
         written without the person's facts and stderr says so once, as career_view.py facts does. A part's file
         that cannot be written: one line and exit 1. Example: "form.json: cannot be written (PermissionError)". A
         run that prepares applications (not --list, not screens alone) with no CV version built (career_view.py cvs
@@ -56,7 +58,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import paylib  # noqa: E402
-from trackerlib import companies as tracker_jobs  # noqa: E402
+from trackerlib import companies as tracker_jobs, unread_answers  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -64,7 +66,7 @@ if __name__ == "__main__":
 
 KEEP = ("label", "action", "indirect", "custom", "notes")
 PARTS = ("screen", "facts", "fit", "form", "letter", "review")  # career_view.py's parts, each an args key <part>Record
-SCREEN_AGE_DAYS = 90  # a full check before a hiring step older than this runs again (approved 20 Nov 2026)
+from trackerlib import SCREEN_AGE_DAYS, screen_fresh, screened_on  # noqa: E402,F401  (one rule with track.py step)
 
 
 def with_typed(job, unread):
@@ -128,7 +130,7 @@ def run(env, script, *more):
     """The called script's output; what it says on stderr is passed on (example: career_view.py cvs's "no PDF for 2
     Backend Lead.json: ... left out"). The child prints UTF-8 (-X utf8) whatever the code page; no output read is a
     failed call."""
-    res = subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, script), *more, "--env", env.file],
+    res = subprocess.run(cli.child(os.path.join(HERE, script), *more, "--env", env.file),
                          capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode or res.stdout is None:
         sys.exit(f"{script} {' '.join(more[:1])} failed: {(res.stderr or 'no output read').strip()[-300:]}")
@@ -152,8 +154,10 @@ def read_json(path, what):
 def draft_answers(env):
     try:
         import profilelib as pl
-        return str(pl.setting(pl.load(env), "draft_answers", "no")).lower() == "yes"
-    except Exception as problem:  # noqa: BLE001 - no readable profile: the setting counts as unset, so "no"
+        # The strict get (0.88.0): true or false, a stored "yes" read as true (before: only the text "yes" counted,
+        # so a stored true turned drafts off)
+        return pl.setting(pl.load(env), "cenk-jobs", "draft_answers") is True
+    except Exception as problem:  # noqa: BLE001 - no readable profile or setting: drafts off, said on stderr
         print(f"draft_answers not read ({problem}): drafts off for this run", file=sys.stderr)
         return False
 
@@ -185,12 +189,29 @@ def main():
         sys.stdout.reconfigure(errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)
     slash = lambda p: p.replace(os.sep, "/")  # noqa: E731
+    unread_ok = []  # the jobs the person asked to prepare unread (0.88.0)
     if opts.get("--search"):
         search = os.path.abspath(opts["--search"])
         out_dir = os.path.dirname(search)
         found = read_json(search, "--search").get("companies") or []
         if not isinstance(found, list) or not all(isinstance(c, dict) for c in found):
             sys.exit(f"--search {search}: its companies are not a list of objects")
+        # A posting's text saved after the search file was written (0.88.0: fetch_jd.py --missing, or the session with
+        # --posting --text from the reader's hand-back) is its text_file, as one the collector saved is. A job the
+        # person answered "Prepare it unread" for (trackerlib.unread_answers) is marked prepare_unread and named in
+        # unreadOk: the fit check takes it from its title and card, and the grade lets it on unread.
+        import fetch_jd
+        answers = unread_answers(env)
+        if answers["broken"]:
+            print(f"{answers['broken']}: no answer to \"Prepare it unread\" read", file=sys.stderr)
+        for c in found:
+            for j in c.get("jobs") if isinstance(c.get("jobs"), list) else []:
+                if isinstance(j, dict) and j.get("id") and not j.get("text_file") \
+                        and os.path.isfile(fetch_jd.posting_file(env, j["id"])):
+                    j["text_file"] = slash(fetch_jd.posting_file(env, j["id"]))
+                if isinstance(j, dict) and str(j.get("id") or "") in answers["apply"]:
+                    j["prepare_unread"] = True
+                    unread_ok.append(str(j["id"]))
     else:
         search, out_dir, found = "", os.path.abspath(opts["--out"]), []
         os.makedirs(out_dir, exist_ok=True)
@@ -279,14 +300,10 @@ def main():
         passed.append(entry)
 
     # The full check before a first hiring step (--screen): once per employer, by the date track.py sync keeps.
-    screened = {c.get("name"): c.get("screened") for c in st.tracker().get("companies", [])}
+    held = st.tracker()
     for name in screens:
-        when = str(screened.get(name) or "")[:10]
-        try:
-            age = (datetime.date.today() - datetime.date.fromisoformat(when)).days if when else None
-        except ValueError:
-            age = None  # an unreadable date: the check runs again
-        if age is not None and age <= SCREEN_AGE_DAYS:
+        when = screened_on(held, name)
+        if screen_fresh(when, datetime.date.today().isoformat()):  # an unreadable date: the check runs again
             print(f"screened on {when}: {name}")
             continue
         view = el.check_view(env, name, rule_set, employers=employers)
@@ -319,7 +336,7 @@ def main():
     result = {
         "person": opts.get("--person") or pl.person(env)["name"],
         "masterRecord": slash(env.path("MASTER_RECORD")), "envFile": slash(os.path.abspath(env.file)),
-        "scripts": slash(HERE), "python": slash(sys.executable),
+        "scripts": slash(HERE), "python": slash(sys.executable),  # the workflow's PY: -I -B -X utf8 (cli.child)
         "searchFile": slash(search), "outDir": slash(out_dir),
         "bodiesDir": slash(env.path("LETTER_BODIES_DIR")), "lettersDir": slash(env.path("LETTERS_DIR")), "tag": tag,
         **{scope + "Record": slash(parts[scope]) for scope in PARTS},
@@ -331,6 +348,8 @@ def main():
     clues = env.path("FIT_CLUES") if env.get("FIT_CLUES") else os.path.join(env.home, "apply", "fit-clues.md")
     if os.path.isfile(clues):
         result["fitClues"] = slash(clues)  # feedback.py clues: earlier replies, read by the fit check
+    if unread_ok:
+        result["unreadOk"] = unread_ok  # the person answered "Prepare it unread": the grade lets these on
     if listed:
         result.update(apply="list", letters="never", draftAnswers=False, models={})
     if opts.get("--fit-model"):
@@ -346,7 +365,7 @@ def main():
               "not one amount, one currency and one period; the form step rounds it with fx.py")
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")
     if opts.get("--script"):
-        with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8") as fh:
+        with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8-sig") as fh:
             funnel = fh.read()
         marker = "\nconst A = args\n"
         if marker not in funnel:

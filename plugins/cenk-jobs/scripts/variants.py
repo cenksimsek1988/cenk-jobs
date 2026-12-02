@@ -220,11 +220,12 @@ PROBLEM_CUT = 200
 RUN_HOURS = 6  # a run started this long ago with no end row did not finish (run.py start, the export, open_run)
 
 
-def problem_text(env, text):
+def problem_text(env, text, cut=PROBLEM_CUT):
     """A problem's text as logged and shown: one line, pay figures and the home folder masked (run.py's hide), cut at
-    PROBLEM_CUT characters with "...". Example: "C:\\Users\\jane\\x.json gone" -> "~\\x.json gone"."""
+    PROBLEM_CUT characters with "..." (cut=0: not cut, a standing row that names each of its lines). Example:
+    "<home>/x.json gone" -> "~/x.json gone" (<home>: the person's own)."""
     text = no_pay(recordlib.hide(env, " ".join(str(text or "").split())))
-    return text if len(text) <= PROBLEM_CUT else text[:PROBLEM_CUT - 3].rstrip() + "..."
+    return text if not cut or len(text) <= cut else text[:cut - 3].rstrip() + "..."
 
 
 def open_run(rows, now=None):
@@ -264,10 +265,11 @@ def problem_line(row):
     return f"{part['step']}: {part['what']}" + (f" -> {part['do']}" if part["do"] else "")
 
 
-def log_problem(env, step, what, do="", key="", force=False):
+def log_problem(env, step, what, do="", key="", force=False, lines=None):
     """One problem row in the open run (force: the run's end row is written already, run.py finish's own lines).
     Returns the run's problem count, or None when no run is open (nothing written). A keyed row equal to the run's
-    last one of that key is not written again."""
+    last one of that key is not written again. lines (0.88.0): a standing row's {key: text} of the lines it stands
+    for, kept on the row ("lines"), its what not cut (it names each one)."""
     rows = usage_rows(env)[1]
     start = open_run(rows)
     if start is None and force:
@@ -275,25 +277,68 @@ def log_problem(env, step, what, do="", key="", force=False):
     if start is None:
         return None
     row = {"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "event": "problem",
-           "in": step_word(step), "what": problem_text(env, what)}
+           "in": step_word(step), "what": problem_text(env, what, 0 if lines else PROBLEM_CUT)}
     row.update({"do": problem_text(env, do)} if do else {})
     row.update({"key": key} if key else {})
+    row.update({"lines": dict(lines)} if lines else {})
     row.update({"session": start["session"]} if start.get("session") else {})
     mine = run_problems(rows)
     if key:
         begun = next(n for n, r in enumerate(rows) if r is start)
         same = [r for r in rows[begun + 1:] if r.get("event") == "problem" and r.get("key") == key]
-        if (same[-1].get("what") if same else "") == row["what"]:
+        if ((same[-1].get("what"), same[-1].get("lines")) if same else ("", None)) == (row["what"], row.get("lines")) \
+                or (not same and not row["what"]):
             return len(mine)  # the run holds this already (or nothing to clear)
     append_row(env, row)
     return len(run_problems(rows + [row]))
 
 
-def note(env, step, what, do="", key="", force=False):
+def last_run_lines(rows):
+    """{key: text} of the problems the last run before this one logged (the run between the last two "run started"
+    rows): each key's last row, and each standing row's own lines (0.88.0). A cleared key (an empty what) holds none.
+    Example: {"setup: WARN Setting draft_answers": "WARN Setting draft_answers - not set, ..."}."""
+    starts = [n for n, r in enumerate(rows) if r.get("step") == "run" and r.get("result") == "started"]
+    if len(starts) < 2:
+        return {}
+    last = {}
+    for r in rows[starts[-2] + 1:starts[-1]]:
+        if r.get("event") == "problem" and isinstance(r.get("key"), str) and r["key"]:
+            last[r["key"]] = r
+    out = {}
+    for key, r in last.items():
+        held = r.get("lines") if isinstance(r.get("lines"), dict) else {}
+        if r.get("what"):
+            out.update({str(k): str(v) for k, v in held.items()} if held else {key: str(r["what"])})
+    return out
+
+
+def log_lines(env, step, lines, standing_key, standing, do, force=False):
+    """A step's lines as problems of the run (0.88.0): lines [(key, text, fix)]. A line the last run's rows hold with
+    the same key and the same text (last_run_lines) is standing: all the standing ones are ONE row (standing_key),
+    its what standing(<their (key, text)>), its do the step's fix; every other line (new, or its text changed) is a
+    row of its own, keyed, with its own fix. A line that was standing and is gone: no row (the standing row is
+    written again without it; none left: it is cleared). The first run after a change of keys has no last run with
+    them: each line is new, once. Returns the standing keys. Example: run 1 logs 5 WARN lines; run 2 with the same 5:
+    one row "5 standing warnings: ..."."""
+    try:
+        before = last_run_lines(usage_rows(env)[1])
+    except (OSError, ValueError) as fault:
+        before = {}
+        print(f"standing lines not read ({type(fault).__name__}): each line its own row", file=sys.stderr)
+    stand = [(key, text) for key, text, _ in lines if text and before.get(key) == problem_text(env, text)]
+    for key, text, fix in lines:
+        if (key, text) not in stand:
+            note(env, step, text, fix, key=key, force=force)
+    note(env, step, standing(stand) if stand else "", do if stand else "", key=standing_key, force=force,
+         lines={key: problem_text(env, text) for key, text in stand} or None)
+    return [key for key, _ in stand]
+
+
+def note(env, step, what, do="", key="", force=False, lines=None):
     """log_problem for a script that goes on whatever happens: a row that cannot be written is one line on stderr
     ("problem not logged (PermissionError): <what>"), never a stop. Returns log_problem's answer, or None."""
     try:
-        count = log_problem(env, step, what, do, key, force)
+        count = log_problem(env, step, what, do, key, force, lines)
     except (OSError, ValueError, SystemExit) as fault:
         kind = type(fault).__name__ if not isinstance(fault, SystemExit) else problem_text(env, fault.code)
         print(f"problem not logged ({kind}): {problem_text(env, what)}", file=sys.stderr)

@@ -1733,6 +1733,34 @@ def excluded_site(site, excluded, companies=()):
     return hits[0] if all(hits) else None
 
 
+def findings(env, name, rule_set=None):
+    """(verdict, asks, warns) of an employer for the person: its verdict (decide), the findings their rules leave to
+    them (discuss; else its middle state, middle_ask) and the ones they say warn for, each {cat, label, level, fact,
+    src}: a check that counts (flagged, with its source), in a category no decision of theirs covers. One rule for the
+    dashboard's rows and track.py step add's warned booking (0.88.0). Example: Acme, defence indirect, the rules'
+    indirect "warn": ("allow", [], [{"cat": "defence", "label": "Defence industry", "level": "indirect", ...}])."""
+    r = rule_set or rules(env)
+    checks = lookup(env, name, facts="flagged")
+    verdict, _ = decide(env, name, checks, r)
+    asks, warns = [], []
+    decided = decisions_in_force(env, name)[1]
+    for cat, k in checks.items():
+        s = r["categories"].get(cat)
+        if not counts(k) or s is None or cat in decided:  # counts first: a check that is no object (0.81.1)
+            continue
+        level = level_of(k)  # the second check's own level when there is one, as questions.py reads it
+        if level == "none":
+            continue
+        act = act_for(s, level)  # "ask" for an undecided level: neither a wait nor a warning here
+        item = {"cat": cat, "label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
+                "src": k.get("source_url", "")}
+        (asks if act == "discuss" else warns if act == "warn" else []).append(item)
+    if verdict == "discuss" and not asks:  # 0.85.0, the middle state: as questions.py asks (middle_ask)
+        asks = [{"cat": a["cat"], "label": a["label"], "level": a["level"], "fact": a["fact"], "src": a["source"]}
+                for a in middle_ask(env, name, r)[1]]
+    return verdict, asks, warns
+
+
 def decide(env, name, checks, rule_set=None, held=True):
     """(verdict, reasons) from the person's rules: exclude | discuss | allow. A 'warn' reason comes with allow, and
     so does an 'ask' reason (a finding whose level is undecided): the person is asked, nothing waits. The person's

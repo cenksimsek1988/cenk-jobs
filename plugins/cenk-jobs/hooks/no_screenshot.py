@@ -26,6 +26,7 @@ import re
 import sys
 
 BLOCKED = ("screenshot", "zoom")
+JOB = "Job search \u00b7 "  # the plugin's prefix, as its calendar events carry it
 READ_INSTEAD = ("read the page with find, read_page (filter: interactive, max_chars 5000) or javascript_tool "
                 "returning JSON (RULES.md, \"Claude in Chrome\").")
 
@@ -82,19 +83,23 @@ def readable_folder(raw):
 
 
 def reason_for(tool):
-    """The deny text: the desktop's tools have no page to read."""
+    """The deny text, after the plugin's own prefix (JOB): the desktop's tools have no page to read."""
     if str(tool or "").startswith("mcp__computer-use__"):
-        return ("No screenshot or zoom of the desktop in a job-search session: read the app's text with its own tool "
-                "or files, or ask the person (RULES.md, \"Claude in Chrome\").")
-    return "No screenshot or zoom in a job-search session: " + READ_INSTEAD
+        return (JOB + "no screenshot or zoom of the desktop in a job-search session: read the app's text with its own "
+                "tool or files, or ask the person (RULES.md, \"Claude in Chrome\").")
+    return JOB + "no screenshot or zoom in a job-search session: " + READ_INSTEAD
 
 
 def deny(reason):
+    """The deny line, its text as it is (the prefix's middle dot itself, no escape): main set the output to UTF-8."""
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": reason}}))
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console never cuts the deny line
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     if not any(word in raw.lower() for word in BLOCKED):
         return  # most calls are clicks and typing: no parse
@@ -105,7 +110,7 @@ def main():
             deny(reason_for(data.get("tool_name")))
     except Exception:  # noqa: BLE001 - fails closed in a job-search session: what could be read says it is one
         if in_main_folder(readable_folder(raw)):
-            deny("This call names a screenshot or zoom and could not be read, so it is denied in a job-search "
+            deny(JOB + "this call names a screenshot or zoom and could not be read, so it is denied in a job-search "
                  "session: read the page's or the app's text instead (RULES.md, \"Claude in Chrome\").")
 
 

@@ -61,4 +61,5 @@ nobody asked for.
 - An approved letter: its body in `LETTER_BODIES_DIR` as `<job id>.txt` (paragraphs split by a blank line, from the
   greeting to the sign-off line); its PDF is built on the day it is sent (`make_letter_pdf.py`).
 - Then the hand-off, by `../../references/handoff.md` (checked: `records.py apply <file> --check`), and say what
-  was done: the text approved or still open, and where it is.
+  was done: the text approved or still open, and where it is. Then its Problems (RULES.md). Example: "posting: Acme's
+  page did not load; the draft uses its saved text; check the question's words on the form."

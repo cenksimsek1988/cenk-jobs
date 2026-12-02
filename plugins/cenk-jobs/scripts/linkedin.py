@@ -1,16 +1,38 @@
-"""LinkedIn searches, read in the person's signed-in Chrome (0.50.3): no script reads LinkedIn. The session opens each
-address this prints, reads the list and each posting's text in the list's detail view, and saves the row's page as
-<dir>/<row id>.json; collect_postings.py --linkedin <dir> then takes them in (references/sites/linkedin-search.md).
+"""LinkedIn searches, read in the person's signed-in Chrome (0.50.3): no script reads LinkedIn. A reader agent
+(agents/reader.md, 0.88.0) opens each address this prints, checks the place and the geoId the page shows, reads the
+cards and each posting's text and hands back what it read; the session writes that hand-back to a file and saves it
+with linkedin.py save as <dir>/<row id>.json; collect_postings.py --linkedin <dir> then takes them in
+(references/sites/linkedin-search.md).
 
-python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>]
-    one line per due LinkedIn search: <row id> | <site> | <address> | <file to save>; at most PAGES (10) a run, the
-    rest named and left due. The address asks for the row's terms (else ROLE_TERMS) joined with OR, its place, the
-    remote filter for mode=remote, newest first, since 2 hours (MARGIN) before the row's last read (a row never read:
-    the window's start it still owes, else the start of the last finished run, else 7 days back; --since as
-    collect_postings.py). A held LinkedIn (searches.py hold) prints its cause and no address.
+python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n>]
+    one line per due LinkedIn search: <row id> | <site> | <address> | <file to save> | <place>; at most PAGES (10)
+    a run, the rest named and left due. --done: the LinkedIn pages read in this run so far (the hand-backs counted),
+    taken off the 10: a plan after the needs geo lines (below) passes no page over the run's 10; 10 or more: no
+    page, "every page of this run is read". The address is the signed-in search page (/jobs/search-results/): the
+    row's terms (else ROLE_TERMS) joined with OR, geoId=<the row's geo> (searches.py set <id> geo=<digits>), newest
+    first, since 2 hours (MARGIN) before the row's last read (a row never read: the window's start it still owes,
+    else the start of the last finished run, else 7 days back; --since as collect_postings.py). No place name and no
+    remote filter: that page takes neither, so the place is the reader's to check on the page, and each card's place
+    decides a remote row's postings, as for the other sources. A row with no geo: <row id> | needs geo | <place>, no
+    address (the reader finds the id; it counts as a page). A held LinkedIn (searches.py hold) prints its cause and
+    no address.
+python -I linkedin.py save <hand-back file> --dir <dir>
+    the reader's hand-back of one search line, written to a file by the session: {"row": <row id>, "place": <the
+    place the page showed>, "geo": <its geoId, or "">, "postings": [{id, title, company, place, date, text}]},
+    checked and saved as <dir>/<row id>.json, each posting's keys only; prints "saved: 12 25 cards 9 texts -> <file>".
+    Another shape, a row of no LinkedIn search, an id or a geo that is no number: one line, exit 1, nothing written.
 python -I linkedin.py wait
-    waits a random GAP_MIN to GAP_MAX seconds (8 to 20) and prints it: between two LinkedIn pages, and between two
-    postings' texts.
+    waits a random GAP_MIN to GAP_MAX seconds (8 to 20) and prints it: the session's gap between two readers (a
+    reader waits between its own pages and postings with a page script), and between two LinkedIn conversations.
+python -I linkedin.py messages <conversation id>=<time> [...]
+    LinkedIn messages from people (0.88.0), read each run in the person's signed-in Chrome (references/sites/
+    linkedin-messages.md): per conversation its newest message's time (YYYY-MM-DDTHH:MM) as the inbox shows it,
+    "new <id>" when it is later than the last one handled (or none was), else "handled <id>"; then a count line.
+    Writes nothing. Example: messages 2-AbC=2026-12-01T09:30 -> "new 2-AbC", "1 new, 0 handled".
+python -I linkedin.py handled <conversation id> <time>
+    a conversation handled up to that message (a step, an outcome, a reply drafted for the person): its time kept
+    in linkedin-messages.json beside the tracker ({"conversations": {id: {"last": time, "on": date}}}), so the next
+    run reads only newer ones; an earlier time than the one kept changes nothing.
 At most PAGES search pages and TEXTS (60) posting texts a run, then the session stops LinkedIn and says so.
 Example: linkedin.py plan --dir C:/Users/me/job-search/apply/linkedin/2026-11-27
 Add --env <job-search.env> anywhere to pick the env file.
@@ -19,6 +41,7 @@ import datetime
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.parse
@@ -26,7 +49,9 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import collect_postings as cp  # noqa: E402
+import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import recordlib  # noqa: E402
 from trackerlib import terms  # noqa: E402
 import cli  # noqa: E402
 
@@ -38,15 +63,18 @@ PAGES, TEXTS = 10, 60  # a run's LinkedIn reads in Chrome (the person's choice, 
 # and the page is opened after plan (30 Nov 2026: 20 to 60 minutes a run fell between two pages). seen drops the known.
 MARGIN = 2 * 3600
 GAP_MIN, GAP_MAX = 8.0, 20.0  # seconds between two reads, random: a signed-in account is read like a person reads
-SEARCH = "https://www.linkedin.com/jobs/search/?{query}"
+# The signed-in search page (30 Nov 2026): it takes no location= (another country's results came) and drops f_WT;
+# geoId= names the place. Its place is also picked on the page (lesson of 2 Dec), which the reader checks.
+SEARCH = "https://www.linkedin.com/jobs/search-results/?{query}"
 
 
 def address(row, start, words):
-    """The row's search page in a signed-in browser. Example: keywords '"engineering manager" OR CTO', location Rome,
-    the last 28 hours (26 since the last read, 2 of MARGIN), newest first."""
+    """The row's search page in a signed-in browser: its geo as geoId, never a place name or a remote filter. Example:
+    keywords '"engineering manager" OR CTO', geoId 103350119, the last 28 hours (26 since the last read, 2 of
+    MARGIN), newest first."""
     seconds = max(3600, int((datetime.datetime.now() - start).total_seconds()) + MARGIN)
-    query = {"keywords": cp.linkedin_keywords(list(words)), "location": row.get("place", ""),
-             **({"f_WT": "2"} if row.get("mode") == "remote" else {}), "f_TPR": f"r{seconds}", "sortBy": "DD"}
+    query = {"keywords": cp.linkedin_keywords(list(words)), **({"geoId": row["geo"]} if row.get("geo") else {}),
+             "f_TPR": f"r{seconds}", "sortBy": "DD"}
     return SEARCH.format(query=urllib.parse.urlencode(query))
 
 
@@ -55,10 +83,111 @@ def holds(env):
     return cp.saved_searches(env)[1]
 
 
+MESSAGES = "linkedin-messages.json"  # beside the tracker: the conversations handled, by id (0.88.0)
+CONVERSATION = re.compile(r"[\w.:-]{1,200}")  # a conversation's id from its link (/messaging/thread/<id>/)
+
+
+def a_time(value):
+    """A message's time as kept, YYYY-MM-DDTHH:MM; one line and exit 1 for another form."""
+    try:
+        return datetime.datetime.fromisoformat(value.strip()[:16]).strftime("%Y-%m-%dT%H:%M")
+    except ValueError:
+        sys.exit(f"a message's time is YYYY-MM-DDTHH:MM: got {value[:40]!r}")
+
+
+def handled_file(env):
+    """(path, {id: {"last", "on"}}) of the conversations handled; {} for no file yet. A file that is no such record
+    is one line, exit 1, nothing written."""
+    path = os.path.join(jobstore.records_dir(env), MESSAGES)
+    if not os.path.exists(path):
+        return path, {}
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as fault:
+        sys.exit(f"{recordlib.shown(env, path)}: not readable ({type(fault).__name__}): nothing read")
+    held = data.get("conversations") if isinstance(data, dict) else None
+    if not isinstance(held, dict):
+        sys.exit(f'{recordlib.shown(env, path)}: no "conversations" object: nothing read')
+    return path, held
+
+
+def messages(env, pairs):
+    """linkedin.py messages: "new <id>" or "handled <id>" per conversation, then the counts; writes nothing."""
+    seen = []
+    for pair in pairs:
+        cid, eq, when = pair.partition("=")
+        if not eq or not CONVERSATION.fullmatch(cid):
+            sys.exit(cli.usage(__doc__, __file__))
+        seen.append((cid, a_time(when)))
+    kept = handled_file(env)[1]
+    new = [cid for cid, when in seen if when > str((kept.get(cid) or {}).get("last") or "")]
+    for cid, _ in seen:
+        print(("new " if cid in new else "handled ") + cid)
+    print(f"{len(new)} new, {len(seen) - len(new)} handled")
+
+
+def handled(env, cid, when):
+    """linkedin.py handled: the conversation's last handled message, one write under the file's lock."""
+    if not CONVERSATION.fullmatch(cid):
+        sys.exit(cli.usage(__doc__, __file__))
+    when = a_time(when)
+    path = os.path.join(jobstore.records_dir(env), MESSAGES)
+    with recordlib.locked(env, path):
+        _, kept = handled_file(env)
+        if str((kept.get(cid) or {}).get("last") or "") >= when:
+            print(f"{cid}: handled up to {kept[cid]['last']} already: nothing written")
+            return
+        kept[cid] = {"last": when, "on": datetime.date.today().isoformat()}
+        recordlib.write_file(path, json.dumps({"_about": "LinkedIn conversations handled, by id: the last message "
+                                               "handled (linkedin.py handled).", "conversations": kept},
+                                              ensure_ascii=False, indent=1) + "\n")
+    print(f"{cid}: handled up to {when}")
+
+
+DIGITS = re.compile(r"[0-9]+")
+CARD_KEYS = ("title", "company", "place", "date", "text")  # a posting's keys besides its id, as the collector reads
+
+
+def save(env, path, folder):
+    """linkedin.py save: the reader's hand-back (the docstring's shape) as the row's page, after every check; one line
+    for a fault, nothing written. Example: {"row": 12, "place": "Rome, Lazio, Italy", "geo": "103350119", "postings":
+    [{"id": "4123456789", "title": "Backend Engineer", "company": "Acme", ...}]} -> <dir>/12.json."""
+    import recordlib
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            hand = json.load(fh)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"save: {path} is not readable as JSON ({type(problem).__name__}): nothing written")
+    if not isinstance(hand, dict) or not isinstance(hand.get("postings"), list):
+        sys.exit(f'save: {path} is not a reader\'s hand-back ({{"row", "place", "geo", "postings": [...]}}): '
+                 "nothing written")
+    row = hand.get("row")
+    if isinstance(row, bool) or not (isinstance(row, int) or isinstance(row, str) and DIGITS.fullmatch(row)):
+        sys.exit(f"save: row is a search id, a number: got {row!r}: nothing written")
+    if int(row) not in {r.get("id") for r in cp.saved_searches(env)[0] if r.get("source") == "linkedin"}:
+        sys.exit(f"save: no LinkedIn search {int(row)} (searches.py list): nothing written")
+    geo = hand.get("geo") if hand.get("geo") is not None else ""
+    if not (isinstance(geo, str) and (geo == "" or DIGITS.fullmatch(geo))):
+        sys.exit(f"save: geo is LinkedIn's id of a place, digits only: got {geo!r}: nothing written")
+    postings = []
+    for p in hand["postings"]:
+        card = str(p.get("id") or "") if isinstance(p, dict) else ""
+        if not re.fullmatch(r"[0-9]{6,}", card):
+            sys.exit(f"save: a posting's id is LinkedIn's number of the job: got {card or p!r}: nothing written")
+        postings.append({"id": card, **{k: str(p.get(k) if p.get(k) is not None else "") for k in CARD_KEYS}})
+    page = {"place": str(hand.get("place") or ""), "geo": geo, "postings": postings}
+    target = os.path.join(folder, f"{int(row)}.json")
+    os.makedirs(folder, exist_ok=True)
+    recordlib.write_file(target, json.dumps(page, ensure_ascii=False, indent=1) + "\n")
+    texts = sum(1 for p in postings if p["text"].strip())
+    print(f"saved: {int(row)} {len(postings)} cards {texts} texts -> {target.replace(os.sep, '/')}")
+
+
 def main():
     args = sys.argv[1:]
     opts = {}
-    for flag in ("--env", "--dir", "--since"):
+    for flag in ("--env", "--dir", "--since", "--done"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -70,11 +199,30 @@ def main():
         time.sleep(gap)
         print(f"waited {gap:.1f} s")
         return
-    if args != ["plan"] or not opts.get("--dir"):
-        sys.exit(cli.usage(__doc__, __file__))
+    if args[:1] in (["messages"], ["handled"]):
+        if (args[0] == "messages" and len(args) < 2) or (args[0] == "handled" and len(args) != 3) \
+                or any(opts.get(f) for f in ("--dir", "--since", "--done")):
+            sys.exit(cli.usage(__doc__, __file__))
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(errors="replace")
+        env = jsenv.load(opts.get("--env"), __file__)
+        if args[0] == "messages":
+            messages(env, args[1:])
+        else:
+            handled(env, args[1], args[2])
+        return
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    if len(args) == 2 and args[0] == "save" and opts.get("--dir"):
+        return save(jsenv.load(opts.get("--env"), __file__), args[1], os.path.abspath(opts["--dir"]))
+    if args != ["plan"] or not opts.get("--dir"):
+        sys.exit(cli.usage(__doc__, __file__))
+    done = opts.get("--done", "0")
+    if not DIGITS.fullmatch(done):
+        sys.exit(f"--done takes the LinkedIn pages read in this run so far, a whole number: got {done!r}")
+    pages = max(PAGES - int(done), 0)  # the run's pages left
     env = jsenv.load(opts.get("--env"), __file__)
     cp.ENV = env
     held = holds(env).get("linkedin")
@@ -92,14 +240,19 @@ def main():
     rows.sort(key=cp.rank)
     role_terms = terms(env.get("ROLE_TERMS"))
     folder = os.path.abspath(opts["--dir"])
-    planned = 0
+    planned = needs = 0
     for row in rows:
         words = terms(row.get("query")) or role_terms
         if not words:
             print(f"{row['id']} | {row['site']}: no terms and no ROLE_TERMS: skipped; it stays due")
             continue
-        if planned >= PAGES:
+        if planned + needs >= pages:
             print(f"{row['id']} | {row['site']}: stays due ({PAGES} LinkedIn pages a run)")
+            continue
+        place = " ".join(str(row.get("place") or "").split())  # one line, whatever the row holds
+        if not row.get("geo"):
+            needs += 1  # the reader opens LinkedIn's search page to find the place's id: a page too
+            print(f"{row['id']} | needs geo | {place}")
             continue
         last = row.get("last_checked") or ""
         start = cp.owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start)
@@ -107,12 +260,17 @@ def main():
             start = run_start
         planned += 1
         target = os.path.join(folder, f"{row['id']}.json").replace(os.sep, "/")
-        print(f"{row['id']} | {row['site']} | {address(row, start, words)} | {target}")
+        print(f"{row['id']} | {row['site']} | {address(row, start, words)} | {target} | {place}")
     if planned:
         os.makedirs(folder, exist_ok=True)
         print(f"{planned} LinkedIn pages to read in Chrome; at most {TEXTS} posting texts; linkedin.py wait between "
               f"two reads; then collect_postings.py --linkedin {folder.replace(os.sep, '/')}")
-    else:
+    if needs:
+        print(f"{needs} LinkedIn rows need their place id first (needs geo): the reader finds each, the session saves "
+              "it with searches.py set <id> geo=<digits>; then linkedin.py plan --done <the pages read so far>")
+    if not pages and rows:
+        print(f"every page of this run is read ({PAGES} LinkedIn pages a run): the rest stay due")
+    elif not planned and not needs:
         print("no LinkedIn search due")
 
 

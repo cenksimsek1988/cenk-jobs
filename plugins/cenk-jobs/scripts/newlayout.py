@@ -39,7 +39,7 @@ both a job and a processes item, ends a read with one line (RowShape; records.py
     import newlayout as nl
     form = nl.to_form("J7", stored)          # Form(employer, row, entry, own, prep_hash)
     assert nl.to_stored(form) == stored
-    report = nl.convert(old_store, "C:/t/twin/apply")   # {"jobs": 12, "prep": 9, ..., "not_carried": [...]}
+    report = nl.convert(old_store, "twin/apply")        # {"jobs": 12, "prep": 9, ..., "not_carried": [...]}
 """
 import collections
 import copy
@@ -1127,8 +1127,7 @@ def archivable(data, today):
     for job_id, stored in rows.items():
         entry = trackerlib.pipeline_entry(pipeline, job_id)
         coming = entry.get("stage") not in trackerlib.ENDED_STAGE and any(
-            isinstance(s, dict) and not trackerlib.step_done(s) and not s.get("cancelled") for s in entry.get("steps")
-            or [])
+            isinstance(s, dict) and not trackerlib.step_closed(s) for s in entry.get("steps") or [])
         if stored.get("todo") or coming or job_id in pairs:
             continue
         form_row = to_form(job_id, stored).row

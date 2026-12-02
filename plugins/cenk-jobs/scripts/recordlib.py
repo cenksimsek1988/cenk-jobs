@@ -30,7 +30,9 @@ written", exit 1. A replace another program blocks (Windows: the file held open)
 "STALE: ... cannot be written now ...: not written; written: <the files of this write already replaced>", exit 3;
 another fault of a replace: its line, exit 1. A killed writer's tmp is removed by the next write of the file. The
 check and the write hold the file's lock (locked, below): a second writer waits, then reads the moved base and ends
-STALE; the system frees a killed writer's lock; the empty <file>.lock stays beside the record. A changes.jsonl held
+STALE; the system frees a killed writer's lock; the empty <file>.lock stays beside the record. A read that finds no
+file while another process holds that lock (a replace on Google Drive for desktop leaves a moment with no file) waits
+for the write and reads again (_read, 0.88.0). A changes.jsonl held
 open for about a second: "written, not logged: <file>", and the write goes on. A write whose data
 equals the file's is no write: nothing is written or logged. A command that writes two files saves them with
 save_many: every base and every change is checked before the first write. save_many is checked, then written: a
@@ -115,9 +117,10 @@ def hide(env, text):
     return text
 
 
-def _read(file):
-    """A file's bytes, None when it does not exist. Windows refuses the open for the moment another writer replaces
-    the file: tried again for about a second (seen: one of two writers of one record ended in a traceback here)."""
+def _read_now(file):
+    """A file's bytes, None when it is not there this moment. Windows refuses the open for the moment another writer
+    replaces the file: tried again for about a second (seen: one of two writers of one record ended in a traceback
+    here)."""
     for n in range(REPLACE_TRIES):
         try:
             with open(file, "rb") as f:
@@ -128,6 +131,27 @@ def _read(file):
             if n + 1 == REPLACE_TRIES:
                 raise
             time.sleep(0.05)
+
+
+def _read(file):
+    """A record file's bytes, None when it does not exist: every reader of a record (load, fingerprint, the store's
+    raw_of) reads here. On Google Drive for desktop a replace over a file leaves a moment with no file at all (2 Dec
+    2026, cenk-base's profile: 3 of 53 reads during writes saw none; 0 of 45 on a local disk), and every write of a
+    record replaces it under its <file>.lock (locked). So a miss looks at that lock without waiting: held by another
+    process, a write is under way: it waits for it (LOCK_WAIT at most, then STALE, exit 3, as a writer does) and reads
+    again; free, or no lock file: the file is missing, at once (one more read under the lock). A lock this process
+    holds: missing at once (its own write is not under way here)."""
+    raw = _read_now(file)
+    if raw is not None or os.path.normcase(os.path.abspath(file)) in _held:
+        return raw
+    # Holding another record's lock: a short wait only, as locked() takes an inner lock out of order.
+    fd = _take_lock(None, file, min(LOCK_WAIT, LOCK_INNER_WAIT) if _held else LOCK_WAIT, create=False)
+    if fd is None:
+        return None
+    try:
+        return _read_now(file)
+    finally:
+        _os_unlock(fd)
 
 
 def _sha(raw):
@@ -224,7 +248,10 @@ _LOCK_AT = 1 << 30
 
 
 def busy(env, file):
-    sys.stderr.write(f"STALE: {shown(env, file)} is being written by another session: run the command again\n")
+    """STALE, exit 3: a lock another session held for the whole wait. env None (a reader's wait, _read): the file's
+    own name."""
+    where = shown(env, file) if env is not None else os.path.basename(file)
+    sys.stderr.write(f"STALE: {where} is being written by another session: run the command again\n")
     raise SystemExit(STALE_EXIT)
 
 
@@ -256,13 +283,15 @@ def _os_unlock(fd):
         pass
 
 
-def _take_lock(env, file, wait):
+def _take_lock(env, file, wait, create=True):
     """The open fd of <file>.lock, locked; None when this disk or folder takes no lock (the base check alone, as
-    before 0.81.0: the write itself says what is wrong with a folder it cannot write)."""
+    before 0.81.0: the write itself says what is wrong with a folder it cannot write). create False (a reader's look
+    after a miss, _read): no folder or lock file is made, and None when there is no lock file."""
     lock = file + ".lock"
     try:
-        os.makedirs(os.path.dirname(lock), exist_ok=True)
-        fd = os.open(lock, os.O_CREAT | os.O_RDWR)
+        if create:
+            os.makedirs(os.path.dirname(lock), exist_ok=True)
+        fd = os.open(lock, os.O_RDWR | (os.O_CREAT if create else 0))
     except OSError:
         return None
     end = time.monotonic() + wait
@@ -669,7 +698,7 @@ _schemas = {}
 
 def schema(kind):
     if kind not in _schemas:
-        with open(os.path.join(SCHEMAS, kind + ".schema.json"), encoding="utf-8") as f:
+        with open(os.path.join(SCHEMAS, kind + ".schema.json"), encoding="utf-8-sig") as f:
             _schemas[kind] = json.load(f)
     return _schemas[kind]
 

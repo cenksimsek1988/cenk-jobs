@@ -7,8 +7,10 @@ A part of `RULES.md`. Read when you run the setup check, or create or refresh th
 A step of the run (/cenk-jobs:coordinate, "Each run"):
 
 1. `check_setup.py`, which `run.py checks` runs with the run's two other checks: each FAIL and WARN line is fixed
-   in the run, or stays a problem of the run (`run.py checks` logs each one). Example: `FAIL Dashboard - not
-   created yet: create it now, then offer to pin it`.
+   in the run, or stays a problem of the run (`run.py checks` logs each one with the fix after its first ": ").
+   Example: `FAIL Dashboard - not created yet: create it now, then offer to pin it`. A line the last run logged
+   with the same text is standing: all of them one row, each named, fix `check_setup.py` (`5 standing warnings:
+   job-search.env repeats the profile; Setting draft_answers; ...`); a new or changed line is a row of its own.
 2. Every connector row `logins.py show` lists, by the row's own id, one cheap read call, once per run: Gmail
    `search_threads` (`pageSize` 1), Google Calendar `list_calendars`, Google Drive (the main folder readable on
    disk, or the Drive connector), Claude in Chrome `tabs_context_mcp` without `createIfEmpty` (any answer, "no tab
@@ -22,7 +24,27 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 3. The dashboard: `DASHBOARD_URL` set and readable. If not, create it now (see "Dashboard"). The same for
    `QUESTIONS_PAGE` (`RULES/questions.md`).
 4. The scheduled task (/cenk-jobs:schedule): its schedule against `SEARCH_TIME` and `SEARCH_DAYS`, its prompt
-   against the plugin's one line.
+   against the plugin's one line (`run.py prompt <file> --session <own id>`: another text is one problem row naming
+   what it holds back, and one question).
+
+## Problems and what a run holds back
+
+- One row a cause, with its count, every id and its fix. Example: `no Remote Rocketship page: 14 pages of searches
+  146, 177 and 180 -> searches.py query <id> "<the other titles>"`. The export's check lines: one row a kind;
+  the kinds the last run logged unchanged, one row (`check lines: 2 standing kinds: no owner 6; records 1`).
+- An action the run holds back, of any cause, goes through `run.py held` (a problem row, and a Do now to-do or a
+  Questions page item); never a report line alone. Example: a scheduled run whose text lacks the messages. One that
+  is the person's to do (a sign-in, a code in a held form) is a task item: `task=<kind> link=<its page>`.
+- A form held for the person's step (a code, a CAPTCHA, a sign-in) is a task item with its link and a line of the
+  evening's report, both saying "do it tonight, or it is filled again": held tabs do not survive the night. A held
+  form whose tab is gone the next morning is filled again from the records by the next run, with no question, and
+  its task item stays with its link. Example: `run.py held <own id> "held form" "type the emailed code in the held
+  Acme form tonight, or it is filled again" why="an emailed code" task=other link=<the form> job=J7`.
+- A search source found signed out (LinkedIn, Himalayas, another board) is in the run's first list to the person,
+  not only in Problems: a sign-in task item with its link, its tab opened in their Chrome, one a site; they sign
+  in themselves (`/cenk-jobs:search`).
+- A first hiring step's full employer check still open, and a confirmed step from today on with no calendar event
+  (`CALENDAR=auto`), are problems with a Claude to-do each (`run.py finish`, `run.py checks`).
 
 ## Dashboard
 
@@ -30,7 +52,8 @@ A private page: **Do now**, **Sessions**, **Calendar** (live from Google Calenda
 employers**, **Hiring steps** and **All applications**, under the total count and the split by outcome.
 - Do now, in this order: Urgent (a step only the person can do that expires); Answer first (one numbered row per
   session that waits on the person); In progress (Claude or a session is on it); then sign-ins, things to do, the
-  Questions page's open questions (with its link) and tasks, a deadline first and a past one on top ("Past due":
+  Questions page's task items (each with its own link) and open questions (with the page's link), and tasks, a
+  deadline first and a past one on top ("Past due":
   the person says whether it was done), then the longest wait first; last Claude's next (jobs that wait on nobody
   but Claude). Every open job has one owner there: the person, a session, the employer or Claude.
 - Setup creates it from the Artifact "Dashboard" type (quickstart, intent "other"): upload the seven files from
@@ -150,7 +173,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   the fewest steps left, then the longest wait. The coordinator's list of questions uses the same order. Example:
   1 `apply-acme` (urgent), 2 `study-beta` (by 2026-11-16), 3 `apply-gamma` (form open in a tab), 4 `answers-delta`
   (1 step left).
-- Do now's Question rows are the Questions page's open questions (`QUESTIONS`), nothing else; before the page exists,
+- Do now's Question rows are the Questions page's open questions (`QUESTIONS`), nothing else; its task items are
+  rows of their own kind with their own link (a sign-in a click, an AI interview or a test a task); before the page exists,
   the employers the rules leave to the person. A job that waits on the person without a to-do or a question shows
   its note as a To do.
 - A hiring step's Do now row links to its email (the step's `mail`), never the step's own page: a personal

@@ -29,7 +29,7 @@ import profilelib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (applied_on, expand_company, flat_jobs, is_company_shape, is_open,  # noqa: E402
                         last_word, load_settings, note_key, pipeline_entry, process_jobs, process_owner, step_done,
-                        waits_on_person)
+                        step_closed, waits_on_person)
 
 INDEX = "index.json"
 INDEX_VERSION = 1
@@ -418,8 +418,8 @@ class Records:
         """One step's line in the overview's Hiring steps; links: the build's links to the step's files."""
         when = f"{step.get('date', '')} {step.get('time', '')}".strip()
         due = f", due {step['due']}" if step.get("due") else ""
-        done = step_done(step)
-        closed = (", cancelled" if step.get("cancelled") else
+        done, state = step_done(step), step_closed(step)
+        closed = (f", {state}" if state in ("cancelled", "not held") else
                   f", done {done}" if done and done != "yes" else ", done" if done else "")
         return f"{n}. **{step.get('name', 'Step')}** - {when}{due}{closed}, {self.clean(step.get('with', ''))}. {links}"
 

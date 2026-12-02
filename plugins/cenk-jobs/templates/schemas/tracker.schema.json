@@ -81,7 +81,8 @@
       "properties": {
         "kind": {"$ref": "#/$defs/waits_kind"},
         "login": {"type": "string"},
-        "since": {"$ref": "#/$defs/date"}
+        "since": {"$ref": "#/$defs/date"},
+        "question": {"type": "string", "description": "0.88.0: the Questions page's question the wait is on (track.py wait question=): its answer ends the wait (questions.py record)"}
       },
       "additionalProperties": false
     },
@@ -95,7 +96,8 @@
         "where": {"enum": ["pc", "phone"]},
         "link": {"type": "string"},
         "login": {"type": "string"},
-        "session": {"type": "string"}
+        "session": {"type": "string"},
+        "question": {"type": "string", "description": "0.88.0: the question whose answer takes this to-do out"}
       }
     }
   }

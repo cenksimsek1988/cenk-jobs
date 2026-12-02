@@ -367,9 +367,8 @@ def record_excluded(env, excluded, jobs_of, rule_set):
             fh.write("".join(lines))
         try:
             # -X utf8: a child under -I writes the console's code page otherwise (cp1252), which UTF-8 cannot read.
-            res = subprocess.run([sys.executable, "-I", "-X", "utf8",
-                                  os.path.join(os.path.dirname(os.path.abspath(__file__)), "track.py"), "end",
-                                  "--file", batch, "--env", env.file],
+            res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "track.py"), "end",
+                                           "--file", batch, "--env", env.file),
                                  capture_output=True, text=True, encoding="utf-8", errors="replace")
         finally:
             os.remove(batch)
@@ -413,6 +412,8 @@ if cmd == "check":
     rule_set = el.rules(env)
     employers = el.checks_file(env).get("employers", {})  # the summary, read once for every name
     names, jobs_of = list(args[1:]), {}
+    if not names and not search_file:  # 0.88.0: no name printed [], which reads as "nothing found"
+        sys.exit(cli.usage(__doc__, __file__))
     if search_file:
         try:
             with open(search_file, encoding="utf-8-sig") as fh:  # a BOM is read (0.81.1: "not a search file")

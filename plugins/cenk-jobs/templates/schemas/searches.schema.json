@@ -17,7 +17,9 @@
         "site": {"type": "string"},
         "query": {"type": "string"},
         "since": {"type": "string", "description": "0.81.0: YYYY-MM-DDTHH:MM, the window's start a row left due before it was ever read whole still owes (searches.py owe); done clears it; a row without it reads as before"},
-        "region": {"enum": ["eu"], "description": "0.81.0: a greenhouse or lever board on its EU host, read from its EU API; a row without it is read from the US one"}
+        "region": {"enum": ["eu"], "description": "0.81.0: a greenhouse or lever board on its EU host, read from its EU API; a row without it is read from the US one"},
+        "no_page": {"type": "object", "description": "0.88.0: a Remote Rocketship row's titles with no page, {title: {runs, run, held}} (searches.py no-page): held after two runs in a row, not fetched until released or taken out by query"},
+        "geo": {"type": "string", "pattern": "^[0-9]+$", "description": "0.88.0: a LinkedIn row's place id (searches.py set <id> geo=<digits>), its address's geoId; a row without it is planned as needs geo"}
       }
     }
   }

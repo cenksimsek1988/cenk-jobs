@@ -36,7 +36,9 @@ gone; its links go "../" up. Where move_folders.py --apply ended (its done marke
 today's rules find gets one at once, and its key is written at the end of the build ("folder keys: 1 written ...";
 another session's write since this build read the records: "folder keys: not written (STALE ...)", exit 3, and the
 next build writes it; another refusal: exit 1). With no done marker a new job gets a stage folder (a line says so
-when jobs hold keys). With move.pending.json there (a move cut short) nothing is written: one line, exit 1.
+when jobs hold keys). With move.pending.json there (a move cut short) nothing is written: one line, exit 1. After
+the move (0.88.0) no stage folder of a sent stage is made: one the person removed stays gone; not-applied/ stays for
+its README.md, and a job left in a stage folder makes that one. No folder is deleted.
 
 Reads TRACKER (either shape, see trackerlib.py), PIPELINE, CVS_DIR and the person's name (profilelib.person: the
 profile's person.name, or PERSON_NAME where set), and these optional keys:
@@ -77,7 +79,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from appview import DECLINED_WHY, STAGES  # noqa: E402
-from trackerlib import DETAILS, applied_on, no_pay, step_done  # noqa: E402
+from trackerlib import DETAILS, applied_on, no_pay, step_closed  # noqa: E402
 
 cli.helped(__doc__, __file__)
 # Folder names are record text: a cp1252 console would end the run in a traceback after every write.
@@ -391,7 +393,10 @@ if SENT_CVS:
             src = next((os.path.join(d, name) for d in SENT_BEFORE if os.path.isfile(os.path.join(d, name))),
                        os.path.join(SENT_CVS, name))
             copy_in(src, os.path.join(versions, name))
-for stage in STAGES:
+# 0.88.0: where a folder move ended (MOVED, the move's done marker) no stage folder of the sent stages is made: each
+# job has its fixed folder, and the ones the person removed after the move stay gone (a job left in a stage folder
+# makes its own). not-applied/ stays, for its README.md (the jobs not applied yet). Nothing here deletes a folder.
+for stage in STAGES if not MOVED else ():
     os.makedirs(os.path.join(out, stage), exist_ok=True)
 pending_dir = os.path.join(out, "not-applied")
 os.makedirs(pending_dir, exist_ok=True)
@@ -794,8 +799,8 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
     # the step folder that is there.
     for n, step in steps_here if not s_folder else []:
         sf = actual.get(n) or step_folder(n, step)
-        # A step that is done or cancelled is no next step, whatever its date.
-        if not (step.get("cancelled") or step_done(step)) and (step.get("due") or step.get("date", "")) >= today:
+        # A step that is done, cancelled or not held is no next step, whatever its date.
+        if not step_closed(step) and (step.get("due") or step.get("date", "")) >= today:
             how = step.get("how", "") + (f" **Reminder: {info['reminder']}**" if info.get("reminder") else "")
             upcoming.append((step.get("due") or step.get("date", ""),
                              "deadline" if step.get("due") else step.get("time", ""), company["name"],
@@ -949,13 +954,17 @@ write(os.path.join(out, "README.md"),
       f"{len(rows['declined'])} declined by {FIRST_NAME or 'you'}. "
       f"{len(open_rows)} more are [not applied yet](<not-applied/README.md>). "
       f"Updated {today} from the job-search tracker.\n\n"
-      "Folders: `approved/` (one subfolder per hiring step with `prep.md`, `cheat-sheet.md` and `feedback.md`), "
-      "`pending/`, `no-answer/`, `rejected/`, `closed/`, `declined/`, `not-applied/`"
+      + ("Folders: one a job at every stage, `<id> <company> - <role>/` (one subfolder per hiring step with "
+         "`prep.md`, `cheat-sheet.md` and `feedback.md`), `not-applied/` (the list of the jobs not applied yet)"
+         if MOVED else
+         "Folders: `approved/` (one subfolder per hiring step with `prep.md`, `cheat-sheet.md` and `feedback.md`), "
+         "`pending/`, `no-answer/`, `rejected/`, `closed/`, `declined/`, `not-applied/`")
       + (", and `_cv-versions/` (the CVs as sent)" if SENT_CVS else "") + ". Each application holds "
       "`overview.md` (with the fit check), `company.md`, the cover letter and, where fetched, `job-description.md`. "
       "Keep your own notes in `notes.md`: reruns never overwrite it or anything inside a step folder."
       + (" One folder a job: a job with its own folder (`<id> <company> - <role>/`, beside the stage folders) keeps "
-         "it at every stage: it stays where it is, and the tables below link it." if FIXED else "") + "\n\n"
+         "it at every stage: it stays where it is, and the tables below link it." if FIXED and not MOVED else "")
+      + "\n\n"
       "## Next steps\n\n"
       + ("\n".join(f"- **{u[0]} {u[1]}** {clean(u[2])}: {u[3]}, {clean(u[4])}. {clean(u[5])} "
                    f"[step folder](<{u[6]}/>)" for u in upcoming) or "None scheduled.") + "\n\n"

@@ -87,9 +87,13 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - A Submit click the browser tool refuses is the person's step: name it with its plain link and the draft fact
   (`Held:` above). Never another way: no Enter key, no script click, no `submit()`, no copy of the form in another
   tab.
+- A form held for the person's step (a code, a CAPTCHA, a sign-in) is also a task item with its link (`run.py held
+  ... task=<kind> link=<the form>`; RULES/run.md, "Problems and what a run holds back"), saying "do it tonight, or it
+  is filled again": held tabs do not survive the night (seen 2 Dec 2026: the tab group gone the next morning).
 - A held form whose tab is gone, before filling it again: search Gmail for the employer's or its hiring system's
-  confirmation since the form was held. Found: `track.py set <id> submitted "<the confirmation>"`, no refill.
-  Example: the person pressed Submit in the held tab before it closed.
+  confirmation since the form was held. Found: `track.py set <id> submitted "<the confirmation>"`, no refill. Not
+  found: the next run fills it again from the records, with no question (its answers are recorded already), and
+  its task item stays with its link. Example: the person pressed Submit in the held tab before it closed.
 - A tab in another session's tab group cannot be seen: a form another session filled is filled again by the session
   that takes it over; say so, do not look for the tab.
 - Tabs: only the session that opened a tab closes it; a tab group that holds filled forms is never closed, else it

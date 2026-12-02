@@ -2,11 +2,11 @@
 
 A part of `RULES.md`. Read to check an employer in a run: the lookup order, a possible match, what stops an
 application, employee reviews, the shared list's updates and the running applications. A hand check, a level to
-judge, a finding to record, a decision or a withdrawal: `RULES/employers-judging.md`.
+judge, a finding to record, a decision (one verdict too) or a withdrawal: `RULES/employers-judging.md`.
 
 ## The lookup order
 
-- **A new employer, cheapest first:** the list (`employer.py check`), then the free public-data lookup
+- **A new employer, cheapest first:** the list (`employer.py check "<name>"`), then the free public-data lookup
   (`employer_lookup.py`: founding, headquarters, owners, industry; no model; cached), then, where it cannot decide,
   the cheap check (the `checker` agent, at most 2 web searches; cached in the records). Whether the fit check or the
   cheap check runs first is the person's own numbers' choice (`variants.py order`). Example: Acme Arms AG, an arms
@@ -26,11 +26,17 @@ judge, a finding to record, a decision or a withdrawal: `RULES/employers-judging
 
 - **Only an excluded employer stops an application.** Unknown, warn and "discuss" go on: the jobs are prepared and
   sent, and the person decides about a "discuss" employer (or an undecided level) only once it answers with a hiring
-  step, on the Questions page. The full check (screen, then the second check on a hit or an unknown) runs for an
-  employer with a recorded finding to judge, a due second check or a recheck, and for one whose application reached
-  a hiring step, before the person's time goes into it (`workflow_args.py --screen`, /cenk-jobs:coordinate
-  "Employer check"): once, and again when the last full check is over 90 days old. Example: Acme, never checked, two
-  fitting postings: both are sent; Acme invites to an interview: the check runs before the person prepares.
+  step, on the Questions page.
+- **Warn goes on, a booking included** (RULES.md points here): booked and recorded, never asked first.
+  `track.py step <id> add` of the first step puts one Questions page item, never a to-do (the booking, each finding
+  with its source), and the run's report says it: Seen closes it, Exclude excludes the employer. Example: "Acme:
+  Interview booked (2026-12-05); warned for Defence industry (indirect). Seen, or exclude?".
+- The full check (screen, then the second check on a hit or an unknown; its day: the company's `screened`, by
+  `track.py sync`) runs for an employer with a finding to judge, a due second check or a recheck, and
+  for one whose application reached a hiring step, before the person prepares (`workflow_args.py --screen`,
+  /cenk-jobs:coordinate "Employer check"): once, and again after 90 days. Such a first step gets the to-do "Claude:
+  full employer check before the step" (`track.py step add`; sync takes it out; `run.py finish` logs one left open).
+  Example: Acme, never checked, two postings sent; Acme invites to an interview: the check runs first.
 - When a category says discuss, or a finding that excluded the employer is cleared (0.85.0, a merged folder), the
   employer goes to the Questions page ("Allow, or exclude?") with what was found and its source, once it answers
   with a hiring step (a job of it has a process; a unit in its group's middle state: under the group's name);
@@ -38,7 +44,7 @@ judge, a finding to record, a decision or a withdrawal: `RULES/employers-judging
 
 ## Employee reviews
 
-- Working environment: what employee reviews say, apart from the categories. `employer.py check` says in
+- Working environment: what employee reviews say, apart from the categories. `employer.py check "<name>"` says in
   `has_environment` whether one is saved (`--full` shows it). When it is false and the employer is not excluded: one
   WebSearch (`"<name>" reviews glassdoor`; Glassdoor blocks WebFetch, so read the rating from the search result;
   Kununu or Indeed when Glassdoor has nothing), then `employer.py environment "<name>" reviews=120 rating=3.8
@@ -80,11 +86,3 @@ withdrawal question (`RULES/employers-judging.md`, "Withdrawal"). Example: `deci
 | Engineer | sent 2026-11-14 | stage sent`.
 
 The withdrawal and a draft's recipient: `RULES/employers-judging.md`, "Withdrawal".
-
-## One verdict (0.85.0)
-
-- After `employer.py one-verdict --apply` (`references/migrate.md`) a company's verdict is the records' alone, which
-  `track.py` and the folders read too. One it listed keeps its word until the person's `employer.py decide` settles
-  it: a whole decision always; a category one an allow, clear or discuss, or an exclude whose own cause it lifts,
-  never a `verifying`. A listed `override` is never settled (a whole exclude typed on it excludes at once by the
-  records; its keys wait): the override out of TRACKER_SETTINGS, one `track.py sync`, then decide.

@@ -21,7 +21,7 @@ python -I track.py set --file <file>                                      many o
                                                                            written); a line equal to the saved status
                                                                            and note (an empty note is the saved one)
                                                                            adds no history
-python -I track.py set <id> <status> "<note>" [key=value ...]             record an outcome (and update fields, e.g.
+python -I track.py set <id> <status> ["<note>"] [key=value ...]           record an outcome (and update fields, e.g.
                                                                            cv=<path> letter=<path>; letter=none:
                                                                            no letter was sent, the form had no field);
                                                                            it writes no reason code. platform_key=,
@@ -34,7 +34,8 @@ python -I track.py set <id> <status> "<note>" [key=value ...]             record
                                                                            salary_note, note, platform, platform_key,
                                                                            mode_key, cv_variant, variant, repeat_of,
                                                                            found_by, date, search, applied,
-                                                                           pay_posted; add takes the same
+                                                                           pay_posted; add takes the same. The note is
+                                                                           optional: none keeps the saved one
 python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
                                                                            an application sent (0.68.0): what set <id>
                                                                            submitted "<what>" cv= letter= writes, the
@@ -44,7 +45,10 @@ python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
                                                                            else it is the text. Never refused for a
                                                                            text's length, a key or a key's value.
                                                                            Example: sent J7 cv="Backend Lead"
-                                                                           letter=none "sent on Greenhouse"
+                                                                           letter=none "sent on Greenhouse". No
+                                                                           letter= (0.88.0): recorded as sent, and one
+                                                                           problem of the run (outside one, a stderr
+                                                                           line) says the letter is not on record
 python -I track.py signed-in "<site>"                                     the person signed in (0.68.0): the site's
                                                                            login row (a site's, never a connector's)
                                                                            signed-in, each job waiting on that
@@ -87,6 +91,7 @@ python -I track.py todo <id> done <n>|all|kind=<kind>|session=<id>        remove
                                                                            job's history, another row at the employer)
 python -I track.py todo <id> list                                         the job's to-dos, numbered
 python -I track.py wait <id> needs-person|needs-captcha|account-needed "<what>" [link=<url>] [login=<site>]
+                     [question=<question id>]
                                                                            a wait on the person, recorded where the
                                                                            dashboard shows it: the status, its waits_on
                                                                            {kind, login, since} and one to-do with its
@@ -95,16 +100,41 @@ python -I track.py wait <id> needs-person|needs-captcha|account-needed "<what>" 
                                                                            the site. login= names the site; it is
                                                                            required when the records name none (a job
                                                                            board that only forwards). Example:
-                                                                           login="Workday · Acme"
+                                                                           login="Workday · Acme". question= (0.88.0):
+                                                                           the Questions page's question it waits on,
+                                                                           on waits_on and the to-do: questions.py
+                                                                           record takes both out with the answer
 python -I track.py step <id> add name="<step>" date=<YYYY-MM-DD> [time=<HH:MM[-HH:MM]>] [due=<date>] [with=<who>]
-                     [how=<how>] [link=<url>] [mail=<message id>] [proposed=yes]
+                     [how=<how>] [link=<url>] [mail=<message id>] [proposed=yes] [event=<calendar event id>]
                                                                            a hiring step into PIPELINE, numbered 1, 2,
                                                                            ... in the order added (date= or due= is
-                                                                           needed; due alone: a task)
-python -I track.py step <id> done|cancel <n> [<date>]                     step <n> done or cancelled on that day
-                                                                           (today when left out)
+                                                                           needed; due alone: a task; proposed=yes
+                                                                           alone: a date the employer has not set yet,
+                                                                           "slots asked", never a made-up one). The
+                                                                           first step of a process at an employer with
+                                                                           no full check in 90 days (its company's
+                                                                           "screened", which sync writes): one line
+                                                                           naming workflow_args.py --screen, and the
+                                                                           to-do "Claude: full employer check before
+                                                                           the step" on the job, once; sync takes it
+                                                                           out when the check completes. A first step
+                                                                           at an employer the person's rules warn
+                                                                           about (0.88.0): one Questions page item, the
+                                                                           booking and each finding with its source,
+                                                                           answered Seen or Exclude; never a to-do
+python -I track.py step <id> done|cancel|not-held <n> [<date>]            step <n> done, cancelled, or not held (a past
+                                                                           step that never took place: its date kept,
+                                                                           the process open for a new date) on that
+                                                                           day (today when left out); the newest of the
+                                                                           three stands, the other two go
+python -I track.py step <id> answered <n> mail|link|form|portal [<date>]  the person's answer to the step's message went
+                                                                           out by that channel (a booking page: link),
+                                                                           today when left out: {"answered": {"by",
+                                                                           "date"}}; the message is done
 python -I track.py step <id> set <n> key=value ...                        change step <n> (the keys of add;
-                                                                           proposed=no once the person agreed)
+                                                                           proposed=no once the person agreed; a key
+                                                                           with an empty value is taken out, any key:
+                                                                           feedback= too)
 python -I track.py outcome <id> rejected|closed|declined|withdrawn <date> [reason="<why>"] [mail=<message id>]
                      [why=ethics|relocation|pay|other] [category=<category>]
                                                                            a sent job's outcome into PIPELINE; withdrawn
@@ -151,8 +181,9 @@ python -I track.py queue --plan                                           the sa
                                                                            "queue --plan: 2 set to-apply (J7, J9); the
                                                                            batch: 4". A to-apply job is listed, counted
                                                                            and sent as a pending one is
-python -I track.py brief <id> [<id> ...] [--out <dir>]                    the filling settings (LETTERS, EMAILED_CODES,
-                                                                           OPTIONAL_FIELDS), then a compact view of
+python -I track.py brief [<id> ...] [--out <dir>]                         the filling settings (LETTERS, EMAILED_CODES,
+                                                                           OPTIONAL_FIELDS: the same for every job, and
+                                                                           alone with no id), then a compact view of
                                                                            prepared jobs: links, CV,
                                                                            letter, answers, open points; --out: an
                                                                            applier's brief as a file a job,
@@ -192,8 +223,10 @@ python -I track.py list --open | --count | --employer "<name>"            --open
 python -I track.py summary                                                counts by status (and screening verdict)
 python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
                                                                            step), rejected, closed, no reply
-python -I track.py sync <journal.jsonl> [...]                             merge screening and preparation results
-                                                                           into the tracker, print the queue; then
+python -I track.py sync [<journal.jsonl> ...]                             merge screening and preparation results
+                                                                           into the tracker, print the queue (no
+                                                                           journal: the settings' overrides applied,
+                                                                           the queue printed again); then
                                                                            a script check of the prepared answers,
                                                                            reported only: one count line, and a
                                                                            line a job that would not pass. Example:
@@ -207,10 +240,20 @@ python -I track.py sync <journal.jsonl> [...]                             merge 
                                                                            these journals' jobs only, with one line
                                                                            counting the others; --all: every pending
                                                                            job's line; --no-funnel: no row (a tune
-                                                                           run). 0.82.0: the jobs it records unread
-                                                                           are one problem of the open run ("not read
-                                                                           in full: 2: 1 no text, 1 a summary only;
-                                                                           linkedin 1, himalayas-search 1: P1, P2")
+                                                                           run). Each job it records unread is a
+                                                                           problem of the open run with its link
+                                                                           (0.88.0: "not read in full: P1 <link> (no
+                                                                           text, linkedin)"); one unread at its second
+                                                                           read in a row (its unread mark an earlier
+                                                                           run's id or day: whatever runs between
+                                                                           read other rows) is asked once on the
+                                                                           Questions page, "<employer> · <title>: the
+                                                                           posting could not be read in two runs.
+                                                                           Prepare it unread, or skip it?" ("asked: <id>
+                                                                           -> <question>"), never a second time; one
+                                                                           answered "Prepare it unread" is prepared,
+                                                                           grade unread ("prepared unread (your
+                                                                           answer): <id> <employer> · <title>")
 python -I track.py split [--apply]                                       split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
@@ -300,6 +343,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -318,7 +362,8 @@ from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, 
 from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS,  # noqa: E402
                         cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
-from trackerlib import PAGES_BEHIND  # noqa: E402
+from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
+from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_fresh, screened_on, waited_from  # noqa: E402
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 import cli  # noqa: E402
 
@@ -1093,6 +1138,15 @@ def sync(journals):
             # The full check is complete: a clean screen, or a second check after it (an older run's does not
             # count). A screen whose second check failed leaves no date, so the next --screen runs the check again.
             company["screened"] = today
+            for job in company.get("jobs") or []:  # 0.88.0: a first step's check to-do is done now
+                left = [t for t in job.get("todo") or [] if not (isinstance(t, dict)
+                                                                 and t.get("text") == FULL_CHECK_TODO)]
+                if len(left) < len(job.get("todo") or []):
+                    print(f"{job.get('id')}: the full employer check of {name} is done: its to-do taken out")
+                    if left:
+                        job["todo"] = left
+                    else:
+                        job.pop("todo", None)
         # {category: {own_level, why}}: the level under the person's own rules, beside the finding as found.
         own = {k["category"]: k for k in (newest(done, names, name, owns) or {}).get("checks", [])
                if k.get("category") and k.get("own_level") in el.OWN_LEVELS}
@@ -1211,7 +1265,9 @@ def sync(journals):
         print(f"this run: {sum(g.values())} jobs fit-checked at {counts['fit_runs']} employers: "
               + ", ".join(f"{g[k]} {k}" for k in GRADE_ORDER if g.get(k)))
     if UNREAD:
-        unread_problem(UNREAD, journals)
+        unread_problem(UNREAD, journals, unread_asked(UNREAD))
+    for line in PREPARED_UNREAD:  # for the run's report: the person asked for these, their postings unread
+        print(f"prepared unread (your answer): {line}")
     mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
     queue = [(c["name"], j) for c in data["companies"] if word(c, "") in OPEN_VERDICTS + ("",)
              for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
@@ -1263,9 +1319,26 @@ def grade_room(data, g):
 
 MAPPED = collections.Counter()  # platform_key values of a prepared file outside the list, mapped (0.67.0)
 VARIANTS = []  # the CV variants, read once a sync
-# The jobs this sync records "unread" (0.82.0): (id, cause, source), one problem row of the run at its end. The cause
-# from the fit result's read: none, summary; read in full and still unread: no requirements returned.
+# The jobs this sync records "unread" (0.82.0): (id, cause, source, link, second run in a row, "<employer> · <title>"),
+# one problem row each at its end (0.88.0). The cause from the fit result's read: none, summary; read in full and still
+# unread: no requirements returned.
 UNREAD = []
+PREPARED_UNREAD = []  # "<id> <employer> · <title>" of each job prepared unread by the person's answer (0.88.0)
+RUNS = {}
+
+
+def run_ids():
+    """(this run's id, the run before's id): the start times of the open run in the usage log (variants.open_run) and
+    of the last run started before it; ("", "") outside a run, so a sync by hand counts no second run. Read once."""
+    if "ids" not in RUNS:
+        import variants
+        rows = variants.usage_rows(env)[1]
+        now = variants.open_run(rows)
+        starts = [r for r in rows if r.get("step") == "run" and r.get("result") == "started"
+                  and isinstance(r.get("time"), str)]
+        at = next((n for n, r in enumerate(starts) if r is now), None)
+        RUNS["ids"] = ("", "") if at is None else (now["time"], starts[at - 1]["time"] if at else "")
+    return RUNS["ids"]
 
 
 def unread_cause(result):
@@ -1280,20 +1353,55 @@ def source_of(found_by):
     return (parts[1] if parts[0] in ("script", "agent") and len(parts) > 1 else parts[0]) or "other"
 
 
-def unread_problem(found, journals):
-    """One problem row of the open run for the jobs a sync recorded unread: "not read in full: 17: 8 no text, 9 a
-    summary only; linkedin 6, acmeboard 11: P1, P2, ..." (variants.log_problem cuts it at 200 characters), keyed by
-    the journals: the same journal synced twice in a run is one row (0.82.0). A row that cannot be logged: one
-    stderr line (variants.note), and the sync goes on."""
+def unread_problem(found, journals, asked=()):
+    """One problem row of the open run for each job a sync recorded unread, with its link (0.88.0; before, one row of
+    counts and ids): "not read in full: P1 https://www.linkedin.com/jobs/view/4012345678/ (no text, linkedin)", its
+    fix the Chrome read, or for a job asked (asked: its id) the question. Keyed by the journals and the id: the same
+    journal synced twice in a run gives no second row (0.82.0). A row that cannot be logged: one stderr line
+    (variants.note), and the sync goes on."""
     import variants
-    causes = collections.Counter(c for _, c, _ in found)
-    sources = collections.Counter(s for _, _, s in found)
-    what = (f"not read in full: {len(found)}: " + ", ".join(f"{n} {c}" for c, n in causes.most_common()) + "; "
-            + ", ".join(f"{s} {n}" for s, n in sources.most_common()) + ": " + ", ".join(i for i, _, _ in found))
     # The journals as the messages name them (a journal outside the main folder: the home folder as "~").
-    key = "unread: " + " ".join(recordlib.hide(env, recordlib.shown(env, os.path.abspath(j))) for j in journals)
-    variants.note(env, "screen", what, "read each in Chrome and save its text (fetch_jd.py <id> --posting --text "
-                                       "<file>), or it waits for the next run", key=key)
+    journal = " ".join(recordlib.hide(env, recordlib.shown(env, os.path.abspath(j))) for j in journals)
+    for job_id, cause, source, link, _, _ in found:
+        do = ("asked on the Questions page: prepare it unread, or skip it" if job_id in asked else
+              f"read it in Chrome and save its text (fetch_jd.py {job_id} --posting --text <file>), or it waits for "
+              "the next run")
+        variants.note(env, "screen", f"not read in full: {job_id} {link or 'no link'} ({cause}, {source})", do,
+                      key=f"unread {job_id}: {journal}")
+
+
+def unread_asked(found):
+    """The ids of the unread jobs whose question is on the Questions page (0.88.0): a job unread in a second run in a
+    row (its own reads: its unread mark an earlier run's id or day, whatever runs between read other rows; two
+    syncs of one run count once, run_ids) gets questions.py add job "<employer> · <title>:
+    <UNREAD_ASK>" with UNREAD_OPTIONS, written once; a question of that text for the job that is there already, open
+    or answered (trackerlib.unread_answers), is asked nothing again. A QUESTIONS that cannot be read, or an add that
+    fails: one line, nothing asked, and the sync goes on (the job's problem row stays the Chrome read). Example:
+    "asked: P1 -> job-p1-acme-engineer-...". The tracker is saved before: the add reads the job's employer and
+    title from it."""
+    twice = [(job_id, label) for job_id, _, _, _, second, label in found if second]
+    if not twice:
+        return set()
+    held = unread_answers(env)
+    if held["broken"]:
+        print(f"not asked: {', '.join(i for i, _ in twice)}: {held['broken']}")
+        return set()
+    asked = set()
+    for job_id, label in twice:
+        if job_id in held["asked"]:
+            asked.add(job_id)  # asked in an earlier run: nothing asked again
+            continue
+        text = f"{shorten(label, CAPS['question'] - len(UNREAD_ASK) - 2)}: {UNREAD_ASK}"
+        res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"), "add",
+                                       "job", text, f"job={job_id}", f"options={UNREAD_OPTIONS}", "--env", env.file),
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        said = (res.stdout or "").strip().splitlines()
+        if res.returncode or not said:
+            print(f"not asked: {job_id}: {((res.stderr or '').strip().splitlines() or ['no output'])[-1]}")
+            continue
+        asked.add(job_id)
+        print(f"asked: {said[0]}")
+    return asked
 
 
 def with_keys(prep):
@@ -1328,9 +1436,25 @@ def attach_prep(company, prep):
             if job.get("id") == pj.get("id") and "id" in job:  # a row with no id (records.py check names it) is none
                 prep_job = choices.graded(pj, level, settings, long_shots, weak)
                 if prep_job.get("grade") == "unread" and job.get("status") == "found":
-                    job["unread"] = today
-                    UNREAD.append((job["id"], unread_cause(pj), source_of(job.get("found_by"))))
-                    continue
+                    label = f"{company.get('name', '')} · {title_of(job)}"
+                    if job["id"] in unread_answers(env).get("apply", ()):
+                        # The person answered "Prepare it unread" (0.88.0): prepared past the fit check, its grade
+                        # unread, as the fit check returned it otherwise (a closed posting or a hard gap stays a skip).
+                        prep_job = dict(prep_job, action=pj.get("action", "apply"), reason=pj.get("reason", ""),
+                                        grade="unread")
+                        PREPARED_UNREAD.append(f"{job['id']} {label}")
+                    else:
+                        # unread holds the open run's id (its start in the usage log; outside a run, the day), and a
+                        # full grade takes it away: a mark of an earlier run or day is this job's read before, so this
+                        # is its second read in a row (0.88.0, unread_asked), whatever runs between read other rows;
+                        # the same run's (two syncs of one run) is not.
+                        now = run_ids()[0] or today
+                        before = str(job.get("unread") or "")
+                        job["unread"] = now
+                        UNREAD.append((job["id"], unread_cause(pj), source_of(job.get("found_by")),
+                                       str(job.get("url") or job.get("apply_url") or ""),
+                                       bool(before) and before != now, label))
+                        continue
                 if "review" in prep_job and prep_job["review"] != "done" and prep_job.get("action") == "apply":
                     # The review step failed or was cut short: an unchecked letter or answer is never sent. A job not
                     # moved on yet stays "found" with no prep, so the next run prepares it again. Only a review that
@@ -1446,7 +1570,10 @@ def waits_on(job, status, site=""):
 
 
 # --- PIPELINE: a sent job's hiring steps and outcome ----------------------------------------------------------------
-STEP_KEYS = ("name", "date", "time", "due", "with", "how", "link", "mail", "proposed")
+STEP_KEYS = ("name", "date", "time", "due", "with", "how", "link", "mail", "proposed", "event")
+# How the person's answer to a step's message went out (0.88.0, step <id> answered): a mail reply, a booking link, a
+# form or an employer's portal.
+CHANNELS = ("mail", "link", "form", "portal")
 OUTCOME_KINDS = ("rejected", "closed", "declined", "withdrawn")
 OUTCOME_KEYS = ("stage", "date", "reason", "why", "category", "mail", "rejected")
 PIPELINE_ABOUT = ("A sent job's hiring steps and outcome, by job id: written by track.py step, outcome, received and "
@@ -1496,14 +1623,21 @@ def a_date(value, what):
     return value
 
 
-def step_fields(pairs):
-    """{key: value} of a step's key=value pairs, checked; proposed=yes gives True, proposed=no None (drop the mark)."""
+def step_fields(pairs, emptied=False):
+    """{key: value} of a step's key=value pairs, checked; proposed=yes gives True, proposed=no None (drop the mark).
+    emptied (step set, 0.88.0): a key with an empty value gives None too, whatever the key: the one rule that takes a
+    key out of a step, also one no command writes (a hand edit's feedback=, which records.py check's shape line
+    names). Example: set 2 feedback= takes "feedback" out."""
     out = {}
     for pair in pairs:
         key, eq, value = pair.partition("=")
         value = value.strip()
+        if emptied and eq and not value and re.fullmatch(r"[a-z][a-z_]*", key):
+            out[key] = None
+            continue
         if not eq or key not in STEP_KEYS or not value:
-            sys.exit(f"a step takes {', '.join(k + '=' for k in STEP_KEYS)} got {pair!r}")
+            sys.exit(f"a step takes {', '.join(k + '=' for k in STEP_KEYS)} got {pair!r}"
+                     + ("; an empty value takes a key out (feedback=)" if emptied else ""))
         if key in ("date", "due"):
             a_date(value, key)
         if key == "time" and not re.fullmatch(r"\d{1,2}:\d{2}(-\d{1,2}:\d{2})?", value):
@@ -1523,40 +1657,154 @@ def step_number(pid, steps, n, action):
     return int(n)
 
 
+FIRST_STEP = []  # (job id, employer, last full check) of a first step added with no full employer check (0.88.0)
+EVENT_SET = []  # (job id, step n) of a step whose calendar event is recorded now (0.88.0)
+WARNED = []  # (job id, employer, step) of a first step booked: a warned employer's gets its Questions page item
+STEP_USAGE = ('step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel|not-held <n> [<date>] '
+              f'| step <id> answered <n> {"|".join(CHANNELS)} [<date>] | step <id> set <n> key=value ...')
+
+
 def step_command(pipeline, job, rest):
     pid, entry = entry_of(pipeline, job["id"])
     steps = entry.setdefault("steps", [])
     action = rest[0] if rest else ""
     if action == "add":
         step = {k: v for k, v in step_fields(rest[1:]).items() if v is not None}
-        if not step.get("name") or not (step.get("date") or step.get("due")):
-            sys.exit('step add needs name="<step>" and date=<YYYY-MM-DD> (or due=<date> for a task)')
+        # A step whose date the employer has not set yet (0.88.0: "slots asked") is proposed with no date: never a
+        # made-up one. Its date comes with step set <n> date= proposed=no once the employer confirms it.
+        if not step.get("name") or not (step.get("date") or step.get("due") or step.get("proposed")):
+            sys.exit('step add needs name="<step>" and date=<YYYY-MM-DD> (or due=<date> for a task, or proposed=yes '
+                     'for a date the employer has not set yet)')
+        first = not steps
         if keep_outcome(entry):
             print(f"{pid}: its process had ended; this step makes it approved again (the outcome is in its history)")
         if entry.get("stage", "pending") in ("",) + WAITING_STAGE:  # 0.86.0: a no-answer job moves on as a pending one
             entry["stage"] = "approved"
         steps.append(step)
-        print(f"{pid} step {len(steps)}: {step['name']}, {step.get('date') or 'due ' + step['due']}")
+        print(f"{pid} step {len(steps)}: {step['name']}, "
+              + (step.get("date") or (f"due {step['due']}" if step.get("due") else "proposed, no date yet")))
+        employer = str(job.get("company") or "")
+        last = screened_on(st.tracker(), employer)
+        if first and employer and not screen_fresh(last, today):
+            FIRST_STEP.append((job["id"], employer, last))
+        if first and employer:
+            WARNED.append((job["id"], employer, step))
         return pid
-    if action in ("done", "cancel") and len(rest) >= 2:
+    if action in ("done", "cancel", "not-held") and len(rest) >= 2:
+        # Three closed states, one at a time (0.88.0): the newest written stands, the other two go. A step that never
+        # took place (not-held) keeps its date; its process stays open and waits for a new date.
         n = step_number(pid, steps, rest[1], action)
         when = a_date(rest[2], "the day") if len(rest) > 2 else today
-        word = "done" if action == "done" else "cancelled"
-        steps[n - 1][word] = when
+        key, word = STEP_STATES[("done", "cancel", "not-held").index(action)]
+        for other, _ in STEP_STATES:
+            steps[n - 1].pop(other, None)
+        steps[n - 1][key] = when
+        EVENT_SET.append((pid, n))  # a closed step needs no calendar event: run.py checks' to-do for it goes
         print(f"{pid} step {n} {steps[n - 1].get('name', '')}: {word} {when}")
         return pid
-    if action == "set" and len(rest) >= 3:
-        # A changed time or due date, a link, or proposed=no once the person agreed: the step keeps its number.
+    if action == "answered" and len(rest) in (3, 4):
+        # The person's answer to the step's message went out (0.88.0): by a mail reply, a booking link, a form or a
+        # portal; the message is done, by any channel. Example: slots sent on the booking page: answered 1 link.
         n = step_number(pid, steps, rest[1], action)
-        for key, value in step_fields(rest[2:]).items():
+        if rest[2] not in CHANNELS:
+            sys.exit(f"step answered <n> {'|'.join(CHANNELS)} [<date>]: got {rest[2]!r}")
+        when = a_date(rest[3], "the day") if len(rest) > 3 else today
+        if when > today:
+            sys.exit(f"the answer's day {when} is after today: give the day it went out")
+        steps[n - 1]["answered"] = {"by": rest[2], "date": when}
+        print(f"{pid} step {n} {steps[n - 1].get('name', '')}: answered by {rest[2]} {when}")
+        return pid
+    if action == "set" and len(rest) >= 3:
+        # A changed time or due date, a link, or proposed=no once the person agreed: the step keeps its number. An
+        # empty value takes the key out (0.88.0).
+        n = step_number(pid, steps, rest[1], action)
+        step = dict(steps[n - 1])
+        for key, value in step_fields(rest[2:], emptied=True).items():
             if value is None:
-                steps[n - 1].pop(key, None)
+                step.pop(key, None)
             else:
-                steps[n - 1][key] = value
+                step[key] = value
+        # What step add refuses, set refuses too (0.88.0), nothing written: a set that leaves a step with no name, or
+        # with none of a date, a due date and proposed=yes (a confirmed step needs its date). An older step that
+        # lacked one already (a hand edit) can still be set.
+        def lacks(s):
+            return not s.get("name") or not (s.get("date") or s.get("due") or s.get("proposed"))
+        if lacks(step) and not lacks(steps[n - 1]):
+            sys.exit(f"{pid} step {n}: a step keeps its name, and a date (or a due date, or proposed=yes while the "
+                     "employer has set none): nothing written")
+        steps[n - 1] = step
+        if steps[n - 1].get("event"):
+            EVENT_SET.append((pid, n))  # its event is recorded: run.py checks' to-do for it is done
         print(f"{pid} step {n} {steps[n - 1].get('name', '')}: " + ", ".join(rest[2:]))
         return pid
-    sys.exit('step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel <n> [<date>] | '
-             'step <id> set <n> key=value ...')
+    sys.exit(STEP_USAGE)
+
+
+def first_step_check(job_id, employer, last):
+    """A first hiring step at an employer with no full check (0.88.0): one line naming the check, and a Claude to-do
+    on the job (FULL_CHECK_TODO, once), written after the step; track.py sync takes it out when the check is done,
+    and run.py finish logs one problem a to-do left open. Example: "J7: Acme has no full employer check (last: never):
+    run it before the step: workflow_args.py --screen "Acme" --out <dir>, the workflow, then track.py sync"."""
+    print(f"{job_id}: {employer} has no full employer check (last: {last or 'never'}): run it before the step: "
+          f'workflow_args.py --screen "{employer}" --out <dir>, the workflow, then track.py sync <journal>')
+    _, row = st.find(job_id)
+    if any(isinstance(t, dict) and t.get("text") == FULL_CHECK_TODO for t in row.get("todo") or []):
+        return
+    st.ready()
+    if todo_command(row, "add", ["todo", FULL_CHECK_TODO]):
+        st.save([job_id])
+
+
+def warned_booking(job_id, employer, step):
+    """A first hiring step booked at an employer the person's rules warn about (0.88.0, their answer of 2 Dec: "Book,
+    then tell me"): one item on the Questions page, never a to-do: the booking, each finding in words and its source,
+    answered Seen (closed, the jobs go on) or Exclude (employer.py decide, as an "Allow, or exclude?" answer). Written
+    by questions.py add decision, after the step. Example: 'Acme Corp: Interview booked (2026-12-05); warned for
+    Defence industry (indirect). Seen, or exclude?'."""
+    import subprocess
+    try:
+        _, _, warns = el.findings(env, employer)
+    except (OSError, ValueError, SystemExit) as fault:
+        print(f"{job_id}: {employer}'s findings not read ({fault}): no warning asked", file=sys.stderr)
+        return
+    if not warns:
+        return
+    when = step.get("date") or step.get("due") or "no date yet"
+    cats = list(dict.fromkeys(w["cat"] for w in warns))
+    text = shorten(f"{employer}: {step.get('name', 'a step')} booked ({when}); warned for "
+                   + ", ".join(f"{w['label']} ({w['level']})" for w in warns) + ". Seen, or exclude?", CAPS["question"])
+    detail = "; ".join(f"{w['label']} ({w['level']}): {w['fact']}" + (f" ({w['src']})" if w.get("src") else "")
+                       for w in warns)
+    here = os.path.dirname(os.path.abspath(__file__))
+    res = subprocess.run(cli.child(os.path.join(here, "questions.py"), "add", "decision", text,
+                                   f"employer={employer}", f"category={','.join(cats)}", f"job={job_id}",
+                                   f"detail={detail}", *([f"source={warns[0]['src']}"] if warns[0].get("src") else []),
+                                   "options=seen:Seen|exclude:Exclude", "--one-job", "--env", env.file),
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode:
+        print(f"{job_id}: the warning of {employer} not put on the Questions page: "
+              f"{(res.stderr or res.stdout).strip()[-200:]} -> questions.py add decision ... "
+              'options="seen:Seen|exclude:Exclude"', file=sys.stderr)
+        return
+    print(f"{job_id}: {employer} is warned about: asked on the Questions page ({res.stdout.split(' ')[0]}): seen, "
+          "or exclude")
+
+
+def event_recorded(job_id, n):
+    """A step's calendar event recorded (step set <n> event=, 0.88.0): the Claude to-do run.py checks put for it
+    (EVENT_TODO) taken out of the job, when it is there."""
+    _, row = st.find(job_id)
+    todo = EVENT_TODO.format(n=n)
+    if not any(isinstance(t, dict) and t.get("text") == todo for t in row.get("todo") or []):
+        return
+    st.ready()
+    left = [t for t in row.get("todo") or [] if not (isinstance(t, dict) and t.get("text") == todo)]
+    if left:
+        row["todo"] = left
+    else:
+        row.pop("todo", None)
+    st.save([job_id])
+    print(f'{job_id}: the to-do "{todo}" is done: taken out')
 
 
 def outcome_command(pipeline, job, rest):
@@ -1918,7 +2166,7 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     print(PAGES_BEHIND)
 elif cmd == "set":
     if len(args) < 3:
-        sys.exit('set <id> <status> "<note>" [key=value ...]')
+        sys.exit('set <id> <status> ["<note>"] [key=value ...]')
     if args[2] not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
     # An event (submitted or an ending) is never refused for its note's length: it is cut; a plan is (0.68.0).
@@ -1945,6 +2193,14 @@ elif cmd == "sent":
     st.ready()
     set_one(data, args[1], "submitted", capped("note", " ".join(words), True), pairs, command="track.py sent")
     st.save([args[1]])
+    if not any(p.startswith("letter=") for p in pairs):
+        # Never a refusal (0.88.0): the application is out. The letter is a fact the records lack: one problem of the
+        # open run, or one stderr line outside a run.
+        import variants
+        what = f"{args[1]}: sent with no letter= named: the letter is not on record"
+        fix = f'track.py set {args[1]} submitted "" letter=<the letter file>, or letter=none when none went out'
+        if variants.note(env, "apply", what, fix, key=f"letter: {args[1]}") is None:
+            print(f"{what} -> {fix}", file=sys.stderr)
     print(PAGES_BEHIND)
 elif cmd == "queue":
     # queue --plan (0.68.0): the queue's own batch (its rounds' lines, never a held one) gets an owner: each pending
@@ -1997,12 +2253,6 @@ elif cmd == "signed-in":
             return job["id"] in (login.get("jobs") or [])
         return named == login["id"] or site_key({"id": named}) == key \
             or bool(host) and workday_host(*job_urls(job)) == host or v2 and loginlib.find([login], named) is not None
-
-    def waited_from(job):
-        """The status before the wait: the newest open, not waiting status in its history; pending without one."""
-        return next((h.get("status") for h in reversed(job.get("history") or [])
-                     if isinstance(h, dict) and is_open(h.get("status")) and not is_waiting(h.get("status"))),
-                    "pending")
 
     def sign_in_todo(item):
         named = str(item.get("login") or "")
@@ -2075,13 +2325,14 @@ elif cmd == "wait":
     # A wait known only in a chat or a hand-off note is invisible on the dashboard: the status and the to-do go
     # together. Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days.
     if len(args) < 4 or args[2] not in WAIT_KIND or not args[3].strip():
-        sys.exit('wait <id> needs-person|needs-captcha|account-needed "<what it waits on>" [link=<url>] [login=<site>]')
+        sys.exit('wait <id> needs-person|needs-captcha|account-needed "<what it waits on>" [link=<url>] [login=<site>] '
+                 '[question=<question id>]')
     job_id, status, what = args[1], args[2], capped("wait", args[3].strip(), False)  # a wish: 80 (0.68.0)
     extra = {}
     for pair in args[4:]:
         key, eq, value = pair.partition("=")
-        if key not in ("link", "login") or not eq or not value.strip():
-            sys.exit(f"wait takes only link=<url> and login=<site>: got {pair!r}")
+        if key not in ("link", "login", "question") or not eq or not value.strip():
+            sys.exit(f"wait takes only link=<url>, login=<site> and question=<question id>: got {pair!r}")
         extra[key] = value.strip()
     company, row = st.find(job_id)
     job = st.full(row)
@@ -2114,6 +2365,8 @@ elif cmd == "wait":
     link = extra.get("link") or employer_link(job, login) or job.get("apply_url", "")
     # waits_on holds the site from now on (logins.py sync files the job under it); an older row's own login goes.
     job["waits_on"] = waits_on(job, status, login if status == "account-needed" else named)
+    asked = {"question": extra["question"]} if extra.get("question") else {}
+    job["waits_on"].update(asked)  # 0.88.0: the question's answer ends this wait (questions.py record)
     job.pop("login", None)
     st.ready()
     st.put(row, job)
@@ -2124,9 +2377,11 @@ elif cmd == "wait":
         same.pop("login", None)
         same.update({"login": login} if status == "account-needed" and login else {})
         same.update({"link": link} if link else {})
+        same.update(asked)
     else:
         todo_command(row, "add", [kind, what, *([f"link={link}"] if link else []),
                                   *([f"login={login}"] if status == "account-needed" and login else [])])
+        row["todo"][-1].update(asked)
     st.save([job_id])
     print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
     print(PAGES_BEHIND)
@@ -2149,15 +2404,23 @@ elif cmd == "todo":
         if others:
             print(f"to-dos at {name} are on: {', '.join(others)} (track.py todo <id> list)")
 elif cmd in ("step", "outcome", "received"):
-    # PIPELINE changes only here and in no-answer: the tracker is read for the job, never written.
+    # PIPELINE changes only here and in no-answer: the tracker is read for the job; written only after the step, for
+    # the to-dos a step brings or takes (0.88.0: a first step's full check, a calendar event recorded or closed).
     if len(args) < 3:
         sys.exit(cli.usage(__doc__, __file__))
     company, job = st.find(args[1])
     pipeline = pipeline_load()
+    named = dict(job, company=job.get("company") or company.get("name") or "")  # the older shape's row has none
     pid = {"step": step_command, "outcome": outcome_command, "received": received_command}[cmd](
-        pipeline, job, args[2:])
+        pipeline, named, args[2:])
     if pid:  # a receipt no later than the one kept writes nothing
         st.save_pipeline(pipeline, [pid])
+        for first in FIRST_STEP:  # after the step: the step is the fact, the check's to-do follows it
+            first_step_check(*first)
+        for booked in WARNED:  # a warned employer's booking: its item on the Questions page (0.88.0)
+            warned_booking(*booked)
+        for job_id, n in EVENT_SET:
+            event_recorded(job_id, n)
         print(PAGES_BEHIND)
 elif cmd == "no-answer":
     # The No answer stage for today, both ways (0.86.0); --apply: one write of PIPELINE (jobs.json on the new layout).
@@ -2223,10 +2486,25 @@ elif cmd == "brief":
     if out_dir:
         # The contact values a form asks for go into the file, for the applier, never onto the session's screen;
         # the address, the birth date and every private value stay in the profile (the session types those).
-        own = (profilelib.load(env).get("data") or {}).get("person") or {}
-        contact = {"name": profilelib.person(env)["name"], "email": own.get("email"), "phone": own.get("phone")}
+        # 0.88.0: only the channels the person allows (contact.allowed_channels), each its address (the job-search
+        # folder's setting, else the profile's), and the preferred one; the consent a form requires, by its setting.
+        prof = profilelib.load(env)
+        try:
+            reach = profilelib.contact(prof)
+        except profilelib.ProfileError as fault:
+            reach = {"preferred": "", "values": {}}
+            print(f"contact settings not read ({str(fault).splitlines()[0]}): the brief names no channel",
+                  file=sys.stderr)
+        contact = {"name": profilelib.person(env)["name"], **reach["values"], "preferred": reach["preferred"]}
         if any(contact.values()):
             head.append("contact: " + " | ".join(f"{k}={v}" for k, v in contact.items() if v))
+        try:
+            required = profilelib.setting(prof, "consent", "required_to_apply") is True
+        except profilelib.ProfileError as fault:
+            required = False
+            print(f"consent.required_to_apply not read ({str(fault).splitlines()[0]}): a consent a form requires "
+                  "waits for the person", file=sys.stderr)
+        head.append(f"consent: required={'yes' if required else 'no'} optional=no")
     else:
         print(filling)
     # An archived job asked for: its row by the index, its month file alone (0.78.0); none on the old layout.

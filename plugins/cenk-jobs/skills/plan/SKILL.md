@@ -27,7 +27,7 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
 4. Group by sign-in: one group per site or hiring system. A group needs the person signed in before it can start.
 5. List what only the person can do, per job, as to-do items in the tracker (`track.py todo <id> add <kind>
    "<text>" link=<form>`): sign-ins (`click`), answers and essays (`todo`). Open free-text questions are never
-   filled for them, unless their setting `draft_answers` is `yes` (RULES.md, "Honesty and what Claude never does";
+   filled for them, unless their setting `draft_answers` is `true` (RULES.md, "Honesty and what Claude never does";
    a drafted answer: `../../references/drafts.md`, "draft_answers").
 6. Propose today's batch: the groups the person can start now, high fits first, then normal, then long-shots up to
    `LONG_SHOTS_PER_DAY` a day, then weak fits up to `WEAK_PER_DAY` (0: listed with their score for the person, never
@@ -42,8 +42,9 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
 
 ## Report
 
-The batch, by company and role: the CV, the letter, the sign-in it needs, and what waits on the person. Log it:
-`usage.py log plan ok "<n planned>"`.
+The batch, by company and role: the CV, the letter, the sign-in it needs, and what waits on the person. Then its
+Problems (RULES.md). Example: "regrade: Acme, Engineer held (a hiring step open); left out of the batch; say its
+real role." Log it: `usage.py log plan ok "<n planned>"`.
 
 Its to-dos and the log line, where it has several, go in one file of lines: `records.py apply <file>`.
 Example: `todo J7 add click "sign in to Workday" link=<form>`.

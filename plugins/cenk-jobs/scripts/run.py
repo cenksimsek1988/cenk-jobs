@@ -42,7 +42,15 @@ python -I run.py checks <session id>
     check_setup.py --needs: "needs: <its line>" per line; nothing when nothing is needed.
     check_setup.py: its WARN and FAIL lines, then its count line ("setup check: 38 ok, 1 warn, 0 fail"). Ended
     with no count line: the WARN and FAIL lines it printed, then "FAILED check_setup.py setup check: ...". Each
-    WARN and FAIL line is a problem of the run (below), its fix after ": " the problem's do.
+    WARN and FAIL line is a problem of the run (below), its fix after ": " the problem's do. 0.88.0: a line the last
+    run logged with the same text is standing: all of them one row, each named by its first words, fix
+    check_setup.py ("5 standing warnings: job-search.env repeats the profile; Setting draft_answers; ..."); a new or
+    changed line its own row; a standing line fixed: no row.
+    Last (0.88.0), CALENDAR=auto: each step with a confirmed date and time from today on and no event recorded
+    (records.no_event; a step of today whose time passed: none) is one line, one problem (step "calendar") and a
+    Claude to-do on its job: 'calendar: J7 step 1 "Interview" 2026-12-05 10:00: no calendar event recorded -> look the
+    step up in the calendar by its link and record its event's id (track.py step J7 set 1 event=<event id>), else
+    create the event'. A row whose step has its event since, or is closed, is cleared at the next checks.
 python -I run.py turn <session id>
     the start of a turn the person started: at most four lines, then the check lines. It only reads: no lock is
     taken or refreshed (the id is not used), no row is logged.
@@ -65,7 +73,10 @@ python -I run.py finish <session id> ok|failed|stopped
     coordinator's by now: its refusal first, then the end row, the token line and the count as ever (the usage log is
     this run's), but no hand-off and no unlock: last "lock not held: no hand-off written; usage report: <word>", exit
     1. A sweep that did anything, in one line, its counts then its ids: "archived: 7 jobs (B1, D1, ...); prep files
-    removed: 3 (B1, D1, D2)"; its other lines as they are. Before the last line the run's problems: "problems: 2",
+    removed: 3 (B1, D1, D2)"; its other lines as they are. A job whose first hiring step's full employer check is
+    still open (its to-do "Claude: full employer check before the step") is one problem of the run (0.88.0); one done
+    since is cleared, at a second finish of the run too. Before
+    the last line the run's problems: "problems: 2",
     then one line each, oldest first, "- <step>: <what happened> -> <what the person can do>" ("->" only with a do);
     "problems: none"; a log that cannot be read: "problems: not readable (IsADirectoryError)". Called twice: the same
     list. The log is read without its unreadable lines.
@@ -77,9 +88,32 @@ python -I run.py problem <session id> <step> "<what happened>" [do="<what the pe
     session: one more line, logged all the same. The scripts log their own: every FAILED line of run.py, the setup
     check's WARN and FAIL lines, "lock not held"; collect_postings.py, export_dashboard.py and track.py sync theirs.
     Example: run.py problem local_ab12 search "Chrome did not answer" do="open Chrome and reconnect Claude".
-python -I run.py prompt [<file>]
+python -I run.py prompt [<file>] [--session <session id>]
     the scheduled task's one line (/cenk-jobs:schedule); with the task's prompt file: "prompt: the plugin's line",
-    or "prompt: another prompt" (its front matter aside).
+    or "prompt: another prompt" (its front matter aside). With --session (0.88.0), the run's start: another prompt
+    is one problem row (step start) naming the write actions the plugin's line names that its text lacks ("the
+    scheduled task's text is not the plugin's line; it holds back: title, messages, ..."), its fix the Questions
+    page's answer or a paste of this line, and the question on the Questions page (run.py held's way), its command
+    printed: "asked: questions.py add general ... -> Questions page: q-...". The plugin's line clears that row. A
+    file that cannot be read: "prompt: task.md is not readable (FileNotFoundError)", exit 1; with --session that row
+    too (what the run may do is not known), exit 0.
+python -I run.py held <session id> <kind> "<the action held>" why="<cause>" [job=<id>] [employer="<name>"]
+                      [question="<text>"] [options="a:A|b:B"] [link=<url>] [task=<task kind> link=<url>]
+    an action the run holds back, of any cause (the task's text, a cost choice, a scheduled run, the person's word
+    needed), put where the person sees it and logged as one problem (step held, keyed by kind, job or employer, and
+    the action: two actions of one kind on one job are two rows):
+    with job= and no question=, a Do now row, the job's to-do "<employer>: <action> (<kind> held: <cause>)" (click
+    with link=); else a Questions page item, questions.py add general (question=, else "The run held this: ...
+    Do it now?"; options= else "yes:Yes, do it|no:No, leave it"; its detail the kind, employer and cause). Its do
+    names the place. task=sign-in|sign-up|ai-interview|test|message|other with link= (0.88.0): an action that is the
+    person's to do is a task item on the Questions page (questions.py add task: its link, a Done button; its text the
+    action, question= replacing it), not a question; no options=. Example: run.py held local_ab12 "held form" "type
+    the emailed code in the held Acme form tonight, or it is filled again" why="an emailed code" task=other
+    link=https://example.com/apply/7 job=J7.
+    "held: booking: Do now: J7's to-do; problem logged: 3 in this run". A text over its cap (to-do
+    120, question 200) is refused before any write, exit 1; a place that cannot be written is a FAILED line and the
+    row's do says so (exit 0, as run.py's other FAILED lines). Example: run.py held local_ab12 "shared list" "ask
+    about Acme's defence finding" why="a scheduled run" employer=Acme question="Allow Acme, or exclude?".
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -92,6 +126,7 @@ No call can hang: a script may take 300 s (token_report.py and export_dashboard.
 masked and each run of spaces as one. Add --env <job-search.env> anywhere to pick the env file.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -109,8 +144,8 @@ import jsenv  # noqa: E402
 import recordlib  # noqa: E402  (shown: a file's name relative to the main folder)
 from export_dashboard import EVERY_CALL  # noqa: E402
 from variants import RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
-from records import run_script, said  # noqa: E402
-from trackerlib import PAGES_BEHIND, no_pay  # noqa: E402
+from records import no_event, run_script, said  # noqa: E402
+from trackerlib import CAPS, EVENT_TODO, FULL_CHECK_TODO, PAGES_BEHIND, no_pay  # noqa: E402
 import variants  # noqa: E402
 from variants import usage_rows  # noqa: E402
 import cli  # noqa: E402
@@ -124,15 +159,24 @@ WORDS = {"start": 3, "checks": 2, "turn": 2, "finish": 3}  # a command: how many
 WAIT, LOOK = 120, 5  # seconds run.py start waits for a main folder that is not there, and between two looks
 # The scheduled task's prompt (0.82.0): the app lets a scheduled run take a write action only when the task's text
 # asks for it, so the line names each one the coordinate skill and its rules take. Kept here only.
+# Each write action, (its short name in a problem row, its words in the line): one list for the line and for what
+# another prompt holds back (0.88.0, run.py prompt --session).
+ACTIONS = (("records", "writing the job-search records, the dashboard and the Questions page through the plugin's "
+                       "scripts"),
+           ("hand-offs, lessons", "writing and removing the hand-off files, and the lesson lines in plugin-lessons.md"),
+           ("schedule keys", "correcting SEARCH_TIME and SEARCH_DAYS in job-search.env to the task's schedule"),
+           ("title", "naming this session"),
+           ("messages", "sending a message to this main folder's job-search sessions, and archiving them"),
+           ("calendar", "creating and changing calendar events for hiring steps, and deleting a calendar event after "
+                        "the person's yes"),
+           ("prompt", "replacing this task's prompt with the plugin's line after their yes"),
+           ("drafts", "drafting emails for the person to send"),
+           ("urgent notices", "notifying the person of urgent steps"),
+           ("applications", "sending applications through its applier agents as the apply choices say"),
+           ("report", "the run's report with its problems"))
 PROMPT = ("Run /cenk-jobs:coordinate for today's run. This task asks for each action that skill and its rules name, "
-          "as they say it: writing the job-search records, the dashboard and the Questions page through the plugin's "
-          "scripts; writing and removing the hand-off files, and the lesson lines in plugin-lessons.md; correcting "
-          "SEARCH_TIME and SEARCH_DAYS in job-search.env to the task's schedule; naming this session; sending a "
-          "message to this main folder's job-search sessions, and archiving them; creating and changing calendar "
-          "events for hiring steps, and deleting a calendar event after the person's yes; replacing this task's "
-          "prompt with the plugin's line after their yes; drafting emails for the person to send; notifying the "
-          "person of urgent steps; sending applications through its applier agents as the apply choices say; and the "
-          "run's report with its problems.")
+          "as they say it: " + "; ".join(words for _, words in ACTIONS[:-1]) + f"; and {ACTIONS[-1][1]}.")
+PROMPT_KEY = "start: prompt"  # the problem row of another prompt; the plugin's line clears it
 # The step a FAILED line's problem is logged under; force: after the end row; held: the lines met before a start's
 # own row (None outside start); lock: what lock() saw ("held", "refused" by another coordinator, "failed").
 NOW = {"step": "run", "force": False, "held": None, "lock": ""}
@@ -187,15 +231,17 @@ def reason(env, res):
                                             hide(env, res.stderr or "")))
 
 
-def failed(env, script, step, res, why=""):
-    """A FAILED line, and its problem row: before a start's own row (NOW["held"]) it waits, and start logs it after
-    that row; a start that ends before it drops it with the run that never began."""
+def failed(env, script, step, res, why="", fix=""):
+    """A FAILED line, and its problem row with its fix (0.88.0: every row has one; fix: its own, where the failed part
+    is no command to run alone): before a start's own row (NOW["held"]) it waits, and start logs it after that row; a
+    start that ends before it drops it with the run that never began."""
     line = f"{script} {step}: {why or reason(env, res)}"
     print("FAILED " + line)
+    fix = fix or f"run {script} {step} alone and fix what it says"
     if NOW["held"] is not None:
-        NOW["held"].append((NOW["step"], line))
+        NOW["held"].append((NOW["step"], line, fix))
     else:
-        note_problem(env, NOW["step"], line)
+        note_problem(env, NOW["step"], line, fix)
 
 
 def note_problem(env, step, what, do="", key=""):
@@ -205,19 +251,41 @@ def note_problem(env, step, what, do="", key=""):
 
 
 FIX = re.compile(r"[a-z]{2,} ")  # a setup check line's fix starts with a word: "missing: ask the person, ..."
+SETUP_STANDING = "setup standing"  # the key of the one row of the standing setup lines (0.88.0)
+FIRST_WORDS = 4  # a standing line is named by this many words of its head
 
 
-def setup_problem(env, line):
-    """A WARN or FAIL line of check_setup.py as a problem: its fix (after the first ": " of its detail, when that
-    starts with a word) as the do. Example: "WARN  Setting draft_answers - not set: ask the person"."""
+def setup_parts(line):
+    """(key, what, fix) of a WARN or FAIL line of check_setup.py as a problem: its fix is the part after the first
+    ": " of its detail, when that starts with a word; "" else. Keyed by the line's head: checks run twice in a run
+    logs a line once, and clears it once fixed (0.82.0). Example: "WARN  Setting draft_answers - not set: ask the
+    person" -> ("setup: WARN Setting draft_answers", "WARN Setting draft_answers - not set", "ask the person")."""
     head, _, detail = line.partition(" - ")
     what, _, fix = detail.partition(": ")
     if not (fix and FIX.match(fix)):
         what, fix = detail, ""
-    # Keyed by the line's head: checks run twice in a run logs a line once, and clears it once fixed (0.82.0).
-    key = "setup: " + " ".join(head.split())
-    note_problem(env, "setup check", " ".join(head.split()) + (f" - {what}" if what else ""), fix, key=key)
-    return key
+    head = " ".join(head.split())
+    return "setup: " + head, head + (f" - {what}" if what else ""), fix
+
+
+def setup_standing(stand):
+    """The standing setup lines' one row (0.88.0), each named by its head's first words. Example: "3 standing
+    warnings: job-search.env repeats the profile; Setting draft_answers; career part fit"."""
+    heads = [key[len("setup: "):] for key, _ in stand]
+    names = [" ".join(h.split()[1:FIRST_WORDS + 1]) if h.startswith("WARN ") else " ".join(h.split()[:FIRST_WORDS + 1])
+             for h in heads]
+    kind = "warnings" if all(h.startswith("WARN ") for h in heads) else "lines"
+    return f"{len(stand)} standing {kind}: " + "; ".join(names)
+
+
+def setup_problems(env, lines):
+    """The setup check's WARN and FAIL lines as problems of the run (variants.log_lines): a line the last run logged
+    with the same text is standing, all of them one row (fix: check_setup.py); a new or changed one is its own row
+    with its own fix. Returns the keys printed."""
+    parts = [setup_parts(ln) for ln in lines]
+    variants.log_lines(env, "setup check", parts, SETUP_STANDING, setup_standing, "check_setup.py",
+                       force=NOW["force"])
+    return {key for key, _, _ in parts}
 
 
 def lock(env, sid):
@@ -368,18 +436,20 @@ def start(env, sid, how, waited=0):
     if not started:
         # No start row: no run started. Its held FAILED lines cannot be rows: said on stderr; the lock is freed, or
         # the next start would wait 30 minutes for it (0.82.0).
-        for _, line in held:
+        for _, line, _ in held:
             print(f"problem not logged (no run started): {line}", file=sys.stderr)
         res = call(env, "sessions.py", "unlock", sid)
         if res.returncode:
             print(f"FAILED sessions.py unlock: {reason(env, res)}")
         return 1
-    for step, line in held:  # the FAILED lines before the start row, now that the run is open
-        note_problem(env, step, line)
+    for step, line, fix in held:  # the FAILED lines before the start row, now that the run is open
+        note_problem(env, step, line, fix)
     if waited:
-        note_problem(env, "run", f"the main folder was not there for {max(waited, 1):.0f} s")
+        note_problem(env, "run", f"the main folder was not there for {max(waited, 1):.0f} s",
+                     "keep Google Drive for desktop running and signed in while a run is due")
     if mend:
-        note_problem(env, "run", mend)
+        note_problem(env, "run", mend, "nothing: the lines are kept in usage-log.broken.jsonl" if moved else
+                     "close what holds the usage log open; the next run.py start moves the lines")
     parts = [f"run started {datetime.datetime.now():%H:%M} ({HOW[how]})"]
     res = call(env, "choices.py", "show")
     if res.returncode:
@@ -497,11 +567,9 @@ def checks(env, sid):
     res = call(env, "check_setup.py")
     out = lines_of(res)
     if out and out[-1].startswith("setup check: "):
-        heads = set()
         for ln in out:
             print(no_pay(ln))
-            if ln.startswith(("WARN", "FAIL")):
-                heads.add(setup_problem(env, ln))
+        heads = setup_problems(env, [ln for ln in out if ln.startswith(("WARN", "FAIL"))])
         # A line an earlier checks of this run printed and this one did not (fixed meanwhile): its row is cleared.
         try:
             gone = {r["key"] for r in variants.run_problems(usage_rows(env)[1])
@@ -515,10 +583,14 @@ def checks(env, sid):
         for ln in out:
             if ln.startswith(("WARN", "FAIL")):
                 print(no_pay(ln))
-                setup_problem(env, ln)
+                # Each its own row: a check cut short says nothing of the rest. A standing row an earlier checks of
+                # this run wrote stays as it was (it may name lines this check never reached): accepted.
+                key, what, fix = setup_parts(ln)
+                note_problem(env, "setup check", what, fix, key=key)
         ended = "" if (res.stderr or "").strip() else f"it ended with no count line (exit {res.returncode})"
         failed(env, "check_setup.py", "setup check", res, ended)
         logged(env, sid, "setup check", "failed")
+    calendar_checks(env, sid)
     return 0
 
 
@@ -583,9 +655,14 @@ def finish(env, sid, result):
         print(unreadable(fault))
         last = None
     began = str(last.get("time") or "") if last and last.get("result") == "started" else ""
+    # A second finish of this session's run (its end row the log's last run row): the full checks are read again.
+    again = not began and bool(last) and last.get("session") == sid \
+        and last.get("result") in ("ok", "failed", "stopped")
     if not held:  # before the end row: the run is still open; the cause as lock() saw it
         why = "another coordinator took the lock" if NOW["lock"] == "refused" else "sessions.py lock failed"
-        note_problem(env, "run", f"lock not held: {why}; no hand-off written")
+        note_problem(env, "run", f"lock not held: {why}; no hand-off written",
+                     "ask that coordinator to write its hand-off (records.py state --write) and stop"
+                     if NOW["lock"] == "refused" else "run sessions.py lock alone and fix what it says")
     NOW["force"] = bool(began)  # the run's own lines after its end row are still its problems
     if logged(env, sid, "run", result):
         print(f"run finished {datetime.datetime.now():%H:%M} ({result})"
@@ -653,6 +730,9 @@ def finish(env, sid, result):
         failed(env, "usage.py", "due", res)
     else:
         tail.append("usage report: " + lines_of(res)[0].split(":")[0])
+    if began or again:
+        NOW["force"] = True  # after the end row (and, called again, after the second): still this run's problems
+        first_step_checks(env)  # 0.88.0: a first step's full check still open is a problem of this run
     try:
         variants.log_file(env)
         listed = variants.run_problems(usage_rows(env)[1])  # the last started run's: a second finish, the same
@@ -667,8 +747,101 @@ def finish(env, sid, result):
     return 0 if held else 1
 
 
-def prompt(path):
-    """The scheduled task's line; with its prompt file, whether that file holds it (front matter and spacing aside)."""
+HELD_KEYS = ("why", "job", "employer", "question", "options", "link", "task")
+TASK_KINDS = recordlib.vocabulary("questions", "task")  # a held action that is the person's to do (0.88.0)
+ASK_OPTIONS = "yes:Yes, do it|no:No, leave it"  # a held action asked on the Questions page, when no options are given
+
+
+def own_todos(env, job_id):
+    """The texts of a job's to-dos, read only (no lock): an add that is there already is not written twice. A read
+    that fails is one stderr line naming the job and the fault (the add then goes on, and may be a second one)."""
+    try:
+        job = jobstore.open(env).job(job_id) or {}
+    except (OSError, ValueError, SystemExit) as fault:
+        said = fault.code if isinstance(fault, SystemExit) and isinstance(fault.code, str) else type(fault).__name__
+        print(hide(env, f"run.py: the to-dos of {job_id} not read ({said}): a to-do may be added twice"),
+              file=sys.stderr)
+        return set()
+    return {t.get("text") for t in job.get("todo") or [] if isinstance(t, dict)}
+
+
+def place(env, job, text, question="", detail="", options="", link="", task=""):
+    """Where the person sees an action a run holds back (0.88.0), written by its own script: a task item (questions.py
+    add task, with its link) for a step that is the person's to do; a Questions page item (questions.py add general,
+    with options) for an answer of theirs, or for an action no job holds; else a Do now row, the job's to-do (track.py
+    todo add: click with a link, else todo). Returns (where, fault): "Questions page: <id>" or "Do now: <id>'s
+    to-do", and "" or the failed call's line. The lengths are the caller's to check (held_texts)."""
+    if task:
+        res = call(env, "questions.py", "add", "task", question, f"link={link}", f"kind={task}",
+                   *([f"job={job}"] if job else []), f"detail={detail}")
+        qid = lines_of(res)[0].split(" ")[0] if not res.returncode and lines_of(res) else ""
+        return (f"Questions page: {qid}", "") if qid else ("", f"questions.py add task: {reason(env, res)}")
+    if question or not job:
+        argv = ["add", "general", question, *([f"job={job}"] if job else []), f"detail={detail}",
+                f"options={options or ASK_OPTIONS}"]
+        res = call(env, "questions.py", *argv)
+        qid = lines_of(res)[0].split(" ")[0] if not res.returncode and lines_of(res) else ""
+        return (f"Questions page: {qid}", "") if qid else ("", f"questions.py add general: {reason(env, res)}")
+    if text in own_todos(env, job):
+        return f"Do now: {job}'s to-do", ""
+    res = call(env, "track.py", "todo", job, "add", "click" if link else "todo", text,
+               *([f"link={link}"] if link else []))
+    return (f"Do now: {job}'s to-do", "") if not res.returncode else ("", f"track.py todo add: {reason(env, res)}")
+
+
+def held_texts(kind, what, opts):
+    """(the to-do's text, the question, its detail) of a held action, or a refusal's line when one is over its cap
+    (trackerlib.CAPS: to-do 120, question 200): checked before anything is written. Example: kind booking, what "send
+    the slots on the booking page", why "a warned employer", employer Acme -> the to-do "Acme: send the slots on the
+    booking page (booking held: a warned employer)"."""
+    who = f"{opts['employer']}: " if opts.get("employer") else ""
+    text = f"{who}{what} ({kind} held: {opts['why']})"
+    asked = bool(opts.get("question")) or not opts.get("job") or bool(opts.get("task"))
+    # A task item (task=, 0.88.0) is the action itself, done by the person on its page; a question asks for a yes.
+    question = opts.get("question") or (f"{who}{what}" if opts.get("task") else
+                                        f"The run held this: {who}{what}. Do it now?")
+    detail = "; ".join(p for p in (f"kind: {kind}", f"employer: {opts['employer']}" if opts.get("employer") else "",
+                                   f"held because {opts['why']}") if p)
+    if asked and len(question) > CAPS["question"]:
+        return f"the question is {len(question)} characters, the cap is {CAPS['question']}: shorten what=, or give " \
+               "question="
+    if not asked and len(text) > CAPS["to-do"]:
+        return f"the to-do is {len(text)} characters, the cap is {CAPS['to-do']}: shorten the action or why="
+    return text, (question if asked else ""), detail
+
+
+def held(env, sid, kind, what, opts):
+    """run.py held: one action a run holds back, of any cause (the task's text, a cost choice, a scheduled run, the
+    person's word needed), put where the person sees it (place) and logged as one problem of the run, step "held",
+    keyed by its kind and job or employer (twice in a run: one row, one to-do or question). Example: run.py held
+    local_ab12 booking "send the interview slots on the booking page" why="a warned employer" job=J7 employer=Acme
+    -> "held: booking: Do now: J7's to-do; problem logged: 3 in this run"."""
+    texts = held_texts(kind, what, opts)
+    if isinstance(texts, str):
+        print(texts)
+        return 1
+    text, question, detail = texts
+    where, fault = place(env, opts.get("job", ""), text, question, detail, opts.get("options", ""),
+                         opts.get("link", ""), opts.get("task", ""))
+    about = " ".join(p for p in (opts.get("job", ""), opts.get("employer", "")) if p)
+    row = f"{kind} held ({opts['why']}): {what}" + (f" [{about}]" if about else "")
+    # Keyed by the action too: two held actions of one kind on one job are two rows (the same one twice: one row).
+    digest = hashlib.sha256(" ".join(what.split()).casefold().encode("utf-8")).hexdigest()[:8]
+    key = f"held: {kind}: {opts.get('job') or opts.get('employer') or '-'}: {digest}"
+    count = note_problem(env, "held", row, where or f"tell the person: it is in no place they see ({fault})", key)
+    if fault:
+        print(f"FAILED {fault}")
+    print(f"held: {kind}: {where or 'not placed'}; " + (f"problem logged: {count} in this run" if count is not None
+                                                        else "no run open: no problem row"))
+    return 0  # a place not written is the FAILED line and the row's do, as run.py's other FAILED lines (exit 0)
+
+
+def prompt(path, env=None, sid=""):
+    """The scheduled task's line; with its prompt file, whether that file holds it (front matter and spacing aside).
+    With the run's session (0.88.0): another prompt is one problem row (step start, PROMPT_KEY) naming the write
+    actions its text lacks, and the question on the Questions page (place); the plugin's line clears the row; a file
+    that cannot be read is that row too (what it holds back is not known; exit 0). "Lacks" is read by the words of this
+    version's line: an older line that names an action in other words is named as holding that one back."""
     if not path:
         print(PROMPT)
         return 0
@@ -677,10 +850,100 @@ def prompt(path):
             text = fh.read()
     except (OSError, ValueError) as fault:
         print(f"prompt: {os.path.basename(path)} is not readable ({type(fault).__name__})")
-        return 1
-    body = re.sub(r"(?s)\A\s*---\n.*?\n---\s*\n", "", text.replace("\r\n", "\n"))
-    print("prompt: the plugin's line" if " ".join(body.split()) == PROMPT else "prompt: another prompt")
+        if not sid:
+            return 1
+        # With the run's session the run goes on (exit 0): the problem row holds it, as another prompt's does.
+        note_problem(env, "start", f"the scheduled task's prompt file is not readable ({type(fault).__name__}): "
+                     "what a scheduled run may do is not known", "open the task in the app (its prompt) and paste "
+                     "the line run.py prompt prints", key=PROMPT_KEY)
+        return 0
+    body = " ".join(re.sub(r"(?s)\A\s*---\n.*?\n---\s*\n", "", text.replace("\r\n", "\n")).split())
+    print("prompt: the plugin's line" if body == PROMPT else "prompt: another prompt")
+    if not sid:
+        return 0
+    if body == PROMPT:
+        note_problem(env, "start", "", key=PROMPT_KEY)
+        return 0
+    lacks = [short for short, words in ACTIONS if words.lower() not in body.lower()]
+    what = ("the scheduled task's text is not the plugin's line; " + (
+        f"it holds back: {', '.join(lacks)}" if lacks else "it adds words of its own"))
+    detail = f"It lacks: {', '.join(lacks)}." if lacks else "It adds words of its own."
+    question = "The scheduled run's prompt is not the plugin's line; replace it?"
+    where, fault = place(env, "", "", question, detail, "yes:Yes, replace it|no:No, keep mine")
+    print(f'asked: questions.py add general "{question}" detail="{detail}" options="yes:Yes, replace it|no:No, keep '
+          f'mine" -> {where or "not asked (" + fault + ")"}')
+    note_problem(env, "start", what, "the Questions page's answer (replace it), or paste the line run.py prompt "
+                 "prints into the task", key=PROMPT_KEY)
     return 0
+
+
+READ_FIX = "run records.py check and fix what it says"  # a read of the records that failed inside run.py
+
+
+def clear_gone(env, step, prefix, keys):
+    """Each row of this run keyed <prefix>... that is not among keys now is cleared (0.88.0, as the setup lines are):
+    a step whose event is recorded, a full check done, leaves the report."""
+    try:
+        logged = {r["key"] for r in variants.run_problems(usage_rows(env)[1])
+                  if str(r.get("key") or "").startswith(prefix)}
+    except (OSError, ValueError):
+        return
+    for key in sorted(logged - set(keys)):
+        note_problem(env, step, "", key=key)
+
+
+def first_step_checks(env):
+    """run.py finish (0.88.0): one problem a job whose first-step to-do of the full employer check is still open
+    (trackerlib.FULL_CHECK_TODO, which track.py step add puts and sync takes out); one logged before and done since:
+    cleared. A tracker that cannot be read: a FAILED line and its problem. Read only."""
+    NOW["step"] = "employer check"
+    try:
+        jobs = jobstore.open(env).jobs()
+    except (OSError, ValueError, SystemExit) as fault:
+        said = fault.code if isinstance(fault, SystemExit) and isinstance(fault.code, str) else type(fault).__name__
+        failed(env, "jobstore", "the records", subprocess.CompletedProcess([], 1, "", ""), hide(env, str(said)),
+               READ_FIX)
+        return
+    keys = []
+    for job in jobs:
+        if any(isinstance(t, dict) and t.get("text") == FULL_CHECK_TODO for t in job.get("todo") or []):
+            name = str(job.get("company") or "")
+            fix = (f'workflow_args.py --screen "{name}" --out <dir>, the workflow, then track.py sync <journal>' if name
+                   else f"name {job.get('id')}'s employer in the records (track.py set), then its full employer check")
+            keys.append(f"full check: {job.get('id')}")
+            note_problem(env, "employer check", f"{job.get('id')} {name or '(no employer named)'}: a first hiring "
+                         "step with no full employer check", fix, key=keys[-1])
+    clear_gone(env, "employer check", "full check: ", keys)
+
+
+def calendar_checks(env, sid):
+    """run.py checks (0.88.0), CALENDAR=auto: each step with a confirmed date and time from today on and no calendar
+    event recorded (records.no_event) is one line, one problem and a Claude to-do on its job (EVENT_TODO, once);
+    track.py step ... set <n> event=<id> takes the to-do out."""
+    NOW["step"] = "calendar"  # no step row of its own: its lines, problems and to-dos say it all
+    now = datetime.datetime.now()
+    try:
+        found = no_event(env, jobstore.open(env).pipeline(), now.date().isoformat(), now.strftime("%H:%M"))
+    except (OSError, ValueError, SystemExit) as fault:
+        said = fault.code if isinstance(fault, SystemExit) and isinstance(fault.code, str) else type(fault).__name__
+        failed(env, "jobstore", "the steps", subprocess.CompletedProcess([], 1, "", ""), hide(env, str(said)),
+               READ_FIX)
+        return
+    keys = []
+    for pid, n, name, day, at in found:
+        # The first run after 0.88.0 names every confirmed step: most have their event already, its id not recorded.
+        fix = (f"look the step up in the calendar by its link and record its event's id (track.py step {pid} set {n} "
+               "event=<event id>), else create the event")
+        print(f'calendar: {pid} step {n} "{name}" {day} {at}: no calendar event recorded -> {fix}')
+        keys.append(f"calendar: {pid} {n}")
+        note_problem(env, "calendar", f'{pid} step {n} "{name}" {day} {at}: confirmed, no calendar event recorded',
+                     fix, key=keys[-1])
+        todo = EVENT_TODO.format(n=n)
+        if todo not in own_todos(env, pid):
+            res = call(env, "track.py", "todo", pid, "add", "todo", todo)
+            if res.returncode:
+                failed(env, "track.py", f"todo {pid} add", res)
+    clear_gone(env, "calendar", "calendar: ", keys)
 
 
 def main():
@@ -696,6 +959,19 @@ def main():
         sys.stdout.reconfigure(errors="replace")  # a passed-on line may name a site as "Workday · Acme"
     if args[:1] == ["prompt"] and len(args) <= 2:
         sys.exit(prompt(args[1] if len(args) == 2 else ""))
+    if args[:1] == ["prompt"] and len(args) == 4 and args[2] == "--session" and args[3] \
+            and not args[3].startswith("-") and not args[1].startswith("-"):
+        sys.exit(prompt(args[1], jsenv.load(env_arg, __file__), args[3]))
+    if args[:1] == ["held"] and len(args) >= 5 and args[1] and not args[1].startswith("-") \
+            and variants.step_word(args[2]) == args[2] and args[3].strip():
+        opts = dict(a.split("=", 1) for a in args[4:] if "=" in a)
+        if len(opts) != len(args) - 4 or set(opts) - set(HELD_KEYS) or not opts.get("why", "").strip() \
+                or any(not v.strip() for v in opts.values()) \
+                or ("task" in opts and (opts["task"].strip() not in TASK_KINDS or "options" in opts
+                                        or not re.match(r"https?://\S+$", opts.get("link", "").strip()))):
+            sys.exit(cli.usage(__doc__, __file__))
+        sys.exit(held(jsenv.load(env_arg, __file__), args[1], args[2], args[3].strip(),
+                      {k: v.strip() for k, v in opts.items()}))
     if args[:1] == ["problem"] and len(args) in (4, 5) and args[1] and not args[1].startswith("-") \
             and variants.step_word(args[2]) == args[2] and args[3].strip() \
             and (len(args) == 4 or args[4].startswith("do=")):

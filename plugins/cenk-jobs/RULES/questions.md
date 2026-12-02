@@ -23,9 +23,22 @@ What an application needs and the records do not answer is asked once, on the pe
   - `questions.py add decision "<question>" employer="<name>" category=<category>[,<category>] job=<id>`: allow or
     exclude, for an employer whose rule is unclear (example: excluded only through an investor-owner's office). The
     answer decides each category listed: Allow on `category=defence,climate` is two decisions, one per category.
+    A warned employer's first step booked is one too, put by `track.py step add` with `options="seen:Seen|exclude:
+    Exclude"`: Seen closes it, nothing decided; Exclude decides as above (RULES/employers.md).
   - `questions.py add general "<question>" [job=<id>] [options=...]`: any other question, with no answer key.
     Example: "Which monitor holds the call?". `record` prints its answer under "act on": Claude does what it says,
     then `questions.py note`.
+  - `questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test|message|other [job=<id>]
+    [mail=<message id>]`: something only the person does, with its page: the page is their task list, tasks first,
+    each with its link and a Done button, and Do now shows the same item (one record). Every step waiting on them
+    is one: a sign-in or sign-up (Claude also opens its tab in their Chrome; never a password, a code or an account
+    typed by Claude), an AI interview, a test, a message to read or answer, a form held for their step. A held
+    action that is theirs to do goes through `run.py held ... task=<kind> link=<url>`; one they answer stays a
+    question. Their Done is recorded at once by `record`; Claude's side follows in the same turn: its "finish" line
+    (the mail's labels, RULES/hiring-steps.md, "Mail"), and a wait on it ends (`track.py wait ... question=<its
+    id>`). An item added before the task kind (a general question for a task) shows its link from its text and
+    closes by its own answer under "act on". Example: `questions.py add task "Sign in to Acme Careers"
+    link=https://acme.example.com/careers kind=sign-in job=J7`.
   - Options are `value:label` pairs separated by `|`, so a label may hold a comma; with no `|`, by commas. Example:
     `options="fix:Yes, I correct them|no:No"`.
   - A question about a job already sent or ended is marked keep at `add` and stays open until answered (example:
@@ -42,6 +55,10 @@ What an application needs and the records do not answer is asked once, on the pe
   `questions.py build <dir> --page <dir>` (it also adds every employer the rules leave to the person), write each
   file into the page's `questions` and `status` collections, and delete the ids it lists. `record` is never left
   without the build and the page write in the same turn: until then the page shows the recorded questions as open.
+- A job that waits on a question's answer names it: `track.py wait <id> needs-person "<what>" question=<question
+  id>`. `record` ends that wait with the answer (allow, exclude, discuss too), in the same save: the to-do out, the
+  job back to the status it waited from, its id under "go on with". Example: J7 "go on, or exclude?", allow: J7
+  goes on, Do now holds no stale ask.
 - Pressing Send marks each sent answer (`sent` on its answer): the page shows it at once under Done, greyed and
   without buttons, until the build marks it done. An answer Claude deletes unrecorded (a remark it replied to)
   opens its question again.

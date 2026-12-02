@@ -540,10 +540,10 @@ def write(env, pairs, who="choices.py set"):
     absence. Example: "APPLY=list" and a lower "APPLY = auto" -> one line "APPLY=auto". Another program that holds
     the file open (a reader, Drive, a scanner): the replace is tried again for about a second, then one line, exit 1,
     naming who to run again (the caller's command: cheat_sheet.py writes its keys here too)."""
-    with open(env.file, encoding="utf-8", newline="") as fh:  # utf-8: the BOM is read here, and written back
-        text = fh.read()
-    bom = chr(0xFEFF) if text.startswith(chr(0xFEFF)) else ""
-    text = text[len(bom):]
+    with open(env.file, "rb") as fh:  # the bytes: a BOM is seen here and written back
+        raw = fh.read()
+    bom = chr(0xFEFF) if raw.startswith(b"\xef\xbb\xbf") else ""
+    text = raw.decode("utf-8-sig")  # the line ends as they are (newline="" before 0.88.0)
     nl = "\r\n" if "\r\n" in text else "\n"
     for key, val in pairs:
         line = f"{key}={val}"

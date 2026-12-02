@@ -12,14 +12,18 @@
   },
   "$defs": {
     "status": {"enum": ["open", "answered", "closed", "done", "dropped"]},
-    "kind": {"enum": ["fact", "job", "decision", "general"]},
+    "kind": {"enum": ["fact", "job", "decision", "general", "task"]},
+    "task": {"enum": ["sign-in", "sign-up", "ai-interview", "test", "message", "other"], "description": "a task item's kind (0.88.0), questions.py TASK_KINDS"},
     "question": {
       "type": "object",
       "properties": {
         "kind": {"$ref": "#/$defs/kind"},
         "status": {"$ref": "#/$defs/status"},
         "text": {"type": "string"},
-        "jobs": {"type": "array", "items": {"type": "string"}}
+        "jobs": {"type": "array", "items": {"type": "string"}},
+        "task": {"$ref": "#/$defs/task"},
+        "link": {"type": "string", "pattern": "^https?://", "description": "a task item's page"},
+        "mail": {"type": "string", "description": "the Gmail message a task item came from"}
       }
     }
   }

@@ -19,10 +19,13 @@ folder>/job-search.env"`.
   split (summary rows and detail files), reopen, regrade (the fits waiting to be
   sent, graded again under today's fit rules; a row the person is working on is held),
   role (the role the person is really in, as the title; the posting's fit into history);
-  `PIPELINE`: step (add, done, cancel, set), outcome. From 0.68.0: queue --plan (the batch's pending jobs become
-  to-apply), sent (`sent <id> cv=<variant> letter=<path|none> "<what was sent>"`: set submitted's row), signed-in
-  (`signed-in "<site>"`: the login row signed-in, its waiting jobs back to the status they waited from, their
-  to-dos naming the site gone).
+  `PIPELINE`: step (add, done, cancel, not-held, answered, set), outcome. 0.88.0: `step <id> not-held <n>` (a past
+  step that never took place; the newest of done, cancelled, not held stands), `answered <n> link|form|portal|mail`,
+  `add ... proposed=yes` with no date, `event=<id>`, `set <n> <key>=` (empty: the key out); a first step at an
+  employer with no full check prints it and adds the to-do "Claude: full employer check before the step". From
+  0.68.0: queue --plan (the batch's pending jobs become to-apply), sent (`sent <id> cv=<variant> letter=<path|none>
+  "<what was sent>"`: set submitted's row), signed-in (`signed-in "<site>"`: the login row signed-in, its waiting
+  jobs back to the status they waited from, their to-dos naming the site gone).
   Caps in characters: note 120, to-do 120, wait 80, step name 60, outcome reason 120; questions.py's question 200,
   sessions.py's waits 80, logins.py's note 120, feedback.py's not_fit 120. A plan over its cap or with a key it does
   not take is refused, nothing written. Example: `the note is 163 characters, the cap is 120: shorten it`. An event
@@ -40,7 +43,9 @@ folder>/job-search.env"`.
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the
   lists that hold something; none: `no answers`). A question answered before and asked again is open again and keeps
-  that answer and its date in `earlier`; the page shows `answered before: <answer>, <date>` under it.
+  that answer and its date in `earlier`; the page shows `answered before: <answer>, <date>` under it. An answer
+  ends the wait its question put on a job (`track.py wait <id> needs-person "<what>" question=<id>`), in the same
+  save: to-do out, the job back, `go on with: J7` (0.88.0).
 - `questions.py` at schema 2: `add fact` takes an answer key of `templates/answer-keys.json` or the person's
   `answer-keys.json` (`--new-key` adds one); `answer` writes `answers.<key>`, `typed=` to `career-log.jsonl`.
   Example: `questions.py add fact "Shift work?" key=shift_work --new-key`.
@@ -61,13 +66,16 @@ folder>/job-search.env"`.
   the tracker; `due --all`: every line, and `due --all` and `due --json` write nothing), done, fail, sites
   (`--add`), seen, rates, import, every, discover, scope-ok, query, suggest, rules (the title rules, checked;
   `--write` puts the default in place once), hold and release (a blocked source, until the person fixes it or says
-  skip).
+  skip), set (`set <id> geo=<digits>`: a LinkedIn row's place id, listed as `| geo <id>`), no-page (a Remote
+  Rocketship title with no page, counted a run; two runs in a row hold it: not fetched, asked once; `release <id>
+  "<title>"` fetches it again). done needs `found=` and seen a link (else a usage line).
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.
 - `feedback.py`: employer replies as fit clues: add, silent, clues, analyse.
-- `profilelib.py`: the person's profile through cenk-base: home, path, get, set (compare-and-set), erase, create,
-  pin, coordinator (the shared coordinator rules' path).
+- `profilelib.py`: the person's profile through cenk-base: home, path, get, list, set (compare-and-set), erase,
+  full, create, pin, coordinator (the shared coordinator rules' path); settings with cenk-jobs' key list
+  (`setting-keys/`) and the job-search folder's own `cenk-settings.json` first.
 - `move_to_profile.py`: once: the person's facts from the master record into the profile.
 
 ## Search and the funnel
@@ -76,7 +84,12 @@ folder>/job-search.env"`.
   `--linkedin`: the LinkedIn pages saved from Chrome). It prints counts by source and by reason left out, and
   every line to act on; `--list`: a line per posting too. Example: `left out 14: 9 title rule, 3 seen before, 2
   other language`.
-- `linkedin.py`: plan (the due LinkedIn searches' addresses for Chrome), wait (8 to 20 s, random).
+- `linkedin.py`: plan (the due LinkedIn searches' addresses for the reader agent: the signed-in search page with
+  the row's `geoId` and its place as text; a row with no geo: `<id> | needs geo | <place>`; `--done <n>`: the
+  pages read in this run so far, off the run's 10), save (a reader's hand-back as the row's page: `saved: 12 25
+  cards 9 texts -> ...`), wait (8 to 20 s, random: between two readers), messages (`<id>=<time> ...`: `new <id>`
+  for a conversation newer than its last handled message), handled (`<id> <time>`, kept in `linkedin-messages.json`
+  beside the tracker). Example: `handled 2-AbC 2026-12-01T09:30`.
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
 - `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days: the same
@@ -90,6 +103,8 @@ folder>/job-search.env"`.
   `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
   "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
+  `--missing <search file>`: before the fit check, each posting with no full text fetched once by script, or one
+  line `chrome | <id> | <link> | <file>` for the reader agent; `workflow_args.py` passes every saved one.
 - `workflow_args.py`: the funnel's args (`--search`; `--script <run.js>`: the run script for the Workflow tool's
   `scriptPath`, with `--lookup` too); `--screen "<name>" --out <dir>`: the full employer check before
   a first hiring step. Each job with a pay figure gets `pay_typed` beside `pay` in its employer's jobs file: the
@@ -163,8 +178,12 @@ folder>/job-search.env"`.
   `check_setup.py`, each logged as a step), turn (a turn the person started, no row: the run due or not, the
   context and a hand-off's cost, the pages, the new check lines), finish (`ok|failed|stopped`: the end row, the
   run's token line, the hand-off, the unlock, the usage report's word, the run's `problems:`), problem (one
-  problem of the run, logged at once), prompt (the scheduled task's text; with its file: the same or another). A
-  script that fails, or takes over 300 seconds: `FAILED <script> <step>: <line>`, and the others still run.
+  problem of the run, logged at once), prompt (the scheduled task's text; with its file: the same or another;
+  `--session <id>`: another is a problem row naming what it holds back, and the question), held (an action the run
+  holds back: a problem row and a Do now to-do or a Questions page item; `run.py held local_ab12 booking "send the
+  slots" why="your yes first" job=J7`). A script that fails, or takes over 300 seconds: `FAILED <script> <step>:
+  <line>`, and the others still run. A problem is one row a cause with every id; lines the last run logged
+  unchanged are one standing row ("5 standing warnings: ..."); every row has its fix.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
   the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).

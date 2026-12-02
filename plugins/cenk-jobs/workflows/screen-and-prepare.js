@@ -26,7 +26,7 @@
 //                 collect_postings.py), which the fit prompt's second version names to read with the texts
 //   envFile       absolute path of job-search.env (passed to make_letter_pdf.py)
 //   scripts       absolute path of this skill's scripts folder
-//   python        how to run Python, e.g. "python" or "C:/.../python.exe" (run with -I)
+//   python        how to run Python, e.g. "python" or "C:/.../python.exe" (run with -I -B -X utf8, as cli.child)
 //   searchFile    the search results: {companies: [{name, jobs: [{id, title, url, apply_url, ...}]}]}
 //   companies[].jobs_file  that employer's postings alone (workflow_args.py writes one per employer): its fit check
 //                 reads only this; without it, the search file. A job's pay is the person's figure for its city
@@ -60,7 +60,7 @@
 //                 (`variants.py models` prints them for this run's variant); a step left out uses its default below.
 //                 models.fit.prompt: "v2" builds the fit prompt's second version (fitPromptV2); anything else, or
 //                 none, the first, which is the default
-//   draftAnswers  true when the person's setting draft_answers is yes: the writer drafts open free-text answers for
+//   draftAnswers  true when the person's setting draft_answers is true: the writer drafts open free-text answers for
 //                 their approval; otherwise each goes into needs.
 //   apply, applyFits, letters, writerModel, fitModel, employerCheck, askFirst  the person's cost choices
 //                 (`choices.py workflow`): apply "list" stops after the fit check (no employer check, no form);
@@ -385,6 +385,9 @@ const hiresElsewhere = j => {
 // gap of no adjacent real fact ("none") 2.
 const gapCount = gaps => new Set(gaps.map(g => g.kind)).size +
   (gaps.some(g => g.kind === 'domain' && ['', 'none'].includes(String(g.closest || '').trim().toLowerCase())) ? 1 : 0)
+// The jobs the person answered "Prepare it unread" for (workflow_args.py unreadOk, 0.88.0): their posting could not be
+// read in two runs; an unread grade lets them on, graded unread (track.py sync prepares them so).
+const UNREAD_OK = new Set(A.unreadOk || [])
 // [grade, skip reason]: the same rules as choices.py grade.
 const gradeOf = j => {
   if (j.action !== 'apply' || (!Array.isArray(j.gaps) && !Array.isArray(j.requirements))) return [j.grade || '', '']
@@ -401,11 +404,15 @@ const gradeOf = j => {
   const techs = titleAsks.filter(r => titleTechnology(r))
   const techAbsent = techs.filter(r => r.level === 'absent').map(r => String(r.text).trim())
   if (techAbsent.length && techAbsent.length === techs.length) return ['', 'a hard gap: the title asks ' + techAbsent.join(', ') + ', absent from the record']
-  if ((j.read || 'full') !== 'full') return ['unread', 'unread: the posting text was not read; the next run checks it again']
+  if ((j.read || 'full') !== 'full') {
+    if (UNREAD_OK.has(j.id)) return ['unread', '']
+    return ['unread', 'unread: the posting text was not read; the next run checks it again']
+  }
   // A job to apply to that holds its must-haves and no requirements list at all (0.62.0, choices.py grade: the
   // second prompt version answers only a skip without them): the title rules above had nothing to read, so it is
   // not graded and never prepared; the next run's fit check reads it again.
   if (Array.isArray(j.must_haves) && !Array.isArray(j.requirements)) {
+    if (UNREAD_OK.has(j.id)) return ['unread', '']
     return ['unread', 'unread: no requirements returned; the next run checks it again']
   }
   let n = gapCount(gaps)
@@ -454,7 +461,8 @@ const canApply = j => j.open === 'yes' && String(j.apply_url || '').trim() !== '
 const takesLetter = j => wantsLetter(j) || (LETTERS === 'always' && formUnread(j) && canApply(j))
 const ASK_FREE_TEXT = !A.askFirst || A.askFirst.includes('free_text')
 
-const PY = `"${A.python || 'python'}" -I`
+// A child Python as cli.child starts one: -B writes no bytecode beside the scripts, -X utf8 prints UTF-8 on any code page.
+const PY = `"${A.python || 'python'}" -I -B -X utf8`
 const LETTER = `${PY} "${A.scripts}/make_letter_pdf.py" --env "${A.envFile}"`
 // A pay figure as the form gets it: rounded up until its significant part ends in 0 or 5 (paylib.py, 0.46.5).
 const FX = `${PY} "${A.scripts}/fx.py"`
@@ -518,7 +526,7 @@ ${WHO.toUpperCase()}'S PREFERENCES AND FACTS: read ${FIT_RECORD} (JSON) once, wh
 First message: read the record part, the jobs file and every text_file and questions_file together${fitFiles(c).length ? ` (${fitFiles(c).join(', ')})` : ''}.
 Already applied at this company: ${(c.applied_jobs || []).length ? c.applied_jobs.join('; ') : 'nothing'}. Every role that fits is proposed: an application already running there is no reason to skip.
 CV versions (pick by each one's use, as written; a job's domain alone never picks a variant): ${(A.cvs || []).map(v => v.variant + ' = ' + v.file + (v.use ? ' (' + v.use + ')' : '')).join('; ')}.
-A job with text_file: that file is the posting's saved text (read "full" when it holds the posting). A job with questions_file: its open, letter_field and questions are copied from it, a statement to tick marked pledge, and no API is fetched${LETTERS === 'always' ? ' (letter_field is also yes when one of its questions is a file upload other than the CV, for example "Additional documents (file upload)")' : ''}. A job whose text file is whole and whose form is saved needs no web tool: load WebFetch only for a job that has neither, or that lacks one of the two (fetch only what it lacks). A job with apply_note: find the role on the employer's own careers page and return that page's link as apply_url; none found: apply_url "" and open "check in browser". A job whose link is on a board whose Apply needs a paid plan (remoteok.com, freelancermap.de or .com; never buy or start one): find the role on the employer's or client's own careers page or board and return that link as apply_url; none found: action "skip", reason "applies only through <the board> (paid plan)". A job whose link is on dover.com with no text_file: its page is drawn by script and cannot be read here, so read "none" without fetching it. A job whose link is a LinkedIn job (linkedin.com/jobs/view/...<number>) with no text_file: never fetch LinkedIn (its pages are read only in the person's Chrome); read "none" and open "check in browser".
+A job with text_file: that file is the posting's saved text (read "full" when it holds the posting). A job with prepare_unread: ${WHO} asked to prepare it although its posting could not be read: action "apply" unless its title or card shows a hard gap or it is closed, its CV variant, letter field and requirements from its title and card, read "none". A job with questions_file: its open, letter_field and questions are copied from it, a statement to tick marked pledge, and no API is fetched${LETTERS === 'always' ? ' (letter_field is also yes when one of its questions is a file upload other than the CV, for example "Additional documents (file upload)")' : ''}. A job whose text file is whole and whose form is saved needs no web tool: load WebFetch only for a job that has neither, or that lacks one of the two (fetch only what it lacks). A job with apply_note: find the role on the employer's own careers page and return that page's link as apply_url; none found: apply_url "" and open "check in browser". A job whose link is on a board whose Apply needs a paid plan (remoteok.com, freelancermap.de or .com; never buy or start one): find the role on the employer's or client's own careers page or board and return that link as apply_url; none found: action "skip", reason "applies only through <the board> (paid plan)". A job whose link is on dover.com with no text_file: its page is drawn by script and cannot be read here, so read "none" without fetching it. A job whose link is a LinkedIn job (linkedin.com/jobs/view/...<number>) with no text_file: never fetch LinkedIn (its pages are read only in the person's Chrome); read "none" and open "check in browser".
 A hard gap or a closed posting: gaps, reason and must_haves only, nothing more fetched for that job: action "skip", no requirements and no questions, every other field as far as it is already known (open "check in browser" when not checked, platform and variant "" and salary 0 when not decided, letter_field "unknown" unless a saved form gives it, hires_in and read as read).
 FOR EACH JOB: is it open (without a questions_file, the board's public API: Greenhouse boards-api.greenhouse.io/v1/boards/<board>/jobs/<id>?questions=true, Lever api.lever.co/v0/postings/<company>/<id>, Ashby api.ashbyhq.com/posting-api/job-board/<board>, else the page); does it fit (location and work mode, eligibility, required languages, posted pay against the pay rule, the role against the profile): action "apply" or "skip" with a one-line reason; the CV variant; salary by the pay rule for THIS job's own city and work mode, never another job's, in the currency and period of the job's pay figure when it has one (0 when the form asks none); the CV variant and its file exactly as in the list below; the platform; must_haves: the posting's must-haves (experience, skills, languages, degree, seniority), each in the posting's own words; hires_in: the countries a remote worker must live in when the posting limits them, in its own words (example: ["Poland"]), [] when it names none, hires across a region or worldwide, or is an office or hybrid role; from the posting's text only, never from the place label of its listing (a lead listed as "Remote, Portugal" whose text names no limit: []); read: "full" when you read the posting's whole text (its API, its page, or its saved text file), "summary" when only a listing's summary, "none" when nothing; requirements: every requirement of the posting, for every job but one answered short as above (a job with action "apply" always carries them: one without is not prepared), each with text (the posting's words), place ("title": the skill or role in the job title; "must_years": a must-have that asks years; "must": another must-have; "nice": a nice-to-have, plus or bonus), years_asked and years_held (numbers, from the employment timeline; 0 when the posting asks none), level ("hands_on": held in real work; "adjacent": awareness, or a neighbouring skill; "absent"; a language, framework or platform the job title names that the record shows no hands-on use of is "absent", never "adjacent": example, C#/.NET in the title for a Java record), and for an industry-domain requirement closest (${WHO}'s closest real fact, or "none"); the role's level is a requirement too, against the record's own largest scope (the teams ${WHO} led, whether managers reported to ${WHO}): the same scope is hands_on, a scope above it "adjacent"; gaps: by the GAPS list below; action "skip" only for a hard gap or a closed posting (the grade is computed from the gaps, never by you); the reason line names each gap and, for a domain one, its closest fact or "no adjacent fact"${CHANNEL_NOTES ? `, and the channel note for the job's place when one matches (${CHANNEL_NOTES})` : ''}; whether the form has a letter or cover-letter field${LETTERS === 'always' ? ', or a file field that takes one (for example "Additional documents")' : ''} (yes or no only when you read the form's fields, and yes for an application by email; unknown otherwise, never a guess); for a posting found on LinkedIn, follow its apply link to the employer's own form and read that form's questions from its board's API when it has one; and the form's questions from the API, each with its kind (fact: answered from the record; select: with its options; free_text: an essay or motivation answer; pledge: a statement to tick).
 GAPS: every gap, one per requirement that misses, of its most specific kind:
