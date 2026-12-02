@@ -5,6 +5,7 @@ Layout under APPLICATIONS_DIR:
   README.md       fast-lookup summary: next steps first, then one table per stage
   index.json      the build's index (appview.py): each job's folder and the fingerprint of what made its files
   pending/        sent, no answer yet
+  no-answer/      sent, no answer for 2 weeks (0.86.0: PIPELINE stage no-answer, set by track.py no-answer)
   approved/       moved forward; one subfolder per hiring step ("NN <date> <name>") for prep.md, cheat-sheet.md and
                   feedback.md
   rejected/       turned down, with the date and the reason given
@@ -42,7 +43,7 @@ profile's person.name, or PERSON_NAME where set), and these optional keys:
   TRACKER_SETTINGS      a JSON file; this script reads "cv_names": [[<regex>, <CV file name>], ...] for notes that
                         name a CV in words ("sent with the TD CV"), and "cv_copied_when_note_has": a phrase in a sent
                         job's note meaning its CV is the current one in CVS_DIR rather than one in _cv-versions/.
-Pipeline entries (written by track.py step and track.py outcome; templates/schemas/pipeline.schema.json):
+Pipeline entries (written by track.py step, outcome, received and no-answer; templates/schemas/pipeline.schema.json):
 {"stage": "approved", "steps": [{date, time, name, with, how, due, link, mail, done, cancelled}],
 "same_as": <job id>, "reminder": ...} (a step's "done" is the date it was done: it leaves Next steps and its line says
 so; an entry with "same_as" and no stage of its own takes the stage, date and reason of the entry it names) or {"stage": "rejected", "date": ..., "reason": ...} ("rejected": {date, reason} works too), or
@@ -856,7 +857,7 @@ def table(stage, extra):
         col = {"approved": ", ".join(s.get("name", "Step") for s in info.get("steps") or []) or "see shared process",
                "rejected": when_why, "closed": when_why,
                "declined": f"{info.get('why') if info.get('why') in DECLINED_WHY else 'other'}, {when_why}",
-               "pending": "-"}[stage]
+               "pending": "-", "no-answer": "-"}[stage]
         body.append(f"| {r[0]} | {cell(r[1])} | {cell(r[2])} | {cell(r[3]) or '-'} | {r[4]} | {col.replace('|', '/')} | "
                     f"[open](<{r[6]}/overview.md>) |")
     return head + "\n".join(body) + "\n"
@@ -867,12 +868,13 @@ write(os.path.join(out, "README.md"),
       "# Job applications\n\n"
       f"{total} applications sent{sent_span}: "
       f"**{len(rows['approved'])} moving forward**, {len(rows['pending'])} waiting for a reply, "
+      f"{len(rows['no-answer'])} with no answer for 2 weeks, "
       f"{len(rows['rejected'])} rejected, {len(rows['closed'])} closed (the position closed: not a rejection), "
       f"{len(rows['declined'])} declined by {FIRST_NAME or 'you'}. "
       f"{len(open_rows)} more are [not applied yet](<not-applied/README.md>). "
       f"Updated {today} from the job-search tracker.\n\n"
       "Folders: `approved/` (one subfolder per hiring step with `prep.md`, `cheat-sheet.md` and `feedback.md`), "
-      "`pending/`, `rejected/`, `closed/`, `declined/`, `not-applied/`"
+      "`pending/`, `no-answer/`, `rejected/`, `closed/`, `declined/`, `not-applied/`"
       + (", and `_cv-versions/` (the CVs as sent)" if SENT_CVS else "") + ". Each application holds "
       "`overview.md` (with the fit check), `company.md`, the cover letter and, where fetched, `job-description.md`. "
       "Keep your own notes in `notes.md`: reruns never overwrite it or anything inside a step folder.\n\n"
@@ -881,6 +883,7 @@ write(os.path.join(out, "README.md"),
                    f"[step folder](<{u[6]}/>)" for u in upcoming) or "None scheduled.") + "\n\n"
       f"## Moving forward ({len(rows['approved'])})\n\n" + table("approved", "Steps") + "\n"
       f"## Waiting for a reply ({len(rows['pending'])})\n\n" + table("pending", "Note") + "\n"
+      f"## No answer for 2 weeks ({len(rows['no-answer'])})\n\n" + table("no-answer", "Note") + "\n"
       f"## Rejected ({len(rows['rejected'])})\n\n" + table("rejected", "When and why") + "\n"
       f"## Closed ({len(rows['closed'])})\n\n" + table("closed", "When and why") + "\n"
       f"## Declined ({len(rows['declined'])})\n\n" + table("declined", "Why and when"))

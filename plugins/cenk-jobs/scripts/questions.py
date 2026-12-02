@@ -91,6 +91,7 @@ import profilelib as pl  # noqa: E402
 import recordlib  # noqa: E402
 import careerlib  # noqa: E402
 from trackerlib import ENDED_STAGE, flat_jobs  # noqa: E402
+from trackerlib import answered as employer_answered  # noqa: E402  (this script's answered() records an answer)
 from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
@@ -259,15 +260,16 @@ def job_label(names, job_id):
 
 def asks(tracker, pipeline):
     """{company: {cat, label, level, fact, source, more, jobs}} for each employer the person's rules leave to them, once
-    it has answered: a job of it is in PIPELINE, at a stage that has not ended. Before that, nothing is asked: the
-    application goes on, and no time goes into an employer that never answers."""
+    it has answered (trackerlib.answered: a hiring step or Moving forward; a receipt mail or the No answer stage is
+    none) and a job of it has not ended. Before that, nothing is asked: the application goes on, and no time goes into
+    an employer that never answers."""
     import employerlib as el
     rule_set = el.rules(env)
     out, memo = {}, {}
     for job in jobs_of(tracker):
         company = job.get("company") or ""  # "company": null counts under ""
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
-        if not entry or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
+        if not employer_answered(entry) or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
             continue
         if company not in memo:
             memo[company] = ask_of(el, rule_set, company)

@@ -41,7 +41,7 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 SPOTS = {"top": 3, "bottom": 3, "left": 1, "right": 1, "corner": 2}
-STAGE_DIRS = ("approved", "pending", "rejected", "closed", "declined", "not-applied")
+STAGE_DIRS = ("approved", "pending", "no-answer", "rejected", "closed", "declined", "not-applied")
 JOB_ID = re.compile(r"^- \*\*Job id:\*\* (\S+)", re.M)
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 TEMPLATE = os.path.join(HERE, "..", "templates", "cheat-sheet", "index.html")

@@ -12,7 +12,9 @@ steps first; a far-off step's prep waits.
 ## Mail and calendar
 
 1. Gmail, messages without the label `GMAIL_DONE_LABEL`: interview invitations, availability requests, booking
-   links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails.
+   links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails. An
+   automatic receipt of an application: `track.py received <id> <the mail's date> mail=<message id>`
+   (RULES/hiring-steps.md, "Mail").
 2. With `CALENDAR=auto` (`choices.py show`): book slots by the person's scheduling rules (`career_view.py get
    preferences.interview_scheduling`); with `interview` in `ASK_FIRST`, propose the slot and book it after their
    yes. With `CALENDAR=self`: book nothing and write no event; record the date the person gives. A reply to a

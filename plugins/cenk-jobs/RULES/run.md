@@ -129,6 +129,10 @@ employers**, **Hiring steps** and **All applications**, under the total count an
     that session's row, not a row of its own (an urgent or past-due one stays).
   - A job that is sent or ends loses its to-dos: `track.py set` drops and prints them. A to-do for after the end
     is added after it. Example: "send the withdrawal email", added on the day the person declined.
+- No answer: `run.py checks` runs `track.py no-answer --apply` first, so a sent job never answered whose last word
+  (its sent day, or a receipt mail's date) is over 14 days old is in the stage `no-answer` (folder `no-answer/`, the
+  dashboard's No answer) the same day, and back in pending after a newer receipt; a by-hand session may run it too.
+  Example: `J7: pending -> no-answer (last word 2026-11-01)`.
 - A hiring step that is done: `track.py step <id> done <n> <date>` (n: its number, 1, 2, ...; a step that will not
   happen: `step <id> cancel <n>`). It leaves Do now and the README's next steps, and Hiring steps says Done. What is
   awaited next is a `waiting` to-do. Example: a take-home handed in on 13 Nov: `track.py step J1 done 2 2026-11-13`,

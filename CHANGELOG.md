@@ -6,6 +6,125 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.86.0] - 2026-12-02
+
+The dashboard's top panel laid out: its counts as cards, and the last run's problems folded under the run line. A
+new stage, No answer: a sent job never answered whose last word is over two weeks old, in the records, the folders
+and the dashboard, set by the daily run; the Gmail step records receipt mails.
+
+### Added
+
+- The PIPELINE stage `no-answer` (open: not in `ENDED_STAGE`), on both layouts (`process.stage` on the new one):
+  a sent job, never answered (no hiring step, no outcome), whose last word (its sent day, or its receipt mail's
+  date, the later) is more than 14 days old. One rule, `trackerlib.no_answer(job, entry, today)` beside
+  `WAITING_STAGE = ("pending", "no-answer")` and `NO_ANSWER_DAYS = 14`; no script counts days of its own. Example:
+  sent 2026-11-01, no receipt, no step: No answer from 2026-11-16; a receipt mail of 2026-11-10: from 2026-11-25.
+- `track.py no-answer [--apply]`: each sent job whose stage the rule changes today, both ways, one line each, then a
+  count line; `--apply` writes them in one write of PIPELINE (`jobs.json` on the new layout). Example: `J7: pending
+  -> no-answer (last word 2026-11-01)`, then `no-answer: 1 moved`; a newer receipt: `J7: no-answer -> pending (last
+  word 2026-11-25)`. An entry that is no object is left out in one line. Jobs that share one process (`same_as`)
+  share its stage (the design): its wait counts from the latest last word across them, each one's sent day and the
+  receipt, so the newest application restarts it and no job is No answer before its own sent day is 14 days old.
+  Example: J1 sent 30 days ago, J2 (same_as J1) 3 days ago: nothing moves; both 30: J1's process moves, J2 with it.
+  A process is judged when any of its jobs is sent, on its sent jobs, and moves on the entry that holds it (its
+  owner's), also when the owner itself was never sent or is closed: J1 closed, J2 (same_as J1) sent 30 days ago:
+  `J1: pending -> no-answer`. `trackerlib.process_jobs` is the one way to a process's jobs, for the move and the
+  overview, whose last word is the move's: J1 sent 2026-11-01, J2 sent 2026-11-12: both say `last word 2026-11-12`.
+- `run.py checks` calls `track.py no-answer --apply` first, under its lock, logged as the step `no answer` (`2
+  moved`); it prints the moved lines and the count, nothing when none moved; a "left out" line is printed as it is
+  and never counted (`0 moved`); a failed call is a FAILED line and a problem of the run. The design: checks is
+  the run's step after Gmail, which records the receipts and answers,
+  and before the folders and the pages, so they show the stage the same day (`run.py finish` comes after the export,
+  a day late); `build_app_folders.py` stays a view that writes no record. A session by hand may run it too.
+- `track.py received <id> <date> [mail=<message id>]`: an automatic receipt of an application ("we received your
+  application"), from the employer or its job site, on its PIPELINE entry, `receipt: {date, mail}`, with the mail's
+  own date; one no later than the receipt kept changes nothing; a kept date that is no day of the calendar (a hand
+  edit, `2026-13-01`) counts as none: replaced, with one line. Example: `track.py received J7 2026-11-10 mail=18c2a`
+  prints `J7 receipt 2026-11-10`. No command kept a receipt before: "a confirmation is recorded" named no record.
+  RULES/hiring-steps.md ("Mail") and the prepare skill's Gmail step record each one and label the mail done.
+- The folder `no-answer/` ("sent, no answer for 2 weeks"): `build_app_folders.py` moves a job's folder there and back
+  as for the other stages; the README counts it and lists it in a table of its own; the overview's status reads
+  `sent, no answer for 2 weeks (last word 2026-11-01)`. `init_career_folder.py` makes it; the cheat sheet and
+  `fetch_jd.py` look in it.
+- The dashboard: the stage `No answer` (`export_dashboard.py` STAGES, the index row `stage:No answer`), its tile `No
+  answer (2+ weeks)` beside `Waiting for a reply`, its part of the outcome bar beside the wait in a seventh color
+  (violet, light `#6250d6`, dark `#9085e9`; the seven validated in the bar's order with the palette validator,
+  light and dark: worst adjacent CVD 9.1 and 8.4, the six's own), its chip in All applications, its pill muted (a
+  wait, not the amber "needs action"). Example: the bar reads Moving forward, Waiting for reply, No answer, Not sent.
+
+### Changed
+
+- The header's count sentence is a row of cards in the stage tiles' look (`.ja-tile ja-count`): label above, number
+  large, each count once, by its drawing as before, in this order: Urgent (it expires), Answer first, Past due,
+  Sign-ins and clicks, Questions, Tasks on a deadline, Other things to do, In progress (wait), Waiting on an employer,
+  Claude's next. A card whose number is 0 is greyed (`zero`); the number still says 0. The long explanations stay in
+  the Do now tab's note; "Built from your job-search folder on <date>; ..." is one muted line under the cards. The
+  tile row below is as it was.
+- The run line's drawing (`h-run`) draws the last run's problems too, folded: the line, then a `Show the 25
+  problems` button (`aria-expanded`, closed at first; open, it reads `Hide the 25 problems`; a redraw keeps it open
+  once opened). Opened: one group a step,
+  in the order the steps first come, headed with the step and its count (`Search: 14`), then its lines, oldest first;
+  each the problem in normal text and its fix after it in smaller grey text (`.ja-fix`). No problems: the line alone.
+  Long words and links wrap inside the panel (`overflow-wrap: anywhere`). The list of its own (`h-problems`) is gone.
+- `export_dashboard.py`: each problem row of `index.json` carries its parts beside its label, `step`, `what` and `do`
+  (`""` for no fix), from `variants.problem_parts`, which `problem_line` now builds the label from; the label is
+  unchanged. Example: `{"key": "problem:2", "group": "problem", "label": "apply: Acme's form asked for a phone
+  number", "n": 2, "step": "apply", "what": "Acme's form asked for a phone number", "do": ""}`. A row of an older
+  export (its label alone) shows whole under `Other`.
+- "The employer answered" is one rule, `trackerlib.answered(entry)`: a hiring step, or a stage other than empty,
+  `pending` or `no-answer` (Moving forward, rejected, closed, declined). `questions.py build` and the export (without
+  a questions file) ask "Allow, or exclude?" about a discuss employer only then, `feedback.py silent` and `track.py
+  replies` count a reply only then. A receipt mail or the No answer stage is no answer: before, a PIPELINE entry
+  that had not ended counted as one, and `no-answer` and `received` write such entries. Example: Gamma Inc in
+  discuss, its job sent 20 days ago and moved to No answer: nothing is asked; a hiring step added: it is.
+- Any answer moves a `no-answer` job on as it moves a `pending` one: `track.py step <id> add` makes either approved,
+  an outcome replaces either. A `no-answer` job counts as sent and waiting wherever `pending` does: the export's
+  running jobs (a reminder is a date, the job is not ended), `track.py replies` (its `no reply` column),
+  `feedback.py silent` (its silence line as it is), `usage.py` (the report names the stage, and the step `no
+  answer`). `records.py check` takes the stage and the receipt (the schemas). `check_setup.py` does not ask for the
+  `no-answer/` folder: the first build makes it.
+- PIPELINE's writers, in its schema, `_about` lines and RULES: `track.py step`, `outcome`, `received` and
+  `no-answer`.
+
+### Fixed
+
+- `track.py step`, `outcome` (and `received`): a PIPELINE entry that is no object ended in a traceback; now one
+  line, exit 1, nothing written. Example: `N2: its PIPELINE entry is str, not an object: put it right from its last
+  good copy (records.py check); nothing written`.
+
+### Tests
+
+- `tests/run.sh` 0.86.0, the top panel: the export of a made-up finished run of fixed dates (three problems of two
+  steps, one with no fix) gives each problem row step, what and do and its label as before; a node check runs the
+  page's drawings with a
+  stub of the runtime and a fake document and reads the tree: the ten cards in their order, a zero one greyed and no
+  longer once its count is 1, the dash while not loaded, the style of `zero`, `.ja-fix` and the wrap; the fold closed
+  with `Show the 3 problems`, `Search: 2` then `Apply: 1`, each fix in its own grey element; an older export's rows
+  whole under `Other: 2`; no problems: the line alone; not loaded: the dash; the export's own `index.json`; a click
+  opens it (`Hide the 3 problems`), a redraw keeps it open, a second click closes it; No answer: the tile beside
+  Waiting for a reply, the bar's seven parts in order
+  with No answer in `s7`, the seventh color in both modes, the chip, the muted pill. Without node: one SKIP line.
+- The 0.82.0 check of the dashboard's script reads the run line's drawing (`h-run`) in place of `h-problems`.
+- `tests/run.sh` 0.86.0, No answer: the rule on a fixed day (sent 15 days before: No answer; 14: not; a receipt 10
+  days before: not; a hiring step: not; and nine more cases, the docstring's example days); on a made-up home, old
+  layout and its
+  new-layout twin, dates counted back from the day of the run: a dry run lists both jobs past the two weeks and writes
+  nothing, `run.py checks` (old) or `--apply` (new) moves them first (its lines, its step row), the stages and
+  folders follow, run again nothing moves, the export's `stage:No answer` and the row's stage, `records.py check` with
+  no shape line, a newer receipt moves one back, a step moves the other on; `received`: an older receipt kept, a date
+  after today, a job not sent, a wrong key, an entry that is no object (step, outcome, received, no-answer): one line,
+  nothing written.
+- `tests/commands.py`: rows for `track.py received` and `track.py no-answer --apply`.
+- `tests/run.sh` 0.86.0, answered and one process: `answered` on nine entries; one process sent 30 and 3, then 30 and 30 days before a
+  fixed day; a discuss employer with a finding, its job moved to No answer, then with a receipt: the Questions page
+  and the export ask nothing; a hiring step: both ask; `run.py checks` with an entry that is no object and nothing to
+  move: the left-out line, `0 moved`; a kept receipt `2026-13-01`: replaced, one line; one process on a made-up home:
+  nothing moves, then it moves with its second job; PIPELINE's schema names four writers. The daily checks compare
+  the dates their fixture wrote (a run over midnight passes) and take a date after today two days ahead.
+- `tests/run.sh` 0.86.0, shared processes: P1 sent 2026-11-01, P2 (same_as P1) 2026-11-12: the move and P1's
+  overview both say `last word 2026-11-12`; P1 closed, P2 sent 30 days ago: P1's entry moves to no-answer, P2 with
+  it; P2 sent 3 days ago: nothing moves; `usage.py --help` names no-answer among the outcomes' stages.
+
 ## [0.85.0] - 2026-12-02
 
 One verdict per employer: on a new-layout folder the person merges with `employer.py one-verdict --apply`, a company's

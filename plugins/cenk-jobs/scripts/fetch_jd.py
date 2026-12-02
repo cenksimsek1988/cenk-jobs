@@ -329,7 +329,7 @@ def folder_for(root, job_id, scanned):
 def folders(root):
     """job id -> application folder, from the "Job id" line of every overview.md."""
     out = {}
-    for stage in ("approved", "pending", "rejected", "closed", "declined", "not-applied"):
+    for stage in ("approved", "pending", "no-answer", "rejected", "closed", "declined", "not-applied"):
         base = os.path.join(root, stage)
         for name in os.listdir(base) if os.path.isdir(base) else []:
             ov = os.path.join(base, name, "overview.md")

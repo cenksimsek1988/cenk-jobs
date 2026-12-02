@@ -110,6 +110,24 @@ python -I track.py outcome <id> rejected|closed|declined|withdrawn <date> [reaso
                                                                            a sent job's outcome into PIPELINE; withdrawn
                                                                            is stored as declined, with its why (other
                                                                            when left out)
+python -I track.py received <id> <date> [mail=<message id>]               an automatic receipt mail of a sent job's
+                                                                           application (0.86.0): its date (the mail's,
+                                                                           not the day it is read) into PIPELINE
+                                                                           (receipt); one no later than the receipt
+                                                                           kept changes nothing. Example: received J7
+                                                                           2026-11-10 mail=18c2a: "J7 receipt
+                                                                           2026-11-10"
+python -I track.py no-answer [--apply]                                    the sent jobs whose No answer stage changes
+                                                                           today, both ways, by trackerlib.no_answer
+                                                                           (never answered, the last word, its sent day
+                                                                           or receipt, over 14 days ago): pending ->
+                                                                           no-answer, and no-answer -> pending (a newer
+                                                                           receipt, a corrected sent day); one line a
+                                                                           job, then a count line; --apply writes them
+                                                                           in one write of PIPELINE (run.py checks
+                                                                           calls it first). Example: "J7: pending ->
+                                                                           no-answer (last word 2026-11-01)", then
+                                                                           "no-answer: 1 moved"
 python -I track.py show <id> [--full]                                     print one job's summary row, without its
                                                                            prep, history and earlier, on every tracker
                                                                            shape; --full: the row with them
@@ -291,8 +309,9 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import loginlib  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, as_result,  # noqa: E402
-                        applied_on, companies, employer_link, entries, expand, expand_company, job_urls, login_of,
+from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, WAITING_STAGE,  # noqa: E402
+                        answered, applied_on, as_result, companies, employer_link, entries, expand, expand_company,
+                        job_urls, last_word, login_of, no_answer, process_jobs,
                         workday_host, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
                         note_key, parse_value, pipeline_entry, result_file, route_key, split_tracker,
                         waits_on_person, write_json)
@@ -1430,13 +1449,13 @@ def waits_on(job, status, site=""):
 STEP_KEYS = ("name", "date", "time", "due", "with", "how", "link", "mail", "proposed")
 OUTCOME_KINDS = ("rejected", "closed", "declined", "withdrawn")
 OUTCOME_KEYS = ("stage", "date", "reason", "why", "category", "mail", "rejected")
-PIPELINE_ABOUT = ("A sent job's hiring steps and outcome, by job id: written by track.py step and track.py outcome "
-                  "only. A missing entry is pending.")
+PIPELINE_ABOUT = ("A sent job's hiring steps and outcome, by job id: written by track.py step, outcome, received and "
+                  "no-answer only. A missing entry is pending.")
 
 
 # The one store of this command (0.71.0): the tracker and PIPELINE are read through it, once each, and written
 # through it. step and outcome start a missing PIPELINE with its _about line; the other commands read one as {}.
-NEW_PIPELINE = {"_about": PIPELINE_ABOUT} if args[:1] in (["step"], ["outcome"]) else {}
+NEW_PIPELINE = {"_about": PIPELINE_ABOUT} if args[:1] in (["step"], ["outcome"], ["received"], ["no-answer"]) else {}
 st = jobstore.open(env, write="track.py", missing={"pipeline": NEW_PIPELINE})
 
 
@@ -1448,12 +1467,17 @@ def pipeline_load():
 
 def entry_of(pipeline, job_id):
     """(id, entry) where a job's steps and outcome live: its own entry, or the one its same_as names (a same_as that
-    is no text names none, 0.81.1: a list was a TypeError)."""
+    is no text names none, 0.81.1: a list was a TypeError). An entry that is no object is one line, exit 1, nothing
+    written (0.86.0: step, outcome and received ended in a traceback)."""
     own = pipeline.get(job_id)
     if isinstance(own, dict) and isinstance(own.get("same_as"), str) and own["same_as"]:
         print(f"{job_id} shares the process of {own['same_as']} (same_as): written there")
-        return own["same_as"], pipeline.setdefault(own["same_as"], {})
-    return job_id, pipeline.setdefault(job_id, {})
+        job_id = own["same_as"]
+    entry = pipeline.setdefault(job_id, {})
+    if not isinstance(entry, dict):
+        sys.exit(f"{job_id}: its PIPELINE entry is {type(entry).__name__}, not an object: put it right from its last "
+                 "good copy (records.py check); nothing written")
+    return job_id, entry
 
 
 def keep_outcome(entry):
@@ -1509,7 +1533,7 @@ def step_command(pipeline, job, rest):
             sys.exit('step add needs name="<step>" and date=<YYYY-MM-DD> (or due=<date> for a task)')
         if keep_outcome(entry):
             print(f"{pid}: its process had ended; this step makes it approved again (the outcome is in its history)")
-        if entry.get("stage", "pending") in ("", "pending"):
+        if entry.get("stage", "pending") in ("",) + WAITING_STAGE:  # 0.86.0: a no-answer job moves on as a pending one
             entry["stage"] = "approved"
         steps.append(step)
         print(f"{pid} step {len(steps)}: {step['name']}, {step.get('date') or 'due ' + step['due']}")
@@ -1562,11 +1586,64 @@ def outcome_command(pipeline, job, rest):
     return pid
 
 
+RECEIVED_USAGE = "received <id> <date> [mail=<message id>]"
+
+
+def received_command(pipeline, job, rest):
+    """An automatic receipt mail of a sent job (0.86.0) on its PIPELINE entry: {"date", "mail"}, the mail's own date.
+    One no later than the receipt kept changes nothing (None: nothing to save); a newer one replaces it."""
+    if not rest or len(rest) > 2 or any(not p.startswith("mail=") or not p[5:].strip() for p in rest[1:]):
+        sys.exit(RECEIVED_USAGE)
+    when = a_date(rest[0], "the receipt's date")
+    if when > today:
+        sys.exit(f"the receipt's date {when} is after today: give the mail's own date")
+    if job.get("status") != "submitted" and job["id"] not in pipeline:
+        sys.exit(f"{job['id']} is {job.get('status') or 'not sent'}: a receipt is for a sent job: track.py sent "
+                 f"{job['id']} first")
+    pid, entry = entry_of(pipeline, job["id"])
+    kept = entry.get("receipt") if isinstance(entry.get("receipt"), dict) else {}
+    if kept.get("date") and not real_date(str(kept["date"])):  # a hand edit's day counts as none
+        print(f"{pid}: the receipt kept, {kept['date']!r}, is no date: replaced")
+    elif str(kept.get("date") or "") >= when:
+        print(f"{pid}: the receipt of {kept['date']} is kept ({when} is not later): nothing written")
+        return None
+    entry["receipt"] = dict({"date": when}, **({"mail": rest[1][5:].strip()} if len(rest) > 1 else {}))
+    print(f"{pid} receipt {when}")
+    return pid
+
+
+def no_answer_moves(data, pipeline):
+    """[(process owner's id, from, to, last word)] of the processes whose No answer stage changes today
+    (trackerlib.no_answer, the one rule), one a process (trackerlib.process_jobs: a job and the jobs that name it by
+    same_as): judged when any of its jobs is sent, its wait counted from the latest last word across its sent jobs,
+    the move written on the owner's entry. A pending one the rule says is No answer, and a no-answer one it no longer
+    says is and that has no step (a newer receipt, a corrected sent day). An entry that is no object is left out with
+    one line (records.py check names it). Example: J1 closed, J2 (same_as J1) sent 30 days ago: J1's entry moves."""
+    moves = []
+    for owner, jobs in process_jobs([job for _, job in entries(data)], pipeline).items():
+        sent = [job for job in jobs if job.get("status") == "submitted"]
+        if not sent:
+            continue
+        own = pipeline.get(owner)
+        if own is not None and not isinstance(own, dict):
+            print(f"{owner}: its PIPELINE entry is {type(own).__name__}, not an object: left out (records.py check)")
+            continue
+        entry = pipeline_entry(pipeline, owner)
+        stage = entry.get("stage") or "pending"
+        late = no_answer(sent[0], entry, today, sent[1:])
+        word = last_word(sent[0], entry, sent[1:])
+        if stage == "pending" and late:
+            moves.append((owner, "pending", "no-answer", word))
+        elif stage == "no-answer" and not late and not entry.get("steps"):
+            moves.append((owner, "no-answer", "pending", word))
+    return moves
+
+
 # --- the commands -------------------------------------------------------------------------------------------------
 if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "outcome", "show", "brief", "list",
                                "summary",
                                "replies", "sync", "split", "reopen", "regrade", "role", "get", "queue", "sent",
-                               "signed-in"):
+                               "signed-in", "received", "no-answer"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
@@ -2071,15 +2148,35 @@ elif cmd == "todo":
                   and (c.get("name", "") or r.get("company", "")) == name]
         if others:
             print(f"to-dos at {name} are on: {', '.join(others)} (track.py todo <id> list)")
-elif cmd in ("step", "outcome"):
-    # PIPELINE changes only here: the tracker is read for the job, never written.
+elif cmd in ("step", "outcome", "received"):
+    # PIPELINE changes only here and in no-answer: the tracker is read for the job, never written.
     if len(args) < 3:
         sys.exit(cli.usage(__doc__, __file__))
     company, job = st.find(args[1])
     pipeline = pipeline_load()
-    pid = (step_command if cmd == "step" else outcome_command)(pipeline, job, args[2:])
-    st.save_pipeline(pipeline, [pid])
-    print(PAGES_BEHIND)
+    pid = {"step": step_command, "outcome": outcome_command, "received": received_command}[cmd](
+        pipeline, job, args[2:])
+    if pid:  # a receipt no later than the one kept writes nothing
+        st.save_pipeline(pipeline, [pid])
+        print(PAGES_BEHIND)
+elif cmd == "no-answer":
+    # The No answer stage for today, both ways (0.86.0); --apply: one write of PIPELINE (jobs.json on the new layout).
+    if [a for a in args[1:] if a != "--apply"]:
+        sys.exit("no-answer [--apply]")
+    pipeline = pipeline_load()
+    moves = no_answer_moves(data, pipeline)
+    for job_id, was, now, word in moves:
+        print(f"{job_id}: {was} -> {now} (last word {word or 'none'})")
+    if not moves:
+        print("no-answer: none to move")
+    elif "--apply" not in args:
+        print(f"no-answer: {len(moves)} would move -> track.py no-answer --apply")
+    else:
+        for job_id, _, now, _ in moves:
+            entry_of(pipeline, job_id)[1]["stage"] = now
+        st.save_pipeline(pipeline, [m[0] for m in moves])
+        print(f"no-answer: {len(moves)} moved")
+        print(PAGES_BEHIND)
 elif cmd == "show":
     # Read only: an id on two rows shows both, so the person can see which one to give a new id (find refuses it).
     wanted = next((a for a in args[1:] if a != "--full"), None)
@@ -2388,9 +2485,9 @@ elif cmd == "replies":
         g = row.get("grade") or ((row.get("prep") or {}).get("grade") if not row.get(DETAILS)
                                  else (st.full(row).get("prep") or {}).get("grade")) or "-"
         entry = pipeline_entry(pipeline, row.get("id"))
-        kind = ("invited" if entry.get("steps") or entry.get("stage") == "approved" else
-                "rejected" if entry.get("stage") == "rejected" else
-                "closed" if entry.get("stage") in ENDED_STAGE else "no reply")
+        kind = ("no reply" if not answered(entry) else  # trackerlib.answered: a receipt or No answer is none
+                "invited" if entry.get("steps") or entry.get("stage") == "approved" else
+                "rejected" if entry.get("stage") == "rejected" else "closed")
         table[g]["sent"] += 1
         table[g][kind] += 1
     cols = ("sent", "invited", "rejected", "closed", "no reply")

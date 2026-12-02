@@ -27,7 +27,9 @@ python -I run.py start <session id> by-hand|scheduled
     of 6 hours or more is logged "run stopped" first, and the line ends with "; the run of 2026-11-28 19:02 had no end
     row: logged stopped".
 python -I run.py checks <session id>
-    the run's three checks, each logged as a step (shared list, needs, setup check):
+    first (0.86.0) track.py no-answer --apply, logged as the step "no answer" ("2 moved"): each line of a job it moved
+    and its count line ("J7: pending -> no-answer (last word 2026-11-01)", "no-answer: 1 moved"), nothing when none
+    moved; then the run's three checks, each logged as a step (shared list, needs, setup check):
     employer.py shared-update, a dry run. Per ask item, one line: "ask: <question> | questions.py add decision
     "..." employer="<name>" category=<category> detail="<fact>" source=<link>" ("..." stands for the question;
     the Questions page keeps one question an employer). An item with several changes names each one in the
@@ -108,7 +110,7 @@ import recordlib  # noqa: E402  (shown: a file's name relative to the main folde
 from export_dashboard import EVERY_CALL  # noqa: E402
 from variants import RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
 from records import run_script, said  # noqa: E402
-from trackerlib import no_pay  # noqa: E402
+from trackerlib import PAGES_BEHIND, no_pay  # noqa: E402
 import variants  # noqa: E402
 from variants import usage_rows  # noqa: E402
 import cli  # noqa: E402
@@ -145,6 +147,7 @@ COUNT = re.compile(r"check: \d+ mismatches \((\d+) new, (\d+) unchanged\)")
 SWEPT = re.compile(r"archive: (\d+) (?:job\(s\) (moved)(?: \(([^)]*)\))?|prep file\(s\) of archived jobs "
                    r"(removed)(?:, [^:]*: (.*))?)")
 PAGE = "check: the page is behind the records: "
+MOVED = re.compile(r"\S+: (pending|no-answer) -> ")  # track.py no-answer's line of a job it moved (0.86.0)
 # Then "is behind the records: 2 file(s) -> ...", or "has no build record -> ...".
 QUESTIONS_PAGE = "check: the Questions page "
 
@@ -455,9 +458,27 @@ def shared_list(env):
     return True, note
 
 
+def no_answer(env, sid):
+    """The first call of checks (0.86.0): track.py no-answer --apply, under the lock checks took. Its moved lines and
+    its count line when one moved; nothing when none did. Gmail (the run's step before) has recorded the receipts and
+    answers, and the folders and pages built later in the run show the new stage."""
+    NOW["step"] = "no answer"
+    res = call(env, "track.py", "no-answer", "--apply")
+    if res.returncode:
+        failed(env, "track.py", "no-answer --apply", res)
+        logged(env, sid, "no answer", "failed")
+        return
+    shown = [ln for ln in lines_of(res) if ln != PAGES_BEHIND and ln != "no-answer: none to move"]
+    for ln in shown:
+        print(no_pay(ln))
+    # Only a job's move counts; a "left out" line is printed as it is, never counted.
+    logged(env, sid, "no answer", "ok", f"{sum(1 for ln in shown if MOVED.match(ln))} moved")
+
+
 def checks(env, sid):
     if not lock(env, sid):
         return 1
+    no_answer(env, sid)
     NOW["step"] = "shared list"
     ran, note = shared_list(env)
     logged(env, sid, "shared list", "ok" if ran else "failed", note)

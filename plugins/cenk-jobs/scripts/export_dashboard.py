@@ -65,8 +65,9 @@ Writes, in <out dir>:
   index.json         the root: one row per headline count (stages, actions by kind, logins needing action) and the
                      export time. The page's tiles read only this, so it opens fast. 0.82.0: the run line names the
                      last run's problems ("finished, 5 problems"), and each is a row, group "problem" ("problem:1",
-                     its label "<step>: <what> -> <do>"); inside a run the check lines are one problem ("check lines:
-                     15: folders not in the index 15, no owner 6"); --check logs none.
+                     its label "<step>: <what> -> <do>", and 0.86.0 its parts step, what and do: "" for no do);
+                     inside a run the check lines are one problem ("check lines: 15: folders not in the index 15, no
+                     owner 6"); --check logs none.
   applications.json  one row per application, keyed by the tracker's job id: company, role, stage, applied, where,
                      CV, folder, reminder (a date, running jobs only), again ("re-application of <id>"), ended. With
                      APPLICATIONS_DIR/index.json (build_app_folders.py writes it): every job the build gives a
@@ -135,15 +136,16 @@ import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
                         is_ready, login_of, no_pay, pipeline_entry, step_done, waits_on_person)
-from trackerlib import made_by_sync, site_key  # noqa: E402
+from trackerlib import WAITING_STAGE, answered, made_by_sync, site_key  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
-# "Closed": the position closed or was filled (not a rejection); "Declined": the person said no.
-STAGES = {"approved": "Moving forward", "pending": "Waiting for reply", "rejected": "Rejected", "closed": "Closed",
-          "declined": "Declined", "not-applied": "Not sent"}
+# "Closed": the position closed or was filled (not a rejection); "Declined": the person said no. "No answer" (0.86.0):
+# sent, never answered, its last word over 2 weeks old (trackerlib.no_answer; the stage no-answer in the records).
+STAGES = {"approved": "Moving forward", "pending": "Waiting for reply", "no-answer": "No answer",
+          "rejected": "Rejected", "closed": "Closed", "declined": "Declined", "not-applied": "Not sent"}
 FIELD = re.compile(r"^- \*\*(.+?):\*\*\s*(.*)$")
 STEP = re.compile(r"^\d+\.\s+\*\*(.+?)\*\*\s*-\s*(.+)$")
 # A markdown link; a target in <...> may hold spaces and parentheses (step folders such as "01 ... (45 min)").
@@ -903,7 +905,7 @@ def build(env, now, calendar=None, cap=None, log=False):
         company, _, role = (" " + no_pay(o["title"])).partition(" - ")
         # The reminder is a date to follow up, and only while the job runs: free text or an ended job's is a check.
         reminder = f.get("reminder", "").strip()
-        running = stage_dir in ("approved", "pending")
+        running = stage_dir in ("approved",) + WAITING_STAGE
         if reminder and not (running and ISO_DATE.fullmatch(reminder[:10])):
             checks.append(f"reminder: {job_id} \"{short(reminder, 50)}\" "
                           + ("is not a date" if running else f"on a job that is {STAGES[stage_dir]}")
@@ -1078,13 +1080,14 @@ def build(env, now, calendar=None, cap=None, log=False):
                             "text": "Waits on you: " + (note or "unknown, ask Claude"),
                             "link": job_links.get(job["id"], ""), "due": "", "since": ""})
     # Without questions.py's file (no Questions page yet): an employer the person's rules leave to them ("discuss")
-    # gets a Question row here once it has answered (a job of it in PIPELINE that has not ended), as questions.py
-    # build asks; with the file, build already put that employer on the page.
+    # gets a Question row here once it has answered (trackerlib.answered, with a job of it that has not ended), as
+    # questions.py build asks; with the file, build already put that employer on the page.
     asked = set()
     for job in [] if os.path.exists(qpath) else jobs:
         company = job.get("company", "")
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
-        if company in asked or not entry or entry.get("stage") in ENDED_STAGE or job.get("status") in ENDED_STATUS:
+        if company in asked or not answered(entry) or entry.get("stage") in ENDED_STAGE \
+                or job.get("status") in ENDED_STATUS:
             continue
         verdict, asks, _ = view(company)
         if verdict != "discuss" or not asks:
@@ -1280,9 +1283,11 @@ def build(env, now, calendar=None, cap=None, log=False):
               {"key": "meta:calendar_color", "group": "meta", "label": str(env.get("CALENDAR_COLOR") or "3"), "n": 0},
               {"key": "meta:calendar_prefix", "group": "meta",
                "label": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(), "n": 0}]
-    # The last run's problems (0.82.0), one row each under the header's run line, masked when they were logged.
+    # The last run's problems (0.82.0), one row each under the header's run line, masked when they were logged; the
+    # page groups them by step and shows the fix apart (0.86.0: step, what and do beside the label).
     import variants
-    index += [{"key": f"problem:{n}", "group": "problem", "label": variants.problem_line(row), "n": n}
+    index += [dict({"key": f"problem:{n}", "group": "problem", "label": variants.problem_line(row), "n": n},
+                   **variants.problem_parts(row))
               for n, row in enumerate(run_problems(env), 1)]
 
     files = list(zip(FILES, (index, apps, steps, actions, login_rows, excluded, session_rows)))

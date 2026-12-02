@@ -32,9 +32,9 @@ python -I usage.py stats                                       print the employe
 The report holds no personal data: never the person's name, contact details, accounts, CV or letter text, notes,
 pay figures or addresses (masked if they appear). It holds:
   applications  how many were sent each week (and the average), by platform and by status
-  outcomes      per sent application: employer, role, platform, sent date, stage (pending, approved, rejected,
-                closed, declined, else "other"), how many hiring steps and their dates (never their names), the
-                first "yes" (the first step) and the days it took, or the rejection date
+  outcomes      per sent application: employer, role, platform, sent date, stage (pending, no-answer, approved,
+                rejected, closed, declined, else "other"), how many hiring steps and their dates (never their
+                names), the first "yes" (the first step) and the days it took, or the rejection date
   sites         each connector and job site with its login state (no account names)
   employers     every employer checked, with its verdict and each category's result (flagged with the fact and
                 source, clear, or left out when unknown; the person's own categories as one "custom", its status
@@ -176,13 +176,14 @@ RESULTS = ("started", "ok", "failed", "stopped")  # a step's result: only these 
 # A step's name (variants.step_word): one or two short words, lower-case ("run", "setup check", "shared list"); free
 # text ("call Jane at Acme") is refused by log, and an older row's counts as "other" in a report.
 step_word = variants.step_word
-STAGES = ("pending", "approved", "rejected", "closed", "declined")  # a PIPELINE stage as a report names it
+# A PIPELINE stage as a report names it (0.86.0: no-answer, sent and waiting as pending is).
+STAGES = ("pending", "no-answer", "approved", "rejected", "closed", "declined")
 
 
 # The steps a problem is counted by in a report; any other step word (run.py problem takes any two short words,
 # which may be a name) counts as "other", so no free text leaves the computer.
-PROBLEM_STEPS = ("run", "shared list", "needs", "setup check", "gmail", "calendar", "sessions", "questions",
-                 "search", "screen", "plan", "apply", "prep", "folders", "dashboard")
+PROBLEM_STEPS = ("run", "no answer", "shared list", "needs", "setup check", "gmail", "calendar", "sessions",
+                 "questions", "search", "screen", "plan", "apply", "prep", "folders", "dashboard")
 
 
 def problem_counts(log):

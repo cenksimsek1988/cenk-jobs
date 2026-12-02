@@ -6,15 +6,16 @@ A part of `RULES.md`. Read to record an outcome, write a calendar event or handl
 
 | Category | When | Recorded as |
 |---|---|---|
+| no answer | sent, never answered (no step, no outcome), and its last word (the sent day, or a receipt mail's date) over 14 days ago | the run's `track.py no-answer --apply` (`run.py checks`, RULES/run.md); any answer moves it on as from pending; a newer receipt moves it back |
 | rejected | the employer said no to the person | `track.py outcome <id> rejected <date> reason="..." mail=<message id>` |
 | closed | the role closed, was filled or put on hold, or the person was late: not a rejection | sent: `track.py outcome <id> closed <date>`; not sent: `track.py set <id> closed` |
 | declined | the person said no at some step | sent: `track.py outcome <id> declined <date> why=<ethics, relocation, pay or other>`, for ethics `category=` (example: `human_rights`); withdrawn: `outcome <id> withdrawn`; not sent: `track.py set <id> declined` |
 | excluded | the employer rules exclude the employer | `track.py set <id> excluded` |
 | skipped | the screen: the posting does not fit the rules | `track.py set <id> skipped` |
 
-`PIPELINE` changes only by `track.py outcome` and `track.py step`, which check and log each write (recordlib.py); a
-hand edit skips both. Examples: "the position has now been filled" is closed; "we will not move forward with you" is
-rejected. A `rejected` whose reason says filled, no longer open, or the position (role, posting, vacancy, job)
+`PIPELINE` changes only by `track.py outcome`, `step`, `received` and `no-answer`, which check and log each write
+(recordlib.py); a hand edit skips both. Examples: "the position has now been filled" is closed; "we will not
+move forward with you" is rejected. A `rejected` whose reason says filled, no longer open, or the position (role, posting, vacancy, job)
 closed, cancelled, withdrawn or on hold is a `check:` line of `export_dashboard.py`: `track.py outcome <id> closed
 <date>`.
 
@@ -54,7 +55,11 @@ Drafts (a reply, a withdrawal, an application by email), each one a draft the pe
 
 A job-search message whose action is done gets the Gmail label `GMAIL_DONE_LABEL` (default `cenk-jobs/Done`).
 - Done: the step is booked and in the calendar, a deadline is in the calendar, a rejection, closed post or
-  confirmation is recorded, or the person's reply is sent (the thread has their sent reply after it).
+  receipt is recorded, or the person's reply is sent (the thread has their sent reply after it).
+- An automatic receipt of an application ("we received your application"), from the employer or its job site:
+  `track.py received <id> <the mail's date> mail=<message id>`, the mail's own date, never the day it is read; the
+  No answer count starts again from it. Example: a receipt of 10 Nov read on 12 Nov: `track.py received J7
+  2026-11-10 mail=18c2a`.
 - A message readable only after a sign-in (a portal's "you have a new message"): open it in the person's
   signed-in Chrome in the same run and act on it; when that cannot happen, an Urgent to-do with its link
   (RULES/urgent.md). Example: an employer portal's interview invitation.

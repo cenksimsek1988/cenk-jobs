@@ -16,12 +16,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profilelib  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import (applied_on, expand_company, is_company_shape, is_open,  # noqa: E402
-                        load_settings, note_key, pipeline_entry, step_done, waits_on_person)
+from trackerlib import (applied_on, expand_company, flat_jobs, is_company_shape, is_open,  # noqa: E402
+                        last_word, load_settings, note_key, pipeline_entry, process_jobs, process_owner, step_done,
+                        waits_on_person)
 
 INDEX = "index.json"
 INDEX_VERSION = 1
-STAGES = ("pending", "approved", "rejected", "closed", "declined")
+STAGES = ("pending", "no-answer", "approved", "rejected", "closed", "declined")  # each a folder; no-answer: 0.86.0
 # Why the person declined: one of these, so the reasons can be counted.
 DECLINED_WHY = ("ethics", "relocation", "pay", "other")
 OPEN = {"needs-person": "waiting on you", "needs-captcha": "waiting on you (captcha)",
@@ -139,6 +140,7 @@ class Records:
         self.note = note_key(data)
         self.company_shape = is_company_shape(data)
         self._full = {}
+        self._processes = None  # trackerlib.process_jobs, made at the first no-answer overview
         who = profilelib.person(env)  # the name: the profile's person.name, unless job-search.env sets PERSON_NAME
         self.first_name = who["first"]
         # A CV file under the name's own capitals (0.83.0), or under the older form a file built before has.
@@ -199,6 +201,16 @@ class Records:
         stage = pipeline_entry(self.pipeline, job_id).get("stage", "pending")
         return stage if stage in STAGES else "pending"
 
+    def last_word(self, job, info):
+        """A sent job's last word as track.py no-answer reads it (0.86.0): the latest across the sent jobs of its
+        process (trackerlib.process_jobs) and the process's receipt. Example: J1 sent 2026-11-01, J2 (same_as J1) sent
+        2026-11-12: "2026-11-12" for both."""
+        if self._processes is None:
+            self._processes = process_jobs(flat_jobs(self.data), self.pipeline)
+        others = [j for j in self._processes.get(process_owner(self.pipeline, job["id"]), [])
+                  if j.get("id") != job["id"] and j.get("status") == "submitted"]
+        return last_word(job, info, others)
+
     def info(self, job_id):
         """The PIPELINE entry the folder shows; a shared one ("same_as") gives the stage, date and reason, and the
         steps stay in the application that owns them."""
@@ -235,7 +247,10 @@ class Records:
         reason = info.get("reason") or rejected.get("reason")
         why = info.get("why") if info.get("why") in DECLINED_WHY else "other"
         if sent:
-            status = {"pending": "sent, waiting for a reply", "approved": "moving forward - see the hiring steps",
+            status = {"pending": "sent, waiting for a reply",
+                      "no-answer": "sent, no answer for 2 weeks (last word "
+                                   f"{self.last_word(job, info) or 'not dated'})",
+                      "approved": "moving forward - see the hiring steps",
                       "rejected": f"rejected on {rejected_on}",
                       "closed": f"closed on {rejected_on}: the position closed, was filled or put on hold (not a "
                                 "rejection)",

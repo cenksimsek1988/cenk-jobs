@@ -35,6 +35,11 @@ pipeline_entry(pipeline, id) a job's PIPELINE entry; one with "same_as" takes th
                      it names, where it has none of its own.
 ended(job, pipeline) (how, date) when a job is over, else ("", ""): by its tracker status (ENDED_STATUS; no date,
                      the row holds none) or, for a sent job, by its PIPELINE stage (ENDED_STAGE) with that date.
+no_answer(job, entry, today, others) (0.86.0) True when a sent job never answered has its last word (last_word: its
+                     sent day, its process's other jobs' and its receipt mail's date, the latest) more than
+                     NO_ANSWER_DAYS days before today: the one rule of the PIPELINE stage no-answer (WAITING_STAGE:
+                     pending and no-answer). answered(entry): a hiring step, or a stage other than empty, pending or
+                     no-answer; the one rule of "the employer answered".
 step_done(step)      the date a PIPELINE step was done ("yes" when no date is known), "" when it is not done: its
                      "done" field (a date, written by track.py step <id> done), else a "how" that says done (older
                      records: records.py check names each one).
@@ -346,6 +351,11 @@ ENDED_STATUS = STATUS_GROUPS["ended"]  # tracker statuses: over before it was se
 # Every tracker status the plugin knows; another one (an older "needs-<name>") is a records.py check shape line.
 STATUSES = recordlib.vocabulary("tracker", "status")
 ENDED_STAGE = ("rejected", "closed", "declined")  # PIPELINE stages: over after it was sent
+# The PIPELINE stages of a sent job no employer answered yet (0.86.0): pending, then no-answer once its last word is
+# NO_ANSWER_DAYS days old (no_answer, the one rule). One tuple: whatever moves a pending job on (a hiring step, an
+# outcome) moves a no-answer one on the same way. A missing stage is pending.
+WAITING_STAGE = ("pending", "no-answer")
+NO_ANSWER_DAYS = 14
 
 # --- an ended job's reason code (0.67.0), beside its note -------------------------------------------------------------
 REASONS = recordlib.vocabulary("tracker", "reason")
@@ -507,6 +517,64 @@ def ended(job, pipeline=None):
         rejected = entry.get("rejected") if isinstance(entry.get("rejected"), dict) else {}
         return entry["stage"], str(entry.get("date") or rejected.get("date") or "")[:10]
     return "", ""
+
+
+def answered(entry):
+    """True when the employer answered (0.86.0, the one rule of questions.py's and the export's ask about a
+    discuss employer, feedback.py's silence and track.py replies): a job's PIPELINE entry holds a hiring step, or a
+    stage other than empty, pending or no-answer (Moving forward, rejected, closed, declined). A receipt mail, the No
+    answer stage and no entry are no answer. Example: {"stage": "no-answer", "receipt": {...}} -> False."""
+    entry = entry if isinstance(entry, dict) else {}
+    return bool(entry.get("steps")) or (entry.get("stage") or "pending") not in WAITING_STAGE
+
+
+def last_word(job, entry, others=()):
+    """The day of a sent job's last word (0.86.0): the latest of its sent day (the row's applied) and its receipt
+    mail's date (its PIPELINE entry's receipt, track.py received); others: the other jobs of its process (same_as),
+    whose sent days count too. "" when none is a date. Example: applied 2026-11-01, a receipt of 2026-11-10
+    -> "2026-11-10"."""
+    receipt = entry.get("receipt") if isinstance(entry, dict) and isinstance(entry.get("receipt"), dict) else {}
+    days = [str(day or "")[:10] for day in [receipt.get("date")] + [j.get("applied") for j in (job, *others)]]
+    return max((day for day in days if ISO_DATE.fullmatch(day)), default="")
+
+
+def no_answer(job, entry, today, others=()):
+    """True when a sent job is No answer on today (YYYY-MM-DD), the one rule every script asks (0.86.0): sent
+    (submitted), never answered (answered), and its last word (last_word) more than NO_ANSWER_DAYS days before today.
+    No sent day: never. entry: the job's PIPELINE entry (pipeline_entry). others (the design): the other jobs
+    that share its process (same_as) share its stage, so the wait counts from the latest last word across them: the
+    newest application restarts it, and no job is No answer before its own sent day is 14 days old. Example: sent
+    2026-11-01, no receipt, no step: No answer from 2026-11-16; a receipt mail of 2026-11-10: from 2026-11-25; a
+    second job of the process sent 2026-11-12: from 2026-11-27."""
+    entry = entry if isinstance(entry, dict) else {}
+    if not is_sent(job.get("status")) or answered(entry):
+        return False
+    word = last_word(job, entry, others)
+    try:
+        return bool(word) and (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(word)).days \
+            > NO_ANSWER_DAYS
+    except ValueError:  # a day that is no date of the calendar (2026-11-31)
+        return False
+
+
+def process_owner(pipeline, job_id):
+    """The id of the job whose PIPELINE entry holds this job's process: the job its same_as names (text), else its
+    own (0.86.0). Example: J2 {"same_as": "J1"} -> "J1"."""
+    own = (pipeline or {}).get(job_id)
+    same = own.get("same_as") if isinstance(own, dict) else None
+    return same if isinstance(same, str) and same else job_id
+
+
+def process_jobs(rows, pipeline):
+    """{process owner's id: the job rows of that process, the owner's own first} (0.86.0): the one way track.py
+    no-answer and the overview get a process's jobs, so the move and the overview read the same last word. Example:
+    J1 and J2 {"same_as": "J1"} -> {"J1": [J1, J2]}."""
+    out = {}
+    for job in rows:
+        out.setdefault(process_owner(pipeline, job.get("id")), []).append(job)
+    for owner, jobs in out.items():
+        jobs.sort(key=lambda j: j.get("id") != owner)  # stable: the others keep the rows' order
+    return out
 
 
 def step_done(step):

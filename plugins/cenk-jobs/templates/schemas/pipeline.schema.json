@@ -1,16 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PIPELINE: a sent job's hiring steps and outcome, by job id",
-  "description": "Written only by track.py step and track.py outcome (recordlib.py); a hand edit skips the stale-base check. A step is known by its position (1, 2, ...): steps are added, never reordered or removed. An entry with same_as shares the steps and outcome of the entry it names. A missing entry or stage means pending. Its keys are closed, unlike the other schemas': two commands are its only writers, so a key they do not write is a hand edit for records.py check to name.",
+  "description": "Written only by track.py step, outcome, received and no-answer (recordlib.py); a hand edit skips the stale-base check. A step is known by its position (1, 2, ...): steps are added, never reordered or removed. An entry with same_as shares the steps and outcome of the entry it names. A missing entry or stage means pending. Its keys are closed, unlike the other schemas': its four writers (track.py step, outcome, received and no-answer) are its only ones, so a key they do not write is a hand edit for records.py check to name.",
   "type": "object",
   "properties": {
     "_about": {"type": "string"}
   },
   "additionalProperties": {"$ref": "#/$defs/entry"},
   "$defs": {
-    "stage": {"enum": ["approved", "pending", "rejected", "closed", "declined"]},
+    "stage": {"enum": ["approved", "pending", "no-answer", "rejected", "closed", "declined"], "description": "missing: pending; no-answer (0.86.0): sent, never answered, its last word over 14 days old (track.py no-answer)"},
     "why": {"description": "why the person declined or withdrew", "enum": ["ethics", "relocation", "pay", "other"]},
     "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "a date, YYYY-MM-DD"},
+    "receipt": {"type": "object", "description": "the latest automatic receipt mail of the application (0.86.0, track.py received): its date (the mail's) and message id",
+                "properties": {"date": {"$ref": "#/$defs/date"}, "mail": {"type": "string"}}, "required": ["date"], "additionalProperties": false},
     "day": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}", "description": "a date, YYYY-MM-DD[THH:MM]"},
     "entry": {
       "type": "object",
@@ -24,6 +26,7 @@
         "same_as": {"type": "string"},
         "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
         "rejected": {"type": "object", "description": "older rows: {date, reason} of a rejection"},
+        "receipt": {"$ref": "#/$defs/receipt"},
         "reminder": {"type": "string"},
         "history": {"type": "array", "description": "earlier stages and outcomes, each with until"}
       },

@@ -80,7 +80,7 @@ FOUND = (("found_date", "date"), ("found_by", "by"), ("search", "search"))
 # PIPELINE entry keys (pipeline.schema.json, closed) and where each goes in process.
 # by (0.77.0): the outcome's own key in jobs.schema.json (who ended it), carried as mail and why are.
 ENTRY_KEYS = ("stage", "date", "reason", "mail", "why", "category", "by", "same_as", "steps", "rejected", "reminder",
-              "history")
+              "history", "receipt")
 OUTCOME_KEYS = ("date", "reason", "mail", "why", "category", "by", "rejected")
 Form = collections.namedtuple("Form", "employer row entry own prep_hash")
 
@@ -365,8 +365,9 @@ def detail_of(prep_file, own, flat=False, row=None):
 # --- PIPELINE entry <-> process ---------------------------------------------------------------------------------------
 def process_of(entry, job_id=""):
     """(process or None, process_of or None) of a PIPELINE entry. A stage the derivation gives back is not stored:
-    an ended one is outcome.kind, approved with no step is approved; a stage it would not give back (pending written
-    out, or steps with no stage) is process.stage ("" for none)."""
+    an ended one is outcome.kind, approved with no step is approved; a stage it would not give back (pending or
+    no-answer written out, or steps with no stage) is process.stage ("" for none). A receipt (0.86.0) is
+    process.receipt."""
     if not isinstance(entry, dict):
         raise Refused(f"{job_id}: its PIPELINE entry is {type(entry).__name__}, not an object")
     unknown = [k for k in entry if k not in ENTRY_KEYS]
@@ -388,21 +389,22 @@ def process_of(entry, job_id=""):
     stage = rest.get("stage")  # None: no stage key
     if "stage" in rest and stage in ("", None):
         raise Refused(f"{job_id}: PIPELINE stage {stage!r}: remove the empty stage")
-    if stage not in (None, "approved", "pending") + trackerlib.ENDED_STAGE:
-        raise Refused(f"{job_id}: PIPELINE stage {stage!r} has no place in process: set one of approved, pending, "
-                      + ", ".join(trackerlib.ENDED_STAGE))
+    if stage not in (None, "approved") + trackerlib.WAITING_STAGE + trackerlib.ENDED_STAGE:
+        raise Refused(f"{job_id}: PIPELINE stage {stage!r} has no place in process: set one of approved, "
+                      + ", ".join(trackerlib.WAITING_STAGE + trackerlib.ENDED_STAGE))
     outcome = {k: rest[k] for k in OUTCOME_KEYS if k in rest}
     if stage in trackerlib.ENDED_STAGE:
         outcome = dict({"kind": stage}, **outcome)
     if outcome:
         process["outcome"] = outcome
-    for key in ("reminder", "history"):
+    for key in ("reminder", "history", "receipt"):
         if key in rest:
             process[key] = rest[key]
     if stage == "approved" and not steps:
         process["approved"] = True
-    elif stage in (None, "pending") and stage != ("approved" if steps else None):
-        process["stage"] = stage or ""  # what entry_of would not give back: pending written out, steps with no stage
+    elif stage in (None,) + trackerlib.WAITING_STAGE and stage != ("approved" if steps else None):
+        # What entry_of would not give back: pending or no-answer written out, steps with no stage.
+        process["stage"] = stage or ""
     return process, same
 
 
@@ -424,7 +426,7 @@ def entry_of(row):
     entry.update({k: v for k, v in outcome.items() if k != "kind"})
     if "steps" in process:
         entry["steps"] = [{k: v for k, v in s.items() if k != "n"} for s in process["steps"]]
-    for key in ("reminder", "history"):
+    for key in ("reminder", "history", "receipt"):
         if key in process:
             entry[key] = process[key]
     if "process_of" in row:
@@ -801,7 +803,7 @@ FORM_KEYS = set(SAME) | set(RENAMES) | {"id", trackerlib.DETAILS}
 WRITE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # fullmatch: a prep file's name; no "..", "/", ".x"
 # A stored row's parts the form holds; another key, there or inside found, own or process, has no place (unplaced).
 FOUND_KEYS = tuple(part for _, part in FOUND)
-PROCESS_KEYS = ("steps", "outcome", "reminder", "history", "approved", "stage")
+PROCESS_KEYS = ("steps", "outcome", "reminder", "history", "approved", "stage", "receipt")
 
 
 def id_fault(job_id, others=()):

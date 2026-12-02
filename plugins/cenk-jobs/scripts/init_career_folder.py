@@ -62,7 +62,7 @@ for path in (at("DOCUMENTS_INBOX_DIR", "documents-inbox"), at("RECORDS_DIR", "ca
              at("LETTERS_DIR", os.path.join("apply", "letters")),
              at("LETTER_BODIES_DIR", os.path.join("apply", "bodies")),
              *(os.path.join(at("APPLICATIONS_DIR", "job-applications"), s)
-               for s in ("pending", "approved", "rejected", "closed", "declined", "not-applied"))):
+               for s in ("pending", "no-answer", "approved", "rejected", "closed", "declined", "not-applied"))):
     if not os.path.isdir(path):
         os.makedirs(path)
         made.append(path)
@@ -96,8 +96,9 @@ FILES = {
         "_about": "Login state: connectors and job-site sign-ins. Written by Claude at each setup check (logins.py).",
         "logins": []},
     at("PIPELINE", os.path.join("apply", "pipeline.json")): {
-        "_about": "Hiring stage per sent job (key = job id), written only by track.py step and track.py outcome. "
-                  "stage: approved | rejected | closed | declined (missing = pending). "
+        "_about": "Hiring stage per sent job (key = job id), written only by track.py step, outcome, received and "
+                  "no-answer. stage: approved | no-answer (sent, no answer for 2 weeks) | rejected | closed | declined "
+                  "(missing = pending); receipt: {date, mail} of an automatic receipt mail. "
                   "approved: steps in order, each {date, time, name, with, how, due, link, mail, done, cancelled} "
                   "(link: the step's own page; mail: the Gmail link of the email that set it); same_as: another "
                   "job id whose process this one shares; reminder. rejected and closed: date and reason. declined: "

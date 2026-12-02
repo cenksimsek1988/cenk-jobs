@@ -113,6 +113,8 @@ ROWS = [
     R("track.py", ["step", "J1", "done", "1"], REC + (CL,), w=True, n=3),
     R("track.py", ["step", "J1", "set", "1", "time=10:00"], REC + (CL,), w=True, n=3),
     R("track.py", ["outcome", "J1", "rejected", PAST], REC + (CL,), w=True, n=3),
+    R("track.py", ["received", "J1", PAST], REC + (CL,), w=True, n=2),  # 0.86.0; J1 has a step: in PIPELINE
+    R("track.py", ["no-answer", "--apply"], REC, w=True, d=None, bare=False),  # 0.86.0: no sent job moves here
     R("track.py", ["show", "J1"], (T,)),
     R("track.py", ["get", "J1", "status"], REC + (L, Q)),
     R("track.py", ["queue"], REC + (L, Q, EC)),

@@ -252,9 +252,16 @@ def run_problems(rows):
     return [r for n, r in enumerate(found) if (not r.get("key") or last[r["key"]] == n) and r.get("what")]
 
 
+def problem_parts(row):
+    """A problem's parts (0.86.0: the dashboard's problem rows carry them): {"step", "what", "do"} as text, "other"
+    for no step, "" for no do. Example: {"step": "search", "what": "Indeed held the search: 429", "do": ""}."""
+    return {"step": str(row.get("in") or "other"), "what": str(row.get("what") or ""), "do": str(row.get("do") or "")}
+
+
 def problem_line(row):
     """A problem as run.py finish and the dashboard show it: "<step>: <what> -> <do>" (no "->" without a do)."""
-    return f"{row.get('in') or 'other'}: {row.get('what') or ''}" + (f" -> {row['do']}" if row.get("do") else "")
+    part = problem_parts(row)
+    return f"{part['step']}: {part['what']}" + (f" -> {part['do']}" if part["do"] else "")
 
 
 def log_problem(env, step, what, do="", key="", force=False):

@@ -30705,8 +30705,9 @@ check "0.82.0 point 13: start waits for a main folder back after 3 s; two lines,
 if command -v node >/dev/null 2>&1; then
     "$PY" -I -c 'import re, sys; open(sys.argv[2], "w", encoding="utf-8").write(re.search(r"<script>(.*)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S).group(1))' \
         "$S/../templates/dashboard/index.html" "$T/page-820.js"
+    # 0.86.0: the run line's own drawing (h-run) draws the problems, folded under it (the 0.86.0 section checks how).
     check "0.82.0 problems: the dashboard draws the run's problems under its run line; its script parses" sh -c '
-        grep -q "data-draw=\"h-problems\"" "$1" && grep -q "dash.draw(.h-problems." "$1" && node --check "$2"' \
+        grep -q "data-draw=\"h-run\"" "$1" && grep -q "jaProblemGroups(rows)" "$1" && node --check "$2"' \
         _ "$S/../templates/dashboard/index.html" "$T/page-820.js"
 else
     echo "SKIP 0.82.0 the dashboard's script: node not found"
@@ -33942,6 +33943,701 @@ check "0.85.0 no script writes or removes a company's tracker keys outside the l
     s850 keys_grep
 check "0.85.0 the tracker-keys grep names a line of each form planted in sync's loop" \
     s850 keys_grep_self "$T/k85"
+# --- 0.86.0: the dashboard's top panel ---
+# The header's counts are cards (label above, number large, a zero one greyed); the run line has the last run's
+# problems folded under it, one group a step, each problem with its fix in grey. The export gives each problem row its
+# parts (step, what, do) beside its label; a row of an older export (its label alone) shows whole under "other". A
+# made-up run of fixed dates: three problems of two steps, one with no fix.
+cat >"$T/s851.py" <<'PYEOF'
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+FIX = 'searches.py query 146 "<the other titles>"'
+RUN = "Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00."
+LOG = [{"time": "2026-11-30T19:01:00", "step": "run", "result": "started", "session": "local_p1"},
+       {"time": "2026-11-30T19:05:00", "event": "problem", "in": "search",
+        "what": "a search found nothing: 146 Java Engineer, Rome", "do": FIX, "session": "local_p1"},
+       {"time": "2026-11-30T19:20:00", "event": "problem", "in": "apply", "what": "Acme's form asked for a phone number",
+        "session": "local_p1"},
+       {"time": "2026-11-30T19:30:00", "event": "problem", "in": "search", "what": "Indeed held the search: 429",
+        "do": "run it again tomorrow", "session": "local_p1"},
+       {"time": "2026-11-30T19:40:00", "step": "run", "result": "ok", "session": "local_p1"}]
+# (key, step, what, do, label): the label as variants.problem_line wrote it before 0.86.0.
+WANT = [("problem:1", "search", "a search found nothing: 146 Java Engineer, Rome", FIX,
+         "search: a search found nothing: 146 Java Engineer, Rome -> " + FIX),
+        ("problem:2", "apply", "Acme's form asked for a phone number", "", "apply: Acme's form asked for a phone number"),
+        ("problem:3", "search", "Indeed held the search: 429", "run it again tomorrow",
+         "search: Indeed held the search: 429 -> run it again tomorrow")]
+
+
+def export(base, root):
+    """The export of a made-up finished run: each problem row carries step, what and do; its label as before."""
+    home = os.path.join(root, "c851e")
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in LOG))
+    out, env = os.path.join(root, "out"), os.path.join(home, "job-search.env")
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, "export_dashboard.py"), out, "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root,
+                       env=dict(os.environ, JOB_SEARCH_ENV=env, CENK_HOME=os.path.join(home, "profile")))
+    if p.returncode:
+        return [f"export_dashboard.py ended {p.returncode}: {(p.stdout + p.stderr)[-300:]!r}"]
+    with open(os.path.join(out, "index.json"), encoding="utf-8") as f:
+        index = json.load(f)
+    bad = []
+    got = [(r.get("key"), r.get("step"), r.get("what"), r.get("do"), r.get("label"))
+           for r in index if r.get("group") == "problem"]
+    if got != WANT:
+        bad.append(f"the problem rows: {got!r}")
+    run = next((r.get("label") for r in index if r.get("key") == "meta:run"), None)
+    if run != RUN:
+        bad.append(f"the run line: {run!r}")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s851() { "$PY" -I -B "$T/s851.py" "$@"; }
+mkhome "$T/h851" old
+mkdir -p "$T/k851"
+use "$T/h851"
+check "0.86.0 export: each problem row carries step, what and do beside its label, which is as before" \
+    s851 export "$T/h851" "$T/k851"
+if command -v node >/dev/null 2>&1; then
+    # The page's draws with a stub of the runtime and a fake document (only what the draws use); the tree they build
+    # is printed. Arguments: the page, then the index.json of the export above.
+    cat >"$T/page851.js" <<'EOF'
+const fs = require('fs')
+const [page, exported] = process.argv.slice(2)
+const html = fs.readFileSync(page, 'utf8')
+const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
+const DASH = String.fromCharCode(0x2014)
+class El {
+  constructor (tag) { this.tagName = tag.toUpperCase(); this.children = []; this.text = ''; this.attrs = {}; this.className = ''; this.hidden = false; this.on = {}; this.parent = null; this.style = {}; this.dataset = {} }
+  get firstChild () { return this.children[0] }
+  querySelectorAll (sel) { const out = []; const walk = (n) => n.children.forEach((c) => { if (typeof c === 'object') { if (c.classList.contains(sel.slice(1))) out.push(c); walk(c) } }); walk(this); return out }
+  get textContent () { return this.children.length ? this.children.map((c) => typeof c === 'string' ? c : c.textContent).join('') : this.text }
+  set textContent (v) { this.children = []; this.text = String(v) }
+  append (...xs) { xs.forEach((x) => { if (typeof x === 'object') x.parent = this; this.children.push(x) }) }
+  appendChild (x) { this.append(x); return x }
+  replaceChildren (...xs) { this.children = []; this.text = ''; this.append(...xs) }
+  setAttribute (k, v) { this.attrs[k] = String(v) }
+  getAttribute (k) { return k in this.attrs ? this.attrs[k] : null }
+  addEventListener (type, fn) { (this.on[type] = this.on[type] || []).push(fn) }
+  get classList () {
+    const names = () => this.className.split(' ').filter(Boolean)
+    return { contains: (c) => names().includes(c),
+             toggle: (c, on) => { const s = names().filter((x) => x !== c); if (on) s.push(c); this.className = s.join(' ') } }
+  }
+  closest (sel) { for (let e = this; e; e = e.parent) if (e.classList.contains(sel.slice(1))) return e; return null }
+}
+const pad = (n) => String(n).padStart(2, '0')
+const fmt = (f) => (d) => f === '%H:%M' ? pad(d.getHours()) + ':' + pad(d.getMinutes())
+  : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+let data = {}
+const draws = {}
+global.window = global
+global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
+global.dash = { calc () {}, loader () {}, draw: (name, fn) => { if (fn) draws[name] = fn }, setParams () {}, setLink () {}, onData () {},
+                data: (id) => data[id] || { status: 'loading', data: [] } }
+global.document = { createElement: (t) => new El(t), querySelectorAll: () => [], getElementById: () => null }
+global.location = { hash: '' }
+global.getComputedStyle = () => ({ backgroundColor: 'rgb(0, 0, 0)' })
+new Function(js)()
+const out = []
+// The tree a draw built: tag, classes, hidden and aria-expanded, then its text or its children, indented.
+const dump = (n, depth = 0) => {
+  const at = '  '.repeat(depth)
+  if (typeof n === 'string') return n.trim() ? [at + '"' + n + '"'] : []
+  const marks = [n.hidden ? 'hidden' : '', n.getAttribute('aria-expanded') !== null ? 'expanded=' + n.getAttribute('aria-expanded') : ''].filter(Boolean)
+  const head = at + n.tagName.toLowerCase() + (n.className ? '.' + n.className.trim().split(/ +/).join('.') : '') + (marks.length ? ' [' + marks.join(' ') + ']' : '')
+  const text = n.text === DASH ? 'DASH' : n.text
+  return n.children.length ? [head, ...n.children.flatMap((c) => dump(c, depth + 1))] : [head + ' "' + text + '"']
+}
+const find = (n, tag) => typeof n === 'string' ? null : n.tagName === tag ? n : n.children.map((c) => find(c, tag)).find(Boolean) || null
+// The cards: the counts row's labels and draws in the page's order, each draw run on a card of its own.
+const row = (html.match(/<section class="ja-tiles ja-counts"[^>]*>([\s\S]*?)<\/section>/) || [])[1] || ''
+const cards = [...row.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].map((m) => [m[2], m[1]])
+data = { do_counts: { status: 'ok', data: [{ kind: 'urgent', n: 0 }, { kind: 'session', n: 2 }, { kind: 'working', n: 1 }, { kind: 'late', n: 1 },
+                                            { kind: 'task', n: 3 }, { kind: 'click', n: 0 }, { kind: 'todo', n: 4 }, { kind: 'info', n: 6 }, { kind: 'queued', n: 0 }] },
+         index: { status: 'ok', data: [{ key: 'actions:waiting', group: 'actions', label: 'waiting', n: 5 }] } }
+out.push('cards: ' + cards.length)
+const card = (name) => { const c = new El('div'); c.className = 'ja-tile ja-count'; const num = new El('div'); num.className = 'ja-num'; c.append(num); return [c, num] }
+cards.forEach(([name, label]) => {
+  const [c, num] = card(name)
+  if (!draws[name]) { out.push(`${name} | ${label} | no draw`); return }
+  draws[name](num)
+  out.push(`${name} | ${label} | ${num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
+})
+// A count that is no longer 0 loses the grey; one not loaded shows the dash and no grey.
+if (draws['h-urgent']) {
+  const [c, num] = card('h-urgent')
+  draws['h-urgent'](num)
+  data.do_counts.data[0].n = 1
+  draws['h-urgent'](num)
+  out.push(`h-urgent again | ${num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
+  data.do_counts = { status: 'loading', data: [] }
+  draws['h-urgent'](num)
+  out.push(`h-urgent loading | ${num.textContent === DASH ? 'DASH' : num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
+}
+const css = (sel) => (html.match(new RegExp('#dash-root ' + sel.replace(/\./g, '\\.') + ' \\{([^}]*)\\}')) || [])[1] || ''
+out.push('style: zero ' + /--color-fg-muted/.test(css('.ja-count.zero .ja-num')) + ', fix ' + (/--color-fg-muted/.test(css('.ja-fix')) && /caption/.test(css('.ja-fix'))) +
+         ', wrap ' + /overflow-wrap: anywhere/.test(css('.ja-run')))
+// The run line and its problems.
+const RUN = 'Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00.'
+const run = (rows, status = 'ok') => { data.index = { status, data: rows }; const el = new El('div'); el.className = 'ja-run'; if (draws['h-run']) draws['h-run'](el); return el }
+const fresh = [{ key: 'meta:run', group: 'meta', label: RUN, n: 0 },
+  { key: 'problem:2', group: 'problem', label: "apply: Acme's form asked for a phone number", n: 2, step: 'apply', what: "Acme's form asked for a phone number", do: '' },
+  { key: 'problem:1', group: 'problem', label: 'search: a search found nothing: 146 Java Engineer, Rome -> searches.py query 146 "<the other titles>"', n: 1,
+    step: 'search', what: 'a search found nothing: 146 Java Engineer, Rome', do: 'searches.py query 146 "<the other titles>"' },
+  { key: 'problem:3', group: 'problem', label: 'search: Indeed held the search: 429 -> run it again tomorrow', n: 3, step: 'search', what: 'Indeed held the search: 429', do: 'run it again tomorrow' }]
+out.push('-- three problems of two steps, one with no fix', ...dump(run(fresh)))
+out.push('-- an older export: the label alone (or empty fields)', ...dump(run([{ key: 'meta:run', group: 'meta', label: 'Last run 2026-11-30 19:01 to 19:40: finished, 2 problems. Next: weekdays at 19:00.', n: 0 },
+  { key: 'problem:1', group: 'problem', label: 'search: Indeed held the search: 429 -> run it again tomorrow', n: 1 },
+  { key: 'problem:2', group: 'problem', label: 'dashboard: check lines: 3: no owner 2, past due 1', n: 2, step: null, what: null, do: null }])))
+out.push('-- no problems', ...dump(run([{ key: 'meta:run', group: 'meta', label: 'Last run 2026-11-30 19:01 to 19:40: finished. Next: weekdays at 19:00.', n: 0 }])))
+out.push('-- not loaded', ...dump(run([], 'loading')))
+out.push('-- the export above', ...(fs.existsSync(exported || '') ? dump(run(JSON.parse(fs.readFileSync(exported, 'utf8')))) : ['no export']))
+// A click on Show opens the list and the button reads Hide; a redraw (fresh data) keeps it open; a click on Hide
+// closes it again.
+const el = run(fresh)
+const btn = find(el, 'BUTTON')
+if (btn) {
+  (btn.on.click || []).forEach((f) => f())
+  const list = el.children.find((c) => typeof c === 'object' && c.classList.contains('ja-problems'))
+  out.push('-- clicked: ' + btn.getAttribute('aria-expanded') + ', ' + (list && !list.hidden ? 'shown' : 'hidden') + ', ' + btn.textContent)
+  const again = run(fresh)
+  const btn2 = find(again, 'BUTTON')
+  out.push('-- redrawn: ' + btn2.getAttribute('aria-expanded') + ', ' + btn2.textContent)
+  ;(btn2.on.click || []).forEach((f) => f())
+  const list2 = again.children.find((c) => typeof c === 'object' && c.classList.contains('ja-problems'))
+  out.push('-- clicked again: ' + btn2.getAttribute('aria-expanded') + ', ' + (list2 && !list2.hidden ? 'shown' : 'hidden') + ', ' + btn2.textContent)
+} else {
+  out.push('-- no Show button')
+}
+// 0.86.0: No answer: its tile beside Waiting for a reply, its part of the bar in the seventh color, its chip, its pill.
+const tileRow = (html.match(/<section class="ja-tiles" aria-label="Headline counts">([\s\S]*?)<\/section>/) || [])[1] || ''
+out.push('tiles: ' + [...tileRow.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].slice(0, 3).map((m) => m[2] + '=' + m[1]).join(', '))
+data.index = { status: 'ok', data: ['Moving forward', 'Waiting for reply', 'No answer', 'Not sent', 'Rejected', 'Closed', 'Declined'].map((s, i) => ({ key: 'stage:' + s, group: 'stage', label: s, n: i + 1 })) }
+const split = new El('div')
+if (draws.split) draws.split(split)
+out.push('bar: ' + split.querySelectorAll('.ja-seg').map((s) => s.className.split(' ')[1] + ' ' + s.title).join('; '))
+const count = (text) => html.split(text).length - 1
+out.push(`seg 7: light ${count('--ja-seg-7: #6250d6')}, dark ${count('--ja-seg-7: #9085e9')}, class ${count('#dash-root .s7 { background: var(--ja-seg-7); }')}`)
+out.push('chips: ' + [...html.matchAll(/data-stage="([^"]+)"/g)].map((m) => m[1]).join(', '))
+data.applications = { status: 'ok', data: [{ id: 'N1', company: 'Acme Labs', role: 'Engineer', stage: 'No answer', applied: '2026-11-01', status: '', cv: '', folder: '' }] }
+const tbody = new El('tbody')
+if (draws['app-rows']) draws['app-rows'](tbody)
+const pillOf = tbody.querySelectorAll('.ja-pill')[0]
+out.push('pill: ' + (pillOf ? pillOf.className + ' ' + pillOf.textContent : 'none'))
+console.log(out.join('\n'))
+EOF
+    node "$T/page851.js" "$S/../templates/dashboard/index.html" "$T/k851/out/index.json" >"$T/page851.out" 2>&1
+    cat >"$T/page851.want" <<'EOF'
+cards: 10
+h-urgent | Urgent (it expires) | 0 | zero
+h-session | Answer first | 2
+h-late | Past due | 1
+h-click | Sign-ins and clicks | 0 | zero
+h-info | Questions | 6
+h-task | Tasks on a deadline | 3
+h-todo | Other things to do | 4
+h-working | In progress (wait) | 1
+h-waiting | Waiting on an employer | 5
+h-queued | Claude's next | 0 | zero
+h-urgent again | 1
+h-urgent loading | DASH
+style: zero true, fix true, wrap true
+-- three problems of two steps, one with no fix
+div.ja-run
+  p
+    b "Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00."
+    button.ja-chip.ja-show [expanded=false] "Show the 3 problems"
+  div.ja-problems [hidden]
+    p.ja-step "Search: 2"
+    ul
+      li
+        "a search found nothing: 146 Java Engineer, Rome"
+        span.ja-fix "searches.py query 146 "<the other titles>""
+      li
+        "Indeed held the search: 429"
+        span.ja-fix "run it again tomorrow"
+    p.ja-step "Apply: 1"
+    ul
+      li
+        "Acme's form asked for a phone number"
+-- an older export: the label alone (or empty fields)
+div.ja-run
+  p
+    b "Last run 2026-11-30 19:01 to 19:40: finished, 2 problems. Next: weekdays at 19:00."
+    button.ja-chip.ja-show [expanded=false] "Show the 2 problems"
+  div.ja-problems [hidden]
+    p.ja-step "Other: 2"
+    ul
+      li
+        "search: Indeed held the search: 429 -> run it again tomorrow"
+      li
+        "dashboard: check lines: 3: no owner 2, past due 1"
+-- no problems
+div.ja-run
+  p
+    b "Last run 2026-11-30 19:01 to 19:40: finished. Next: weekdays at 19:00."
+-- not loaded
+div.ja-run
+  p
+    b "DASH"
+-- the export above
+div.ja-run
+  p
+    b "Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00."
+    button.ja-chip.ja-show [expanded=false] "Show the 3 problems"
+  div.ja-problems [hidden]
+    p.ja-step "Search: 2"
+    ul
+      li
+        "a search found nothing: 146 Java Engineer, Rome"
+        span.ja-fix "searches.py query 146 "<the other titles>""
+      li
+        "Indeed held the search: 429"
+        span.ja-fix "run it again tomorrow"
+    p.ja-step "Apply: 1"
+    ul
+      li
+        "Acme's form asked for a phone number"
+-- clicked: true, shown, Hide the 3 problems
+-- redrawn: true, Hide the 3 problems
+-- clicked again: false, hidden, Show the 3 problems
+tiles: t-forward=Moving forward, t-waiting=Waiting for a reply, t-noanswer=No answer (2+ weeks)
+bar: s1 Moving forward: 1 (4%); s2 Waiting for reply: 2 (7%); s7 No answer: 3 (11%); s3 Not sent: 4 (14%); s4 Rejected: 5 (18%); s5 Closed: 6 (21%); s6 Declined: 7 (25%)
+seg 7: light 1, dark 2, class 1
+chips: all, Moving forward, Waiting for reply, No answer, Not sent, Rejected, Closed, Declined
+pill: ja-pill muted No answer
+EOF
+    check "0.86.0 page: the counts as cards in their order, a zero one greyed; the run's problems folded, by step, the fix in grey; No answer's tile, bar part, chip, pill" \
+        diff --strip-trailing-cr "$T/page851.want" "$T/page851.out"
+else
+    echo "SKIP 0.86.0 the dashboard's top panel: no node"
+fi
+rm -rf "$T/k851"
+# --- 0.86.0: No answer ---
+# A sent job never answered whose last word (its sent day, or a receipt mail's date) is over 14 days old is in the
+# PIPELINE stage no-answer: one rule (trackerlib.no_answer, checked on a fixed day), set and undone by track.py
+# no-answer (run.py checks calls it first), on both layouts; its folder no-answer/, the dashboard's No answer. The
+# daily command runs on the day the test runs: its fixture's dates are counted back from that day.
+cat >"$T/s860.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+FIXED = datetime.date(2026, 11, 20)  # the rule's checks: a fixed day passed in
+PAGES = 'pages behind: refresh both (RULES/run.md, "Dashboard")'
+SENT = {}  # job id -> its sent day as the fixture wrote it: the expected lines print these, whatever day it is now
+
+
+def day(n, base=None):
+    """n days before base, else before the day read right now: track.py takes its own today, so a run over midnight
+    compares the dates the fixture wrote (SENT), and a date "after today" is two days ahead."""
+    return ((base or datetime.date.today()) - datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile")))
+    return p.returncode, [ln for ln in (p.stdout + p.stderr).splitlines() if ln.strip()]
+
+
+def records(home):
+    """sha256 of each record file of the home: a write shows."""
+    out = {}
+    for name in ("targets.json", "pipeline.json", "jobs.json"):
+        path = os.path.join(home, "apply", name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                out[name] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def stage(home, job_id):
+    st = jobstore.open(jsenv.load(env_file(home)))
+    return tl.pipeline_entry(st.pipeline(), job_id).get("stage") or "pending"
+
+
+def folder(home, job_id):
+    return str((load(os.path.join(home, "job-applications", "index.json")).get("jobs") or {}).get(job_id, {})
+               .get("folder", "")).split("/")[0]
+
+
+def made(base, root, name, layout):
+    """A made-up home with four sent jobs at Acme Labs: N1 sent 20 days ago and N5 25 (both past the 2 weeks), N2 10
+    (not yet), N3 30 with a hiring step (moving forward). layout new: its converted twin."""
+    home = os.path.join(root, name)
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    path = os.path.join(home, "apply", "targets.json")
+    tracker = load(path)
+
+    def sent(i, n):
+        SENT[i] = day(n)
+        return {"id": i, "title": f"Engineer {i}", "url": f"https://example.com/{i.lower()}", "status": "submitted",
+                "applied": SENT[i], "outcome": "sent"}
+    tracker["companies"].append({"name": "Acme Labs", "verdict": "allow",
+                                 "jobs": [sent("N1", 20), sent("N2", 10), sent("N3", 30), sent("N5", 25)]})
+    write(path, tracker)
+    write(os.path.join(home, "apply", "pipeline.json"),
+          {"N3": {"stage": "approved", "steps": [{"name": "Call", "date": day(5), "done": day(5)}]}})
+    if layout == "new":  # convert never writes into the folder it reads: from the old copy into its twin
+        old = home + "-old"
+        shutil.rmtree(old, ignore_errors=True)
+        shutil.copytree(home, old)
+        nl.convert(jobstore.open(jsenv.load(env_file(old)), layout="old"), os.path.join(home, "apply"))
+        for gone in ("targets.json", "pipeline.json"):
+            os.remove(os.path.join(home, "apply", gone))
+        shutil.rmtree(os.path.join(home, "apply", "details"), ignore_errors=True)
+    return home
+
+
+def rule():
+    """The one rule, on a fixed day: never answered and sent 15 days before it: No answer; 14: not; a receipt 10 days
+    before: not; a hiring step: not; and the docstring's example days."""
+    if not hasattr(tl, "no_answer"):
+        return ["trackerlib has no no_answer"]
+    sent = lambda n, **more: dict({"id": "N1", "status": "submitted", "applied": day(n, FIXED)}, **more)  # noqa: E731
+    step = [{"name": "Call", "date": day(3, FIXED)}]
+    cases = [("sent 15 days before", sent(15), {}, True), ("sent 14 days before", sent(14), {}, False),
+             ("a receipt 10 days before", sent(15), {"receipt": {"date": day(10, FIXED)}}, False),
+             ("a receipt older than the sent day", sent(15), {"receipt": {"date": day(20, FIXED)}}, True),
+             ("a hiring step", sent(15), {"stage": "approved", "steps": step}, False),
+             ("a step with no stage", sent(15), {"steps": step}, False),
+             ("moving forward with no step", sent(30), {"stage": "approved"}, False),
+             ("no-answer already", sent(15), {"stage": "no-answer"}, True),
+             ("pending written out", sent(15), {"stage": "pending"}, True),
+             ("rejected", sent(30), {"stage": "rejected", "date": day(2, FIXED)}, False),
+             ("not sent", sent(30, status="to-apply"), {}, False),
+             ("no sent day", {"id": "N1", "status": "submitted"}, {}, False),
+             ("a sent day that is no date of the calendar", sent(0, applied="2026-02-30"), {}, False)]
+    bad = [f"{what}: {got}" for what, job, entry, want in cases if (got := tl.no_answer(job, entry, FIXED.isoformat()))
+           is not want]
+    job = {"id": "N1", "status": "submitted", "applied": "2026-11-01"}
+    receipt = {"receipt": {"date": "2026-11-10"}}
+    if [tl.no_answer(job, {}, d) for d in ("2026-11-15", "2026-11-16")] != [False, True] or \
+            [tl.no_answer(job, receipt, d) for d in ("2026-11-24", "2026-11-25")] != [False, True] or \
+            tl.last_word(job, receipt) != "2026-11-10" or tl.NO_ANSWER_DAYS != 14:
+        bad.append("the docstring's example: sent 2026-11-01, from 2026-11-16; a receipt of 2026-11-10, from 2026-11-25")
+    # Jobs that share one process count from its latest last word (each job's sent day, its receipt).
+    try:
+        both = [tl.no_answer(sent(30), {}, FIXED.isoformat(), others=[sent(n, id="N2")]) for n in (3, 30)]
+    except TypeError as fault:
+        both = f"no others: {fault}"
+    if both != [False, True]:
+        bad.append(f"one process, sent 30 and 3, then 30 and 30 days before: {both}")
+    # answered, the one rule: a hiring step, or a stage other than empty, pending or no-answer.
+    entries = [{}, {"stage": "pending"}, {"stage": "no-answer"}, {"stage": ""}, {"receipt": {"date": day(1, FIXED)}},
+               {"steps": step}, {"stage": "approved"}, {"stage": "rejected"}, {"stage": "declined"}]
+    got = [tl.answered(e) for e in entries] if hasattr(tl, "answered") else "trackerlib has no answered"
+    if got != [False] * 5 + [True] * 4:
+        bad.append(f"answered: {got}")
+    return bad
+
+
+def daily(base, root, layout):
+    """The daily command on a made-up home: a dry run lists, --apply moves (run.py checks on the old layout: its
+    first lines and a step row), the folder follows, run again nothing moves, the export and records.py check, a newer
+    receipt moves back, a hiring step moves on as from pending."""
+    bad = []
+    home = made(base, root, f"c860{layout[0]}", layout)
+    want = [f"N1: pending -> no-answer (last word {SENT['N1']})", f"N5: pending -> no-answer (last word {SENT['N5']})"]
+    before = records(home)
+    code, out = run(home, "track.py", "no-answer")
+    if code or out != want + ["no-answer: 2 would move -> track.py no-answer --apply"] or records(home) != before:
+        bad.append(f"{layout}: the dry run: exit {code}, {out}, written {records(home) != before}")
+    if layout == "old":
+        code, out = run(home, "run.py", "checks", "local_p1")
+        rows = [json.loads(ln) for ln in open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8")]
+        steps = [(r.get("step"), r.get("result"), r.get("note")) for r in rows if r.get("step") == "no answer"]
+        if out[:3] != want + ["no-answer: 2 moved"] or steps != [("no answer", "ok", "2 moved")]:
+            bad.append(f"run.py checks: its first lines {out[:3]}, its no answer rows {steps}")
+    else:
+        code, out = run(home, "track.py", "no-answer", "--apply")
+        if code or out != want + ["no-answer: 2 moved", PAGES]:
+            bad.append(f"{layout}: --apply: exit {code}, {out}")
+    if [stage(home, j) for j in ("N1", "N2", "N3", "N5")] != ["no-answer", "pending", "approved", "no-answer"]:
+        bad.append(f"{layout}: the stages after --apply: {[stage(home, j) for j in ('N1', 'N2', 'N3', 'N5')]}")
+    run(home, "build_app_folders.py")
+    if [folder(home, j) for j in ("N1", "N2", "N3", "N5")] != ["no-answer", "pending", "approved", "no-answer"]:
+        bad.append(f"{layout}: the folders: {[folder(home, j) for j in ('N1', 'N2', 'N3', 'N5')]}")
+    before = records(home)
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    if code or out != ["no-answer: none to move"] or records(home) != before:
+        bad.append(f"{layout}: --apply again: exit {code}, {out}, written {records(home) != before}")
+    code, out = run(home, "export_dashboard.py", os.path.join(root, f"d860{layout[0]}"))
+    index = {r["key"]: r for r in load(os.path.join(root, f"d860{layout[0]}", "index.json"))}
+    apps = {r["id"]: r for r in load(os.path.join(root, f"d860{layout[0]}", "applications.json"))}
+    if index.get("stage:No answer", {}).get("n") != 2 or index.get("stage:Waiting for reply", {}).get("n") != 1 \
+            or apps.get("N1", {}).get("stage") != "No answer" or apps["N1"].get("ended") != "":
+        bad.append(f"{layout}: the export: No answer {index.get('stage:No answer')}, N1 {apps.get('N1')}")
+    code, out = run(home, "records.py", "check")
+    if [ln for ln in out if "shape" in ln or "Traceback" in ln]:
+        bad.append(f"{layout}: records.py check: {[ln for ln in out if 'shape' in ln or 'Traceback' in ln][:3]}")
+    mail = day(5)  # one date for the argument and the expected lines
+    code, out = run(home, "track.py", "received", "N1", mail, "mail=m1")
+    if code or out[:1] != [f"N1 receipt {mail}"]:
+        bad.append(f"{layout}: received: exit {code}, {out}")
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    if out != [f"N1: no-answer -> pending (last word {mail})", "no-answer: 1 moved", PAGES] or \
+            stage(home, "N1") != "pending":
+        bad.append(f"{layout}: a newer receipt: {out}, N1 {stage(home, 'N1')}")
+    code, out = run(home, "track.py", "step", "N5", "add", "name=Call", f"date={day(-3)}")
+    code2, out2 = run(home, "track.py", "no-answer", "--apply")
+    if code or stage(home, "N5") != "approved" or out2 != ["no-answer: none to move"]:
+        bad.append(f"{layout}: a step on a no-answer job: exit {code}, {out}, N5 {stage(home, 'N5')}, then {out2}")
+    run(home, "build_app_folders.py")
+    if [folder(home, j) for j in ("N1", "N5")] != ["pending", "approved"]:
+        bad.append(f"{layout}: the folders after: {[folder(home, j) for j in ('N1', 'N5')]}")
+    return bad
+
+
+def receipt(base, root):
+    """received: an older receipt is kept, a date after today, a job not sent and an entry that is no object (step
+    and outcome too) are one line each, exit 1, nothing written."""
+    bad = []
+    home = made(base, root, "c860r", "old")
+    five, eight, ahead = day(5), day(8), day(-2)  # one date for each argument and its expected line
+    run(home, "track.py", "received", "N1", five, "mail=m1")
+    before = records(home)
+    code, out = run(home, "track.py", "received", "N1", eight)
+    if code or out != [f"N1: the receipt of {five} is kept ({eight} is not later): nothing written"] \
+            or records(home) != before:
+        bad.append(f"an older receipt: exit {code}, {out}")
+    kept = load(os.path.join(home, "apply", "pipeline.json")).get("N1", {})
+    if kept.get("receipt") != {"date": five, "mail": "m1"}:
+        bad.append(f"the receipt kept: {kept}")
+    for args, line in ((("received", "N1", ahead), f"the receipt's date {ahead} is after today"),
+                       (("received", "J3", day(1)), "J3 is found: a receipt is for a sent job"),
+                       (("received", "N1", day(1), "note=x"), "received <id> <date> [mail=<message id>]")):
+        code, out = run(home, "track.py", *args)
+        if code != 1 or len(out) != 1 or not out[0].startswith(line) or records(home) != before:
+            bad.append(f"{' '.join(args)}: exit {code}, {out}")
+    pipeline = load(os.path.join(home, "apply", "pipeline.json"))
+    write(os.path.join(home, "apply", "pipeline.json"), dict(pipeline, N2="x"))
+    before = records(home)
+    for args in (("received", "N2", day(1)), ("step", "N2", "add", "name=Call", f"date={day(-2)}"),
+                 ("outcome", "N2", "rejected", day(1))):
+        code, out = run(home, "track.py", *args)
+        if code != 1 or out != ["N2: its PIPELINE entry is str, not an object: put it right from its last good copy "
+                                "(records.py check); nothing written"] or records(home) != before:
+            bad.append(f"{' '.join(args)} on an entry that is no object: exit {code}, {out}")
+    code, out = run(home, "track.py", "no-answer")
+    if "N2: its PIPELINE entry is str, not an object: left out (records.py check)" not in out:
+        bad.append(f"no-answer on an entry that is no object: {out}")
+    # A kept receipt date that is no date of the calendar (a hand edit) counts as none: the new one is
+    # kept, and one line says the old one was not a date.
+    pipeline = load(os.path.join(home, "apply", "pipeline.json"))
+    pipeline["N1"]["receipt"] = {"date": "2026-13-01"}
+    write(os.path.join(home, "apply", "pipeline.json"), pipeline)
+    code, out = run(home, "track.py", "received", "N1", five)
+    if code or out[:2] != ["N1: the receipt kept, '2026-13-01', is no date: replaced", f"N1 receipt {five}"] or \
+            load(os.path.join(home, "apply", "pipeline.json"))["N1"].get("receipt") != {"date": five}:
+        bad.append(f"a kept receipt that is no date: exit {code}, {out}")
+    return bad
+
+
+def counted(base, root):
+    """run.py checks counts only the jobs it moved: a left-out entry (no object) is printed as such and
+    the step row says 0 moved."""
+    home = made(base, root, "c860m", "old")
+    for job in ("N1", "N5"):  # past the two weeks, but answered: nothing to move
+        run(home, "track.py", "step", job, "add", "name=Call", f"date={day(-3)}")
+    pipeline = load(os.path.join(home, "apply", "pipeline.json"))
+    write(os.path.join(home, "apply", "pipeline.json"), dict(pipeline, N2="x"))
+    code, out = run(home, "run.py", "checks", "local_p1")
+    rows = [json.loads(ln) for ln in open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8")]
+    steps = [(r.get("step"), r.get("result"), r.get("note")) for r in rows if r.get("step") == "no answer"]
+    line = "N2: its PIPELINE entry is str, not an object: left out (records.py check)"
+    return [] if out[:1] == [line] and steps == [("no answer", "ok", "0 moved")] else \
+        [f"run.py checks: its first lines {out[:2]}, its no answer rows {steps}"]
+
+
+def asks(base, root):
+    """A discuss employer with a finding is asked about only once it answered. Its job sent 20 days ago,
+    no entry: moved to no-answer, the Questions page and the export ask nothing; a receipt: nothing; a hiring step:
+    the ask."""
+    bad = []
+    for name, extra in (("c860q", ()), ("c860qr", ("received",)), ("c860qs", ("step",))):
+        home = os.path.join(root, name)
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.copytree(base, home)
+        with open(env_file(home), "a", encoding="utf-8") as f:
+            f.write("EMPLOYER_RULES=apply/employer-rules.json\n")
+        write(os.path.join(home, "apply", "employer-rules.json"),
+              {"categories": {"defence": {"action": "discuss", "indirect": "discuss"}}, "changes": []})
+        write(os.path.join(home, "apply", "employer-checks.json"), {"employers": {"Gamma Inc": {"checks": {"defence": {
+            "status": "flagged", "level": "direct", "fact": "Gamma sells to an army",
+            "source_url": "https://example.com/g1", "checked": "2026-11-01"}}}}})
+        tracker = load(os.path.join(home, "apply", "targets.json"))
+        job = next(j for c in tracker["companies"] for j in c["jobs"] if j["id"] == "J3")
+        job.update(status="submitted", applied=day(20))
+        write(os.path.join(home, "apply", "targets.json"), tracker)
+        write(os.path.join(home, "apply", "pipeline.json"), {})
+        code, out = run(home, "track.py", "no-answer", "--apply")
+        if "received" in extra:
+            run(home, "track.py", "received", "J3", day(12))
+        if "step" in extra:
+            run(home, "track.py", "step", "J3", "add", "name=Call", f"date={day(-3)}")
+        run(home, "export_dashboard.py", os.path.join(root, name + "-d"))  # first: no questions file yet
+        row = any(r.get("key") == "ask:Gamma Inc" for r in load(os.path.join(root, name + "-d", "actions.json")))
+        run(home, "questions.py", "build", os.path.join(root, name + "-q"))
+        qdir = os.path.join(root, name + "-q", "questions")
+        asked = any(n.startswith("ask-gamma") for n in (os.listdir(qdir) if os.path.isdir(qdir) else []))
+        want = "step" in extra
+        if asked is not want or row is not want:
+            bad.append(f"{name} ({', '.join(('no-answer',) + extra)}): the Questions page asks {asked}, the export's "
+                       f"row {row}; want {want} ({out[:1]})")
+    return bad
+
+
+def shared(base, root):
+    """Jobs that share one process count from its latest last word: H1 sent 30 days ago and H2 (same_as
+    H1) 3 days ago: nothing moves; H2 sent 30 days ago too: H1's process moves, and H2 with it."""
+    bad = []
+    home = os.path.join(root, "c860s")
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    tracker = load(os.path.join(home, "apply", "targets.json"))
+    thirty, three = day(30), day(3)
+    tracker["companies"].append({"name": "Acme Labs", "verdict": "allow", "jobs": [
+        {"id": "H1", "title": "Engineer", "url": "https://example.com/h1", "status": "submitted", "applied": thirty},
+        {"id": "H2", "title": "Lead", "url": "https://example.com/h2", "status": "submitted", "applied": three}]})
+    write(os.path.join(home, "apply", "targets.json"), tracker)
+    write(os.path.join(home, "apply", "pipeline.json"), {"H2": {"same_as": "H1"}})
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    if out != ["no-answer: none to move"] or stage(home, "H2") != "pending":
+        bad.append(f"sent 30 and 3 days ago: {out}, H2 {stage(home, 'H2')}")
+    tracker["companies"][-1]["jobs"][1]["applied"] = thirty
+    write(os.path.join(home, "apply", "targets.json"), tracker)
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    if out[:2] != [f"H1: pending -> no-answer (last word {thirty})", "no-answer: 1 moved"] or \
+            [stage(home, j) for j in ("H1", "H2")] != ["no-answer", "no-answer"]:
+        bad.append(f"both sent 30 days ago: {out}, {[stage(home, j) for j in ('H1', 'H2')]}")
+    return bad
+
+
+def process_home(base, root, name, owner, follower, pipeline=None):
+    """A made-up home with one process of two jobs at Acme Labs: P1 (its owner) and P2 (same_as P1); owner and
+    follower: each job's status and sent day."""
+    home = os.path.join(root, name)
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    tracker = load(os.path.join(home, "apply", "targets.json"))
+    tracker["companies"].append({"name": "Acme Labs", "verdict": "allow", "jobs": [
+        dict({"id": "P1", "title": "Engineer", "url": "https://example.com/p1", "outcome": "made up"}, **owner),
+        dict({"id": "P2", "title": "Lead", "url": "https://example.com/p2", "outcome": "made up"}, **follower)]})
+    write(os.path.join(home, "apply", "targets.json"), tracker)
+    write(os.path.join(home, "apply", "pipeline.json"), pipeline or {"P2": {"same_as": "P1"}})
+    return home
+
+
+def overview(base, root):
+    """The overview's last word is the move's: P1 sent 2026-11-01 owns the process, P2 (same_as P1) sent 2026-11-12:
+    the move and P1's overview both say last word 2026-11-12."""
+    home = process_home(base, root, "c860v", {"status": "submitted", "applied": "2026-11-01"},
+                        {"status": "submitted", "applied": "2026-11-12"})
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    run(home, "build_app_folders.py")
+    jobs = load(os.path.join(home, "job-applications", "index.json")).get("jobs") or {}
+    path = os.path.join(home, "job-applications", *str(jobs.get("P1", {}).get("folder", "-")).split("/"), "overview.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    status = [ln for ln in text.splitlines() if "no answer for 2 weeks" in ln]
+    if out[:1] != ["P1: pending -> no-answer (last word 2026-11-12)"] or len(status) != 1 \
+            or "(last word 2026-11-12)" not in status[0]:
+        bad = [f"the move {out[:1]}, P1's overview {status}"]
+        return bad
+    return []
+
+
+def owner_ended(base, root):
+    """A process is judged when any of its jobs is sent: P1 closed in the tracker owns it, P2 (same_as P1) sent 30
+    days ago: the process moves to no-answer, written on P1's entry; P2 sent 3 days ago: nothing moves."""
+    bad = []
+    thirty, three = day(30), day(3)
+    home = process_home(base, root, "c860e", {"status": "closed"}, {"status": "submitted", "applied": thirty})
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    entry = load(os.path.join(home, "apply", "pipeline.json")).get("P1", {})
+    if out[:2] != [f"P1: pending -> no-answer (last word {thirty})", "no-answer: 1 moved"] or \
+            entry.get("stage") != "no-answer" or stage(home, "P2") != "no-answer":
+        bad.append(f"P2 sent 30 days ago: {out}, P1's entry {entry}, P2 {stage(home, 'P2')}")
+    home = process_home(base, root, "c860e3", {"status": "closed"}, {"status": "submitted", "applied": three})
+    code, out = run(home, "track.py", "no-answer", "--apply")
+    if out != ["no-answer: none to move"] or stage(home, "P2") != "pending":
+        bad.append(f"P2 sent 3 days ago: {out}, P2 {stage(home, 'P2')}")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s860() { "$PY" -I -B "$T/s860.py" "$@"; }
+mkhome "$T/h860" old
+mkdir -p "$T/k860"
+use "$T/h860"
+check "0.86.0 rule: sent 15 days before a fixed day: No answer; 14: not; a receipt 10 days before: not; a step: not; one process; answered" \
+    s860 rule
+check "0.86.0 old layout: no-answer lists, run.py checks moves first (records, folder), again nothing; export; check; back; on" \
+    s860 daily "$T/h860" "$T/k860" old
+check "0.86.0 new layout: no-answer lists, --apply moves (records, folder), again nothing; export; check; back; on" \
+    s860 daily "$T/h860" "$T/k860" new
+check "0.86.0 received: the mail's date kept, an older one not; after today, not sent, no object: one line, nothing written; a kept date that is none" \
+    s860 receipt "$T/h860" "$T/k860"
+check "0.86.0 a discuss employer never answered is asked nothing after no-answer or a receipt; after a step it is" \
+    s860 asks "$T/h860" "$T/k860"
+check "0.86.0 run.py checks counts only the jobs it moved; a left-out entry is printed, 0 moved" \
+    s860 counted "$T/h860" "$T/k860"
+check "0.86.0 one process counts from its latest last word: sent 30 and 3 days ago: none; both 30: it moves" \
+    s860 shared "$T/h860" "$T/k860"
+check "0.86.0 PIPELINE's schema names its four writers, never two" sh -c '
+    grep -q "its four writers (track.py step, outcome, received and no-answer)" "$1" && ! grep -q "two commands" "$1"' \
+    _ "$S/../templates/schemas/pipeline.schema.json"
+check "0.86.0 a shared process: the overview's last word is the move's (the latest across its jobs)" \
+    s860 overview "$T/h860" "$T/k860"
+check "0.86.0 a process is judged when any of its jobs is sent: its owner closed, a follower sent 30 days ago moves it; 3: not" \
+    s860 owner_ended "$T/h860" "$T/k860"
+check "0.86.0 usage.py's usage names no-answer among the outcomes' stages" sh -c '
+    "$1" -I "$2/usage.py" --help | grep -A 1 "^  outcomes " | grep -q "pending, no-answer, approved"' _ "$PY" "$S"
+rm -rf "$T/k860"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

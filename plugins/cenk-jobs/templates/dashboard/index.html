@@ -38,10 +38,21 @@
 @media (max-width: 900px) { #dash-root .ja-wide { display: none; } }
 @media (max-width: 600px) { #dash-root .ja-pill { white-space: normal; } }
 #dash-root td.ja-empty { color: var(--color-fg-muted); font-style: italic; }
-#dash-root .ja-problems { margin: var(--cds-gap-xs) 0 0; padding-left: 1.2em; color: var(--color-warn); font-size: var(--cds-font-size-caption); }
-#dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; } }
-:root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; }
+#dash-root .ja-head { min-width: 0; }
+#dash-root .ja-counts { margin-top: var(--cds-gap-md); }
+#dash-root .ja-count.zero { background: none; }
+#dash-root .ja-count.zero .ja-num { color: var(--color-fg-muted); }
+#dash-root .ja-run { margin-top: var(--cds-gap-sm); overflow-wrap: anywhere; }
+#dash-root .ja-run .ja-show { margin-left: var(--cds-gap-xs); }
+#dash-root .ja-show[aria-expanded="true"] { background: var(--color-fg); color: var(--color-bg); }
+#dash-root .ja-problems { margin-top: var(--cds-gap-xs); }
+#dash-root .ja-head .ja-problems .ja-step { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-sm) 0 0; }
+#dash-root .ja-problems ul { margin: var(--cds-gap-xs) 0 0; padding-left: 1.2em; }
+#dash-root .ja-problems li { margin-top: var(--cds-gap-xs); }
+#dash-root .ja-fix { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+#dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; --ja-seg-7: #6250d6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; } }
+:root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; }
 #dash-root .ja-split-total { font-family: var(--font-anthropic-sans); font-size: 3rem; font-weight: 600; line-height: 1; }
 #dash-root .ja-split { display: flex; gap: 2px; height: 28px; margin: var(--cds-gap-sm) 0; }
 #dash-root .ja-seg { flex: 1 1 0; min-width: 2px; border-radius: 4px; display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap; font-size: var(--cds-font-size-caption); font-weight: 600; }
@@ -50,20 +61,33 @@
 #dash-root .ja-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 #dash-root .s1 { background: var(--ja-seg-1); } #dash-root .s2 { background: var(--ja-seg-2); } #dash-root .s3 { background: var(--ja-seg-3); }
 #dash-root .s4 { background: var(--ja-seg-4); } #dash-root .s5 { background: var(--ja-seg-5); } #dash-root .s6 { background: var(--ja-seg-6); }
+#dash-root .s7 { background: var(--ja-seg-7); }
 </style>
 
 <div class="ja">
   <header class="ja-head">
     <h1>Job applications</h1>
-    <p>Urgent, do it now (it expires): <b data-draw="h-urgent" data-source="do_counts" data-field="n" data-where="kind=urgent">—</b>. Sessions waiting on your answer (Answer first, in that order): <b data-draw="h-session" data-source="do_counts" data-field="n" data-where="kind=session">—</b>. In progress, wait (Claude or a session with you is on it): <b data-draw="h-working" data-source="do_counts" data-field="n" data-where="kind=working">—</b>. For you now: sign-ins and clicks <b data-draw="h-click" data-source="do_counts" data-field="n" data-where="kind=click">—</b>, other things to do <b data-draw="h-todo" data-source="do_counts" data-field="n" data-where="kind=todo">—</b>, questions <b data-draw="h-info" data-source="do_counts" data-field="n" data-where="kind=info">—</b>, tasks on a deadline <b data-draw="h-task" data-source="do_counts" data-field="n" data-where="kind=task">—</b>, past due (tell Claude: done, or missed) <b data-draw="h-late" data-source="do_counts" data-field="n" data-where="kind=late">—</b>. Applications waiting on an employer (see Hiring steps): <b data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</b>. Claude's next: <b data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</b>. Built from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
-    <p class="ja-run"><b data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</b></p>
-    <ul class="ja-problems" data-draw="h-problems" data-source="index"></ul>
+    <section class="ja-tiles ja-counts" aria-label="What needs you">
+      <div class="ja-tile ja-count"><div class="ja-label">Urgent (it expires)</div><div class="ja-num" data-draw="h-urgent" data-source="do_counts" data-field="n" data-where="kind=urgent">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Answer first</div><div class="ja-num" data-draw="h-session" data-source="do_counts" data-field="n" data-where="kind=session">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Past due</div><div class="ja-num" data-draw="h-late" data-source="do_counts" data-field="n" data-where="kind=late">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Sign-ins and clicks</div><div class="ja-num" data-draw="h-click" data-source="do_counts" data-field="n" data-where="kind=click">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Questions</div><div class="ja-num" data-draw="h-info" data-source="do_counts" data-field="n" data-where="kind=info">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Tasks on a deadline</div><div class="ja-num" data-draw="h-task" data-source="do_counts" data-field="n" data-where="kind=task">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Other things to do</div><div class="ja-num" data-draw="h-todo" data-source="do_counts" data-field="n" data-where="kind=todo">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">In progress (wait)</div><div class="ja-num" data-draw="h-working" data-source="do_counts" data-field="n" data-where="kind=working">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Waiting on an employer</div><div class="ja-num" data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</div></div>
+      <div class="ja-tile ja-count"><div class="ja-label">Claude's next</div><div class="ja-num" data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</div></div>
+    </section>
+    <p>Built from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
+    <div class="ja-run" data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</div>
     <p data-draw="h-questions" data-source="index" data-field="label" data-where="key=meta:questions"></p>
   </header>
 
   <section class="ja-tiles" aria-label="Headline counts">
     <div class="ja-tile forward"><div class="ja-label">Moving forward</div><div class="ja-num" data-draw="t-forward" data-source="index" data-field="n" data-where="key=stage:Moving forward">—</div></div>
     <div class="ja-tile"><div class="ja-label">Waiting for a reply</div><div class="ja-num" data-draw="t-waiting" data-source="index" data-field="n" data-where="key=stage:Waiting for reply">—</div></div>
+    <div class="ja-tile"><div class="ja-label">No answer (2+ weeks)</div><div class="ja-num" data-draw="t-noanswer" data-source="index" data-field="n" data-where="key=stage:No answer">—</div></div>
     <div class="ja-tile"><div class="ja-label">Not sent yet</div><div class="ja-num" data-draw="t-notsent" data-source="index" data-field="n" data-where="key=stage:Not sent">—</div></div>
     <div class="ja-tile rejected"><div class="ja-label">Rejected</div><div class="ja-num" data-draw="t-rejected" data-source="index" data-field="n" data-where="key=stage:Rejected">—</div></div>
     <div class="ja-tile"><div class="ja-label">Closed after sending (not a rejection)</div><div class="ja-num" data-draw="t-closed" data-source="index" data-field="n" data-where="key=stage:Closed">—</div></div>
@@ -185,6 +209,7 @@
       <button type="button" class="ja-chip ja-stage" data-stage="all" aria-pressed="true">All</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Moving forward" aria-pressed="false">Moving forward</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Waiting for reply" aria-pressed="false">Waiting for a reply</button>
+      <button type="button" class="ja-chip ja-stage" data-stage="No answer" aria-pressed="false">No answer</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Not sent" aria-pressed="false">Not sent</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Rejected" aria-pressed="false">Rejected</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Closed" aria-pressed="false">Closed</button>
@@ -348,14 +373,15 @@ dash.calc('sessions_view', {
   },
 });
 
-window.jaState = {kind: 'all', stage: 'all', q: '', how: 'all', xq: '', steps: 'open'};
+window.jaState = {kind: 'all', stage: 'all', q: '', how: 'all', xq: '', steps: 'open', problems: false};
 const KIND = {urgent: 'Urgent', working: 'In progress', task: 'Task', click: 'Sign-in / click', todo: 'To do', info: 'Question',
               late: 'Past due', queued: "Claude's next", session: 'Answer first'};
 // The Sessions tab in groups, in this order, each state in words.
 const SESSION_GROUPS = [{name: 'Wait on you', state: 'you'}, {name: 'Work alone', state: 'ready'}, {name: 'Done', state: 'done'}];
 // Closed and Declined are over, like Rejected: muted, never the amber "needs action".
-const PILL = {'Moving forward': 'forward', 'Waiting for reply': '', 'Not sent': 'notsent', 'Rejected': 'rejected',
-              'Closed': 'muted', 'Declined': 'muted',
+// No answer (0.86.0) is a wait, not the amber "needs action": muted.
+const PILL = {'Moving forward': 'forward', 'Waiting for reply': '', 'No answer': 'muted', 'Not sent': 'notsent',
+              'Rejected': 'rejected', 'Closed': 'muted', 'Declined': 'muted',
               connected: 'ok', 'signed-in': 'ok', 'needs-sign-up': 'warn', expired: 'warn', 'needs-sign-in': 'warn',
               'needs-reconnect': 'bad', blocked: 'bad', unknown: 'muted', 'not-signed-in': 'muted',
               task: 'task', click: 'warn', todo: 'warn', info: 'warn', working: 'forward', urgent: 'bad',
@@ -368,33 +394,100 @@ const LOGIN_LABEL = {'needs-sign-up': 'needs sign-up', expired: 'expired', 'need
                      'needs-reconnect': 'reconnect', blocked: 'blocked', 'signed-in': 'signed in', connected: 'connected',
                      unknown: 'not checked', 'not-signed-in': 'not signed in'};
 const loginGroup = (r) => (r.needs === 'yes' ? 'needs' : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
-const STAGE_ORDER = {'Moving forward': 0, 'Waiting for reply': 1, 'Not sent': 2, 'Rejected': 3, 'Closed': 4, 'Declined': 5};
+const STAGE_ORDER = {'Moving forward': 0, 'Waiting for reply': 1, 'No answer': 2, 'Not sent': 3, 'Rejected': 4, 'Closed': 5,
+                     'Declined': 6};
 
+// A count card of the header (.ja-count) is greyed while its number is 0; the number still says 0. Setting a class
+// outside the drawing is allowed; a card moved or deleted is passed over.
+const zeroCard = (el, n) => {
+  const card = typeof el.closest === 'function' ? el.closest('.ja-count') : null;
+  if (card) card.classList.toggle('zero', n === 0);
+};
 const indexValue = (key, field) => (el) => {
   const d = dash.data('index');
   const row = d.status === 'ok' ? d.data.find((r) => r.key === key) : null;
   el.textContent = row ? String(row[field]) : '—';
+  zeroCard(el, row ? Number(row[field]) : null);
 };
 // Do now's counts, from its rows as the page shows them today (do_counts), not the export's.
 const kindCount = (kind) => (el) => {
   const d = dash.data('do_counts');
   const row = d.status === 'ok' && Array.isArray(d.data) ? d.data.find((r) => r.kind === kind) : null;
   el.textContent = row ? String(row.n) : '—';
+  zeroCard(el, row ? Number(row.n) : null);
 };
 [['h-urgent', 'urgent'], ['h-session', 'session'], ['h-working', 'working'], ['t-working', 'working'],
  ['h-click', 'click'], ['h-todo', 'todo'], ['h-info', 'info'], ['h-task', 'task'], ['t-task', 'task'],
  ['h-late', 'late'], ['h-queued', 'queued']].forEach(([name, kind]) => dash.draw(name, kindCount(kind)));
-[['t-forward', 'stage:Moving forward'], ['t-waiting', 'stage:Waiting for reply'], ['t-notsent', 'stage:Not sent'],
+[['t-forward', 'stage:Moving forward'], ['t-waiting', 'stage:Waiting for reply'], ['t-noanswer', 'stage:No answer'],
+ ['t-notsent', 'stage:Not sent'],
  ['t-rejected', 'stage:Rejected'], ['t-closed', 'stage:Closed'], ['t-declined', 'stage:Declined'],
  ['h-waiting', 'actions:waiting'], ['t-logins', 'logins:action']].forEach(([name, key]) => dash.draw(name, indexValue(key, 'n')));
 dash.draw('h-generated', indexValue('meta:generated', 'label'));
-// Is a run going? Started and finished rows from the usage log, and the next scheduled run.
-dash.draw('h-run', indexValue('meta:run', 'label'));
-// The last run's problems under it, oldest first (index rows of group "problem"): "<step>: <what> -> <do>".
-dash.draw('h-problems', (el) => {
+// The last run's problems (index rows of group "problem"), oldest first, in one group a step in the order the steps
+// first come: [{step, lines: [{what, fix}]}]. A row of an export before 0.86.0 has its label alone ("<step>: <what>
+// -> <do>"): it is one line, whole, under "other".
+window.jaProblemGroups = (rows) => {
+  const groups = [];
+  rows.filter((r) => r.group === 'problem').sort((a, b) => Number(a.n) - Number(b.n)).forEach((r) => {
+    const parts = r.what != null && String(r.what) !== '';
+    const step = parts && r.step ? String(r.step) : 'other';
+    let g = groups.find((x) => x.step === step);
+    if (!g) { g = {step, lines: []}; groups.push(g); }
+    g.lines.push(parts ? {what: String(r.what), fix: r.do ? String(r.do) : ''} : {what: String(r.label), fix: ''});
+  });
+  return groups;
+};
+// Is a run going? Started and finished rows from the usage log, and the next scheduled run; when the last run has
+// problems, a Show button after the line opens them (closed at first; a redraw keeps what the reader chose). Built
+// inside this drawing, which is always shown: the runtime draws nothing hidden. Each problem in normal text, its fix
+// after it in smaller grey text, to paste to Claude.
+dash.draw('h-run', (el) => {
   const d = dash.data('index');
-  const rows = d.status === 'ok' ? d.data.filter((r) => r.group === 'problem').sort((a, b) => a.n - b.n) : [];
-  el.replaceChildren(...rows.map((r) => { const li = document.createElement('li'); li.textContent = String(r.label); return li; }));
+  const rows = d.status === 'ok' ? d.data : [];
+  const run = rows.find((r) => r.key === 'meta:run');
+  const line = document.createElement('p');
+  const runText = document.createElement('b');
+  runText.textContent = run ? String(run.label) : '—';
+  line.append(runText);
+  const groups = window.jaProblemGroups(rows);
+  const count = groups.reduce((n, g) => n + g.lines.length, 0);
+  if (!count) { el.replaceChildren(line); return; }
+  const list = document.createElement('div');
+  list.className = 'ja-problems';
+  list.id = 'ja-problem-list';
+  groups.forEach((g) => {
+    const head = document.createElement('p');
+    head.className = 'ja-step';
+    head.textContent = `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`;
+    const ul = document.createElement('ul');
+    g.lines.forEach((x) => {
+      const li = document.createElement('li');
+      li.append(x.what);
+      if (x.fix) {
+        const fix = document.createElement('span');
+        fix.className = 'ja-fix';
+        fix.textContent = x.fix;
+        li.append(' ', fix);
+      }
+      ul.append(li);
+    });
+    list.append(head, ul);
+  });
+  const show = document.createElement('button');
+  show.type = 'button';
+  show.className = 'ja-chip ja-show';
+  show.setAttribute('aria-controls', list.id);
+  // The button says what a press does: Show while closed, Hide while open.
+  const open = (yes) => {
+    show.textContent = `${yes ? 'Hide' : 'Show'} the ${count} problem${count === 1 ? '' : 's'}`;
+    show.setAttribute('aria-expanded', String(yes));
+    list.hidden = !yes;
+  };
+  open(!!window.jaState.problems);
+  show.addEventListener('click', () => { window.jaState.problems = !window.jaState.problems; open(window.jaState.problems); });
+  line.append(' ', show);
+  el.replaceChildren(line, list);
 });
 // The person's own Questions page (an artifact of its own, QUESTIONS_PAGE in job-search.env). The element starts
 // visible and empty, never `hidden`: the dashboard draws only what is shown, so a hidden one would never appear.
@@ -412,8 +505,11 @@ dash.draw('q-link', questionsLink('Answer the questions on ', 'your Questions pa
   ': a reply box, or buttons such as Allow / Discuss / Exclude; then press Send my answers to Claude. Each is asked once.'));
 dash.draw('h-questions', questionsLink('Questions waiting on you: ', 'open your Questions page', '.'));
 
-// One whole split into its outcomes: a tall segmented bar, parts side by side in a fixed order and fixed colors.
-const SPLIT = ['Moving forward', 'Waiting for reply', 'Not sent', 'Rejected', 'Closed', 'Declined'];
+// One whole split into its outcomes: a tall segmented bar, parts side by side in a fixed order and fixed colors. No
+// answer (0.86.0) sits beside the wait it grew from, in the seventh color (the palette's violet, validated with its
+// neighbours in light and dark), so no other part changes color.
+const SPLIT = [['Moving forward', 1], ['Waiting for reply', 2], ['No answer', 7], ['Not sent', 3], ['Rejected', 4],
+               ['Closed', 5], ['Declined', 6]];
 const inkFor = (el) => {
   const [r, g, b] = (getComputedStyle(el).backgroundColor.match(/\d+/g) || [0, 0, 0]).map(Number)
     .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
@@ -424,12 +520,12 @@ const inkFor = (el) => {
 dash.draw('split', (el) => {
   const d = dash.data('index');
   if (d.status !== 'ok') { el.replaceChildren(); el.textContent = '—'; return; }
-  const parts = SPLIT.map((label, i) => {
+  const parts = SPLIT.map(([label, slot]) => {
     const row = d.data.find((r) => r.key === 'stage:' + label);
-    return {label, slot: i + 1, n: row ? Number(row.n) || 0 : 0};
+    return {label, slot, n: row ? Number(row.n) || 0 : 0};
   });
   const total = parts.reduce((s, p) => s + p.n, 0);
-  const notSent = parts[2].n;
+  const notSent = parts.find((p) => p.label === 'Not sent').n;
   const head = document.createElement('div');
   const big = document.createElement('span');
   big.className = 'ja-split-total'; big.textContent = String(total);

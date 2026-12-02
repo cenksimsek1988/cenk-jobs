@@ -115,14 +115,15 @@
     },
     "process": {
       "type": "object",
-      "description": "the PIPELINE entry: the stage is derived (outcome.kind; else approved with steps or approved); stage holds one the derivation would not give back: pending written out, or \"\" for steps with no stage",
+      "description": "the PIPELINE entry: the stage is derived (outcome.kind; else approved with steps or approved); stage holds one the derivation would not give back: pending or no-answer written out, or \"\" for steps with no stage",
       "properties": {
         "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
         "outcome": {"$ref": "#/$defs/outcome"},
         "reminder": {"type": "string"},
         "history": {"type": "array"},
         "approved": {"type": "boolean"},
-        "stage": {"enum": ["pending", ""]}
+        "stage": {"enum": ["pending", "no-answer", ""]},
+        "receipt": {"$ref": "pipeline.schema.json#/$defs/receipt"}
       },
       "additionalProperties": false
     },

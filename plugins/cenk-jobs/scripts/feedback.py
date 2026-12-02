@@ -30,7 +30,7 @@ import choices  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import ENDED_STAGE, capped, companies, expand_row, known_pairs, pipeline_entry  # noqa: E402
+from trackerlib import answered, capped, companies, expand_row, known_pairs, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -150,9 +150,9 @@ def silent(env, rest):
     pipeline = st.pipeline("all")
 
     def replied(job_id):
-        """A reply recorded without a line here: an outcome, Moving forward, or a hiring step."""
-        entry = pipeline_entry(pipeline, job_id)
-        return entry.get("stage") in ENDED_STAGE + ("approved",) or bool(entry.get("steps"))
+        """A reply recorded without a line here: an outcome, Moving forward, or a hiring step (trackerlib.answered; a
+        receipt mail or the No answer stage is none)."""
+        return answered(pipeline_entry(pipeline, job_id))
     # The summary row says sent and when; only those jobs' files are read.
     quiet = [(i, c, st.full(j)) for i, (c, j) in jobs.items()
              if j.get("status") == "submitted" and str(j.get("applied") or "9999") <= cutoff and i not in rows
