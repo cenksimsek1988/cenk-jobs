@@ -313,9 +313,12 @@ def save_form(folder, job_id, found):
     return path
 
 
-def folder_for(root, job_id, scanned):
-    """The job's application folder: the one the build's index names (appview.py), else, with no index or one that
-    does not name the job, the folder whose overview.md names it (folders(), read once into scanned)."""
+def folder_for(root, job_id, scanned, fixed=""):
+    """The job's application folder: its fixed one (fixed: appview.fixed of its row, 0.87.0) first; else the one the
+    build's index names (appview.py), else, with no index or one that does not name the job, the folder whose
+    overview.md names it (folders(), read once into scanned)."""
+    if fixed:
+        return fixed
     if "index" not in scanned:
         scanned["index"], problem = av.load_index(root)
         if problem:
@@ -380,6 +383,8 @@ def main(argv):
                      "not a posting's text: nothing saved")
     env = jsenv.load(options.get("--env"), __file__)
     st = jobstore.open(env)  # a posting to prepare: the live jobs
+    if not posting and st.layout == "new" and av.move_under_way(env, "fetch_jd"):  # 0.87.0: a folder move cut short
+        sys.exit(av.move_under_way(env, "fetch_jd"))
     jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live") if j.get("id")}  # an id-less row: none
     scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
     postings = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(env.home, "apply", "postings")
@@ -393,7 +398,12 @@ def main(argv):
             print(job_id, "NOT IN TRACKER")
             continue
         company, job = jobs[job_id]
-        folder = postings if posting else folder_for(env.path("APPLICATIONS_DIR"), job_id, scanned)
+        if not posting and av.keyed(job, st.layout) and not av.fixed(env.path("APPLICATIONS_DIR"), job, st.layout):
+            # 0.87.0: its fixed folder is gone: never a stage folder in its place; the build makes it again
+            print(job_id, f"NO FOLDER (its folder {job['folder']} is not there: run build_app_folders.py first)")
+            continue
+        folder = postings if posting else folder_for(env.path("APPLICATIONS_DIR"), job_id, scanned,
+                                                     av.fixed(env.path("APPLICATIONS_DIR"), job, st.layout))
         if not folder:
             print(job_id, "NO FOLDER (run build_app_folders.py first)")
             continue

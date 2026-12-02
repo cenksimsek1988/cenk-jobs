@@ -51,6 +51,12 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   <out dir> <the files you uploaded>`: only those are recorded as on the page, and a bare `--uploaded <out dir>` is
   refused. Example: `upload: index.json actions.json`, both uploaded: `--uploaded <out dir> index.json
   actions.json`; an upload that failed is left out and stays under `upload:` at the next export.
+- `build_app_folders: a folder move is under way`: a step that failed (`run.py problem`, do="finish the folder move:
+  references/migrate.md"); a run never runs `move_folders.py --apply`, which is the person's own step.
+- `build_app_folders.py` exit 3 (`folder keys: not written (STALE: another session wrote the records)`): its folders,
+  READMEs and index are written; the next build writes the keys: no problem, unless the run's next build ends 3
+  again. Exit 1 after its lines (`folder keys: not written (REFUSED ...)`): a step that failed (`run.py problem`).
+  Example: a build ends 3, the refresh's second build ends 0: nothing to log.
 - The export reads the records and the folders' `index.json` (each job's folder, written by `build_app_folders.py`),
   never an `overview.md`. A job added since the last build is on the page with no folder. Example: `"folder": ""`.
   Two lines say what the folders lag, from names alone: `<n> jobs changed since the last build of the folders`

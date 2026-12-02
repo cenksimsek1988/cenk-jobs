@@ -110,6 +110,10 @@ st.save_with(others, ids)  save with other records (0.84.0): one lock over jobs.
 A write that would replace a prep file whose bytes do not give its live row's prep_hash (a write cut between that file
 and jobs.json, or a hand edit) is refused before any file (newlayout.cut_short): "REFUSED: apply/jobs.json: J7: its prep
 file holds a change its row lacks ...", exit 1. st.keep(id) is records.py prep <id> keep: the row takes the file's hash.
+st.set_folders({id: name}, base=None)  each job's fixed folder into its row's "folder" (0.87.0: move_folders.py, and
+                      build_app_folders.py for a new job): one lock, every check first, then jobs.json, then the month
+                      files of archived ones; never find or put (they would take an archived job back). The old side:
+                      one line, exit 1. set_folders(env, folders, script, base) opens the writer for it.
 """
 import collections
 import copy
@@ -241,6 +245,17 @@ def keep_prep(env, job_id, script):
     if layout_of(env) != "new":
         return 1, NO_PREP
     return open(env, write=script).keep(job_id)
+
+
+NO_FOLDERS = ("REFUSED: the old layout keeps no folder keys (a fixed folder is the new layout's: migrate_records.py "
+              "first): nothing written")
+
+
+def set_folders(env, folders, script, base=None):
+    """st.set_folders (0.87.0) of a writer store opened here: {id: fixed folder name} into the rows. base: the
+    fingerprint of jobs.json the caller read its rows at (build_app_folders.py: at its start, so another session's
+    write since is STALE); default: as read here, under the lock."""
+    return open(env, write=script).set_folders(folders, base)
 
 
 def open(env, layout=None, read=None, missing=None, unset=None, write=None):  # noqa: A001 (as the design names it)
@@ -592,6 +607,10 @@ class Store:
                                    self.script)
         self._base["tracker"], self._ready = done[0], False
         return done[1:]
+
+    def set_folders(self, folders, base=None, today=None):
+        """The old layout keeps no folder keys (0.87.0: a fixed folder is the new layout's): one line, exit 1."""
+        sys.exit(NO_FOLDERS)
 
     def files(self, kinds=(), job_id=None):
         out = []
@@ -1260,6 +1279,103 @@ class NewStore(Store):
             finally:
                 self._staged = staged
             self._release()
+
+    def set_folders(self, folders, base=None, today=None):
+        """Each job's fixed folder into its stored row's "folder" (0.87.0; move_folders.py, and build_app_folders.py
+        for a new job): folders {id: name}, each name appview.valid_folder of its id. One write under jobs.json's lock
+        (0.84.0's order): base (default: jobs.json as this store read it) checked (STALE, exit 3); every new row
+        checked against the schema (REFUSED, exit 1) and every file's bytes made; then jobs.json's live rows
+        (newlayout.save: one change-log line), then each month file holding an archived one (its line's row: folder
+        set, nothing else; the job stays archived; archive/index.tsv has no folder column). A row whose "folder" is that name is
+        left; one with another valid name keeps it (kept); one with a value of another form keeps that value in its
+        history first ({"until": today, "folder": <old>}). A month file that cannot be written (OSError) after jobs.json
+        is one line naming the files written; a month file another writer changed meanwhile (STALE) or one read back
+        different ends in newlayout.write_month's own line, which names none. Either way the call again writes the
+        rest. Returns {"live", "archived", "kept", "history", "missing"}: ids."""
+        self._writer()
+        import appview as av
+        bad = sorted(i for i, name in folders.items() if not av.valid_folder(i, name))
+        if bad:
+            sys.exit(f"REFUSED: {recordlib.shown(self.env, jobs_path(self.env))}: {', '.join(bad)}: not a fixed "
+                     "folder name of the job (<id> <employer> - <title>): nothing written")
+        import datetime
+        today = today or datetime.date.today().isoformat()
+        out = {"live": [], "archived": [], "kept": [], "history": [], "missing": []}
+
+        def placed(job_id, row):
+            """The row with its folder, or None when it keeps its own."""
+            old, name = row.get("folder"), folders[job_id]
+            if old == name:
+                return None
+            if av.valid_folder(job_id, old):
+                out["kept"].append(job_id)
+                return None
+            new = dict(row)
+            if "folder" in row:
+                history = list(row.get("history") or []) if isinstance(row.get("history"), list) else []
+                new["history"] = history + [{"until": today, "folder": copy.deepcopy(old)}]
+                out["history"].append(job_id)
+            new["folder"] = name
+            return new
+
+        records, path = self._records(), jobs_path(self.env)
+        with recordlib.locked(self.env, path):
+            self._load("tracker")
+            base = self.base() if base is None else base
+            recordlib.check_base(self.env, "jobs", base)
+            data = self._data["jobs"]
+            live = data.get("jobs") or {}
+            rows = {}
+            for job_id in sorted(folders):
+                if job_id in live and isinstance(live[job_id], dict):
+                    new = placed(job_id, live[job_id])
+                    if new is not None:
+                        rows[job_id] = new
+                        out["live"].append(job_id)
+            new_data = dict(data, jobs={k: rows.get(k, v) for k, v in live.items()}) if rows else data
+            months, touched = {}, set()  # month -> (its lines with the folders set, its bytes as read); changed ones
+            index = {r["id"]: r["file"] for r in self.index()}
+            for job_id in sorted(i for i in folders if i not in live):
+                if job_id not in index:
+                    out["missing"].append(job_id)
+                    continue
+                month = nl.month_of_file(index[job_id])
+                if month not in months:
+                    months[month] = nl.read_month_raw(records, month)
+                lines, raw = months[month]
+                for n, line in enumerate(lines):
+                    new = placed(job_id, line["row"]) if line["id"] == job_id else None
+                    if new is not None:
+                        lines[n] = dict(line, row=new)
+                        touched.add(month)
+                        if job_id not in out["archived"]:
+                            out["archived"].append(job_id)
+            # Every check before the first file: jobs.json's rows and text, each month file's bytes.
+            if new_data is not data:
+                problems = recordlib.diff("jobs", data, new_data)[0]
+                if problems:
+                    for problem in problems:
+                        sys.stderr.write(f"REFUSED: {recordlib.shown(self.env, path)}: {problem}\n")
+                    raise SystemExit(1)
+                nl.utf8(nl.text(new_data), recordlib.shown(self.env, path))
+            for month in touched:
+                nl.month_bytes(months[month][0], month)
+            # jobs.json first, then each month file: a fault after the first file names the files written.
+            written = []
+            if new_data is not data:
+                self._base["jobs"] = nl.save(self.env, base, data, new_data, {}, self.script, out["live"])[0]
+                written.append(path)
+            for month in sorted(touched):
+                lines, raw = months[month]
+                try:
+                    nl.write_month(records, month, lines, raw)
+                except OSError as problem:
+                    recordlib.not_written(self.env, nl.month_path(records, month), problem, written)
+                written.append(nl.month_path(records, month))
+            # The store is read again at its next use: its rows and the archive as written.
+            self._data, self._index, self._months, self._arch, self._arch_rows = {}, None, set(), {}, set()
+            self._preps, self._rows = {}, None
+        return out
 
     def keep(self, job_id):
         """records.py prep <id> keep (0.84.0): a live job's prep file taken as it is, after a write cut between it and

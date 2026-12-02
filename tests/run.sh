@@ -13876,6 +13876,7 @@ OPENS = {
     "fetch_jd.py": ["env"],
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env"],
+    "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
@@ -34638,6 +34639,1317 @@ check "0.86.0 a process is judged when any of its jobs is sent: its owner closed
 check "0.86.0 usage.py's usage names no-answer among the outcomes' stages" sh -c '
     "$1" -I "$2/usage.py" --help | grep -A 1 "^  outcomes " | grep -q "pending, no-answer, approved"' _ "$PY" "$S"
 rm -rf "$T/k860"
+# --- 0.87.0: one fixed folder a job ---
+# move_folders.py moves each job's stage folders into one folder APPLICATIONS_DIR/<id> <employer> - <title>/ and
+# writes the rows' "folder" keys; after it the build keeps that folder at every stage and gives a new job one at once.
+# h86m is h15 (its folders of earlier sections left out) after migrate_records.py --apply (ended jobs archived), with
+# Z1, whose title holds the canary zqx; no check reads the clock (dates come from the records and the files); h86
+# its folders by build_app_folders.py, A3 in two by the build's own stale pass (sent, set back, sent again), the
+# person's notes in both. Every check runs on copies; a cut is a named stop (CENK_JOBS_FOLDERS_STOP) or a rename
+# refused in process, never a sleep.
+cat >"$T/s86.py" <<'PYEOF'
+import collections
+import hashlib
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+
+CANARY = "zqx"  # in a job's title (so in its folder's name) and in the person's notes: never printed
+DAY = re.compile(r"\d{4}-\d\d-\d\d")  # a date's form; no check reads the clock (the workbench's line)
+PYTHON = [sys.executable, "-I", "-B", "-X", "utf8"]  # a child Python: no bytecode in the plugin, UTF-8 out
+A3, A5 = "A3 Acme Corp - Lead", "A5 Acme Corp - Backend Developer"
+DECIDED = ("A3\tnotes.md\tkeep-first\tthe sent version is the real one\n"
+           "A3\tplan.md\tkeep-second\tthe later plan wins\n"
+           "A3\textra.md\tkeep-both\tboth edited, on different days\n")  # todo.md: no line (keep-both)
+STAGE_DIRS = ("not-applied", "pending", "no-answer", "approved", "rejected", "closed", "declined")
+NOTHING = "nothing to move: {} jobs have their folder"
+FROM_NOW = "new jobs get one fixed folder each from now on (build_app_folders.py makes it and writes its key)"
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def apps(home):
+    return os.path.join(home, "job-applications")
+
+
+def recs(home):
+    return os.path.join(home, "apply")
+
+
+def mdir(home):
+    return os.path.join(home, "apply", "move-folders")
+
+
+def child_env(home, more=None):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"), **(more or {}))
+
+
+def run(home, script, *args, more=None):
+    """(exit, stdout, stderr) of a plugin script on a home, with --env."""
+    p = subprocess.run([*PYTHON, os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=child_env(home, more), cwd=os.path.dirname(home))
+    return p.returncode, as_text(p.stdout), as_text(p.stderr)
+
+
+def as_text(raw):
+    """A child's output as text, its line ends LF (Windows prints CR LF)."""
+    return raw.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def wrapped(home, kind, arg, script, *args):
+    """A script run in-process by wrap below (a refused rename, another session's write before the key write)."""
+    p = subprocess.run([*PYTHON, os.path.abspath(__file__), "wrap", kind, arg,
+                        os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=child_env(home), cwd=os.path.dirname(home))
+    return p.returncode, as_text(p.stdout), as_text(p.stderr)
+
+
+def must(home, script, *args, more=None):
+    code, out, err = run(home, script, *args, more=more)
+    if code:
+        raise SystemExit(f"{script} {' '.join(args[:3])}: exit {code}: {(out + err).strip()[-300:]}")
+    return out
+
+
+def move(home, *args, more=None):
+    return run(home, "move_folders.py", *args, more=more)
+
+
+def apply(home, more=None):
+    return move(home, "--apply", "--session", "s86", more=more)
+
+
+def tree(root, skip=()):
+    """{relative path: sha256} of every file under root; lock files and the paths starting with skip aside."""
+    out = {}
+    for base, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if name.endswith(".lock") or rel.startswith(tuple(skip)):
+                continue
+            with open(path, "rb") as f:
+                out[rel] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def state(home):
+    """The folders and the records (the move's own folder and the change log aside)."""
+    return tree(apps(home)), tree(recs(home), ("move-folders/", "changes.jsonl"))
+
+
+def whole(home):
+    """The folders, the records and the move's own folder: what "nothing written" compares."""
+    return tree(apps(home)), tree(recs(home), ("changes.jsonl",))
+
+
+def shas(home):
+    return collections.Counter(tree(apps(home)).values())
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def fresh(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def named(home, job_id):
+    """Every folder under APPLICATIONS_DIR (the root and the stage folders) whose overview.md names the job."""
+    out = []
+    for stage in ("",) + STAGE_DIRS:
+        base = os.path.join(apps(home), stage)
+        for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            ov = os.path.join(base, name, "overview.md")
+            if os.path.isfile(ov) and re.search(rf"^- \*\*Job id:\*\* {re.escape(job_id)}$",
+                                                open(ov, encoding="utf-8").read(), re.M):
+                out.append(f"{stage}/{name}" if stage else name)
+    return out
+
+
+def rows_of(home):
+    return load(os.path.join(recs(home), "jobs.json"))["jobs"]
+
+
+def archived_rows(home):
+    out = {}
+    for name in sorted(os.listdir(os.path.join(recs(home), "archive"))):
+        if name.endswith(".jsonl"):
+            for raw in open(os.path.join(recs(home), "archive", name), encoding="utf-8"):
+                if raw.strip():
+                    line = json.loads(raw)
+                    out[line["id"]] = line["row"]
+    return out
+
+
+def tsv(path):
+    with open(path, encoding="utf-8") as f:
+        return [ln.split("\t") for ln in f.read().splitlines()[1:]]
+
+
+def last(text):
+    lines = [ln for ln in text.strip().splitlines() if ln.strip()]
+    return lines[-1] if lines else ""
+
+
+def decide(home, text=DECIDED):
+    write(os.path.join(mdir(home), "decisions.tsv"), text)
+
+
+def moved_copy(home, root, name):
+    """A copy of h86 moved: the dry run, A3's decisions, --apply; then a build."""
+    c = fresh(home, root, name)
+    must(c, "move_folders.py")
+    decide(c)
+    code, out, err = apply(c)
+    if code:
+        raise SystemExit(f"{name}: --apply exit {code}: {(out + err)[-300:]}")
+    return c
+
+
+def links_resolve(home):
+    """The links of the READMEs and of every overview.md that name a file or folder here, each one not there."""
+    bad = []
+    files = [os.path.join(apps(home), "README.md"), os.path.join(apps(home), "not-applied", "README.md")]
+    for base, _, names in os.walk(apps(home)):
+        files += [os.path.join(base, n) for n in names if n == "overview.md" and "_from-" not in base]
+    for f in files:
+        for target in re.findall(r"\]\(<([^>]+)>\)", open(f, encoding="utf-8").read()):
+            if re.match(r"[a-z]+:", target):
+                continue
+            if not os.path.exists(os.path.join(os.path.dirname(f), *target.split("/"))):
+                bad.append(f"{os.path.relpath(f, apps(home))}: {target}")
+    return bad
+
+
+# --- the made-up home: each record made by its own script -----------------------------------------------------------
+def fixture(h15, root):
+    """root/h86m: h15 after migrate_records.py --apply, with two CV files and Z1 (a title with the canary and a pay);
+    root/h86: h86m's folders built by build_app_folders.py, A3 with two folders by its stale pass (sent, set back to
+    to-apply, sent again: its not-applied folder kept for the notes it holds), the person's notes in both, and a note
+    of theirs naming A3's sent folder."""
+    os.makedirs(root, exist_ok=True)
+    h = fresh(h15, root, "h86m")
+    shutil.rmtree(apps(h), ignore_errors=True)  # the copy's folders of earlier sections' builds: h86 builds its own
+    must(h, "migrate_records.py", "--apply", "--session", "s86")
+    for name, data in (("backend.pdf", "made-up CV 1"), ("data.pdf", "made-up CV 2")):
+        write(os.path.join(h, "CVs", name), data)
+    must(h, "track.py", "add", "Z1", "Globex", f"Engineer {CANARY} EUR 99k", "https://example.com/z1")
+    h = fresh(h, root, "h86")
+    must(h, "build_app_folders.py")
+    must(h, "track.py", "set", "A3", "submitted", "sent through the form")
+    must(h, "build_app_folders.py")
+    sent = os.path.join(apps(h), "pending", next(n for n in os.listdir(os.path.join(apps(h), "pending"))
+                                                 if n.endswith("Acme Corp - Lead")))
+    for f in ("notes", "plan", "extra", "todo"):
+        write(os.path.join(sent, f + ".md"), f"{CANARY} first {f}\n")
+    write(os.path.join(sent, "same.md"), "same\n")
+    write(os.path.join(sent, "first-only.md"), "only first\n")
+    must(h, "track.py", "set", "A3", "to-apply", "back to the form")
+    must(h, "build_app_folders.py")
+    left = os.path.join(apps(h), "not-applied", "Acme Corp - Lead")
+    for f in ("notes", "plan", "extra", "todo"):
+        write(os.path.join(left, f + ".md"), f"{CANARY} second {f}, longer\n")
+    write(os.path.join(left, "same.md"), "same\n")
+    must(h, "track.py", "set", "A3", "submitted", "sent again")
+    out = must(h, "build_app_folders.py")
+    if "kept, as they hold other files: Acme Corp - Lead" not in out:
+        raise SystemExit(f"the stale pass kept no second folder of A3: {out[-300:]}")
+    write(os.path.join(left, "second-only.md"), "only second\n")
+    rel = os.path.relpath(sent, h).replace(os.sep, "/")
+    write(os.path.join(h, "notes", "journal.md"), f"# My notes\n\n{CANARY}: see {rel}/notes.md for the call\n")
+    if sorted(named(h, "A3")) != sorted([f"pending/{os.path.basename(sent)}", "not-applied/Acme Corp - Lead"]):
+        raise SystemExit(f"A3's folders: {named(h, 'A3')}")
+    print("fixture: h86m (migrated) and h86 (folders built, A3 in two)")
+    return []
+
+
+# --- the dry run, the cases, the decisions --------------------------------------------------------------------------
+def stage_jobs(home):
+    """{id: [stage/name]} of the stage folders."""
+    out = {}
+    for stage in STAGE_DIRS:
+        base = os.path.join(apps(home), stage)
+        for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            ov = os.path.join(base, name, "overview.md")
+            m = re.search(r"^- \*\*Job id:\*\* (\S+)", open(ov, encoding="utf-8").read(), re.M) \
+                if os.path.isfile(ov) else None
+            if m:
+                out.setdefault(m.group(1), []).append(f"{stage}/{name}")
+    return out
+
+
+def dry(home, old, root):
+    """The dry run changes no byte of the folders or the records; its files and lines as expected; no name, title or
+    canary printed; --cases the same; links.tsv names the note; the old layout and no --env: one line each."""
+    bad = []
+    c = fresh(home, root, "dry")
+    before, notes = state(c), open(os.path.join(c, "notes", "journal.md"), "rb").read()
+    code, out, err = move(c)
+    said = out + err
+    if code or state(c) != before:
+        bad.append(f"dry run: exit {code}, changed {state(c) != before}: {said[-300:]}")
+    folders = stage_jobs(c)
+    files = sum(len(tree(os.path.join(apps(c), *r.split("/")))) for rels in folders.values() for r in rels)
+    head = (f"folders: {sum(len(v) for v in folders.values())} with a job id; jobs: move {len(folders) - 1}, merge 1 "
+            f"(2 folders), blocked 0, in place 0; unknown id 0 (stays); no job id 0 (stay); files {files}; other "
+            "bytes 4; links to old paths 1 in 1 files")
+    if (said.splitlines() or [""])[0] != head:
+        bad.append(f"counts line: {(said.splitlines() or [''])[0]!r}, expected {head!r}")
+    shown = [n.split("/")[1] for rels in folders.values() for n in rels]
+    if CANARY in said or any(n in said for n in shown) or "Lead" in said:
+        bad.append("the dry run printed a name or the canary")
+    rows = {r[0]: r for r in tsv(os.path.join(mdir(c), "map.tsv"))}
+    if sorted(rows) != sorted(folders):
+        bad.append(f"map.tsv ids {sorted(rows)}, folders {sorted(folders)}")
+    a3 = rows.get("A3", [""] * 8)
+    if a3[1:5] != ["merge", folders["A3"][1] if folders["A3"][0].startswith("not-") else folders["A3"][0],
+                   "not-applied/Acme Corp - Lead", A3]:
+        bad.append(f"map.tsv A3: {a3}")
+    if rows.get("A5", [""] * 5)[1:5] != ["move", folders["A5"][0], "", A5]:
+        bad.append(f"map.tsv A5: {rows.get('A5')}")
+    units = {r[1]: r[2:4] for r in tsv(os.path.join(mdir(c), "files.tsv")) if r[0] == "A3"}
+    want = {"notes.md": ["both", "other"], "plan.md": ["both", "other"], "extra.md": ["both", "other"],
+            "todo.md": ["both", "other"], "same.md": ["both", "same"], "overview.md": ["both", "rule"],
+            "company.md": ["both", "same"], "first-only.md": ["first", "-"], "second-only.md": ["second", "-"],
+            "backend.pdf": ["first", "-"]}
+    if units != want:
+        bad.append(f"files.tsv A3: {units}")
+    linked = tsv(os.path.join(mdir(c), "links.tsv"))
+    if linked != [["notes/journal.md", "3", folders["A3"][0] if folders["A3"][0].startswith("pending")
+                   else folders["A3"][1]]] or open(os.path.join(c, "notes", "journal.md"), "rb").read() != notes:
+        bad.append(f"links.tsv: {linked}")
+    code, out, err = move(c, "--cases")
+    lines = out.splitlines()
+    files_rows = open(os.path.join(mdir(c), "files.tsv"), encoding="utf-8").read().splitlines()
+    for ln in lines[1:]:
+        m = re.fullmatch(r"case \d: A3 files\.tsv line (\d+): first \d+ bytes, [-\d]{10}; second \d+ bytes, "
+                         r"[-\d]{10}", ln)
+        if not m or files_rows[int(m.group(1)) - 1].split("\t")[3] != "other":
+            bad.append(f"--cases line: {ln!r}")
+    if code or len(lines) != 5 or not lines[0].startswith("cases: 4 ") or CANARY in out + err or "notes" in out:
+        bad.append(f"--cases: exit {code}: {(out + err)[-300:]}")
+    code, out, err = move(old)
+    if code != 1 or last(out + err) != "move_folders: the records are in the old layout: migrate_records.py first":
+        bad.append(f"old layout: exit {code}: {(out + err)[-200:]}")
+    p = subprocess.run([*PYTHON, os.path.join(SCRIPTS, "move_folders.py")], capture_output=True,
+                       env=child_env(c), cwd=os.path.dirname(c))
+    if p.returncode != 1 or b"--env <job-search.env> is needed" not in p.stderr or state(c) != before:
+        bad.append(f"no --env: exit {p.returncode}: {p.stderr[-200:]!r}")
+    return bad
+
+
+def decisions(home, root):
+    """decisions.tsv: a line naming no case, another word, no reason, a case twice: one line each, exit 1, nothing
+    moved, no journal and no marker."""
+    bad = []
+    c = fresh(home, root, "dec")
+    must(c, "move_folders.py")
+    before = state(c)
+    for text, line in (("A3\tnope.md\tkeep-first\tx\n", "decisions.tsv line 1 names no case of the map: fix or "
+                                                          "remove it; nothing moved"),
+                       ("# mine\nA3\tnotes.md\tkeep-all\tx\n", "decisions.tsv line 2: its word is not keep-first, "
+                                                                 "keep-second or keep-both: fix it; nothing moved"),
+                       ("A3\tnotes.md\tkeep-first\n", "decisions.tsv line 1 gives no reason: add it after a tab; "
+                                                       "nothing moved"),
+                       ("A3\tnotes.md\tkeep-first\tx\nA3\tnotes.md\tkeep-both\ty\n",
+                        "decisions.tsv line 2 names a case line 1 names too: keep one; nothing moved")):
+        decide(c, text)
+        code, out, err = apply(c)
+        if code != 1 or last(out + err) != "move_folders: " + line or state(c) != before \
+                or set(os.listdir(mdir(c))) != {"map.tsv", "files.tsv", "links.tsv", "decisions.tsv"}:
+            bad.append(f"{line[:40]}: exit {code}: {(out + err)[-200:]}")
+    # a file of the move's folder that is no UTF-8 text (a reason saved in cp1252): one line naming it.
+    decide(c, "")
+    for name in ("decisions.tsv", "map.tsv"):
+        path = os.path.join(mdir(c), name)
+        held_bytes = open(path, "rb").read()
+        with open(path, "ab") as f:
+            f.write(b"A3\tnotes.md\tkeep-both\tcaf\xe9 au lait\n")
+        held = whole(c)
+        code, out, err = apply(c)
+        if code != 1 or last(out + err) != f"move_folders: apply/move-folders/{name} is not UTF-8 text: save it as " \
+                                          "UTF-8, then run again; nothing moved" or "Traceback" in err \
+                or whole(c) != held:
+            bad.append(f"{name} not UTF-8: exit {code}: {(out + err)[-200:]}")
+        with open(path, "wb") as f:
+            f.write(held_bytes)
+    return bad
+
+
+def check_moved(c, before_shas, before_files, a3_first, a3_second):
+    """The tree of h86 after a whole move with DECIDED: each file where the module doc says, nothing lost."""
+    bad = []
+    if shas(c) != before_shas or len(tree(apps(c))) != before_files:
+        bad.append(f"files {before_files} before, {len(tree(apps(c)))} after, or another multiset of sha256")
+    to = os.path.join(apps(c), A3)
+
+    def has(rel, src):
+        if not os.path.isfile(os.path.join(to, *rel.split("/"))) or \
+                open(os.path.join(to, *rel.split("/")), "rb").read() != src:
+            bad.append(f"A3: {rel} is not as expected")
+    has("notes.md", a3_first["notes.md"])  # keep-first
+    has("_from-not-applied/notes.md", a3_second["notes.md"])
+    has("plan.md", a3_second["plan.md"])  # keep-second
+    has("_from-pending/plan.md", a3_first["plan.md"])
+    has("extra.md", a3_first["extra.md"])  # keep-both
+    has("extra (from not-applied).md", a3_second["extra.md"])
+    has("todo.md", a3_first["todo.md"])  # no decision: keep-both
+    has("todo (from not-applied).md", a3_second["todo.md"])
+    has("same.md", a3_first["same.md"])
+    has("_from-not-applied/same.md", a3_second["same.md"])
+    has("overview.md", a3_first["overview.md"])  # by rule: the first's
+    has("_from-not-applied/overview.md", a3_second["overview.md"])
+    has("first-only.md", a3_first["first-only.md"])
+    has("second-only.md", a3_second["second-only.md"])
+    left = {j: v for j, v in stage_jobs(c).items()}
+    if left:
+        bad.append(f"stage folders left: {left}")
+    a5 = os.path.join(apps(c), A5)
+    steps = sorted(d for d in os.listdir(a5) if d[:3] in ("01 ", "02 ")) if os.path.isdir(a5) else []
+    if len(steps) != 2 or not all(os.path.isfile(os.path.join(a5, d, "feedback.md")) for d in steps):
+        bad.append(f"A5: its step folders did not move with it whole: {steps}")
+    return bad
+
+
+def folder_bytes(folder):
+    return {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)
+            if os.path.isfile(os.path.join(folder, n))}
+
+
+def a3_sides(c):
+    first, second = (os.path.join(apps(c), *r.split("/")) for r in sorted(
+        stage_jobs(c)["A3"], key=lambda r: not r.startswith("pending")))
+    return folder_bytes(first), folder_bytes(second)
+
+
+def kinds(home, root):
+    """keep-first, keep-second, keep-both and none: each file where the module doc says; files before = after and
+    the multiset of sha256 equal; every moved row holds its folder (an archived one in its line, still archived);
+    index.tsv equal; records.py check as before; a second run moves nothing, writes nothing."""
+    bad = []
+    c = fresh(home, root, "kinds")
+    must(c, "move_folders.py")
+    decide(c)
+    rows = {r[0]: r for r in tsv(os.path.join(mdir(c), "map.tsv"))}
+    index = open(os.path.join(recs(c), "archive", "index.tsv"), "rb").read()
+    checked = run(c, "records.py", "check")
+    arch = sorted(archived_rows(c))
+    before, count, sides = shas(c), len(tree(apps(c))), a3_sides(c)
+    code, out, err = apply(c)
+    total = sum(int(r[5]) for r in rows.values())
+    want = (f"folders: moved {len(rows) - 1}, merged 1, in place 0; files {total} before, {total} after; folder keys "
+            f"{len(rows)} ({len([i for i in rows if i in arch])} archived)")
+    if code or out.splitlines()[:2] != [want, FROM_NOW] or CANARY in out + err:
+        bad.append(f"--apply: exit {code}: {(out + err)[-300:]} (expected {want!r})")
+    bad += check_moved(c, before, count, *sides)
+    live, old = rows_of(c), archived_rows(c)
+    for job_id, row in rows.items():
+        held = live.get(job_id) or old.get(job_id) or {}
+        if held.get("folder") != row[4] or (job_id in arch) != (job_id not in live):
+            bad.append(f"{job_id}: folder {held.get('folder')!r}, live {job_id in live}")
+    if not [i for i in rows if i in arch]:
+        bad.append("no archived job in the map")
+    if open(os.path.join(recs(c), "archive", "index.tsv"), "rb").read() != index:
+        bad.append("archive/index.tsv changed")
+    if run(c, "records.py", "check")[:2] != checked[:2]:
+        bad.append("records.py check differs after the move")
+    if not os.path.isfile(os.path.join(mdir(c), "move.done.json")) or \
+            os.path.exists(os.path.join(mdir(c), "move.pending.json")):
+        bad.append("the markers: no move.done.json, or move.pending.json left")
+    held = state(c)
+    code, out, err = apply(c)
+    if code or out.strip() != NOTHING.format(len(rows)) or state(c) != held:
+        bad.append(f"second --apply: exit {code}: {(out + err)[-200:]}")
+    return bad
+
+
+# --- a run cut short, the faults ------------------------------------------------------------------------------------
+def uncut(home, root):
+    """The state of h86 after one whole move with DECIDED (the folders and the records)."""
+    return state(moved_copy(home, root, "uncut"))
+
+
+def cut(home, root):
+    """CENK_JOBS_FOLDERS_STOP after a job, and inside A3's merge after its first rename: exit 1, the pending marker
+    there (the build refuses, nothing written); run again: the state of an uncut run; a third run: nothing to move,
+    nothing written."""
+    bad = []
+    goal = uncut(home, root)
+    c = fresh(home, root, "cutn")
+    must(c, "move_folders.py")
+    ids = [r[0] for r in tsv(os.path.join(mdir(c), "map.tsv"))]
+    for stop in ("2", f"{ids.index('A3') + 1}a"):
+        c = fresh(home, root, "cut")
+        must(c, "move_folders.py")
+        decide(c)
+        before = shas(c)
+        code, out, err = apply(c, {"CENK_JOBS_FOLDERS_STOP": stop})
+        if code != 1 or not last(out + err).startswith("move_folders: stopped after"):
+            bad.append(f"stop {stop}: exit {code}: {(out + err)[-200:]}")
+        if not os.path.isfile(os.path.join(mdir(c), "move.pending.json")):
+            bad.append(f"stop {stop}: no move.pending.json")
+        if shas(c) != before:
+            bad.append(f"stop {stop}: the cut run lost or changed a file")
+        held = whole(c)
+        code, out, err = run(c, "build_app_folders.py")
+        if code != 1 or not last(out + err).startswith("build_app_folders: a folder move is under way (apply/move-"
+                                                       "folders/move.pending.json): nothing written") \
+                or whole(c) != held:
+            bad.append(f"stop {stop}: the build: exit {code}: {(out + err)[-200:]}")
+        code, out, err = apply(c)
+        if code or shas(c) != before:
+            bad.append(f"stop {stop}: run again: exit {code}: {(out + err)[-200:]}")
+        if state(c) != goal:
+            one, two = state(c), goal
+            diff = sorted(k for part in (0, 1) for k in set(one[part]) ^ set(two[part]))[:6]
+            bad.append(f"stop {stop}: not the state of an uncut run: {diff}")
+        held = whole(c)
+        code, out, err = apply(c)
+        if code or not out.startswith("nothing to move") or whole(c) != held:
+            bad.append(f"stop {stop}: third run: exit {code}: {(out + err)[-200:]}")
+    return bad
+
+
+def journal_cut(home, root):
+    """a journal line cut by a kill, first as the last line, then (after another stop) in the middle: every run
+    goes on; the last ends with the keys written and the done marker; no file lost."""
+    bad = []
+    goal = uncut(home, root)
+    c = fresh(home, root, "jcut")
+    must(c, "move_folders.py")
+    decide(c)
+    before = shas(c)
+    apply(c, {"CENK_JOBS_FOLDERS_STOP": "2"})
+    path = os.path.join(mdir(c), "journal.jsonl")
+    with open(path, "ab") as f:
+        f.write(b'{"id": "A3", "state": "sta')  # a kill inside the write of a line
+    code, out, err = apply(c, {"CENK_JOBS_FOLDERS_STOP": "1"})  # the cut line is in the middle after this run
+    if code != 1 or not last(out + err).startswith("move_folders: stopped after"):
+        bad.append(f"a cut last line: exit {code}: {(out + err)[-300:]}")
+    lines = open(path, "rb").read().split(b"\n")
+    if not any(ln.startswith(b'{"id": "A3", "sta') and not ln.endswith(b"}") for ln in lines[:-2]):
+        bad.append("the cut line is not in the middle of the journal")
+    # two lines a hand edit left, each lacking a key its state needs: passed over and counted too.
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('{"id": "A4"}\n{"id": "A5", "state": "start"}\n')
+    code, out, err = apply(c)
+    said = "move_folders: apply/move-folders/journal.jsonl: 3 line(s) that are no journal line (cut short by an " \
+           "earlier run's stop, or edited) passed over"
+    if code or err.count(said) != 1 or state(c) != goal or shas(c) != before \
+            or not os.path.isfile(os.path.join(mdir(c), "move.done.json")):
+        bad.append(f"a cut middle line, two hand lines: exit {code}, the line {err.count(said)} times: "
+                   f"{(out + err)[-300:]}")
+    return bad
+
+
+def added_file(home, root):
+    """a file the person saves under a target between a cut and the run again: the job ends done, one line
+    counts it, the file stays; a file the plan moved gone from its place: one line, a stop."""
+    bad = []
+    c = fresh(home, root, "added")
+    must(c, "move_folders.py")
+    decide(c)
+    ids = [r[0] for r in tsv(os.path.join(mdir(c), "map.tsv"))]
+    apply(c, {"CENK_JOBS_FOLDERS_STOP": f"{ids.index('A3') + 1}a"})
+    write(os.path.join(apps(c), A3, "desktop.ini"), "[.ShellClassInfo]\n")
+    code, out, err = apply(c)
+    if code or "A3: 1 file(s) under its folder the move did not bring: left as they are" not in out \
+            or not os.path.isfile(os.path.join(apps(c), A3, "desktop.ini")) or rows_of(c)["A3"].get("folder") != A3:
+        bad.append(f"a file added under the target: exit {code}: {(out + err)[-300:]}")
+    c = fresh(home, root, "added2")
+    must(c, "move_folders.py")
+    decide(c)
+    apply(c, {"CENK_JOBS_FOLDERS_STOP": f"{ids.index('A3') + 1}a"})
+    os.rename(os.path.join(apps(c), A3, "first-only.md"), os.path.join(c, "first-only-aside.md"))
+    write(os.path.join(apps(c), A3, "another.md"), "a file in its place\n")
+    code, out, err = apply(c)
+    if code != 1 or not re.search(r"A3: \d+ files before, \d+ after \(1 not where the move put them\): stopped", err):
+        bad.append(f"a moved file gone from its place: exit {code}: {(out + err)[-300:]}")
+    # a link to a file that is gone, in A5's folder: counted as the count takes it, moved, the job done.
+    c = fresh(home, root, "added3")
+    link = os.path.join(apps(c), *stage_jobs(c)["A5"][0].split("/"), "gone-link.md")
+    try:
+        os.symlink(os.path.join(c, "no-such-file.md"), link)
+    except (OSError, NotImplementedError):
+        print("skipped: no symbolic link here (Windows without the right): a link to a file that is gone")
+        return bad
+    must(c, "move_folders.py")
+    decide(c)
+    code, out, err = apply(c)
+    if code or not os.path.islink(os.path.join(apps(c), A5, "gone-link.md")) or rows_of(c)["A5"].get("folder") != A5:
+        bad.append(f"a link to a file that is gone: exit {code}: {(out + err)[-300:]}")
+    return bad
+
+
+def plant(folder, name, text):
+    write(os.path.join(folder, *name.split("/")), text)
+
+
+def odd_names(home, root):
+    """in A3's two folders, two names that differ only in case, then a name that is a file in one
+    folder and a folder in the other: A3 is blocked, named with no name from inside its folders, left; the others
+    move. A keep-both name the second already holds: a free name, the job moves."""
+    bad = []
+    for label, name, other in (("case", "first-only.md", "FIRST-ONLY.md"),
+                               ("file and folder", "first-only.md", "first-only.md/inside.md")):
+        c = fresh(home, root, "odd")
+        jobs = stage_jobs(c)
+        first, second = (os.path.join(apps(c), *r.split("/")) for r in sorted(
+            jobs["A3"], key=lambda r: not r.startswith("pending")))
+        plant(second, other, "the second's\n")
+        out = must(c, "move_folders.py")
+        reason = "two names differ only in case (map.tsv)" if label == "case" else \
+            "a name is a file in one folder and a folder in the other (map.tsv)"
+        if f"blocked (left as they are): A3 ({reason})" not in out or "first-only" in out.lower():
+            bad.append(f"{label}: the dry run: {out[-300:]}")
+        decide(c, "")
+        code, out, err = apply(c)
+        if code or last(out) != f"left: A3 blocked: {reason}" or sorted(named(c, "A3")) != sorted(jobs["A3"]) \
+                or named(c, "A5") != [A5]:
+            bad.append(f"{label}: --apply: exit {code}: {(out + err)[-300:]}")
+    c = fresh(home, root, "odd2")
+    second = os.path.join(apps(c), *[r for r in stage_jobs(c)["A3"] if r.startswith("not-applied")][0].split("/"))
+    first = os.path.join(apps(c), *[r for r in stage_jobs(c)["A3"] if r.startswith("pending")][0].split("/"))
+    plant(first, "memo", "the first's memo\n")
+    plant(second, "memo", "the second's memo, other bytes\n")
+    plant(second, "memo (from not-applied)", "a file of that name already\n")
+    must(c, "move_folders.py")
+    before = shas(c)
+    code, out, err = apply(c)
+    to = os.path.join(apps(c), A3)
+    held = {n: open(os.path.join(to, n), "rb").read() for n in ("memo", "memo (from not-applied)",
+                                                                "memo (from not-applied)-2") if os.path.isfile(os.path.join(to, n))}
+    if code or shas(c) != before or held.get("memo") != b"the first's memo\n" or \
+            sorted(held.values()) != sorted([b"the first's memo\n", b"the second's memo, other bytes\n",
+                                             b"a file of that name already\n"]):
+        bad.append(f"a keep-both name taken: exit {code}, {sorted(held)}: {(out + err)[-300:]}")
+    return bad
+
+
+def stale_done(home, root):
+    """a journal "done" line of an id the records lack, after a whole move: the next run says nothing to move,
+    takes no lock, writes and renames nothing."""
+    bad = []
+    c = moved_copy(home, root, "sdone")
+    with open(os.path.join(mdir(c), "journal.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": "Q9", "state": "done", "from": ["pending/x"], "to": "Q9 Gone - Job", "files": 1})
+                + "\n")
+    held = whole(c), sorted(os.listdir(c))
+    code, out, err = apply(c)
+    if code or not out.startswith("nothing to move") or (whole(c), sorted(os.listdir(c))) != held:
+        bad.append(f"a done line of no job: exit {code}: {(out + err)[-300:]}")
+    # An id set_folders returns as missing (its archive line there, its index row gone: B2): named once, then no run
+    # takes it for under way.
+    c = fresh(home, root, "sdone2")
+    index = os.path.join(recs(c), "archive", "index.tsv")
+    rows = open(index, encoding="utf-8").read().split("\n")
+    write(index, "\n".join(r for r in rows if not r.startswith("B2\t")))
+    must(c, "move_folders.py")
+    decide(c)
+    code, out, err = apply(c)
+    if code or out.count("folder keys not written, the records lack the job: B2") != 1:
+        bad.append(f"a missing id: the apply: exit {code}: {(out + err)[-300:]}")
+    held = whole(c), sorted(os.listdir(c))
+    code, out, err = apply(c)
+    if code or not out.startswith("nothing to move") or (whole(c), sorted(os.listdir(c))) != held:
+        bad.append(f"a missing id: the next apply: exit {code}: {(out + err)[-300:]}")
+    return bad
+
+
+def hashing(home, root):
+    """the dry run reads the bytes of a job's files only when it has two folders (A3); a job of one folder
+    (its PDFs) is never opened."""
+    log = os.path.join(root, "opens.json")
+    c = fresh(home, root, "hash")
+    code, out, err = wrapped(c, "opens", log, "move_folders.py")
+    if code:
+        return [f"the dry run: exit {code}: {(out + err)[-300:]}"]
+    a3 = [os.path.normcase(os.path.join(apps(c), *r.split("/"))) for r in stage_jobs(c)["A3"]]
+    read = [p for p in load(log) if os.path.normcase(p).startswith(os.path.normcase(apps(c)) + os.sep)
+            and p.lower().endswith(".pdf") and not any(os.path.normcase(p).startswith(x + os.sep) for x in a3)]
+    return [f"PDFs of one-folder jobs read: {len(read)}"] if read else []
+
+
+def links_edge(home, root):
+    """a text file that cannot be read is counted, never passed over in silence; a folder beside
+    APPLICATIONS_DIR whose name starts with its name is not inside it (its README.md is read)."""
+    bad = []
+    c = fresh(home, root, "links")
+    old = [r for r in stage_jobs(c)["A5"]][0]
+    write(os.path.join(c, "job-applications-old", "README.md"), f"see {old}\n")
+    code, out, err = move(c)
+    rows = tsv(os.path.join(mdir(c), "links.tsv"))
+    if code or ["job-applications-old/README.md", "1", old] not in rows:
+        bad.append(f"a folder named like APPLICATIONS_DIR: links.tsv {rows}")
+    if os.name == "nt":
+        import msvcrt
+        path = os.path.join(c, "notes", "journal.md")
+        fd = os.open(path, os.O_RDWR)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # byte 0 locked: a read of the file is refused
+            code, out, err = move(c)
+        finally:
+            os.lseek(fd, 0, 0)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            os.close(fd)
+        if code or "(1 not readable)" not in out.splitlines()[0]:
+            bad.append(f"a file that cannot be read: exit {code}: {(out + err)[:300]}")
+    else:
+        print("skipped: not Windows: a text file that cannot be read (msvcrt's byte lock)")
+    return bad
+
+
+def bad_id(home, root):
+    """a job whose id ends in a dot gets a target name that cannot carry the id: blocked, named, left; the
+    others move."""
+    bad = []
+    c = fresh(home, root, "badid")
+    code, out, err = run(c, "track.py", "add", "Q7.", "Globex", "Tester", "https://example.com/q7")
+    if code:
+        return [f"track.py add Q7.: exit {code}: {(out + err)[-200:]} (an id the records refuse: no case)"]
+    must(c, "build_app_folders.py")
+    out = must(c, "move_folders.py")
+    reason = "its folder's name would not start with its id (an id that ends in a dot or a blank)"
+    if f"Q7. ({reason})" not in out:
+        bad.append(f"the dry run: {out[-300:]}")
+    decide(c)
+    code, out, err = apply(c)
+    if code or last(out) != f"left: Q7. blocked: {reason}" or named(c, "A5") != [A5]:
+        bad.append(f"--apply: exit {code}: {(out + err)[-300:]}")
+    return bad
+
+
+def renamed_fixed(home, root):
+    """a key whose folder the person renamed (a folder of its id at the root under another name): blocked,
+    named, never renamed back; map.tsv holds both names."""
+    bad = []
+    mine = "A5 Acme Corp - Backend Developer (mine)"
+    reason = "its fixed folder is not under its name; a folder of its id is at the root under another name"
+    built = "A5: its folder is at the root under another name: built there; move_folders.py lists it"
+
+    def one_folder(c, what):
+        """one folder of A5 at the root, the person's, with the person's file; the key unchanged."""
+        if named(c, "A5") != [mine] or not os.path.isfile(os.path.join(apps(c), mine, "my-notes.md")) \
+                or rows_of(c)["A5"].get("folder") != A5:
+            bad.append(f"{what}: A5's folders {named(c, 'A5')}, key {rows_of(c)['A5'].get('folder')!r}")
+
+    def dry(c, what):
+        out = must(c, "move_folders.py")
+        row = next((r for r in tsv(os.path.join(mdir(c), "map.tsv")) if r[0] == "A5"), [])
+        if f"A5 ({reason})" not in out or row[2:5] != [mine, "", A5]:
+            bad.append(f"{what}: the dry run: {row}: {out[-300:]}")
+
+    def build(c, what):
+        out = must(c, "build_app_folders.py")
+        if built not in out:
+            bad.append(f"{what}: the build says no line: {out[-200:]}")
+
+    for order in ("dry run first", "build first"):
+        c = moved_copy(home, root, "renamed")
+        os.rename(os.path.join(apps(c), A5), os.path.join(apps(c), mine))
+        write(os.path.join(apps(c), mine, "my-notes.md"), "the person's own notes\n")
+        if order == "dry run first":
+            dry(c, order)
+            build(c, order)
+        else:
+            build(c, order)
+            dry(c, order)
+        one_folder(c, order)
+        code, out, err = apply(c)
+        if code or last(out) != f"left: A5 blocked: {reason}" or not os.path.isdir(os.path.join(apps(c), mine)) \
+                or os.path.exists(os.path.join(apps(c), A5)):
+            bad.append(f"{order}: --apply: exit {code}: {(out + err)[-300:]}")
+        build(c, f"{order}, a build after the apply")
+        dry(c, f"{order}, a dry run after that build")
+        one_folder(c, f"{order}, at the end")
+    return bad
+
+
+def faults(home, root):
+    """A target of no job there, a path too long (the hook), a file added after the dry run, a refused rename (in
+    process): one line each, exit 1, nothing moved past it; run again ends done, the state of an uncut run."""
+    bad = []
+    goal = uncut(home, root)
+
+    def unmoved(c, what, before):
+        if whole(c) != before:  # the folders, the records and the move's folder: no journal, no marker
+            bad.append(f"{what}: something moved or was written")
+
+    # A target of no job: a folder of that name, made by hand.
+    c = fresh(home, root, "f1")
+    planted = os.path.join(apps(c), A5)
+    os.makedirs(planted)
+    code, out, err = move(c)
+    if "names taken (move each away before --apply): A5" not in out:
+        bad.append(f"taken: the dry run does not name A5: {out[-300:]}")
+    decide(c)
+    before = whole(c)
+    code, out, err = apply(c)
+    if code != 1 or last(out + err) != f"move_folders: A5: {A5} is there and is not this job's folder: move it away; " \
+                                      "nothing moved":
+        bad.append(f"taken: exit {code}: {(out + err)[-200:]}")
+    unmoved(c, "taken", before)
+    os.rename(planted, os.path.join(c, "planted-aside"))
+    must(c, "move_folders.py")
+    code, out, err = apply(c)
+    if code or state(c) != goal:
+        bad.append(f"taken, then moved away: exit {code}: {(out + err)[-200:]}")
+    # A path too long for the hook's limit.
+    c = fresh(home, root, "f2")
+    must(c, "move_folders.py")
+    decide(c)
+    rows = tsv(os.path.join(mdir(c), "map.tsv"))
+    top = max(rows, key=lambda r: int(r[7]))
+    before = whole(c)
+    code, out, err = apply(c, {"CENK_JOBS_FOLDERS_MAX_PATH": str(int(top[7]) - 1)})
+    if code != 1 or last(out + err) != f"move_folders: {top[0]}: a path of {top[7]} characters: shorten " \
+                                      "APPLICATIONS_DIR or the title; nothing moved":
+        bad.append(f"long path: exit {code}: {(out + err)[-200:]}")
+    unmoved(c, "long path", before)
+    code, out, err = apply(c)
+    if code or state(c) != goal:
+        bad.append(f"long path, then the default: exit {code}: {(out + err)[-200:]}")
+    # A file added after the dry run.
+    c = fresh(home, root, "f3")
+    must(c, "move_folders.py")
+    decide(c)
+    write(os.path.join(apps(c), *stage_jobs(c)["A5"][0].split("/"), "late.md"), "written after the dry run\n")
+    before = whole(c)
+    code, out, err = apply(c)
+    if code != 1 or last(out + err) != "move_folders: the folders changed since the dry run (A5): run the dry run " \
+                                      "again; nothing moved":
+        bad.append(f"changed: exit {code}: {(out + err)[-200:]}")
+    unmoved(c, "changed", before)
+    must(c, "move_folders.py")
+    code, out, err = apply(c)
+    if code or not os.path.isfile(os.path.join(apps(c), A5, "late.md")):
+        bad.append(f"changed, then the dry run again: exit {code}: {(out + err)[-200:]}")
+    # A rename refused (a file held open): the third rename of the run raises PermissionError.
+    c = fresh(home, root, "f4")
+    must(c, "move_folders.py")
+    decide(c)
+    before = shas(c)
+    code, out, err = wrapped(c, "rename", "3", "move_folders.py", "--apply", "--session", "s86")
+    m = re.fullmatch(r"move_folders: (\w+): (\S+)/.+ not moved \(PermissionError\): close what holds it, then run "
+                     r"again", last(out + err))
+    if code != 1 or not m:
+        bad.append(f"refused rename: exit {code}: {(out + err)[-200:]}")
+    journal = [json.loads(x) for x in open(os.path.join(mdir(c), "journal.jsonl"), encoding="utf-8")]
+    if [x["state"] for x in journal] != ["start", "done", "start", "done", "start"]:
+        bad.append(f"refused rename: the journal {[(x['id'], x['state']) for x in journal]}")
+    code, out, err = apply(c)
+    if code or state(c) != goal or shas(c) != before:
+        bad.append(f"refused rename, then run again: exit {code}: {(out + err)[-200:]}")
+    return bad
+
+
+# --- the rows' keys, the build after the move -----------------------------------------------------------------------
+def set_folder(home, job_id, value):
+    """A row's folder set through the store's writer (a value convert carries from an old row)."""
+    os.environ["CENK_HOME"] = os.path.join(home, "profile")
+    st = jobstore.open(jsenv.load(env_file(home)), write="s86.py")
+    _, row = st.find(job_id)
+    job = st.full(row)
+    job["folder"] = value
+    st.put(row, job)
+    st.save([job_id])
+
+
+def form(home, root):
+    """A row's folder of another form: the build as without it; the dry run lists the id; the apply keeps the old
+    value in the row's history, then writes the new one."""
+    bad = []
+    c, d = fresh(home, root, "g1"), fresh(home, root, "g1b")
+    set_folder(c, "A2", "pending/x")
+    o1, o2 = must(c, "build_app_folders.py"), must(d, "build_app_folders.py")
+    t1, t2 = tree(apps(c), ("index.json",)), tree(apps(d), ("index.json",))
+    if t1 != t2 or o1.splitlines()[0] != o2.splitlines()[0]:
+        bad.append(f"the build differs with a folder of another form: {sorted(set(t1.items()) ^ set(t2.items()))[:4]}")
+    out = must(c, "move_folders.py")
+    if "folder values of another form: 1 (A2): the apply keeps each in its row's history" not in out:
+        bad.append(f"the dry run does not list A2: {out[-300:]}")
+    decide(c)
+    code, out, err = apply(c)
+    row = rows_of(c)["A2"]
+    if code or "folder values of another form kept in each row's history: A2" not in out \
+            or row.get("folder") != "A2 Acme Corp - Engineer" \
+            or set((row.get("history") or [{}])[-1]) != {"until", "folder"} \
+            or row["history"][-1]["folder"] != "pending/x" or not DAY.fullmatch(str(row["history"][-1]["until"])):
+        bad.append(f"apply: exit {code}, A2 {row.get('folder')!r} {row.get('history', [])[-1:]}: {(out + err)[-200:]}")
+    return bad
+
+
+def readme_row(home, job_id, table):
+    """True when README.md's table under the heading that starts with table lists the job's fixed folder."""
+    text = open(os.path.join(apps(home), "README.md"), encoding="utf-8").read()
+    part = text.split(f"## {table}", 1)[1].split("\n## ", 1)[0] if f"## {table}" in text else ""
+    return any(f"(<{n}/overview.md>)" in part for n in named(home, job_id) if "/" not in n)
+
+
+def after(home, root):
+    """The build after the move: links resolve; a second build writes nothing; an outcome moves no folder (the
+    README's row moves); a new job's folder through every stage, its title changed: one folder, never moved; the
+    pending marker: exit 1, nothing written."""
+    bad = []
+    c = moved_copy(home, root, "after")
+    out = must(c, "build_app_folders.py")
+    bad += [f"link: {x}" for x in links_resolve(c)]
+    if not re.search(r"^\d+ applications: 0 written, \d+ unchanged$", must(c, "build_app_folders.py"), re.M):
+        bad.append("a second build wrote")
+    held = sorted(os.listdir(os.path.join(apps(c), A5)))
+    must(c, "track.py", "outcome", "A5", "rejected", rows_of(c)["A5"]["applied"], "reason=another candidate")
+    must(c, "build_app_folders.py")
+    if named(c, "A5") != [A5] or sorted(os.listdir(os.path.join(apps(c), A5))) != held \
+            or not readme_row(c, "A5", "Rejected"):
+        bad.append(f"outcome A5: its folders {named(c, 'A5')}")
+    must(c, "track.py", "add", "N8", "Initech", "Engineer", "https://example.com/n8")
+    folder = "N8 Initech - Engineer"
+    for step, argv, table in (("added", None, "not-applied"), ("pending", ("set", "N8", "pending", "prepared"),
+                                                                 "not-applied"),
+                              ("to-apply", ("set", "N8", "to-apply", "planned"), "not-applied"),
+                              ("sent", ("set", "N8", "submitted", "sent"), "Waiting for a reply"),
+                              ("rejected", ("outcome", "N8", "rejected", "{applied}"), "Rejected"),
+                              ("role", ("role", "N8", "Staff Engineer"), "Rejected")):
+        if argv:  # the outcome's date: the job's own sent date, never the clock's
+            must(c, "track.py", *[a.replace("{applied}", rows_of(c)["N8"].get("applied", "")) for a in argv])
+        out = must(c, "build_app_folders.py")
+        if step == "added" and "folder keys: 1 written (each new job's own folder)" not in out:
+            bad.append(f"N8 added: no key written: {out[-200:]}")
+        if named(c, "N8") != [folder] or rows_of(c)["N8"].get("folder") != folder:
+            bad.append(f"N8 {step}: folders {named(c, 'N8')}, key {rows_of(c)['N8'].get('folder')!r}")
+        if table == "not-applied":
+            text = open(os.path.join(apps(c), "not-applied", "README.md"), encoding="utf-8").read()
+            if f"(<../{folder}/overview.md>)" not in text:
+                bad.append(f"N8 {step}: not in not-applied/README.md")
+        elif not readme_row(c, "N8", table):
+            bad.append(f"N8 {step}: not in the README's {table}")
+        bad += [f"N8 {step}: link {x}" for x in links_resolve(c)]
+    write(os.path.join(mdir(c), "move.pending.json"), "{}\n")
+    held = whole(c)
+    code, out, err = run(c, "build_app_folders.py")
+    if code != 1 or last(out + err) != "build_app_folders: a folder move is under way (apply/move-folders/move.pending" \
+                                      ".json): nothing written -> move_folders.py --apply" or whole(c) != held:
+        bad.append(f"the pending marker: exit {code}: {(out + err)[-200:]}")
+    return bad
+
+
+def new_job(home, root):
+    """before any move a new job's folder is today's; after it, a build whose key write is refused (another
+    session wrote between) says so, and the next build writes the key and makes no second folder."""
+    bad = []
+    c = fresh(home, root, "n1")
+    must(c, "track.py", "add", "N9", "Initech", "Engineer", "https://example.com/n9")
+    must(c, "build_app_folders.py")
+    if named(c, "N9") != ["not-applied/Initech - Engineer"] or "folder" in rows_of(c)["N9"]:
+        bad.append(f"before any move: N9's folders {named(c, 'N9')}")
+    n9 = "N9 Initech - Engineer"
+    for lost in (False, True):
+        c = moved_copy(home, root, "n2")
+        must(c, "track.py", "add", "N9", "Initech", "Engineer", "https://example.com/n9")
+        if lost:  # N90, an id N9 is the start of: its folder is at the root before the scan for N9 runs
+            must(c, "track.py", "add", "N90", "Initech", "Engineer", "https://example.com/n90")
+        code, out, err = wrapped(c, "stale", c, "build_app_folders.py")
+        if code != 3 or "folder keys: not written (STALE: another session wrote the records): the folders stay; " \
+                        "the next build writes them" not in out or named(c, "N9") != [n9] \
+                or "folder" in rows_of(c)["N9"] or (lost and named(c, "N90") != ["N90 Initech - Engineer"]):
+            bad.append(f"refused key write: exit {code}, folders {named(c, 'N9')}: {(out + err)[-300:]}")
+        if lost:
+            # the index lost (the root scan alone finds each folder) and N9's title changed meanwhile: N9 keeps
+            # its folder, N90 keeps its own (the space after the id: "N90 ..." is no folder of N9).
+            os.remove(os.path.join(apps(c), "index.json"))
+            must(c, "track.py", "role", "N9", "Staff Engineer")
+        out = must(c, "build_app_folders.py")
+        if f"folder keys: {2 if lost else 1} written" not in out or named(c, "N9") != [n9] \
+                or rows_of(c)["N9"].get("folder") != n9:
+            bad.append(f"the next build (index lost: {lost}): folders {named(c, 'N9')}: {out[-200:]}")
+        if lost and (named(c, "N90") != ["N90 Initech - Engineer"]
+                     or rows_of(c)["N90"].get("folder") != "N90 Initech - Engineer"):
+            bad.append(f"N90: folders {named(c, 'N90')}, key {rows_of(c)['N90'].get('folder')!r}")
+    # the key write refused, the index lost, the folder's overview.md unreadable (a lock): kept, a line, no
+    # stage folder; once readable, the next build writes the key.
+    if os.name == "nt":
+        import msvcrt
+        c = moved_copy(home, root, "n3")
+        must(c, "track.py", "add", "N9", "Initech", "Engineer", "https://example.com/n9")
+        wrapped(c, "stale", c, "build_app_folders.py")
+        os.remove(os.path.join(apps(c), "index.json"))
+        fd = os.open(os.path.join(apps(c), n9, "overview.md"), os.O_RDWR)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            code, out, err = run(c, "build_app_folders.py")
+        finally:
+            os.lseek(fd, 0, 0)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            os.close(fd)
+        # The build's own write of that overview.md is refused meanwhile (its line); no stage folder is made.
+        if f"{n9}: its overview.md cannot be read: N9 is built there; its key is written by a later build" not in out \
+                or "N9" in stage_jobs(c) or not os.path.isdir(os.path.join(apps(c), n9)) or "folder" in rows_of(c)["N9"]:
+            bad.append(f"an unreadable overview.md: exit {code}, folders {named(c, 'N9')}: {(out + err)[-300:]}")
+        out = must(c, "build_app_folders.py")
+        if "folder keys: 1 written" not in out or rows_of(c)["N9"].get("folder") != n9 or named(c, "N9") != [n9]:
+            bad.append(f"after the lock: folders {named(c, 'N9')}: {out[-200:]}")
+    else:
+        print("skipped: not Windows: an overview.md that cannot be read (msvcrt's byte lock)")
+    return bad
+
+
+def no_marker(home, root):
+    """a moved home whose move-folders/ was deleted: one build makes no second folder for any keyed job,
+    says the marker is gone and how to bring it back; a new job gets a stage folder; a stage folder left beside a
+    fixed one is named."""
+    bad = []
+    c = moved_copy(home, root, "nomark")
+    must(c, "build_app_folders.py")
+    keyed = {i: r["folder"] for i, r in rows_of(c).items() if r.get("folder")}
+    shutil.rmtree(mdir(c))
+    must(c, "track.py", "add", "N7", "Initech", "Tester", "https://example.com/n7")
+    shutil.copytree(os.path.join(apps(c), "A2 Acme Corp - Engineer"),
+                    os.path.join(apps(c), "not-applied", "Acme Corp - Engineer copy"))
+    code, out, err = run(c, "build_app_folders.py")
+    if code or "the folder move's done marker is gone (apply/move-folders/move.done.json): a new job gets a stage " \
+               "folder until move_folders.py --apply writes it again" not in out:
+        bad.append(f"the build: exit {code}: {(out + err)[-300:]}")
+    for job_id, name in sorted(keyed.items()):
+        if job_id == "A2":
+            if sorted(named(c, "A2")) != sorted([name, "not-applied/Acme Corp - Engineer copy"]):
+                bad.append(f"A2: {named(c, 'A2')}")
+        elif named(c, job_id) != [name]:
+            bad.append(f"{job_id}: {named(c, job_id)}")
+    if named(c, "N7") != ["not-applied/Initech - Tester"]:
+        bad.append(f"N7: {named(c, 'N7')}")
+    if out.count("A2: a stage folder is left beside its fixed folder: move_folders.py merges it") != 1:
+        bad.append(f"not one line for A2's stage folder: {out[-300:]}")
+    # a sent keyed job (A5, approved) with a stage folder of its id (its folders put back from a backup).
+    shutil.copytree(os.path.join(apps(c), A5), os.path.join(apps(c), "approved", "2026-11-24 A5 restored"))
+    held = sorted(os.listdir(os.path.join(apps(c), "approved", "2026-11-24 A5 restored")))
+    code, out, err = run(c, "build_app_folders.py")
+    if code or out.count("A5: a stage folder is left beside its fixed folder: move_folders.py merges it") != 1 \
+            or sorted(os.listdir(os.path.join(apps(c), "approved", "2026-11-24 A5 restored"))) != held:
+        bad.append(f"a sent job's stage folder: exit {code}: {(out + err)[-300:]}")
+    return bad
+
+
+def pending_readers(home, root):
+    """fetch_jd.py and cheat_sheet.py refuse while a move is cut short, as the build does: one line, exit 1,
+    nothing written."""
+    bad = []
+    c = fresh(home, root, "pend")
+    must(c, "move_folders.py")
+    decide(c)
+    apply(c, {"CENK_JOBS_FOLDERS_STOP": "1"})
+    text = os.path.join(root, "pend-posting.md")
+    write(text, "# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
+    for script, args in (("fetch_jd.py", ("A2", "--text", text)), ("cheat_sheet.py", ("A5", "step=2"))):
+        held = whole(c)
+        code, out, err = run(c, script, *args)
+        want = f"{script[:-3]}: a folder move is under way (apply/move-folders/move.pending.json): nothing written " \
+               "-> move_folders.py --apply"
+        if code != 1 or last(out + err) != want or whole(c) != held:
+            bad.append(f"{script}: exit {code}: {(out + err)[-200:]}")
+    # the readers that give a session a folder's path say a move is under way, and give none.
+    marker = "a folder move is under way (apply/move-folders/move.pending.json)"
+    code, out, err = run(c, "track.py", "get", "A2", "folder,status")
+    if code or out.strip() != "folder=- | status=pending" \
+            or err.strip() != f"track.py: {marker}: no folder given -> move_folders.py --apply":
+        bad.append(f"track.py get: exit {code}: {out.strip()!r} {err.strip()[-200:]!r}")
+    code, out, err = run(c, "records.py", "show", "A2")  # views.context: the lines a session reads before it acts
+    if code or f"folder: {marker}: none given -> move_folders.py --apply" not in out.splitlines() \
+            or not out.startswith("A2 | pending"):
+        bad.append(f"records.py show: exit {code}: {(out + err)[-300:]}")
+    return bad
+
+
+def gone_fixed(home, root):
+    """a keyed job whose fixed folder is gone, with a stage folder of its id there: fetch_jd.py, cheat_sheet.py
+    and track.py get never take the stage folder; nothing is written into it."""
+    bad = []
+    c = moved_copy(home, root, "gone")
+    must(c, "build_app_folders.py")
+    for job_id, name in (("A2", "A2 Acme Corp - Engineer"), ("A5", A5)):
+        os.rename(os.path.join(apps(c), name), os.path.join(apps(c), "not-applied", f"{job_id} away"))
+    held = whole(c)
+    text = os.path.join(root, "gone-posting.md")
+    write(text, "# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
+    out = must(c, "fetch_jd.py", "A2", "--text", text)
+    if "A2 NO FOLDER (its folder A2 Acme Corp - Engineer is not there: run build_app_folders.py first)" not in out:
+        bad.append(f"fetch_jd.py: {out[-200:]}")
+    step = next((d for d in os.listdir(os.path.join(apps(c), "not-applied", "A5 away")) if d.startswith("02 ")), "")
+    if step:
+        write(os.path.join(apps(c), "not-applied", "A5 away", step, "keywords.md"), "# Panel\n- Java\n")
+        held = whole(c)
+    code, out, err = run(c, "cheat_sheet.py", "A5", "step=2")
+    if code != 1 or "no keywords.md" not in err:
+        bad.append(f"cheat_sheet.py: exit {code}: {(out + err)[-200:]}")
+    out = must(c, "track.py", "get", "A2", "folder").strip()
+    if out != "folder=-":
+        bad.append(f"track.py get A2 folder: {out!r}")
+    if whole(c) != held:
+        bad.append("a file was written")
+    # the export's road without an index: A2's cell is empty, never its stage folder.
+    os.remove(os.path.join(apps(c), "index.json"))
+    out_dir = os.path.join(root, "gone-out")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    must(c, "export_dashboard.py", out_dir)
+    data = load(os.path.join(out_dir, "applications.json"))
+    cells = {r["id"]: r.get("folder") for r in (data["rows"] if isinstance(data, dict) else data)}
+    if cells.get("A2") != "" or cells.get("A3") != f"job-applications/{A3}":
+        bad.append(f"the export without an index: A2 {cells.get('A2')!r}, A3 {cells.get('A3')!r}")
+    return bad
+
+
+def blocked(home, root):
+    """a job of three folders is left and named; the others move; once the third is moved away, the next run
+    merges it."""
+    bad = []
+    c = fresh(home, root, "g3")
+    shutil.copytree(os.path.join(apps(c), "not-applied", "Acme Corp - Lead"),
+                    os.path.join(apps(c), "declined", "Acme Corp - Lead copy"))
+    three = sorted(named(c, "A3"))
+    out = must(c, "move_folders.py")
+    if "blocked (left as they are): A3 (3 folders name it)" not in out:
+        bad.append(f"the dry run: {out[-300:]}")
+    code, out, err = apply(c)
+    if code or last(out) != "left: A3 blocked: 3 folders name it" or sorted(named(c, "A3")) != three \
+            or named(c, "A5") != [A5] or "folder" in rows_of(c)["A3"]:
+        bad.append(f"--apply: exit {code}, A3 {named(c, 'A3')}: {(out + err)[-300:]}")
+    os.rename(os.path.join(apps(c), "declined", "Acme Corp - Lead copy"), os.path.join(c, "aside-copy"))
+    must(c, "move_folders.py")
+    code, out, err = apply(c)
+    if code or not out.startswith("folders: moved 0, merged 1, in place 0;") or named(c, "A3") != [A3] \
+            or rows_of(c)["A3"].get("folder") != A3:
+        bad.append(f"after the third moved away: exit {code}: {(out + err)[-300:]}")
+    marks = sorted(os.listdir(mdir(c)))
+    aside = [m for m in marks if m.startswith("move.done-")]
+    when = load(os.path.join(mdir(c), aside[0])).get("date") if len(aside) == 1 else None
+    if "move.done.json" not in marks or aside != [f"move.done-{when}.json"] or "move.pending.json" in marks:
+        bad.append(f"markers: {marks}")
+    return bad
+
+
+def readers(home, root):
+    """The export's cell, cheat_sheet's keywords.md, fetch_jd's job-description.md, track.py get: the fixed folder."""
+    bad = []
+    c = moved_copy(home, root, "rd")
+    must(c, "build_app_folders.py")
+    for gone in (False, True):
+        if gone:
+            os.remove(os.path.join(apps(c), "index.json"))
+        out_dir = os.path.join(root, "rd-out")
+        shutil.rmtree(out_dir, ignore_errors=True)
+        must(c, "export_dashboard.py", out_dir)
+        cells = {r["id"]: r.get("folder") for r in load(os.path.join(out_dir, "applications.json"))["rows"]} \
+            if isinstance(load(os.path.join(out_dir, "applications.json")), dict) else \
+            {r["id"]: r.get("folder") for r in load(os.path.join(out_dir, "applications.json"))}
+        if cells.get("A5") != f"job-applications/{A5}" or cells.get("A3") != f"job-applications/{A3}":
+            bad.append(f"export (index gone: {gone}): A5 {cells.get('A5')!r}, A3 {cells.get('A3')!r}")
+        out = must(c, "export_dashboard.py", "--check", "--all")
+        if "changed since the last build" in out or "folders not in the index" in out or "folder stage" in out \
+                or "duplicate folders" in out:
+            bad.append(f"export --check (index gone: {gone}): {out[-300:]}")
+    step = next((d for d in os.listdir(os.path.join(apps(c), A5)) if d.startswith("02 ")), "")
+    if not step:
+        return bad + ["A5: no step folder 02 in its fixed folder"]
+    write(os.path.join(apps(c), A5, step, "keywords.md"), "# Panel\n- Java\n- Kafka\n")
+    must(c, "cheat_sheet.py", "A5", "step=2")
+    if not os.path.isfile(os.path.join(apps(c), A5, step, "cheat-sheet-wide.html")):
+        bad.append("cheat_sheet.py: no cheat-sheet-wide.html in the fixed folder's step")
+    text = os.path.join(root, "rd-posting.md")
+    write(text, "# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
+    must(c, "fetch_jd.py", "A2", "--text", text)
+    if not os.path.isfile(os.path.join(apps(c), "A2 Acme Corp - Engineer", "job-description.md")):
+        bad.append("fetch_jd.py: no job-description.md in the fixed folder")
+    out = must(c, "track.py", "get", "A5", "folder").strip()
+    if out != "folder=" + os.path.join(apps(c), A5).replace("\\", "/"):
+        bad.append(f"track.py get A5 folder: {out!r}")
+    return bad
+
+
+def nothing(home, root):
+    """A home with no folder: --apply writes the done marker and says so; a second run writes nothing; the next build
+    gives every job its fixed folder and key."""
+    bad = []
+    c = fresh(home, root, "none")
+    jobs = open(os.path.join(recs(c), "jobs.json"), "rb").read()
+    code, out, err = apply(c)
+    if code or out.splitlines() != [NOTHING.format(0), FROM_NOW] or \
+            open(os.path.join(recs(c), "jobs.json"), "rb").read() != jobs:
+        bad.append(f"first --apply: exit {code}: {(out + err)[-200:]}")
+    held = tree(mdir(c))
+    code, out, err = apply(c)
+    if code or out.splitlines() != [NOTHING.format(0)] or tree(mdir(c)) != held:
+        bad.append(f"second --apply: exit {code}: {(out + err)[-200:]}")
+    out = must(c, "build_app_folders.py")
+    stage = {j: v for j, v in stage_jobs(c).items()}
+    keys = {i: r.get("folder") for i, r in rows_of(c).items() if r.get("folder")}
+    if stage or not keys or "folder keys:" not in out:
+        bad.append(f"the build: stage folders {sorted(stage)}, keys {sorted(keys)}: {out[-200:]}")
+    return bad
+
+
+def no_answer(home, root):
+    """0.86.0's stage folder no-answer/: a job there (sent on a fixed day long past, never answered, moved by
+    track.py no-answer --apply) is mapped by the dry run, moved by --apply to its fixed folder, and a build makes no
+    second folder; after the move, a job that goes to No answer keeps its fixed folder."""
+    bad = []
+    c = fresh(home, root, "noans")
+    must(c, "track.py", "add", "N4", "Initech", "Analyst", "https://example.com/n4")
+    must(c, "track.py", "set", "N4", "submitted", "sent", "applied=2026-01-05")
+    must(c, "track.py", "no-answer", "--apply")
+    must(c, "build_app_folders.py")
+    staged = stage_jobs(c).get("N4", [])
+    if len(staged) != 1 or not staged[0].startswith("no-answer/"):
+        return [f"the fixture: N4's folders {staged}"]
+    must(c, "move_folders.py")
+    row = next((r for r in tsv(os.path.join(mdir(c), "map.tsv")) if r[0] == "N4"), [])
+    if row[1:5] != ["move", staged[0], "", "N4 Initech - Analyst"]:
+        bad.append(f"map.tsv N4: {row}")
+    decide(c)
+    code, out, err = apply(c)
+    if code or named(c, "N4") != ["N4 Initech - Analyst"] or rows_of(c)["N4"].get("folder") != "N4 Initech - Analyst":
+        bad.append(f"--apply: exit {code}, N4 {named(c, 'N4')}: {(out + err)[-300:]}")
+    must(c, "build_app_folders.py")
+    overview = os.path.join(apps(c), "N4 Initech - Analyst", "overview.md")
+    if named(c, "N4") != ["N4 Initech - Analyst"] or "sent, no answer for 2 weeks (last word 2026-01-05" not in \
+            open(overview, encoding="utf-8").read():
+        bad.append(f"the build after the move: N4 {named(c, 'N4')}")
+    must(c, "track.py", "add", "N3", "Initech", "Tester", "https://example.com/n3")
+    must(c, "track.py", "set", "N3", "submitted", "sent", "applied=2026-01-06")
+    must(c, "build_app_folders.py")
+    must(c, "track.py", "no-answer", "--apply")
+    must(c, "build_app_folders.py")
+    if named(c, "N3") != ["N3 Initech - Tester"] or rows_of(c)["N3"].get("process", {}).get("stage") != "no-answer":
+        bad.append(f"N3 after the move, then No answer: {named(c, 'N3')}, {rows_of(c)['N3'].get('process')}")
+    return bad
+
+
+def wrap(kind, arg, script, argv):
+    if kind == "rename":  # the arg-th os.rename of the process raises PermissionError (a file held open)
+        real, count = os.rename, [0]
+
+        def rename(src, dst, *a, **k):
+            count[0] += 1
+            if count[0] == int(arg):
+                raise PermissionError(13, "held open (test)", src)
+            return real(src, dst, *a, **k)
+        os.rename = rename
+    elif kind == "stale":  # another session's write of jobs.json right before the build's key write (arg: its home)
+        real_set = jobstore.set_folders
+
+        def set_folders(*a, **k):
+            subprocess.run([*PYTHON, os.path.join(SCRIPTS, "track.py"), "todo", "A1", "add", "task",
+                            "another session's write", "--env", env_file(arg)], check=True, capture_output=True,
+                           env=child_env(arg))
+            return real_set(*a, **k)
+        jobstore.set_folders = set_folders
+    elif kind == "opens":  # every file the script opens to read, as a JSON list in arg at its end
+        import atexit
+        seen = set()
+
+        def hook(event, args):
+            if event == "open" and isinstance(args[0], str) and (
+                    ("r" in args[1] or "+" in args[1]) if isinstance(args[1], str)
+                    else not args[2] & (os.O_WRONLY | os.O_RDWR)):
+                seen.add(os.path.abspath(args[0]))
+        atexit.register(lambda: open(arg, "w", encoding="utf-8").write(json.dumps(sorted(seen))))
+        sys.addaudithook(hook)
+    sys.argv = [script, *argv]
+    runpy.run_path(script, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+    sys.exit(0)
+TESTS = {"fixture": fixture, "dry": dry, "decisions": decisions, "kinds": kinds, "cut": cut, "faults": faults,
+         "form": form, "after": after, "new": new_job, "blocked": blocked, "readers": readers, "nothing": nothing,
+         "journal": journal_cut, "added": added_file, "odd": odd_names, "sdone": stale_done, "hashing": hashing,
+         "links": links_edge, "badid": bad_id, "renamed": renamed_fixed, "nomarker": no_marker,
+         "pending": pending_readers, "gone": gone_fixed, "noanswer": no_answer}
+try:
+    found = TESTS[cmd](*sys.argv[2:])
+except Exception as e:  # noqa: BLE001 (a fault of the check itself: a FAIL line with what it saw, never a traceback)
+    found = [f"{cmd}: the check itself ended in {type(e).__name__}: {str(e)[:300]}"]
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s86() { "$PY" -I -B "$T/s86.py" "$@"; }
+mkdir -p "$T/k86"
+use "$T/h15"
+s86 fixture "$T/h15" "$T/k86" >"$T/k86-fixture.out" 2>&1 || sed 's/^/     /' "$T/k86-fixture.out"
+use "$T/k86/h86"
+check "0.87.0 dry run: no byte of the folders or records changed; map, files, links and counts as expected; no name printed" \
+    s86 dry "$T/k86/h86" "$T/h15" "$T/k86"
+check "0.87.0 decisions.tsv: a line naming no case, another word, no reason, a case twice: one line, nothing moved" \
+    s86 decisions "$T/k86/h86" "$T/k86"
+check "0.87.0 apply: keep-first, keep-second, keep-both, none: each file in its place, files and sha256 equal, keys written" \
+    s86 kinds "$T/k86/h86" "$T/k86"
+check "0.87.0 apply: stopped after a job and inside a merge: the build refuses; run again is an uncut run; then nothing" \
+    s86 cut "$T/k86/h86" "$T/k86"
+check "0.87.0 apply faults: a taken name, a long path, a file added, a refused rename: one line each; run again ends done" \
+    s86 faults "$T/k86/h86" "$T/k86"
+check "0.87.0 a folder value of another form: the build as before; the dry run lists it; the apply keeps it in history" \
+    s86 form "$T/k86/h86" "$T/k86"
+check "0.87.0 the build after the move: links resolve, an outcome moves no folder, a new job keeps one folder at every stage" \
+    s86 after "$T/k86/h86" "$T/k86"
+check "0.87.0 a new job: a stage folder before a move; after it a refused key write (exit 3), then the next build writes it" \
+    s86 new "$T/k86/h86" "$T/k86"
+grep '^skipped' "$T/last.out" | sed 's/^/     /'
+check "0.87.0 a job of three folders is left and named, the others move; once cleared the next run merges it" \
+    s86 blocked "$T/k86/h86" "$T/k86"
+check "0.87.0 readers: the export's cell, cheat_sheet.py, fetch_jd.py and track.py get find the fixed folder" \
+    s86 readers "$T/k86/h86" "$T/k86"
+check "0.87.0 a home with no folder: the done marker, nothing to move twice; the next build gives each job its folder" \
+    s86 nothing "$T/k86/h86m" "$T/k86"
+check "0.87.0 a journal line cut by a kill, last then in the middle, and hand lines: passed over, said once; keys written" \
+    s86 journal "$T/k86/h86" "$T/k86"
+check "0.87.0 a file saved under a target after a cut: counted, done; a moved file gone: a stop; a broken link: moved" \
+    s86 added "$T/k86/h86" "$T/k86"
+grep '^skipped' "$T/last.out" | sed 's/^/     /'
+check "0.87.0 names that differ only in case, a file and a folder of one name: blocked, no name printed; a keep-both name taken" \
+    s86 odd "$T/k86/h86" "$T/k86"
+check "0.87.0 a done line of a job the records lack, a key set_folders finds no row for: named once, then nothing written" \
+    s86 sdone "$T/k86/h86" "$T/k86"
+check "0.87.0 the dry run reads no byte of a job of one folder (its PDFs)" \
+    s86 hashing "$T/k86/h86" "$T/k86"
+check "0.87.0 links: a text file that cannot be read is counted; a folder named like APPLICATIONS_DIR is read" \
+    s86 links "$T/k86/h86" "$T/k86"
+grep '^skipped' "$T/last.out" | sed 's/^/     /'
+check "0.87.0 an id that ends in a dot: its target cannot carry it: blocked, named, left; the others move" \
+    s86 badid "$T/k86/h86" "$T/k86"
+check "0.87.0 a fixed folder the person renamed: the build builds there, no second; the move blocks it, never renames it" \
+    s86 renamed "$T/k86/h86" "$T/k86"
+check "0.87.0 the done marker gone: keyed jobs keep one folder, a new job a stage one; a stage folder beside, sent too: named" \
+    s86 nomarker "$T/k86/h86" "$T/k86"
+check "0.87.0 a move cut short: fetch_jd.py and cheat_sheet.py refuse; track.py get and records.py show give no folder" \
+    s86 pending "$T/k86/h86" "$T/k86"
+check "0.87.0 a keyed job's folder gone: fetch_jd.py, cheat_sheet.py, track.py get, the export take no stage folder" \
+    s86 gone "$T/k86/h86" "$T/k86"
+check "0.87.0 no-answer/: the dry run maps a job there, --apply moves it, a build makes no second; No answer after: one folder" \
+    s86 noanswer "$T/k86/h86" "$T/k86"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

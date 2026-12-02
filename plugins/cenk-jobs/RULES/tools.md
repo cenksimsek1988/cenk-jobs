@@ -84,7 +84,9 @@ folder>/job-search.env"`.
 - `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
   `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome (a file
-  that is JSON, or under 300 characters, is refused in one line, exit 1).
+  that is JSON, or under 300 characters, is refused in one line, exit 1). A job with a `folder` key: its fixed
+  folder only (gone: `NO FOLDER (its folder ... is not there: ...)`). While a folder move is under way (not
+  `--posting`): `fetch_jd: a folder move is under way (...): nothing written -> move_folders.py --apply`, exit 1.
   `--posting` also saves a Greenhouse posting's form beside its text, as `<job id>.questions.json`; so does
   `collect_postings.py`, which passes one read in the same run as the job's `questions_file`. Example: `{"open":
   "yes", "letter_field": "no", "questions": [{"question": "Visa needed?", "kind": "select", "options": ["Yes"]}]}`.
@@ -132,13 +134,21 @@ folder>/job-search.env"`.
   `index.json` there (each job's folder and a fingerprint of its records and its folder's file names) and leaves
   a job whose fingerprint did not change alone; `overview.md` holds the fit check. Example: `212 applications: 9
   written, 203 unchanged`. `role.md` and the application-level `prep.md` are no longer written; old ones stay.
+  A job with a `folder` key (0.87.0) is built in `<id> <employer> - <role>/` at every stage; after a folder move a new
+  job gets one at once (`folder keys: 1 written`); while a move is under way it writes nothing, exit 1.
+- `move_folders.py --env <env> [--cases | --apply --session <id>]`: one fixed folder a job, from the stage folders
+  (`references/migrate.md`): the dry run writes `map.tsv`, `files.tsv`, `links.tsv` in `<records>/move-folders/` and
+  prints counts, never a name; `--apply` only on the person's yes. Example: `folders: moved 15, merged 1, in place 0;
+  files 58 before, 58 after; folder keys 16 (2 archived)`.
 - `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
   line every time; `--check --all`: every one; `--uploaded`; `--calendar <file>`: the calendar tool's answer as
   it came, or one line an event). It reads the records and the folders' `index.json`; with no index, the
   folders' `overview.md` as before. Example: a job added since the last build is a row with no folder.
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call; the step's folder by `index.json`, else
-  by the `overview.md` that names the job. Example: `cheat_sheet.py J1` after an overview was deleted by hand.
+  by the `overview.md` that names the job. Example: `cheat_sheet.py J1` after an overview was deleted by hand. A
+  job with a `folder` key: its fixed folder only. While a folder move is under way: `cheat_sheet: a folder move is
+  under way (...): nothing written -> move_folders.py --apply`, exit 1.
 - `fx.py`: a pay figure as typed into a form (`--per year|month|day|hour`): in another currency at the ECB's rate of
   the day, and rounded up until its significant part ends in 0 or 5 (`paylib.py`). The funnel's form step runs it
   only where the salary is not the job's pay figure, the form's currency is not that figure's, or the job has

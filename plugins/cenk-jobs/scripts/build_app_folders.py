@@ -30,6 +30,13 @@ what was really sent. When a not-applied job is sent or dropped, the files the p
 (job-description.md, notes.md, ...) move to its new folder, and the old folder is removed only when nothing is left
 but files this script wrote; otherwise it stays and the run names it. Nothing else is ever deleted, and a
 folder is moved only onto a name that does not exist yet.
+One fixed folder a job (0.87.0, appview.py): on the new layout a job whose row holds a valid "folder" is built in
+APPLICATIONS_DIR/<folder> ("J7 Acme - Engineer") at every stage: never moved, renamed or claimed, made again when
+gone; its links go "../" up. Where move_folders.py --apply ended (its done marker), a job with no key and no folder
+today's rules find gets one at once, and its key is written at the end of the build ("folder keys: 1 written ...";
+another session's write since this build read the records: "folder keys: not written (STALE ...)", exit 3, and the
+next build writes it; another refusal: exit 1). With no done marker a new job gets a stage folder (a line says so
+when jobs hold keys). With move.pending.json there (a move cut short) nothing is written: one line, exit 1.
 
 Reads TRACKER (either shape, see trackerlib.py), PIPELINE, CVS_DIR and the person's name (profilelib.person: the
 profile's person.name, or PERSON_NAME where set), and these optional keys:
@@ -68,6 +75,7 @@ import cli  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import recordlib  # noqa: E402
 from appview import DECLINED_WHY, STAGES  # noqa: E402
 from trackerlib import DETAILS, applied_on, no_pay, step_done  # noqa: E402
 
@@ -90,6 +98,11 @@ REC = av.Records(env, data, pipeline, ST)  # the overview's head and step lines,
 if not REC.first_name:  # every folder would be built again for "Candidate", and back on the next run with the name
     sys.exit("no name for the folders: set person.name in the profile (profilelib.py set person.name '\"<name>\"'), "
              "or PERSON_NAME in job-search.env; nothing written")
+if ST.layout == "new" and av.move_under_way(env, "build_app_folders"):  # 0.87.0: move_folders.py --apply cut short
+    sys.exit(av.move_under_way(env, "build_app_folders"))
+# 0.87.0: a row's valid "folder" is its fixed folder always (new layout); a new job is made one only where a folder
+# move ended (its done marker); with none (no move ran, or move-folders/ was deleted) a new job gets a stage folder.
+MOVED = ST.layout == "new" and av.moved_home(env)
 settings = REC.settings
 NOTE = REC.note
 full = REC.full
@@ -146,12 +159,7 @@ SENT_BEFORE = [resolve(p) for p in (env.get("SENT_CVS_BEFORE_DIRS") or "").split
 NEW_CV_MARK = settings.get("cv_copied_when_note_has", "")
 
 FULL = 10 ** 6  # safe()'s limit for a name unique() cuts itself
-
-
-def safe(name, limit=70):
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)
-    name = re.sub(r"\s+", " ", name).strip(" .")
-    return name[:limit].rstrip(" .")
+safe = av.safe  # one rule for a folder name (0.87.0: in appview, which the fixed folder's name takes too)
 
 
 def applied(job):
@@ -180,9 +188,9 @@ def environment_section(name):
             + line("Source", found.get("source_url")) + line("Checked", found.get("checked")))
 
 
-def cv_link(cv, sent, job, path):
+def cv_link(cv, sent, job, path, up="../../"):
     """A sent job keeps its own copy of the CV it was sent with; one sent before CVS_DIR's CVs links _cv-versions;
-    an unsent one links the current CV."""
+    an unsent one links the current CV. up: the way from the folder to APPLICATIONS_DIR ("../" from a fixed one)."""
     own = os.path.join(path, cv)
     if sent and job.get("cv"):
         src = resolve(job["cv"])
@@ -190,12 +198,12 @@ def cv_link(cv, sent, job, path):
             copy_in(src, own)
         return f"[{cv}](<{cv}>)"
     if sent and SENT_CVS and not (NEW_CV_MARK and NEW_CV_MARK in note_of(job)):
-        return f"[{cv}](<../../_cv-versions/{cv}>)"
+        return f"[{cv}](<{up}_cv-versions/{cv}>)"
     if sent:
         if not os.path.exists(own) and os.path.exists(os.path.join(LIVE_CVS, cv)):
             copy_in(os.path.join(LIVE_CVS, cv), own)
         return f"[{cv}](<{cv}>)"
-    return f"[{cv}](<{LIVE_FROM}/{cv}>)"
+    return f"[{cv}](<{LIVE_FROM if up == '../../' or LIVE_FROM == LIVE_LINK else up + LIVE_LINK}/{cv}>)"
 
 
 def step_folder(n, step):
@@ -236,20 +244,8 @@ def copy_in(src, dest):
         refused(dest, exc)
 
 
-UNREAD = "?"  # id_in of an overview.md that is there and cannot be read: no job's, and not free either
-
-
-def id_in(overview):
-    """The job id an overview.md names; "" when there is none or it names none; UNREAD when it is there and cannot
-    be read (a Drive file not on disk, a lock, another encoding)."""
-    if not os.path.isfile(overview):
-        return ""
-    try:
-        with open(overview, encoding="utf-8-sig") as f:
-            m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
-        return m.group(1) if m else ""
-    except (OSError, ValueError):
-        return UNREAD
+UNREAD = av.UNREAD  # id_in of an overview.md that is there and cannot be read: no job's, and not free either
+id_in = av.id_in  # the job id an overview.md names (0.87.0: in appview, which move_folders.py reads it by too)
 
 
 def own(folder, job_id):
@@ -413,6 +409,72 @@ def named_pairs():
         yield company, job
 
 
+# One fixed folder a job (0.87.0): FIXED, each such job's folder name under APPLICATIONS_DIR, built there at every
+# stage (never placed, moved or renamed: out of settle, claims and the stale pass). A row's valid "folder" key gives it,
+# always on the new layout. Only where a folder move ended (MOVED) a job with none gets one, when today's rules find no
+# folder of it: the index's one-part entry or a folder at the root of its id whose overview.md names it (a build whose
+# key write was refused), else a new one, av.fixed_name; its key is written at the end of the build (NEW_KEYS).
+FIXED, NEW_KEYS, FIXED_LINES = {}, {}, []
+_ROOTED = []  # av.root_folders(out): the root's folders of each id (the find-again rule), listed once at first need
+
+
+def rooted(jid):
+    """The folders at APPLICATIONS_DIR's root that are this job's own (av.root_folders), sorted."""
+    if not _ROOTED:
+        _ROOTED.append(av.root_folders(out))
+    return _ROOTED[0].get(jid, [])
+
+
+if ST.layout == "new":
+    _limit = av.folder_limit(out)
+    for _company, _job in named_pairs():
+        _jid = _job["id"]
+        if _jid in FIXED or _jid in NEW_KEYS or not any(REC.label(_company, _job)):
+            continue  # one id on two rows: the first row's; a job with no folder (ended before it was sent)
+        _key = _job.get("folder")
+        if av.valid_folder(_jid, _key):
+            # Its key's folder gone and one of its id at the root under another name (the person renamed it): built
+            # there, the key unchanged, never a second folder (move_folders.py lists the job as blocked).
+            _other = [n for n in rooted(_jid) if n != _key] if not os.path.isdir(os.path.join(out, _key)) else []
+            FIXED[_jid] = _other[0] if _other else _key
+            if _other:
+                FIXED_LINES.append(f"{_jid}: its folder is at the root under another name: built there; "
+                                   "move_folders.py lists it")
+            continue
+        if not MOVED:
+            continue  # no move ended here: a new job gets a stage folder, as before 0.87.0
+        _entry = str(((kept_jobs or {}).get(_jid) or {}).get("folder", ""))
+        _again = _entry if av.valid_folder(_jid, _entry) and os.path.isdir(os.path.join(out, _entry)) else \
+            (rooted(_jid) or [""])[0]
+        if not _again and (_jid in known or claims.get(_jid)):
+            continue  # a stage folder today's rules find: it stays there until a move run
+        if not _again:
+            if _limit < len(_jid) + 12:
+                FIXED_LINES.append(f"{_jid}: no fixed folder: APPLICATIONS_DIR's path leaves {_limit} characters for "
+                                   "its name: built in its stage folder")
+                continue
+            _merged, _full_job = full(_company, _job)
+            _again = av.fixed_name(_jid, _merged["name"], av.title_for(_full_job), _limit)
+            _named = id_in(os.path.join(out, _again, "overview.md"))
+            if _named == UNREAD:  # whose it is cannot be told now (a Drive file not on disk, a lock): kept, no key yet
+                FIXED[_jid] = _again
+                FIXED_LINES.append(f"{_again}: its overview.md cannot be read: {_jid} is built there; its key is "
+                                   "written by a later build")
+                continue
+            if _named not in ("", _jid):
+                FIXED_LINES.append(f"{_again}: is there and is not {_jid}'s folder: {_jid} built in its stage folder")
+                continue
+        FIXED[_jid] = NEW_KEYS[_jid] = _again
+    # A stage folder of a job that has its fixed one (not-applied or sent: a folder put back from a backup, an older
+    # build's): left as it is, one line a job.
+    for _jid in sorted(j for j in FIXED if claims.get(j) or j in known):
+        FIXED_LINES.append(f"{_jid}: a stage folder is left beside its fixed folder: move_folders.py merges it")
+    if FIXED and not MOVED:
+        FIXED_LINES.append(f"folder keys: {len(FIXED)} jobs have their own folder, but the folder move's done marker "
+                           f"is gone ({recordlib.shown(env, av.move_marker(env, 'done'))}): a new job gets a stage "
+                           "folder until move_folders.py --apply writes it again")
+
+
 folders = {}  # job id -> (stage, folder), for links between applications that share one process
 for company, job in named_pairs():
     if job.get("status") == "submitted":
@@ -523,13 +585,15 @@ def title_of(company, job):
     return company, job.get("title") or REC.prep_of(job).get("title") or ""
 
 
-sent_names = settle({jid: name for jid, (_, name) in folders.items()}, ("",) + STAGES,
-                    {jid: stage for jid, (stage, _) in folders.items()})
-folders = {jid: (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
+sent_names = settle({jid: name for jid, (_, name) in folders.items() if jid not in FIXED}, ("",) + STAGES,
+                    {jid: stage for jid, (stage, _) in folders.items() if jid not in FIXED})
+# A fixed folder is ("", its name): a link to it is "<name>" from APPLICATIONS_DIR.
+folders = {jid: ("", FIXED[jid]) if jid in FIXED else (stage, sent_names[jid]) for jid, (stage, _) in folders.items()}
 # The not-applied folders, named the same way: the jobs the loop below keeps (open, the employer not ruled out).
 open_names = {}
 for company, job in named_pairs():
-    if REC.label(company, job)[1] and job["id"] not in open_names:  # one id on two rows: the first row's name
+    # One id on two rows: the first row's name; a fixed folder is no not-applied one.
+    if REC.label(company, job)[1] and job["id"] not in open_names and job["id"] not in FIXED:
         merged, title = title_of(company, job)
         open_names[job["id"]] = safe(f"{merged['name']} - {title}", FULL)
 pending_names = settle(open_names, ("not-applied",))
@@ -580,13 +644,18 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
     info = REC.info(job["id"])
     title = job.get("title") or prep.get("title") or ""
     date = applied(job) if sent else ""
-    if sent:
+    fixed = job["id"] in FIXED  # its one folder at the root, whatever its stage (0.87.0)
+    up = "../" if fixed else "../../"  # from the job's folder to APPLICATIONS_DIR
+    if fixed:
+        stage, folder = REC.stage(job["id"]) if sent else "not-applied", FIXED[job["id"]]
+        path = os.path.join(out, folder)
+    elif sent:
         stage, folder = folders[job["id"]]
         path = os.path.join(out, stage, folder)
     else:
         stage, folder = "not-applied", pending_names.get(job["id"]) or safe(f"{company['name']} - {title}")
         path = os.path.join(pending_dir, folder)
-    rel = f"{stage}/{folder}"
+    rel = folder if fixed else f"{stage}/{folder}"
 
     # cv=none in the record: no CV went out (0.80.0), so none is linked or copied in.
     no_cv = str(job.get("cv") or "").strip().lower() == "none"
@@ -615,7 +684,9 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
         unchanged += 1
     else:
         written += 1
-        if sent:
+        if fixed:
+            os.makedirs(path, exist_ok=True)  # made once (again when it is gone), never moved or renamed
+        elif sent:
             path = place_folder(folder, os.path.join(out, stage),
                                 old_names(job, f"{date} {company['name']} - ", job.get("title") or ""), job["id"])
         else:
@@ -633,7 +704,7 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
                     if old and not moved(old, path):
                         path = old
             os.makedirs(path, exist_ok=True)
-        if os.path.normcase(path) != os.path.normcase(os.path.join(out, stage, folder)):  # a move failed
+        if not fixed and os.path.normcase(path) != os.path.normcase(os.path.join(out, stage, folder)):  # a move failed
             # The links (README, a shared process's, the stale pass's) name the folder where it is.
             folder = os.path.basename(path)
             rel = os.path.relpath(path, out).replace(os.sep, "/")
@@ -653,7 +724,7 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
         steps_md = ""
         if s_folder:
             steps_md = (f"\n## Hiring steps\n\nThis application shares one process with "
-                        f"[{s_folder}](<../../{'/'.join(x for x in folders[shared] if x)}/overview.md>); its steps, "
+                        f"[{s_folder}](<{up}{'/'.join(x for x in folders[shared] if x)}/overview.md>); its steps, "
                         "prep and feedback are kept there.\n")
         else:
             lines = []
@@ -684,7 +755,7 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
 
         write(os.path.join(path, "overview.md"),
               REC.head(company, job, prep, stage, label,
-                       cv_link(cv, sent, job, path) if cv else "none sent" if no_cv else "",
+                       cv_link(cv, sent, job, path, up) if cv else "none sent" if no_cv else "",
                        f"[{letter}](<{letter}>)" if letter
                        else "none sent (the form had no letter field)" if no_letter else "none sent or not kept")
               + steps_md
@@ -738,8 +809,9 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
         # A note's leading "<day> <month> ...: " is dropped from the table, where the date adds nothing.
         blocker = re.sub(r"^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[^:]*: ", "",
                          clean(note_of(job) or "Not prepared yet."))
+        # A fixed folder is linked from not-applied/ by "../<name>" (no not-applied folder has that name).
         open_rows.append((label, company["name"], title, place,
-                          blocker[:140] + ("…" if len(blocker) > 140 else ""), folder))
+                          blocker[:140] + ("…" if len(blocker) > 140 else ""), "../" + folder if fixed else folder))
 
 # A not-applied folder whose job was sent or dropped since the last run. Nothing the person or Claude wrote is ever
 # deleted: when the job was sent, such files (job-description.md, notes.md, ...) move into its new folder (never over
@@ -806,6 +878,8 @@ for gone in sorted(n for n in before if os.path.normcase(n) not in live):
         if named == UNREAD:  # whose it is cannot be told: nothing in it is moved or removed
             kept_stale.append(f"{gone} (its overview.md cannot be read)")
             continue
+        if named in FIXED:  # 0.87.0: another folder of a job that has its fixed one: left as it is (named above)
+            continue
         sent_to = folders.get(named)
         not_moved = []
         if sent_to:
@@ -834,7 +908,9 @@ write(os.path.join(pending_dir, "README.md"),
       "# Not applied yet\n\n"
       f"{len(open_rows)} jobs prepared or found but not sent. Each folder has the same files as an application "
       "(overview with what blocks it and the fit check, company, cover letter if one was written). When one is "
-      "sent, its folder moves to pending on the next daily run.\n\n"
+      "sent, its folder moves to pending on the next daily run."
+      + (" A job with its own folder (`../<id> <company> - <role>/`) keeps it: it stays where it is when the job is "
+         "sent." if FIXED else "") + "\n\n"
       "| Blocked by | Company | Role | Where | What is missing | Folder |\n|---|---|---|---|---|---|\n"
       + "\n".join(f"| {r[0]} | {cell(r[1])} | {cell(r[2])} | {cell(r[3]) or '-'} | {r[4].replace('|', '/')} | "
                   f"[open](<{r[5]}/overview.md>) |" for r in open_rows) + "\n")
@@ -877,7 +953,9 @@ write(os.path.join(out, "README.md"),
       "`pending/`, `no-answer/`, `rejected/`, `closed/`, `declined/`, `not-applied/`"
       + (", and `_cv-versions/` (the CVs as sent)" if SENT_CVS else "") + ". Each application holds "
       "`overview.md` (with the fit check), `company.md`, the cover letter and, where fetched, `job-description.md`. "
-      "Keep your own notes in `notes.md`: reruns never overwrite it or anything inside a step folder.\n\n"
+      "Keep your own notes in `notes.md`: reruns never overwrite it or anything inside a step folder."
+      + (" One folder a job: a job with its own folder (`<id> <company> - <role>/`, beside the stage folders) keeps "
+         "it at every stage: it stays where it is, and the tables below link it." if FIXED else "") + "\n\n"
       "## Next steps\n\n"
       + ("\n".join(f"- **{u[0]} {u[1]}** {clean(u[2])}: {u[3]}, {clean(u[4])}. {clean(u[5])} "
                    f"[step folder](<{u[6]}/>)" for u in upcoming) or "None scheduled.") + "\n\n"
@@ -896,9 +974,26 @@ if jobs_index != kept_jobs:
         av.write_index(out, jobs_index, datetime.datetime.now().replace(microsecond=0).isoformat())
     except OSError as exc:  # Windows refuses the replace while a reader holds index.json
         print(f"{av.INDEX}: not written ({type(exc).__name__}): the next build writes it")
+# The keys of the fixed folders this build made or found again (0.87.0), one write at the end, on the records as this
+# build read them (its start's base): another session's write since is STALE, and the next build finds the folders
+# again (the index's one-part entry, else the folder of the id at the root) and writes them.
+KEYS_EXIT = 0  # a refused key write: the build's exit code after its own lines (3 STALE: run it again; else 1)
+if NEW_KEYS:
+    try:
+        jobstore.set_folders(env, NEW_KEYS, "build_app_folders.py", base=ST.base())
+        FIXED_LINES.append(f"folder keys: {len(NEW_KEYS)} written (each new job's own folder)")
+    except SystemExit as fault:
+        KEYS_EXIT = fault.code if isinstance(fault.code, int) and fault.code else 1
+        why = fault.code if isinstance(fault.code, str) else "STALE: another session wrote the records" \
+            if fault.code == recordlib.STALE_EXIT else f"exit {fault.code}"
+        FIXED_LINES.append(f"folder keys: not written ({why}): the folders stay; the next build writes them")
 print(total, "applications:", {s: len(v) for s, v in rows.items()}, "| not applied:", len(open_rows),
       "| upcoming steps:", len(upcoming))
 print(f"{len(built_jobs)} applications: {written} written, {unchanged} unchanged")
 if removed_stale or kept_stale:
     print(f"not-applied folders of jobs no longer open: {removed_stale} removed (only rewritable files in them)"
           + (f"; kept, as they hold other files: {'; '.join(kept_stale)}" if kept_stale else ""))
+for _line in FIXED_LINES:
+    print(_line)
+if KEYS_EXIT:
+    sys.exit(KEYS_EXIT)

@@ -10,6 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appview  # noqa: E402
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
@@ -159,11 +160,23 @@ class Records:
         return [qid for qid, q in self.questions.items()
                 if isinstance(q, dict) and q.get("status") == "open" and job_id in (q.get("jobs") or [])]
 
+    def moving(self, script="folder", what="none given"):
+        """The one line while a folder move is under way (appview.move_under_way), "" else and on the old layout."""
+        return appview.move_under_way(self.env, script, what) if self.st.layout == "new" else ""
+
     def folder(self, job_id):
-        """The job's application folder, from the "Job id" line of its overview.md; "" when none is built."""
+        """The job's application folder: its fixed one (its row's "folder", 0.87.0: appview.fixed) as a full path ("" when
+        that folder is gone), else from the "Job id" line of its overview.md; "" when none is built, and while a folder
+        move is under way (moving): its folders are about to be merged."""
+        if self.moving():
+            return ""
+        root = self.env.path("APPLICATIONS_DIR") if self.env.get("APPLICATIONS_DIR") else ""
+        row = self.live_by_id.get(job_id) or (self.st.job(job_id) if root and self.st.layout == "new" else None)
+        if root and row is not None and appview.keyed(row, self.st.layout):
+            # Its fixed folder, or none when it is gone: never a stage folder in its place (the build makes it).
+            return appview.fixed(root, row, self.st.layout).replace("\\", "/")
         if self._folders is None:
             import fetch_jd
-            root = self.env.path("APPLICATIONS_DIR") if self.env.get("APPLICATIONS_DIR") else ""
             self._folders = fetch_jd.folders(root) if root and os.path.isdir(root) else {}
         return str(self._folders.get(job_id, "")).replace("\\", "/")
 
@@ -232,12 +245,16 @@ def get(rec, job, fields):
 
     def value(field):
         # The worked value first (0.81.0): a row's own todo list or login site is no "count and kinds" or "state";
-        # folder: the row's own when it has one.
-        if field in worked and (field != "folder" or field not in job):
+        # folder: the row's own when it has one, unless it names the job's fixed folder (0.87.0): then its path.
+        if field in worked and (field != "folder" or field not in job or (
+                rec.st.layout == "new" and appview.valid_folder(job.get("id"), job.get("folder")))):
             return worked[field]()
         v = job[field]
         return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-    return " | ".join(f"{f}={value(f)}" for f in fields)
+    line = " | ".join(f"{f}={value(f)}" for f in fields)
+    if "folder" in fields and rec.moving():  # 0.87.0: a folder move under way: no folder given, one line says why
+        sys.stderr.write(rec.moving("track.py", "no folder given") + "\n")
+    return line
 
 
 def context(rec, job_id):
@@ -265,7 +282,9 @@ def context(rec, job_id):
         lines.append("login: " + rec.login_text(job))
     if rec.open_questions(job_id):
         lines.append("questions: " + ", ".join(rec.open_questions(job_id)))
-    if rec.folder(job_id):
+    if rec.moving():  # 0.87.0: a folder move under way: no folder given, so nothing is written into one to be merged
+        lines.append(rec.moving())
+    elif rec.folder(job_id):
         lines.append("folder: " + rec.folder(job_id))
     cv = job.get("cv") or prep.get("cv_pdf") or ""
     variant = prep.get("variant") or os.path.basename(str(cv).replace("\\", "/")) or "-"

@@ -6,6 +6,69 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.87.0] - 2026-12-02
+
+One fixed folder a job: `APPLICATIONS_DIR/<id> <employer> - <title>/` (the id first, cut as the build cuts a name),
+made once and never moved or renamed when the job's stage changes; its row's `folder` key names it, on the new layout
+always. A run on a real
+folder is the person's own step, after a backup and after the dry run's counts were shown to them
+(`references/migrate.md`): no skill or run applies the move.
+
+### Added
+
+- `move_folders.py --env <env>`: the dry run; it writes only `<records>/move-folders/`: `map.tsv` (id, kind: move,
+  merge, in place or blocked, first, second, to, files, bytes, longest path), `files.tsv` (each file of a job in two
+  folders: only in one, in both with the same bytes, with other bytes, or by rule), `links.tsv` (file, line number and
+  old path of each line of the person's text files naming a folder that moves; never rewritten). It prints counts
+  only: `folders: 17 with a job id; jobs: move 15, merge 1 (2 folders), blocked 0, in place 0; unknown id 0 (stays);
+  no job id 0 (stay); files 58; other bytes 4; links to old paths 1 in 1 files`.
+- `--cases`: one line a file with other bytes: `case 1: J7 files.tsv line 4: first 16 bytes, 2026-11-20; second 25
+  bytes, 2026-11-28`. The person's coordinator session writes `decisions.tsv` from them, a line a case with its
+  reason (tab-separated): `J7 notes.md keep-both both edited, on different days`; a case with no line: keep-both,
+  the second renamed `notes (from not-applied).md`. A line naming no case, another word, no reason or a case twice:
+  one line, exit 1, nothing moved.
+- `--apply --session <id>`: every check first (decisions, the map made again equal to the dry run's, every target
+  free, every path at most 259 characters), then the coordinator's lock and `move.pending.json`; a job at a time: its
+  files counted, a journal line (one write, synced), the renames, every file the plan moved checked at its place (a
+  file the person saved under the target meanwhile is counted in one line and stops nothing), a journal line. A run
+  cut short goes on from the journal, a line a kill cut short passed over wherever it stands; nothing is deleted or
+  written over (a rename onto a name that exists is a fault line). A blocked job is left and named last (`left: J7
+  blocked: 3 folders name it`): three folders or more, two names that differ only in case, a name that is a file in
+  one folder and a folder in the other, a target name that cannot start with the id, a fixed folder the person
+  renamed (never renamed back). Faults go to stderr; exit 0, 1, or 3 (STALE). Last, one write of the rows' keys
+  (an archived job's in its archive line, still archived) and the marker `move.done.json`: `folders: moved 15, merged
+  1, in place 0; files 58 before, 58 after; folder keys 16 (2 archived)`. A second run: `nothing to move: 16 jobs have
+  their folder`, nothing written. A home with no folder gets the done marker the same way.
+- After the move a new job gets its fixed folder at once: `build_app_folders.py` makes it and writes its key at the
+  end of the build (`folder keys: 1 written (each new job's own folder)`); another session's write since the build
+  read the records: `folder keys: not written (STALE: ...)`, exit 3, and the next build finds the folder and writes
+  the key.
+- `jobstore`: `st.set_folders({id: name})`, one lock, every check before the first file, then jobs.json, then the
+  month files. A row's `folder` value of another form is kept in its history (`{"until": <day>, "folder": <old>}`).
+
+### Changed
+
+- `build_app_folders.py`, new layout: a row with a valid `folder` is built in that folder at every stage, marker or
+  not (no placing, moving, renaming or stale pass; links go `../` up; the READMEs link `<folder>/overview.md` and say
+  a job's folder stays where it is); `index.json` names it by its name alone (version 1). A stage folder left beside
+  it: `J7: a stage folder is left beside its fixed folder: move_folders.py merges it`. With no done marker (no move
+  ran, or `move-folders/` was deleted) a new job gets a stage folder, and, when rows hold keys, one line says how to
+  bring the marker back. Before any move no row holds a key: every byte as before.
+- `build_app_folders.py`, `fetch_jd.py` and `cheat_sheet.py` (each writes into a job's folder), while
+  `move.pending.json` is there: `<script>: a folder move is under way (apply/move-folders/move.pending.json): nothing
+  written -> move_folders.py --apply`, exit 1 (before: no marker existed).
+- `export_dashboard.py`: a row's fixed folder wins over the index; the cell is `job-applications/J7 Acme - Engineer`;
+  one lags only when gone (its cell then empty, also without an index). `cheat_sheet.py`, `fetch_jd.py`, `track.py
+  get J7 folder` and `records.py show` take the fixed folder; when it is gone, each its own "no folder", never a stage
+  folder in its place: fetch_jd `J7 NO FOLDER (its folder ... is not there: run build_app_folders.py first)`,
+  cheat_sheet its `no keywords.md for step 2 of J7` line, `track.py get` `folder=-`, `records.py show` no `folder:`
+  line. While a move is under way the last two give no folder and say so: `track.py: a folder move is under way
+  (apply/move-folders/move.pending.json): no folder given -> move_folders.py --apply`. `safe` and `id_in` moved to
+  `appview.py`, and the root's own folders of an id (`root_folders`, the find-again rule) live there (one rule each).
+- `build_app_folders.py`: a keyed job whose folder the person renamed at the root is built there, its key unchanged,
+  no second folder: `J7: its folder is at the root under another name: built there; move_folders.py lists it`; a
+  stage folder beside a keyed job, sent or not, one line a job.
+
 ## [0.86.0] - 2026-12-02
 
 The dashboard's top panel laid out: its counts as cards, and the last run's problems folded under the run line. A

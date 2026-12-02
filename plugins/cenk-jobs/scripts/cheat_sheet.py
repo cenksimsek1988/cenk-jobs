@@ -48,16 +48,21 @@ TEMPLATE = os.path.join(HERE, "..", "templates", "cheat-sheet", "index.html")
 
 
 def plain(name):
-    """A folder name as the build's safe() makes it, lower case, for comparing: no character a file name refuses."""
-    return re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)).strip(" .").lower()
+    """A folder name as the build's safe() makes it (appview.safe), lower case, for comparing: no character a file
+    name refuses."""
+    return av.safe(name, 10 ** 6).lower()
 
 
-def job_folder(root, job_id, row_name=""):
-    """The job's application folder: the one the build's index names (appview.py), else, with no index or one that
-    does not name the job, of the folders whose overview.md names this job id: the one whose name is the row's (row_name:
-    "<employer> - <title>", a date before it, the id after it or a cut aside); else the only one; with two or more and
-    none of that name, none, and one line names them. build_app_folders.claimed holds the same rule (the build is a
-    script: it cannot be imported). An overview.md that cannot be read names no job here."""
+def job_folder(root, job_id, row_name="", fixed="", keyed=False):
+    """The job's application folder. A row with a fixed folder (0.87.0; keyed: appview.keyed of its row): that one
+    (fixed: appview.fixed), or none when it is gone (never a stage folder in its place). Else the one the build's
+    index names (appview.py), else, with no index or one that does not name the job, of the folders whose overview.md
+    names this job id: the one whose name is the row's (row_name: "<employer> - <title>", a date before it, the id
+    after it or a cut aside); else the only one; with two or more and none of that name, none, and one line names
+    them. build_app_folders.claimed holds the same rule (the build is a script: it cannot be imported). An overview.md
+    that cannot be read names no job here."""
+    if fixed or keyed:
+        return fixed
     index, problem = av.load_index(root)
     if problem:
         print(av.broken_line(problem), file=sys.stderr)
@@ -219,6 +224,8 @@ def main():
         sys.exit(f"call is a monitor's number (cheat_sheet.py --monitors): got {call!r}")
 
     st = jobstore.open(env)  # a step to come: a live job; PIPELINE unset or missing: {}
+    if st.layout == "new" and av.move_under_way(env, "cheat_sheet"):  # 0.87.0: a folder move cut short
+        sys.exit(av.move_under_way(env, "cheat_sheet"))
     job = st.job(job_id)  # an archived one by the index (0.78.0): it has no step to come
     if job is None:
         sys.exit(f"{job_id} is not in the tracker")
@@ -233,11 +240,13 @@ def main():
     shared = (live.get(job_id) or {}).get("same_as") if isinstance(live.get(job_id), dict) else None
     def row_name(row):
         return f"{(row or {}).get('company', '')} - {(row or {}).get('title', '')}"
-    folder = job_folder(env.path("APPLICATIONS_DIR"), shared, row_name(st.job(shared))) \
+    apps = env.path("APPLICATIONS_DIR")
+    owner = st.job(shared) if isinstance(shared, str) and shared else None
+    folder = job_folder(apps, shared, row_name(owner), av.fixed(apps, owner, st.layout), av.keyed(owner, st.layout)) \
         if isinstance(shared, str) and shared else ""
     where = step_dir(folder, n) if folder else ""
     if not where:
-        folder = job_folder(env.path("APPLICATIONS_DIR"), job_id, row_name(job))
+        folder = job_folder(apps, job_id, row_name(job), av.fixed(apps, job, st.layout), av.keyed(job, st.layout))
         where = step_dir(folder, n) if folder else ""
     source = os.path.join(where, "keywords.md") if where else ""
     if not source or not os.path.isfile(source):

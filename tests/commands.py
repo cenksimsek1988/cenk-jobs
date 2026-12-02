@@ -312,6 +312,13 @@ ROWS = [
     R("make_letter_pdf.py", ["--company", "Acme Corp", "--role", "Engineer", "--body", "{H}/in/posting.md"], (MR,),
       skip="needs Chrome: it prints the letter with headless Chrome"),
     R("migrate_records.py", ["--to", "{W}/migrated"], REC + (L, Q, SE, EC, SR), old=True),
+    # move_folders.py (0.87.0): the dry run, --cases, --apply; each refused on the old layout in one line
+    R("move_folders.py", [], REC + ("job-applications/", "apply/", "in/", "career-records/"), x={"old": 1},
+      bare=False, why="the old layout: one line (migrate it first), nothing written; on the new, the dry run"),
+    R("move_folders.py", ["--cases"], REC + ("job-applications/", "apply/"), x={"old": 1, "new": 1}, d=None,
+      why="the old layout: one line; on the new, no dry run wrote files.tsv before it: one line"),
+    R("move_folders.py", ["--apply", "--session", "local_m1"], REC + ("job-applications/", "apply/"), w=True, v=1,
+      x={"old": 1, "new": 1}, why="the old layout: one line; on the new, no dry run before it (map.tsv): one line"),
     R("profilelib.py", ["home"], (), c="home"),
     R("profilelib.py", ["get", "cenk-jobs", "form_facts"], (), c="get"),
     R("reposts.py", ["{H}/in/search.json"], (T, EC, "in/search.json"), f=0),
@@ -1263,6 +1270,9 @@ SKILL_CALLS = [
     # references/migrate.md (0.85.0): the dry run; the old layout and a first run's folder: one line, exit 1
     K(COORD, "employer.py", "one-verdict", x={"first": 1, "old": 1},
       line=r"one-verdict: this folder is on the old layout"),
+    # references/migrate.md (0.87.0): the folder move's dry run; the old layout: one line, exit 1
+    K(COORD, "move_folders.py", x={"first": 1, "old": 1},
+      line=r"move_folders: the records are in the old layout: migrate_records.py first"),
     K(COORD, "sessions.py", "show"),
     K(COORD, "sessions.py", "stale-handoffs"),
     K(COORD, "sessions.py", "add", "local_ab12", "name=apply-acme"),

@@ -6,6 +6,17 @@ Example: {"J1": {"folder": "pending/2026-11-20 Acme - Engineer", "fingerprint": 
 export_dashboard.py, cheat_sheet.py and fetch_jd.py read a job's stage and steps from the tracker and PIPELINE and
 its folder from the index, never from an overview.md; with no index (a tree an older version built) they read the
 folders as before. An index that cannot be read (half written, another shape) counts as none, and a line says so.
+
+One fixed folder a job (0.87.0): on the new layout a row's "folder" key, the bare name of a folder directly under
+APPLICATIONS_DIR ("J7 Acme - Engineer": fixed_name, the id first), is that job's folder at every stage: made once,
+never renamed or moved. Valid only as valid_folder says; any other value is a row without one. The index names such a
+folder by its name alone (one part). move_folders.py moves a person's stage folders into them and writes the keys; its
+files are in <records>/move-folders/ (move_dir), where move.pending.json stands while a move is under way (the build
+refuses then, and so do fetch_jd.py and cheat_sheet.py: move_under_way) and move.done.json once a move ended (the
+build then makes a new job its fixed folder at once). A row with a valid key is built in its folder and read there
+always, marker or not (keyed); when that folder is gone a reader answers "no folder", never a stage folder. No done
+marker (no move ran, or move-folders/ was deleted): a new job gets a stage folder; the next move run moves it.
+Example: {"J7": {"folder": "J7 Acme - Engineer", ...}}.
 """
 import hashlib
 import json
@@ -67,9 +78,134 @@ def broken_line(problem):
 
 
 def safe_rel(rel):
-    """True for "<stage>/<folder>" under APPLICATIONS_DIR: two parts, no "..", not absolute."""
+    """True for "<stage>/<folder>" under APPLICATIONS_DIR, or a job's fixed folder "<folder>" (0.87.0): one part or
+    two, no "..", not absolute."""
     parts = rel.split("/") if isinstance(rel, str) else []
-    return len(parts) == 2 and all(p and p not in (".", "..") and "\\" not in p and ":" not in p for p in parts)
+    return len(parts) in (1, 2) and all(p and p not in (".", "..") and "\\" not in p and ":" not in p for p in parts)
+
+
+# --- one fixed folder a job (0.87.0) -----------------------------------------------------------------------------------
+UNREAD = "?"  # id_in of an overview.md that is there and cannot be read: no job's, and not free either
+MOVE_DIR = "move-folders"
+PENDING = "move.pending.json"
+DONE = "move.done.json"
+FOLDER_ROOM = 120  # characters kept for what goes inside a job's folder (a step folder and its file, a letter)
+MAX_PATH = 259  # Windows: the longest path a program can open
+
+
+def safe(name, limit=70):
+    """A folder name of a text: each character a file name refuses (and each control character) a space, blanks
+    squeezed, cut at limit, no dot or blank at either end. Example: "Globex: R&D - C#/.NET Lead?" -> "Globex R&D - C#
+    .NET Lead"."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    return name[:limit].rstrip(" .")
+
+
+def id_in(overview):
+    """The job id an overview.md names; "" when there is none or it names none; UNREAD when it is there and cannot
+    be read (a Drive file not on disk, a lock, another encoding)."""
+    if not os.path.isfile(overview):
+        return ""
+    try:
+        with open(overview, encoding="utf-8-sig") as f:
+            m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
+        return m.group(1) if m else ""
+    except (OSError, ValueError):
+        return UNREAD
+
+
+def folder_limit(root):
+    """The longest fixed folder name under root: 70, less when root's own path leaves fewer than FOLDER_ROOM
+    characters inside a folder of 70 under MAX_PATH. Example: a root of 100 characters: 38."""
+    return min(70, MAX_PATH - len(os.path.abspath(root)) - 1 - FOLDER_ROOM)
+
+
+def title_for(job):
+    """The title a folder names: the job's own, else its prepared one (a row with its prep joined)."""
+    return str(job.get("title") or (job.get("prep") or {}).get("title") or "")
+
+
+def fixed_name(job_id, employer, title, limit=70):
+    """A job's fixed folder name: "<id> <employer> - <title>" made safe and cut at limit; the id first, so a cut never
+    loses it and no two jobs share a name. Example: ("J13", "Globex: R&D", "C#/.NET Lead?") -> "J13 Globex R&D - C#
+    .NET Lead"."""
+    return safe(f"{job_id} {employer} - {title}", limit)
+
+
+def valid_folder(job_id, value):
+    """True when a row's "folder" value names a fixed folder of this job: text of one part (no "/", "\\", ":", not
+    "." or ".."), and it starts with the id as safe() gives it and a space. Example: ("J7", "J7 Acme - Engineer")
+    True; ("J7", "pending/J7 Acme") and ("J7", "J71 Acme") False."""
+    if not isinstance(value, str) or not isinstance(job_id, str) or not job_id:
+        return False
+    head = safe(job_id, 10 ** 6) + " "
+    return (value not in (".", "..") and not any(c in value for c in "/\\:") and value == value.strip()
+            and value.startswith(head) and len(value) > len(head))
+
+
+def root_folders(root):
+    """{job id: [folder names]} of the folders directly under root (APPLICATIONS_DIR) that are a job's own: each whose
+    overview.md names an id and whose name valid_folder takes for that id (a fixed folder, under its key's name or
+    the person's). The find-again rule of build_app_folders.py and move_folders.py (one implementation). Example: a
+    folder "J7 Acme - Senior Engineer" whose overview.md names J7 -> {"J7": ["J7 Acme - Senior Engineer"]}."""
+    out = {}
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if name in STAGES + ("not-applied",) or not os.path.isdir(os.path.join(root, name)):
+            continue
+        found = id_in(os.path.join(root, name, "overview.md"))
+        if found not in ("", UNREAD) and valid_folder(found, name):
+            out.setdefault(found, []).append(name)
+    return out
+
+
+def move_dir(env):
+    """<records>/move-folders/: the folder move's files (the folder of jobs.json)."""
+    return os.path.join(os.path.dirname(recordlib.path(env, "jobs")), MOVE_DIR)
+
+
+def move_marker(env, which):
+    """The path of the move's marker: which "pending" (a move under way) or "done" (a move ended)."""
+    return os.path.join(move_dir(env), PENDING if which == "pending" else DONE)
+
+
+def moved_home(env):
+    """True when a folder move ended here (its done marker is there): the build reads every folder key and makes a new
+    job its fixed folder."""
+    try:
+        return os.path.isfile(move_marker(env, "done"))
+    except SystemExit:  # TRACKER unset: no records folder, no move
+        return False
+
+
+def keyed(job, layout="new"):
+    """True when a row holds a valid "folder" on the new layout: its folder is that one, there or not (a reader
+    never takes a stage folder for such a job; the build makes the folder again)."""
+    return layout == "new" and isinstance(job, dict) and valid_folder(job.get("id"), job.get("folder"))
+
+
+def fixed(root, job, layout="new"):
+    """The path of a job's fixed folder when its row's "folder" is valid (valid_folder) and the folder is there under
+    root; "" otherwise, and always on the old layout (a row's folder there is no fixed folder)."""
+    if not keyed(job, layout):
+        return ""
+    path = os.path.join(root, job["folder"])
+    return path if os.path.isdir(path) else ""
+
+
+def move_under_way(env, script, what="nothing written"):
+    """The one line of a script that writes into a job's folder, or gives its path, while a folder move is cut short
+    (its pending marker there: move_folders.py --apply finishes it), "" when none is. build_app_folders.py, fetch_jd.py
+    and cheat_sheet.py end on it, exit 1, nothing written; track.py get and records.py show give no folder and say it
+    (what: "no folder given"). Example: "fetch_jd: a folder move is under way (apply/move-folders/move.pending.json):
+    nothing written -> move_folders.py --apply"."""
+    try:
+        marker = move_marker(env, "pending")
+    except SystemExit:  # TRACKER unset: no records folder, no move
+        return ""
+    if not os.path.isfile(marker):
+        return ""
+    return f"{script}: a folder move is under way ({recordlib.shown(env, marker)}): {what} -> move_folders.py --apply"
 
 
 def folder_of(root, jobs, job_id):

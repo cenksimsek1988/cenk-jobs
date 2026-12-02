@@ -17,6 +17,11 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
 - One verdict (0.85.0): `employer.py one-verdict`, a dry run; show its lines; `--apply` on the person's yes (it backs
   both files up). A listed `differ` or `one entry` needs their `decide "<name>" <exclude|allow>`; a listed `override`:
   the override out of TRACKER_SETTINGS, one `track.py sync`, then that decide (nothing is recorded for an override).
+- One folder a job (0.87.0, after the move): the person's own step. A backup of `APPLICATIONS_DIR` and the records
+  first, Drive's sync paused; `move_folders.py --env <env>` (the dry run); show the person its counts; `--cases`, and
+  a line a case in `<records>/move-folders/decisions.tsv` with their reason (tab-separated: `J7 notes.md keep-both
+  both edited`); `--apply --session <own id>` only on their yes, then `sessions.py unlock <own id>`; then the build.
+  A stop: what its one line says, then the same `--apply` again.
 
 ## The two commands
 

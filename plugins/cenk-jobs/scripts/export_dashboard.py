@@ -380,11 +380,20 @@ def stage_dir_of(job, pipeline):
     return "" if job.get("status") in ENDED_STATUS else "not-applied"
 
 
-def application_folders(root, by_id, pipeline):
+def application_folders(root, by_id, pipeline, fixed=None, gone=()):
     """([(job id, stage folder, folder, parsed overview)], [(job id, stage folder, folder) not counted]): one folder
     per job id. A not-applied folder counts only while the job is neither sent nor ended; of two folders, the one in
-    the stage the records give. A folder without a job id, or of a job the tracker does not know, counts as it is."""
+    the stage the records give. A folder without a job id, or of a job the tracker does not know, counts as it is.
+    fixed (0.87.0): {job id: its fixed folder's name, there under root}: that folder counts first, its stage the one
+    the records give (stage_dir_of); a stage folder of the same job is a second one. gone: the jobs whose fixed folder
+    is not there: a stage folder of theirs gives the overview, never the cell (its folder is "")."""
     found, order = {}, []
+    for job_id, name in sorted((fixed or {}).items()):
+        ov = os.path.join(root, name, "overview.md")
+        want = stage_dir_of(by_id[job_id], pipeline)
+        if want and os.path.isfile(ov):
+            order.append(job_id)
+            found[job_id] = [(want, name, parse(ov), name)]
     for stage_dir in STAGES:
         base = os.path.join(root, stage_dir)
         for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
@@ -395,21 +404,21 @@ def application_folders(root, by_id, pipeline):
             job_id = o["fields"].get("job id") or f"{stage_dir}/{name}"
             if job_id not in found:
                 order.append(job_id)
-            found.setdefault(job_id, []).append((stage_dir, name, o))
+            found.setdefault(job_id, []).append((stage_dir, name, o, "" if job_id in gone else f"{stage_dir}/{name}"))
     chosen, extra = [], []
     for job_id in order:
         folders, job = found[job_id], by_id.get(job_id)
         if job is not None:
             want = stage_dir_of(job, pipeline)
-            extra += [(job_id, s, n) for s, n, _ in folders if s == "not-applied" and want != "not-applied"]
+            extra += [(job_id, s, n) for s, n, _, _ in folders if s == "not-applied" and want != "not-applied"]
             folders = sorted((f for f in folders if f[0] != "not-applied" or want == "not-applied"),
                              key=lambda f: f[0] != want)  # stable: the stage the records give first
         if folders:
             chosen.append((job_id, *folders[0]))
-            extra += [(job_id, s, n) for s, n, _ in folders[1:]]
+            extra += [(job_id, s, n) for s, n, _, _ in folders[1:]]
     stage_order = list(STAGES)
     chosen.sort(key=lambda c: (stage_order.index(c[1]), c[2]))
-    return [(job_id, stage_dir, f"{stage_dir}/{name}", o) for job_id, stage_dir, name, o in chosen], extra
+    return [(job_id, stage_dir, rel, o) for job_id, stage_dir, name, o, rel in chosen], extra
 
 
 def own_line(env, fault):
@@ -437,7 +446,9 @@ def records_view(env, st, index):
         if (sent or label) and job["id"] not in taken:  # one id on two rows: the first row, as the build takes it
             taken.add(job["id"])
             stage_dir, lines = rec.overview(company, job)
-            rel = (index.get(job["id"]) or {}).get("folder", "")
+            # A row's own fixed folder wins (0.87.0, the record); else the index's entry.
+            rel = job["folder"] if st.layout == "new" and av.valid_folder(job["id"], job.get("folder")) else \
+                (index.get(job["id"]) or {}).get("folder", "")
             chosen.append((job["id"], stage_dir, rel, parse_lines(lines)))
     stage_order = list(STAGES)
     chosen.sort(key=lambda c: (stage_order.index(c[1]), c[2] == "", c[2].rsplit("/", 1)[-1], c[0]))
@@ -450,8 +461,10 @@ def index_checks(root, chosen, index):
     the index does not name, which are not on the page. Example: "folders not in the index: 1 (not on the page):
     pending/Acme - Engineer -> build_app_folders.py, or move them"."""
     out = []
+    # A fixed folder (one part, 0.87.0) lags only when it is gone: it is in no stage folder.
     lag = sum(1 for job_id, stage_dir, rel, _ in chosen
-              if not rel or not os.path.isdir(os.path.join(root, *rel.split("/"))) or rel.split("/")[0] != stage_dir)
+              if not rel or not os.path.isdir(os.path.join(root, *rel.split("/")))
+              or ("/" in rel and rel.split("/")[0] != stage_dir))
     if lag:
         out.append(f"{lag} jobs changed since the last build of the folders -> build_app_folders.py")
     named = {v["folder"] for v in index.values()}
@@ -873,7 +886,10 @@ def build(env, now, calendar=None, cap=None, log=False):
             checks += index_checks(root, chosen, index)
     if index is None:
         checks += [av.broken_line(problem)] if problem else []
-        chosen, extra = application_folders(root, by_id, pipeline)
+        chosen, extra = application_folders(root, by_id, pipeline, {
+            job_id: job["folder"] for job_id, job in by_id.items()
+            if st.layout == "new" and av.fixed(root, job)},  # each job's fixed folder (0.87.0), when there
+            {job_id for job_id, job in by_id.items() if av.keyed(job, st.layout) and not av.fixed(root, job)})
         counted = {c[0]: c[1] for c in chosen}
         checks += folder_lines(extra, counted, by_id, cap)
         # The stage folder against the records: the page shows a row's stage from its folder.
