@@ -82,6 +82,7 @@ out = env.path("APPLICATIONS_DIR")
 # Every job, ended ones too: a sent job keeps its folder after it ended. PIPELINE unset stops the run, as before.
 ST = jobstore.open(env, unset={"pipeline": jobstore.RAISE})
 data = ST.tracker()  # summary rows: a row's detail (prep, history, ties) is read only for a job the run keeps
+ST.one_verdict()  # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker: one line, nothing built
 pipeline = ST.pipeline("all")
 today = datetime.date.today().isoformat()
 REC = av.Records(env, data, pipeline, ST)  # the overview's head and step lines, the CV and place, from the records
@@ -572,7 +573,7 @@ for company, job in sorted(named_pairs(), key=lambda pair: pair[1].get("id") not
     sent, label = REC.label(company, job)
     if not (sent or label) or job["id"] in built_jobs:  # one id on two rows: the first row's folder only
         continue
-    verdict = company.get("verdict") or job.get("verdict")
+    verdict = ST.verdict(company) or job.get("verdict")  # 0.85.0: the records' on a merged folder
     company, job = full(company, job)
     prep = REC.prep_of(job)
     info = REC.info(job["id"])

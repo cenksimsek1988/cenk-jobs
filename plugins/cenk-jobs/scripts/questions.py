@@ -263,33 +263,56 @@ def asks(tracker, pipeline):
     application goes on, and no time goes into an employer that never answers."""
     import employerlib as el
     rule_set = el.rules(env)
-    out = {}
+    out, memo = {}, {}
     for job in jobs_of(tracker):
         company = job.get("company") or ""  # "company": null counts under ""
         entry = pipeline_entry(pipeline, job["id"]) if job["id"] in pipeline else {}
         if not entry or entry.get("stage") in ENDED_STAGE or is_ended(job.get("status")):
             continue
-        if company in out:
-            out[company]["jobs"].append(job["id"])
+        if company not in memo:
+            memo[company] = ask_of(el, rule_set, company)
+        asked, found = memo[company]
+        if not found:
             continue
-        checks = el.lookup(env, company, facts="flagged")
-        verdict, reasons = el.decide(env, company, checks, rule_set)
-        # "ask": a finding whose level nobody could settle. The verdict stays, so its jobs go on while this waits.
-        if verdict != "discuss" and not (verdict == "allow" and any(r.startswith("ask: ") for r in reasons)):
+        if asked not in out:
+            out[asked] = dict(found[0], more=found[1:], jobs=[job["id"]])
             continue
-        found = []
-        decided = el.decisions_in_force(env, company)[1]  # a category the person decided is never asked again
-        for cat, k in checks.items():
-            s = rule_set["categories"].get(cat)
-            if not el.counts(k) or s is None or cat in decided:
-                continue
-            level = el.level_of(k)  # the second check's own level when there is one
-            if level != "none" and el.act_for(s, level) in ("discuss", "ask"):
-                found.append({"cat": cat, "label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
-                              "source": k.get("source_url", "")})
-        if found:
-            out[company] = dict(found[0], more=found[1:], jobs=[job["id"]])
+        # One ask per employer asked: a unit's middle state joins its group's own ask (0.85.0), each category and
+        # each job once.
+        a = out[asked]
+        have = {a["cat"]} | {m["cat"] for m in a["more"]}
+        a["more"] += [f for f in found if f["cat"] not in have]
+        if job["id"] not in a["jobs"]:
+            a["jobs"].append(job["id"])
     return out
+
+
+def ask_of(el, rule_set, company):
+    """(the employer asked, [{cat, label, level, fact, source}]) for one company of a job in process: its findings
+    the person's rules leave to them, else its middle state (el.middle_ask); [] when nothing is asked."""
+    checks = el.lookup(env, company, facts="flagged")
+    verdict, reasons = el.decide(env, company, checks, rule_set)
+    # "ask": a finding whose level nobody could settle. The verdict stays, so its jobs go on while this waits.
+    if verdict != "discuss" and not (verdict == "allow" and any(r.startswith("ask: ") for r in reasons)):
+        return company, []
+    found = []
+    decided = el.decisions_in_force(env, company)[1]  # a category the person decided is never asked again
+    for cat, k in checks.items():
+        s = rule_set["categories"].get(cat)
+        if not el.counts(k) or s is None or cat in decided:
+            continue
+        level = el.level_of(k)  # the second check's own level when there is one
+        if level != "none" and el.act_for(s, level) in ("discuss", "ask"):
+            found.append({"cat": cat, "label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
+                          "source": k.get("source_url", "")})
+    # 0.85.0, the middle state: discuss because the findings that excluded it were cleared; asked under the entry
+    # that holds it, the answer deciding each category it was excluded for (el.middle_ask); beside the company's own
+    # findings when it holds it itself
+    asked, middle = el.middle_ask(env, company, rule_set)
+    if not found:
+        return asked, middle
+    return company, found + ([m for m in middle if m["cat"] not in {f["cat"] for f in found}]
+                             if asked == company else [])
 
 
 def ended_jobs(tracker, pipeline):
@@ -728,12 +751,15 @@ else:  # record, answer
                 print(call("employer.py", "decide", q["employer"], answer, cat))
             # A decision covers its category: another category of the employer may still exclude it.
             import employerlib as el
-            still = [f["category"] for f in el.excluding(env, q["employer"])] if answer == "allow" else []
+            # a held exclusion (0.85.0) stays too: "when screened"
+            still = [f["category"] or ("" if f["origin"] != "held" else "held")
+                     for f in el.excluding(env, q["employer"])] if answer == "allow" else []
             waiting = [j for j in q.get("jobs", []) if not is_over((jobs.get(j) or {}).get("status")) or
                        (answer == "allow" and not still and (jobs.get(j) or {}).get("status") == "excluded")]
             labels_ = el.rules(env)["categories"] if still else {}
             note = (f"Allowed for {q.get('category_label') or q['category']}; {q['employer']} stays excluded by "
-                    + ", ".join((labels_.get(c) or {}).get("label", c) or "your decision" for c in still) + "."
+                    + ", ".join("when screened" if c == "held" else (labels_.get(c) or {}).get("label", c)
+                                or "your decision" for c in still) + "."
                     if still else
                     f"Allowed: {q['employer']} is cleared by your decision; going on: {titles(waiting)}."
                     if answer == "allow" else

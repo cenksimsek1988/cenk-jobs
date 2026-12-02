@@ -6,7 +6,8 @@
   "properties": {
     "_about": {"type": "string"},
     "version": {"enum": [1], "description": "migrate_records.py (0.80.0) puts it at the top; every reader takes the file with or without it"},
-    "employers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/employer"}}
+    "employers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/employer"}},
+    "one_verdict": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The date employer.py one-verdict merged the folder's verdicts (0.85.0): from then on a company of jobs.json that holds no verdict takes the records'."}
   },
   "$defs": {
     "employer": {
@@ -17,6 +18,13 @@
         "aliases": {"type": "array"},
         "decisions": {"type": "array"},
         "limit": {"type": "object", "description": "The employer's stated application limit (employer.py limit): {max, date, days}."},
+        "held": {"type": "object", "description": "An exclusion no check carries (0.85.0): from screen (track.py sync: an agent's exclusion on the master record) or tracker (employer.py one-verdict); it stands until the person allows the employer as a whole, or every category it names (none named: only the whole allow). Verdict discuss (0.85.0, the middle state): an exclusion that rested on findings of its categories; once they no longer exclude it, the employer is discuss until the person decides. Never shared.",
+                 "properties": {"verdict": {"enum": ["exclude", "discuss"]}, "date": {"type": "string"},
+                                "from": {"enum": ["screen", "tracker"]}, "categories": {"type": "array", "items": {"type": "string"}},
+                                "discuss": {"type": "object", "description": "beside an exclude held: the discuss kind's {date, from, categories}",
+                                            "properties": {"date": {"type": "string"}, "from": {"enum": ["screen", "tracker"]},
+                                                           "categories": {"type": "array", "items": {"type": "string"}}}}},
+                 "required": ["verdict", "date", "from", "categories"]},
         "details": {"type": "object"}
       }
     }

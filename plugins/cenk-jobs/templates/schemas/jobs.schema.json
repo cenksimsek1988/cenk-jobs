@@ -6,8 +6,9 @@
   "properties": {
     "version": {"type": "integer", "enum": [1]},
     "_about": {"type": "string"},
+    "one_verdict": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The date employer.py one-verdict merged the companies' verdicts (0.85.0), written by the save that took their tracker keys out; EMPLOYER_CHECKS holds the same marker, or every reader of a verdict ends in one line. Example: \"2026-12-05\"."},
     "employers": {"type": "object", "additionalProperties": {"type": "object"},
-                  "description": "a company's own keys by its name, in the tracker's order (no name, no jobs)"},
+                  "description": "a company's own keys by its name, in the tracker's order (no name, no jobs); a company merged by employer.py one-verdict (0.85.0) holds no verdict, decided, rule_reasons, override, verdict_found or verdict_history: its verdict is EMPLOYER_CHECKS'"},
     "processes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/held"},
                   "description": "PIPELINE's entries of no job, by their id: a job's process_of may name one"},
     "jobs": {"type": "object", "additionalProperties": {"$ref": "#/$defs/job"}}

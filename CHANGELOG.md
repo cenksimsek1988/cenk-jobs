@@ -6,6 +6,167 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.85.0] - 2026-12-02
+
+One verdict per employer: on a new-layout folder the person merges with `employer.py one-verdict --apply`, a company's
+verdict is the employer records' alone (EMPLOYER_CHECKS), which `track.py`, the workflow's args and the folders read.
+Before the merge every command gives the answers and writes the bytes it gave before (C4 aside).
+
+### Added
+
+- `employer.py one-verdict [--apply]` (the person's one-time step, `references/migrate.md`): a dry run prints `one
+  verdict: 8 companies; 8 rows: 3 equal, 1 held, 0 found again, 1 never checked, 2 one entry, 0 override, 1 differ`
+  (an override name of no company: `8 companies and 1 override name with no company; 9 rows: ...`), then one
+  line per listed employer, names and verdict words only (`held | Omega Co | tracker exclude | records none`, `one
+  entry | Zeta Labs, Zeta Labs Cloud | tracker exclude, allow | records exclude`, `differ | Kappa Co | tracker allow |
+  records exclude`, `found again`, `override`). `--apply`: backups of both files (`.before-one-verdict-<date>.json`),
+  EMPLOYER_CHECKS in one save (each held exclusion, its top `one_verdict`; nothing for an override), then jobs.json in
+  one save (the merged companies' `verdict`, `decided`, `rule_reasons`, `verdict_history` out, by one helper,
+  `employerlib.drop_tracker_keys`, and its own top `one_verdict`); `merged 4; left
+  3 (listed above)`. A cut between the two saves leaves jobs.json unmarked and every company its tracker word (every
+  reader as before); run again, it finishes. On a merged folder a run lists only the companies that still hold a
+  tracker word: `one verdict: 8 companies (4 merged); 4 rows: 0 equal, ...`, the left ones, `nothing to merge`,
+  nothing written. A line's tracker word for a company that holds none: `no company`, `merged` or `no word`. The old
+  layout, no EMPLOYER_CHECKS, a jobs.json with no employers part, or a `verdict_overrides` value that is no [verdict,
+  why] pair (as sync checks it): one line, exit 1.
+- `held` in an employer's entry, two kinds: `{verdict: exclude, date, from: screen | tracker, categories}`, an
+  exclusion no check carries, or the part of a tracker exclude the records do not carry; `{verdict: discuss, ...}`, the
+  middle state below; both: the exclude kind with a `discuss` part `{date, from, categories}`. `decide` reads it after
+  the person's whole decision: it stands until the person allows the employer as a whole, or every category it names
+  (none named: only the whole allow). Its reason: `held: exclude from the screen of 2026-12-01`. It sets no opinion,
+  and the usage report and `merge --from-checks` carry the verdict without any held that counts for the name, its own
+  or its group's. Schemas: `held`, the top `one_verdict` of both files; jobs.json's employers name the keys a merged
+  company lacks.
+
+### Changed
+
+Which jobs get prepared or checked (each pinned by its check in `tests/run.sh`, section 0.85.0):
+
+- Merged folder, a screen's exclusion on the master record whose checks do not exclude: `track.py sync` writes it into
+  the records as held (from screen), so `recheck-running` keeps it excluded and the workflow no longer fit-checks it
+  (`workflow_args.py` leaves it out), the Excluded tab lists it ("when screened") and `export_dashboard.py --check`
+  names its jobs. Example: `excl-screen:Acme Corp` exclude, defence clear: `check "Acme Corp"` exclude (before: allow
+  after `recheck-running`, the tracker exclude). Checks "0.85.0 case 1", "the prepared set" (Tau Co, Upsilon Co).
+- The one rule for WHEN a tracker exclude leaves jobs.json (`employerlib.may_take_out`; the merge, `track.py sync`,
+  `employer.py decide`'s settle): only onto something that keeps the employer excluded without help from a finding
+  (the middle state, (iii), aside), or by this command's own lifting decision: (i) the person's whole exclude in
+  force, or their category excludes the exclude's reasons name, each still in force; (ii) a held exclusion that
+  stands now (the name's own or its group's), kept and widened by the exclude's own cause (its `rule_reasons`'
+  categories, none named for a screen's on the master record), or that cause written as one; (iii) the middle
+  state below; (iv) this command is `decide <name> allow <category>`, the category is one the exclude names, and the
+  person's allows cover every one it names; and a whole `decide` typed under their whole allow. Else it keeps its
+  word, listed `differ` (their whole allow in force; a cause their allows lift). A held that would not stand is never
+  written; the merge writes one held per entry, widened also at write time; one helper takes the keys out
+  (`employerlib.drop_tracker_keys`, called by the merge and the settle) and its guard asks again: the person's whole
+  exclude or an exclude kind that stands (a finding is no reason, the middle state's own condition aside), else the
+  keys stay with one line. Examples: Beta Ltd
+  (tracker exclude, records discuss) held at the merge: the workflow leaves it out; a screen's exclude beside a
+  flagged defence check, then `decide Vexa Co allow defence`: still excluded; Maple Co, a whole allow, a later
+  screen's exclude, `exclude climate` then `allow climate`: still excluded; Fir Co, climate allowed before the merge,
+  a defence finding cleared after it: still excluded; a unit out on its group's held keeps it with an entry of its
+  own, also one marked `--group` (Teak Cloud, Yew Cloud); two names of one employer with no entry at the merge share
+  one widened held (Elm Inc, Elm). The held of every group entry that covers a name counts, each judged by its
+  holder's own decisions, never a group's that covers the holder (Sumac and Sumac Cloud for Sumac Cloud Labs; Wych
+  Cloud's held stands after `decide Wych allow --group`); a unit's own held is lifted only by decisions on the unit
+  itself (Hemlock Cloud: `decide Hemlock allow --group` leaves it excluded). The guard checks the reason it is given:
+  the middle state only where every category named is excluded by the records now, a lifted decision only where it is
+  in force, a whole decision only when typed now. Checks "every row of the table", "a tracker exclude's own cause
+  stays held", "a category allow never settles a tracker exclude it does not lift", "the prepared set", "a wrong
+  out (a test double)", "no script writes or removes a company's tracker keys".
+- Merged folder, the middle state: an exclusion that rests on findings (a tracker exclude whose named categories the
+  records exclude by, at the merge, and a rules exclude of sync) leaves a held of verdict `discuss` for those
+  categories. Once they no longer exclude it (cleared, taken back by a shared-list update, the rule changed) and the
+  person decided nothing since, the employer is `discuss`: its jobs are prepared and sent again, and once one of them
+  has a process (it answered with a hiring step, as for any discuss employer) it is on the Questions page, "Allow, or
+  exclude?", with the reason `held: was excluded for Defence (tracker, 2026-12-02); that finding no longer excludes
+  it: allow, or exclude?` (`employerlib.middle_ask`, read by questions.py and by the dashboard with no Questions
+  file; a unit in its group's middle state is asked under the group's name, so the answer lifts it, in the group's
+  one ask; a category the holder allowed is asked no more). Their whole
+  allow, or their allow of every category it names, lifts it; their exclude excludes. One entry with both kinds: one
+  `held`, the exclude kind with a `discuss` part. Example: Rowan Co, defence flagged, merged, then defence clear:
+  `check` discuss (before: the tracker's exclude stayed). Checks "every row of the table" (Rowan Co, Olive Co, Oak
+  Co, Poplar Co, Quince Co), "a cleared finding gives discuss", "one entry, both kinds", "the dashboard with no
+  Questions file", "a unit in its group's middle state", "a group's held never reaches the usage report", "the
+  middle state's ask leaves out a category the holder allowed", "a unit's middle state joins its group's own ask".
+- Merged folder, `employer.py decide "<name>" allow <category>`: an exclusion that rests on that category alone is
+  lifted (the person's own decision), whatever its jobs' archive. Example: Beta Ltd, defence alone (its
+  `rule_reasons`), every job archived: `check` allow, its next found job prepared (before: the tracker kept exclude).
+  With climate excluded by the person too, or a held exclusion with no category: exclude. Check "0.85.0 case 3". A
+  merged company: EMPLOYER_CHECKS alone is written. A company the merge left with a word of that name's keys: each
+  is settled, one line and one save of jobs.json, or keeps its word by the rule above; one an override touches is
+  never settled: its keys stay, one line (take the override out of the settings, one `track.py sync`, then decide);
+  a whole exclude typed on it excludes it at once by the records, its keys wait. An older label's word (`verifying`,
+  `incomplete`, `uncertain`: none of `employerlib.ATTACHED_WORDS`) is settled by a whole decision alone: a category
+  decision keeps it, one line; sync attaches nothing to a company with such a word whose records say exclude.
+  Example: Thuja Co `verifying`, `exclude climate`, `allow climate`: still `verifying`; `decide "Thuja Co" allow`:
+  settled.
+- Merged folder, `decide <name> exclude <category>` and a later `decide <name> allow <category>` cancel out, per
+  category: the employer is back once no category the person excluded is still excluded, `discuss` if another
+  category says discuss by their rules, else allowed; a kept tracker word stays kept. Example: Spruce Co, `exclude
+  climate`, `allow climate`: allow (before: the tracker's exclude stayed until the whole allow). An exclude that rests
+  on their category decision alone leaves no held when a screen result meets it in a sync (Larkspur Co); a screen's
+  own exclusion on the master record still does (Lupin Co). Checks "every row of the table" (Spruce Co, Thorn Co,
+  Thuja Co, Larkspur Co, Lupin Co; Alder Co: a reason naming a category the person allowed since is no decision).
+- Every folder (C4): an entry with no finding (flagged or clear, its own or its group's), no decision and no held
+  exclusion is never checked: one made by `limit`, `environment`, `import-tracker`'s unknowns or `recheck-running`
+  alone. `employer_lookup.py` looks it up (before: "known") and the cheap check may run; `workflow_args.py` gives it
+  no `verdict`; `check --brief` counts it never checked. Example: `limit Initech 3`: `check Initech`
+  `"never_checked": true`. Check "0.85.0 case 4".
+- The merge and overrides: a company an override touches (TRACKER_SETTINGS' `verdict_overrides` or
+  `exclude_overrides` names it, or its keys hold `override`; a `verdict_found` alone is an ordinary key, since sync
+  restores it only beside `override`) is never merged and never settled:
+  listed `override`, it keeps every tracker key and works as before the merge; nothing is recorded for any override,
+  an exclude one included, nor for one that names no company. Examples: Epsilon Co, Kappa Co, Laurel Co and Ash Co
+  (an allow over a tracker exclude: taken out of the settings later, the exclude comes back as before), Willow Co,
+  Lime Co (a category decide does not settle it), Zed Co (an override taken out of the settings before the merge,
+  no sync since: still listed). The person settles one: the override out of the settings, one `track.py sync`, then
+  `decide "<name>" <exclude|allow>` or the next `one-verdict`. Checks "overrides at the merge and at sync", "every row
+  of the table".
+- Merged folder, `track.py sync`: an override naming a merged company unlike the person's decision in force (or with
+  none) is applied as before the merge: the company holds its tracker word again, with one line, exit 0; one equal to
+  the decision needs nothing. A run whose verdict is stricter than the records' (an exclude they do not give: the
+  person's whole allow against a screen's exclusion), or one from an older screen label, keeps the company's tracker
+  word too: `one verdict: Acme: kept in jobs.json as exclude (the records say allow): employer.py one-verdict lists
+  it`. Where the records are the stricter, they stand (the job is not attached).
+- Merged folder (jobs.json's `one_verdict`) whose EMPLOYER_CHECKS is missing, unreadable or holds no marker (put back
+  from its backup, an older synced copy): `track.py sync`, `show` and `summary`, `workflow_args.py`,
+  `build_app_folders.py`, `export_dashboard.py` and `employer.py decide` and `one-verdict` end in one line, exit 1,
+  before any write: `apply/jobs.json says its verdicts were merged on 2026-12-01 (employer.py one-verdict), but
+  apply/employer-checks.json holds no one_verdict (a copy from before the merge): put EMPLOYER_CHECKS back from its
+  last good copy, or put jobs.json back from its .before-one-verdict backup and run employer.py one-verdict --apply
+  again: nothing written` (sync on an unreadable file: its own read's line, as before). `track.py queue` reads no
+  verdict and goes on (an unreadable EMPLOYER_CHECKS ends it in its own read's line, as before). jobs.json put back
+  from its backup alone: not merged, each company its tracker word, the records stricter or equal (their held
+  exclusions). Check "jobs.json's own marker".
+
+Printed words, merged folder only:
+
+- A company's word `clear` prints `allow` (summary, show, sync's `verdicts:` line, company.md's "Screening verdict"),
+  so each folder of a merged company is built once more (its fingerprint holds the company's keys).
+- `track.py summary`: a merged company's why is the records' excluding reasons (`exclude: Defence (direct): Beta
+  makes radar`, the person's decision, or `held: exclude from the tracker of 2026-12-01`), else its screen's hits
+  (before: rule_reasons).
+- `track.py show`: a found-again company's verdict is the records' (`"verdict": "exclude"`, before null).
+- `employer.py check` and `--brief`: the held reason; a job excluded by `--record` for it: `employer excluded: when
+  screened`.
+
+### Tests
+
+- A check bound to 1 Dec 2026 failed from 2 Dec on every tree ("0.81.0 documents folders: moves that fail"): its step
+  date is 2099-12-01 now.
+- Check "no script writes or removes a company's tracker keys outside the listed places": every form (a
+  subscript write, pop, del, update, setdefault, either quote, a key from a variable, clear(), a company dict built
+  again, update( of a company with any dict), each allowed line by its file and exact text, once; "the tracker-keys
+  grep names a line of each form" plants one line of each form in a copy.
+
+### Fixed
+
+- An employer found again with no tracker row (case 2): on a merged folder it comes back with the records' verdict
+  (`track.py show`, the attach, the queue); before, a new company had none, and a fit for it was prepared and queued
+  although the person had excluded it. Check "0.85.0 case 2".
+- An entry nobody checked (case 4): it answered "known", so it was never looked up or checked; now it is never
+  checked (above).
+
 ## [0.84.0] - 2026-12-01
 
 The write cut between a prep file and jobs.json: a write of jobs.json with other records is one step under one lock,

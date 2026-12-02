@@ -59,7 +59,8 @@ VERSION = 1
 PREP_DIR = "prep"
 PREP_PATH = re.compile(rf"{PREP_DIR}/([A-Za-z0-9._-]+)\.json")  # fullmatch only
 STYLE = (2, "\n", True)  # what recordlib writes for a new file: indent 2, LF, a final newline
-JOBS_TOP = ("version", "_about", "employers", "processes", "jobs")
+# one_verdict (0.85.0): the date employer.py one-verdict merged the companies' verdicts into EMPLOYER_CHECKS
+JOBS_TOP = ("version", "_about", "one_verdict", "employers", "processes", "jobs")
 PREP_TOP = ("version", "id", "prep", "job", "_split")
 # The stored row's keys (closed). Beside design 15's list: company, a {companies} job's own company key (track.py
 # set company=), beside its employer; login, an older row's wait site (trackerlib.login_of reads it on the row).
@@ -227,6 +228,9 @@ def jobs_fault(data, shown):
     extra = [k for k in data if k not in JOBS_TOP]
     if extra:
         return f"{shown}: {extra[0]} is no part of this plugin's jobs file ({', '.join(JOBS_TOP)}): {fix}"
+    if "one_verdict" in data and not (isinstance(data["one_verdict"], str)
+                                      and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["one_verdict"])):
+        return f"{shown}: one_verdict is {json.dumps(data['one_verdict'])[:40]}, not a date: {fix}"
     for part in ("jobs", "employers", "processes"):
         if part not in data:
             if part == "jobs":

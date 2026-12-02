@@ -245,6 +245,9 @@ def employer_view(env):
                 item = {"label": s.get("label", cat), "level": level, "fact": k.get("fact", ""),
                         "src": k.get("source_url", "")}
                 (asks if act == "discuss" else warns if act == "warn" else []).append(item)
+            if verdict == "discuss" and not asks:  # 0.85.0, the middle state: as questions.py asks (el.middle_ask)
+                asks = [{"label": a["label"], "level": a["level"], "fact": a["fact"], "src": a["source"]}
+                        for a in el.middle_ask(env, company, rule_set)[1]]
             memo[company] = (verdict, asks, warns)
         return memo[company]
     return view
@@ -841,6 +844,7 @@ def build(env, now, calendar=None, cap=None, log=False):
     # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
     st = jobstore.open(env)  # PIPELINE unset or missing: {}
     tracker = st.tracker(scope="all")
+    st.one_verdict()  # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker: one line, nothing written
     stored = st.pipeline("all")
     # A same_as that is no job id (a list: a hand edit) names no entry, as trackerlib.pipeline_entry reads it: every
     # reader below takes it so (seen: a TypeError ended the export); records.py check reads the record as stored.

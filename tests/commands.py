@@ -21,7 +21,8 @@ A row: s the script, c its command word ("" for none), a the arguments (with the
 (an env key of a record, or a path under the home; TRACKER reads jobs.json on the new layout, PIPELINE nothing), w it
 writes a record, p it prints; n the place in a of a number or a date, f of a path it reads, v of a flag that takes a
 value, d of the argument the "last dropped" case drops (None: it needs none); x the exit code of its own call on the
-made-up home (not 0: the reason in a comment); pre the calls that make its state first; old: the old layout only;
+made-up home (not 0: the reason in a comment), or {layout: code} (old, new; 0 when not named); pre the calls that make
+its state first; old: the old layout only;
 stdin what it reads there; skip the reason it is left out. "{H}" in an argument is the case's home, "{W}" a folder
 of its own. A new command of a script is a new row: the table check fails without one.
 
@@ -183,6 +184,8 @@ ROWS = [
       (EC, CL), w=True, n=2),
     R("employer.py", ["decide", "Gamma Inc", "allow"], (T, EC, CL), w=True),
     R("employer.py", ["limit", "Acme Corp", "2"], (T, EC, CL), w=True, n=2),
+    R("employer.py", ["one-verdict"], (T, EC), x={"old": 1},
+      why="the old layout: one line (migrate it first), nothing written; on the new, the dry run"),
     R("employer.py", ["repair-clear"], (EC,)),
     R("employer.py", ["import-tracker"], (T, EC, CL), w=True, old=True),
     R("employer.py", ["merge", "--into", "{H}/in/merged.json", "{H}/in/report.json"], ("in/report.json",), f=3),
@@ -753,6 +756,13 @@ def report(found, ran, began):
     return 1 if found else 0
 
 
+def exit_of(row, layout):
+    """The exit code of a row's own call on a layout: x, or x's value for the layout when x is {layout: code} (0.85.0:
+    employer.py one-verdict ends 1 on the old layout, 0 on the new)."""
+    x = row["x"]
+    return x.get("old" if layout.startswith("old") else "new", 0) if isinstance(x, dict) else x
+
+
 def live(layout="old"):
     """The rows a layout runs: every row on the old layout; on the new, those that read the tracker."""
     only = os.environ.get("COMMANDS_ONLY", "").split(",")  # COMMANDS_ONLY=<script>,...: those rows (while fixing)
@@ -899,8 +909,9 @@ def own_call(scripts, work, base, row, layout, plain):
             log = os.path.join(case.root, "audit.json")
             code, out, err = case.run(row["s"], row["a"], env_arg=row["e"], stdin=row["stdin"], audit=log)
             plain[(layout, id(row))] = (code, norm(out, case.home))
-            if traced(out, err) or code != row["x"]:
-                return [f"{label(row)} | its own call ({layout}) | exit {code}, not {row['x']}: {last_line(out, err)}"]
+            if traced(out, err) or code != exit_of(row, layout):
+                return [f"{label(row)} | its own call ({layout}) | exit {code}, not {exit_of(row, layout)}: "
+                        f"{last_line(out, err)}"]
             try:
                 with open(log, encoding="utf-8") as f:
                     opened = json.load(f)
@@ -946,7 +957,7 @@ def file_case(scripts, work, base, row, layout, token, name, plain):
             # leaves a broken line out (0.81.1), and the command then ends for its own reason, in a line. One that
             # did as its own call did needed no such file.
             same = (code, norm(out, case.home)) == plain.get((layout, id(row)))
-            said = line if code != row["x"] else out + "\n" + err
+            said = line if code != exit_of(row, layout) else out + "\n" + err
             lenient = name == "missing" or path.endswith(".jsonl")
             if code != 0 and not same and not (lenient and line) and not names_it(said, path, token):
                 return [f"{label(row)} | {what} | exit {code}, a last line that names no file: {line[:140]}"]
@@ -1247,6 +1258,9 @@ SKILL_CALLS = [
     K(COORD, "run.py", "prompt"),
     K(COORD, "export_dashboard.py", "--check"),
     K(COORD, "records.py", "state", "--write"),
+    # references/migrate.md (0.85.0): the dry run; the old layout and a first run's folder: one line, exit 1
+    K(COORD, "employer.py", "one-verdict", x={"first": 1, "old": 1},
+      line=r"one-verdict: this folder is on the old layout"),
     K(COORD, "sessions.py", "show"),
     K(COORD, "sessions.py", "stale-handoffs"),
     K(COORD, "sessions.py", "add", "local_ab12", "name=apply-acme"),

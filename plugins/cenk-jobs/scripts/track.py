@@ -330,7 +330,7 @@ WAIT_KIND = {"account-needed": "account", "needs-person": "person", "needs-captc
 # A prepared fit the sync's queue lines list: pending, and to-apply (queue --plan's batch, 0.68.0), alike.
 PLANNED = ("pending", "to-apply")
 # The employer verdicts whose prepared jobs sync attaches (a verdict_overrides entry of another holds them).
-OPEN_VERDICTS = ("clear", "allow", "discuss")
+OPEN_VERDICTS = el.ATTACHED_WORDS  # ("clear", "allow", "discuss"): one place, employerlib (0.85.0)
 
 
 def load():
@@ -922,6 +922,24 @@ def log_funnel(journals, counts):
           f"{row['quick_stops']} of {row['quick_runs']}")
 
 
+def overridden(data, overrides, exclude_overrides):
+    """On a merged folder (0.85.0): {name: (the override's word, the records' word)} of each company that
+    holds no "verdict" and that an override in TRACKER_SETTINGS names unlike the person's whole decision in force
+    (exclude_overrides: exclude; verdict_overrides allow or clear: allow; any other word, or no decision: unlike). Such
+    a company takes the override as before the merge (its tracker word again), with one line; one equal to the
+    decision needs nothing."""
+    out = {}
+    for company in data["companies"]:
+        name = company.get("name", "")
+        if "verdict" in company or (name not in overrides and name not in exclude_overrides):
+            continue
+        want = el.override_word(overrides, exclude_overrides, name)
+        whole = el.decisions_in_force(env, name)[0]
+        if not whole or whole["verdict"] != {"exclude": "exclude", "allow": "allow", "clear": "allow"}.get(want):
+            out[name] = (want, st.verdict(company))
+    return out
+
+
 def sync(journals):
     every = "--all" in journals  # every pending job's line, as before 0.64.0
     no_funnel = "--no-funnel" in journals  # tune.py winner: its fit results are no run of the funnel
@@ -943,24 +961,82 @@ def sync(journals):
     overrides = rules.get("verdict_overrides", {})
     exclude_overrides = rules.get("exclude_overrides", {})
     # Checked once, before any employer is judged: a value that is no [verdict, why] pair ended the run in a traceback
-    # after every employer, nothing saved.
-    for name, value in (overrides.items() if isinstance(overrides, dict) else [("", overrides)]):
-        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value)):
-            sys.exit(f"TRACKER_SETTINGS sync.verdict_overrides {name!r}: not a [verdict, why] pair: nothing was changed")
+    # after every employer, nothing saved (employer.py one-verdict checks them by the same rule).
+    fault = el.override_fault(overrides)
+    if fault:
+        sys.exit(fault)
     load()
     data = st.tracker(expanded=True)  # every detail merged: sync reads hits and ties and writes prep
     global NOTE
     NOTE = note_key(data)  # the dispatch below sets it only for the other commands
     if not st.company_shape:  # the tracker's shape; the new layout: jobs.json has an employers part (0.79.0)
         sys.exit("sync works on the {companies: [...]} tracker, where screening verdicts belong to companies")
+    one = st.one_verdict()  # 0.85.0: a folder employer.py one-verdict merged
     # The new layout's archived jobs (0.79.0), from the index alone: they count as the old tracker's ended rows do (a
     # found one is known; a sent one counts against an employer's limit). None on the old layout.
     archived = st.archived()
     merge_found(data, [tuple(x) for x in rules.get("merge", [])], archived, st.found_fault)
+    # A merged company an override names unlike the person's decision (one this run added too) takes it as before the
+    # merge: its tracker word again, one line.
+    forced = overridden(data, overrides, exclude_overrides) if one else {}
     done = results(journals)
     names = {c["name"] for c in data["companies"]}
     categories = list(el.rules(env).get("categories") or {}) or list(el.CATEGORIES)
     attached = set()  # the employers whose prepared jobs this run attached
+    # 0.85.0: merged companies this run gave a tracker word again: (name, the run's word, the records')
+    kept = [(name, want, records) for name, (want, records) in forced.items()]
+
+    def merged(company):
+        """A company whose verdict is the records' alone: the folder is merged, the company holds no "verdict" and no
+        override unlike the person's decision names it."""
+        return one and "verdict" not in company and company.get("name") not in forced
+
+    def state(company):
+        """The company's verdict as the loop reads it: its tracker word (unmerged), else the records' (st.verdict)."""
+        return st.verdict(company) if merged(company) else company.get("verdict")
+
+    def word(company, default):
+        """The verdict a line or the queue names: the tracker's (default when it holds none), else the records'."""
+        return (state(company) or default) if merged(company) else company.get("verdict", default)
+
+    def stopped(company):
+        """Whether the run attaches nothing to the company: its verdict is exclude; on a merged folder (0.85.0)
+        also a kept older label's word (verifying, incomplete, uncertain) whose records say exclude (example: the
+        person's category exclude holds it until their whole allow)."""
+        now = state(company)
+        return now == "exclude" or (one and "verdict" in company and now not in OPEN_VERDICTS + (None, "")
+                                    and st.verdict({"name": company["name"]}) == "exclude")
+
+    def put_verdict(company, verdict, older=False, **keys):
+        """The run's verdict for a company, with its keys (None: taken out). Unmerged: into the company, as before.
+        Merged: the records hold it (the el.record calls above), unless the run's is stricter (an exclude the records
+        do not give) or comes from an older screen label (older): then the company keeps that word again, unmerged,
+        and one line says so. A merged write is never dropped in silence. A merged company's exclude goes through the
+        one rule (el.may_take_out): stays merged only onto the person's whole exclude, a held that stands (its own
+        cause, rule_reasons or none for an agent's on the master record, written as one first) or the open case; the
+        guard (el.keys_stay) asks again; else the company keeps its word, one line."""
+        if merged(company) and not older and verdict == "exclude" and env.get("EMPLOYER_CHECKS"):
+            out, found, why = el.may_take_out(env, el.rules(env), company["name"],
+                                              {"rule_reasons": keys.get("rule_reasons")}, "screen")
+            if found:
+                # 0.85.0: an exclusion no check carries is held in the records (case 1); also beside
+                # the records' own, so a later allow of their category does not lift the screen's (it stands).
+                el.record(env, company["name"], verdict="exclude", held=found)
+            guard = el.keys_stay(env, company["name"], why, {"rule_reasons": keys.get("rule_reasons")}) if out else ""
+            if guard:
+                print(guard)  # the guard; it never fires unless may_take_out said out wrongly
+            if out and not guard:
+                return
+        elif merged(company) and not older and verdict != "exclude":
+            return
+        if merged(company):
+            kept.append((company["name"], verdict, state(company)))
+        company["verdict"] = verdict
+        for k, v in keys.items():
+            if v is None:
+                company.pop(k, None)
+            else:
+                company[k] = v
 
     def attach(company):
         """The run's prepared jobs into the employer's, unless the person's verdict_overrides holds its jobs."""
@@ -982,12 +1058,14 @@ def sync(journals):
                 company.pop("hits")
             company.pop("override")
         if name in exclude_overrides:
+            if merged(company):
+                continue  # the person's decision excludes it in the records (one unlike it is in forced: unmerged)
             company["verdict_found"] = company.get("verdict", "")
             company["verdict"] = "exclude"
             company["override"] = exclude_overrides[name]
             company["hits"] = [{"criterion": "override", "finding": exclude_overrides[name]}]
             continue
-        if company.get("verdict") == "exclude" and not newest(done, names, name, screens[:1]):
+        if state(company) == "exclude" and not newest(done, names, name, screens[:1]):
             continue
         x = newest(done, names, name, exclusions)
         screen_at = last_at(done, name, ["excl-screen:"])
@@ -1016,11 +1094,8 @@ def sync(journals):
             by_rules, reasons, _ = el.decide_due(env, name, found)
             # The records keep the verdict from the findings alone; the "discuss" of a due check only holds the jobs.
             el.record(env, name, verdict=el.decide(env, name, found)[0])
-            company["verdict"] = by_rules
-            if by_rules != "allow":
-                company["rule_reasons"] = reasons
-            else:
-                company.pop("rule_reasons", None)  # an earlier run's reasons would hide this verdict's (summary)
+            # an earlier run's reasons would hide this verdict's (summary): taken out with an allow
+            put_verdict(company, by_rules, rule_reasons=reasons if by_rules != "allow" else None)
             if by_rules != "exclude":
                 attach(company)
             continue
@@ -1053,23 +1128,24 @@ def sync(journals):
             if x.get("verdict") != "exclude" and by_rules in ("exclude", "discuss"):
                 # The person's category settings: "exclude" excludes; "discuss" goes on like a warning, and the
                 # person decides only if the employer answers with a hiring step.
-                company["verdict"] = by_rules
-                company["rule_reasons"] = reasons
+                put_verdict(company, by_rules, rule_reasons=reasons)
                 company[ties_key(x)] = x.get(ties_key(x), [])
                 if by_rules == "discuss":
                     attach(company)
                 continue
         if x and x.get("verdict") == "exclude":
-            company["verdict"] = "exclude"
+            # the hits are this verdict's reason, not an earlier run's rules; on a merged company put_verdict holds
+            # the screen's exclusion in the records (el.may_take_out)
+            put_verdict(company, "exclude", rule_reasons=None)
             company["hits"] = x.get("hits", [])
-            company.pop("rule_reasons", None)  # the hits are this verdict's reason, not an earlier run's rules
             continue
         s = newest(done, names, name, screens)
         if not s and not x:
             # Not screened in this run (the funnel screens only where it is needed): the verdict stays as recorded.
-            if company.get("verdict") != "exclude":
+            if not stopped(company):
                 attach(company)
             continue
+        older = bool(s)  # an older screen label's result: a merged company keeps its word (unmerged again)
         if not s:
             s = {"verdict": "allow", "hits": []}
         r = newest(done, names, name, refuters)
@@ -1082,9 +1158,8 @@ def sync(journals):
             # Every company without clear exclusion evidence is allowed; its weaker ties stay noted.
             company[ties_key(x)] = x.get(ties_key(x), [])
             verdict = "clear" if verdict == "clear" else "allow"
-        company["verdict"] = verdict
-        company.pop("rule_reasons", None)
-        if verdict in ("clear", "allow"):
+        put_verdict(company, verdict, older, rule_reasons=None)
+        if verdict in ("clear", "allow") and not stopped(company):
             attach(company)
     # The person's verdict_overrides is the verdict, read last: whatever the run found, and for an employer the run did
     # not check (before, a checked employer's override became "allow", and an unchecked one's was never read). The
@@ -1093,12 +1168,19 @@ def sync(journals):
     for company in data["companies"]:
         name = company["name"]
         if name in overrides and name not in exclude_overrides:
+            if merged(company):  # the person's decision in the records is the override's (else it is in forced)
+                if overrides[name][0] in OPEN_VERDICTS and name not in attached:
+                    attach(company)
+                continue
             company["verdict_found"] = company.get("verdict", "")
             company["verdict"], company["override"] = overrides[name]
             if company["verdict"] in OPEN_VERDICTS and name not in attached:
                 attach(company)
     st.ready()
     st.save_tracker(data)  # rows with a detail file go back to summary rows and their files
+    for name, verdict, records in kept:
+        print(f"one verdict: {name}: kept in jobs.json as {verdict} (the records say {records or 'none'}): "
+              "employer.py one-verdict lists it")
     if MAPPED:
         print(f"platform_key: {MAPPED['platform_key']} outside the list in the prepared files, mapped from platform")
     report_check()  # printed only: the tracker is saved, and nothing of the check is in it
@@ -1112,7 +1194,7 @@ def sync(journals):
     if UNREAD:
         unread_problem(UNREAD, journals)
     mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
-    queue = [(c["name"], j) for c in data["companies"] if c.get("verdict", "") in ("clear", "allow", "discuss", "")
+    queue = [(c["name"], j) for c in data["companies"] if word(c, "") in OPEN_VERDICTS + ("",)
              for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
     reached = el.at_limit(env, flat_jobs(data) + archived) if env.get("EMPLOYER_CHECKS") else {}
@@ -1147,7 +1229,7 @@ def sync(journals):
               "--all, or track.py queue")
     verdicts = {}
     for c in data["companies"]:
-        verdicts[c.get("verdict", "pending")] = verdicts.get(c.get("verdict", "pending"), 0) + 1
+        verdicts[word(c, "pending")] = verdicts.get(word(c, "pending"), 0) + 1
     print("verdicts:", verdicts, "| queue:", len(queue))
 
 
@@ -2007,7 +2089,8 @@ elif cmd == "show":
     for company, job in hits:
         row = {"company": company.get("name", "")}
         if is_company_shape(data):
-            row["verdict"] = company.get("verdict")  # the company's screening verdict, which a job's own row lacks
+            # the company's screening verdict, which a job's own row lacks; on a merged folder the records' (0.85.0)
+            row["verdict"] = st.verdict(company)
             if company.get(DETAILS):
                 row["company_details"] = company[DETAILS]
         # Without --full the row is the summary on every shape: an unsplit row holds its prep and history too. What
@@ -2324,20 +2407,29 @@ elif cmd == "list":
             # A row with no id shows "-" (records.py check names it); the other rows as before.
             print(f"{job.get('id') or '-':8} {job.get('status', ''):15} {company.get('name', '')[:28]:28} "
                   f"{title_of(job)[:50]}")
-elif any(c.get("verdict") for c, _ in companies(data)):
-    # A tracker with screening verdicts: counts by verdict and status, then each company left out and why.
-    counts = collections.Counter((c.get("verdict", "pending"), j.get("status", "")) for c, j in companies(data))
+elif any(st.verdict(c) for c, _ in companies(data)):
+    # A tracker with screening verdicts: counts by verdict and status, then each company left out and why. On a merged
+    # folder (0.85.0) a company that holds no verdict counts by the records' (st.verdict; none: pending).
+    def verdict_of(company):
+        return (st.verdict(company) or "pending") if "verdict" not in company and st.one_verdict() \
+            else company.get("verdict", "pending")
+    counts = collections.Counter((verdict_of(c), j.get("status", "")) for c, j in companies(data))
     for (verdict, status), n in sorted(counts.items()):
         print(verdict, status, n)
     for company in data.get("companies", []):
-        if company.get("verdict") in ("exclude", "uncertain", "incomplete"):
+        if verdict_of(company) in ("exclude", "uncertain", "incomplete"):
+            merged = "verdict" not in company
             company = expand_company(PATH, company)  # a split row keeps its hits in the detail file
             # The verdict's own reason: the person's override, the rules' reasons (sync writes rule_reasons for a
-            # category setting), else the screen's hits.
-            why = company.get("override") or "; ".join(str(r) for r in company.get("rule_reasons") or []) \
+            # category setting), else the screen's hits. A merged company: the records' reasons that exclude (a
+            # finding's category and fact, or the person's decision), else the screen's hits.
+            rules_why = [r for r in (st.records_view(company["name"]) or {}).get("reasons", [])
+                         if r.startswith(("exclude: ", "the person decided exclude", "held: "))] if merged else []
+            why = company.get("override") or "; ".join(str(r) for r in company.get("rule_reasons") or rules_why) \
                 or "; ".join(f"{h.get('criterion', '')}: {str(h.get('finding', ''))[:110]}"
                              for h in (company.get("hits") or [])[:2] if isinstance(h, dict))
-            print("  ", company["verdict"].upper(), company["name"], "-", why)
+            print("  ", verdict_of(company).upper() if merged else company["verdict"].upper(), company["name"], "-",
+                  why)
 else:
     counts = collections.Counter(j.get("status", "") for _, j in entries(data))
     for status in list(STATUSES) + sorted(set(counts) - set(STATUSES)):

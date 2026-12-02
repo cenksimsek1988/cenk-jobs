@@ -32,7 +32,8 @@ st.title(row)               the job's own title, else the prepared one (track.py
 st.job(job_id)              its flat row, None when the tracker has none
 st.pipeline(scope="live")   PIPELINE as loaded
 st.known()                  one small dict a job (KNOWN), from the rows and PIPELINE
-st.verdict(name)            the company's verdict in the tracker; None on a {jobs} tracker
+st.verdict(company)         a company's verdict (a form company, or a name): its "verdict" in the tracker; None on a
+                            {jobs} tracker (0.85.0: the one reader; see the new layout's below)
 st.layout, st.note_key, st.company_shape: "old"; trackerlib.note_key; trackerlib.is_company_shape
 records_dir(env)            the folder of TRACKER, for the files kept beside it (searches.json, apply-ledger.jsonl)
 
@@ -71,7 +72,10 @@ st.known()            the live rows' dicts, then the archived jobs' from archive
 st.archived()         the archived jobs' known() dicts alone (the index); [] on the old side
 st.job(id)            the live flat row, else the archived one: the index names its month file, that one is read
 st.find(id)           the live row; an archived job is taken back first, in memory (its month file by the index)
-st.verdict(name)      the company's verdict in jobs.json's employers part
+st.verdict(company)   the company's verdict in jobs.json's employers part; on a folder employer.py one-verdict merged
+                      (st.one_verdict(): EMPLOYER_CHECKS' top "one_verdict", 0.85.0) a company that holds no "verdict"
+                      gives the employer records' (check_view; None for one nobody checked). Example: Acme, merged, a
+                      decision exclude in the records: st.verdict -> "exclude"
 st.files(kinds, id)   the job's prep file, then jobs.json for tracker and pipeline, recordlib.path for the others
 st.base()             jobs.json's fingerprint; layout "new", note_key "outcome", company_shape: jobs.json holds an
                       employers part (0.79.0; the twin of a {jobs} tracker has none: sync refuses it, as a {jobs} one)
@@ -89,7 +93,8 @@ st.save_tracker(data) sync's write (0.79.0), one file, one base: each job of dat
                       job data lacks stays; no other row moves); each company's own keys into the form; then save
 Every write (0.79.0) also writes the form companies' own keys (every key but name, jobs, details) into jobs.json's
 employers part where they differ: a new company last, the part's order kept, a company with no job kept. So
-employer.py decide writes a company's verdict and decided there, as it writes them into an old tracker.
+employer.py decide writes a company's verdict and decided there, as it writes them into an old tracker (on a merged
+folder, 0.85.0: EMPLOYER_CHECKS alone, and a company one-verdict left loses its tracker keys).
 st.found_fault(id, added)  the one line's reason a job that comes in may not join (newlayout.id_fault against every
                       id, the archived ones too, and added), "" for none; the old side checks its rows' and PIPELINE's
                       ids alike (0.80.1)
@@ -432,11 +437,49 @@ class Store:
                         "archived": False})
         return out
 
-    def verdict(self, name):
-        tracker = self._load("tracker")
-        if not trackerlib.is_company_shape(tracker):
+    def verdict(self, company):
+        """A company's verdict (0.85.0: the one reader of it). company: a form company, or a name (the first company of
+        that name; None for none, and on a {jobs} tracker). A company that holds "verdict" gives it, as the tracker
+        always did; on a folder employer.py one-verdict merged (one_verdict) a company that holds none gives the
+        employer records' (check_view's verdict; None for an employer nobody checked, as an unscreened company
+        gave)."""
+        if not isinstance(company, dict):
+            tracker = self._load("tracker")
+            if not trackerlib.is_company_shape(tracker):
+                return None
+            company = next((c for c in tracker["companies"] if c.get("name") == company), None)
+            if company is None:
+                return None
+        if "verdict" in company or not self.one_verdict():
+            return company.get("verdict")
+        return self._records_verdict(company.get("name", ""))
+
+    def one_verdict(self):
+        """Whether employer.py one-verdict merged this folder's verdicts: never on the old layout."""
+        return False
+
+    def _records_verdict(self, name):
+        """check_view's verdict for a name, None when nobody checked it (records_view)."""
+        view = self.records_view(name)
+        return None if view is None or view["never_checked"] else view["verdict"]
+
+    def records_view(self, name):
+        """employerlib.check_view of a name (None when EMPLOYER_CHECKS is not set); each name once while the records
+        stay as they are (a write changes their signature: read again), the shared list and the summary read once
+        for every name (0.85.0: track.py summary of 400 merged companies took 3 s more without it)."""
+        import employerlib as el
+        if not self.env.get("EMPLOYER_CHECKS"):
             return None
-        return next((c.get("verdict") for c in tracker["companies"] if c.get("name") == name), None)
+        sig = el.records_signature(self.env)
+        if getattr(self, "_views", {}).get("sig") != sig:
+            self._views = {"sig": sig, "rules": el.rules(self.env), "files": None, "names": {}}
+        views = self._views
+        if name not in views["names"]:
+            with el.files_once(self.env, *(views["files"] or ())) as files:
+                views["files"] = files
+                views["names"][name] = el.check_view(self.env, name, views["rules"],
+                                                     employers=files[1].get("employers", {}))
+        return views["names"][name]
 
     def archived(self):
         """The known() dicts of the archived jobs (the new layout's index alone); none on the old layout."""
@@ -593,6 +636,7 @@ class NewStore(Store):
         self._keep = set()  # taken jobs written even when unchanged (unarchive)
         self._twice = {}  # job id -> its files: an id on two archive lines (index), never taken back
         self.opened = []  # the month files this store read, in order (the tests count them)
+        self._top = {}  # top keys the next write sets (0.85.0: one_verdict)
 
     def _records(self):
         return os.path.dirname(jobs_path(self.env))
@@ -1026,7 +1070,10 @@ class NewStore(Store):
             keys = {k: v for k, v in company.items() if k not in OWN}
             if part.get(name) != keys and (name in part or keys or company.get("jobs")):
                 part[name] = copy.deepcopy(keys)
-        return data if part == data["employers"] else dict(data, employers=part)
+        out = data if part == data["employers"] else dict(data, employers=part)
+        if any(out.get(k) != v for k, v in self._top.items()):  # 0.85.0: one_verdict, by mark_one_verdict
+            out = dict(out, **self._top)
+        return out
 
     def _write(self, pairs, entries, ids, others=()):
         """(jobs.json's new data, the new fingerprints: jobs.json's, then others') of one write (newlayout.save),
@@ -1072,6 +1119,7 @@ class NewStore(Store):
             else:
                 self._preps[job_id] = content
         self._data["jobs"], self._entries = new, copy.deepcopy(entries)
+        self._top = {}
         if rows:
             self._snap = {j["id"]: copy.deepcopy(j) for _, j in self.pairs()}
         self._staged, self._ready = {}, False
@@ -1169,6 +1217,28 @@ class NewStore(Store):
         tracker; the twin of a {jobs} tracker has none, so sync and tune.py take it as a {jobs} tracker."""
         self._load("tracker")
         return "employers" in self._data["jobs"]
+
+    def one_verdict(self):
+        """Whether employer.py one-verdict merged this folder's verdicts (0.85.0): jobs.json's top "one_verdict", which
+        the save that took the merged companies' tracker keys out wrote. Its EMPLOYER_CHECKS must hold its own marker
+        (written first): missing, unreadable or without one (put back from a backup), the read ends in one line, exit
+        1, before any write (el.merged_fault): its merged companies are never read as unscreened."""
+        self._load("tracker")
+        mark = self._data["jobs"].get("one_verdict")
+        if not mark:
+            return False
+        if getattr(self, "_merged_checked", None) == mark:  # checked once a process (EMPLOYER_CHECKS keeps its own)
+            return True
+        import employerlib as el
+        fault = el.merged_fault(self.env, recordlib.shown(self.env, jobs_path(self.env)), mark)
+        if fault:
+            raise SystemExit(fault)
+        self._merged_checked = mark
+        return True
+
+    def mark_one_verdict(self, day):
+        """employer.py one-verdict: the next save writes jobs.json's top "one_verdict" (day) with its other changes."""
+        self._top["one_verdict"] = day
 
     def save_pipeline(self, pipeline, ids):
         """PIPELINE's changed entries into their rows' process (or processes), then jobs.json: the rows as stored,

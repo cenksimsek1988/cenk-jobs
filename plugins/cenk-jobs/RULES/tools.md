@@ -54,7 +54,8 @@ folder>/job-search.env"`.
   possible match or due recheck, then the counts, and with `--record` the excluded employers' jobs recorded
   excluded. Example: `checked 25: 1 exclude, 1 possible, 2 recheck, 9 never checked`), own, record, environment,
   decide, alias (`--not`), rules, recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the
-  employer's stated application limit), split, repair-clear, import-tracker, merge.
+  employer's stated application limit), split, repair-clear, import-tracker, merge, one-verdict (`--apply`: the
+  person's one-time step, `references/migrate.md`; example: `merged 9; left 3 (listed above)`).
 - `searches.py`: saved searches: add, list, due (a `held:` or `outside the scope:` line whole once a day and when
   new, later one counts line; it keeps the day's held and outside-the-scope lines in `searches-due.json` beside
   the tracker; `due --all`: every line, and `due --all` and `due --json` write nothing), done, fail, sites

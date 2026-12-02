@@ -83,12 +83,28 @@ python -I employer.py decide "<name>" <exclude|allow> [<category>] [--group]
                                                         "Acme Cloud");
                                                         exclude prints the employer's running applications ("running:
                                                         u021 | Engineer | sent 2026-11-14 | stage sent"), each one for
-                                                        the withdrawal question
+                                                        the withdrawal question. On a folder one-verdict merged it
+                                                        writes EMPLOYER_CHECKS only, and settles a company of that
+                                                        name that one-verdict left (its tracker keys go)
 python -I employer.py limit "<name>" <n> [<days>]      the employer's own stated limit on applications (example: "at
                                                         most 3 applications in 90 days" -> 3 90); once its jobs
                                                         submitted in those days reach it, collect_postings.py leaves
                                                         its other roles out and track.py sync holds them; without
                                                         <days> every sent job counts; 0 removes it
+python -I employer.py one-verdict [--apply]             the person's one-time step (0.85.0, the new layout): each
+                                                        company's verdict in jobs.json and the employer records'
+                                                        become one, the records'. A dry run prints the counts, then
+                                                        one line per employer it lists, names and verdict words only:
+                                                        "held | Acme | tracker exclude | records allow" (the
+                                                        tracker's exclude becomes a held exclusion), found again,
+                                                        override (an override touches it: kept as before the merge,
+                                                        nothing recorded, never settled by decide: the override out
+                                                        of TRACKER_SETTINGS and one sync first), one entry, differ
+                                                        (these two keep their tracker word until employer.py decide
+                                                        settles them).
+                                                        --apply: backups of both files, EMPLOYER_CHECKS, then
+                                                        jobs.json; "merged 9; left 3 (listed above)". Run again: what
+                                                        is left, or "nothing to merge". The old layout: one line
 python -I employer.py repair-clear [--apply]            an israel or defence "clear" with no fact or source
                                                         becomes "unknown"; prints the counts, and with --apply writes them after a backup
 python -I employer.py import-tracker                    fill EMPLOYER_CHECKS from an older {companies: [...]} tracker's
@@ -117,7 +133,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import expand_company, flat_jobs  # noqa: E402
+from trackerlib import expand_company, flat_jobs, load_settings  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -164,7 +180,7 @@ IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 MAX_FACT = 500  # a fact merge takes from a report: import-tracker's cap
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
                                "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
-                               "limit"):
+                               "limit", "one-verdict"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 
@@ -315,6 +331,8 @@ def exclusion_note(view, rule_set):
         if decided and not labels:
             cat = decided.group(1) or ""
             labels = [(rule_set["categories"].get(cat) or {}).get("label") or cat or "your decision"]
+        if r.startswith("held: ") and not labels:
+            labels = ["when screened"]  # a held exclusion (0.85.0): no check carries it
     return "employer excluded: " + (", ".join(dict.fromkeys(labels)) or "the employer rules")
 
 
@@ -381,7 +399,7 @@ if cmd == "merge":
         # The developer's own checks, shaped like a usage report: the checks only, never their decisions.
         dev_env = jsenv.load(env_arg, __file__)
         unnamed = masker(dev_env, "merge --from-checks")
-        rest.append({"employers": [{"name": name, "verdict": entry.get("verdict"),
+        rest.append({"employers": [{"name": name, "verdict": el.shared_verdict(dev_env, name, entry),
                                     "checks": {c: unnamed(k) for c, k in entry.get("checks", {}).items()},
                                     "environment": entry.get("environment")}
                                    for name, entry in el.merged_entries(dev_env)]})
@@ -555,11 +573,56 @@ elif cmd == "decide":
     # Read before the decision is written (0.83.0: a broken tracker ended the call after EMPLOYER_CHECKS was written).
     written = jobstore.open(env, write="employer.py")
     tracker = written.tracker()
+    one = written.one_verdict()  # 0.85.0: a merged folder (employer.py one-verdict): the decision is the records' alone
+    # 0.85.0: the decision alone; a category exclude and a later allow of it cancel out (the owner's answer)
     el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
     # A {jobs} tracker holds no company; nor does the new layout's twin of one, whose jobs.json has no employers part
     # (0.79.0: its form's companies have no place for a verdict).
     held = tracker.get("companies", []) if written.company_shape or "jobs" in tracker else []
-    for company in held:
+    # On a merged folder every company of that name that still holds a tracker word (unmerged) is settled by the
+    # decision, each in one line: its tracker keys go, through the one helper (el.drop_tracker_keys). A company an
+    # override touches is never settled: its keys stay, one line. A tracker exclude goes by the one rule
+    # (el.may_take_out): its own cause kept as a standing held, or this command's own lifting category allow, or a
+    # whole decision; under their whole allow only a whole decision settles it. An older label's word (verifying)
+    # stays under a category allow, as before.
+    settled = False
+    settings_ = load_settings(env).get("sync") if one else None
+    settings_ = settings_ if isinstance(settings_, dict) else {}
+    for company in held if one else []:
+        old = company.get("verdict")
+        if "verdict" not in company or not el.same(company.get("name") or "", args[1]):
+            continue
+        name, rule_set = company["name"], el.rules(env)
+        if category and old not in el.ATTACHED_WORDS + ("exclude", None, ""):
+            # 0.85.0: an older label's word (verifying, incomplete, uncertain: none of el.ATTACHED_WORDS) is
+            # settled by the person's whole decision only; no category decision, in either direction, takes its keys
+            # out; the records hold the decision alone (sync attaches nothing while they say exclude).
+            print(f"one verdict: {name}: kept in jobs.json as {old}: only a decision on the whole employer settles it "
+                  f"(employer.py decide \"{name}\" <exclude|allow>)")
+            continue
+        touched = el.override_touched(company, settings_.get("verdict_overrides"), settings_.get("exclude_overrides"))
+        why = ""
+        if old == "exclude" and not touched:
+            # The one rule (el.may_take_out), with this decision in the records already; a held it gives
+            # stands (none that would be lifted at once is written); the helper's guard asks the records again.
+            out, found, why = el.may_take_out(env, rule_set, name, company, "tracker", (args[2], category))
+            if found:
+                el.record(env, name, verdict="exclude", held=found)
+            if not out:
+                records = el.check_view(env, name, rule_set)["verdict"]
+                print(f"one verdict: {name}: kept in jobs.json as exclude (the records say {records}): a decision on "
+                      f"one category does not lift it; employer.py decide \"{name}\" allow or exclude settles it")
+                continue
+        line = el.drop_tracker_keys(env, company, why, touched, (args[2], category))
+        if line:
+            print(line)
+            continue
+        settled = True
+        print(f"one verdict: {name}: settled by this decision (its tracker word {el.word_of(old)} taken out of "
+              "jobs.json)")
+    if settled:
+        written.save()
+    for company in held if not one else []:
         old = company.get("verdict")
         replaces = old != args[2] and (not category or args[2] == "exclude" or old == "discuss")
         if replaces and el.same(company.get("name") or "", args[1]):
@@ -593,6 +656,87 @@ elif cmd == "limit":
     reached = el.at_limit(env, every)  # an ended application counts too
     if el.limit_hit(args[1], reached):
         print("reached:", el.limit_hit(args[1], reached), "- its other roles are left out")
+elif cmd == "one-verdict":
+    # 0.85.0: the tracker's verdict and the records' become one, the records'. Read both first: a fault ends in one
+    # line, nothing written. Then (apply) the backups, EMPLOYER_CHECKS in one save (each held exclusion, the marker;
+    # nothing for an override), then jobs.json in one save (the merged companies' tracker keys out, through
+    # el.drop_tracker_keys). A cut between the two saves leaves each company its tracker word: every reader gives what
+    # it gave before.
+    if not env.get("EMPLOYER_CHECKS"):
+        sys.exit("one-verdict: EMPLOYER_CHECKS is not set in job-search.env: nothing written")
+    st = jobstore.open(env, write="employer.py")
+    if st.layout == "old":
+        sys.exit("one-verdict: this folder is on the old layout (TRACKER): migrate it first (migrate_records.py); "
+                 "nothing written")
+    if not st.company_shape:
+        sys.exit(f"one-verdict: {recordlib.shown(env, jobstore.jobs_path(env))} holds no employers part (the twin of "
+                 "a {jobs} tracker): no company verdict to merge; nothing written")
+    form = st.tracker()
+    marked = st.one_verdict()  # jobs.json's marker; one EMPLOYER_CHECKS lacks: its one line, exit 1
+    data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
+    el.employers_of(data, {}).setdefault("employers", {})
+    sync_settings = load_settings(env).get("sync")
+    sync_settings = sync_settings if isinstance(sync_settings, dict) else {}
+    fault = el.override_fault(sync_settings.get("verdict_overrides", {}))  # as track.py sync checks them
+    if fault:
+        sys.exit(f"one-verdict: {fault}")
+    companies = [c for c in form.get("companies") or [] if isinstance(c, dict)]
+    rows = el.one_verdict_plan(env, companies, sync_settings.get("verdict_overrides"),
+                               sync_settings.get("exclude_overrides"), marked)
+    print("\n".join(el.one_verdict_lines(rows, companies, marked)))
+    writes = [r for r in rows if r["held"] or r["decide"]]
+    drops = {n for r in rows if r["drop"] for n in r["names"]}
+    left = sum(len(r["names"]) for r in rows if r["kind"] in ("override", "one entry", "differ"))
+    if marked and not writes and not drops:
+        print("nothing to merge")
+        sys.exit(0)
+    if not apply_flag:
+        print("dry run: nothing written; add --apply")
+        sys.exit(0)
+    recordlib.check_base(env, "employer-checks", base)
+    st.ready()
+    path = env.path("EMPLOYER_CHECKS")
+    backups = [el.backup_checks(p, "one-verdict") for p in (path, jobstore.jobs_path(env)) if os.path.isfile(p)]
+    changed, day = [], el.today()
+    for r in writes:
+        for name, verdict in list(r["held"].items()) + list(r["decide"].items()):
+            found, summary, how, _ = el.own_match(env, name, data["employers"])
+            if how != "exact":  # a unit a group covers gets its own entry, as el.record writes one
+                found, summary = None, None
+            entry = el.expand_entry(env, summary, el.SCOPES) if summary else {}
+            if isinstance(verdict, dict):
+                # One written a moment ago for another name of this employer is widened, not
+                # replaced; each kind apart (el.merge_held)
+                held = el.merge_held(entry.get("held") if isinstance(entry.get("held"), dict) else None, verdict)
+                entry.update(held=held, verdict="exclude", verdict_date=day)
+            else:
+                entry.setdefault("decisions", []).append({"date": day, "verdict": verdict})
+                entry.update(opinion=day, verdict=verdict, verdict_date=day)
+            el.write_entry(env, data, found or name, entry)
+            changed.append(found or name)
+    unmarked = not el.one_verdict(env)
+    if unmarked:
+        data["one_verdict"] = day  # EMPLOYER_CHECKS' marker first: jobs.json's comes with the keys it stands for
+    if changed or unmarked:
+        recordlib.save(env, "employer-checks", data, base, recordlib.caller(), changed, indent=1)
+    # The one helper takes the keys out: it keeps them, with one line, for a company an override touches and
+    # where its guard (an excluded company: the person's whole exclude or a standing held) does not let it through.
+    why = {n: r.get("why", "") for r in rows for n in r["names"]}
+    for company in companies:
+        name = company.get("name", "")
+        if name in drops:
+            line = el.drop_tracker_keys(env, company, why.get(name, ""),
+                                        el.override_touched(company, sync_settings.get("verdict_overrides"),
+                                                            sync_settings.get("exclude_overrides")))
+            if line:
+                print(line)
+                drops.discard(name)
+    if drops or not marked:
+        if not marked:
+            st.mark_one_verdict(day)  # the same save that takes the tracker keys out
+        st.save()
+    print("backups: " + ", ".join(recordlib.shown(env, b) for b in backups))
+    print(f"merged {len(drops)}; left {left} (listed above)")
 elif cmd == "repair-clear":
     path = env.path("EMPLOYER_CHECKS")
     data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})

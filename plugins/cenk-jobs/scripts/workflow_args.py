@@ -201,6 +201,8 @@ def main():
     # The records first: one that cannot be read ends here, before a file is written (0.83.0: rules.json and the
     # record parts were written, then the tracker's line ended the call).
     st = jobstore.open(env)
+    # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker (its held exclusions gone): one line
+    st.one_verdict()
     # (employer, title) of each job sent; an employer's own picked by el.same (0.81.1: a part in brackets alone,
     # "(agency)", joined two employers' titles).
     applied = []

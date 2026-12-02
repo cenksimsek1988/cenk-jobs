@@ -39,7 +39,22 @@ review finding), history.json ({category: earlier checks}). An entry with no "de
   expand_entry(env, entry, scopes)   the entry with its scopes merged back (the entry as before the split)
   split_entry(entry) / write_entry   the summary entry and its detail files; the one writer
   own_match(env, name)               (entry name, entry, how, possible): how is exact | group | possible | none
+
+One verdict (0.85.0): on a folder employer.py one-verdict merged (jobs.json's top "one_verdict", and the summary's
+own, both its date; the new layout only), a company's verdict is the records' alone: jobstore's st.verdict reads
+check_view for a company of jobs.json that holds no "verdict" (one that still holds one is unmerged and keeps it).
+Three kinds in an entry, told apart by key: "verdict" (decide's, a cache), "decisions" (the person's: they set
+"opinion") and "held", two kinds: the exclude kind (an exclusion no check carries: {verdict: exclude, date, from:
+screen | tracker, categories}; from screen: track.py sync, when an agent excludes on the master record; from tracker:
+the merge or decide's settle, the part of a tracker exclude the records do not carry: may_take_out), and the discuss
+kind ({verdict: discuss, ...}: an exclusion that rested on findings of its categories, the middle state); both: the
+exclude kind with a "discuss" part {date, from, categories}. decide reads held after the person's whole decision: it
+stands until they allow the employer as a whole, or every category it names (none named: only the whole allow); the
+discuss kind turns an allow into discuss. A held sets no opinion and never leaves the folder, its own or its group's
+(the usage report, merge --from-checks: shared_verdict). Example: Acme
+excluded by a screen whose checks are clear: held {exclude, 2026-12-05, screen, []}; employer.py check Acme: exclude.
 """
+import contextlib
 import copy
 import datetime
 import difflib
@@ -365,6 +380,62 @@ def checks_file(env):
     return employers_of(load_json(env_path(env, "EMPLOYER_CHECKS"), {"employers": {}}), {})
 
 
+def one_verdict(env):
+    """The date employer.py one-verdict wrote at the summary's top ("one_verdict"), else "". A summary that cannot be
+    read ends in its own line (SystemExit). Whether a folder is merged is said by jobs.json's own marker (jobstore's
+    st.one_verdict, 0.85.0): this one must agree with it (merged_fault)."""
+    path = env_path(env, "EMPLOYER_CHECKS")
+    data = _read_cached(path) if path else None
+    found = data.get("one_verdict") if isinstance(data, dict) else None
+    return found if isinstance(found, str) else ""
+
+
+def merged_fault(env, jobs_shown, mark):
+    """The one line for a jobs.json that says it was merged (its top "one_verdict": mark) beside an EMPLOYER_CHECKS
+    that is not set, missing, unreadable or holds no marker (put back from its backup, an older synced copy), else
+    "". Its merged companies hold no tracker word: no reader may take them as unscreened."""
+    path = env_path(env, "EMPLOYER_CHECKS")
+    if not path:
+        why, shown = "is not set in job-search.env", "EMPLOYER_CHECKS"
+    else:
+        shown = recordlib.shown(env, path)
+        try:
+            why = "" if one_verdict(env) else ("does not exist" if not os.path.isfile(path) else
+                                               "holds no one_verdict (a copy from before the merge)")
+        except SystemExit:
+            why = "cannot be read"
+    if not why:
+        return ""
+    return (f"{jobs_shown} says its verdicts were merged on {mark} (employer.py one-verdict), but {shown} {why}: put "
+            "EMPLOYER_CHECKS back from its last good copy, or put jobs.json back from its .before-one-verdict backup "
+            "and run employer.py one-verdict --apply again: nothing written")
+
+
+@contextlib.contextmanager
+def files_once(env, shared=None, own=None):
+    """The shared list and the summary read once (or the ones given) for every reader inside: a loop of check_view
+    calls reads each file once, not several times a name. Yields (shared, own)."""
+    global blacklist, checks_file
+    shared = blacklist() if shared is None else shared
+    own = checks_file(env) if own is None else own
+    saved = blacklist, checks_file
+    blacklist, checks_file = (lambda: shared), (lambda e: own)
+    try:
+        yield shared, own
+    finally:
+        blacklist, checks_file = saved
+
+
+_WRITES = [0]  # entry writes in this process (write_entry, save_names): a cached view of the records is dropped
+
+
+def records_signature(env):
+    """What a cached view of the records depends on: the summary's and names.json's modified time and size, and the
+    writes of this process (0.85.0): an entry's detail file (checks.json) changes without the summary, which
+    recordlib does not write again when equal, so time and size alone could serve an older verdict."""
+    return _signature(env_path(env, "EMPLOYER_CHECKS")), _signature(names_path(env)), _WRITES[0]
+
+
 # --- the layout: names.json, the summary, one folder per employer ------------------------------------------------------
 NAMES_FILE = "names.json"
 DETAIL_PATH = re.compile(r"^employers/[A-Za-z0-9._-]+/(checks|environment|history)\.json$")
@@ -463,6 +534,7 @@ def save_names(env, names, not_same, fresh=(), fresh_pairs=()):
     it held before this save); fresh, fresh_pairs: keys and pairs written again now (alias, alias --not), in today's
     form from now on."""
     path = names_path(env)
+    _WRITES[0] += 1
     older, older_pairs = load_older(env)
     keep = sorted((older - set(fresh)) & set(names))
     pairs = sorted(sorted(p) for p in (older_pairs - set(fresh_pairs)) & set(not_same))
@@ -742,6 +814,7 @@ def write_entry(env, data, name, entry):
     entry's keys. Otherwise it stays inline."""
     employers = data["employers"]
     old = employers.get(name) or {}
+    _WRITES[0] += 1  # every entry write of this process: the cached views of the records are read again
     if not (old.get("details") or split_mode(data)):
         employers[name] = entry
         return
@@ -897,6 +970,131 @@ def _decided(d):
     return f"the person decided {d['verdict']} on {d.get('date', '?')}{why}"
 
 
+HELD_FROM = ("screen", "tracker")
+
+
+# An entry's one "held" (0.85.0) holds two kinds apart: {verdict: exclude, date, from, categories} (an exclusion no
+# check carries), or {verdict: discuss, date, from, categories} (the middle state: an exclusion that rested on
+# findings of those categories); both: the exclude one with a "discuss" part {date, from, categories}.
+HELD_VERDICTS = ("exclude", "discuss")
+
+
+def _held(entry):
+    """The entry's held exclusion (its exclude kind), else None."""
+    found = (entry or {}).get("held")
+    return found if isinstance(found, dict) and found.get("verdict") == "exclude" else None
+
+
+def _floor(entry):
+    """The entry's discuss kind (0.85.0): {verdict: discuss, date, from, categories}, else None."""
+    found = (entry or {}).get("held")
+    if not isinstance(found, dict):
+        return None
+    if found.get("verdict") == "discuss":
+        return found
+    part = found.get("discuss")
+    return dict(part, verdict="discuss") if found.get("verdict") == "exclude" and isinstance(part, dict) else None
+
+
+def merge_held(old, new):
+    """One entry's held after new is written over old (each a held, either kind, or None): each kind widened, never
+    narrowed (_widened), and never turned into the other: an exclude kind with the discuss kind as its "discuss" part;
+    else the discuss kind alone. Example: exclude [climate] and discuss [defence]: {verdict: exclude, categories:
+    [climate], discuss: {date, from, categories: [defence]}}."""
+    exc = [h for h in (_held({"held": old}), _held({"held": new})) if h]
+    disc = [h for h in (_floor({"held": old}), _floor({"held": new})) if h]
+    keep = None
+    if exc:
+        keep = {k: v for k, v in exc[0].items() if k != "discuss"}
+        for h in exc[1:]:
+            keep["categories"] = _widened(keep.get("categories") or [], h.get("categories") or [])
+    floor = None
+    if disc:
+        floor = {k: v for k, v in disc[0].items() if k in ("date", "from", "categories")}
+        for h in disc[1:]:
+            floor["categories"] = _widened(floor.get("categories") or [], h.get("categories") or [])
+    if keep and floor:
+        return dict(keep, discuss=floor)
+    return keep or (dict(floor, verdict="discuss") if floor else None)
+
+
+def helds_of(env, name, employers=None, part=None):
+    """[(entry name, held exclusion, own)] that count for a name: its own entry's (match exact), and the
+    covering group's beside it, as the person's decisions are read (_decision_lists): a unit taken out on its group's
+    held stays excluded when it later gets an entry of its own. own: the name's own entry's. part: _held (the exclude
+    kind, default) or _floor (the discuss kind)."""
+    part = part or _held
+    entry_name, entry, how, _ = own_match(env, name, employers)
+    out = []
+    if how == "exact" and part(entry):
+        out.append((entry_name, part(entry), True))
+    if how in ("exact", "group"):
+        # For every exact entry, a group-marked one too: EVERY group entry that covers
+        # the name (other than its own entry), not the first one: a match takes the first in the file, a held on a
+        # second covering group counts too.
+        for group_name, group in group_covers(env, name, employers, entry_name if how == "exact" else None):
+            if part(group):
+                out.append((group_name, part(group), False))
+    return out
+
+
+def held_of(env, name, employers=None):
+    """The first held that counts for a name (helds_of, the exclude kind, else the discuss kind), else None: whether
+    one is there at all."""
+    found = helds_of(env, name, employers) or helds_of(env, name, employers, _floor)
+    return found[0][1] if found else None
+
+
+def standing_helds(env, name, employers=None, part=None):
+    """helds_of's that stand, where decide reads them. The name's own held: by the decisions on the name itself only
+    (its whole allow, or its category allows, never its group's). A group's held: by that group's
+    decisions (its whole allow or category allows), or the name's own whole allow (the person allows the unit as a
+    whole); a unit's category allow never lifts what its group holds, as with decisions. A group's
+    held by the holder's OWN decision list, never by a group that covers the holder. part: _held (the exclusions,
+    default) or _floor (the discuss parts, lifted alike)."""
+    own_list = _own_decisions(env, name, employers)
+    own_whole, own_per = _in_force(own_list)
+    out = []
+    for owner, found, own in helds_of(env, name, employers, part):
+        whole, per = (own_whole, own_per) if own else _in_force(_own_decisions(env, owner, employers))
+        if not own and own_whole and own_whole["verdict"] == "allow":
+            continue
+        if whole and whole["verdict"] == "allow":
+            continue
+        if held_stands(found, per):
+            out.append((owner, found, own))
+    return out
+
+
+def _own_decisions(env, name, employers=None):
+    """The decisions of the name's own entry (match exact), else [] (never a covering group's, which
+    find_own gives for a name with no entry of its own)."""
+    _, entry, how, _ = own_match(env, name, employers)
+    return ((entry or {}).get("decisions") or []) if how == "exact" else []
+
+
+def held_stands(found, per):
+    """Whether a held exclusion stands under the person's category decisions in force (per): it does unless every
+    category it names has their allow; one that names none always stands."""
+    cats = found.get("categories") if isinstance(found.get("categories"), list) else []
+    return not (cats and all((per.get(c) or {}).get("verdict") == "allow" for c in cats))
+
+
+def held_reason(found):
+    """decide's reason for a held exclusion: "held: exclude from the screen of 2026-12-05 (defence)"."""
+    cats = found.get("categories") if isinstance(found.get("categories"), list) else []
+    return f"held: exclude from the {found.get('from', '?')} of {found.get('date', '?')}" + (
+        f" ({', '.join(map(str, cats))})" if cats else "")
+
+
+def group_covers(env, name, employers=None, but=None):
+    """[(entry name, summary entry)] of every group entry covering a name, in the file's order, but the entry named
+    but. Example: "Yew" and "Yew Cloud", both groups, cover "Yew Cloud Labs"; own_match takes "Yew"."""
+    employers = checks_file(env).get("employers", {}) if employers is None else employers
+    mine = name_keys(name or "")
+    return [(n, employers[n]) for n, ks in own_index(env, employers).groups if n != but and _covers(ks, mine)]
+
+
 def group_cover(env, name, employers=None, but=None):
     """(entry name, summary entry) of the first group entry covering a name, other than the entry named but, else
     (None, None)."""
@@ -949,9 +1147,13 @@ def check_view(env, name, rule_set=None, full=False, employers=None):
         verdict = "discuss"
     shared = find_entry(blacklist().get("employers", []), name)[1] or {}
     saved = bool((entry or {}).get("details", {}).get("environment") or (entry or {}).get("environment"))
-    # Never checked: no record of the person's, no shared entry, no finding. It goes on (only an excluded employer
-    # stops); it is checked when it answers with a hiring step, and the run report counts it.
-    never = how == "none" and not shared and not any(k.get("status") in ("flagged", "clear") for k in checks.values())
+    # Never checked: no shared entry, no finding (flagged or clear, its own or its group's), no decision of the
+    # person's and no held exclusion. It goes on (only an excluded employer stops); it is checked when it answers with a
+    # hiring step, and the run report counts it. 0.85.0: an entry that holds only a limit, an environment finding or
+    # unknown checks is never checked too (before, "known": no lookup, no cheap check ran). A possible match is not.
+    whole, per = decisions_in_force(env, name) if how != "none" else (None, {})
+    never = how != "possible" and not shared and not whole and not per and not held_of(env, name, employers) \
+        and not any(k.get("status") in ("flagged", "clear") for k in checks.values())
     if never:
         reasons.append("unknown, never checked: looked up in the list only; checked when it answers with a hiring step")
     out = {"name": name, "match": how, "matched": entry_name or "", "verdict": verdict, "reasons": reasons,
@@ -1398,8 +1600,12 @@ def excluding(env, name, rule_set=None):
     whole, per = decisions_in_force(env, name)  # a decision on a category covers that category alone
     out = ([{"category": "", "origin": "decision"}] if whole and whole["verdict"] == "exclude" else []) + \
         [{"category": c, "origin": "decision"} for c, d in per.items() if d["verdict"] == "exclude"]
-    if whole:
+    if whole:  # a held standing under a whole allow (a unit's own, under its group's) excludes, as decide
+        if whole["verdict"] == "allow" and standing_helds(env, name):
+            out.append({"category": "", "origin": "held"})
         return out
+    if standing_helds(env, name):  # 0.85.0: an exclusion no check carries (decide reads it alike); a group's too
+        out.append({"category": "", "origin": "held"})
     for cat, check in lookup(env, name, facts="flagged").items():
         if not counts(check) or cat not in r["categories"] or cat in per:
             continue
@@ -1468,6 +1674,7 @@ def _excluded_list(env, jobs, pipeline, employers):
         checks = lookup(env, name)
         flagged = [c for c, k in checks.items() if counts(k)]
         decided = [f for f in found if f["origin"] == "decision"]
+        found = [f for f in found if f["origin"] != "held"]  # a held exclusion alone: "when screened" (0.85.0)
         if decided:
             # Every decision that excludes it: each one's category, the findings for one with none; since: the last.
             whole, per = decisions_in_force(env, name)
@@ -1526,20 +1733,31 @@ def excluded_site(site, excluded, companies=()):
     return hits[0] if all(hits) else None
 
 
-def decide(env, name, checks, rule_set=None):
+def decide(env, name, checks, rule_set=None, held=True):
     """(verdict, reasons) from the person's rules: exclude | discuss | allow. A 'warn' reason comes with allow, and
     so does an 'ask' reason (a finding whose level is undecided): the person is asked, nothing waits. The person's
     decisions come first (decisions_in_force): one on a category decides that category, one with none the employer;
-    the other categories go by the rules."""
+    then each held exclusion that stands (standing_helds, 0.85.0: the name's own and its group's); the other
+    categories go by the rules. held=False: as if it held none (a report that leaves the folder)."""
     r = rule_set or rules(env)
     whole, per = decisions_in_force(env, name)
-    if whole and not per:
+    # A held that stands under the whole decision (a unit's own held under its group's whole allow)
+    standing = standing_helds(env, name) if held and whole and whole["verdict"] == "allow" else []
+    # 0.85.0, the middle state: the discuss kind that stands is a floor: an allow becomes discuss
+    floors = [f for _, f, _ in standing_helds(env, name, part=_floor)] if held else []
+    if whole and not per and not standing and not (floors and whole["verdict"] == "allow"):
         return whole["verdict"], [_decided(whole)]
     decided = ([whole] if whole else []) + list(per.values())
     verdict = "exclude" if any(d["verdict"] == "exclude" for d in decided) else "allow"
     reasons = [_decided(d) for d in decided]
     if whole:
-        return verdict, reasons
+        for _, found, _ in standing:
+            verdict = "exclude"
+            reasons.append(held_reason(found))
+        return _floored(verdict, reasons, floors, r)
+    for _, found, _ in standing_helds(env, name) if held else []:  # the name's own and its group's
+        verdict = "exclude"
+        reasons.append(held_reason(found))
     for cat, check in checks.items():
         if not counts(check) or cat not in r["categories"] or cat in per:
             continue
@@ -1556,12 +1774,27 @@ def decide(env, name, checks, rule_set=None):
             verdict = "exclude"
         elif act == "discuss" and verdict != "exclude":
             verdict = "discuss"
-    return verdict, reasons
+    return _floored(verdict, reasons, floors, r)
+
+
+def _floored(verdict, reasons, floors, rule_set):
+    """decide's last step (0.85.0): where the rest gives allow and a discuss kind stands, discuss, with its reason
+    (example: "held: was excluded for Defence (tracker, 2026-12-02); that finding no longer excludes it: allow, or
+    exclude?"); an exclude or discuss is unchanged."""
+    if verdict != "allow" or not floors:
+        return verdict, reasons
+    cats = rule_set.get("categories") or {}
+    for f in floors:
+        labels = ", ".join((cats.get(c) or {}).get("label", c) for c in f.get("categories") or [])
+        reasons = reasons + [f"held: was excluded for {labels} ({f.get('from', '?')}, {f.get('date', '?')}); that "
+                             "finding no longer excludes it: allow, or exclude?"]
+    return "discuss", reasons
 
 
 def record(env, name, checks=None, verdict=None, decided=False, category=None, group=False, environment=None,
-           person=False, limit=None, limit_days=None):
+           person=False, limit=None, limit_days=None, held=None):
     """Write checks (and a verdict, or with decided=True the person's decision) for an employer into EMPLOYER_CHECKS.
+    held: a held ({verdict: exclude | discuss, date, from, categories}), merged into the entry's (merge_held).
     person=True: the person stated these checks themselves, so the employer has their opinion (as with a decision).
     group=True: the entry also covers every name that starts with its own (the group's units).
     environment: an environment_finding(), which replaces the saved one (reviews 0 never replaces a rating) and gets
@@ -1620,6 +1853,12 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     if verdict:
         entry["verdict"] = verdict
         entry["verdict_date"] = today()
+    if held:
+        if held.get("from") not in HELD_FROM or held.get("verdict") not in HELD_VERDICTS:
+            raise ValueError(f"a held is an exclude or discuss from {' or '.join(HELD_FROM)}: {held!r}")
+        # 0.85.0: an exclusion no check carries (track.py sync on a merged folder), merged with the entry's
+        # (merge_held: each kind widened, never narrowed, kept apart)
+        entry["held"] = merge_held(entry.get("held") if isinstance(entry.get("held"), dict) else None, held)
     if group:
         entry["group"] = True
     if limit is not None:
@@ -1641,6 +1880,374 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     write_entry(env, data, found or name, entry)
     recordlib.save(env, "employer-checks", data, base, recordlib.caller(), [found or name], indent=1)
     return entry
+
+
+# --- one verdict (0.85.0): employer.py one-verdict ---------------------------------------------------------------------
+# A company's keys in jobs.json that are the tracker's verdict: a merged company holds none of them (its screen's
+# evidence stays: hits, not_counted, ties, checks, origin, screened).
+TRACKER_KEYS = ("verdict", "decided", "rule_reasons", "override", "verdict_found", "verdict_history")
+# The tracker words whose employer track.py sync attaches in the run that writes them and queues (its OPEN_VERDICTS,
+# the one place); a word neither one of these nor exclude is an older label's (verifying, incomplete,
+# uncertain): its own run attaches nothing, a later run attaches it unless the records say exclude (sync's stopped).
+ATTACHED_WORDS = ("clear", "allow", "discuss")
+KINDS = ("equal", "held", "found again", "never checked", "one entry", "override", "differ")
+LINE_ORDER = ("held", "found again", "override", "one entry", "differ")
+
+
+def shared_verdict(env, name, entry):
+    """The verdict a report that leaves the folder carries (the usage report, merge --from-checks): the entry's stored
+    one; where a held counts for the name (its own or its group's, either kind), decide's without any (a held never
+    leaves the folder)."""
+    if not (entry or {}).get("held") and not held_of(env, name):
+        return (entry or {}).get("verdict")
+    return decide(env, name, lookup(env, name), held=False)[0]
+
+
+def word_of(verdict):
+    """A tracker word as the records say it: clear is allow (0.85.0); none for no word."""
+    return "allow" if verdict == "clear" else (verdict or "none")
+
+
+def tracker_categories(rule_set, reasons):
+    """The categories a tracker exclusion rests on, from its rule_reasons' "exclude: <label> (...)" lines; [] when it
+    names none, or a label the rules do not have (a renamed one: [] stands whatever is allowed, never looser)."""
+    by_label = {str(s.get("label") or c): c for c, s in rule_set["categories"].items()}
+    out = []
+    for r in reasons if isinstance(reasons, list) else []:
+        if isinstance(r, str) and r.startswith("exclude: "):
+            cat = by_label.get(r[len("exclude: "):].split(" (")[0].split(": ")[0])
+            if not cat:
+                return []
+            if cat not in out:
+                out.append(cat)
+    return out
+
+
+def decision_cause(reasons, per):
+    """The categories of a rules exclude that rests on the person's own category excludes alone: its reasons'
+    "the person decided exclude on <date> (<category>)" lines, one at least, no "exclude: " or "held: " line, each
+    category with their exclude in force now (per); else []. A line naming no category (a whole exclude) is not this
+    case. Example: ["the person decided exclude on 2026-12-01 (climate)"] with climate still excluded: ["climate"]."""
+    out = []
+    for r in reasons if isinstance(reasons, list) else []:
+        r = str(r)
+        if r.startswith(("exclude: ", "held: ")):
+            return []
+        if r.startswith("the person decided exclude"):
+            m = re.search(r"\(([^()]+)\)$", r)
+            if not m:
+                return []
+            out.append(m.group(1))
+    return out if out and all((per.get(c) or {}).get("verdict") == "exclude" for c in out) else []
+
+
+def tracker_held(rule_set, company, origin="tracker"):
+    """The held exclusion a tracker's exclude becomes: from tracker (or screen), today, its rule_reasons'
+    categories."""
+    if origin not in HELD_FROM:
+        raise ValueError(f"a held exclusion comes from {' or '.join(HELD_FROM)}, not {origin!r}")
+    return {"verdict": "exclude", "date": today(), "from": origin,
+            "categories": tracker_categories(rule_set, company.get("rule_reasons"))}
+
+
+# The middle state (0.85.0): an exclusion that rests on findings (the named categories the
+# records exclude by now) leaves jobs.json onto a held of the discuss kind for those categories (middle_held). Once
+# those findings no longer exclude it and the person decided nothing since, decide gives discuss, never allow
+# (_floored); an exclude decision excludes; their whole allow, or their allow of every category it names, lifts it.
+# A person's own `exclude <category>` and a later `allow <category>` cancel out (no held is written for a decision).
+
+
+def middle_ask(env, name, rule_set=None):
+    """Who is asked "Allow, or exclude?" for a name in the middle state, and on what (0.85.0; questions.py build and
+    export_dashboard.py's fallback both read it): (asked name, [{cat, label, level: "cleared", fact, source}]), the
+    first item's fact the held's reason. The name's own discuss kind first; else a group's, asked under the group's
+    name (the entry that holds it), so the answer lifts it; the ask stays while one stands. (name, []) for none."""
+    r = rule_set or rules(env)
+    found = standing_helds(env, name, part=_floor)
+    if not found:
+        return name, []
+    own = [f for _, f, mine in found if mine]
+    holder = name if own else found[0][0]
+    floors = own or [f for owner, f, _ in found if owner == holder]
+    why = _floored("allow", [], floors, r)[1]
+    # a category the holder's own decision in force allows is asked no more (the holder's: the one its answer lifts)
+    allowed = {c for c, d in _in_force(_own_decisions(env, holder))[1].items() if d["verdict"] == "allow"}
+    cats = dict.fromkeys(c for f in floors for c in f.get("categories") or [] if c not in allowed)
+    return holder, [{"cat": c, "label": (r["categories"].get(c) or {}).get("label", c), "level": "cleared",
+                     "fact": why[0] if not i and why else "", "source": ""} for i, c in enumerate(cats)]
+
+
+def middle_held(origin, categories):
+    """The discuss kind written where an exclusion rests on findings of these categories (0.85.0)."""
+    return {"verdict": "discuss", "date": today(), "from": origin, "categories": list(categories)}
+
+
+def _widened(old, named):
+    """A held exclusion's categories widened by a new cause's, never narrowed: [] (none named: only the person's
+    whole allow lifts it) stays [] and wins; else the union, old first."""
+    if not old or not named:
+        return []
+    return list(old) + [c for c in named if c not in old]
+
+
+def may_take_out(env, rule_set, name, company, origin="tracker", command=None):
+    """The one rule for WHEN a company's tracker exclude may be taken out of jobs.json (the merge, track.py sync, and
+    employer.py decide's settle all ask it): (out, held to write or None, why). company: its keys (rule_reasons: the
+    exclude's own cause); origin: screen (sync) or tracker; command: (verdict, category) of the decide that asks,
+    which the records hold already. The invariant: out only onto something that keeps the employer excluded
+    without help from a finding (the middle state, (iii), aside), or by this command's own lifting decision (why):
+      (i) "whole exclude": the person's whole exclude is in force; "decision": the exclude rests on the person's
+           own category excludes alone, each still in force (decision_cause): nothing is held;
+      (ii) "held": a held exclusion that stands now (standing_helds: the name's own or its group's) is there, kept
+           and widened by this exclude's cause (_widened: never narrowed; not by a reason that is the held itself),
+           or this call's cause written as one: its rule_reasons' categories, [] for none named (a screen's on the
+           master record). A held that would not stand is never written: the company keeps its word;
+      (iii) "open case": every named category is one the records exclude by: the discuss kind for them is written
+           (the middle state: once those findings no longer exclude it, decide gives discuss);
+      (iv) "lifted": this command is decide <name> allow <category>, the category is one the exclude names, and the
+           person's category allows in force cover every one it names;
+      and "whole decision": their whole allow is in force and this command is a whole decision. Else (their whole
+    allow in force, or a cause their allows lift with no lifting command now): (False, None, ""): it keeps its word,
+    listed differ. Example: Acme, a whole allow, a screen's exclude kept in jobs.json; `decide Acme exclude climate`:
+    kept; `decide Acme exclude`: out (whole exclude)."""
+    whole, per = decisions_in_force(env, name)
+    if whole and whole["verdict"] == "exclude":
+        return True, None, "whole exclude"  # (i)
+    if whole:  # their whole allow: only a whole decision typed now moves it
+        return (True, None, "whole decision") if command is not None and not command[1] else (False, None, "")
+    reasons = company.get("rule_reasons") if isinstance(company.get("rule_reasons"), list) else []
+    # A rules exclude whose only reason is a held exclusion brings no cause of its own: nothing to widen
+    held_only = any(str(r).startswith("held: ") for r in reasons) and not any(
+        str(r).startswith("exclude: ") for r in reasons)
+    # An exclude that rests on the person's own category excludes alone, each in force now: their decisions carry it,
+    # nothing is held (so their later allow of those categories cancels it out)
+    if decision_cause(reasons, per):
+        return True, None, "decision"
+    cause = tracker_held(rule_set, company, origin)
+    named = cause["categories"]
+    standing = standing_helds(env, name)
+    # The named categories the records' findings exclude by now (carried) go to the discuss kind (the middle
+    # state, middle_held); the others are the exclude's own cause. The two kinds never mix (merge_held).
+    carried = {f["category"] for f in excluding(env, name, rule_set) if f["origin"] != "held" and f["category"]}
+    own_named = [c for c in named if c not in carried]
+    floor = middle_held(origin, [c for c in named if c in carried]) if any(c in carried for c in named) else None
+    if standing:  # (ii): a held that stands now; widened, never narrowed (the name's own entry's)
+        if held_only:
+            return True, None, "held"
+        own = next((h for _, h, mine in standing if mine), None)
+        base = own or standing[0][1]
+        old = base.get("categories") or []
+        cats = _widened(old, own_named) if own_named or not named else old
+        held = merge_held(dict(base, categories=cats) if cats != old else None, floor)
+        return True, held, "held"
+    if named and not own_named:
+        return True, floor, "open case"  # (iii): the middle state: every named category carried by findings
+    if own_named:
+        cause = dict(cause, categories=own_named)
+    if held_stands(cause, per):
+        # (ii): written by this call, standing (a lifted one is never written); its carried ones: discuss kind
+        return True, merge_held(cause, floor), "held"
+    if command is not None and command[0] == "allow" and command[1] in named \
+            and all((per.get(c) or {}).get("verdict") == "allow" for c in named):
+        return True, None, "lifted"  # (iv): this command's own category allow completes the lift
+    return False, None, ""
+
+
+def keys_stay(env, name, why, company=None, command=None):
+    """The guard at the place an excluded company's tracker keys are dropped (drop_tracker_keys: the merge's apply,
+    decide's settle; sync's put_verdict asks it too), after its held is recorded and before jobs.json is saved: the one
+    line, else "". Strict: the name must be excluded by the person's whole exclude in force or a held exclusion (the
+    exclude kind) that stands now, or the reason for out is the middle state ("open case"), the person's category
+    exclude ("decision"), this command's lifting category allow or a typed whole decision; a finding alone is no
+    reason, the middle state aside. No reason is taken on trust: "open case" needs every category the exclude names
+    (company's rule_reasons, one at least) to be one the records exclude by now; "decision" each category exclude
+    of the person's its reasons name still in force (decision_cause); "lifted" each named category allowed by the
+    person and no held standing; "whole decision" a whole decision in force and typed now (command: decide's
+    (verdict, category), no category); a held counts as standing only where decide reads it (standing_helds). It
+    must never fire: a may_take_out that says out wrongly is caught here, and the word stays."""
+    whole, per = decisions_in_force(env, name)
+    standing = standing_helds(env, name)
+    rule_set = rules(env)
+    named = tracker_categories(rule_set, (company or {}).get("rule_reasons"))
+    if why == "whole decision":
+        ok = whole is not None and command is not None and not command[1]
+    elif why == "lifted":
+        ok = bool(named) and not standing and all((per.get(c) or {}).get("verdict") == "allow" for c in named)
+    elif why == "open case":
+        carried = {f["category"] for f in excluding(env, name, rule_set) if f["origin"] != "held" and f["category"]}
+        ok = bool(named) and all(c in carried for c in named)
+    elif why == "decision":
+        ok = bool(decision_cause((company or {}).get("rule_reasons"), per))
+    else:
+        ok = bool(whole and whole["verdict"] == "exclude") or bool(standing)
+    if ok:
+        return ""
+    verdict = decide(env, name, lookup(env, name))[0]
+    return (f"one verdict: {name}: kept in jobs.json as exclude: the records say {verdict}, and neither the person's "
+            "whole exclude nor a held exclusion carries it: employer.py one-verdict lists it")
+
+
+def override_touched(company, overrides=None, excluded=None):
+    """Whether an override touches a company: its keys hold override, or TRACKER_SETTINGS
+    (verdict_overrides, exclude_overrides) names it. Such a company is never merged or settled: it keeps every tracker
+    key and works as before the merge. A verdict_found with no override is no override: 0.84.0's sync
+    restores verdict_found only under override, so a lone one is inert and the company's word is its verdict, judged
+    as any other company's."""
+    name = company.get("name", "")
+    return "override" in company \
+        or name in (overrides if isinstance(overrides, dict) else {}) \
+        or name in (excluded if isinstance(excluded, dict) else {})
+
+
+def drop_tracker_keys(env, company, why, touched=False, command=None):
+    """The one place a company's tracker keys (TRACKER_KEYS) are removed: the merge's apply and decide's
+    settle call it. It refuses, keeping every key, an override-touched company (touched, or its own keys) and, for a
+    company whose word is exclude, whatever the guard (keys_stay) does not let through. command: decide's (verdict,
+    category), None at the merge. Returns the one line of a refusal, else "" (the keys are out)."""
+    name = company.get("name", "")
+    if touched or "override" in company:
+        return (f"one verdict: {name}: kept in jobs.json: an override touches it: take the override out of "
+                "TRACKER_SETTINGS, run track.py sync once (it gives back the word the override covered), then "
+                f"employer.py decide \"{name}\" <exclude|allow> or employer.py one-verdict")
+    if company.get("verdict") == "exclude":
+        line = keys_stay(env, name, why, company, command)
+        if line:
+            return line
+    for k in TRACKER_KEYS:
+        company.pop(k, None)
+    return ""
+
+
+def override_fault(overrides):
+    """The one line for a TRACKER_SETTINGS verdict_overrides value that is no [verdict, why] pair of texts, else "".
+    track.py sync and employer.py one-verdict check them through it (one rule). Example: "TRACKER_SETTINGS
+    sync.verdict_overrides 'Acme': not a [verdict, why] pair: nothing was changed"."""
+    for name, value in (overrides.items() if isinstance(overrides, dict) else [("", overrides)]):
+        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value)):
+            return f"TRACKER_SETTINGS sync.verdict_overrides {name!r}: not a [verdict, why] pair: nothing was changed"
+    return ""
+
+
+def override_word(overrides, excluded, name):
+    """The verdict a TRACKER_SETTINGS override gives a name (exclude_overrides first, as sync reads them), else None."""
+    if name in excluded:
+        return "exclude"
+    given = overrides.get(name)
+    return given[0] if isinstance(given, list) and given else None
+
+
+def one_verdict_plan(env, companies, overrides=None, excluded=None, marked=False):
+    """employer.py one-verdict's plan for jobs.json's companies (the form's, each with its own keys): one row a company
+    (one for every company of one entry): {kind, names, words (the tracker's), records (check_view's word, "none" for
+    an employer nobody checked), drop (its tracker keys go), held: {name: held exclusion to write}, decide: {} (round
+    5: nothing is recorded for an override)}. Kinds: equal (one word, clear as allow), held (a tracker exclude whose
+    own cause may_take_out keeps as held), found again (no tracker word, the records have one), never checked (a
+    tracker word, no record: kept), one entry (two or more companies on one entry whose words differ: kept, listed),
+    override (an override touches it: override_touched; or the settings name one of no company: listed, kept, nothing
+    recorded), differ (else: kept, listed). why: may_take_out's reason for a dropped exclude. marked (jobs.json
+    holds the marker): a company that holds no tracker word is merged already and has no row. A company with no
+    tracker word and no record has no row. Nothing is written here."""
+    overrides = overrides if isinstance(overrides, dict) else {}
+    excluded = excluded if isinstance(excluded, dict) else {}
+    rule_set = rules(env)
+    own = checks_file(env)
+    employers = own.get("employers", {})
+    rows, views, entry_of, how_of = [], {}, {}, {}
+    names = [c.get("name", "") for c in companies]
+    named = [n for n in list(excluded) + list(overrides) if n not in names]  # an override of no company (yet)
+    with files_once(env, own=own):
+        for name in names + named:
+            views[name] = check_view(env, name, rule_set, employers=employers)
+            entry_of[name], _, how_of[name], _ = own_match(env, name, employers)
+    groups = {}
+    for c in companies:
+        if "verdict" in c and entry_of[c.get("name", "")] and c.get("name", "") not in overrides \
+                and c.get("name", "") not in excluded:
+            groups.setdefault(entry_of[c["name"]], []).append(c)
+    joined = {e: cs for e, cs in groups.items() if len(cs) > 1 and len({word_of(c["verdict"]) for c in cs}) > 1}
+    done = set()
+    for c in list(companies) + [{"name": n} for n in dict.fromkeys(named)]:
+        name = c.get("name", "")
+        view = views[name]
+        records = "none" if view["never_checked"] else view["verdict"]
+        holds = "verdict" in c
+        # Words that say what is: no company, merged (a marked folder), no word.
+        word = word_of(c.get("verdict")) if holds else "no company" if name in named else \
+            "merged" if marked else "no word"
+        row = {"names": [name], "words": [word], "records": records, "drop": False, "held": {}, "decide": {}}
+        if holds and entry_of[name] in joined:
+            if entry_of[name] in done:
+                continue
+            done.add(entry_of[name])
+            cs = joined[entry_of[name]]
+            rows.append(dict(row, kind="one entry", names=[x["name"] for x in cs],
+                             words=[word_of(x["verdict"]) for x in cs]))
+            continue
+        if override_touched(c, overrides, excluded):
+            # A company an override touches (the settings name it, or its keys hold override) is never
+            # merged and nothing is recorded for it: listed, it keeps every tracker key and works as before the
+            # merge; an override of no company is listed too.
+            rows.append(dict(row, kind="override"))
+            continue
+        if marked and not holds:
+            continue  # merged already: no row, no line
+        if not holds or c.get("verdict") in (None, ""):
+            if records != "none":
+                rows.append(dict(row, kind="found again", drop=holds))
+            elif holds:
+                rows.append(dict(row, kind="never checked"))
+            continue
+        if c["verdict"] == "exclude":
+            # The one rule (may_take_out): out only where the employer stays excluded for every reason the tracker's
+            # exclude had; its own cause kept as held first. Else it keeps its word: differ (a whole allow too).
+            out, found, why = may_take_out(env, rule_set, name, c)
+            # the open case writes its discuss kind and stays an equal row (the records exclude by findings)
+            rows.append(dict(row, kind="held", drop=True, held={name: found}, why=why)
+                        if out and found and why != "open case" else
+                        dict(row, kind="equal", drop=True, why=why, held={name: found} if found else {}) if out else
+                        dict(row, kind="differ"))
+            continue
+        if word_of(c["verdict"]) == records:
+            rows.append(dict(row, kind="equal", drop=True))
+            continue
+        if records == "none":
+            rows.append(dict(row, kind="never checked"))  # nothing written: no entry, no report row
+            continue
+        rows.append(dict(row, kind="differ"))
+    # One held per entry: the causes of every company of one entry widened into one, written once.
+    # The row that holds it may be an equal one (a discuss kind).
+    first = {}
+    for r in rows:
+        for n, h in list(r["held"].items()):
+            key = entry_of[n] if how_of[n] == "exact" else n  # where the apply writes it
+            if key not in first:
+                first[key] = (r, n)
+                continue
+            r0, n0 = first[key]
+            # each kind widened apart (a carried category is the entry's discuss kind, never its exclude)
+            r0["held"][n0] = merge_held(r0["held"][n0], h)
+            del r["held"][n]
+    return rows
+
+
+def one_verdict_lines(rows, companies, marked=False):
+    """The dry run's lines: the counts, then one line per listed company (names and verdict words only). The counts
+    line names the companies (marked: how many are merged), the override names of no company, and the rows, whose
+    kinds add up to it. Example: "one verdict: 8 companies (4 merged); 4 rows: 0 equal, ..., 1 differ"."""
+    counts = {k: 0 for k in KINDS}
+    for r in rows:
+        counts["override" if r["kind"].startswith("override") else r["kind"]] += len(r["names"])
+    names = {c.get("name", "") for c in companies}
+    alone = len({n for r in rows for n in r["names"] if n not in names})
+    head = f"one verdict: {len(companies)} companies" \
+        + (f" ({sum(1 for c in companies if 'verdict' not in c)} merged)" if marked else "") \
+        + (f" and {alone} override name{'s' if alone != 1 else ''} with no company" if alone else "") \
+        + f"; {sum(counts.values())} rows: "
+    out = [head + ", ".join(f"{counts[k]} {k}" for k in KINDS)]
+    for kind in LINE_ORDER:
+        out += [f"{kind} | {', '.join(r['names'])} | tracker {', '.join(r['words'])} | records {r['records']}"
+                for r in rows if r["kind"] == kind]
+    return out
 
 
 # Older trackers kept free-text screening hits; these map them to categories (for employer.py import-tracker).

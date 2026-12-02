@@ -31,8 +31,10 @@ judge, a finding to record, a decision or a withdrawal: `RULES/employers-judging
   a hiring step, before the person's time goes into it (`workflow_args.py --screen`, /cenk-jobs:coordinate
   "Employer check"): once, and again when the last full check is over 90 days old. Example: Acme, never checked, two
   fitting postings: both are sent; Acme invites to an interview: the check runs before the person prepares.
-- When a category says discuss, the employer goes to the Questions page ("Allow, or exclude?") with what was found and
-  its source; `questions.py record` writes the answer with `employer.py decide "<name>" <exclude|allow> [<category>]`.
+- When a category says discuss, or a finding that excluded the employer is cleared (0.85.0, a merged folder), the
+  employer goes to the Questions page ("Allow, or exclude?") with what was found and its source, once it answers
+  with a hiring step (a job of it has a process; a unit in its group's middle state: under the group's name);
+  `questions.py record` writes the answer with `employer.py decide "<name>" <exclude|allow> [<category>]`.
 
 ## Employee reviews
 
@@ -78,3 +80,11 @@ withdrawal question (`RULES/employers-judging.md`, "Withdrawal"). Example: `deci
 | Engineer | sent 2026-11-14 | stage sent`.
 
 The withdrawal and a draft's recipient: `RULES/employers-judging.md`, "Withdrawal".
+
+## One verdict (0.85.0)
+
+- After `employer.py one-verdict --apply` (`references/migrate.md`) a company's verdict is the records' alone, which
+  `track.py` and the folders read too. One it listed keeps its word until the person's `employer.py decide` settles
+  it: a whole decision always; a category one an allow, clear or discuss, or an exclude whose own cause it lifts,
+  never a `verifying`. A listed `override` is never settled (a whole exclude typed on it excludes at once by the
+  records; its keys wait): the override out of TRACKER_SETTINGS, one `track.py sync`, then decide.

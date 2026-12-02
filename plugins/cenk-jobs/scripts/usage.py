@@ -239,8 +239,8 @@ def turned_down(jobs, pipeline):
 def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
     """turned_down's count, with the employer files read once."""
     def why(company):
-        if company not in memo:
-            memo[company] = el.excluding(env, company, rule_set)
+        if company not in memo:  # a held exclusion (0.85.0) never leaves the folder: counted as unknown
+            memo[company] = [f for f in el.excluding(env, company, rule_set) if f["origin"] != "held"]
         return memo[company]
 
     def flagged(company):
@@ -362,7 +362,8 @@ def report():
         own = [cats.pop(c)["status"] for c in list(cats) if c not in el.CATEGORIES]
         if own:
             cats["custom"] = {"status": "flagged" if "flagged" in own else "clear"}
-        row = {"name": name, "verdict": entry.get("verdict", ""), "checks": cats}
+        # A held (0.85.0, its own or its group's) never leaves the folder: shared_verdict gives the verdict without it.
+        row = {"name": name, "verdict": el.shared_verdict(env, name, entry) or "", "checks": cats}
         if entry.get("environment"):
             row["environment"] = {k: v for k, v in entry["environment"].items() if k in el.ENVIRONMENT_FIELDS}
         if set(cats) - {"custom"} or row.get("environment"):  # none of the plugin's: the person's own, left out

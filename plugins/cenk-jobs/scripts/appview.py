@@ -191,7 +191,7 @@ class Records:
         if job.get("status") == "submitted":
             return True, ""
         label = open_label(job.get("status", ""))
-        verdict = company.get("verdict") or job.get("verdict")
+        verdict = self.store.verdict(company) or job.get("verdict")  # 0.85.0: the records' on a merged folder
         return (False, label) if label and (not verdict or verdict in KEEP) else (False, "")
 
     def stage(self, job_id):

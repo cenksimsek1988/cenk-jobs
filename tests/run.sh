@@ -13868,8 +13868,9 @@ OPENS = {
     "cheat_sheet.py": ["env"],
     "check_setup.py": ["env"] * 2,
     "collect_postings.py": ["ENV"] * 4,
+    # 0.85.0: one-verdict's writer (the second from the end)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
-                    RECORD, 'env, missing={"tracker": {}}'],
+                    RECORD, 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"],
@@ -15131,8 +15132,9 @@ if cmd == "badjobs":  # s74.py badjobs <twin copy>: a jobs.json not this plugin'
                                       "good copy"),
              ("version 2", '{"version": 2, "jobs": {}}', newer),
              ("another top key", '{"version": 1, "jobs": {}, "rows": []}',
-              f"apply/jobs.json: rows is no part of this plugin's jobs file (version, _about, employers, processes, "
-              f"jobs): {fix}"),
+              # 0.85.0: one_verdict, the merge's marker
+              f"apply/jobs.json: rows is no part of this plugin's jobs file (version, _about, one_verdict, employers, "
+              f"processes, jobs): {fix}"),
              ("a row no object", '{"version": 1, "jobs": {"A1": "x"}}',
               f"apply/jobs.json: jobs.A1 is string, not an object: {fix}")]
     bad = []
@@ -27768,7 +27770,8 @@ def failed_move(base, root):
         case.track("set", "C1", "to-apply", "", "title=Lead")
         case.track("set", "A1", "submitted", "", "applied=2026-11-21")
         case.track("outcome", "G1", "rejected", "2026-11-25")
-        case.track("step", "H1", "set", "1", "date=2026-12-01")
+        # 0.85.0: a date that cannot pass (2026-12-01 failed this check from 2 Dec 2026 on every tree)
+        case.track("step", "H1", "set", "1", "date=2099-12-01")
         case.track("set", "H1", "submitted", "", "applied=2026-11-03")  # H2 (same_as H1) comes first in the rows
         held = []
         try:
@@ -27798,7 +27801,7 @@ def failed_move(base, root):
                 "H1": "approved/2026-11-03 Acme Corp - Architect"}
         got = {j: case.folder(j) for j in want}
         subs = sorted(d for d in os.listdir(os.path.join(apps(home), want["H1"])) if d.startswith("01 "))
-        if got != want or subs != ["01 2026-12-01 Interview"] or os.path.isdir(os.path.join(apps(home), was["A1"])):
+        if got != want or subs != ["01 2099-12-01 Interview"] or os.path.isdir(os.path.join(apps(home), was["A1"])):
             bad.append(f"{case.kind} after the files were free: {got}, steps {subs}, A1's old folder there "
                        f"{os.path.isdir(os.path.join(apps(home), was['A1']))}")
         case.again()
@@ -32088,6 +32091,1857 @@ check "0.84.0 round 2 W-08: track.py role after a cut is refused, nothing writte
     s840 away "$T/k84"
 check "0.84.0 round 2 W-04: a prep file held open after another: one line naming the one written, exit 3; then heals" \
     s840 held_prep "$T/k84"
+# --- 0.85.0: one verdict per employer ---
+# A company's verdict is one fact, the employer records' (EMPLOYER_CHECKS), once employer.py one-verdict --apply ran on
+# a new-layout folder ("merged": its top "one_verdict"; a company of jobs.json that still holds "verdict" is unmerged).
+# h85 is mkhome's old home with a company of every kind of the merge (equal, held, never checked, one entry, differ),
+# each record made by its own script; h85n its twin by convert; a merged copy is made by the command itself. Every
+# check runs on copies; a cut is placed by a named stop in-process, never by a sleep.
+cat >"$T/s850.py" <<'PYEOF'
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import newlayout as nl  # noqa: E402
+
+
+def module(name, stop):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        src = f.read()
+    ns = {"__name__": name[:-3], "__file__": os.path.join(HERE, name)}
+    exec(compile(src[:src.index(stop)], name, "exec"), ns)
+    return types.SimpleNamespace(**ns)
+
+
+S79 = module("s79.py", "\ncmd = sys.argv[1]\n")
+S77 = S79.S77
+run, clean, tree, moved, fresh, env_file, load, write = S77.run, S77.clean, S77.tree, S77.moved, S77.fresh, \
+    S77.env_file, S77.load, S77.write
+fit, found_job, journal_file, TODAY = S79.fit, S79.found_job, S79.journal_file, S79.TODAY
+CANARY = "Zq85canary"  # in a fact, a source link, a hit, a pay figure and a job title of the fixture
+# the rows' kinds add up to the number the line names.
+COUNTS = ("one verdict: 8 companies; 8 rows: 3 equal, 1 held, 0 found again, 1 never checked, 2 one entry, 0 override, "
+          "1 differ")
+AFTER = ("one verdict: 8 companies (4 merged); 4 rows: 0 equal, 0 held, 0 found again, 1 never checked, 2 one entry, 0 "
+         "override, 1 differ")
+LISTED = ["held | Omega Co | tracker exclude | records none",
+          "one entry | Zeta Labs, Zeta Labs Cloud | tracker exclude, allow | records exclude",
+          "differ | Kappa Co | tracker allow | records exclude"]
+
+
+def apply_dir(home):
+    return os.path.join(home, "apply")
+
+
+def checks(home):
+    return load(os.path.join(apply_dir(home), "employer-checks.json"))
+
+
+def keys_of(home, name):
+    """A company's own keys: the old home's tracker row, the twin's jobs.json employers part."""
+    path = os.path.join(apply_dir(home), "jobs.json")
+    if os.path.isfile(path):
+        return load(path).get("employers", {}).get(name)
+    return next((c for c in load(os.path.join(apply_dir(home), "targets.json"))["companies"] if c["name"] == name),
+                None)
+
+
+def view(home, name):
+    code, out, err = run(home, "employer.py", "check", name)
+    if code:
+        raise SystemExit(f"check {name}: exit {code}: {(out + err)[-200:]}")
+    return json.loads(out)[0]
+
+
+def must(home, *argv):
+    code, out, err = run(home, *argv)
+    if code:
+        raise SystemExit(f"{' '.join(argv[:3])}: exit {code}: {(out + err).strip()[-240:]}")
+    return out
+
+
+def run_b(home, script, *args):
+    """(exit, stdout, stderr) of a plugin script started with python -I -B (the 0.85.0 checks)."""
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=S77.child_env(home), cwd=os.path.dirname(home), timeout=600)
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def must_b(home, *argv):
+    code, out, err = run_b(home, *argv)
+    if code:
+        raise SystemExit(f"{' '.join(argv[:3])}: exit {code}: {(out + err).strip()[-240:]}")
+    return out
+
+
+def to_new(src, root, name):
+    """A twin of a home by convert (newlayout), its tracker and PIPELINE removed, as s74.py twin makes one."""
+    target = fresh(src, root, name)
+    nl.convert(jobstore.open(jsenv.load(env_file(src)), layout="old"), apply_dir(target))
+    for f in ("targets.json", "pipeline.json"):
+        os.remove(os.path.join(apply_dir(target), f))
+    shutil.rmtree(os.path.join(apply_dir(target), "details"), ignore_errors=True)
+    return target
+
+
+def merged(twin, root, name):
+    """A copy of the twin, merged by employer.py one-verdict --apply: (home, (exit, out, err))."""
+    home = fresh(twin, root, name)
+    return home, run(home, "employer.py", "one-verdict", "--apply")
+
+
+def settings(home, **sync):
+    path = os.path.join(apply_dir(home), "tracker-settings.json")
+    data = load(path)
+    data["sync"].update(sync)
+    write(path, data)
+
+
+def prepared(home, job_id):
+    st = jobstore.open(jsenv.load(env_file(home)))
+    row = next((r for _, r in st.pairs() if r.get("id") == job_id), None)
+    return bool(row and "prep" in st.full(row) and row.get("status") in ("pending", "to-apply"))
+
+
+# --- the made-up home: each record made by its own script -----------------------------------------------------------
+def fixture(home, root):
+    """h85 (old layout): defence excludes; a journal's screen gives Beta Ltd exclude by its defence finding
+    (rule_reasons: Defence); a merge file and a journal of an older screen label (screen:) give Zeta Labs
+    exclude, Zeta Labs Cloud allow, Omega Co exclude (a hit), Kappa Co allow; employer.py record and decide give Acme
+    Corp a clear check (equal), Beta Ltd a direct defence finding (equal), Gamma Inc a climate one (discuss: equal),
+    Kappa Co a direct defence finding (differ), Globex a decision exclude (no company), Initech a limit alone, Zeta Labs
+    a group decision exclude (its unit Zeta Labs Cloud: one entry). Epsilon Co keeps allow with no entry (never
+    checked); Omega Co exclude with none (held). root/h85n: its twin."""
+    os.makedirs(root, exist_ok=True)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("EMPLOYER_RULES=apply/employer-rules.json\nTRACKER_SETTINGS=apply/tracker-settings.json\n")
+    write(os.path.join(apply_dir(home), "employer-rules.json"), {"categories": {"defence": {"action": "exclude"}}})
+    found = os.path.join(root, "f85.json").replace(os.sep, "/")
+    write(found, {"companies": [
+        {"name": "Zeta Labs", "jobs": [found_job("Z1", "Engineer")]},
+        {"name": "Zeta Labs Cloud", "jobs": [found_job("Z2", "Engineer")]},
+        {"name": "Omega Co", "jobs": [dict(found_job("W1", f"{CANARY} title Engineer"),
+                                           pay=f"{CANARY} pay 70000 EUR a year")]},
+        {"name": "Kappa Co", "jobs": [found_job("K1", "Engineer")]}]})
+    write(os.path.join(apply_dir(home), "tracker-settings.json"),
+          {"sync": {"merge": [[found, "search"]], "labels": {"screen": ["screen:"]}}})
+    journal = os.path.join(root, "j85a.jsonl")
+    journal_file(journal, [
+        # Beta Ltd's tracker exclude names its cause (rule_reasons: Defence), which its record carries
+        ("screen:Beta Ltd", {"verdict": "exclude", "hits": []}),
+        ("excl-screen:Beta Ltd", {"verdict": "allow", "checks": [{
+            "category": "defence", "status": "flagged", "level": "direct", "fact": "Beta makes radar",
+            "source_url": "https://example.com/b"}]}),
+        ("screen:Zeta Labs", {"verdict": "exclude", "hits": [{"criterion": "A", "finding": "Zeta arms a navy"}]}),
+        ("screen:Zeta Labs Cloud", {"verdict": "allow", "hits": []}),
+        ("screen:Omega Co", {"verdict": "exclude", "hits": [{"criterion": "master record",
+                                                              "finding": f"{CANARY} hit, made up"}]}),
+        ("screen:Kappa Co", {"verdict": "allow", "hits": []})])
+    must(home, "track.py", "sync", journal)
+    for argv in (("record", "Acme Corp", "defence", "clear", "fact=no defence tie found",
+                  "source=https://example.com/c"),
+                 ("record", "Gamma Inc", "climate", "flagged", "level=direct", "fact=Gamma burns coal",
+                  "source=https://example.com/g"),
+                 ("record", "Kappa Co", "defence", "flagged", "level=direct", f"fact={CANARY} fact: Kappa arms",
+                  f"source=https://example.com/{CANARY}-source"),
+                 ("decide", "Globex", "exclude"), ("limit", "Initech", "3"),
+                 ("decide", "Zeta Labs", "exclude", "--group")):
+        must(home, "employer.py", *argv)
+    to_new(home, root, "h85n")
+    print("fixture: h85 and its twin h85n")
+    return []
+
+
+# --- the five cases --------------------------------------------------------------------------------------------------
+def case1(old, twin, root):
+    """An exclusion with no check: the screen excludes Acme Corp (a master-record hit) while its checks are clear, J1
+    sent. Merged: held {exclude, screen, []}, no verdict in jobs.json, recheck-running moves nothing, check excludes.
+    The old home and the unmerged twin: as before (the tracker excludes, recheck-running makes the records allow)."""
+    bad = []
+    home, res = merged(twin, root, "c1m")
+    homes = {"old": fresh(old, root, "c1o"), "unmerged": fresh(twin, root, "c1n"), "merged": home}
+    journal = os.path.join(root, "c1.jsonl")
+    journal_file(journal, [("excl-screen:Acme Corp", {
+        "verdict": "exclude", "hits": [{"criterion": "master record", "finding": "made up"}], "ties": [],
+        "checks": [{"category": "defence", "status": "clear", "level": "direct", "fact": "none",
+                    "source_url": "https://example.com/c"}], "notes": ""})])
+    for label, h in homes.items():
+        must(h, "track.py", "set", "J1", "submitted", "sent")
+        code, out, err = run(h, "track.py", "sync", journal)
+        again = run(h, "employer.py", "recheck-running")
+        entry = checks(h)["employers"].get("Acme Corp") or {}
+        word = (keys_of(h, "Acme Corp") or {}).get("verdict")
+        got = (code, word, entry.get("held"), again[1].strip()[:13], view(h, "Acme Corp")["verdict"])
+        print(f"{label}: {got}")
+        want = (0, None, {"verdict": "exclude", "date": TODAY, "from": "screen", "categories": []}, "nothing moved",
+                "exclude") if label == "merged" else (0, "exclude", None, "nothing moved", "allow")
+        if got != want:
+            bad.append(f"{label}: {got}, not {want}")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}: {(res[1] + res[2]).strip()[-160:]}")
+    return bad
+
+
+def case2(twin, root):
+    """Found again with no row: Globex GmbH (Globex: the person's exclude) found with J9, and a fit for it. Merged:
+    show J9 says exclude, J9 not prepared nor queued. The unmerged twin: as before (null; prepared, queued)."""
+    bad = []
+    home, res = merged(twin, root, "c2m")
+    found = os.path.join(root, "f85b.json").replace(os.sep, "/")
+    write(found, {"companies": [{"name": "Globex GmbH", "jobs": [found_job("J9", "Engineer")]}]})
+    journal = os.path.join(root, "c2.jsonl")
+    journal_file(journal, [("prep-fit:Globex GmbH", {"company": "Globex GmbH", "jobs": [fit("J9", "Engineer")]})])
+    for label, h in (("unmerged", fresh(twin, root, "c2n")), ("merged", home)):
+        data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+        settings(h, merge=data["sync"]["merge"] + [[found, "search"]])
+        must(h, "track.py", "sync", journal)
+        shown = json.loads(must(h, "track.py", "show", "J9"))["verdict"]
+        queued = "J9" in must(h, "track.py", "queue")
+        got = (shown, prepared(h, "J9"), queued)
+        print(f"{label}: show J9 {shown!r}, prepared {got[1]}, queued {queued}")
+        want = ("exclude", False, False) if label == "merged" else (None, True, True)
+        if got != want:
+            bad.append(f"{label}: {got}, not {want}")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}: {(res[1] + res[2]).strip()[-160:]}")
+    return bad
+
+
+def case3(twin, root):
+    """A category allow while every job is archived: Beta Ltd (defence alone) swept, then decide allow defence. Merged:
+    jobs.json unchanged, check allow, and its job found next is prepared; with climate excluded by the person too:
+    exclude; Omega Co's held exclusion (no category) stays. The unmerged twin: the 0.79.0 pin (exclude kept)."""
+    bad = []
+    home, res = merged(twin, root, "c3m")
+    found = os.path.join(root, "f85c.json").replace(os.sep, "/")
+    write(found, {"companies": [{"name": "Beta Ltd", "jobs": [found_job("B5", "Analyst")]}]})
+    journal = os.path.join(root, "c3.jsonl")
+    journal_file(journal, [("prep-fit:Beta Ltd", {"company": "Beta Ltd", "jobs": [fit("B5", "Analyst")]})])
+    for label, h in (("unmerged", fresh(twin, root, "c3n")), ("merged", home)):
+        must(h, "records.py", "archive")
+        jobs = os.path.join(apply_dir(h), "jobs.json")
+        before = open(jobs, "rb").read()
+        live = [i for i, r in load(jobs)["jobs"].items() if r["employer"] == "Beta Ltd"]
+        must(h, "employer.py", "decide", "Beta Ltd", "allow", "defence")
+        same = open(jobs, "rb").read() == before
+        word = (keys_of(h, "Beta Ltd") or {}).get("verdict")
+        data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+        settings(h, merge=data["sync"]["merge"] + [[found, "search"]])
+        must(h, "track.py", "sync", journal)
+        got = (live, word, view(h, "Beta Ltd")["verdict"], prepared(h, "B5"))
+        print(f"{label}: Beta Ltd's live jobs {live}, jobs.json unchanged by decide {same}, {got[1:]}")
+        want = ([], None, "allow", True) if label == "merged" else ([], "exclude", "allow", False)
+        if got != want or (label == "merged" and not same):
+            bad.append(f"{label}: {got}, decide left jobs.json {same}; not {want}")
+    other = fresh(home, root, "c3x")
+    for argv in (("decide", "Beta Ltd", "exclude", "climate"), ("decide", "Beta Ltd", "allow", "defence"),
+                 ("decide", "Omega Co", "allow", "defence")):
+        must(other, "employer.py", *argv)
+    got = (view(other, "Beta Ltd")["verdict"], view(other, "Omega Co")["verdict"])
+    print(f"climate excluded too, Omega Co held: {got}")
+    if got != ("exclude", "exclude"):
+        bad.append(f"climate excluded too / held with no category: {got}")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}: {(res[1] + res[2]).strip()[-160:]}")
+    return bad
+
+
+def case4(old, twin, root):
+    """An entry nobody checked: Initech's entry holds a limit alone. On every home: check says never checked, the free
+    lookup looks it up (not "known"), the usage report holds no Initech. The merge writes no entry for Epsilon Co
+    (allow, never checked)."""
+    bad = []
+    home, res = merged(twin, root, "c4m")
+    empty = os.path.join(root, "nolookup")
+    os.makedirs(empty, exist_ok=True)
+    for label, h in (("old", fresh(old, root, "c4o")), ("unmerged", fresh(twin, root, "c4n")), ("merged", home)):
+        never = view(h, "Initech")["never_checked"]
+        code, out, err = run(h, "employer_lookup.py", "Initech", "--from", empty)
+        line = next((x for x in out.splitlines() if x.startswith("Initech | ")), "")
+        report = os.path.join(root, f"usage-{label}.json")
+        code2, _, err2 = run(h, "usage.py", "report", "--out", report)
+        named = code2 == 0 and "Initech" in json.dumps(load(report).get("employers"))
+        got = (never, line.split(" | ")[1] if line else "", named)
+        print(f"{label}: never checked {never}, lookup {got[1]!r}, in the usage report {named}")
+        if got[0] is not True or got[1] in ("known", "") or named or code2:
+            bad.append(f"{label}: {got}, usage exit {code2} {err2[-120:]!r}")
+    if "Epsilon Co" in checks(home)["employers"]:
+        bad.append("the merge wrote an entry for Epsilon Co (never checked)")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}: {(res[1] + res[2]).strip()[-160:]}")
+    return bad
+
+
+def case5(twin, root):
+    """Two companies on one entry: Zeta Labs (exclude) and its unit Zeta Labs Cloud (allow), the group's decision
+    excludes both. The merge lists them and keeps both tracker words; decide Zeta Labs Cloud allow settles the unit;
+    the next apply merges Zeta Labs; check: the unit allow, the group exclude."""
+    bad = []
+    home, res = merged(twin, root, "c5m")
+    words = ((keys_of(home, "Zeta Labs") or {}).get("verdict"), (keys_of(home, "Zeta Labs Cloud") or {}).get("verdict"))
+    if LISTED[1] not in res[1].splitlines() or words != ("exclude", "allow"):
+        bad.append(f"the first apply: {LISTED[1]!r} not listed, or the words {words}: {res[1][-300:]!r}")
+    must(home, "employer.py", "decide", "Zeta Labs Cloud", "allow")
+    code, out, err = run(home, "employer.py", "one-verdict", "--apply")
+    words = ((keys_of(home, "Zeta Labs") or {}).get("verdict"), (keys_of(home, "Zeta Labs Cloud") or {}).get("verdict"))
+    got = (code, words, view(home, "Zeta Labs Cloud")["verdict"], view(home, "Zeta Labs")["verdict"])
+    print(f"after decide and a second apply: {got}; {out.strip().splitlines()[-1:] if out.strip() else err[-120:]}")
+    if got != (0, (None, None), "allow", "exclude") or "merged 1;" not in out:
+        bad.append(f"the second apply: {got}: {(out + err)[-240:]!r}")
+    return bad
+
+
+# --- the command: its dry run, its cuts ------------------------------------------------------------------------------
+def dry(old, twin, root):
+    """The dry run: the counts line first, one line per listed employer (names and verdict words only: no fact, source,
+    hit, pay or title of the fixture), its last line; no file changed. The old home: one line, exit 1."""
+    bad = []
+    home = fresh(twin, root, "d6")
+    before = tree(home)
+    code, out, err = run(home, "employer.py", "one-verdict")
+    lines = out.strip().splitlines()
+    print("\n".join(lines))
+    if code or lines != [COUNTS] + LISTED + ["dry run: nothing written; add --apply"]:
+        bad.append(f"dry run: exit {code}: {lines} {err[-160:]!r}")
+    if CANARY.lower() in (out + err).lower():
+        bad.append("dry run: a fixture's text is printed")
+    if moved(before, tree(home)):
+        bad.append(f"dry run wrote {moved(before, tree(home))}")
+    one = fresh(old, root, "d6o")
+    before = tree(one)
+    code, out, err = run(one, "employer.py", "one-verdict", "--apply")
+    print(f"old layout: exit {code}: {(out + err).strip()!r}")
+    if code != 1 or len((out + err).strip().splitlines()) != 1 or moved(before, tree(one)):
+        bad.append(f"old layout: exit {code}, {(out + err).strip()!r}, moved {moved(before, tree(one))}")
+    return bad
+
+
+def readers(home):
+    """What the tracker's readers print: summary, queue, list, each job's show."""
+    out = [run(home, "track.py", *argv)[:2] for argv in (("summary",), ("queue",), ("list",))]
+    ids = [r["id"] for _, r in jobstore.open(jsenv.load(env_file(home))).pairs()]
+    return out + [run(home, "track.py", "show", i)[:2] for i in ids]
+
+
+def cut(twin, root, kind):
+    """The apply stopped after EMPLOYER_CHECKS, before jobs.json (kind cut: the process ends there; kind stale: another
+    writer changed jobs.json, STALE, exit 3): EMPLOYER_CHECKS holds the marker and the held entry, every company still
+    its tracker word; every tracker reader prints what the unmerged twin prints; a second apply finishes; a third says
+    "nothing to merge" and writes nothing."""
+    bad = []
+    home, plain = fresh(twin, root, f"{kind}7"), fresh(twin, root, f"{kind}7n")
+    p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "wrap", kind, os.path.join(SCRIPTS, "employer.py"),
+                        "one-verdict", "--apply", "--env", env_file(home)], capture_output=True,
+                       env=S77.child_env(home), cwd=root, timeout=600)
+    err = p.stderr.decode("utf-8", "replace")
+    data = checks(home)
+    words = {n: k.get("verdict") for n, k in load(os.path.join(apply_dir(home), "jobs.json"))["employers"].items()}
+    print(f"{kind}: exit {p.returncode}, {err.strip()[-90:]!r}; marker {data.get('one_verdict')}, Omega Co held "
+          f"{bool((data['employers'].get('Omega Co') or {}).get('held'))}")
+    want = 3 if kind == "stale" else 99
+    if p.returncode != want or data.get("one_verdict") != TODAY or not (data["employers"].get("Omega Co") or {}).get(
+            "held") or words != {n: k.get("verdict") for n, k in
+                                 load(os.path.join(apply_dir(plain), "jobs.json"))["employers"].items()}:
+        bad.append(f"{kind}: exit {p.returncode}, marker {data.get('one_verdict')}, words {words}: {err[-160:]!r}")
+    one, two = readers(home), readers(plain)
+    if [clean(o, home) for _, o in one] != [clean(o, plain) for _, o in two]:
+        bad.append(f"{kind}: the tracker's readers differ: "
+                   f"{[(a, b) for a, b in zip(one, two) if clean(a[1], home) != clean(b[1], plain)][:2]}")
+    code, out, err = run(home, "employer.py", "one-verdict", "--apply")
+    if code or "merged 4;" not in out:
+        bad.append(f"{kind}: the second apply: exit {code}: {(out + err)[-200:]!r}")
+    before = tree(home)
+    code, out, err = run(home, "employer.py", "one-verdict", "--apply")
+    print(f"the third apply: exit {code}, {out.strip().splitlines()}")
+    # its whole output: the merged companies have no row and no line.
+    if code or out.strip().splitlines() != [AFTER, LISTED[1], LISTED[2], "nothing to merge"] \
+            or moved(before, tree(home)):
+        bad.append(f"{kind}: the third apply: exit {code}, {out[-160:]!r}, moved {moved(before, tree(home))}")
+    return bad
+
+
+# --- the 0.79.0 journal on merged twins ------------------------------------------------------------------------------
+def listed_of(out):
+    return [ln.split(" | ") for ln in out.splitlines() if ln.count(" | ") == 3]
+
+
+def settled(h79, h79n, root, name, leave=(), extra=()):
+    """(old home, unmerged twin, the twin to merge) with each employer the merge would list decided by the person as
+    its tracker word says (allow for allow, clear and discuss; exclude), but those in leave; the third merged. extra:
+    script calls (or "@gambling": a custom category that excludes, in the rules) on all three first."""
+    old, plain, home = fresh(h79, root, name + "o"), fresh(h79n, root, name + "n"), fresh(h79n, root, name + "m")
+    for argv in extra:
+        for h in (old, plain, home):
+            if argv == ("@gambling",):
+                path = os.path.join(apply_dir(h), "employer-rules.json")
+                data = load(path)
+                data["categories"]["gambling"] = {"custom": True, "label": "Gambling", "action": "exclude"}
+                write(path, data)
+            else:
+                must(h, *argv)
+    code, out, err = run(home, "employer.py", "one-verdict")
+    if code:
+        raise SystemExit(f"one-verdict: exit {code}: {(out + err).strip()[-200:]}")
+    for kind, names, words, _ in listed_of(out):
+        for n, word in zip(names.split(", "), words.removeprefix("tracker ").split(", ")):
+            if n in leave or kind not in ("differ", "one entry", "override"):  # what the person settles
+                continue
+            verdict = "exclude" if word == "exclude" else "allow"
+            for h in (old, plain, home):
+                must(h, "employer.py", "decide", n, verdict)
+    code, out, err = run(home, "employer.py", "one-verdict", "--apply")
+    print(f"{name}: " + " / ".join(out.strip().splitlines()))
+    if code:
+        raise SystemExit(f"one-verdict --apply: exit {code}: {(out + err).strip()[-200:]}")
+    return old, plain, home, out
+
+
+def journal79(h79, h79n, root):
+    """The 0.79.0 journal on a merged twin with no differing employer and on its unmerged twin: the same sync lines (the
+    verdicts line: clear printed allow), queue, export_dashboard --check (its lines naming an employer a screen's
+    exclusion holds now: listed, C1) and folders (company.md's verdict word aside); the journal unmerges no company
+    (the merge kept the never checked ones' words, as listed)."""
+    bad = []
+    _, plain, home, out = settled(h79, h79n, root, "j8")
+    if [x for x in listed_of(out) if x[0] != "held"]:
+        bad.append(f"left after the apply: {listed_of(out)}")
+    journal = os.path.join(root, "..", "in79", "journal79.jsonl")
+    holding = [n for n, k in load(os.path.join(apply_dir(home), "jobs.json"))["employers"].items() if "verdict" in k]
+    print(f"never checked, kept: {holding}")
+    outs = []
+    for h in (plain, home):
+        lines = []
+        for argv in (("track.py", "sync", journal), ("track.py", "queue"), ("track.py", "summary"),
+                     ("export_dashboard.py", "--check"), ("build_app_folders.py",)):
+            code, o, e = run(h, *argv)
+            lines.append((argv[0] + " " + argv[1] if len(argv) > 1 else argv[0], code, clean(o, h), clean(e, h)))
+        outs.append(lines)
+    # Listed (C1): the export's check names each employer a screen's exclusion holds now (its jobs not marked excluded,
+    # no source), which the unmerged twin's records allow; its count line counts them.
+    screened = [n for n, e in checks(home)["employers"].items() if (e.get("held") or {}).get("from") == "screen"]
+    print(f"held by a screen on the merged twin: {screened}")
+    for n, (a, b) in enumerate(zip(*outs)):
+        x = a[2].replace("'clear'", "'allow'").replace("CLEAR ", "ALLOW ").replace("\nclear ", "\nallow ")
+        if a[0] == "export_dashboard.py --check":
+            extra = [ln for ln in b[2].splitlines() if any(re.search(rf"\b{re.escape(s)}\b", ln) for s in screened)]
+            y = "\n".join(ln for ln in b[2].splitlines() if ln not in extra)
+            x, b = re.sub(r"check: \d+ mismatches \(\d+ new", "check: N mismatches (N new", x), \
+                (b[0], b[1], re.sub(r"check: \d+ mismatches \(\d+ new", "check: N mismatches (N new", y), b[3])
+            x = "\n".join(x.splitlines())
+            print(f"export --check: listed lines {len(extra)}")
+            if not extra or any("excluded" not in ln for ln in extra):
+                bad.append(f"export --check: the listed lines {extra}")
+        if a[0] == "track.py summary":
+            # Listed: a held company's why is its held reason on the merged twin.
+            held_names = [n for n, e in checks(home)["employers"].items() if e.get("held")]
+            why = re.compile(r"(?m)^(   EXCLUDE (?:" + "|".join(map(re.escape, held_names)) + r") - ).*$")
+            x, b = why.sub(r"\1<why>", x), (b[0], b[1], why.sub(r"\1<why>", b[2]), b[3])
+            print(f"summary: the why of {held_names} listed")
+        if (a[1], x, a[3]) != (b[1], b[2], b[3]):
+            bad.append(f"{a[0]}: exit {a[1]}/{b[1]}: {[ln for ln in x.splitlines() if ln not in b[2].splitlines()][:3]}"
+                       f" | {[ln for ln in b[2].splitlines() if ln not in x.splitlines()][:3]}")
+    still = [n for n, k in load(os.path.join(apply_dir(home), "jobs.json"))["employers"].items() if "verdict" in k]
+    if still != holding:
+        bad.append(f"unmerged again by the journal: {[n for n in still if n not in holding]}")
+    folders = []
+    for h in (plain, home):
+        base = os.path.join(h, "job-applications")
+        files = {}
+        for b, _, names in os.walk(base):
+            for n in names:
+                rel = os.path.relpath(os.path.join(b, n), base).replace(os.sep, "/")
+                if rel.startswith("_") or rel.endswith(".json"):
+                    continue
+                files[rel] = open(os.path.join(b, n), "rb").read().decode("utf-8", "replace").replace(
+                    "**Screening verdict:** clear", "**Screening verdict:** allow")
+        folders.append(files)
+    if folders[0] != folders[1]:
+        bad.append(f"folders: {moved(folders[0], folders[1])[:4]}")
+    return bad
+
+
+def prepared_set(h79, h79n, root):
+    """One journal run on four homes (the old layout; the new unmerged; merged with no differing employer; merged with
+    one left): the jobs attached, queued and excluded, and workflow_args.py's employers, compared pairwise; a difference
+    is one of DIFFERENCES."""
+    bad = []
+    old, plain, home, out = settled(h79, h79n, root, "p10")
+    # The fourth home: three left, each with its own unmerged twin, which holds the same records: Rho Co (a direct
+    # defence finding, which discusses, against its tracker's allow), Delta Co (the records exclude it by a custom
+    # category, the tracker allows) and Epsilon Co (the person's whole allow, then a screen's exclude on the master
+    # record: the tracker excludes, the records allow); after the merge, inside the compare, decide Epsilon Co allow
+    # defence on both.
+    eps = os.path.join(root, "eps10.jsonl")
+    journal_file(eps, [("excl-screen:Epsilon Co", {"verdict": "exclude", "hits": [
+        {"criterion": "master record", "finding": "made up"}]})])
+    extra = (("employer.py", "record", "Rho Co", "defence", "flagged", "level=direct", "fact=Rho sells to a navy",
+              "source=https://example.com/rho"), ("@gambling",),
+             ("employer.py", "record", "Delta Co", "gambling", "flagged", "level=direct", "fact=Delta runs a casino",
+              "source=https://example.com/delta"),
+             ("employer.py", "decide", "Epsilon Co", "allow"), ("track.py", "sync", eps))
+    left = ("Rho Co", "Delta Co", "Epsilon Co")
+    _, plain_left, one_left, out_left = settled(h79, h79n, root, "p10l", leave=left, extra=extra)
+    got = sorted(x[1] for x in listed_of(out_left) if x[0] == "differ")
+    if got != sorted(left):
+        bad.append(f"the fourth home: left {listed_of(out_left)}")
+    for h in (plain_left, one_left):
+        must(h, "employer.py", "decide", "Epsilon Co", "allow", "defence")
+    if (keys_of(one_left, "Epsilon Co") or {}).get("verdict") != "exclude":
+        bad.append(f"Epsilon Co after decide allow defence: {keys_of(one_left, 'Epsilon Co')}")
+    journal = os.path.join(root, "..", "in79", "journal79.jsonl")
+    seen = {}
+    for label, h in (("old", old), ("unmerged", plain), ("merged", home), ("unmerged with Rho", plain_left),
+                     ("one left", one_left)):
+        must(h, "track.py", "sync", journal)
+        # Each home its own search file and args.json, the old one gone first: a run that writes none fails.
+        search = os.path.join(root, f"s10-{label.replace(' ', '-')}", "search10.json")
+        write(search, load(os.path.join(root, "..", "in79", "found79.json")))
+        if os.path.exists(os.path.join(os.path.dirname(search), "args.json")):
+            os.remove(os.path.join(os.path.dirname(search), "args.json"))
+        st = jobstore.open(jsenv.load(env_file(h)))
+        rows = [(c["name"], r) for c, r in st.pairs()]
+        attached = sorted(r["id"] for _, r in rows if "prep" in st.full(r) and r.get("status") in ("pending", "to-apply"))
+        excluded = sorted(r["id"] for _, r in rows if r.get("status") == "excluded")
+        queued = sorted(ln.split(" | ")[1] for ln in must(h, "track.py", "queue").splitlines()
+                        if ln[:1].isdigit() and " | " in ln)
+        code, o, e = run(h, "workflow_args.py", "--search", search, "--list")
+        args = load(os.path.join(os.path.dirname(search), "args.json")) if code == 0 else {}
+        companies = [(c["name"], c.get("verdict"), c.get("screen")) for c in args.get("companies", [])]
+        seen[label] = {"attached": attached, "queued": queued, "excluded": excluded, "args": companies}
+        print(f"{label}: attached {attached}; queued {queued}; excluded {excluded}; args {companies}")
+        if code:
+            bad.append(f"{label}: workflow_args.py exit {code}: {(o + e)[-160:]!r}")
+    for a, b in (("old", "unmerged"), ("unmerged", "merged"), ("unmerged with Rho", "one left")):
+        for part in ("attached", "queued", "excluded", "args"):
+            one, two = seen[a][part], seen[b][part]
+            if part == "args":  # the employers the workflow leaves out on the merged folder: listed by name
+                gone = sorted(x[0] for x in one if x[0] not in [y[0] for y in two])
+                one = [x for x in one if x[0] not in gone]
+                if gone != DIFFERENCES.get((a, b, part), []):
+                    bad.append(f"{a} and {b}: args left out {gone}, listed {DIFFERENCES.get((a, b, part), [])}")
+            if one != two:
+                bad.append(f"{a} and {b}: {part}: {one} | {two}")
+    return bad
+
+
+# The CHANGELOG's listed differences of the prepared set, by name: the employers the workflow no longer fit-checks on
+# a merged folder (C1: an agent's exclusion on the master record, held; G1: the tracker's exclude, held by the merge).
+DIFFERENCES = {("unmerged", "merged", "args"): ["Beta Ltd", "Tau Co", "Upsilon Co"],
+               ("unmerged with Rho", "one left", "args"): ["Beta Ltd", "Tau Co", "Upsilon Co"]}
+
+
+# --- the overrides (G2) and a held exclusion everywhere --------------------------------------------------------------
+def overrides(twin, root):
+    """TRACKER_SETTINGS overrides at the merge: an exclude (verdict_overrides, exclude_overrides) becomes the
+    person's decision always, an allow only where the records do not exclude today (Epsilon Co); an allow over records
+    that exclude (Kappa Co) and a discuss are listed and keep their word, and the workflow still leaves Kappa Co out, as
+    on the unmerged twin; an override of a name no company holds yet (Nadir Co) is recorded too. Then sync: the same
+    settings go on, writing no tracker word; a new override of a merged company unlike the person's decision gives it
+    the tracker word again, one line, exit 0; the unmerged company's override works as before."""
+    bad = []
+    home, plain = fresh(twin, root, "o12"), fresh(twin, root, "o12n")
+    for h in (home, plain):
+        settings(h, verdict_overrides={"Acme Corp": ["exclude", "made-up reason"], "Gamma Inc": ["discuss", "made-up"],
+                                       "Epsilon Co": ["allow", "made-up"], "Kappa Co": ["allow", "made-up"]},
+                 exclude_overrides={"Nadir Co": "made-up reason"})
+    empty = os.path.join(root, "empty12.jsonl")
+    journal_file(empty, [])
+    for h in (home, plain):
+        must(h, "track.py", "sync", empty)
+    code, out, err = run(home, "employer.py", "one-verdict", "--apply")
+    print("\n".join(out.strip().splitlines()))
+    # 8 companies and 1 override name of no company, each one row.
+    head = out.splitlines()[0] if out else ""
+    if not head.startswith("one verdict: 8 companies and 1 override name with no company; 9 rows: "):
+        bad.append(f"the counts line: {head!r}")
+    part = load(os.path.join(apply_dir(home), "jobs.json"))["employers"]
+    data = checks(home)["employers"]
+    decided = {n: [d["verdict"] for d in (data.get(n) or {}).get("decisions") or []]
+               for n in ("Acme Corp", "Epsilon Co", "Kappa Co", "Gamma Inc", "Nadir Co")}
+    # nothing is recorded for any override, an exclude one included; each company an override touches is
+    # listed and keeps its word.
+    want = {"Acme Corp": [], "Epsilon Co": [], "Kappa Co": [], "Gamma Inc": [], "Nadir Co": []}
+    lines = sorted(ln for ln in out.splitlines() if ln.startswith(("override | ", "override decided | ")))
+    if code or decided != want or lines != sorted([
+            "override | Gamma Inc | tracker discuss | records discuss",
+            "override | Kappa Co | tracker allow | records exclude",
+            "override | Epsilon Co | tracker allow | records none",
+            "override | Acme Corp | tracker exclude | records allow",
+            "override | Nadir Co | tracker no company | records none"]) \
+            or [n for n in ("Kappa Co", "Gamma Inc", "Epsilon Co", "Acme Corp") if "verdict" not in part[n]]:
+        bad.append(f"the merge: exit {code}, decisions {decided}, lines {lines}, "
+                   f"words {[(n, part[n].get('verdict')) for n in part]}")
+    search = os.path.join(root, "s12", "search12.json")
+    write(search, {"companies": [{"name": "Kappa Co", "jobs": [{"id": "K1"}]}]})
+    passed = []
+    for h in (plain, home):
+        p = os.path.join(os.path.dirname(search), "args.json")
+        if os.path.exists(p):
+            os.remove(p)
+        code, o, e = run(h, "workflow_args.py", "--search", search, "--list")
+        passed.append([c["name"] for c in load(p)["companies"]] if code == 0 else f"exit {code}: {(o + e)[-120:]}")
+    print(f"the workflow's employers, unmerged and merged: {passed}")
+    if passed != [[], []]:
+        bad.append(f"Kappa Co's allow override over records that exclude: the workflow's employers {passed}")
+    code, out, err = run(home, "track.py", "sync", empty)
+    print(f"the same overrides: exit {code}")
+    # Acme Corp, touched by its override, kept its word at the merge and keeps it.
+    if code or "one verdict:" in out or (keys_of(home, "Acme Corp") or {}).get("verdict") != "exclude":
+        bad.append(f"the same overrides: exit {code}: {(out + err)[-200:]!r}")
+    # A new override of a merged company (Beta Ltd, excluded by its defence finding) at sync: applied as before the
+    # merge, the company holds its word again, one line.
+    h = fresh(home, root, "o12c")
+    data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+    settings(h, verdict_overrides=dict(data["sync"]["verdict_overrides"], **{"Beta Ltd": ["allow", "x"]}))
+    code, out, err = run(h, "track.py", "sync", empty)
+    line = "one verdict: Beta Ltd: kept in jobs.json as allow (the records say exclude): employer.py one-verdict lists it"
+    print(f"contradicting: exit {code}, {[ln for ln in out.splitlines() if ln.startswith('one verdict')]}")
+    if code or line not in out.splitlines() or (keys_of(h, "Beta Ltd") or {}).get("verdict") != "allow":
+        bad.append(f"contradicting: exit {code}, {(out + err)[-240:]!r}, {keys_of(h, 'Beta Ltd')}")
+    if (keys_of(home, "Gamma Inc") or {}).get("override") != "made-up":
+        bad.append(f"the unmerged Gamma Inc's override: {keys_of(home, 'Gamma Inc')}")
+    return bad
+
+
+def held(twin, root):
+    """Omega Co held (the merge, from the tracker): check --brief --record excludes its job not sent yet with the note
+    "employer excluded: when screened"; sent, recheck-running moves nothing; check excludes it; a shared-list update
+    keeps it excluded; the usage report
+    and merge --from-checks carry no held exclusion (Acme Corp, held by a screen, reported as allow)."""
+    bad = []
+    home, res = merged(twin, root, "h13")
+    journal = os.path.join(root, "c13.jsonl")
+    journal_file(journal, [("excl-screen:Acme Corp", {
+        "verdict": "exclude", "hits": [{"criterion": "master record", "finding": "made up"}],
+        "checks": [{"category": "defence", "status": "clear", "fact": "none", "source_url": "https://example.com/c"}]})])
+    must(home, "track.py", "sync", journal)
+    # W1 not sent yet: --record excludes it with the held exclusion's note.
+    search = os.path.join(root, "s13.json")
+    write(search, {"companies": [{"name": "Omega Co", "jobs": [{"id": "W1"}]}]})
+    code, out, err = run(home, "employer.py", "check", "--file", search, "--brief", "--record")
+    got = {"brief": [ln.split(" | ")[:2] for ln in out.splitlines() if " | " in ln],
+           "recorded": next((ln for ln in out.splitlines() if ln.startswith("recorded excluded: ")), "")[:38]}
+    stored = load(os.path.join(apply_dir(home), "jobs.json"))["jobs"]["W1"]
+    got["W1"] = (stored.get("status"), stored.get("note"))
+    must(home, "track.py", "set", "W1", "submitted", "sent")
+    code, out, err = run(home, "employer.py", "recheck-running")
+    got.update(recheck=out.strip()[:13], check=view(home, "Omega Co")["verdict"])
+    shared = os.path.join(root, "bl13.json")
+    write(shared, {"employers": [{"name": "Omega Co", "aliases": [], "checks": {}}]})
+    must(home, "employer.py", "shared-update", "--from", shared, "--apply")
+    write(shared, {"employers": [{"name": "Omega Co", "aliases": [], "checks": {"defence": {
+        "status": "clear", "checked": TODAY, "fact": "none found", "source_url": "https://example.com/s"}}}]})
+    must(home, "employer.py", "shared-update", "--from", shared, "--apply")
+    got["after shared"] = view(home, "Omega Co")["verdict"]
+    report = os.path.join(root, "usage13.json")
+    must(home, "usage.py", "report", "--out", report)
+    rows = {e["name"]: e.get("verdict") for e in load(report).get("employers") or []}
+    got["report"] = (rows.get("Acme Corp"), "Omega Co" in rows, "held" in json.dumps(load(report)))
+    into = os.path.join(root, "into13.json")
+    write(into, {"employers": []})
+    must(home, "employer.py", "merge", "--from-checks", "--only-excluded", "--into", into)
+    got["from checks"] = sorted(e["name"] for e in load(into)["employers"])
+    print(f"held: {got}")
+    want = {"recheck": "nothing moved", "check": "exclude", "brief": [["Omega Co", "exclude"]],
+            "recorded": "recorded excluded: 1 job of 1 employer",
+            "W1": ("excluded", "employer excluded: when screened"), "after shared": "exclude",
+            "report": ("allow", False, False), "from checks": ["Beta Ltd"]}  # Beta Ltd by its finding
+    if got != want:
+        bad.append(f"{got}, not {want}")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}: {(res[1] + res[2]).strip()[-160:]}")
+    return bad
+
+
+# --- 0.85.0: the marker, held causes, settling ----------------------------------------------------------------------
+def backup(home, name):
+    found = sorted(f for f in os.listdir(apply_dir(home)) if f.startswith(name + ".before-one-verdict-"))
+    return os.path.join(apply_dir(home), found[0])
+
+
+def marker(twin, root):
+    """"merged" is said by jobs.json's own top one_verdict, written by the save that took the tracker keys out;
+    EMPLOYER_CHECKS holds its own. On copies of a merged home: both (merged: Omega Co's job shows exclude); jobs.json
+    alone (EMPLOYER_CHECKS put back from its .before-one-verdict backup, missing, or unreadable): sync, show,
+    workflow_args.py and build_app_folders.py each end in one line naming EMPLOYER_CHECKS, exit 1, no file moved;
+    EMPLOYER_CHECKS alone (jobs.json put back from its backup: a cut, or a restore): not merged, the tracker's words,
+    the records stricter or equal (Omega Co held: exclude); neither: as the unmerged twin."""
+    bad = []
+    base, res = merged(twin, root, "m14")
+    marks = (load(os.path.join(apply_dir(base), "jobs.json")).get("one_verdict"), checks(base).get("one_verdict"))
+    print(f"the markers (jobs.json, EMPLOYER_CHECKS): {marks}")
+    if res[0] or marks != (TODAY, TODAY):
+        bad.append(f"the apply: exit {res[0]}, markers {marks}")
+        return bad
+    ec, jobs = os.path.join(apply_dir(base), "employer-checks.json"), os.path.join(apply_dir(base), "jobs.json")
+    ec_bak, jobs_bak = backup(base, "employer-checks.json"), backup(base, "jobs.json")
+    empty = os.path.join(root, "empty14.jsonl")
+    journal_file(empty, [])
+    search = os.path.join(root, "s14", "search14.json")
+    write(search, {"companies": [{"name": "Omega Co", "jobs": [{"id": "W1"}]}, {"name": "Acme Corp", "jobs": []}]})
+
+    def calls(h):
+        # every command the CHANGELOG names; track.py queue reads no verdict and goes on.
+        out = []
+        for argv in (("track.py", "sync", empty), ("track.py", "show", "W1"),
+                     ("workflow_args.py", "--search", search, "--list"), ("build_app_folders.py",),
+                     ("track.py", "summary"), ("export_dashboard.py", "--check"),
+                     ("employer.py", "decide", "Acme Corp", "allow"), ("employer.py", "one-verdict")):
+            code, o, e = run_b(h, *argv)
+            out.append((" ".join(argv[:2]) if argv[0] in ("track.py", "employer.py") else argv[0], code,
+                        clean(o + e, h).strip(), o))
+        return out
+
+    def put(h, src, dst):
+        shutil.copyfile(src.replace(base, h), dst.replace(base, h))
+
+    states = {"both": lambda h: None,
+              "jobs.json alone: EMPLOYER_CHECKS from its backup": lambda h: put(h, ec_bak, ec),
+              "jobs.json alone: EMPLOYER_CHECKS missing": lambda h: os.remove(ec.replace(base, h)),
+              "jobs.json alone: EMPLOYER_CHECKS unreadable": lambda h: write(ec.replace(base, h), "{"),
+              "EMPLOYER_CHECKS alone": lambda h: put(h, jobs_bak, jobs),
+              "neither": lambda h: (put(h, ec_bak, ec), put(h, jobs_bak, jobs))}
+    for n, (label, make) in enumerate(states.items()):
+        h = fresh(base, root, f"m14{n}")
+        make(h)
+        before = tree(h)
+        got = calls(h)
+        print(f"{label}: " + "; ".join(f"{c} exit {x}" for c, x, _, _ in got))
+        if label.startswith("jobs.json alone"):
+            for cmd, code, text, _ in got:
+                if code != 1 or len(text.splitlines()) != 1 or "employer-checks.json" not in text \
+                        or "Traceback" in text:
+                    bad.append(f"{label}: {cmd}: exit {code}: {text[-200:]!r}")
+            if moved(before, tree(h)):
+                bad.append(f"{label}: moved {moved(before, tree(h))}")
+            # track.py queue reads no verdict: it goes on (an unreadable EMPLOYER_CHECKS ends it in its own read's one
+            # line, as in 0.84.0)
+            code, o, e = run_b(h, "track.py", "queue")
+            if (code and not label.endswith("unreadable")) or (code and len((o + e).strip().splitlines()) != 1):
+                bad.append(f"{label}: track.py queue: exit {code}: {(o + e)[-160:]!r}")
+            continue
+        # one-verdict's dry run and export --check may end other than 0 for their own reasons: not this check's
+        if [c for c, x, _, _ in got if x and c not in ("employer.py one-verdict", "export_dashboard.py")]:
+            bad.append(f"{label}: {[(c, x, t[-160:]) for c, x, t, _ in got if x]}")
+        shown = json.loads(got[1][3]).get("verdict") if got[1][1] == 0 else None
+        want = "exclude"
+        if label == "neither":
+            plain = fresh(twin, root, "m14p")
+            want = json.loads(must(plain, "track.py", "show", "W1")).get("verdict")
+        if shown != want or (label == "EMPLOYER_CHECKS alone" and view(h, "Omega Co")["verdict"] != "exclude"):
+            bad.append(f"{label}: show W1's verdict {shown!r}, not {want!r}")
+    return bad
+
+
+def two_causes(twin, root):
+    """the part of a tracker exclude the records do not carry is kept as held, also when the records exclude too.
+    Vexa Co, a screen's exclude on the master record beside a flagged defence check, screened before the merge (held
+    by the merge) and Yexa Co after it (held by sync); Wexa Co, rule_reasons naming defence and climate while the
+    records exclude by defence alone. Then decide <name> allow defence: each still excluded, Vexa Co's next found job
+    not attached, Vexa Co not in the workflow's args. The unmerged twin as 0.84.0."""
+    bad = []
+    found = os.path.join(root, "f15.json").replace(os.sep, "/")
+    write(found, {"companies": [{"name": n, "jobs": [found_job(i, "Engineer")]}
+                                for n, i in (("Vexa Co", "V1"), ("Wexa Co", "X1"))]})
+    later = os.path.join(root, "f15b.json").replace(os.sep, "/")
+    write(later, {"companies": [{"name": n, "jobs": [found_job(i, "Lead")]} for n, i in
+                                (("Vexa Co", "V2"), ("Yexa Co", "Y1"))]})
+    defence = {"category": "defence", "status": "flagged", "level": "direct", "fact": "arms a navy",
+               "source_url": "https://example.com/arms"}
+    climate = dict(defence, category="climate", fact="burns coal", source_url="https://example.com/coal")
+    screen = {"verdict": "exclude", "hits": [{"criterion": "master record", "finding": "made up"}], "checks": [defence]}
+    first, second = os.path.join(root, "j15a.jsonl"), os.path.join(root, "j15b.jsonl")
+    journal_file(first, [("excl-screen:Vexa Co", screen),
+                         ("excl-screen:Wexa Co", {"verdict": "allow", "checks": [defence, climate]})])
+    journal_file(second, [("excl-screen:Yexa Co", screen),
+                          ("prep-fit:Vexa Co", {"company": "Vexa Co", "jobs": [fit("V2", "Lead")]})])
+    search = os.path.join(root, "s15", "search15.json")
+    write(search, {"companies": [{"name": "Vexa Co", "jobs": [{"id": "V2"}]}]})
+    for label in ("unmerged", "merged"):
+        h = fresh(twin, root, f"t15{label[0]}")
+        path = os.path.join(apply_dir(h), "employer-rules.json")
+        rules = load(path)
+        rules["categories"]["climate"] = {"action": "exclude"}
+        write(path, rules)
+        data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+        settings(h, merge=data["sync"]["merge"] + [[found, "search"], [later, "search"]])
+        must(h, "track.py", "sync", first)
+        must(h, "employer.py", "record", "Wexa Co", "climate", "clear", "fact=no longer burns coal",
+             "source=https://example.com/clean")
+        if label == "merged":
+            out = must(h, "employer.py", "one-verdict", "--apply")
+            print("\n".join(ln for ln in out.splitlines() if " | " in ln))
+        must(h, "track.py", "sync", second)
+        for name in ("Vexa Co", "Wexa Co", "Yexa Co"):
+            must(h, "employer.py", "decide", name, "allow", "defence")
+        must(h, "track.py", "sync", second)
+        p = os.path.join(os.path.dirname(search), "args.json")
+        if os.path.exists(p):
+            os.remove(p)
+        code, o, e = run(h, "workflow_args.py", "--search", search, "--list")
+        passed = [c["name"] for c in load(p)["companies"]] if code == 0 else f"exit {code}"
+        got = ({n: view(h, n)["verdict"] for n in ("Vexa Co", "Wexa Co", "Yexa Co")}, prepared(h, "V2"), passed)
+        print(f"{label}: {got}")
+        if label == "merged" and got != ({"Vexa Co": "exclude", "Wexa Co": "exclude", "Yexa Co": "exclude"}, False, []):
+            bad.append(f"merged: {got}")
+        if label == "unmerged" and got[1]:
+            bad.append(f"unmerged: V2 prepared ({got})")
+    return bad
+
+
+def whole_allow(twin, root):
+    """Acme Corp, the person's whole allow, merged; a later screen's exclude with no check: kept as exclude
+    (sync's line), listed differ. decide allow defence, and the Questions page's answer on defence: the tracker word
+    stays exclude, its next found job is not prepared; decide allow (the whole employer): settled, allowed."""
+    bad = []
+    home, res = merged(twin, root, "w16")
+    must(home, "employer.py", "decide", "Acme Corp", "allow")
+    first, second = os.path.join(root, "j16a.jsonl"), os.path.join(root, "j16b.jsonl")
+    journal_file(first, [("excl-screen:Acme Corp", {"verdict": "exclude", "hits": [
+        {"criterion": "master record", "finding": "made up"}], "checks": [{
+            "category": "defence", "status": "clear", "fact": "none", "source_url": "https://example.com/c"}]})])
+    found = os.path.join(root, "f16.json").replace(os.sep, "/")
+    write(found, {"companies": [{"name": "Acme Corp", "jobs": [found_job("A9", "Lead")]}]})
+    journal_file(second, [("prep-fit:Acme Corp", {"company": "Acme Corp", "jobs": [fit("A9", "Lead")]})])
+    out = must(home, "track.py", "sync", first)
+    kept = [ln for ln in out.splitlines() if ln.startswith("one verdict: Acme Corp")]
+    listed = [ln for ln in must(home, "employer.py", "one-verdict").splitlines() if "Acme Corp" in ln]
+    out = must(home, "employer.py", "decide", "Acme Corp", "allow", "defence")
+    qid = must(home, "questions.py", "add", "decision", "Allow Acme Corp?", "employer=Acme Corp",
+               "category=defence").split(" -> ")[0].strip()
+    write(os.path.join(root, "a16", "answers", f"{qid}.json"), {"answer": "allow"})
+    must(home, "questions.py", "record", os.path.join(root, "a16"))
+    data = load(os.path.join(apply_dir(home), "tracker-settings.json"))
+    settings(home, merge=data["sync"]["merge"] + [[found, "search"]])
+    must(home, "track.py", "sync", second)
+    got = ((keys_of(home, "Acme Corp") or {}).get("verdict"), prepared(home, "A9"))
+    print(f"kept {kept}; listed {listed}; after the category allows: {got}")
+    if not kept or listed != ["differ | Acme Corp | tracker exclude | records allow"] or got != ("exclude", False):
+        bad.append(f"kept {kept}, listed {listed}, after the category allows {got}: {out[-200:]!r}")
+    out = must(home, "employer.py", "decide", "Acme Corp", "allow")
+    got = ((keys_of(home, "Acme Corp") or {}).get("verdict"), view(home, "Acme Corp")["verdict"])
+    print(f"after the whole allow: {got}")
+    if got != (None, "allow") or "one verdict: Acme Corp: settled" not in out:
+        bad.append(f"after the whole allow: {got}: {out[-200:]!r}")
+    if res[0]:
+        bad.append(f"one-verdict --apply: exit {res[0]}")
+    return bad
+
+
+def every_same(twin, root):
+    """Point 6: decide settles every company of the name's keys: Kilo Co and Kilo Co GmbH (a legal form apart), both
+    left by the merge (allow against the records' exclude), each in one line."""
+    bad = []
+    home = fresh(twin, root, "k17")
+    found = os.path.join(root, "f17.json").replace(os.sep, "/")
+    write(found, {"companies": [{"name": "Kilo Co", "jobs": [found_job("L7", "Engineer")]},
+                                {"name": "Kilo Co GmbH", "jobs": [found_job("L8", "Engineer")]}]})
+    journal = os.path.join(root, "j17.jsonl")
+    journal_file(journal, [("screen:Kilo Co", {"verdict": "allow", "hits": []}),
+                           ("screen:Kilo Co GmbH", {"verdict": "allow", "hits": []})])
+    data = load(os.path.join(apply_dir(home), "tracker-settings.json"))
+    settings(home, merge=data["sync"]["merge"] + [[found, "search"]])
+    must(home, "track.py", "sync", journal)
+    must(home, "employer.py", "record", "Kilo Co", "defence", "flagged", "level=direct", "fact=arms",
+         "source=https://example.com/kilo")
+    out = must(home, "employer.py", "one-verdict", "--apply")
+    listed = sorted(ln for ln in out.splitlines() if "Kilo" in ln)
+    out = must(home, "employer.py", "decide", "Kilo Co", "exclude")
+    lines = [ln for ln in out.splitlines() if ln.startswith("one verdict: Kilo")]
+    words = [(keys_of(home, n) or {}).get("verdict") for n in ("Kilo Co", "Kilo Co GmbH")]
+    print(f"listed {listed}; decide: {lines}; words {words}")
+    if len(listed) != 2 or len(lines) != 2 or words != [None, None]:
+        bad.append(f"listed {listed}, lines {lines}, words {words}")
+    return bad
+
+
+def lows(twin, root):
+    """summary's why for a merged held company names the held reason; one-verdict on an override of
+    another shape: one line, exit 1, as sync's check says it."""
+    bad = []
+    home, res = merged(twin, root, "l18")
+    out = must(home, "track.py", "summary")
+    line = next((ln.strip() for ln in out.splitlines() if "EXCLUDE Omega Co - " in ln), "")
+    print(f"summary: {line!r}")
+    if not line.startswith(f"EXCLUDE Omega Co - held: exclude from the tracker of {TODAY}"):
+        bad.append(f"summary's why: {line!r}")
+    h = fresh(twin, root, "l18b")
+    settings(h, verdict_overrides={"Acme Corp": [["allow"], "x"]})
+    code, out, err = run(h, "employer.py", "one-verdict")
+    text = (out + err).strip()
+    print(f"a malformed override: exit {code}: {text!r}")
+    if code != 1 or len(text.splitlines()) != 1 or "not a [verdict, why] pair" not in text:
+        bad.append(f"a malformed override: exit {code}: {text[-200:]!r}")
+    return bad
+
+
+# --- when a tracker exclude may be taken out of jobs.json -----------------------------------------------------
+SCREEN = {"verdict": "exclude", "hits": [{"criterion": "master record", "finding": "made up"}]}
+
+
+def flag(cat):
+    return {"category": cat, "status": "flagged", "level": "direct", "fact": f"made-up {cat} finding",
+            "source_url": f"https://example.com/{cat}"}
+
+
+def step(h, root, tag, st):
+    """One step of a table row on a home: ("found", employer, job), ("journal", [(label, result)]), ("settings",
+    {key: value}), ("rm", file under apply/), ("back", file under apply/: its .before-one-verdict backup), else a
+    plugin script call."""
+    kind = st[0]
+    if kind == "found":
+        path = os.path.join(root, f"{tag}-{st[2]}.json").replace(os.sep, "/")
+        write(path, {"companies": [{"name": st[1], "jobs": [found_job(st[2], "Engineer")]}]})
+        data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+        settings(h, merge=data["sync"]["merge"] + [[path, "search"]])
+        must_b(h, "track.py", "sync", empty_journal(root))
+    elif kind == "journal":
+        path = os.path.join(root, f"{tag}-{len(os.listdir(root))}.jsonl")
+        journal_file(path, st[1])
+        must_b(h, "track.py", "sync", path)
+    elif kind == "settings":
+        settings(h, **st[1])
+    elif kind == "rm":
+        os.remove(os.path.join(apply_dir(h), st[1]))
+    elif kind == "back":
+        shutil.copyfile(backup(h, st[1]), os.path.join(apply_dir(h), st[1]))
+    elif kind in ("noec", "ec"):  # EMPLOYER_CHECKS unset in job-search.env, or set again
+        with open(env_file(h), encoding="utf-8") as f:
+            text = f.read()
+        a, b = ("EMPLOYER_CHECKS=", "# off EMPLOYER_CHECKS=") if kind == "noec" else \
+            ("# off EMPLOYER_CHECKS=", "EMPLOYER_CHECKS=")
+        with open(env_file(h), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text.replace(a, b))
+    else:
+        must_b(h, *st)
+
+
+def empty_journal(root):
+    path = os.path.join(root, "empty-r3.jsonl")
+    if not os.path.exists(path):
+        journal_file(path, [])
+    return path
+
+
+def probe(h, root, tag, employer, job):
+    """What a home prepares for one employer: its job found and fitted, a sync (one that ends other than 0 prepares
+    nothing), then attached (pending with its prep), queued, and in the workflow's args."""
+    path = os.path.join(root, f"{tag}-probe.json").replace(os.sep, "/")
+    write(path, {"companies": [{"name": employer, "jobs": [found_job(job, "Engineer")]}]})
+    data = load(os.path.join(apply_dir(h), "tracker-settings.json"))
+    settings(h, merge=data["sync"]["merge"] + [[path, "search"]])
+    journal = os.path.join(root, f"{tag}-probe.jsonl")
+    journal_file(journal, [(f"prep-fit:{employer}", {"company": employer, "jobs": [fit(job, "Engineer")]})])
+    code, out, err = run_b(h, "track.py", "sync", journal)
+    if code:
+        return {"attached": False, "queued": False, "args": False, "sync": f"exit {code}"}
+    queued = run_b(h, "track.py", "queue")[1]
+    search = os.path.join(root, f"{tag}-s", "search.json")
+    write(search, {"companies": [{"name": employer, "jobs": [{"id": job}]}]})
+    args_path = os.path.join(os.path.dirname(search), "args.json")
+    if os.path.exists(args_path):
+        os.remove(args_path)
+    code, o, e = run_b(h, "workflow_args.py", "--search", search, "--list")
+    names = [c["name"] for c in load(args_path)["companies"]] if code == 0 else []
+    return {"attached": prepared(h, job), "queued": f"| {job} |" in queued, "args": employer in names}
+
+
+# One row per input: before (on both homes, before the merge), after (on both, after it), after_m (on the merged home
+# alone), the employer and job the probe prepares, and meant: what the merged home may prepare more than its unmerged
+# twin (the person's own decision after the merge, the middle state, the pair cancelling out).
+TABLE = [
+    {"id": "(a) a screen's exclude, no check, recheck-running", "name": "Larch Co",
+     "before": [("found", "Larch Co", "TA1")],
+     "after": [("journal", [("excl-screen:Larch Co", dict(SCREEN, checks=[dict(flag("defence"), status="clear")]))]),
+               ("employer.py", "recheck-running")]},
+    {"id": "(b) a whole allow, a later screen's exclude, exclude climate then allow climate",
+     "name": "Maple Co",
+     "before": [("found", "Maple Co", "TB1"), ("employer.py", "decide", "Maple Co", "allow")],
+     "after": [("journal", [("excl-screen:Maple Co", SCREEN)]),
+               ("employer.py", "decide", "Maple Co", "exclude", "climate"),
+               ("employer.py", "decide", "Maple Co", "allow", "climate")]},
+    {"id": "(c) found again, no row", "name": "Linden GmbH",
+     "before": [("employer.py", "decide", "Linden", "exclude")], "after": []},
+    {"id": "(d) allow the one category rule_reasons name", "name": "Cedar Co", "meant": ["attached", "queued"],
+     "before": [("found", "Cedar Co", "TD1"),
+                ("journal", [("excl-screen:Cedar Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("employer.py", "decide", "Cedar Co", "allow", "defence")]},
+    {"id": "(d) a screen's exclude beside that category, allow it", "name": "Birch Co",
+     "before": [("found", "Birch Co", "TD2"),
+                ("journal", [("excl-screen:Birch Co", dict(SCREEN, checks=[flag("defence")]))])],
+     "after": [("employer.py", "decide", "Birch Co", "allow", "defence")]},
+    {"id": "(d) two named, the records carry one, allow it", "name": "Aspen Co",
+     "before": [("found", "Aspen Co", "TD3"),
+                ("journal", [("excl-screen:Aspen Co", {"verdict": "allow", "checks": [flag("defence"),
+                                                                                      flag("climate")]})]),
+                ("employer.py", "record", "Aspen Co", "climate", "clear", "fact=made up",
+                 "source=https://example.com/clean")],
+     "after": [("employer.py", "decide", "Aspen Co", "allow", "defence")]},
+    # the owner's answer 1 (meant): a finding that excluded it cleared, nothing decided since: discuss (the
+    # middle state), its job attached and queued as a discuss employer's; the twin keeps its exclude.
+    {"id": "(d) the named finding cleared after the merge: discuss, the owner's answer",
+     "name": "Rowan Co", "meant": ["attached", "queued"], "verdict": "discuss",
+     "before": [("found", "Rowan Co", "TD4"),
+                ("journal", [("excl-screen:Rowan Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("employer.py", "record", "Rowan Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean")]},
+    {"id": "the named finding cleared, then flagged again", "name": "Olive Co", "verdict": "exclude",
+     "before": [("found", "Olive Co", "TO1"),
+                ("journal", [("excl-screen:Olive Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("employer.py", "record", "Olive Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean"),
+               ("employer.py", "record", "Olive Co", "defence", "flagged", "level=direct", "fact=made up again",
+                "source=https://example.com/again")]},
+    {"id": "the named finding cleared, then decide allow defence", "name": "Oak Co", "verdict": "allow",
+     "meant": ["attached", "queued"],
+     "before": [("found", "Oak Co", "TO2"),
+                ("journal", [("excl-screen:Oak Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("employer.py", "record", "Oak Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean"),
+               ("employer.py", "decide", "Oak Co", "allow", "defence")]},
+    {"id": "the named finding cleared, then decide exclude", "name": "Poplar Co", "verdict": "exclude",
+     "before": [("found", "Poplar Co", "TO3"),
+                ("journal", [("excl-screen:Poplar Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("employer.py", "record", "Poplar Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean"),
+               ("employer.py", "decide", "Poplar Co", "exclude")]},
+    {"id": "two named categories, one finding cleared: excluded by the other", "name": "Quince Co",
+     "verdict": "exclude",
+     "before": [("found", "Quince Co", "TO4"),
+                ("journal", [("excl-screen:Quince Co", {"verdict": "allow", "checks": [flag("defence"),
+                                                                                       flag("climate")]})])],
+     "after": [("employer.py", "record", "Quince Co", "climate", "clear", "fact=made up",
+                "source=https://example.com/clean")]},
+    {"id": "(d) a lifted held, a new screen's exclude, another category allow", "name": "Hazel Co",
+     "before": [("found", "Hazel Co", "TD5"),
+                ("journal", [("excl-screen:Hazel Co", {"verdict": "allow", "checks": [flag("defence")]})]),
+                ("employer.py", "record", "Hazel Co", "defence", "clear", "fact=made up",
+                 "source=https://example.com/clean")],
+     "after": [("employer.py", "decide", "Hazel Co", "allow", "defence"),
+               ("journal", [("excl-screen:Hazel Co", SCREEN)]),
+               ("employer.py", "decide", "Hazel Co", "allow", "climate")]},
+    {"id": "(e) a group and its unit", "name": "Sequoia Cloud",
+     "before": [("employer.py", "decide", "Sequoia", "exclude", "--group"), ("found", "Sequoia Cloud", "TE1"),
+                ("journal", [("screen:Sequoia Cloud", {"verdict": "allow", "hits": []})])], "after": []},
+    {"id": "(f) an override equal to the decision", "name": "Alder Co",
+     "before": [("found", "Alder Co", "TF1"), ("employer.py", "decide", "Alder Co", "exclude"),
+                ("settings", {"exclude_overrides": {"Alder Co": "made up"}}), ("journal", [])], "after": []},
+    {"id": "(f) an override of a merged company, no decision", "name": "Holly Co",
+     "before": [("found", "Holly Co", "TF2"), ("employer.py", "record", "Holly Co", "defence", "flagged",
+                                                "level=direct", "fact=made up", "source=https://example.com/h")],
+     "after": [("settings", {"verdict_overrides": {"Holly Co": ["allow", "made up"]}})]},
+    {"id": "(f) an allow override at the merge, the records exclude", "name": "Elder Co",
+     "before": [("found", "Elder Co", "TF3"), ("employer.py", "record", "Elder Co", "defence", "flagged",
+                                                "level=direct", "fact=made up", "source=https://example.com/e"),
+                ("settings", {"verdict_overrides": {"Elder Co": ["allow", "made up"]}}), ("journal", [])],
+     "after": []},
+    {"id": "(f) an allow override over a screen's exclude, taken out later", "name": "Laurel Co",
+     "before": [("found", "Laurel Co", "TF4"), ("journal", [("excl-screen:Laurel Co", SCREEN)]),
+                ("settings", {"verdict_overrides": {"Laurel Co": ["allow", "made up"]}}), ("journal", [])],
+     "after": [("settings", {"verdict_overrides": {}})]},
+    {"id": "(f) an exclude override over the person's whole allow, taken out later", "name": "Willow Co",
+     "decisions": ["allow"],
+     "before": [("found", "Willow Co", "TF5"), ("employer.py", "decide", "Willow Co", "allow"),
+                ("settings", {"exclude_overrides": {"Willow Co": "made up"}}), ("journal", [])],
+     "after": [("settings", {"exclude_overrides": {}})]},
+    {"id": "(g) an older screen label after the merge", "name": "Poplar Co",
+     "before": [("found", "Poplar Co", "TG1"),
+                ("journal", [("excl-screen:Poplar Co", {"verdict": "allow", "checks": [flag("defence")]})])],
+     "after": [("journal", [("screen:Poplar Co", {"verdict": "allow", "hits": []})])]},
+    {"id": "(h) a company the merge left", "name": "Spruce Co",
+     "before": [("found", "Spruce Co", "TH1"), ("journal", [("screen:Spruce Co", {"verdict": "allow", "hits": []})]),
+                ("employer.py", "record", "Spruce Co", "defence", "flagged", "level=direct", "fact=made up",
+                 "source=https://example.com/s")], "after": []},
+    {"id": "its category allowed before the merge, another finding, cleared after it", "name": "Fir Co",
+     "before": [("found", "Fir Co", "TX1"),
+                ("journal", [("excl-screen:Fir Co", {"verdict": "allow", "checks": [flag("climate")]})]),
+                ("employer.py", "decide", "Fir Co", "allow", "climate"),
+                ("employer.py", "record", "Fir Co", "defence", "flagged", "level=direct", "fact=made up",
+                 "source=https://example.com/fir")],
+     "after": [("employer.py", "record", "Fir Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean")]},
+    {"id": "its category allowed before the merge, another category allowed after it", "name": "Oak Co",
+     "before": [("found", "Oak Co", "TX2"),
+                ("journal", [("excl-screen:Oak Co", {"verdict": "allow", "checks": [flag("climate")]})]),
+                ("employer.py", "decide", "Oak Co", "allow", "climate")],
+     "after": [("employer.py", "decide", "Oak Co", "allow", "defence")]},
+    {"id": "two companies of one entry, both exclude: a screen's and one named climate, allow climate",
+     "name": "Pine Inc",
+     "before": [("found", "Pine Inc", "TX3"), ("found", "Pine", "TX4"),
+                ("journal", [("excl-screen:Pine Inc", SCREEN),
+                             ("excl-screen:Pine", {"verdict": "allow", "checks": [flag("climate")]})]),
+                ("employer.py", "record", "Pine", "climate", "clear", "fact=made up",
+                 "source=https://example.com/clean")],
+     "after": [("employer.py", "decide", "Pine", "allow", "climate")]},
+    {"id": "an allow override not synced yet over a tracker exclude, taken out after the merge",
+     "name": "Ash Co",
+     "before": [("found", "Ash Co", "TX5"), ("journal", [("excl-screen:Ash Co", SCREEN)]),
+                ("settings", {"verdict_overrides": {"Ash Co": ["allow", "made up"]}})],
+     "after": [("settings", {"verdict_overrides": {}})]},
+    {"id": "a unit out on its group's held, an entry of its own later", "name": "Teak Cloud",
+     "before": [("employer.py", "decide", "Teak", "allow", "defence", "--group"), ("found", "Teak", "TX6"),
+                ("journal", [("excl-screen:Teak", SCREEN)])],
+     "after": [("found", "Teak Cloud", "TX7"), ("journal", [("excl-screen:Teak Cloud", SCREEN)]),
+               ("employer.py", "environment", "Teak Cloud", "reviews=0")]},
+    {"id": "an allow override over a screen's exclude, a category decide, then the override out",
+     "name": "Lime Co",
+     "before": [("found", "Lime Co", "TY1"), ("journal", [("excl-screen:Lime Co", SCREEN)]),
+                ("settings", {"verdict_overrides": {"Lime Co": ["allow", "made up"]}}), ("journal", [])],
+     "after": [("employer.py", "decide", "Lime Co", "allow", "climate"), ("settings", {"verdict_overrides": {}})]},
+    {"id": "an allow override synced, taken out before the merge, the records allow", "name": "Zed Co",
+     "before": [("found", "Zed Co", "TY2"),
+                ("journal", [("excl-screen:Zed Co", dict(SCREEN, checks=[dict(flag("defence"), status="clear")]))]),
+                ("settings", {"verdict_overrides": {"Zed Co": ["allow", "made up"]}}), ("journal", []),
+                ("settings", {"verdict_overrides": {}})],
+     "after": []},
+    {"id": "a unit out on its group's held, decide <unit> allow defence --group", "name": "Yew Cloud",
+     "before": [("employer.py", "decide", "Yew", "allow", "defence", "--group"), ("found", "Yew", "TY3"),
+                ("journal", [("excl-screen:Yew", SCREEN)])],
+     "after": [("found", "Yew Cloud", "TY4"), ("journal", [("excl-screen:Yew Cloud", SCREEN)]),
+               ("employer.py", "decide", "Yew Cloud", "allow", "defence", "--group")]},
+    {"id": "two names of one employer, no entry at the merge: a screen's and one named climate, allow climate",
+     "name": "Elm Inc",
+     "before": [("found", "Elm Inc", "TY5"), ("found", "Elm", "TY6"),
+                ("journal", [("excl-screen:Elm Inc", SCREEN)]), ("noec",),
+                ("journal", [("excl-screen:Elm", {"verdict": "allow", "checks": [flag("climate")]})]), ("ec",)],
+     "after": [("employer.py", "decide", "Elm", "allow", "climate")]},
+    {"id": "a unit out on group Sumac Cloud's held; then the earlier entry Sumac a group allowing climate",
+     "name": "Sumac Cloud Labs",
+     "before": [("employer.py", "record", "Sumac", "defence", "clear", "fact=made up", "source=https://example.com/a")],
+     "after": [("found", "Sumac Cloud", "TZ1"), ("journal", [("excl-screen:Sumac Cloud", SCREEN)]),
+               ("employer.py", "decide", "Sumac Cloud", "allow", "climate", "--group"),
+               ("found", "Sumac Cloud Labs", "TZ2"), ("journal", [("excl-screen:Sumac Cloud Labs", SCREEN)]),
+               ("employer.py", "decide", "Sumac", "allow", "climate", "--group")], "word": None},
+    # the owner's answer 2 (meant): exclude <category>, then allow <category> cancel out; a kept word stays
+    # kept through the pair; the twin keeps the exclude 0.84.0 wrote.
+    {"id": "an older label's verifying kept; decide exclude climate, then allow climate: they cancel out",
+     "name": "Thuja Co", "word": "verifying", "meant": ["attached", "queued"], "verdict": "allow",
+     "before": [("found", "Thuja Co", "TZ3"), ("journal", [("screen:Thuja Co", {"verdict": "clear", "hits": []})])],
+     "after": [("employer.py", "decide", "Thuja Co", "exclude", "climate"),
+               ("employer.py", "decide", "Thuja Co", "allow", "climate")]},
+    {"id": "the same, then decide allow (the whole employer): settled", "name": "Tilia Co", "word": None,
+     "before": [("found", "Tilia Co", "TZ4"), ("journal", [("screen:Tilia Co", {"verdict": "clear", "hits": []})])],
+     "after": [("employer.py", "decide", "Tilia Co", "exclude", "climate"),
+               ("employer.py", "decide", "Tilia Co", "allow", "climate"),
+               ("employer.py", "decide", "Tilia Co", "allow")]},
+    {"id": "a unit's own held; then its group allowed as a whole", "name": "Hemlock Cloud",
+     "before": [("employer.py", "decide", "Hemlock", "allow", "defence", "--group"), ("found", "Hemlock Cloud", "TZ5"),
+                ("journal", [("excl-screen:Hemlock Cloud", SCREEN)])],
+     "after": [("employer.py", "decide", "Hemlock", "allow", "--group")], "word": None},
+    {"id": "the pair on a merged company: decide exclude climate, then allow climate: they cancel out",
+     "name": "Spruce Co", "word": None, "meant": ["attached", "queued"], "verdict": "allow",
+     "before": [("found", "Spruce Co", "TW1")],
+     "after": [("employer.py", "decide", "Spruce Co", "exclude", "climate"),
+               ("employer.py", "decide", "Spruce Co", "allow", "climate")]},
+    {"id": "the pair on a kept verifying under an earlier whole allow: they cancel out", "name": "Thorn Co",
+     "word": "verifying", "meant": ["attached", "queued"], "verdict": "allow",
+     "before": [("found", "Thorn Co", "TW2"), ("employer.py", "decide", "Thorn Co", "allow"),
+                ("journal", [("screen:Thorn Co", {"verdict": "clear", "hits": []})])],
+     "after": [("employer.py", "decide", "Thorn Co", "exclude", "climate"),
+               ("employer.py", "decide", "Thorn Co", "allow", "climate")]},
+    {"id": "a stale reason: exclude climate, a screen read, allow climate, exclude defence, merged, allow defence",
+     "name": "Alder Co", "word": None, "verdict": "exclude",
+     "before": [("found", "Alder Co", "TR3"), ("employer.py", "decide", "Alder Co", "exclude", "climate"),
+                ("settings", {"labels": {"screen": ["screen:"]}}),
+                ("journal", [("screen:Alder Co", {"verdict": "clear", "hits": []}),
+                             ("excl-screen:Alder Co", {"verdict": "allow",
+                                                       "checks": [dict(flag("defence"), status="clear")]})]),
+                ("employer.py", "decide", "Alder Co", "allow", "climate"),
+                ("employer.py", "decide", "Alder Co", "exclude", "defence")],
+     "after": [("employer.py", "decide", "Alder Co", "allow", "defence")]},
+    {"id": "the pair with a screen met in between: exclude climate, a screen that does not exclude, allow climate",
+     "name": "Larkspur Co", "word": None, "meant": ["attached", "queued"], "verdict": "allow",
+     "before": [("found", "Larkspur Co", "TR1")],
+     # an older screen label of the person's in the same run: sync reads the employer though the records exclude it
+     "after": [("employer.py", "decide", "Larkspur Co", "exclude", "climate"),
+               ("settings", {"labels": {"screen": ["screen:"]}}),
+               ("journal", [("screen:Larkspur Co", {"verdict": "clear", "hits": []}),
+                            ("excl-screen:Larkspur Co", {"verdict": "allow",
+                                                         "checks": [dict(flag("defence"), status="clear")]})]),
+               ("employer.py", "decide", "Larkspur Co", "allow", "climate")]},
+    {"id": "exclude climate, a screen's own exclusion on the master record, allow climate: still excluded",
+     "name": "Lupin Co", "word": None, "verdict": "exclude",
+     "before": [("found", "Lupin Co", "TR2")],
+     "after": [("employer.py", "decide", "Lupin Co", "exclude", "climate"),
+               ("settings", {"labels": {"screen": ["screen:"]}}),
+               ("journal", [("screen:Lupin Co", {"verdict": "clear", "hits": []}), ("excl-screen:Lupin Co", SCREEN)]),
+               ("employer.py", "decide", "Lupin Co", "allow", "climate")]},
+    {"id": "a unit out on group Wych Cloud's held; then Wych, the group covering it, allowed as a whole",
+     "name": "Wych Cloud Labs", "word": None,
+     "before": [("employer.py", "record", "Wych", "defence", "clear", "fact=made up", "source=https://example.com/a")],
+     "after": [("found", "Wych Cloud", "TW3"), ("journal", [("excl-screen:Wych Cloud", SCREEN)]),
+               ("employer.py", "decide", "Wych Cloud", "allow", "climate", "--group"),
+               ("found", "Wych Cloud Labs", "TW4"), ("journal", [("excl-screen:Wych Cloud Labs", SCREEN)]),
+               ("employer.py", "decide", "Wych", "allow", "--group")]},
+    {"id": "EMPLOYER_CHECKS missing", "name": "Juniper Co", "sync_exit": 1,
+     "before": [("found", "Juniper Co", "TM1"), ("journal", [("excl-screen:Juniper Co", SCREEN)])],
+     "after": [], "after_m": [("rm", "employer-checks.json")]},
+    {"id": "jobs.json put back alone", "name": "Cypress Co",
+     "before": [("found", "Cypress Co", "TM2"), ("journal", [("excl-screen:Cypress Co", SCREEN)])],
+     "after": [], "after_m": [("back", "jobs.json")]},
+]
+
+
+def table(twin, root, only=""):
+    """every row of TABLE on a merged home and its unmerged twin (climate excludes in both): after the same
+    commands the merged home prepares no job the twin leaves out (attached, queued, in the workflow's args), but
+    what the row's meant names; decisions: the merged home's decisions of the employer at the end. The twin is this
+    tree unmerged, not 0.84.0's: that it behaves as 0.84.0 is pinned by base_fact and the 0.79.0 checks (the old
+    layout's bytes against the earlier release). A probe sync's exit is judged (sync_exit); verdict: the merged
+    home's records verdict at the end."""
+    bad = []
+    for n, row in enumerate(TABLE):
+        if only and only not in row["id"]:
+            continue
+        tag = f"r{n}"
+        homes = {}
+        for side in ("unmerged", "merged"):
+            h = fresh(twin, root, f"{tag}{side[0]}")
+            path = os.path.join(apply_dir(h), "employer-rules.json")
+            rules = load(path)
+            rules["categories"]["climate"] = {"action": "exclude"}
+            write(path, rules)
+            for st in row["before"]:
+                step(h, root, tag, st)
+            if side == "merged":
+                must_b(h, "employer.py", "one-verdict", "--apply")
+            homes[side] = h
+        for side, h in homes.items():
+            for st in row["after"]:
+                step(h, root, tag, st)
+            if side == "merged":
+                for st in row.get("after_m", []):
+                    step(h, root, tag, st)
+        job = f"P{n:02d}"
+        got = {side: probe(h, root, f"{tag}{side[0]}", row["name"], job) for side, h in homes.items()}
+        more = sorted(k for k in ("attached", "queued", "args") if got["merged"][k] and not got["unmerged"][k])
+        decisions = [d["verdict"] for d in (checks(homes["merged"])["employers"].get(row["name"]) or {}).get(
+            "decisions") or []] if os.path.isfile(os.path.join(apply_dir(homes["merged"]), "employer-checks.json")) \
+            else None
+        print(f"{row['id']}: merged {got['merged']}, unmerged {got['unmerged']}; more {more}"
+              + (f"; decisions {decisions}" if "decisions" in row else ""))
+        # a probe sync that ends other than 0 fails its row, but where the row expects that exit.
+        exits = {side: int(g["sync"].split()[1]) if "sync" in g else 0 for side, g in got.items()}
+        if exits != {"unmerged": 0, "merged": row.get("sync_exit", 0)}:
+            bad.append(f"{row['id']}: the probe's sync exits {exits}")
+        if more != sorted(row.get("meant", [])):
+            bad.append(f"{row['id']}: the merged home prepares more: {more} (meant: {row.get('meant', [])})")
+        if "decisions" in row and decisions != row["decisions"]:
+            bad.append(f"{row['id']}: decisions {decisions}, not {row['decisions']}")
+        if "word" in row:  # the merged home's tracker word of the employer at the end
+            word = (keys_of(homes["merged"], row["name"]) or {}).get("verdict")
+            print(f"    the merged home's word: {word!r}")
+            if word != row["word"]:
+                bad.append(f"{row['id']}: the word {word!r}, not {row['word']!r}")
+        if "verdict" in row:  # the merged home's records verdict of the employer at the end
+            code, out, err = run_b(homes["merged"], "employer.py", "check", row["name"])
+            verdict = json.loads(out)[0]["verdict"] if code == 0 else f"exit {code}"
+            print(f"    the merged home's verdict: {verdict}")
+            if verdict != row["verdict"]:
+                bad.append(f"{row['id']}: the verdict {verdict}, not {row['verdict']}")
+    return bad
+
+
+def base_fact(twin, root):
+    """The fact the table builds on, on a home never merged (0.84.0's tree passes it): a company whose tracker word is
+    exclude stays excluded when its finding is cleared (sync skips it) and when the person allows that category (a
+    category allow replaces only a discuss): its found job is never prepared."""
+    h = fresh(twin, root, "bf20")
+    for st in (("found", "Larch Co", "BF1"),
+               ("journal", [("excl-screen:Larch Co", {"verdict": "allow", "checks": [flag("defence")]})]),
+               ("employer.py", "record", "Larch Co", "defence", "clear", "fact=made up",
+                "source=https://example.com/clean")):
+        step(h, root, "bf", st)
+    first = probe(h, root, "bf1", "Larch Co", "BF2")
+    must_b(h, "employer.py", "decide", "Larch Co", "allow", "defence")
+    second = probe(h, root, "bf2", "Larch Co", "BF3")
+    word = (keys_of(h, "Larch Co") or {}).get("verdict")
+    print(f"cleared: {first}; then allow defence: {second}; the tracker word {word!r}")
+    if first["attached"] or second["attached"] or first["queued"] or second["queued"] or word != "exclude":
+        return [f"0.84.0's fact does not hold: {first}, {second}, {word!r}"]
+    return []
+
+
+def view_cache(twin, root):
+    """inside one process the store's records view follows each write of the records: Gamma Inc, merged
+    (discuss by its climate finding), judged by the person's own rules as no tie (employer.py own: checks.json
+    changes, the summary may stay byte for byte) reads allow at once."""
+    home = fresh(twin, root, "v21")
+    must_b(home, "employer.py", "split", "--apply")  # each employer's checks in its own checks.json
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    import employerlib as el
+    env = jsenv.load(env_file(home))
+    st = jobstore.open(env)
+    before = st.verdict("Gamma Inc")
+    el.set_own(env, "Gamma Inc", "climate", "none", "made up")
+    after = st.verdict("Gamma Inc")
+    print(f"Gamma Inc: {before!r}, then {after!r}")
+    return [] if (before, after) == ("discuss", "allow") else [f"Gamma Inc: {before!r}, then {after!r}"]
+
+
+def held_only(twin, root):
+    """a held exclusion named climate is not widened by a rules exclude whose only reason is that held: Fern Co
+    (tracker exclude naming climate, the finding cleared: held [climate] at the merge) screened again past the older
+    label with clear checks; then decide allow climate lifts it."""
+    home = fresh(twin, root, "x22")
+    path = os.path.join(apply_dir(home), "employer-rules.json")
+    rules = load(path)
+    rules["categories"]["climate"] = {"action": "exclude"}
+    write(path, rules)
+    for st in (("found", "Fern Co", "XF1"),
+               ("journal", [("excl-screen:Fern Co", {"verdict": "allow", "checks": [flag("climate")]})]),
+               ("employer.py", "record", "Fern Co", "climate", "clear", "fact=made up",
+                "source=https://example.com/clean")):
+        step(home, root, "x22", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    before = (checks(home)["employers"].get("Fern Co") or {}).get("held", {}).get("categories")
+    step(home, root, "x22", ("journal", [("screen:Fern Co", {"verdict": "allow", "hits": []}),
+                                          ("excl-screen:Fern Co", {"verdict": "allow", "checks": [
+                                              dict(flag("climate"), status="clear")]})]))
+    after = (checks(home)["employers"].get("Fern Co") or {}).get("held", {}).get("categories")
+    must_b(home, "employer.py", "decide", "Fern Co", "allow", "climate")
+    got = (before, after, view(home, "Fern Co")["verdict"])
+    print(f"Fern Co: held {before} at the merge, {after} after the screen; after allow climate: {got[2]}")
+    return [] if got == (["climate"], ["climate"], "allow") else [f"Fern Co: {got}"]
+
+
+def wrong(home, root, script, *args, why=""):
+    """A script run with the test double of may_take_out (wrap wrongout; why: the reason it gives): (exit, stdout,
+    stderr)."""
+    env = dict(S77.child_env(home), S850_WHY=why) if why else S77.child_env(home)
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.abspath(__file__), "wrap", "wrongout",
+                        os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, env=env, cwd=root, timeout=600)
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def guard(twin, root):
+    """Point 7 (rounds 4 and 5): the guard where an excluded company's tracker keys go, planted on all three
+    callers: a test double of may_take_out says out, with no held, for every company. The merge keeps Omega Co's
+    exclude (no held, nothing else excludes it); sync keeps Acme Corp's screen exclude (merged, the records allow it);
+    the settle keeps Maple Co's (the person's whole allow, a screen's exclude kept, then decide allow climate).
+    Each: one line, the word exclude kept."""
+    bad = []
+    home = fresh(twin, root, "g23")
+    code, out, err = wrong(home, root, "employer.py", "one-verdict", "--apply")
+    cases = [("the merge", home, "Omega Co", code, out, err)]
+    synced = fresh(twin, root, "g23s")
+    must_b(synced, "employer.py", "one-verdict", "--apply")
+    journal = os.path.join(root, "g23.jsonl")
+    journal_file(journal, [("excl-screen:Acme Corp", SCREEN)])
+    code, out, err = wrong(synced, root, "track.py", "sync", journal)
+    cases.append(("sync", synced, "Acme Corp", code, out, err))
+    settled_home = fresh(twin, root, "g23d")
+    for st in (("found", "Maple Co", "G1"), ("employer.py", "decide", "Maple Co", "allow")):
+        step(settled_home, root, "g23d", st)
+    must_b(settled_home, "employer.py", "one-verdict", "--apply")
+    step(settled_home, root, "g23d", ("journal", [("excl-screen:Maple Co", SCREEN)]))
+    # allow climate, a category the screen's exclude does not name
+    code, out, err = wrong(settled_home, root, "employer.py", "decide", "Maple Co", "allow", "climate")
+    cases.append(("the settle", settled_home, "Maple Co", code, out, err))
+    # a wrong reason is not taken on trust: Omega Co names no category the records exclude by (open
+    # case), no category allow of the person lifts it (lifted), no whole decision is in force (whole decision).
+    for why in ("open case", "lifted", "whole decision"):
+        h = fresh(twin, root, f"g23{why[0]}")
+        code, out, err = wrong(h, root, "employer.py", "one-verdict", "--apply", why=why)
+        cases.append((f"the merge, why {why}", h, "Omega Co", code, out, err))
+    # "whole decision" only for a whole decision typed now: Maple Co's whole allow is in force, the
+    # command names a category.
+    h = fresh(twin, root, "g23x")
+    for st in (("found", "Maple Co", "G2"), ("employer.py", "decide", "Maple Co", "allow")):
+        step(h, root, "g23x", st)
+    must_b(h, "employer.py", "one-verdict", "--apply")
+    step(h, root, "g23x", ("journal", [("excl-screen:Maple Co", SCREEN)]))
+    code, out, err = wrong(h, root, "employer.py", "decide", "Maple Co", "exclude", "climate", why="whole decision")
+    cases.append(("the settle, why whole decision, a category typed", h, "Maple Co", code, out, err))
+    for label, h, name, code, out, err in cases:
+        want = f"one verdict: {name}: kept in jobs.json as exclude: the records"
+        lines = [ln for ln in out.splitlines() if ln.startswith(want)]
+        word = (keys_of(h, name) or {}).get("verdict")
+        print(f"{label}: exit {code}; {lines}; {name}'s word {word!r}")
+        if code or not lines or word != "exclude":
+            bad.append(f"{label}: exit {code}, lines {lines}, word {word!r}: {(out + err)[-240:]!r}")
+    return bad
+
+
+def fold(twin, root):
+    """Two companies of one entry, Kiwi Inc (rule_reasons Climate, the finding cleared: held exclude [climate])
+    and Kiwi (rule_reasons Defence, the records carry defence: the middle state): the entry's one held keeps
+    them apart: exclude [climate], its discuss part [defence] (a carried category never widens the exclude)."""
+    home = fresh(twin, root, "f24")
+    path = os.path.join(apply_dir(home), "employer-rules.json")
+    rules = load(path)
+    rules["categories"]["climate"] = {"action": "exclude"}
+    write(path, rules)
+    for st in (("found", "Kiwi Inc", "FK1"), ("found", "Kiwi", "FK2"),
+               ("journal", [("excl-screen:Kiwi Inc", {"verdict": "allow", "checks": [flag("climate")]}),
+                            ("excl-screen:Kiwi", {"verdict": "allow", "checks": [flag("defence")]})]),
+               ("employer.py", "record", "Kiwi Inc", "climate", "clear", "fact=made up",
+                "source=https://example.com/clean")):
+        step(home, root, "f24", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    entries = checks(home)["employers"]
+    found = next((e["held"] for n, e in entries.items() if n in ("Kiwi", "Kiwi Inc") and e.get("held")), {})
+    held = (found.get("verdict"), found.get("categories"), (found.get("discuss") or {}).get("categories"))
+    print(f"the entry's held: {held}")
+    return [] if held == ("exclude", ["climate"], ["defence"]) else [f"the entry's held: {held}"]
+
+
+def middle(twin, root):
+    """The middle state: Sorrel Co, out on a defence finding at the merge, its job in process, the finding cleared,
+    nothing decided: check gives discuss with the held's reason, recheck-running judges it and stores discuss, the
+    shared verdict is the records' without the held, and the Questions page holds its "Allow, or exclude?" ask."""
+    import employerlib as el
+    bad = []
+    home = fresh(twin, root, "m25")
+    for st in (("found", "Sorrel Co", "MS1"),
+               ("journal", [("excl-screen:Sorrel Co", {"verdict": "allow", "checks": [flag("defence")]})])):
+        step(home, root, "m25", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    # its job in process first, so recheck-running judges the employer (a running application)
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    data["jobs"]["MS1"]["process"] = {"stage": "approved", "steps": []}
+    write(path, data)
+    must_b(home, "employer.py", "record", "Sorrel Co", "defence", "clear", "fact=made up",
+           "source=https://example.com/clean")
+    for when in ("cleared", "after recheck-running"):
+        if when != "cleared":
+            said = must_b(home, "employer.py", "recheck-running")
+            rows = json.loads(said) if said.lstrip().startswith("[") else []
+            now = [r.get("now") for r in rows if r.get("employer") == "Sorrel Co"]
+            stored = (checks(home)["employers"].get("Sorrel Co") or {}).get("verdict")
+            print(f"recheck-running: Sorrel Co now {now}; stored {stored}")
+            if now != ["discuss"] or stored != "discuss":
+                bad.append(f"recheck-running: now {now}, stored {stored}: {said[:160]!r}")
+        got = json.loads(must_b(home, "employer.py", "check", "Sorrel Co"))[0]
+        print(f"{when}: {got['verdict']} {got['reasons']}")
+        if got["verdict"] != "discuss" or not any(r.startswith("held: was excluded for") for r in got["reasons"]):
+            bad.append(f"{when}: {got['verdict']} {got['reasons']}")
+    env = jsenv.load(env_file(home))
+    shared = el.shared_verdict(env, "Sorrel Co", checks(home)["employers"].get("Sorrel Co"))
+    print(f"the shared verdict: {shared}")
+    if shared != "allow":
+        bad.append(f"the shared verdict: {shared}")
+    out = os.path.join(root, "m25-q")
+    shutil.rmtree(out, ignore_errors=True)
+    must_b(home, "questions.py", "build", out)
+    texts = []
+    for name in sorted(os.listdir(os.path.join(out, "questions"))) if os.path.isdir(os.path.join(out, "questions")) \
+            else []:
+        with open(os.path.join(out, "questions", name), encoding="utf-8") as f:
+            texts.append(f.read())
+    asked = [t for t in texts if "Sorrel Co" in t]
+    print(f"questions: {len(texts)}, of Sorrel Co: {len(asked)}")
+    if len(asked) != 1 or "was excluded for" not in asked[0]:
+        bad.append(f"the Questions page: {len(asked)} ask(s) of Sorrel Co: {asked[:1]}")
+    return bad
+
+
+def q_files(out):
+    """The texts of a questions.py build's question files."""
+    folder = os.path.join(out, "questions")
+    texts = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            texts.append(json.loads(f.read()))
+    return texts
+
+
+def middle_home(twin, root, tag, name, job):
+    """A merged home where name was out on a defence finding at the merge, its job in process, the finding cleared."""
+    home = fresh(twin, root, tag)
+    for st in (("found", name, job),
+               ("journal", [(f"excl-screen:{name}", {"verdict": "allow", "checks": [flag("defence")]})])):
+        step(home, root, tag, st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    data["jobs"][job]["process"] = {"stage": "approved", "steps": []}
+    write(path, data)
+    must_b(home, "employer.py", "record", name, "defence", "clear", "fact=made up", "source=https://example.com/clean")
+    return home
+
+
+def dash_ask(twin, root):
+    """export_dashboard.py with no Questions file asks for an employer in the middle state (Tansy Co), as
+    questions.py build does: its action ask:Tansy Co."""
+    home = middle_home(twin, root, "d26", "Tansy Co", "DT1")
+    qfile = os.path.join(apply_dir(home), "questions.json")
+    if os.path.exists(qfile):
+        os.remove(qfile)
+    out = os.path.join(root, "d26-out")
+    shutil.rmtree(out, ignore_errors=True)
+    must_b(home, "export_dashboard.py", out)
+    hits = []
+    for base, _, files in os.walk(out):
+        for f in files:
+            with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                if '"ask:Tansy Co"' in fh.read():
+                    hits.append(f)
+    print(f"files with ask:Tansy Co: {hits}")
+    return [] if hits else ["no ask:Tansy Co in the export"]
+
+
+def group_floor(twin, root):
+    """A unit asked for its group's middle state: Gorse (a group) out on a defence finding at the merge, Gorse Cloud's
+    job in process, the finding cleared: the ask goes under Gorse (the entry holding it); the answer allow (what
+    questions.py record runs: decide Gorse allow defence) allows Gorse Cloud; the next build asks nothing."""
+    bad = []
+    home = fresh(twin, root, "g27")
+    for st in (("employer.py", "decide", "Gorse", "allow", "climate", "--group"), ("found", "Gorse", "GF0"),
+               ("journal", [("excl-screen:Gorse", {"verdict": "allow", "checks": [flag("defence")]})])):
+        step(home, root, "g27", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    step(home, root, "g27", ("found", "Gorse Cloud", "GF1"))
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    data["jobs"]["GF1"]["process"] = {"stage": "approved", "steps": []}
+    write(path, data)
+    must_b(home, "employer.py", "record", "Gorse", "defence", "clear", "fact=made up", "source=https://example.com/c")
+    unit = json.loads(must_b(home, "employer.py", "check", "Gorse Cloud"))[0]["verdict"]
+    out = os.path.join(root, "g27-q1")
+    shutil.rmtree(out, ignore_errors=True)
+    must_b(home, "questions.py", "build", out)
+    asks = [(q.get("employer"), q.get("jobs")) for q in q_files(out) if q.get("kind") == "decision" and q.get("open")]
+    print(f"Gorse Cloud: {unit}; asks: {asks}")
+    if unit != "discuss" or [(e, [j.split(" ")[:2] for j in js]) for e, js in asks] != [("Gorse", [["Gorse", "Cloud"]])]:
+        bad.append(f"before the answer: Gorse Cloud {unit}, asks {asks}")
+    must_b(home, "employer.py", "decide", "Gorse", "allow", "defence")
+    unit = json.loads(must_b(home, "employer.py", "check", "Gorse Cloud"))[0]["verdict"]
+    out = os.path.join(root, "g27-q2")
+    shutil.rmtree(out, ignore_errors=True)
+    must_b(home, "questions.py", "build", out)
+    asks = [q.get("employer") for q in q_files(out) if q.get("kind") == "decision" and q.get("open")]
+    print(f"after the answer: Gorse Cloud {unit}; open asks: {asks}")
+    if unit != "allow" or asks:
+        bad.append(f"after the answer: Gorse Cloud {unit}, open asks {asks}")
+    return bad
+
+
+def ask_allowed(twin, root):
+    """The middle state's ask leaves out a category the holder allowed: Yarrow Co out on defence and climate findings
+    at the merge, both cleared, decide allow defence: still discuss, the ask names climate alone."""
+    import employerlib as el
+    home = fresh(twin, root, "y29")
+    path = os.path.join(apply_dir(home), "employer-rules.json")
+    rules = load(path)
+    rules["categories"]["climate"] = {"action": "exclude"}
+    write(path, rules)
+    for st in (("found", "Yarrow Co", "YA1"),
+               ("journal", [("excl-screen:Yarrow Co", {"verdict": "allow",
+                                                       "checks": [flag("defence"), flag("climate")]})])):
+        step(home, root, "y29", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    for cat in ("defence", "climate"):
+        must_b(home, "employer.py", "record", "Yarrow Co", cat, "clear", "fact=made up", "source=https://example.com/c")
+    must_b(home, "employer.py", "decide", "Yarrow Co", "allow", "defence")
+    verdict = json.loads(must_b(home, "employer.py", "check", "Yarrow Co"))[0]["verdict"]
+    asked, items = el.middle_ask(jsenv.load(env_file(home)), "Yarrow Co")
+    cats = [i["cat"] for i in items]
+    print(f"Yarrow Co: {verdict}; asked {asked}: {cats}")
+    return [] if verdict == "discuss" and asked == "Yarrow Co" and cats == ["climate"] else \
+        [f"Yarrow Co: {verdict}; asked {asked}: {cats}"]
+
+
+def ask_joined(twin, root):
+    """A unit's middle state asked under its group, which has an ask of its own: Gorse (a group) out on a defence
+    finding at the merge, its job in process and a working-conditions finding to discuss; Gorse Cloud's job in
+    process, the defence finding cleared: one ask of Gorse that names both categories, each job once."""
+    home = fresh(twin, root, "j30")
+    for st in (("employer.py", "decide", "Gorse", "allow", "climate", "--group"), ("found", "Gorse", "JG0"),
+               ("journal", [("excl-screen:Gorse", {"verdict": "allow", "checks": [flag("defence")]})])):
+        step(home, root, "j30", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    step(home, root, "j30", ("found", "Gorse Cloud", "JG1"))
+    path = os.path.join(apply_dir(home), "jobs.json")
+    data = load(path)
+    for job in ("JG0", "JG1"):
+        data["jobs"][job]["process"] = {"stage": "approved", "steps": []}
+    write(path, data)
+    must_b(home, "employer.py", "record", "Gorse", "defence", "clear", "fact=made up", "source=https://example.com/c")
+    must_b(home, "employer.py", "record", "Gorse", "working_conditions", "flagged", "level=direct",
+           "fact=made-up working conditions finding", "source=https://example.com/w")
+    # the unit's own check of that category: only the group's middle state leaves it to the person
+    must_b(home, "employer.py", "record", "Gorse Cloud", "working_conditions", "clear", "fact=made up",
+           "source=https://example.com/v")
+    out = os.path.join(root, "j30-q")
+    shutil.rmtree(out, ignore_errors=True)
+    must_b(home, "questions.py", "build", out)
+    qs = load(os.path.join(apply_dir(home), "questions.json"))
+    qs = qs.get("questions", qs) if isinstance(qs, dict) else {}
+    asks = [(q.get("employer"), sorted(q.get("categories") or []), sorted(q.get("jobs") or []))
+            for q in (qs.values() if isinstance(qs, dict) else qs) if isinstance(q, dict)
+            and q.get("kind") == "decision" and q.get("status") == "open"]
+    print(f"asks: {asks}")
+    return [] if asks == [("Gorse", ["defence", "working_conditions"], ["JG0", "JG1"])] else [f"asks: {asks}"]
+
+
+def shared_group(twin, root):
+    """A held never leaves the folder, a group's neither: Heath (a group) holds a screen's exclusion; Heath Cloud has
+    checks of its own (defence clear) and its stored verdict carries the group's held; the usage report and the
+    function merge --from-checks reads every entry through (shared_verdict) give allow, as its checks do."""
+    import employerlib as el
+    bad = []
+    home = fresh(twin, root, "h28")
+    for st in (("employer.py", "decide", "Heath", "allow", "climate", "--group"), ("found", "Heath", "HG0"),
+               ("journal", [("excl-screen:Heath", SCREEN)])):
+        step(home, root, "h28", st)
+    must_b(home, "employer.py", "one-verdict", "--apply")
+    # an older screen label of the person's in the run: sync records the unit's checks though its group's held
+    # excludes it
+    for st in (("found", "Heath Cloud", "HG1"), ("settings", {"labels": {"screen": ["screen:"]}}),
+               ("journal", [("screen:Heath Cloud", {"verdict": "clear", "hits": []}), ("excl-screen:Heath Cloud",
+                             {"verdict": "allow", "checks": [dict(flag("defence"), status="clear")]})])):
+        step(home, root, "h28", st)
+    entry = checks(home)["employers"].get("Heath Cloud") or {}
+    env = jsenv.load(env_file(home))
+    merged = dict(el.merged_entries(env)).get("Heath Cloud")
+    shared = el.shared_verdict(env, "Heath Cloud", merged)
+    report = os.path.join(root, "h28-report.json")
+    must_b(home, "usage.py", "report", "--out", report)
+    row = next((e for e in load(report).get("employers", []) if e.get("name") == "Heath Cloud"), {})
+    print(f"Heath Cloud: stored {entry.get('verdict')}; shared {shared}; usage report {row.get('verdict')}")
+    if shared != "allow" or row.get("verdict") != "allow":
+        bad.append(f"stored {entry.get('verdict')}, shared {shared}, usage report {row.get('verdict')}")
+    return bad
+
+
+# The only places that write or remove a company's tracker keys: every
+# form (a subscript write, pop, setdefault, del, update with the key, either quote; a key from a variable: pop on a
+# company or a form company, a del with a variable key on one, clear(), TRACKER_KEYS; a company dict built again)
+# and each allowed place by its file and the line's own text, exact.
+_K = r"(verdict|verdict_found|decided|rule_reasons|override|verdict_history)"
+KEYS = re.compile(r"\[\s*(['\"])" + _K + r"\1\s*\]\s*(=|\+=|\|=)(?!=)"
+                  r"|\.(pop|setdefault)\(\s*(['\"])" + _K + r"\5"
+                  r"|\bdel\b[^#\n]*\[\s*(['\"])" + _K + r"\7"
+                  r"|\.update\([^#\n]*(\b" + _K + r"\s*=|(['\"])" + _K + r"\11\s*:)"
+                  r"|\b(company|home)\w*\.pop\(\s*[A-Za-z_]|\b(company|home)\w*\.clear\(\)"
+                  r"|\bdel\s+(company|home)\w*\[\s*[A-Za-z_]"
+                  r"|\bTRACKER_KEYS\b|\b(company|home)\s*=\s*(\{|dict\()"
+                  # a key from a variable written by subscript; update( with any dict
+                  r"|\b(company|home)\w*\[\s*[A-Za-z_]\w*\s*\]\s*(=|\+=|\|=)(?!=)|\b(company|home)\w*\.update\(")
+ALLOWED = [  # (file, the line's text): why it may be there
+    ("employerlib.py", 'TRACKER_KEYS = ("verdict", "decided", "rule_reasons", "override", "verdict_found", '
+                       '"verdict_history")'),  # the list itself
+    ("employerlib.py", "for k in TRACKER_KEYS:"),  # drop_tracker_keys: the one helper that removes them
+    ("employerlib.py", "company.pop(k, None)"),  # the same helper
+    ("employerlib.py", 'entry["verdict"] = verdict'),  # record: the records' own entry, no company
+    ("employer.py", "entry.update(held=held, verdict=\"exclude\", verdict_date=day)"),  # the merge: an entry
+    ("employer.py", "entry.update(opinion=day, verdict=verdict, verdict_date=day)"),  # the same: an entry
+    ("employer.py", 'company["verdict"] = args[2]'),  # decide on a folder not merged, as 0.84.0
+    ("employer.py", 'company["decided"] = {"date": el.today(), **({"category": category} if category else {})}'),
+    ("track.py", 'company["verdict"] = verdict'),  # put_verdict
+    ("track.py", "company.pop(k, None)"),  # put_verdict: its keys (rule_reasons None: taken out)
+    # put_verdict: its keys (rule_reasons); a merged company reaches it only as it takes its tracker word again (kept)
+    ("track.py", "company[k] = v"),
+    # save_tracker: the form company takes what sync's company holds; a merged one holds none of the six keys
+    ("jobstore.py", "home.update(copy.deepcopy(keys))"),
+    ("track.py", 'found_before = company.pop("verdict_found", None)'),  # sync: an earlier override's restore
+    ("track.py", 'company["verdict"] = found_before'),
+    ("track.py", 'company.pop("verdict", None)'),
+    ("track.py", 'company.pop("override")'),
+    ("track.py", 'company["verdict_found"] = company.get("verdict", "")'),  # sync: an override applied
+    ("track.py", 'company["verdict_found"] = company.get("verdict", "")'),  # the same, a verdict_overrides one
+    ("track.py", 'company["verdict"] = "exclude"'),
+    ("track.py", 'company["override"] = exclude_overrides[name]'),
+    ("track.py", 'company["verdict"], company["override"] = overrides[name]'),
+    ("track.py", 'row["verdict"] = st.verdict(company)'),  # show's printed row, no company key
+    ("jobstore.py", "del home[k]"),  # save_tracker: the form company takes what sync's company holds
+    ("migrate_records.py", "company.pop(tl.DETAILS, None)"),  # the details link, no tracker key
+    ("newlayout.py", 'company = dict({"name": name}, **{k: copy.deepcopy(v) for k, v in keys.items() if k not in '
+                     '("name", "jobs")})'),  # form_tracker: a company built with every key of jobs.json
+    ("workflow_args.py", 'entry["verdict"] = view["verdict"]'),  # the workflow's args, no company
+    ("workflow_args.py", 'entry["verdict"] = view["verdict"]'),  # the same, its second place
+    ("employerlib.py", '"""The one place a company\'s tracker keys (TRACKER_KEYS) are removed: the merge\'s '
+                       "apply and decide's"),  # drop_tracker_keys' docstring
+    ("jobstore.py", 'home = {"name": company, "jobs": []}'),  # save_tracker: a new form company, no tracker key
+    ("jobstore.py", 'home = {"name": company, "jobs": []}'),  # the same, a second place: each line counts once
+    ("jobstore.py", 'home = {"name": employer, "jobs": []}'),
+]
+
+
+def keys_grep(scripts=None):
+    """Point 6: every line of plugins/cenk-jobs/scripts that writes or removes a company's verdict, verdict_found or
+    another of TRACKER_KEYS (KEYS) is one of ALLOWED, by its file and its own text, or the check fails with its file
+    and line. Each entry of ALLOWED allows one line: a text found more often than listed names every line of it."""
+    scripts = scripts or SCRIPTS
+    bad, seen = [], {}
+    allowed = {}
+    for one in ALLOWED:
+        allowed[one] = allowed.get(one, 0) + 1
+    for name in sorted(os.listdir(scripts)):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(scripts, name), encoding="utf-8") as f:
+            text = f.read()
+        for n, line in enumerate(text.splitlines(), 1):
+            bare = line.split("  #")[0].strip()
+            if not KEYS.search(bare) or bare.startswith("#"):
+                continue
+            seen.setdefault((name, bare), []).append(n)
+    for (name, bare), lines in sorted(seen.items()):
+        if len(lines) > allowed.get((name, bare), 0):
+            bad.extend(f"{name}:{n}: {bare[:110]}" for n in lines)
+    print(f"{len(bad)} place(s) outside the list")
+    return bad
+
+
+PLANTS = ['company["verdict"] = "allow"', "company['decided'] = {}", 'company.pop("verdict_found", None)',
+          "company.pop('override')", 'del company["rule_reasons"]', "del company['verdict']",
+          'company.update(verdict="allow")', 'company.update({"verdict_history": []})',
+          'company.setdefault("verdict", "allow")', "company.pop(k, None)", "company.clear()",
+          "for k in el.TRACKER_KEYS:", 'company = {k: v for k, v in company.items() if k != "verdict"}',
+          "del company[k]", "company.update(**{'override': 1})", 'company[k] = "allow"', "company.update(found)"]
+
+
+def keys_grep_self(root):
+    """keys_grep can fail: a copy of the scripts with one line of each form planted in sync's loop
+    (after its `name = company["name"]`) names each of them."""
+    copy_dir = os.path.join(root, "kg25")
+    shutil.rmtree(copy_dir, ignore_errors=True)
+    shutil.copytree(SCRIPTS, copy_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    path = os.path.join(copy_dir, "track.py")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    anchor = '\n        name = company["name"]\n'
+    at = text.index(anchor, text.index("\ndef sync(")) + len(anchor)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text[:at] + "".join(f"        {p}\n" for p in PLANTS) + text[at:])
+    found = keys_grep(copy_dir)
+    named = [p for p in PLANTS if any(x.endswith(": " + p) for x in found)]
+    print(f"named {len(named)} of {len(PLANTS)} planted lines; {len(found)} in all")
+    missing = [p for p in PLANTS if p not in named]
+    return [f"not named: {p}" for p in missing] + ([f"named besides: {x}" for x in found if not any(
+        x.endswith(": " + p) for p in PLANTS)])
+
+
+def wrap(kind, script, args):
+    """cut: the process ends (exit 99) at the store's first save of jobs.json; stale: once EMPLOYER_CHECKS is saved,
+    jobs.json gets one more line end (another writer), so its save meets STALE; wrongout: a test double of
+    employerlib.may_take_out that says out, with no held, for every company (the guard's check)."""
+    import recordlib
+    if kind == "wrongout":
+        import employerlib
+        real_take = employerlib.may_take_out
+
+        def wrong(env, rule_set, name, company, origin="tracker", command=None):
+            got = real_take(env, rule_set, name, company, origin, command)
+            # S850_WHY: the reason the double gives (the guard does not take it on trust)
+            return (True, None, os.environ.get("S850_WHY") or got[2])
+        employerlib.may_take_out = wrong
+    elif kind == "cut":
+        def stop(self, *a, **k):
+            sys.stdout.flush()
+            os._exit(99)
+        jobstore.NewStore.save_with = stop
+    else:
+        real = recordlib.save
+
+        def save(env, which, *a, **k):
+            out = real(env, which, *a, **k)
+            if which == "employer-checks":
+                with open(jobstore.jobs_path(env), "ab") as f:
+                    f.write(b"\n")
+            return out
+        recordlib.save = save
+    sys.argv = [script, *args]
+    runpy.run_path(script, run_name="__main__")
+
+
+cmd = sys.argv[1]
+if cmd == "wrap":
+    wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
+    sys.exit(0)
+TESTS = {"fixture": fixture, "case1": case1, "case2": case2, "case3": case3, "case4": case4, "case5": case5,
+         "dry": dry, "cut": cut, "journal79": journal79, "prepared": prepared_set, "overrides": overrides,
+         "held": held, "marker": marker, "two_causes": two_causes, "whole_allow": whole_allow,
+         "every_same": every_same, "lows": lows, "table": table, "base_fact": base_fact, "view_cache": view_cache,
+         "held_only": held_only, "guard": guard, "fold": fold, "keys_grep": keys_grep, "keys_grep_self": keys_grep_self,
+         "middle": middle, "dash_ask": dash_ask, "group_floor": group_floor, "shared_group": shared_group,
+         "ask_allowed": ask_allowed, "ask_joined": ask_joined}
+found = TESTS[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s850() { "$PY" -I "$T/s850.py" "$@"; }
+mkhome "$T/h85" old
+mkdir -p "$T/k85"
+use "$T/h85"
+s850 fixture "$T/h85" "$T/k85" >"$T/h85-fixture.out" 2>&1 || sed 's/^/     /' "$T/h85-fixture.out"
+use "$T/k85/h85n"
+check "0.85.0 case 1: an exclusion with no check is held on a merged folder; recheck-running never makes it allow" \
+    s850 case1 "$T/h85" "$T/k85/h85n" "$T/k85"
+check "0.85.0 case 2: an employer found again with no row comes back with its verdict (show, attach, queue)" \
+    s850 case2 "$T/k85/h85n" "$T/k85"
+check "0.85.0 case 3: decide allow <category> with every job archived lifts an exclusion on that category alone" \
+    s850 case3 "$T/k85/h85n" "$T/k85"
+check "0.85.0 case 4: an entry nobody checked is never checked (check, the free lookup, the usage report, the merge)" \
+    s850 case4 "$T/h85" "$T/k85/h85n" "$T/k85"
+check "0.85.0 case 5: two companies on one entry are listed and kept; decide settles the unit; the next apply merges" \
+    s850 case5 "$T/k85/h85n" "$T/k85"
+check "0.85.0 one-verdict: the dry run: counts first, names and verdict words only, no file changed; old layout refused" \
+    s850 dry "$T/h85" "$T/k85/h85n" "$T/k85"
+check "0.85.0 one-verdict: STALE on jobs.json after EMPLOYER_CHECKS: readers as before; a second apply ends it" \
+    s850 cut "$T/k85/h85n" "$T/k85" stale
+check "0.85.0 one-verdict: cut after EMPLOYER_CHECKS: readers as before; a second apply finishes, a third writes nothing" \
+    s850 cut "$T/k85/h85n" "$T/k85" cut
+check "0.85.0 one-verdict: the 0.79.0 journal on a merged twin: its unmerged twin's lines, queue, export and folders" \
+    s850 journal79 "$T/h79" "$T/h79n" "$T/k85"
+check "0.85.0 one-verdict: the prepared set of one journal on four homes; each difference listed" \
+    s850 prepared "$T/h79" "$T/h79n" "$T/k85"
+check "0.85.0 one-verdict: overrides at the merge and at sync on a merged folder (one line, nothing written)" \
+    s850 overrides "$T/k85/h85n" "$T/k85"
+check "0.85.0 one-verdict: a held exclusion: recheck-running, check, --brief, shared-update, reports" \
+    s850 held "$T/k85/h85n" "$T/k85"
+check "0.85.0 jobs.json's own marker; without EMPLOYER_CHECKS' every verdict reader ends in one line" \
+    s850 marker "$T/k85/h85n" "$T/k85"
+check "0.85.0 a tracker exclude's own cause stays held beside the records' (merge, sync, decide)" \
+    s850 two_causes "$T/k85/h85n" "$T/k85"
+check "0.85.0 a category allow never settles a tracker exclude it does not lift; a whole allow does" \
+    s850 whole_allow "$T/k85/h85n" "$T/k85"
+check "0.85.0 decide settles every company of the name's keys, one line each" \
+    s850 every_same "$T/k85/h85n" "$T/k85"
+check "0.85.0 summary names a held exclusion; a malformed override ends one-verdict in one line" \
+    s850 lows "$T/k85/h85n" "$T/k85"
+check "0.85.0 never merged, a tracker exclude stays: its finding cleared, or its category allowed (0.84.0)" \
+    s850 base_fact "$T/k85/h85n" "$T/k85"
+check "0.85.0 every row of the table: the merged home prepares no job its unmerged twin leaves out, but meant" \
+    s850 table "$T/k85/h85n" "$T/k85"
+check "0.85.0 the store's records view follows each write of the records inside one process" \
+    s850 view_cache "$T/k85/h85n" "$T/k85"
+check "0.85.0 a held exclusion is not widened by a rules exclude whose only reason is that held" \
+    s850 held_only "$T/k85/h85n" "$T/k85"
+check "0.85.0 a wrong out (a test double) leaves the excluded word in jobs.json, one line (the guard)" \
+    s850 guard "$T/k85/h85n" "$T/k85"
+check "0.85.0 one entry, both kinds: the exclude held keeps its categories, a carried one is its discuss part" \
+    s850 fold "$T/k85/h85n" "$T/k85"
+check "0.85.0 a cleared finding gives discuss (check, recheck-running, the Questions page ask, the shared verdict)" \
+    s850 middle "$T/k85/h85n" "$T/k85"
+check "0.85.0 the dashboard with no Questions file asks for an employer in the middle state, as questions.py does" \
+    s850 dash_ask "$T/k85/h85n" "$T/k85"
+check "0.85.0 a unit in its group's middle state is asked under the group's name; the answer allows the unit" \
+    s850 group_floor "$T/k85/h85n" "$T/k85"
+check "0.85.0 a group's held never reaches the usage report or merge --from-checks through its unit's verdict" \
+    s850 shared_group "$T/k85/h85n" "$T/k85"
+check "0.85.0 the middle state's ask leaves out a category the holder allowed" \
+    s850 ask_allowed "$T/k85/h85n" "$T/k85"
+check "0.85.0 a unit's middle state joins its group's own ask: both categories, each job once" \
+    s850 ask_joined "$T/k85/h85n" "$T/k85"
+check "0.85.0 no script writes or removes a company's tracker keys outside the listed places" \
+    s850 keys_grep
+check "0.85.0 the tracker-keys grep names a line of each form planted in sync's loop" \
+    s850 keys_grep_self "$T/k85"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -14,6 +14,10 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
 - The `.bak-<date>` files stay until the person says to remove them; no script removes them. Example: the person's
   "remove the migration's .bak files" in the chat.
 
+- One verdict (0.85.0): `employer.py one-verdict`, a dry run; show its lines; `--apply` on the person's yes (it backs
+  both files up). A listed `differ` or `one entry` needs their `decide "<name>" <exclude|allow>`; a listed `override`:
+  the override out of TRACKER_SETTINGS, one `track.py sync`, then that decide (nothing is recorded for an override).
+
 ## The two commands
 
 - The dry run: `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/migrate_records.py" --env <main folder>/job-search.env`.

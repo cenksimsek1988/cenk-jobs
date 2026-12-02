@@ -44,7 +44,25 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   once, with `{date, field, new}` in `changes` (field example: `defence.notes`).
 - **One list** of the person's employers: `EMPLOYER_CHECKS`, each employer with its findings and the person's
   decisions (`employer.py decide "<name>" <exclude|allow> [<category>] [--group]`; `--group` also covers the group's
-  units: "Acme" covers "Acme Cloud Services"). No separate name lists. Every exclusion shows the finding behind it.
+  units: "Acme" covers "Acme Cloud Services"). No separate name lists. Every exclusion shows the finding behind it,
+  or, for a held exclusion (0.85.0: a screen's on the master record, no check behind it), where it was held: `held:
+  exclude from the screen of 2026-12-05`. A unit's own entry stands over its group's (its decision and checks; the
+  group's checks fill only categories it has none in); `decide "Acme Cloud" allow` on a unit the group excludes
+  settles that unit alone. The held exclusion of every group that covers a unit counts beside the unit's own (a
+  unit's own entry, made later, does not lift it); a unit's own held is lifted only by decisions on the unit itself.
+  Example: Acme Cloud holds its own held; `decide Acme allow --group` leaves it excluded; `decide "Acme Cloud" allow`
+  lifts it.
+- **A held exclusion** (`held` in the entry): an exclusion no check carries, a screen's on the master record or the
+  part of the tracker's exclude the records do not carry (`employer.py one-verdict`). It stands until the person
+  allows the employer as a whole, or every category it names (none named: only the whole allow), and never goes into
+  a report that leaves the folder. Example: `check Acme`: `"reasons": ["held: exclude from the screen of
+  2026-12-05"]`; `decide Acme allow defence` keeps it, `decide Acme allow` lifts it. A held of verdict `discuss`
+  (the middle state): an exclusion that rested on findings of its categories; once they no longer exclude the
+  employer and the person decided nothing since, it is `discuss`, not allow, until they allow it (as a whole or each
+  category it names) or exclude it. Example: Acme out on a defence finding, the finding cleared: `check Acme`
+  discuss. `decide Acme exclude climate`, then `decide Acme allow climate`: they cancel out.
+- **Never checked:** an entry with no finding, decision or held exclusion (a limit, employee reviews or unknown checks
+  alone): the free lookup and the cheap check run for it (0.85.0). Example: `limit Initech 3`: `"never_checked": true`.
 
 ## State categories and sanctions
 
@@ -71,9 +89,10 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
 ## Recording a finding
 
 - **Records, top-down:** `names.json` (every lookup key of every saved name and alias, one entry each) refers to the
-  summary `EMPLOYER_CHECKS` (verdict, decisions, a status per category, links), which refers to files per employer and
-  scope in `EMPLOYERS_DIR/<name>/`: `checks.json`, `environment.json`, `history.json`. A question about ties opens only
-  `checks.json`. Only `employerlib.py` knows this; `employer.py split --apply` moves an older file into it.
+  summary `EMPLOYER_CHECKS` (verdict, decisions, a held exclusion, a status per category, links), which refers to
+  files per employer and scope in `EMPLOYERS_DIR/<name>/`: `checks.json`, `environment.json`, `history.json`. A
+  question about ties opens only `checks.json`. Only `employerlib.py` knows this; `employer.py split --apply` moves an
+  older file into it.
 - A category not checked stays "unknown"; never write "clear" without having looked.
 - Record every finding as found, direct, indirect or undecided, whatever the person decides: a decision never turns a
   finding into "clear", and never changes its category or level. The shared list holds findings only (category,
