@@ -1932,9 +1932,9 @@ check "searches release 0.50.3: a held source's rows are due again" sh -c '
     "$2" -I "$3/searches.py" release linkedin --env "$4" | grep -q "^linkedin was not held$"' \
     _ "$T/cp2-release.out" "$PY" "$S" "$ENVF"
 rm -f "$T/cp-src/linkedin-search.status"
-check "collect_postings --out: at most MAX_NEW_PER_RUN jobs; the tracker's unprepared finds wait" sh -c '
-    grep -q "^1 postings for this run.s funnel (MAX_NEW_PER_RUN=1); 5 wait for the next run$" "$1" &&
-    "$2" -I "$3/dq.py" "$4" "sum(len(c[\"jobs\"]) for c in R[\"companies\"]) == 1"' _ "$T/cp2.out" "$PY" "$T" "$T/cp2.json"
+check "collect_postings --out: every posting for the fit stages; the full check takes MAX_NEW_PER_RUN, the rest wait" sh -c '
+    grep -q "^6 postings for this run.s fit stages; the full check takes at most MAX_NEW_PER_RUN=1 of them, the rest wait for the next run$" "$1" &&
+    "$2" -I "$3/dq.py" "$4" "sum(len(c[\"jobs\"]) for c in R[\"companies\"]) == 6"' _ "$T/cp2.out" "$PY" "$T" "$T/cp2.json"
 "$PY" -I "$S/collect_postings.py" --list --from "$T/cp-src" --env "$ENVF" >/dev/null 2>&1
 searches list >"$T/cp-list.out" 2>&1
 check "searches fail: a board that answers 404 twice is gone, not due, and listed so" sh -c '
@@ -3759,7 +3759,7 @@ check "searches suggest 0.46.2: drops a title with no page, adds fits' titles an
     grep -q "^add title: \"platform lead\" (1 fit; 7 new a week on europe)$" "$1" &&
     grep -q "^add title: \"lead core engineer\" (1 fit; 7 new a week on europe)$" "$1" &&
     grep -q "^add country: worldwide (7 new a week for \"engineering manager\")$" "$1" &&
-    grep -q "^searches.py query [0-9]* \"engineering manager, platform lead, lead core engineer\"$" "$1" &&
+    grep -q "^searches.py query [0-9]* \"engineering manager, platform lead, lead core engineer\" by=auto reason=suggest$" "$1" &&
     grep -q "^searches.py add \"Remote Rocketship Worldwide\" \"engineering manager, platform lead, lead core engineer\" source=remoterocketship board=worldwide mode=remote$" "$1" &&
     grep -q "^3 commands; nothing was changed" "$1" && cmp -s "$2" "$3"' _ "$T/r462-suggest.out" "$T/r462-before.json" "$H/apply/searches.json"
 cp "$H/apply/targets.json" "$T/r462-fits.json"
@@ -3768,7 +3768,7 @@ searches suggest --from "$T/r462-pages" >"$T/r462-nofit.out" 2>&1
 cp "$T/r462-fits.json" "$H/apply/targets.json"
 check "searches suggest 0.46.2: a row left with no title is turned off, never emptied; a quote in a title never reaches a command" sh -c '
     grep -q "^off: search [0-9]*: none of its titles has a page$" "$1" && grep -q "^searches.py every [0-9]* off$" "$1" &&
-    grep -q "^searches.py query [0-9]* \"engineering manager\"$" "$1" && ! grep -q "^searches.py query [0-9]* \"\"$" "$1" &&
+    grep -q "^searches.py query [0-9]* \"engineering manager\" by=auto reason=suggest$" "$1" && ! grep -q "^searches.py query [0-9]* \"\"" "$1" &&
     ! grep -q "\"core\"" "$2"' _ "$T/r462-nofit.out" "$T/r462-suggest.out"
 check "searches suggest 0.46.2: a wrong option is refused with its usage" sh -c '
     "$1" -I "$2/searches.py" suggest --days x --env "$3" 2>&1 | grep -q "^suggest \[--days <n>\] \[--from <dir>\]$"' _ "$PY" "$S" "$ENVF"
@@ -13910,7 +13910,7 @@ OPENS = {
     "records.py": [RECORD, 'self.env, read="record"'],
     "reposts.py": ["env"],
     "run.py": ["env"] * 3,  # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check
-    "searches.py": ["env"] * 5,
+    "searches.py": ["env"] * 7,  # 0.89.0: rates --terms, refine
     "sessions.py": ["env"] * 2,
     "track.py": ['env, write="track.py", missing={"pipeline": NEW_PIPELINE}', "env"],
     "tune.py": ["env"] * 2,
@@ -38619,6 +38619,2239 @@ check "0.88.0 the reader agent: listed in RULES.md's agents; the search skill an
         grep -q "linkedin.py save" "$1/skills/search/SKILL.md" && grep -q "needs geo" "$1/references/sites/linkedin-search.md" &&
         grep -q "no place:" "$1/references/sites/linkedin-search.md" && grep -q "linkedin.py save" "$1/references/sites/linkedin-search.md"' \
     _ "$S/.."
+# --- 0.89.0: the fit check, cheapest first ---
+# The stages a found posting passes (cascade.py): a, an employer the records exclude, before the run's limit; b, the
+# place of every finder's posting; c, the title, with the plugin's rule for a non-software engineering discipline; a
+# link the person sends skips them; the limit at the full check; the model stages' inputs and a stub's answers, never a
+# model; one funnel row a stage, the run's line and the 80% row; the term that found a job and the posting's end date.
+# The profile is made up (Rust and Go, data and platform roles); the postings' days are fixed, long past.
+cat >"$T/s890.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+
+NOW = datetime.datetime.now()
+SINCE = "2026-11-01"  # the window: every posting below is of a day after it, long before any day the suite runs on
+SID = "local_p9"
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def source(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+DEAD = "http://127.0.0.1:9"  # a closed port: a script that fetches by mistake is refused, never a site
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, ALL_PROXY=DEAD)
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=os.path.dirname(home), env=child_env(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def short(text):
+    return text.strip()[-300:]
+
+
+def pid(url):
+    return "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
+
+
+def gh(title, place, day, n, board="acme", content=""):
+    """A Greenhouse board's posting, as its answer holds it."""
+    return dict({"title": title, "location": {"name": place}, "absolute_url": f"https://boards.example.com/{board}/jobs/{n}",
+                 "first_published": f"{day}T08:00:00Z"}, **({"content": content} if content else {}))
+
+
+def row(jid, company, title, url, **more):
+    """A tracker row as an earlier run left it (its own day, long past)."""
+    return dict({"id": jid, "company": company, "title": title, "url": url, "status": "found", "note": "",
+                 "history": [{"date": "2026-11-20", "status": "found", "note": "added"}]}, **more)
+
+
+def mk(base, root, name, more="", work=("Rust", "Go"), skills=("Rust", "Go"), rows=(), jobs=(), shape="jobs"):
+    """A made-up home: Rome and remote from Italy or Europe, an engineering role, the given work languages and record
+    skills, a CV version, the given saved searches and tracker rows (shape "companies": the tracker track.py sync
+    works on, each row's note its outcome), and a run open in its usage log."""
+    home = os.path.join(root, name)
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("PLACES=Rome\nREMOTE_REGIONS=Italy, Europe\nROLE_TERMS=engineer\n" + more)
+    career = os.path.join(home, "career-records", "career.json")
+    record = load(career)
+    record["skills"] = list(skills)
+    write(career, record)
+    if work:
+        write(os.path.join(home, "apply", "fit-settings.json"), {"work_languages": list(work)})
+    write(os.path.join(home, "CVs", "versions", "1 Backend.json"), {"use": "made up"})
+    write(os.path.join(home, "CVs", "Jane-Doe-CV-Backend.pdf"), "")
+    if shape == "companies":
+        names = list(dict.fromkeys(j["company"] for j in jobs))
+        write(os.path.join(home, "apply", "targets.json"), {"companies": [{"name": n, "verdict": "", "jobs": [
+            {("outcome" if k == "note" else k): v for k, v in j.items() if k != "company"} for j in jobs
+            if j["company"] == n]} for n in names]})
+    else:
+        write(os.path.join(home, "apply", "targets.json"), {"jobs": list(jobs)})
+    write(os.path.join(home, "apply", "searches.json"), {"searches": [
+        dict({"id": n, "alert": False, "gmail": "", "every_days": 1, "added": "2026-11-01", "last_checked": "",
+              "last_found": None, "method": "script"}, **r) for n, r in enumerate(rows, 1)]})
+    began = (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    write(os.path.join(home, "apply", "usage-log.jsonl"), "".join(json.dumps(r) + "\n" for r in (
+        {"time": began, "event": "install", "id": "abc123def456"},
+        {"time": began, "step": "run", "result": "started", "note": "by hand", "session": SID})))
+    return home
+
+
+def collect(home, src, out_dir, *more):
+    os.makedirs(out_dir, exist_ok=True)
+    return run(home, "collect_postings.py", "--list", "--since", SINCE, "--from", src, "--out",
+               os.path.join(out_dir, "search.json"), "--add", *more)
+
+
+def found_in(out_dir):
+    path = os.path.join(out_dir, "search.json")
+    if not os.path.isfile(path):
+        return {}
+    return {j["id"]: dict(j, company=c["name"]) for c in load(path).get("companies", []) for j in c.get("jobs", [])}
+
+
+def tracker(home):
+    data = load(os.path.join(home, "apply", "targets.json"))
+    return {j["id"]: j for j in data.get("jobs") or [j for c in data.get("companies", []) for j in c.get("jobs", [])]}
+
+
+def log_rows(home):
+    with open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def stages(home):
+    return {r["stage"]: r for r in log_rows(home) if r.get("event") == "cascade"}
+
+
+ACME = {"site": "Acme jobs", "query": "engineer", "source": "greenhouse", "board": "acme"}
+
+
+# --- a: the employer, before the limit ---------------------------------------------------------------------------------
+def employer_first(base, root):
+    """An employer the person excluded is left out by the collector, before the run's limit (MAX_NEW_PER_RUN=1 took
+    its newer posting before): recorded excluded with its code, counted in stage a's row; the other employer's
+    posting goes on."""
+    bad = []
+    src = os.path.join(root, "a890-src")
+    home = mk(base, root, "a890", more="MAX_NEW_PER_RUN=1\n",
+              rows=[ACME, {"site": "Initech jobs", "query": "engineer", "source": "greenhouse", "board": "initech"}])
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [gh("Platform Engineer", "Rome, Italy", "2026-11-10", 1)]})
+    write(os.path.join(src, "greenhouse-initech.json"),
+          {"jobs": [gh("Platform Engineer", "Rome, Italy", "2026-11-12", 2, "initech")]})
+    code, out, err = run(home, "employer.py", "decide", "Initech", "exclude")
+    if code:
+        bad.append(f"employer.py decide: exit {code}, {short(out + err)!r}")
+    out_dir = os.path.join(root, "a890-out")
+    code, out, err = collect(home, src, out_dir)
+    ini, acme = pid("https://boards.example.com/initech/jobs/2"), pid("https://boards.example.com/acme/jobs/1")
+    found = found_in(out_dir)
+    job = tracker(home).get(ini, {})
+    left = [ln for ln in out.splitlines() if ln.startswith(f"left out: {ini} | Initech | Platform Engineer | ")]
+    a = stages(home).get("a", {})
+    print(f"    search file {sorted(found)}; {left[:1]}; {ini} {job.get('status')} {job.get('reason')}; row a "
+          f"{a.get('in')}>{a.get('out')} {a.get('dropped')}")
+    if code or sorted(found) != [acme] or len(left) != 1 or "employer excluded" not in left[0]:
+        bad.append(f"collect: exit {code}, {sorted(found)}, {short(out + err)!r}")
+    if job.get("status") != "excluded" or job.get("reason") != "employer-excluded":
+        bad.append(f"the tracker: {job}")
+    if (a.get("in"), a.get("out"), a.get("dropped")) != (2, 1, {"employer excluded": 1}) \
+            or a.get("examples") != [{"id": ini, "title": "Platform Engineer", "reason": "employer excluded"}] \
+            or a.get("run") != log_rows(home)[1]["time"]:
+        bad.append(f"stage a's row: {a}")
+    if "cascade: a 2>1 | b 1>1 | c 1>1" not in out.splitlines():
+        bad.append(f"the collector's line: {short(out)!r}")
+    return bad
+
+
+# --- b: the place, every finder's ----------------------------------------------------------------------------------------
+def place(base, root):
+    """Stage b reads every posting's place, whoever found it: an agent's lead on site in a city outside the places,
+    with no remote, is out; the same lead whose text offers remote work in a region the person accepts is in; the
+    0.52.0 lead (labelled "Remote, Germany", its text remote in Europe) is in; a remote lead with no text is unclear,
+    and the search file says so for the model stage; a script's posting outside the places is out as before."""
+    bad = []
+    src = os.path.join(root, "b890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": []})
+    home = mk(base, root, "b890", rows=[ACME], jobs=[
+        row("L1", "Globex", "Platform Engineer", "https://example.com/globex/1", found_by="agent:mercor",
+            location="Berlin, Germany"),
+        row("L2", "Globex", "Data Engineer", "https://example.com/globex/2", found_by="agent:mercor",
+            location="Berlin, Germany"),
+        row("L3", "Initech", "Backend Engineer", "https://example.com/initech/3", location="Remote, Germany"),
+        row("L4", "Zeta Labs", "Cloud Engineer", "https://example.com/zeta/4", found_by="agent:mercor",
+            location="Remote, Germany"),
+        row("S1", "Zeta Labs", "Backend Engineer", "https://boards.example.com/zeta/jobs/5",
+            found_by="script:greenhouse:zeta", location="Berlin, Germany")])
+    postings = os.path.join(home, "apply", "postings")
+    write(os.path.join(postings, "L2.md"), "Location: Berlin, Germany\nThe team works Remote - Europe: anywhere in "
+                                           "Europe.\n")
+    write(os.path.join(postings, "L3.md"), "A data platform team. Remote - Europe.\n")
+    out_dir = os.path.join(root, "b890-out")
+    code, out, err = collect(home, src, out_dir)
+    found = found_in(out_dir)
+    lines = out.splitlines()
+    want = ["left out: L1 | Globex | Platform Engineer | outside your places: Berlin, Germany",
+            "left out: S1 | Zeta Labs | Backend Engineer | outside your places: Berlin, Germany"]
+    b = stages(home).get("b", {})
+    print(f"    search file {sorted(found)}, L4 place {found.get('L4', {}).get('place')!r}; L1 "
+          f"{tracker(home)['L1'].get('status')}; row b {b.get('in')}>{b.get('out')} {b.get('dropped')}")
+    if code or any(w not in lines for w in want) or sorted(found) != ["L2", "L3", "L4"]:
+        bad.append(f"collect: exit {code}, {sorted(found)}, {short(out + err)!r}")
+    if found.get("L4", {}).get("place") != "unclear" or any("place" in found.get(k, {}) for k in ("L2", "L3")):
+        bad.append(f"the search file's places: {found}")
+    if tracker(home)["L1"].get("status") != "skipped" or tracker(home)["L1"].get("reason") != "location":
+        bad.append(f"L1 in the tracker: {tracker(home)['L1']}")
+    if (b.get("in"), b.get("out"), b.get("dropped")) != (5, 3, {"location": 2}):
+        bad.append(f"stage b's row: {b}")
+    return bad
+
+
+# --- a link the person sends ---------------------------------------------------------------------------------------------
+def person(base, root):
+    """A link the person sends is added with found_by=person and skips the place, title and requirements stages, the
+    repost check, the fit cache and the employer's application limit (Globex's limit of 1, reached by a sent Civil
+    Engineer, and the same title skipped for fit two days ago left it out before); an employer the records exclude
+    (Initech) still keeps it out, with one line."""
+    bad = []
+    src = os.path.join(root, "p890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": []})
+    skipped = (NOW - datetime.timedelta(days=2)).date().isoformat()  # a span: inside FIT_CACHE_DAYS on any day
+    note = "fit: a hard gap: domain: load calculations"
+    home = mk(base, root, "p890", rows=[ACME], jobs=[
+        dict(row("K0", "Globex", "Civil Engineer", "https://example.com/globex/0"), status="skipped", note=note,
+             reason="fit-hard", history=[{"date": skipped, "status": "skipped", "note": note}]),
+        dict(row("K5", "Globex", "Civil Engineer", "https://example.com/globex/5"), status="submitted",
+             applied="2026-11-02")])
+    for args in (("limit", "Globex", "1"), ("decide", "Initech", "exclude")):
+        code, out, err = run(home, "employer.py", *args)
+        if code:
+            bad.append(f"employer.py {args[0]}: exit {code}, {short(out + err)!r}")
+    for jid, employer, link in (("K1", "Globex", "https://example.com/globex/1"),
+                                ("K2", "Initech", "https://example.com/initech/2")):
+        code, out, err = run(home, "track.py", "add", jid, employer, "Civil Engineer", link, "found_by=person",
+                             "location=Berlin, Germany")
+        if code:
+            bad.append(f"track.py add {jid}: exit {code}, {short(out + err)!r}")
+    out_dir = os.path.join(root, "p890-out")
+    code, out, err = collect(home, src, out_dir)
+    found = found_in(out_dir)
+    stays = [ln for ln in out.splitlines() if ln.startswith("your link stays out: K2 | Initech | Civil Engineer | "
+                                                            "employer excluded")]
+    print(f"    search file {sorted(found)}, K1 person {found.get('K1', {}).get('person')}; "
+          f"{[ln for ln in out.splitlines() if ln.startswith('left out: K1')]}; {stays}")
+    if code or sorted(found) != ["K1"] or found["K1"].get("person") is not True \
+            or any(ln.startswith("left out: K1") for ln in out.splitlines()) or len(stays) != 1:
+        bad.append(f"collect: exit {code}, {sorted(found)}, {short(out + err)!r}")
+    if tracker(home)["K1"].get("found_by") != "person" or tracker(home)["K1"].get("status") != "found":
+        bad.append(f"K1 in the tracker: {tracker(home)['K1']}")
+    if tracker(home)["K2"].get("reason") != "employer-excluded":
+        bad.append(f"K2 in the tracker: {tracker(home)['K2']}")
+    return bad
+
+
+# --- c: the title ----------------------------------------------------------------------------------------------------------
+def title(base, root):
+    """For a software profile (work languages named, or a programming language in the record's skills) a title of a
+    non-software engineering discipline is a no: a new posting and a carried lead alike, the lead recorded as a fit
+    skip (fit-hard). A profile with neither keeps them. A learned rule of the title rules file, a "no" entry with its
+    reason, is read as any "no"."""
+    bad = []
+    src = os.path.join(root, "c890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        gh(t, "Rome", "2026-11-12", n) for n, t in enumerate(
+            ("Civil Engineer", "Software Engineer, Electrical Systems", "Structural Engineer", "Platform Engineer",
+             "Surveyor Engineer"), 1)]})
+    rules = {"no": "sales"}  # the person's rules, in the shape of before 0.89.0
+    learned = {"no": ["sales", {"pattern": "surveyor", "reason": "skipped 6 times"}]}  # with a learned rule
+    lead = row("M1", "Globex", "Mechanical Engineer", "https://example.com/globex/m1", found_by="agent:mercor",
+               location="Rome, Italy")
+    url = lambda n: pid(f"https://boards.example.com/acme/jobs/{n}")  # noqa: E731
+    for name, work, skills, rule, want, drops in (
+            ("c890", ("Rust", "Go"), ("Rust", "Go"), rules, {url(2), url(4), url(5)}, 3),
+            ("c890r", (), ("Rust", "Terraform"), rules, {url(2), url(4), url(5)}, 3),  # a language in the skills alone
+            ("c890n", (), ("Structural analysis", "AutoCAD"), rules, {url(1), url(2), url(3), url(4), url(5), "M1"}, 0),
+            ("c890l", (), ("Structural analysis", "AutoCAD"), learned, {url(1), url(2), url(3), url(4), "M1"}, 1)):
+        home = mk(base, root, name, work=work, skills=skills, rows=[ACME], jobs=[lead])
+        write(os.path.join(home, "apply", "search-rules.json"), rule)
+        out_dir = os.path.join(root, name + "-out")
+        code, out, err = collect(home, src, out_dir)
+        found = set(found_in(out_dir))
+        m1 = tracker(home)["M1"]
+        c = stages(home).get("c", {})
+        print(f"    {name}: {len(found)} in the search file, M1 {m1.get('status')} {m1.get('reason')}, row c "
+              f"{c.get('dropped')}")
+        if code or found != want:
+            bad.append(f"{name} collect: exit {code}, {sorted(found)}, {short(out + err)!r}")
+        if name in ("c890n", "c890l"):
+            if m1.get("status") != "found" or c.get("dropped") != ({"title rule": drops} if drops else {}):
+                bad.append(f"{name}: M1 {m1}, row c {c}")
+        elif m1.get("status") != "skipped" or m1.get("reason") != "fit-hard" \
+                or "left out: M1 | Globex | Mechanical Engineer | title rule: a non-software engineering discipline" \
+                not in out.splitlines() or c.get("dropped") != {"title rule": drops}:
+            bad.append(f"{name}: M1 {m1}, row c {c}, {short(out)!r}")
+    return bad
+
+
+# --- the limit at the full check, the model stages' args -----------------------------------------------------------------
+AREAS = ("Platform", "Data", "Backend", "Rust", "Go", "Cloud", "Storage", "Search", "Payments", "Streaming",
+         "Infrastructure")
+TITLES = [f"{level} {area} Engineer" for area in AREAS for level in ("Senior", "Staff", "Lead", "Principal")][:43]
+PAD = "<p>" + "Our team runs storage and streaming systems for many customers across the region. " * 5 + "</p>"
+BODY = ("<p>Location: Rome, Italy</p>" + PAD + "<h3>Requirements</h3><ul><li>5 years of {area} systems</li><li>Rust or "
+        "Go in production</li></ul><h3>Benefits</h3><ul><li>a bike</li></ul>")
+
+
+def limit(base, root):
+    """45 postings pass a, b and c (43 of a board, a lead whose place is unclear, a link the person sent): all go
+    into the search file, and the full check takes at most MAX_NEW_PER_RUN (30) of them (before, the collector cut
+    the file to 30 and 15 waited there). workflow_args.py gives the model stages their inputs: each posting's id,
+    title, date, location lines and requirement lines, the person's link alone, the places, the roles, the short fit
+    record, the software profile, and fitLimit 30."""
+    bad = []
+    src = os.path.join(root, "l890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        gh(t, "Rome", f"2026-11-{2 + n % 21:02d}", n + 1, content=BODY.format(area=t.split()[1]))
+        for n, t in enumerate(TITLES)]})
+    home = mk(base, root, "l890", more="MAX_NEW_PER_RUN=30\n", rows=[ACME], shape="companies", jobs=[
+        row("K9", "Globex", "Civil Engineer", "https://example.com/globex/9", found_by="person",
+            location="Berlin, Germany", date="2026-11-20"),
+        row("U9", "Zeta Labs", "Cloud Engineer", "https://example.com/zeta/9", found_by="agent:mercor",
+            location="Remote, Germany", date="2026-11-01")])
+    out_dir = os.path.join(root, "l890-out")
+    code, out, err = collect(home, src, out_dir)
+    found = found_in(out_dir)
+    line = ("45 postings for this run's fit stages; the full check takes at most MAX_NEW_PER_RUN=30 of them, the "
+            "rest wait for the next run")
+    print(f"    search file: {len(found)} postings; {[ln for ln in out.splitlines() if 'postings for this run' in ln]}")
+    if code or len(found) != 45 or line not in out.splitlines() \
+            or "cascade: a 45>45 | b 45>45 | c 45>45" not in out.splitlines():
+        bad.append(f"collect: exit {code}, {len(found)} postings, {short(out + err)!r}")
+        return bad
+    code, out, err = run(home, "workflow_args.py", "--search", os.path.join(out_dir, "search.json"))
+    args_file = os.path.join(out_dir, "args.json")
+    args = load(args_file) if os.path.isfile(args_file) else {}
+    c = args.get("cascade") or {}
+    posts = {p["id"]: p for p in c.get("postings") or []}
+    storage = posts.get(pid("https://boards.example.com/acme/jobs/25"), {})  # TITLES[24]: Senior Storage Engineer
+    print(f"    args: fitLimit {args.get('fitLimit')}, {len(posts)} postings, K9 {posts.get('K9')}, U9 "
+          f"{posts.get('U9', {}).get('place')} {posts.get('U9', {}).get('location')}, software {c.get('software')}")
+    if code or args.get("fitLimit") != 30 or len(posts) != 45:
+        bad.append(f"workflow_args: exit {code}, fitLimit {args.get('fitLimit')}, {len(posts)}, {short(out + err)!r}")
+        return bad
+    if posts["K9"] != {"id": "K9", "company": "Globex", "title": "Civil Engineer", "date": "2026-11-20",
+                       "person": True}:
+        bad.append(f"the person's link: {posts['K9']}")
+    if posts["U9"].get("place") != "unclear" or posts["U9"].get("location") != ["Remote, Germany"]:
+        bad.append(f"the unclear lead: {posts['U9']}")
+    req = storage.get("requirements", "")
+    if storage.get("title") != "Senior Storage Engineer" or storage.get("location") != ["Rome", "Rome, Italy"] \
+            or "place" in storage or "5 years of Storage systems" not in req or "bike" in req or "Location" in req:
+        bad.append(f"a board's posting: {storage}")
+    if [x.lower() for x in c.get("places", [])] != ["rome"] or "europe" not in [x.lower() for x in c.get("regions", [])] \
+            or "engineer" not in c.get("roles", "") or "work languages: Rust, Go" not in c.get("roles", "") \
+            or c.get("fitShort", {}).get("work_languages") != ["Rust", "Go"] or c.get("software") is not True:
+        bad.append(f"the args' rest: {({k: v for k, v in c.items() if k != 'postings'})}")
+    return bad
+
+
+def no_add(base, root):
+    """--out without --add: a new posting the full check does not take is in no tracker, so it is lost; the line names
+    how many past MAX_NEW_PER_RUN at most (4 new, a limit of 1: 3)."""
+    bad = []
+    src = os.path.join(root, "n890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        gh(f"{area} Engineer", "Rome", f"2026-11-1{n}", n + 1)
+        for n, area in enumerate(("Rust", "Go", "Data", "Cloud"))]})
+    home = mk(base, root, "n890", more="MAX_NEW_PER_RUN=1\n", rows=[ACME])
+    out_dir = os.path.join(root, "n890-out")
+    os.makedirs(out_dir, exist_ok=True)
+    code, out, err = run(home, "collect_postings.py", "--since", SINCE, "--from", src, "--out",
+                         os.path.join(out_dir, "search.json"))
+    line = ("4 postings for this run's fit stages; the full check takes at most MAX_NEW_PER_RUN=1 of them, the rest "
+            "wait for the next run; up to 3 new past it are not kept (not in the tracker without --add)")
+    print(f"    {[ln for ln in out.splitlines() if 'postings for this run' in ln]}")
+    if code or line not in out.splitlines() or len(found_in(out_dir)) != 4:
+        bad.append(f"collect without --add: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def limit_value(base, root):
+    """A MAX_NEW_PER_RUN of digits that are no decimal digits (a superscript two) is refused in one line by
+    workflow_args.py, never a traceback (int() refused what isdigit() took)."""
+    home = mk(base, root, "v890", more="MAX_NEW_PER_RUN=" + chr(178) + "\n")
+    code, out, err = run(home, "workflow_args.py", "--search", os.path.join(root, "l890-out", "search.json"))
+    print(f"    exit {code}: {short(out + err)[-120:]!r}")
+    if code != 1 or "Traceback" in err or not re.search(r"MAX_NEW_PER_RUN in .* is a number or unlimited: got", out + err):
+        return [f"workflow_args.py: exit {code}, {short(out + err)!r}"]
+    return []
+
+
+def inputs(base, root):
+    """employer.py check and the collector's stage a read the rules and the summary by one call
+    (employerlib.check_inputs): stage a calls it."""
+    home = mk(base, root, "i890")
+    os.environ.update(JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"))
+    import collect_postings as cp
+    import employerlib as el
+    import jsenv
+    real = getattr(el, "check_inputs", None)
+    if real is None:
+        return ["employerlib has no check_inputs"]
+    calls = []
+    el.check_inputs = lambda env: calls.append(1) or real(env)
+    cp.ENV = jsenv.load(env_file(home), os.path.join(SCRIPTS, "collect_postings.py"))
+    got = cp.excluded_employers([{"id": "P1", "company": "Acme"}])
+    print(f"    stage a: {got}, check_inputs called {len(calls)}")
+    bad = [] if calls == [1] else [f"stage a called check_inputs {len(calls)} times"]
+    if "el.check_inputs(env)" not in source(os.path.join(SCRIPTS, "employer.py")):
+        bad.append("employer.py check reads no check_inputs")
+    return bad
+
+
+def waits(base, root):
+    """A LinkedIn remote posting with no text saved waits for the next run: stage c's row counts it waiting, never
+    out (before, c's out counted it as passed while the search file held none)."""
+    bad = []
+    src = os.path.join(root, "w890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": []})
+    li = {"site": "LinkedIn", "query": "engineer", "source": "linkedin", "mode": "remote", "place": "Italy"}
+    home = mk(base, root, "w890", rows=[ACME, li], jobs=[
+        row("L1", "Acme", "Rust Engineer", "https://www.linkedin.com/jobs/view/1/", found_by="script:linkedin",
+            search="2", location="Remote, Italy", date="2026-11-20")])
+    out_dir = os.path.join(root, "w890-out")
+    code, out, err = collect(home, src, out_dir)
+    c = stages(home).get("c", {})
+    print(f"    row c {c.get('in')}>{c.get('out')} waiting {c.get('waiting')}; {found_in(out_dir)}")
+    if code or found_in(out_dir) or (c.get("in"), c.get("out"), c.get("waiting")) != (1, 0, 1) \
+            or "cascade: a 1>1 | b 1>1 | c 1>0 (1 wait)" not in out.splitlines():
+        bad.append(f"collect: exit {code}, row c {c}, {short(out + err)!r}")
+    return bad
+
+
+def model_stages(base, root):
+    """The workflow on those args with a stub agent (p890.js; no model): one sift call for the 44 postings (not the
+    person's link), five requirements calls of at most 10; only a clear no drops; the full check takes 30, the
+    person's link first, the newest next, and names only those to its fitter; 15 wait. With the stub's drops: a
+    place out drops the lead marked unclear (U9) alone, never a posting whose place was not asked (Storage); a
+    title no drops 8, a hard requirement 4; the 4 with a gap rank after the clean ones, 2 of them wait; the
+    requirements check's must-haves and gaps reach the fitter's prompt."""
+    bad = []
+    path = os.path.join(root, "m890.json")
+    if not os.path.isfile(path):
+        return ["no output of p890.js: " + short(source(os.path.join(os.path.dirname(root), "n890-node.out")))]
+    got = load(path)
+    args = load(os.path.join(root, "l890-out", "args.json"))
+    dates = {p["id"]: p.get("date", "") for p in (args.get("cascade") or {}).get("postings", [])}
+    titles = {p["id"]: p.get("title", "") for p in (args.get("cascade") or {}).get("postings", [])}
+    of = {}
+    for p in (args.get("cascade") or {}).get("postings", []):
+        of.setdefault(p.get("company"), []).append(p["id"])
+    only = re.compile(r"ONLY THESE JOBS of the jobs file \([^)]*\): ([^;]*);")
+    for case in ("go", "drops"):
+        calls, result = got[case]["calls"], got[case]["result"]
+        counts = (result[-1] if isinstance(result, list) and result else {}).get("cascade") or {}
+        sift = [c for c in calls if c["label"].startswith("fit-cheap:")]
+        req = [c for c in calls if c["label"].startswith("fit-req:")]
+        fits = [c for c in calls if c["label"].startswith("prep-fit:")]
+        # The note names the chosen jobs; none: all of the employer's postings were chosen.
+        chosen = [i for c in fits for m in [only.search(c["prompt"])]
+                  for i in (m.group(1).split(", ") if m else of.get(c["label"][len("prep-fit:"):], [])) if i]
+        e = counts.get("e", {})
+        print(f"    {case}: {len(sift)} sift, {len(req)} requirements, {len(fits)} fit calls naming {len(chosen)}; "
+              f"e {e.get('in')} in, {e.get('waiting')} wait; b-model {counts.get('b-model', {}).get('dropped')}, "
+              f"c-model {counts.get('c-model', {}).get('dropped')}, d {counts.get('d', {}).get('dropped')}")
+        if [c["label"] for c in sift] != ["fit-cheap:1"] or [c["agentType"] for c in sift] != ["cenk-jobs:sifter"]:
+            bad.append(f"{case}: the sift calls {[c['label'] for c in sift]}")
+            continue
+        posted = [ln.split(" | ")[0] for ln in sift[0]["prompt"].split("POSTINGS (id | title | location lines):\n")[1]
+                  .split("\nRETURN")[0].splitlines()]
+        marked = [ln.split(" | ")[0] for ln in sift[0]["prompt"].splitlines() if ln.endswith(" [place?]")]
+        if len(posted) != 44 or "K9" in posted or marked != ["U9"] or "remote work accepted from: italy, europe" \
+                not in sift[0]["prompt"].lower() or "non-software engineering discipline" not in sift[0]["prompt"]:
+            bad.append(f"{case}: the sift prompt: {len(posted)} postings, marked {marked}")
+        heads = [ln for c in req for ln in c["prompt"].splitlines() if ln.startswith("### ")]
+        sizes = [sum(ln.startswith("### ") for ln in c["prompt"].splitlines()) for c in req]
+        lines = "".join(c["prompt"] for c in req)
+        if any(c["agentType"] != "cenk-jobs:requirements" for c in req) or max(sizes or [0]) > 10 \
+                or any("K9" in h for h in heads) or "bike" in lines \
+                or ("5 years of Payments systems" in lines) != (case == "go"):
+            bad.append(f"{case}: the requirements calls {[c['label'] for c in req]}, sizes {sizes}")
+        if case == "go":
+            newest_out = max((dates[i] for i in dates if i not in chosen and i not in ("K9", "U9")), default="")
+            if len(req) != 5 or sizes != [10, 10, 10, 10, 4] or len(chosen) != 30 or len(set(chosen)) != 30 \
+                    or "K9" not in chosen or "U9" in chosen \
+                    or any(dates[i] < newest_out for i in chosen if i != "K9") \
+                    or (e.get("in"), e.get("waiting")) != (30, 15) or counts.get("b-model", {}).get("in") != 44 \
+                    or any(counts.get(s, {}).get("dropped") for s in ("b-model", "c-model", "d")):
+                bad.append(f"go: {len(req)} requirements calls {sizes}, chosen {len(chosen)}, e {e}")
+            routes = {r.get("name"): r.get("route") for r in result[:-1]}
+            if routes.get("Zeta Labs") != "cascade" or any(c["label"] == "prep-fit:Zeta Labs" for c in fits):
+                bad.append(f"go: Zeta Labs, none of whose postings was chosen: {routes.get('Zeta Labs')}")
+        else:
+            gone = {i for i, t in titles.items() if any(w in t for w in ("Platform", "Payments", "Streaming"))}
+            gaps = [i for i in chosen if "Search" in titles.get(i, "")]
+            acme = next((c["prompt"] for c in fits if c["label"] == "prep-fit:Acme"), "")
+            shown = (counts.get("d", {}).get("examples") or {}).get("domain") or []
+            if counts.get("b-model", {}).get("dropped") != {"place": 1} \
+                    or counts.get("c-model", {}).get("dropped") != {"title": 8} \
+                    or counts.get("d", {}).get("dropped") != {"domain": 4} \
+                    or len(shown) != 3 or any(titles.get(i) != t or "Streaming" not in t for i, t in shown) \
+                    or (counts["b-model"]["in"], counts["c-model"]["in"], counts["d"]["in"]) != (44, 43, 35) \
+                    or counts["b-model"].get("examples", {}).get("place") != [["U9", "Cloud Engineer"]]:
+                bad.append(f"drops: the counts {({k: v for k, v in counts.items() if k != 'e'})}")
+            if len(chosen) != 30 or gone & set(chosen) or len(gaps) != 2 or "U9" in chosen \
+                    or (e.get("in"), e.get("waiting")) != (30, 2) \
+                    or "THE REQUIREMENTS CHECK FOUND" not in acme or f"{gaps[0] if gaps else ''}: must-haves Kotlin; " \
+                    "gaps stack: Kotlin" not in acme:
+                bad.append(f"drops: chosen {len(chosen)}, gap ones {gaps}, e {e}")
+    return bad
+
+
+def drops_sync(base, root):
+    """track.py sync on the run's journal records exactly the drops the workflow's result names, each as a fit skip
+    is recorded: skipped, its reason code fit-hard, its note "fit: a hard gap: ..." with the stage named; the others
+    stay found. A requirements answer naming a posting its call was not asked (the person's link K9, "hard") drops
+    nothing. Without --result no drop is recorded, in one line. Each posting that waits keeps its answers
+    (stage_answers: today, its gaps and must-haves)."""
+    bad = []
+    home = os.path.join(root, "l890")
+    journal = os.path.join(root, "m890-journal.jsonl")
+    code, out, err = run(home, "track.py", "sync", journal)
+    said = "the model stages' drops are not recorded: run track.py sync <journal> --result <the workflow's result>"
+    if code or said not in out.splitlines() or any(j.get("status") == "skipped" for j in tracker(home).values()):
+        bad.append(f"sync without --result: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "sync", journal, "--result", os.path.join(root, "m890-result.json"))
+    jobs = tracker(home)
+    kept = {i: j.get("stage_answers") for i, j in jobs.items() if j.get("stage_answers")}
+    today = datetime.date.today().isoformat()
+    print(f"    stage_answers on {sorted(jobs[i]['title'] for i in kept)}; K9 {jobs.get('K9', {}).get('status')}")
+    if len(kept) != 2 or any("Search" not in jobs[i]["title"] or jobs[i].get("status") != "found" for i in kept) \
+            or any(a != {"date": today, "gaps": [{"kind": "stack", "what": "Kotlin"}], "must_haves": ["Kotlin"]}
+                   for a in kept.values()):
+        bad.append(f"the waiting postings' answers: {kept}")
+    if jobs.get("K9", {}).get("status") != "found":
+        bad.append(f"the person's link, named hard by a call not asked: {jobs.get('K9')}")
+    by = {}
+    note_of = lambda j: j.get("note") or j.get("outcome") or ""  # noqa: E731 (the {companies} tracker: outcome)
+    for j in jobs.values():
+        if j.get("status") == "skipped":
+            kind = re.match(r"fit: a hard gap: (\w+): ", note_of(j))
+            by.setdefault((kind.group(1) if kind else note_of(j), j.get("reason")), []).append(j["title"])
+    print(f"    sync: exit {code}; skipped {({k: len(v) for k, v in by.items()})}; "
+          f"{[ln for ln in out.splitlines() if ln.startswith('cheap fit stages')]}")
+    want = {("place", "fit-hard"): ("Cloud Engineer", 1), ("title", "fit-hard"): ("Payments|Platform", 8),
+            ("domain", "fit-hard"): ("Streaming", 4)}
+    if code or set(by) != set(want) or any(len(by[k]) != n or any(not re.search(w, t) for t in by[k])
+                                           for k, (w, n) in want.items()) \
+            or "cheap fit stages: 13 jobs skipped (a place, a title or a requirement)" not in out.splitlines():
+        bad.append(f"sync: exit {code}, {by}, {short(out + err)!r}")
+    note = next((note_of(j) for j in jobs.values() if "Streaming" in j["title"] and j.get("status") == "skipped"), "")
+    if note != "fit: a hard gap: domain: load calculations (requirements check)":
+        bad.append(f"a hard requirement's note: {note!r}")
+    return bad
+
+
+def transcript(home, name, kind, model, usage, when):
+    """An agent's transcript as Claude Code writes it, under this main folder's transcripts folder."""
+    folder = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", re.sub(r"[^A-Za-z0-9]", "-",
+                                                                            os.path.abspath(home)), "s1", "subagents")
+    write(os.path.join(folder, f"agent-{name}.meta.json"), {"agentType": kind})
+    stamp = when.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    write(os.path.join(folder, f"agent-{name}.jsonl"), json.dumps({"type": "assistant", "timestamp": stamp, "message": {
+        "id": "m-" + name, "model": model, "usage": usage}}) + "\n")
+
+
+def funnel(base, root):
+    """variants.py funnel logs the model stages' rows from the workflow's counts (b-model, c-model, d, e), each with
+    its tokens by agent kind from this run's transcripts (W, as token_report.py weighs them; the sift's in b-model's
+    row, an agent's message before the run's start left out); run.py finish prints the run's line of every stage."""
+    bad = []
+    home = os.path.join(root, "l890")
+    now = datetime.datetime.now().astimezone()
+    transcript(home, "s1", "cenk-jobs:sifter", "claude-haiku-4-5", {"input_tokens": 1000, "output_tokens": 100}, now)
+    transcript(home, "r1", "cenk-jobs:requirements", "claude-sonnet-4-5", {"input_tokens": 2000, "output_tokens": 200},
+               now)
+    transcript(home, "f1", "cenk-jobs:fitter", "claude-sonnet-4-5", {"input_tokens": 100, "output_tokens": 10}, now)
+    transcript(home, "f0", "cenk-jobs:fitter", "claude-sonnet-4-5", {"input_tokens": 99999, "output_tokens": 999},
+               now - datetime.timedelta(hours=3))
+    result = os.path.join(root, "m890-result.json")
+    code, out, err = run(home, "variants.py", "funnel", result)
+    rows = stages(home)
+    tokens = {s: rows.get(s, {}).get("tokens") for s in ("b-model", "c-model", "d", "e")}
+    print(f"    funnel: exit {code}, {[ln for ln in out.splitlines() if ln.startswith('cascade')]}; tokens {tokens}")
+    if code or "cascade rows logged: b-model, c-model, d, e" not in out.splitlines() \
+            or tokens != {"b-model": 300, "c-model": None, "d": 1800, "e": 90}:
+        bad.append(f"funnel: exit {code}, {tokens}, {short(out + err)!r}")
+    d = rows.get("d", {})
+    if (d.get("in"), d.get("out"), d.get("dropped")) != (35, 31, {"domain": 4}) or len(d.get("examples", [])) != 3 \
+            or d.get("session") != SID:
+        bad.append(f"stage d's row: {d}")
+    e = (load(result)[-1].get("cascade") or {}).get("e", {}) if os.path.isfile(result) else {}
+    e_out = e.get("in", 0) - sum((e.get("dropped") or {}).values())
+    want = (f"cascade: a 45>45 | b 45>45 | c 45>45 | b-model 44>43 | c-model 43>35 | d 35>31 | e 30>{e_out} "
+            f"({e.get('high', 0)} high; 2 wait)")
+    code, out, err = run(home, "run.py", "finish", SID, "ok")
+    print(f"    run.py finish: exit {code}, {[ln for ln in out.splitlines() if ln.startswith('cascade')]}")
+    if want not in out.splitlines():
+        bad.append(f"run.py finish: exit {code}, no {want!r}: {short(out + err)!r}")
+    return bad
+
+
+def reuse_args(base, root):
+    """The next run carries a waiting job's stage_answers into the search file (answers) and the model stages' args,
+    while dated within FIT_CACHE_DAYS days; one dated 40 days ago is asked again. The row key is in the new layout's
+    closed list and in both schemas."""
+    bad = []
+    home = os.path.join(root, "l890")
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    jobs = [j for c in data["companies"] for j in c["jobs"]]
+    kept = sorted(j["id"] for j in jobs if j.get("stage_answers"))
+    old = next((j for j in jobs if j.get("status") == "found" and not j.get("stage_answers")
+                and j.get("found_by") != "person"), {})
+    old["stage_answers"] = {"date": (NOW - datetime.timedelta(days=40)).date().isoformat(), "gaps": [],
+                            "must_haves": []}
+    write(path, data)
+    write(os.path.join(root, "r890-old.txt"), old.get("id", ""))
+    out_dir = os.path.join(root, "r890-out")
+    code, out, err = collect(home, os.path.join(root, "l890-src"), out_dir)
+    found = found_in(out_dir)
+    carried = sorted(i for i, j in found.items() if j.get("answers"))
+    code2, out2, err2 = run(home, "workflow_args.py", "--search", os.path.join(out_dir, "search.json"))
+    args_file = os.path.join(out_dir, "args.json")
+    posts = (load(args_file).get("cascade") or {}).get("postings", []) if os.path.isfile(args_file) else []
+    passed = sorted(p["id"] for p in posts if p.get("answers"))
+    print(f"    stored {kept}; search file answers {carried}; args answers {passed}; old {old.get('id')}")
+    if code or code2 or len(kept) != 2 or carried != kept or passed != kept:
+        bad.append(f"carried: exit {code}/{code2}, {carried}, {passed}, {short(out + err + out2 + err2)!r}")
+    import newlayout
+    schemas = [source(os.path.join(PLUGIN, "templates", "schemas", f)) for f in ("jobs.schema.json",
+                                                                                "tracker.schema.json")]
+    if "stage_answers" not in newlayout.ROW_KEYS or any('"stage_answers"' not in s for s in schemas) \
+            or "0.89.0" not in json.dumps(load(os.path.join(PLUGIN, "templates", "schemas", "tracker.schema.json"))
+                                          ["$defs"].get("stage_answers", {})):
+        bad.append("stage_answers: not in ROW_KEYS or a schema, or no version")
+    return bad
+
+
+def reuse(base, root):
+    """A run on those args asks neither the sift nor the requirements check again for the two postings with answers
+    (d's reused 2); the one whose answers are 40 days old is sifted again."""
+    path = os.path.join(root, "m890r.json")
+    if not os.path.isfile(path):
+        return ["no output of p890.js: " + short(source(os.path.join(os.path.dirname(root), "n890r-node.out")))]
+    got = load(path)["go"]
+    posts = (load(os.path.join(root, "r890-out", "args.json")).get("cascade") or {}).get("postings", [])
+    kept = [p["id"] for p in posts if p.get("answers")]
+    old = source(os.path.join(root, "r890-old.txt")).strip()
+    asked = "".join(c["prompt"] for c in got["calls"] if c["label"].startswith(("fit-cheap:", "fit-req:")))
+    d = ((got["result"][-1] if isinstance(got["result"], list) else {}).get("cascade") or {}).get("d", {})
+    print(f"    asked again: {[i for i in kept if i in asked]}; old {old} asked {old in asked}; d reused "
+          f"{d.get('reused')}")
+    if len(kept) != 2 or any(i in asked for i in kept) or not old or old not in asked or d.get("reused") != 2:
+        return [f"reuse: kept {kept}, d {d}"]
+    return []
+
+
+def wait_employer(base, root):
+    """An employer whose postings all wait (Zeta Labs, its one posting past the limit), with screen: true and a
+    hiring step: no screen, no verify, and no failure in the run's counts."""
+    path = os.path.join(root, "m890.json")
+    if not os.path.isfile(path):
+        return ["no output of p890.js"]
+    got = load(path)["wait"]
+    calls = [c["label"] for c in got["calls"] if c["label"].endswith(":Zeta Labs")]
+    counts = got["result"][-1] if isinstance(got["result"], list) and got["result"] else {}
+    zeta = next((r for r in got["result"][:-1] if r.get("name") == "Zeta Labs"), {})
+    print(f"    Zeta Labs: calls {calls}, route {zeta.get('route')}, failed {counts.get('failed')}")
+    if calls or "Zeta Labs" in (counts.get("failed") or []) or zeta.get("route") != "cascade":
+        return [f"Zeta Labs: calls {calls}, failed {counts.get('failed')}, {zeta}"]
+    return []
+
+
+# --- the 80% row -------------------------------------------------------------------------------------------------------
+def share(base, root):
+    """A stage a to d that drops more than 80% of more than 50 postings for one reason is one problem row of the run
+    (step cascade), its examples and the fix named; 50 postings, or 40 of 70, are none; so is e's 65 skips of 70 (its
+    drops are grades)."""
+    bad = []
+    home = mk(base, root, "s890")
+    counts = {"employers": 1, "fit_ran": 0, "fit_stops": 0, "quick_ran": 0, "quick_stops": 0, "failed": [],
+              "grades": {}, "cascade": {
+                  "e": {"in": 70, "dropped": {"skip": 65}, "examples": {}, "high": 1, "waiting": 0},
+                  "b-model": {"in": 50, "dropped": {"place": 50}, "examples": {}},
+                  "c-model": {"in": 70, "dropped": {"title": 40}, "examples": {}},
+                  "d": {"in": 60, "dropped": {"stack": 55, "domain": 1}, "examples": {
+                      "stack": [["Q1", "Kotlin Engineer"], ["Q2", "Scala Engineer"], ["Q3", "Elixir Engineer"]],
+                      "domain": [["Q4", "Civil Engineer"]]}}}}
+    path = os.path.join(root, "s890-counts.json")
+    write(path, counts)
+    code, out, err = run(home, "variants.py", "funnel", path)
+    rows = [r for r in log_rows(home) if r.get("event") == "problem"]
+    print(f"    {len(rows)} problem rows: {[(r.get('in'), r.get('what')) for r in rows]}")
+    want = {"in": "cascade", "what": "stage d dropped 55 of 60 for one reason: stack (examples: Q1 Kotlin Engineer; "
+                                     "Q2 Scala Engineer; Q3 Elixir Engineer)",
+            "do": "check the d rule's reason on these examples"}
+    if code or len(rows) != 1 or {k: rows[0].get(k) for k in want} != want:
+        bad.append(f"funnel: exit {code}, {rows}, {short(out + err)!r}")
+    d = stages(home).get("d", {})
+    if d.get("examples") != [{"id": "Q1", "title": "Kotlin Engineer", "reason": "stack"},
+                             {"id": "Q2", "title": "Scala Engineer", "reason": "stack"},
+                             {"id": "Q3", "title": "Elixir Engineer", "reason": "stack"}] or d.get("out") != 4:
+        bad.append(f"stage d's row: {d}")
+    return bad
+
+
+# --- the requirement lines, the end date --------------------------------------------------------------------------------
+def requirements(base, root):
+    """Stage d's lines, cut by script: the part under the first requirements heading up to the next heading of
+    another kind; else the text after the first such word; else the text's start; at most 1,500 characters, cut at a
+    line end; HTML and the saved file's head lines left out."""
+    try:
+        import cascade
+    except ImportError as fault:
+        return [f"no cascade.py: {fault}"]
+    cut = cascade.requirement_lines
+    cases = [
+        ("About us\nWe build things.\n\n## Requirements\n- 5 years of Rust\n- Go in production\n\n## Benefits\n- a bike\n",
+         "- 5 years of Rust\n- Go in production"),
+        ("We build things. What you bring: five years of Rust and Go, on call.\nWe offer a bike.",
+         "five years of Rust and Go, on call.\nWe offer a bike."),
+        ("Join a small team building data pipelines.", "Join a small team building data pipelines."),
+        ("<p>Intro</p><h3>Qualifications</h3><ul><li>Kafka</li><li>SQL</li></ul><h3>Perks</h3><p>x</p>", "Kafka\nSQL"),
+        ("# Job description: Acme\n- **Source:** https://example.com/1\n\nYour profile:\n- Rust\n\nAbout the team\nx",
+         "- Rust"),
+    ]
+    bad = [f"{text[:30]!r}: {cut(text)!r}" for text, want in cases if cut(text) != want]
+    long = "Requirements:\n" + "\n".join(f"- requirement number {n} of a long list" for n in range(200))
+    got = cut(long)
+    print(f"    {len(cases)} texts; a long list cut to {len(got)} characters, last line {got.splitlines()[-1]!r}")
+    if len(got) > 1500 or len(got) < 1400 or not re.fullmatch(r"- requirement number \d+ of a long list",
+                                                              got.splitlines()[-1]):
+        bad.append(f"the long list: {len(got)} characters")
+    return bad
+
+
+def ends(base, root):
+    """A posting's end date: its source's own field (Himalayas' expiryDate, a Unix time: a UTC date-time), else its
+    page's JSON-LD validThrough, else a date its text gives after "closing date", "apply by" or "deadline"; a date or a
+    date-time with its offset; none: no field. In the search file and in the tracker (track.py add ends=)."""
+    try:
+        import cascade
+    except ImportError as fault:
+        return [f"no cascade.py: {fault}"]
+    bad = []
+    unix = 1797811199
+    utc = datetime.datetime.fromtimestamp(unix, datetime.timezone.utc).isoformat(timespec="seconds")
+    for raw, want in (("2026-12-15", "2026-12-15"), ("2026-12-15T23:59:00Z", "2026-12-15T23:59:00+00:00"),
+                      ("2026-12-15T23:59:00+01:00", "2026-12-15T23:59:00+01:00"), ("2026-12-15T23:59:00", "2026-12-15"),
+                      (unix, utc), (unix * 1000, utc), ("soon", None), (True, None), (None, None)):
+        if cascade.ends_value(raw) != want:
+            bad.append(f"ends_value({raw!r}): {cascade.ends_value(raw)!r}")
+    ld = ('<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization"}, '
+          '{"@type": "JobPosting", "validThrough": "2026-12-20T23:59:00+01:00"}]}</script>')
+    if cascade.ld_ends(ld) != "2026-12-20T23:59:00+01:00" or cascade.ld_ends("<p>none</p>") is not None:
+        bad.append(f"ld_ends: {cascade.ld_ends(ld)!r}")
+    for text, want in (("Closing date: 15 December 2026", "2026-12-15"), ("Apply by December 15, 2026.", "2026-12-15"),
+                       ("Deadline: 2026-12-15", "2026-12-15"), ("Applications close on 15.12.2026", "2026-12-15"),
+                       ("We reply within 15 days.", None)):
+        if cascade.text_ends(text) != want:
+            bad.append(f"text_ends({text!r}): {cascade.text_ends(text)!r}")
+    src = os.path.join(root, "e890-src")
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        gh("Data Engineer", "Rome", "2026-11-12", 1, content="<p>Closing date: 15 December 2026</p>" + PAD),
+        gh("Backend Engineer", "Rome", "2026-11-12", 2)]})
+    b = pid("https://boards.example.com/acme/jobs/2")
+    write(os.path.join(src, f"page-{b}.html"), "<html>" + ld + "<p>Backend Engineer, Rome</p></html>")
+    write(os.path.join(src, "himalayas-feed.json"), {"jobs": [
+        {"title": "Platform Engineer", "companyName": "Globex", "locationRestrictions": ["Italy"],
+         "pubDate": "2026-11-12", "applicationLink": "https://himalayas.example.com/globex/1", "expiryDate": unix}]})
+    home = mk(base, root, "e890", rows=[ACME, {"site": "Himalayas", "query": "engineer", "source": "himalayas"}])
+    out_dir = os.path.join(root, "e890-out")
+    code, out, err = collect(home, src, out_dir)
+    found = found_in(out_dir)
+    want = {pid("https://boards.example.com/acme/jobs/1"): "2026-12-15", b: "2026-12-20T23:59:00+01:00",
+            pid("https://himalayas.example.com/globex/1"): utc}
+    got = {k: found.get(k, {}).get("ends") for k in want}
+    kept = {k: tracker(home).get(k, {}).get("ends") for k in want}
+    print(f"    search file {list(got.values())}; tracker {list(kept.values())}")
+    if code or got != want or kept != want:
+        bad.append(f"collect: exit {code}, {got}, {kept}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "set", b, "found", "", "ends=15 December")
+    if code != 1 or "ends is a date, YYYY-MM-DD, or a date-time with its offset" not in out + err \
+            or tracker(home)[b].get("ends") != want[b]:
+        bad.append(f"track.py set ends=<no date>: exit {code}, {short(out + err)!r}")
+    # add --file: an end date it cannot read is left out with its line and the job's id, as set and add say it.
+    batch = os.path.join(root, "e890-file.json")
+    write(batch, {"companies": [{"name": "Acme", "jobs": [{"id": "E9", "title": "Rust Engineer",
+                                                           "url": "https://example.com/acme/e9", "ends": "soon"}]}]})
+    code, out, err = run(home, "track.py", "add", "--file", batch)
+    line = "left out: ends= of E9 is no date, YYYY-MM-DD, nor a date-time with its offset"
+    print(f"    add --file: {[ln for ln in out.splitlines() if ln.startswith('left out')]}")
+    if code or line not in out.splitlines() or tracker(home).get("E9", {}).get("ends") \
+            or tracker(home).get("E9", {}).get("status") != "found":
+        bad.append(f"track.py add --file ends=soon: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- found.term ------------------------------------------------------------------------------------------------------------
+RUNNER = '''import json, os, sys, urllib.parse
+sys.path.insert(0, os.environ["SCRIPTS"])
+import collect_postings as cp
+pages = json.load(open(sys.argv[1], encoding="utf-8"))
+cp.SOURCE_GAP, cp.RETRY_WAIT = 0, 0
+cp.paced_fetch = lambda source, url: json.dumps(pages.get(urllib.parse.unquote(url.rsplit("=", 1)[-1]), {"jobs": []}))
+cp.fetch = lambda url: json.dumps(pages["board"] if "acme" in url else {"jobs": []})
+sys.argv = ["collect_postings.py"] + sys.argv[2:]
+cp.main()
+'''
+
+
+def term(base, root):
+    """found.term: a source searched per term (Remotive) gives its page's term, even when the title holds another
+    term of the row; a board's posting the row's term its title holds; an agent's posting the term it names
+    (track.py add found_term=). In the search file and the tracker; both schemas say so."""
+    bad = []
+    home = mk(base, root, "t890", rows=[{"site": "Remotive", "query": "rust, platform", "source": "remotive"},
+                                         {"site": "Acme jobs", "query": "data, platform", "source": "greenhouse",
+                                          "board": "acme"}])
+    remote = lambda title, n: {"title": title, "company_name": "Globex", "candidate_required_location": "Europe",  # noqa: E731
+                               "publication_date": "2026-11-25", "url": f"https://remotive.example.com/{n}"}
+    pages = {"rust": {"jobs": [remote("Rust Backend Engineer", 1)]},
+             "platform": {"jobs": [remote("Rust Platform Engineer", 2)]},
+             "board": {"jobs": [gh("Senior Platform Engineer", "Rome", "2026-11-12", 1),
+                                gh("Data Engineer", "Rome", "2026-11-12", 2)]}}
+    write(os.path.join(root, "t890-pages.json"), pages)
+    write(os.path.join(root, "t890-run.py"), RUNNER)
+    out_dir = os.path.join(root, "t890-out")
+    os.makedirs(out_dir, exist_ok=True)
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(root, "t890-run.py"), os.path.join(root, "t890-pages.json"),
+                        "--list", "--since", SINCE, "--out", os.path.join(out_dir, "search.json"), "--add", "--env",
+                        env_file(home)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=root, env=child_env(home))
+    want = {pid("https://remotive.example.com/1"): "rust", pid("https://remotive.example.com/2"): "platform",
+            pid("https://boards.example.com/acme/jobs/1"): "platform", pid("https://boards.example.com/acme/jobs/2"): "data"}
+    found = found_in(out_dir)
+    got = {k: found.get(k, {}).get("found_term") for k in want}
+    kept = {k: tracker(home).get(k, {}).get("found_term") for k in want}
+    print(f"    search file {list(got.values())}; tracker {list(kept.values())}")
+    if p.returncode or got != want or kept != want:
+        bad.append(f"collect: exit {p.returncode}, {got}, {kept}, {short(p.stdout + p.stderr)!r}")
+    code, out, err = run(home, "track.py", "add", "M1", "Globex", "Go Engineer", "https://example.com/globex/m1",
+                         "found_by=agent:mercor", "found_term=go")
+    if code or tracker(home).get("M1", {}).get("found_term") != "go":
+        bad.append(f"track.py add found_term=: exit {code}, {tracker(home).get('M1')}, {short(out + err)!r}")
+    jobs = load(os.path.join(PLUGIN, "templates", "schemas", "jobs.schema.json"))
+    flat = json.dumps(jobs)
+    tracked = source(os.path.join(PLUGIN, "templates", "schemas", "tracker.schema.json"))
+    if '"term"' not in flat or '"ends"' not in flat or '"found_term"' not in tracked or '"ends"' not in tracked:
+        bad.append("the schemas name no found.term or ends")
+    return bad
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s890() { "$PY" -I -B "$T/s890.py" "$@"; }
+mkhome "$T/h890" flat
+mkdir -p "$T/k890"
+use "$T/h890"
+check "0.89.0 stage a: an employer the records exclude is left out before the limit, recorded excluded, counted" \
+    s890 employer_first "$T/h890" "$T/k890"
+check "0.89.0 stage b: an agent's lead on site outside the places is out; remote in the person's region and the 0.52.0 lead in" \
+    s890 place "$T/h890" "$T/k890"
+check "0.89.0 a link the person sends: found_by person, no cheap stage and no fit cache, straight to the full check" \
+    s890 person "$T/h890" "$T/k890"
+check "0.89.0 stage c: a non-software engineering discipline is a no for a software profile only; a learned no rule" \
+    s890 title "$T/h890" "$T/k890"
+check "0.89.0 the limit at the full check: all 45 postings in the search file; the model stages' args, fitLimit 30" \
+    s890 limit "$T/h890" "$T/k890"
+check "0.89.0 --out without --add: the line names how many new postings past the limit are not kept" \
+    s890 no_add "$T/h890" "$T/k890"
+check "0.89.0 MAX_NEW_PER_RUN of no decimal digits: one line from workflow_args.py, no traceback" \
+    s890 limit_value "$T/h890" "$T/k890"
+check "0.89.0 stage a reads employer.py check's inputs by its one call" \
+    s890 inputs "$T/h890" "$T/k890"
+check "0.89.0 a LinkedIn remote posting with no text saved waits: stage c's row counts it waiting, not out" \
+    s890 waits "$T/h890" "$T/k890"
+check "0.89.0 requirement lines: the heading's part, else after the first such word, else the start; 1,500 at most" \
+    s890 requirements "$T/h890" "$T/k890"
+check "0.89.0 ends: the source's field, the page's JSON-LD, a date after closing date in the text; a wrong ends= refused" \
+    s890 ends "$T/h890" "$T/k890"
+check "0.89.0 found.term: a per-term source's page term, a board title's row term, an agent's; in both schemas" \
+    s890 term "$T/h890" "$T/k890"
+check "0.89.0 the 80% row: a stage that drops over 80% of over 50 for one reason is one problem row with its examples" \
+    s890 share "$T/h890" "$T/k890"
+if command -v node >/dev/null 2>&1; then
+    # The workflow on the limit check's args with a stub agent that answers at once: "go" passes every posting,
+    # "drops" answers a place out (the marked lead U9, and Storage, not asked: ignored), a title no (Payments,
+    # Platform), a hard requirement (Streaming) and a gap (Search).
+    cat >"$T/p890.js" <<'EOF'
+const fs = require('fs')
+const [file, argsFile, outFile, journalFile, resultFile] = process.argv.slice(2)
+const ARGS = JSON.parse(fs.readFileSync(argsFile, 'utf8'))
+const pipeline = async (items, ...stages) => {
+  const out = []
+  for (let i = 0; i < items.length; i++) {
+    let r = items[i]
+    for (const stage of stages) r = await stage(r, items[i], i)
+    out.push(r)
+  }
+  return out
+}
+const parallel = async thunks => { const out = []; for (const t of thunks) out.push(await t()); return out }
+const REQS = [{ text: 'Rust', place: 'must', level: 'hands_on' }]
+const job = id => ({ id, title: 'Engineer ' + id, apply_url: 'https://example.com/' + id, open: 'yes', action: 'apply',
+  reason: 'fits', platform: 'Greenhouse', variant: 'Backend', salary: 0, letter_field: 'no', questions: [],
+  must_haves: ['Rust'], hires_in: [], read: 'full', requirements: REQS, gaps: [] })
+const ONLY = /ONLY THESE JOBS of the jobs file \([^)]*\): ([^;]*);/
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const run = async (drops, more) => {
+  const calls = [], journal = []
+  const body = fs.readFileSync(file, 'utf8').replace('export const meta', 'const meta')
+  const agent = async (prompt, opts) => {
+    const label = String(opts.label), kind = label.split(':')[0]
+    calls.push({ label, agentType: opts.agentType || '', prompt })
+    let answer = null
+    if (kind === 'fit-cheap') {
+      const part = (prompt.split('POSTINGS (id | title | location lines):\n')[1] || '').split('\nRETURN')[0]
+      answer = { jobs: part.split('\n').filter(Boolean).map(l => {
+        const [id, title] = l.split(' | ')
+        const out = drops && (l.endsWith(' [place?]') || /Storage/.test(title)), no = drops && /Payments|Platform/.test(title)
+        return { id, place: out ? 'out' : 'in', title: no ? 'no' : 'go', why: out ? 'on-site in Berlin' : no ? 'a payments sales role' : 'fits' }
+      }) }
+    } else if (kind === 'fit-req') {
+      answer = { jobs: prompt.split('\n').filter(l => l.startsWith('### ')).map(l => {
+        const [id, title] = l.slice(4).split(' | ')
+        if (drops && /Streaming/.test(title)) return { id, verdict: 'hard', gaps: [{ kind: 'domain', what: 'load calculations' }], must_haves: [] }
+        if (drops && /Search/.test(title)) return { id, verdict: 'go', gaps: [{ kind: 'stack', what: 'Kotlin' }], must_haves: ['Kotlin'] }
+        return { id, verdict: 'go', gaps: [], must_haves: ['Rust'] }
+      // An answer for a posting the call was not asked (the person's link): never read.
+      }).concat(drops ? [{ id: 'K9', verdict: 'hard', gaps: [{ kind: 'domain', what: 'not asked' }], must_haves: [] }] : []) }
+    } else if (kind === 'prep-fit') {
+      const m = prompt.match(ONLY)
+      const all = ((ARGS.cascade || {}).postings || []).filter(p => p.company === label.slice(9)).map(p => p.id)
+      answer = { company: label.slice(9), jobs: (m ? m[1].split(', ').filter(Boolean) : all).map(job) }
+    }
+    if (kind === 'fit-cheap' || kind === 'fit-req') {
+      const agentId = 'a' + calls.length
+      journal.push({ type: 'started', agentId, label }, { type: 'result', agentId, result: answer })
+    }
+    return answer
+  }
+  const result = await new AsyncFunction('args', 'agent', 'pipeline', 'parallel', body)({ ...ARGS, apply: 'list', ...(more || {}) }, agent, pipeline, parallel)
+  return { calls, result, journal }
+}
+const main = async () => {
+  const go = await run(false)
+  const drops = await run(true)
+  // Zeta Labs, whose one posting waits, with screen: true and a hiring step (its screen answers nothing).
+  const wait = await run(false, { companies: (ARGS.companies || []).map(c => c.name === 'Zeta Labs' ? { ...c, screen: true, hiring_step: true } : c) })
+  fs.writeFileSync(journalFile, drops.journal.map(r => JSON.stringify(r)).join('\n') + '\n')
+  fs.writeFileSync(resultFile, JSON.stringify(drops.result))
+  fs.writeFileSync(outFile, JSON.stringify({ go: { calls: go.calls, result: go.result }, drops: { calls: drops.calls, result: drops.result }, wait: { calls: wait.calls, result: wait.result } }))
+}
+main().catch(e => { console.error(String((e && e.stack) || e)); process.exit(1) })
+EOF
+    node "$T/p890.js" "$S/../workflows/screen-and-prepare.js" "$T/k890/l890-out/args.json" "$T/k890/m890.json" \
+        "$T/k890/m890-journal.jsonl" "$T/k890/m890-result.json" >"$T/n890-node.out" 2>&1
+    check "0.89.0 model stages: one sift call per 50, requirements 10 a call, only a clear no drops; 30 to the fitter, 15 wait" \
+        s890 model_stages "$T/h890" "$T/k890"
+    check "0.89.0 an employer whose postings all wait, screen and hiring step: no screen, no verify, no failure" \
+        s890 wait_employer "$T/h890" "$T/k890"
+    check "0.89.0 sync --result: exactly the workflow's drops, each a fit skip, fit-hard; a waiting job keeps its answers" \
+        s890 drops_sync "$T/h890" "$T/k890"
+    check "0.89.0 funnel rows: one a stage with its tokens by agent kind; run.py finish prints the cascade line" \
+        s890 funnel "$T/h890" "$T/k890"
+    check "0.89.0 the next run carries a waiting job's answers, 30 days at most, into the model stages' args" \
+        s890 reuse_args "$T/h890" "$T/k890"
+    node "$T/p890.js" "$S/../workflows/screen-and-prepare.js" "$T/k890/r890-out/args.json" "$T/k890/m890r.json" \
+        "$T/k890/m890r-journal.jsonl" "$T/k890/m890r-result.json" >"$T/n890r-node.out" 2>&1
+    check "0.89.0 the model stages ask neither the sift nor the requirements check again for a posting with answers" \
+        s890 reuse "$T/h890" "$T/k890"
+else
+    echo "SKIP 0.89.0 model stages, their sync and funnel rows: no node"
+fi
+check "0.89.0 docs: RULES.md's fit check; the skills name the cascade line and row, found_term and found_by=person; the agents" \
+    sh -c 'grep -q "^## The fit check$" "$1/RULES.md" && grep -q "cascade: a 412>190 | b 190>120" "$1/RULES.md" &&
+        grep -q "found_by=person" "$1/RULES.md" && grep -q "found_by=person" "$1/skills/search/SKILL.md" &&
+        grep -q "\`sifter\`, \`requirements\`" "$1/RULES.md" && grep -q "its .cascade:. line (RULES.md" "$1/skills/coordinate/SKILL.md" &&
+        grep -q "Why: the files sync through Google Drive, and" "$1/skills/coordinate/SKILL.md" &&
+        grep -q "is a gap of kind domain, never a long shot" "$1/agents/fitter.md" &&
+        grep -q "For a software profile (RULES.md, The fit check)" "$1/agents/fitter.md" &&
+        grep -q "^  software profile: the fit settings name work languages, or the master record" "$1/RULES.md" &&
+        grep -q "a stage a to d dropped over 80%" "$1/RULES.md" && grep -q "repost check, the 30-day fit-skip cache" "$1/RULES.md" &&
+        grep -q "Why .tools: Read." "$1/agents/sifter.md" && grep -q "Why .tools: Read." "$1/agents/requirements.md" &&
+        grep -q "found_by=person (0.89.0): a link the person" "$1/scripts/track.py" &&
+        grep -q "sync <journal>. with .--result <the workflow" "$1/skills/search/SKILL.md" &&
+        grep -q "cascade rows logged" "$1/skills/search/SKILL.md" && grep -q "found_term=<term>" "$1/skills/search/SKILL.md" &&
+        grep -q "found_term=<term>" "$1/references/sites/mercor.md" &&
+        grep -q "^model: haiku$" "$1/agents/sifter.md" && grep -q "^model: sonnet$" "$1/agents/requirements.md" &&
+        grep -q "^effort: low$" "$1/agents/sifter.md" && grep -q "^effort: low$" "$1/agents/requirements.md" &&
+        grep -q "non-software engineering discipline" "$1/agents/fitter.md"' _ "$S/.."
+
+# --- 0.89.0: generated search terms, the end date ---
+# Four fixes (init_career_folder.py after a folder move, check_setup.py's no-answer/, commands.py's sizes in bytes,
+# track.py's one import); a saved search's terms with their state, made from the master record for each source, what
+# each found, refine; a sign-in ask of a posting that ends. A made-up Rust and Go platform profile (Jane Doe); every
+# day and time is relative to the moment the suite runs.
+cat >"$T/s89b.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+
+TODAY = datetime.date.today()
+DOT = " " + chr(0xB7) + " "  # a CV version title's parts
+DEAD = "http://127.0.0.1:9"  # a closed port: a script that fetches by mistake is refused, never a site
+CVS = (("1 Platform", "Senior Platform Engineer" + DOT + "Rust" + DOT + "Go"), ("2 Data", "Data Engineer" + DOT + "Kafka"))
+SKILLS = [{"key": "rust", "level": "expert", "last_used": "2026"}, {"key": "go", "level": "advanced", "last_used": "2026"},
+          {"key": "kafka", "level": "intermediate", "last_used": "2024"},
+          {"key": "cobol", "level": "basic", "last_used": "2010"}]
+JOBS = {"initech-2021": {"employer": "Initech", "role": "Site Reliability Engineer", "start": "2021-02", "end": None},
+        "globex-2017": {"employer": "Globex", "role": "Backend Developer", "start": "2017-05", "end": "2021-01"}}
+# The record's role terms in order: the CV versions' titles and their forms, the past roles (the current first), then
+# each skill with the roles' nouns (cobol's level is under 3: none).
+ROLES = ["platform engineer", "platform developer", "data engineer", "data developer", "site reliability engineer",
+         "backend developer", "backend engineer", "rust engineer", "rust developer", "go engineer", "go developer",
+         "kafka engineer", "kafka developer"]
+FROM = "from the record: 13 role terms, 3 skills (CV titles 2, past roles 2, skills 3)"
+
+
+def day(n):
+    return (TODAY + datetime.timedelta(days=n)).isoformat()
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def source(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def run(home, script, *args, env=True, extra=None):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args,
+                        *(("--env", env_file(home)) if env else ())],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=os.path.dirname(home),
+                       env=dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                                HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, ALL_PROXY=DEAD, **(extra or {})))
+    return p.returncode, p.stdout, p.stderr
+
+
+def copy(src, root, name):
+    target = os.path.join(root, name)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(src, target)
+    return target
+
+
+def short(text):
+    return text.strip()[-300:]
+
+
+def person(base, root, name, cvs=CVS, skills=SKILLS, employment=JOBS, rows=(), jobs=()):
+    """A copy of the made-up home with Jane Doe's CV versions, skills and past roles, its saved searches and jobs."""
+    home = copy(base, root, name)
+    write(os.path.join(home, "career-records", "career.json"), {"profile": {"name": "Jane Doe"}, "skills": list(skills)})
+    for file, title in cvs:
+        write(os.path.join(home, "CVs", "versions", file + ".json"), {"title": title})
+    path = os.path.join(home, "profile", "profile.json")
+    data = load(path)
+    if employment:
+        data["employment"] = employment
+    write(path, data)
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": list(jobs)})
+    if rows:
+        saved(home, *rows)
+    return home
+
+
+def saved(home, *rows):
+    write(os.path.join(home, "apply", "searches.json"), {"searches": [dict(
+        {"id": n, "alert": False, "gmail": "", "every_days": 1, "added": day(-10), "last_checked": "",
+         "last_found": None, "method": "script" if r.get("source") else "agent"}, **r) for n, r in enumerate(rows, 1)]})
+
+
+def searches(home):
+    return load(os.path.join(home, "apply", "searches.json"))["searches"]
+
+
+def row(home, rid):
+    return next(r for r in searches(home) if r["id"] == rid)
+
+
+def terms_of(r):
+    return [t.strip().lower() for t in str(r.get("query") or "").split(",") if t.strip()]
+
+
+RR = {"site": "RR Italy", "source": "remoterocketship", "board": "italy"}
+
+
+# --- the four fixes ---
+def f1(base, root):
+    """init_career_folder.py where a folder move ended (the new layout and the move's done marker): no stage folder
+    but not-applied/ (before, each again); before a move: every stage folder, no-answer/ too."""
+    bad = []
+    moved = copy(base, root, "f1m")
+    write(os.path.join(moved, "apply", "jobs.json"), {"jobs": []})
+    write(os.path.join(moved, "apply", "move-folders", "move.done.json"), {"done": day(-1)})
+    before = copy(base, root, "f1b")
+    for home, want, never in ((moved, ["not-applied"], ["pending", "no-answer", "closed"]),
+                              (before, ["pending", "no-answer", "closed", "not-applied"], [])):
+        code, out, err = run(home, "init_career_folder.py", home, env=False)
+        apps = os.path.join(home, "job-applications")
+        have = sorted(os.listdir(apps)) if os.path.isdir(apps) else []
+        if code or any(w not in have for w in want) or any(w in have for w in never):
+            bad.append(f"{os.path.basename(home)}: exit {code}, folders {have}, {short(out + err)!r}")
+    return bad
+
+
+def f2(base, root):
+    """check_setup.py before a folder move: no-answer/ is a stage folder it requires (a FAIL line while missing)."""
+    bad = []
+    home = copy(base, root, "f2")
+    for stage in ("pending", "approved", "rejected", "closed", "declined", "not-applied"):
+        os.makedirs(os.path.join(home, "job-applications", stage))
+    code, out, err = run(home, "check_setup.py")
+    named = [ln for ln in out.splitlines() if "applications/no-answer" in ln]
+    if not named or not named[0].startswith("FAIL"):
+        bad.append(f"no-answer/ missing: no FAIL line naming it: {named}")
+    os.makedirs(os.path.join(home, "job-applications", "no-answer"))
+    code, out, err = run(home, "check_setup.py")
+    if "applications/no-answer" in out:
+        bad.append("no-answer/ there: still named")
+    return bad
+
+
+def f3(base, root):
+    """tests/commands.py's normal form of an output: a size in bytes at any number of digits (a 98-byte file and
+    its BOM case's 101 bytes)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(PLUGIN)), "tests"))
+    import commands as cm
+    home = os.path.join(root, "s", "new-9", "h")
+    pair = [cm.norm(f"the file: {n} bytes", home) for n in (98, 101)]
+    return [] if pair[0] == pair[1] else [f"two outputs differ: {pair}"]
+
+
+def f4(base, root):
+    """track.py imports subprocess once, at its top: no import inside a function."""
+    inner = [ln for ln in source(os.path.join(SCRIPTS, "track.py")).splitlines()
+             if re.match(r"\s+import subprocess\s*$", ln)]
+    return [f"an inner import: {inner}"] if inner else []
+
+
+# --- a row's terms ---
+def noterms(base, root):
+    """A row with no "terms" (saved before 0.89.0) reads as before: its query's terms on, by the person; its query is
+    what every reader reads; a command that is no terms command writes no "terms". A term on in "terms" that the query
+    lacks (the query edited by hand) reads as removed by the person."""
+    bad = []
+    home = person(base, root, "t1", rows=[dict(RR, query="Rust Engineer, go developer"),
+                                          dict(RR, site="RR Spain", board="spain", query="rust engineer", terms={
+                                              "rust engineer": {"state": "on", "by": "auto", "since": day(-2),
+                                                                "reason": "generated"},
+                                              "go engineer": {"state": "on", "by": "auto", "since": day(-2),
+                                                              "reason": "generated"}})])
+    code, out, err = run(home, "searches.py", "terms", "1")
+    want = ["search 1 RR Italy (a page a term, at most 8 terms): 2 terms on",
+            f'1 "rust engineer": on, by person, since {day(-10)}', f'1 "go developer": on, by person, since {day(-10)}']
+    if code or out.splitlines() != want:
+        bad.append(f"terms 1: exit {code}, {out.splitlines()} {short(err)!r}")
+    code, out, err = run(home, "searches.py", "terms", "2")
+    if '2 "go engineer": removed, by person, since ' + day(-2) + ": left out of the row's query" not in out.splitlines():
+        bad.append(f"terms 2: {out.splitlines()}")
+    code, out, err = run(home, "searches.py", "due", "--json")
+    due = [r.get("query") for r in json.loads(out or "[]") if r.get("id") == 1]
+    run(home, "searches.py", "done", "1", "found=0")
+    one = row(home, 1)
+    if due != ["Rust Engineer, go developer"] or "terms" in one or one["query"] != "Rust Engineer, go developer" \
+            or not one.get("last_checked"):
+        bad.append(f"due --json {due}; after done: {one}")
+    return bad
+
+
+def add_remove(base, root):
+    """terms add and remove (the person's), retire (the plugin's); the plugin never adds or retires a term the person
+    removed; query replaces through the same states (a term left out removed by the person; by=auto retired, and a
+    term he removed refused); a wrong call: exit 2 with its usage."""
+    bad = []
+    home = person(base, root, "t2", rows=[dict(RR, query="Rust Engineer, go developer")])
+    steps = [(("terms", "1", "add", "Platform Engineer"), 0,
+              'search 1 "platform engineer": on, by person; its query: Rust Engineer, go developer, platform engineer'),
+             (("terms", "1", "remove", "go developer"), 0,
+              'search 1 "go developer": removed, by person; its query: Rust Engineer, platform engineer'),
+             (("terms", "1", "add", "go developer", "by=auto", "reason=generated"), 1, "was removed by the person"),
+             (("terms", "1", "retire", "go developer", "reason=no fit"), 1, "was removed by the person"),
+             (("query", "1", "rust engineer, go developer", "by=auto", "reason=tune"), 1, "was removed by the person"),
+             (("terms", "1", "retire", "platform engineer", "reason=no fit"), 0,
+              'search 1 "platform engineer": retired, by auto; its query: Rust Engineer'),
+             (("terms", "1", "add", "go developer"), 0,
+              'search 1 "go developer": on, by person; its query: Rust Engineer, go developer'),
+             (("query", "1", "rust engineer"), 0, "1 RR Italy: rust engineer"),
+             (("terms", "1", "remove", "kotlin engineer"), 1, 'holds no term "kotlin engineer"'),
+             (("terms", "1", "add", "a, b"), 1, "holds no comma"),
+             (("query", "1", "rust engineer", "now"), 2, "usage: "),
+             (("terms", "1", "drop", "rust engineer"), 2, "usage: ")]
+    for args, want_code, want in steps:
+        before = source(os.path.join(home, "apply", "searches.json"))
+        code, out, err = run(home, "searches.py", *args)
+        said = out.strip() if want_code == 0 else err
+        if code != want_code or (want not in said if want_code else said != want) or "Traceback" in err \
+                or (code and source(os.path.join(home, "apply", "searches.json")) != before):
+            bad.append(f"{' '.join(args)}: exit {code}, {short(out + err)!r}")
+    states = {k: (e["state"], e["by"]) for k, e in row(home, 1).get("terms", {}).items()}
+    if states != {"rust engineer": ("on", "person"), "go developer": ("removed", "person"),
+                  "platform engineer": ("retired", "auto")}:
+        bad.append(f"the states: {states}")
+    return bad
+
+
+def generate(base, root):
+    """terms --all --generate: each row's terms from the record, shaped for its source within its budget: a page a
+    term (Remote Rocketship 8, Himalayas search 4), LinkedIn's OR query (200 characters), a board's title words (8),
+    an agent row's role terms (5); an alert, a row turned off and a row gone untouched, one line each; nothing written
+    without --apply."""
+    import collect_postings as cp
+    bad = []
+    home = person(base, root, "t3", rows=[
+        dict(RR, query="platform engineer"),
+        {"site": "LinkedIn Rome", "source": "linkedin", "place": "Rome", "query": "platform engineer"},
+        {"site": "Globex Board", "source": "greenhouse", "board": "globex", "query": ""},
+        {"site": "Himalayas Italy", "source": "himalayas-search", "board": "Italy", "query": "platform engineer"},
+        {"site": "Acme careers", "query": "platform engineer"},
+        {"site": "LinkedIn alert", "query": "platform engineer", "alert": True, "gmail": "from:alerts@example.com"},
+        {"site": "Initech Board", "source": "lever", "board": "initech", "query": "rust", "off": True},
+        {"site": "Acme Board", "source": "lever", "board": "acme", "query": "go", "gone": day(-1)}])
+    path = os.path.join(home, "apply", "searches.json")
+    before = source(path)
+    code, out, err = run(home, "searches.py", "terms", "--all", "--generate")
+    lines = out.splitlines()
+    if code or lines[:1] != [FROM] or not lines[-1].endswith("terms to add; nothing written (--apply adds them, each "
+                                                             "on by auto)") or source(path) != before:
+        bad.append(f"the dry run: exit {code}, {lines[:1]} {lines[-1:]} {short(err)!r}")
+    if 'search 1 RR Italy (a page a term, at most 8 terms): + "platform developer" (a form of "platform engineer")' \
+            not in lines or [ln for ln in lines if ln.startswith(("search 6 ", "search 7 ", "search 8 "))] \
+            != ["search 6 LinkedIn alert: left out (an email alert)", "search 7 Initech Board: left out (off)",
+                "search 8 Acme Board: left out (gone)"]:
+        bad.append(f"the dry run's lines: {lines[1:4]}, {[ln for ln in lines if ' left out ' in ln]}")
+    code, out, err = run(home, "searches.py", "terms", "--all", "--generate", "--apply")
+    got = {r["id"]: terms_of(r) for r in searches(home)}
+    if code or got[1] != ROLES[:8]:
+        bad.append(f"Remote Rocketship, a page a term: {got[1]}")
+    linked = cp.linkedin_keywords(got[2])
+    if len(got[2]) < 2 or len(linked) > 200 or got[2][0] != "platform engineer" \
+            or all(len(cp.linkedin_keywords(got[2] + [t])) <= 200 for t in ROLES if t not in got[2]):
+        bad.append(f"LinkedIn, one OR query of at most 200 characters: {len(linked)}, {got[2]}")
+    if got[3] != ["platform", "data", "site reliability", "backend", "rust", "go", "kafka"]:
+        bad.append(f"a board's title words: {got[3]}")
+    if got[4] != ROLES[:4]:
+        bad.append(f"Himalayas search, 4 terms: {got[4]}")
+    if got[5] != ROLES[:5]:
+        bad.append(f"an agent row, 5 role terms: {got[5]}")
+    if got[6] != ["platform engineer"] or got[7] != ["rust"] or "terms" in row(home, 6) or "terms" in row(home, 7):
+        bad.append(f"the alert and the row off: {got[6]}, {got[7]}")
+    added = row(home, 1)["terms"]["platform developer"]
+    if added != {"state": "on", "by": "auto", "since": day(0), "reason": 'generated: a form of "platform engineer"'} \
+            or row(home, 1)["terms"]["platform engineer"]["by"] != "person":
+        bad.append(f"an added term's state: {added}")
+    if not out.splitlines()[-1].endswith(" terms added, each on by auto"):
+        bad.append(f"--apply's count line: {out.splitlines()[-1:]}")
+    return bad
+
+
+def generate_limits(base, root):
+    """The generator never adds a term the person removed; a row at its page budget gets none; an alert row by its id
+    is refused in one line."""
+    bad = []
+    home = person(base, root, "t4", rows=[dict(RR, query="platform engineer, platform developer"),
+                                          {"site": "LinkedIn alert", "query": "x", "alert": True, "gmail": "from:a"}])
+    run(home, "searches.py", "terms", "1", "remove", "platform developer")
+    code, out, err = run(home, "searches.py", "terms", "1", "--generate", "--apply")
+    got = terms_of(row(home, 1))
+    want = ["platform engineer"] + [t for t in ROLES[2:9]]
+    if code or got != want or row(home, 1)["terms"]["platform developer"]["state"] != "removed":
+        bad.append(f"a removed term: {got}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "terms", "1", "--generate")
+    if code or "search 1 RR Italy (a page a term, at most 8 terms): nothing to add (8 terms on)" not in out.splitlines():
+        bad.append(f"the page budget: {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "terms", "2", "--generate")
+    if code != 1 or "is an email alert" not in err:
+        bad.append(f"an alert row: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def add_generated(base, root):
+    """add "Mercor" --generated alert=no: an agent row, its terms from the record (5, each on by auto), none asked;
+    a record that gives none: one line, exit 1, nothing written."""
+    bad = []
+    home = person(base, root, "t5")
+    code, out, err = run(home, "searches.py", "add", "Mercor", "--generated", "alert=no")
+    head = "search 1 Mercor (an agent's role terms, at most 5): + "
+    want = [FROM, head + '"platform engineer" (a CV version\'s title)',
+            head + '"platform developer" (a form of "platform engineer")', head + '"data engineer" (a CV version\'s title)',
+            head + '"data developer" (a form of "data engineer")', head + '"site reliability engineer" (a past role)',
+            "1 Mercor platform engineer, platform developer, data engineer, data developer, site reliability engineer"]
+    one = row(home, 1) if code == 0 else {}
+    if code or out.splitlines() != want or one.get("method") != "agent" or one.get("alert") is not False \
+            or {(e["state"], e["by"], e["since"]) for e in one.get("terms", {}).values()} != {("on", "auto", day(0))}:
+        bad.append(f"exit {code}, {out.splitlines()}, {one}, {short(err)!r}")
+    empty = person(base, root, "t5e", cvs=(), skills=[], employment=None)
+    code, out, err = run(empty, "searches.py", "add", "Mercor", "--generated", "alert=no")
+    if code != 1 or "no term from the record for Mercor" not in err \
+            or os.path.exists(os.path.join(empty, "apply", "searches.json")):
+        bad.append(f"no term from the record: exit {code}, {short(out + err)!r}")
+    code, out, err = run(empty, "searches.py", "add", "Mercor", "--generated", "now")
+    if code != 2 or "usage: " not in err:
+        bad.append(f"a word that is no key=value: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+# --- what each term found; refine ---
+def job(n, title, term, status, grade="", gaps=(), found=-3, nested=False):
+    out = {"id": f"J{n}", "company": "Acme Corp", "title": title, "url": f"https://example.com/j{n}", "status": status,
+           "note": "", "search": "1", "history": [{"date": day(found), "status": "found", "note": "found"}],
+           "prep": {"grade": grade, "action": "skip" if status == "skipped" else "apply",
+                    "gaps": [{"kind": k, "what": "made up"} for k in gaps]}}
+    if status == "skipped":
+        out["reason"] = "fit-hard"
+        out["history"].append({"date": day(found), "status": "skipped", "note": "fit: a hard gap"})
+    if term and nested:
+        out["found"] = {"term": term}
+    elif term:
+        out["found_term"] = term
+    return out
+
+
+def fixture():
+    """Search 1's jobs: "rust engineer" a high fit; "go engineer" 10 graded skips (seniority) in 30 days and one
+    older; "kafka engineer" 9 skips and a normal fit (its term in found.term); "data engineer" 9 weak fits; with no
+    term, 5 titles with "sales" and 4 with "marketing" skipped for their domain."""
+    jobs, n = [job(1, "Rust Engineer", "rust engineer", "pending", "high")], 1
+    for title, term, status, grade, gaps, count, more in (
+            ("Junior Go Engineer", "go engineer", "skipped", "", ["seniority"], 10, {}),
+            ("Junior Go Engineer", "go engineer", "skipped", "", ["seniority"], 1, {"found": -40}),
+            ("Kafka Engineer", "kafka engineer", "skipped", "", ["stack"], 9, {}),
+            ("Kafka Platform Engineer", "kafka engineer", "pending", "normal", [], 1, {"nested": True}),
+            ("Data Engineer", "data engineer", "pending", "weak", [], 9, {}),
+            ("Sales Platform Engineer", "", "skipped", "", ["domain"], 5, {}),
+            ("Marketing Platform Engineer", "", "skipped", "", ["domain"], 4, {})):
+        for _ in range(count):
+            n += 1
+            jobs.append(job(n, title, term, status, grade, gaps, **more))
+    return jobs
+
+
+def refine_home(base, root, name):
+    home = person(base, root, name, rows=[dict(RR, query="rust engineer, go engineer, kafka engineer, data engineer")],
+                  jobs=fixture())
+    write(os.path.join(home, "apply", "search-rules.json"), {"no": "intern"})
+    return home
+
+
+def rates_terms(base, root):
+    """rates --terms 1: each term's jobs found in 30 days, its grades, skips by reason code and gap kind; a job with
+    no term counts for its row as (no term)."""
+    home = refine_home(base, root, "t6")
+    code, out, err = run(home, "searches.py", "rates", "--terms", "1")
+    tail = " | high 0 | normal 0 | long-shot 0 | weak 0"
+    want = [f'1 RR Italy | "rust engineer" (on) | found 1 | high 1 | normal 0 | long-shot 0 | weak 0',
+            f'1 RR Italy | "go engineer" (on) | found 10{tail} | skipped 10: fit-hard 10; gaps seniority 10',
+            '1 RR Italy | "kafka engineer" (on) | found 10 | high 0 | normal 1 | long-shot 0 | weak 0 | skipped 9: '
+            "fit-hard 9; gaps stack 9",
+            '1 RR Italy | "data engineer" (on) | found 9 | high 0 | normal 0 | long-shot 0 | weak 9',
+            f"1 RR Italy | (no term) | found 9{tail} | skipped 9: fit-hard 9; gaps domain 9"]
+    lines = out.splitlines()
+    if code or lines[1:] != want or not lines[0].startswith(f"the jobs found since {day(-30)} (30 days)"):
+        return [f"exit {code}: {lines} {short(err)!r}"]
+    return []
+
+
+RETIRED = 'terms: search 1 "go engineer" retired (10 graded, no good fit; mostly seniority) -> "platform engineer" added'
+LEARNED = 'title rule learned: "sales" (5 skips in 30 days, domain)'
+
+
+def refine_terms(base, root):
+    """refine: a term with a good fit stays (kafka engineer: 10 graded, one normal); one with 10 graded and none is
+    retired by auto, the row's next generated term added in its place; 9 graded stay; its report lines; a dry run
+    writes nothing."""
+    bad = []
+    home = refine_home(base, root, "t7")
+    path, rules = os.path.join(home, "apply", "searches.json"), os.path.join(home, "apply", "search-rules.json")
+    before = (source(path), source(rules))
+    code, out, err = run(home, "searches.py", "refine")
+    if code or out.splitlines() != [RETIRED, LEARNED, "dry run: nothing written (searches.py refine --apply)"] \
+            or (source(path), source(rules)) != before:
+        bad.append(f"the dry run: exit {code}, {out.splitlines()}, {short(err)!r}")
+    code, out, err = run(home, "searches.py", "refine", "--apply")
+    if code or out.splitlines() != [RETIRED, LEARNED]:
+        bad.append(f"--apply: exit {code}, {out.splitlines()}, {short(err)!r}")
+    one = row(home, 1)
+    if terms_of(one) != ["rust engineer", "kafka engineer", "data engineer", "platform engineer"]:
+        bad.append(f"the row's terms: {one.get('query')}")
+    gone, new = one.get("terms", {}).get("go engineer", {}), one.get("terms", {}).get("platform engineer", {})
+    if (gone.get("state"), gone.get("by"), gone.get("since")) != ("retired", "auto", day(0)) \
+            or not gone.get("reason", "").startswith("10 graded in 30 days, none high or normal; skips: fit-hard 10; "
+                                                     "gaps: seniority 10") \
+            or (new.get("state"), new.get("by")) != ("on", "auto") or "in place of \"go engineer\"" not in new.get("reason", ""):
+        bad.append(f"the states: {gone}, {new}")
+    code, out, err = run(home, "searches.py", "refine", "--apply")
+    if code or out.strip() != "refine: no change":
+        bad.append(f"a second run: {short(out + err)!r}")
+    return bad
+
+
+def retired_days(base, root):
+    """A term refine retired is not generated again for 90 days: on the 89th day none, on the 91st it comes back; a
+    row with no other term to try says so."""
+    bad = []
+    jobs = [job(n, "Junior Go Engineer", "go engineer", "skipped", "", ["seniority"]) for n in range(1, 11)]
+    home = person(base, root, "t8", cvs=(("1 Go", "Go Engineer"),), skills=[], employment=None,
+                  rows=[dict(RR, query="go engineer, go developer")], jobs=jobs)
+    code, out, err = run(home, "searches.py", "refine", "--apply")  # no title rules file: its line, none learned
+    if code or out.splitlines() != ['terms: search 1 "go engineer" retired (10 graded, no good fit; mostly seniority) '
+                                    "-> no untried term to add", "title rules: none at apply/search-rules.json: none "
+                                    "learned (searches.py rules --write)"] or terms_of(row(home, 1)) != ["go developer"]:
+        bad.append(f"refine: exit {code}, {short(out + err)!r}")
+    head = "search 1 RR Italy (a page a term, at most 8 terms): "
+    for n, want in ((89, head + "nothing to add (1 terms on)"), (91, head + '+ "go engineer" (a CV version\'s title)')):
+        code, out, err = run(home, "searches.py", "terms", "1", "--generate", "--today", day(n))
+        if code or want not in out.splitlines():
+            bad.append(f"day {n}: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def refine_rules(base, root):
+    """A title word in 5 skips of one gap kind becomes a learned "no" rule, never one in 4; rules lists it; one the
+    person removes (rules remove, or out of "no" by hand) stays out: never learned again."""
+    bad = []
+    home = refine_home(base, root, "t9")
+    rules = os.path.join(home, "apply", "search-rules.json")
+    run(home, "searches.py", "refine", "--apply")
+    raw = load(rules)
+    pattern = r"(?<!\w)sales(?!\w)"
+    if raw.get("no") != "intern|" + pattern or [e.get("word") for e in raw.get("learned", [])] != ["sales"] \
+            or (raw["learned"][0].get("reason"), raw["learned"][0].get("count"), raw["learned"][0].get("date")) \
+            != ("domain", 5, day(0)):
+        bad.append(f"learned: {raw}")
+    code, out, err = run(home, "searches.py", "rules")
+    if code or f'learned: "sales" (domain, 5 skips in 30 days, {day(0)})' not in out.splitlines():
+        bad.append(f"rules: exit {code}, {short(out + err)!r}")
+    hand = copy(home, root, "t9h")
+    code, out, err = run(home, "searches.py", "rules", "remove", "sales")
+    raw = load(rules)
+    if code or raw.get("no") != "intern" or raw["learned"][0].get("removed") != day(0):
+        bad.append(f"rules remove: exit {code}, {raw}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "rules", "remove", "sales")
+    if code != 1 or 'no learned title rule "sales"' not in err:
+        bad.append(f"rules remove again: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "refine", "--apply")
+    if code or out.strip() != "refine: no change" or load(rules).get("no") != "intern":
+        bad.append(f"refine after rules remove: {short(out + err)!r}")
+    hand_rules = os.path.join(hand, "apply", "search-rules.json")
+    raw = load(hand_rules)
+    raw["no"] = "intern"
+    write(hand_rules, raw)
+    code, out, err = run(hand, "searches.py", "refine", "--apply")
+    raw = load(hand_rules)
+    if code or out.splitlines() != ['title rule removed by the person: "sales" (taken out of "no"): never learned again'] \
+            or raw.get("no") != "intern" or raw["learned"][0].get("removed") != day(0):
+        bad.append(f"out of no by hand: {out.splitlines()}, {raw}")
+    return bad
+
+
+def tune_state(base, root):
+    """tune.py winner goes through the same states: the old file's learned rules carried into the winner's (a removed
+    one kept out), and no term the person removed in a saved row of the same source."""
+    import searchterms as stt
+    bad = []
+    sales, marketing = stt.pattern("sales"), stt.pattern("marketing")
+    old = {"no": "intern|" + sales, "learned": [
+        {"key": "no", "word": "sales", "pattern": sales, "reason": "domain", "count": 5, "date": day(-1)},
+        {"key": "no", "word": "marketing", "pattern": marketing, "reason": "domain", "count": 6, "date": day(-2),
+         "removed": day(-1), "by": "person"}]}
+    new = stt.carried(old, {"need": "engineer", "no": "junior"})
+    if new.get("no") != "junior|" + sales or new.get("learned") != old["learned"] or new.get("need") != "engineer":
+        bad.append(f"carried: {new}")
+    rows = [{"id": 1, "source": "remotive", "query": "rust engineer", "terms": {
+        "go engineer": {"state": "removed", "by": "person", "since": day(-1), "reason": ""}}},
+        {"id": 2, "source": "lever", "query": "", "terms": {"kafka": {"state": "removed", "by": "person"}}}]
+    if stt.removed_terms(rows, "remotive") != {"go engineer"}:
+        bad.append(f"removed_terms: {stt.removed_terms(rows, 'remotive')}")
+    text = source(os.path.join(SCRIPTS, "tune.py"))
+    bad += [f"tune.py calls no {w}" for w in ("stt.winner_rows(", "stt.carried(", "stt.replace(") if w not in text]
+    return bad
+
+
+def tune_drop(base, root):
+    """tune.py winner's candidate rows (searchterms.winner_rows): a term the person removed on a saved row of the
+    source left out, one line each; a row whose every term he removed dropped, with one line."""
+    import searchterms as stt
+    saved_rows = [{"id": 1, "source": "remotive", "query": "rust engineer", "terms": {
+        "go engineer": {"state": "removed", "by": "person", "since": day(-1), "reason": ""},
+        "rust engineer": {"state": "on", "by": "person", "since": day(-1), "reason": ""}}}]
+    cands = [{"source": "remotive", "site": "Remotive", "query": "go engineer"},
+             {"source": "remotive", "site": "Remotive Rust", "query": "go engineer, rust engineer"},
+             {"source": "lever", "board": "acme", "query": "go engineer"}]
+    kept, said_lines = stt.winner_rows(cands, saved_rows)
+    want = ['"go engineer" left out of a remotive row: the person removed it',
+            "a remotive row (Remotive) left out: the person removed each of its terms",
+            '"go engineer" left out of a remotive row: the person removed it']
+    if [r.get("query") for r in kept] != ["rust engineer", "go engineer"] or said_lines != want:
+        return [f"kept {kept}, lines {said_lines}"]
+    return []
+
+
+def last_term(base, root):
+    """A row that never had terms starts from ROLE_TERMS less the terms the person removed on its source's rows; the
+    person's removal of a row's last term, or a query of none, is refused in one line naming searches.py every <id>
+    off (exit 1, nothing written)."""
+    bad = []
+    home = person(base, root, "t10", cvs=(), skills=[], employment=None, rows=[
+        dict(RR, query=""),
+        dict(RR, site="RR Spain", board="spain", query="staff engineer", terms={
+            "tech lead": {"state": "removed", "by": "person", "since": day(-2), "reason": ""},
+            "staff engineer": {"state": "on", "by": "person", "since": day(-2), "reason": ""}})])
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("\nROLE_TERMS=tech lead, staff engineer\n")
+    code, out, err = run(home, "searches.py", "terms", "1", "--generate", "--apply")
+    one = row(home, 1)
+    if code or "tech lead" in one.get("terms", {}) or terms_of(one) != ["staff engineer"]:
+        bad.append(f"seeded: exit {code}, {one}, {short(out + err)!r}")
+    path = os.path.join(home, "apply", "searches.json")
+    for args, want in ((("terms", "2", "remove", "staff engineer"), '"staff engineer" is the last term of search 2'),
+                       (("query", "2", ""), "search 2 keeps one term")):
+        before = source(path)
+        code, out, err = run(home, "searches.py", *args)
+        if code != 1 or want not in err or "searches.py every 2 off turns the row off" not in err \
+                or len(err.strip().splitlines()) != 1 or source(path) != before:
+            bad.append(f"{' '.join(args)}: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def auto_retired(base, root):
+    """The plugin's add (by=auto: terms add, query) of a term it retired within 90 days is refused (exit 1, nothing
+    written); the person's own add is not; after 90 days the plugin's is not either."""
+    bad = []
+    home = person(base, root, "t11", rows=[dict(RR, query="rust engineer, go engineer")])
+    path = os.path.join(home, "apply", "searches.json")
+    run(home, "searches.py", "terms", "1", "retire", "go engineer", "reason=no fit")
+    for args in (("terms", "1", "add", "go engineer", "by=auto", "reason=generated"),
+                 ("query", "1", "rust engineer, go engineer", "by=auto", "reason=tune")):
+        before = source(path)
+        code, out, err = run(home, "searches.py", *args)
+        if code != 1 or f'"go engineer" was retired by the plugin on {day(0)}' not in err or source(path) != before:
+            bad.append(f"{' '.join(args)}: exit {code}, {short(out + err)!r}")
+    later = copy(home, root, "t11l")
+    code, out, err = run(later, "searches.py", "terms", "1", "add", "go engineer", "by=auto", "reason=generated",
+                         "--today", day(91))
+    if code or row(later, 1)["terms"]["go engineer"]["state"] != "on":
+        bad.append(f"after 90 days: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "terms", "1", "add", "go engineer")
+    if code or row(home, 1)["terms"]["go engineer"]["by"] != "person":
+        bad.append(f"the person's add: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def rules_shown(base, root):
+    """searches.py rules names its file as the other lines do: relative to the folder."""
+    bad = []
+    home = refine_home(base, root, "t12")
+    rel = "apply/search-rules.json"
+    code, out, err = run(home, "searches.py", "rules")
+    if code or not out.startswith(rel + ": "):
+        bad.append(f"rules: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "rules", "--write")
+    if code or not out.startswith(rel + " exists: left as it is"):
+        bad.append(f"rules --write: exit {code}, {short(out + err)!r}")
+    os.remove(os.path.join(home, "apply", "search-rules.json"))
+    code, out, err = run(home, "searches.py", "rules")
+    if code != 1 or not err.startswith(f"no title rules at {rel}: "):
+        bad.append(f"no file: exit {code}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "rules", "--write")
+    if code or not out.startswith(f"wrote {rel}: "):
+        bad.append(f"rules --write, no file: exit {code}, {short(out + err)!r}")
+    return bad
+
+
+def widths(base, root):
+    """The lines 0.89.0 added in the docs and docstrings (every line of mercor.md and RULES/tools.md) are at most 120
+    characters wide; track.py's show and end lines start their descriptions in the usage block's column."""
+    bad = []
+    for rel, needle in (("references/sites/mercor.md", ""), ("RULES/tools.md", ""),
+                        ("skills/setup/SKILL.md", "Ask for `REMOTE_REGIONS`"),
+                        ("skills/setup/SKILL.md", "writes the default for an engineering role"),
+                        ("skills/setup/SKILL.md", "to the person's roles and `forms_out`"),
+                        ("skills/setup/SKILL.md", "Rocketship, Jobicy tags) needs none of them"),
+                        ("scripts/run.py", "three checks"), ("scripts/questions.py", "--page <dir>: the page"),
+                        ("scripts/questions.py", "(<dir>/questions/*.json)"),
+                        ("RULES/tools.md", "the person's (a row's last term")):
+        hit = [ln for ln in source(os.path.join(PLUGIN, rel)).splitlines() if needle in ln]
+        if not hit or any(len(ln) > 120 for ln in hit):
+            bad.append(f"{rel} {needle!r}: {[len(ln) for ln in hit if len(ln) > 120] if hit else 'no line'}")
+    usage = [ln for ln in source(os.path.join(SCRIPTS, "track.py")).splitlines()
+             if re.match(r"python -I track\.py (show|todo <id> list|signed-in|end <id>) ", ln)]
+    cols = {re.search(r"\S {2,}(?=\S)", ln).end() for ln in usage}
+    if len(usage) != 4 or len(cols) != 1:
+        bad.append(f"track.py's usage columns: {cols}")
+    return bad
+
+
+# --- a sign-in ask of a posting that ends ---
+NOW = datetime.datetime.now().astimezone().replace(second=0, microsecond=0)
+
+
+def at(hours):
+    return NOW + datetime.timedelta(hours=hours)
+
+
+def said(when, moments):
+    """The end as a line names it, read at each of the moments (a call between them)."""
+    out = set()
+    for now in moments:
+        days = (when.date() - now.date()).days
+        out.add(f"{'today' if days == 0 else 'tomorrow' if days == 1 else when.date().isoformat()} {when:%H:%M}")
+    return out
+
+
+def ends_home(base, root, name):
+    """E1 ends in 3 hours (a sign-in task item), E2 ended 2 hours ago (account-needed, a sign-in task item), E3 ends
+    in 3 days (a click to-do), E4 has no end (a click to-do and a sign-in task item), E5 ended and was sent."""
+    home = copy(base, root, name)
+    since = day(0)
+
+    def one(i, status, hours=None, todo=None, **more):
+        out = {"id": i, "company": "Acme Corp", "title": f"Platform Engineer {i}", "url": f"https://example.com/{i}",
+               "status": status, "note": "", "history": [{"date": since, "status": "found"}], **more}
+        if hours is not None:
+            out["ends"] = at(hours).isoformat()
+        if todo:
+            out["todo"] = [{"kind": "click", "text": todo, "since": since}]
+        return out
+    write(os.path.join(home, "apply", "targets.json"), {"jobs": [
+        one("E1", "pending", 3), one("E2", "account-needed", -2, login="Workday",
+                                     waits_on={"status": "account-needed", "login": "Workday", "since": since}),
+        one("E3", "pending", 72, "Sign in to Acme's portal"), one("E4", "pending", None, "Sign in to Globex's portal"),
+        one("E5", "submitted", -2, applied=since)]})
+    run(home, "questions.py", "add", "general", "Which city first?")
+    for text, jid in (("Sign in to Acme Careers", "E1"), ("Sign in to Initech Careers", "E2"),
+                      ("Sign in to Globex Careers", "E4")):
+        code, out, err = run(home, "questions.py", "add", "task", text, "link=https://example.com/login",
+                             "kind=sign-in", f"job={jid}")
+        if code:
+            raise SystemExit(f"questions.py add task: {short(out + err)}")
+    return home
+
+
+def page(folder):
+    docs = {}
+    for name in os.listdir(os.path.join(folder, "questions")):
+        doc = load(os.path.join(folder, "questions", name))
+        docs[doc.get("text", "").split(":")[0]] = doc
+    return docs
+
+
+def ends_questions(base, root):
+    """The Questions page: a sign-in task of a job with an end first, the soonest end first, its text naming the end;
+    one of a job with no end as before; once the job closed (its posting ended), its task leaves the open asks."""
+    bad = []
+    home = ends_home(base, root, "e1")
+    out_dir = os.path.join(root, "e1-page")
+    t0 = datetime.datetime.now().astimezone()
+    code, out, err = run(home, "questions.py", "build", out_dir)
+    moments = (t0, datetime.datetime.now().astimezone())
+    docs = page(out_dir)
+    acme, initech = docs.get("Sign in to Acme Careers", {}), docs.get("Sign in to Initech Careers", {})
+    globex = docs.get("Sign in to Globex Careers", {})
+    if code or initech.get("order") != 0 or acme.get("order") != 1 \
+            or acme.get("text") not in {f"Sign in to Acme Careers: posting ends {w}" for w in said(at(3), moments)} \
+            or initech.get("text") not in {f"Sign in to Initech Careers: posting ended {w}" for w in said(at(-2), moments)} \
+            or globex.get("text") != "Sign in to Globex Careers" or globex.get("order", 0) < 2:
+        bad.append(f"before the close: exit {code}, {[(d.get('order'), d.get('text')) for d in docs.values()]}, "
+                   f"{short(err)!r}")
+    run(home, "track.py", "ends", "--apply")
+    shutil.rmtree(out_dir)
+    code, out, err = run(home, "questions.py", "build", out_dir)
+    docs = page(out_dir)
+    held = load(os.path.join(home, "apply", "questions.json"))["questions"]
+    gone = [q for q in held.values() if q.get("text") == "Sign in to Initech Careers"]
+    if code or docs.get("Sign in to Acme Careers", {}).get("order") != 0 or not gone \
+            or gone[0].get("status") == "open":
+        bad.append(f"after the close: {[(d.get('order'), d.get('text')) for d in docs.values()]}, {gone}")
+    return bad
+
+
+def ends_dashboard(base, root):
+    """Do now: a sign-in ask within 24 hours of its end is Urgent, its text naming the end; one ending later comes
+    right after the Urgent rows; one past its end is late; a job with no end as before."""
+    bad = []
+    home = ends_home(base, root, "e2")
+    out_dir = os.path.join(root, "e2-page")
+    t0 = datetime.datetime.now().astimezone()
+    code, out, err = run(home, "export_dashboard.py", out_dir)
+    moments = (t0, datetime.datetime.now().astimezone())
+    if code:
+        return [f"export: exit {code}, {short(out + err)!r}"]
+    rows = load(os.path.join(out_dir, "actions.json"))
+    keys = [a["key"] for a in rows]
+    by = {a["key"]: a for a in rows}
+    acme = next((a for a in rows if a["text"].startswith("Sign in to Acme Careers")), {})
+    if acme.get("kind") != "urgent" or not acme.get("ends") \
+            or acme.get("text") not in {f"Sign in to Acme Careers: posting ends {w}" for w in said(at(3), moments)}:
+        bad.append(f"within 24 hours: {acme}")
+    soon = by.get("E3:1", {})
+    if soon.get("kind") != "click" or soon.get("text") not in {f"Sign in to Acme's portal: posting ends {w}"
+                                                              for w in said(at(72), moments)}:
+        bad.append(f"in 3 days: {soon}")
+    plain = by.get("E4:1", {})
+    if plain.get("text") != "Sign in to Globex's portal" or plain.get("ends") or plain.get("kind") != "click":
+        bad.append(f"no end: {plain}")
+    if "E3:1" in keys and "E4:1" in keys and (keys.index("E3:1") > keys.index("E4:1")
+                                              or any(a["kind"] != "urgent" for a in rows[:keys.index("E3:1")])):
+        bad.append(f"the order: {[(a['key'], a['kind']) for a in rows]}")
+    late = by.get("E2:signin", {})
+    if late.get("kind") != "late" or "posting ended " not in late.get("text", ""):
+        bad.append(f"past its end: {late}")
+    return bad
+
+
+def opened(home, sid="local_p9"):
+    """A run open in the usage log: its start row a minute before now."""
+    began = (datetime.datetime.now() - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    write(os.path.join(home, "apply", "usage-log.jsonl"), "".join(json.dumps(r) + "\n" for r in (
+        {"time": began, "event": "install", "id": "abc123def456"},
+        {"time": began, "step": "run", "result": "started", "note": "by hand", "session": sid})))
+    return home
+
+
+def ends_close(base, root):
+    """track.py ends: a job not sent whose posting ended with its sign-in ask open is closed (posting closed), one
+    line each; a dry run writes nothing; a sent job and one not ended are left; run.py checks prints the lines and logs
+    the step "posting ends"; a wrong call: exit 2 with its usage."""
+    bad = []
+    home = ends_home(base, root, "e3")
+    path = os.path.join(home, "apply", "targets.json")
+    before = source(path)
+    t0 = datetime.datetime.now().astimezone()
+    code, out, err = run(home, "track.py", "ends")
+    moments = (t0, datetime.datetime.now().astimezone())
+    lines = {f"E2: closed: the posting ended {w} with its sign-in open" for w in said(at(-2), moments)}
+    got = out.splitlines()
+    if code or len(got) != 2 or got[0] not in lines or got[1] != "ends: 1 would close -> track.py ends --apply" \
+            or source(path) != before:
+        bad.append(f"the dry run: exit {code}, {got}, {short(err)!r}")
+    code, out, err = run(home, "track.py", "ends", "--apply")
+    status = {j["id"]: (j["status"], j.get("reason", "")) for j in load(path)["jobs"]}
+    if code or "ends: 1 closed" not in out.splitlines() or status["E2"] != ("closed", "posting-closed") \
+            or status["E5"][0] != "submitted" or status["E1"][0] != "pending":
+        bad.append(f"--apply: exit {code}, {status}, {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "ends", "--apply")
+    if code or out.strip() != "ends: none to close":
+        bad.append(f"again: {short(out + err)!r}")
+    code, out, err = run(home, "track.py", "ends", "--now")
+    if code != 2 or "usage: " not in err:
+        bad.append(f"a wrong call: exit {code}, {short(out + err)!r}")
+    other = opened(ends_home(base, root, "e3r"))
+    code, out, err = run(other, "run.py", "checks", "local_p9")
+    shown = out.splitlines()
+    log = [json.loads(ln) for ln in source(os.path.join(other, "apply", "usage-log.jsonl")).splitlines() if ln.strip()]
+    step = [r for r in log if r.get("step") == "posting ends"]
+    if not any(ln in lines for ln in shown) or "ends: 1 closed" not in shown or not step \
+            or (step[-1].get("result"), step[-1].get("note")) != ("ok", "1 closed"):
+        bad.append(f"run.py checks: {[ln for ln in shown if 'ends' in ln]}, {step}")
+    return bad
+
+
+def ends_urgent(base, root):
+    """The Questions page marks a sign-in ask within 24 hours of its posting's end urgent (its doc's urgent, the
+    page's urgent chip); one past its end, one ending later or one with no end is not."""
+    bad = []
+    home = ends_home(base, root, "e4")
+    out_dir = os.path.join(root, "e4-page")
+    code, out, err = run(home, "questions.py", "build", out_dir)
+    docs = page(out_dir)
+    marks = {k: d.get("urgent") for k, d in docs.items()}
+    if code or marks != {"Sign in to Acme Careers": True, "Sign in to Initech Careers": None,
+                         "Sign in to Globex Careers": None, "Which city first?": None}:
+        bad.append(f"exit {code}, {marks}, {short(err)!r}")
+    if "chip urgent" not in source(os.path.join(PLUGIN, "templates", "questions", "index.html")):
+        bad.append("the Questions page has no urgent chip")
+    return bad
+
+
+def with_jobs(home, *jobs):
+    path = os.path.join(home, "apply", "targets.json")
+    data = load(path)
+    data["jobs"] += list(jobs)
+    write(path, data)
+
+
+def ends_click(base, root):
+    """A click to-do counts as a sign-in ask only when its text names a sign-in: an ended job whose click to-do is
+    "Click confirm in Acme's email" is not closed and its Do now row names no end; one whose to-do is "Log in on
+    Workday" is."""
+    bad = []
+    home = ends_home(base, root, "e5")
+    since = day(0)
+    with_jobs(home, *({"id": i, "company": "Acme Corp", "title": f"Platform Engineer {i}", "status": "pending",
+                       "url": f"https://example.com/{i}", "note": "", "history": [{"date": since, "status": "found"}],
+                       "ends": at(-2).isoformat(), "todo": [{"kind": "click", "text": text, "since": since}]}
+                      for i, text in (("E6", "Click confirm in Acme's email"), ("E7", "Log in on Workday"))))
+    out_dir = os.path.join(root, "e5-page")
+    code, out, err = run(home, "export_dashboard.py", out_dir)
+    by = {a["key"]: a for a in load(os.path.join(out_dir, "actions.json"))} if not code else {}
+    plain, sign = by.get("E6:1", {}), by.get("E7:1", {})
+    if code or plain.get("ends") or plain.get("text") != "Click confirm in Acme's email" or not sign.get("ends") \
+            or sign.get("kind") != "late":
+        bad.append(f"Do now: exit {code}, {plain}, {sign}, {short(err)!r}")
+    code, out, err = run(home, "track.py", "ends", "--apply")
+    status = {j["id"]: j["status"] for j in load(os.path.join(home, "apply", "targets.json"))["jobs"]}
+    if code or status.get("E6") != "pending" or status.get("E7") != "closed":
+        bad.append(f"track.py ends: exit {code}, {status}, {short(out + err)!r}")
+    return bad
+
+
+def ends_order(base, root):
+    """Do now orders the sign-in asks ending later by the moment of their end, not its text: two ends an hour apart
+    across a fall-back night (01:45 -04:00 first, 01:10 -05:00 after it), the export run in a zone with one (US
+    Eastern, from the environment)."""
+    home = ends_home(base, root, "e6")
+    night = datetime.date(TODAY.year + 1, 11, 1)
+    night += datetime.timedelta(days=(6 - night.weekday()) % 7)  # the first Sunday of November: 06:00 UTC
+    first = datetime.datetime.combine(night, datetime.time(5, 45), datetime.timezone.utc)
+    second = datetime.datetime.combine(night, datetime.time(6, 10), datetime.timezone.utc)
+    since = day(0)
+    with_jobs(home, *({"id": i, "company": "Globex", "title": f"Platform Engineer {i}", "status": "pending",
+                       "url": f"https://example.com/{i}", "note": "", "history": [{"date": since, "status": "found"}],
+                       "ends": when.isoformat(), "todo": [{"kind": "click", "text": f"Sign in to Globex {i}",
+                                                           "since": since}]}
+                      for i, when in (("E9", second), ("E8", first))))
+    out_dir = os.path.join(root, "e6-page")
+    code, out, err = run(home, "export_dashboard.py", out_dir, extra={"TZ": "EST5EDT"})
+    if code:
+        return [f"export: exit {code}, {short(out + err)!r}"]
+    rows = load(os.path.join(out_dir, "actions.json"))
+    keys = [a["key"] for a in rows]
+    ends = {a["key"]: a.get("ends", "") for a in rows}
+    if ends.get("E8:1", "")[-6:] == ends.get("E9:1", "")[-6:]:
+        return [f"the zone has no fall-back night here: {ends.get('E8:1')}, {ends.get('E9:1')}"]
+    if "E8:1" not in keys or "E9:1" not in keys or keys.index("E8:1") > keys.index("E9:1"):
+        return [f"the order: {[(k, ends[k]) for k in keys if ends[k]]}"]
+    return []
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s89b() { "$PY" -I -B "$T/s89b.py" "$@"; }
+mkhome "$T/h89b" flat
+mkdir -p "$T/k89b"
+use "$T/h89b"
+check "0.89.0 init_career_folder.py after a folder move: not-applied/ alone; before one every stage, no-answer/ too" \
+    s89b f1 "$T/h89b" "$T/k89b"
+check "0.89.0 check_setup.py before a folder move: no-answer/ is a required stage folder" \
+    s89b f2 "$T/h89b" "$T/k89b"
+check "0.89.0 commands.py: a size in bytes is normalised at any number of digits" \
+    s89b f3 "$T/h89b" "$T/k89b"
+check "0.89.0 track.py imports subprocess once, at its top" \
+    s89b f4 "$T/h89b" "$T/k89b"
+check "0.89.0 a row with no terms reads as before: its query's terms on, by the person; no terms written" \
+    s89b noterms "$T/h89b" "$T/k89b"
+check "0.89.0 terms add, remove, retire and query: the person's removal is never undone by the plugin; exit 2 usage" \
+    s89b add_remove "$T/h89b" "$T/k89b"
+check "0.89.0 terms --generate: each source's shape within its budget; an alert, a row off or gone: one line; dry run" \
+    s89b generate "$T/h89b" "$T/k89b"
+check "0.89.0 terms --generate: never a term the person removed; a row at its page budget gets none" \
+    s89b generate_limits "$T/h89b" "$T/k89b"
+check "0.89.0 add --generated: an agent row of 5 terms from the record, none asked; none from it: exit 1, nothing" \
+    s89b add_generated "$T/h89b" "$T/k89b"
+check "0.89.0 rates --terms: each term's jobs in 30 days, grades, skips by code and gap kind, (no term)" \
+    s89b rates_terms "$T/h89b" "$T/k89b"
+check "0.89.0 refine: a good fit stays; 10 graded and none retired, the next term added; its lines; a dry run" \
+    s89b refine_terms "$T/h89b" "$T/k89b"
+check "0.89.0 refine: a retired term is not generated again for 90 days" \
+    s89b retired_days "$T/h89b" "$T/k89b"
+check "0.89.0 refine: a title rule from 5 skips of one gap kind, never from 4; a removed one stays out" \
+    s89b refine_rules "$T/h89b" "$T/k89b"
+check "0.89.0 tune.py winner: the learned rules carried, no term the person removed" \
+    s89b tune_state "$T/h89b" "$T/k89b"
+check "0.89.0 tune.py winner: a candidate row whose every term the person removed is dropped, with one line" \
+    s89b tune_drop "$T/h89b" "$T/k89b"
+check "0.89.0 ROLE_TERMS seeds a row less the removed terms; the last term or a query of none is refused, one line" \
+    s89b last_term "$T/h89b" "$T/k89b"
+check "0.89.0 the plugin's add of a term it retired within 90 days is refused; the person's add is not" \
+    s89b auto_retired "$T/h89b" "$T/k89b"
+check "0.89.0 searches.py rules names its file relative to the folder, as the other lines do" \
+    s89b rules_shown "$T/h89b" "$T/k89b"
+check "0.89.0 the added doc and docstring lines are at most 120 wide; track.py's show and end lines in the usage column" \
+    s89b widths "$T/h89b" "$T/k89b"
+check "0.89.0 the Questions page: a sign-in ask with an end first, its time named; closed, it leaves the asks" \
+    s89b ends_questions "$T/h89b" "$T/k89b"
+check "0.89.0 Do now: urgent within 24 hours of the end, then the ones ending later; late past it; no end as before" \
+    s89b ends_dashboard "$T/h89b" "$T/k89b"
+check "0.89.0 track.py ends closes a job whose posting ended with its sign-in open; run.py checks reports it" \
+    s89b ends_close "$T/h89b" "$T/k89b"
+check "0.89.0 the Questions page marks a sign-in ask within 24 hours of its end urgent, no other" \
+    s89b ends_urgent "$T/h89b" "$T/k89b"
+check "0.89.0 a click to-do is a sign-in ask only when its text names one: no end on Do now, not closed" \
+    s89b ends_click "$T/h89b" "$T/k89b"
+check "0.89.0 Do now orders the asks ending later by the moment of the end, across a fall-back night" \
+    s89b ends_order "$T/h89b" "$T/k89b"
+check "0.89.0 the docs: Mercor's generated row, setup's terms from the record, refine in the search and the run" \
+    sh -c 'grep -q "searches.py add \"Mercor\" --generated alert=no" "$1/references/sites/mercor.md" &&
+        grep -q "searches.py add \"Mercor\" --generated alert=no" "$1/skills/search/SKILL.md" &&
+        grep -q "searches.py refine --apply" "$1/skills/search/SKILL.md" &&
+        grep -q "searches.py terms --all --generate" "$1/skills/setup/SKILL.md" &&
+        grep -q "searches.py refine" "$1/skills/coordinate/SKILL.md" && grep -q "posting ends today 20:00" "$1/RULES/urgent.md" &&
+        grep -q "\"terms\": {\"type\": \"object\", \"description\": \"0.89.0: " "$1/templates/schemas/searches.schema.json"' \
+    _ "$S/.."
+if command -v node >/dev/null 2>&1; then
+    cat >"$T/ends89.js" <<'EOF'
+const fs = require('fs')
+const text = fs.readFileSync(process.argv[2], 'utf8')
+const start = text.indexOf('window.jaKindByEnd = ')
+const window = {}
+eval(text.slice(start, text.indexOf('};', start) + 2))
+const now = new Date('2026-12-03T12:00:00Z')
+const at = (h) => new Date(now.getTime() + h * 3600 * 1000).toISOString()
+const got = [-1, 3, 72].map((h) => window.jaKindByEnd('click', at(h), now))
+process.exit(start >= 0 && JSON.stringify(got) === JSON.stringify(['late', 'urgent', 'click']) ? 0 : 1)
+EOF
+    check "0.89.0 the page: a sign-in ask past its end is late, within 24 hours of it urgent, else its own kind" \
+        node "$T/ends89.js" "$S/../templates/dashboard/index.html"
+    cat >"$T/ended89.js" <<'EOF'
+const fs = require('fs')
+const text = fs.readFileSync(process.argv[2], 'utf8')
+const start = text.indexOf('window.jaTextByEnd = ')
+const window = {}
+if (start >= 0) eval(text.slice(start, text.indexOf(': text);', start) + 8))
+const now = new Date('2026-12-03T12:00:00Z')
+const at = (h) => new Date(now.getTime() + h * 3600 * 1000).toISOString()
+const line = "Sign in to Acme's portal: posting ends today 20:00"
+const got = start >= 0 ? [-1, 3].map((h) => window.jaTextByEnd(line, at(h), now)) : []
+const want = ["Sign in to Acme's portal: posting ended today 20:00", line]
+process.exit(JSON.stringify(got) === JSON.stringify(want)
+  && text.includes('text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text') ? 0 : 1)
+EOF
+    check "0.89.0 the page: past its end, a sign-in ask's text says the posting ended, as its kind reads it" \
+        node "$T/ended89.js" "$S/../templates/dashboard/index.html"
+else
+    echo "     0.89.0 the page's rule of an end: skipped (no node)"
+fi
+# --- 0.89.0: the two parts together ---
+# The collector's found.term and ends, and the requirements stage's drops recorded by track.py sync --result, read by
+# searches.py rates --terms and refine and by the end-date ask (the Questions page, Do now); a term the person removed
+# on any saved row of a source is never generated for another row of it. A made-up Rust and Go profile (Jane Doe).
+cat >"$T/s89c.py" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+
+NOW = datetime.datetime.now()
+SINCE = "2026-11-01"  # the window: every posting below is of a day after it
+DEAD = "http://127.0.0.1:9"  # a closed port: a script that fetches by mistake is refused, never a site
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def env_file(home):
+    return os.path.join(home, "job-search.env")
+
+
+def child_env(home):
+    return dict(os.environ, JOB_SEARCH_ENV=env_file(home), CENK_HOME=os.path.join(home, "profile"),
+                HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, ALL_PROXY=DEAD)
+
+
+def run(home, script, *args):
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(SCRIPTS, script), *args, "--env", env_file(home)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=os.path.dirname(home), env=child_env(home))
+    return p.returncode, p.stdout, p.stderr
+
+
+def short(text):
+    return text.strip()[-300:]
+
+
+def pid(url):
+    return "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
+
+
+PAD = "<p>" + "Our team runs storage and streaming systems for many customers across the region. " * 5 + "</p>"
+
+
+def mk(base, root, name, rows, shape="jobs"):
+    """A made-up home: Rome and remote from Italy or Europe, Rust and Go, a past role, the given saved searches, an
+    empty tracker (shape "companies": the one track.py sync works on), a title rules file, and a run open in its
+    usage log."""
+    home = os.path.join(root, name)
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(base, home)
+    with open(env_file(home), "a", encoding="utf-8") as f:
+        f.write("PLACES=Rome\nREMOTE_REGIONS=Italy, Europe\nROLE_TERMS=engineer\n")
+    career = os.path.join(home, "career-records", "career.json")
+    record = load(career)
+    record["skills"] = ["Rust", "Go"]
+    write(career, record)
+    profile = os.path.join(home, "profile", "profile.json")
+    data = load(profile)
+    data["employment"] = {"globex-2017": {"employer": "Globex", "role": "Backend Engineer", "start": "2017-05",
+                                          "end": None}}
+    write(profile, data)
+    write(os.path.join(home, "apply", "fit-settings.json"), {"work_languages": ["Rust", "Go"]})
+    write(os.path.join(home, "apply", "targets.json"), {shape: []})
+    write(os.path.join(home, "apply", "search-rules.json"), {"no": "intern"})
+    write(os.path.join(home, "apply", "searches.json"), {"searches": [
+        dict({"id": n, "alert": False, "gmail": "", "every_days": 1, "added": "2026-11-01", "last_checked": "",
+              "last_found": None, "method": "script"}, **r) for n, r in enumerate(rows, 1)]})
+    began = (NOW - datetime.timedelta(minutes=1)).replace(microsecond=0).isoformat()
+    write(os.path.join(home, "apply", "usage-log.jsonl"), "".join(json.dumps(r) + "\n" for r in (
+        {"time": began, "event": "install", "id": "abc123def456"},
+        {"time": began, "step": "run", "result": "started", "note": "by hand", "session": "local_p9"})))
+    return home
+
+
+def tracker(home):
+    data = load(os.path.join(home, "apply", "targets.json"))
+    return {j["id"]: j for j in data.get("jobs") or [j for c in data.get("companies", []) for j in c.get("jobs", [])]}
+
+
+RUNNER = '''import json, os, sys, urllib.parse
+sys.path.insert(0, os.environ["SCRIPTS"])
+import collect_postings as cp
+pages = json.load(open(sys.argv[1], encoding="utf-8"))
+cp.SOURCE_GAP, cp.RETRY_WAIT = 0, 0
+cp.paced_fetch = lambda source, url: json.dumps(pages.get(urllib.parse.unquote(url.rsplit("=", 1)[-1]), {"jobs": []}))
+cp.fetch = lambda url: json.dumps({"jobs": []})
+sys.argv = ["collect_postings.py"] + sys.argv[2:]
+cp.main()
+'''
+NAMES = ("Acme", "Globex", "Initech", "Umbrella", "Hooli", "Vandelay", "Soylent", "Cyberdyne", "Tyrell", "Wonka")
+
+
+def term_skips(base, root):
+    """One made-up run: the collector reads a Remotive row per term (go, rust) and gives each of the 10 postings of
+    "go" its found.term; the requirements stage drops all 10 for a domain gap (the workflow's result), and track.py
+    sync --result records them as fit skips. searches.py rates --terms counts them as the term's skips with their gap
+    kind; refine retires "go" (10 graded, none good: mostly domain) and learns the title word behind the 10 skips."""
+    bad = []
+    home = mk(base, root, "c1", [{"site": "Remotive", "query": "go, rust", "source": "remotive"}], "companies")
+    pages = {"go": {"jobs": [{"title": "Payments Go Engineer", "company_name": name, "publication_date": "2026-11-25",
+                              "candidate_required_location": "Europe", "url": f"https://remotive.example.com/{n}"}
+                             for n, name in enumerate(NAMES, 1)]}}
+    write(os.path.join(root, "c1-pages.json"), pages)
+    write(os.path.join(root, "c1-run.py"), RUNNER)
+    out_dir = os.path.join(root, "c1-out")
+    os.makedirs(out_dir, exist_ok=True)
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(root, "c1-run.py"), os.path.join(root, "c1-pages.json"),
+                        "--list", "--since", SINCE, "--out", os.path.join(out_dir, "search.json"), "--add", "--env",
+                        env_file(home)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=root, env=child_env(home))
+    ids = [pid(f"https://remotive.example.com/{n}") for n in range(1, 11)]
+    jobs = tracker(home)
+    got = sorted({(jobs.get(i, {}).get("found_term"), str(jobs.get(i, {}).get("search"))) for i in ids})
+    print(f"    collect: exit {p.returncode}; found_term and search {got}")
+    if p.returncode or got != [("go", "1")]:
+        return [f"collect: exit {p.returncode}, {got}, {short(p.stdout + p.stderr)!r}"]
+    journal, result = os.path.join(root, "c1-journal.jsonl"), os.path.join(root, "c1-result.json")
+    write(journal, "")
+    write(result, {"counts": True, "cascade": {"drops": {i: {"stage": "d", "reason": "domain", "why": "payments clearing"}
+                                                         for i in ids}}})
+    code, out, err = run(home, "track.py", "sync", journal, "--result", result)
+    jobs = tracker(home)
+    notes = sorted({(jobs[i].get("status"), jobs[i].get("reason"), jobs[i].get("note") or jobs[i].get("outcome"))
+                    for i in ids})  # the {companies} tracker: outcome
+    print(f"    sync: exit {code}; {notes}")
+    if code or notes != [("skipped", "fit-hard", "fit: a hard gap: domain: payments clearing (requirements check)")]:
+        bad.append(f"sync --result: exit {code}, {notes}, {short(out + err)!r}")
+    code, out, err = run(home, "searches.py", "rates", "--terms", "1")
+    want = ('1 Remotive | "go" (on) | found 10 | high 0 | normal 0 | long-shot 0 | weak 0 | skipped 10: fit-hard 10; '
+            "gaps domain 10")
+    print(f"    rates --terms: {[ln for ln in out.splitlines() if ' | ' in ln]}")
+    if code or want not in out.splitlines():
+        bad.append(f"rates --terms: exit {code}, {out.splitlines()[1:]}, {short(err)!r}")
+    code, out, err = run(home, "searches.py", "refine")
+    lines = out.splitlines()
+    print(f"    refine: {lines}")
+    if code or not any(ln.startswith('terms: search 1 "go" retired (10 graded, no good fit; mostly domain) -> ')
+                       for ln in lines) \
+            or 'title rule learned: "payments" (10 skips in 30 days, domain)' not in lines:
+        bad.append(f"refine: exit {code}, {lines}, {short(err)!r}")
+    return bad
+
+
+def ends_ask(base, root):
+    """One made-up run: the collector gives a board's postings their end (a deadline in the text; the page's JSON-LD
+    validThrough); each gets a sign-in task item, as does a third with no end. The Questions page and Do now put the
+    sooner end first, then the later, then the one with no end, each line naming its end."""
+    bad = []
+    today = datetime.date.today()
+    later = (today + datetime.timedelta(days=5)).isoformat()
+    sooner = datetime.datetime.combine(today + datetime.timedelta(days=3), datetime.time(12, 0),
+                                       datetime.timezone.utc).isoformat()
+    home = mk(base, root, "c2", [{"site": "Acme jobs", "query": "engineer", "source": "greenhouse", "board": "acme"}])
+    src = os.path.join(root, "c2-src")
+    post = lambda title, n, content: {"title": title, "location": {"name": "Rome"}, "content": content,  # noqa: E731
+                                      "absolute_url": f"https://boards.example.com/acme/jobs/{n}",
+                                      "first_published": "2026-11-12T08:00:00Z"}
+    write(os.path.join(src, "greenhouse-acme.json"), {"jobs": [
+        post("Data Engineer", 1, f"<p>Deadline: {later}</p>" + PAD), post("Platform Engineer", 2, PAD),
+        post("Backend Engineer", 3, PAD)]})
+    ld = ('<script type="application/ld+json">{"@type": "JobPosting", "validThrough": "' + sooner + '"}</script>')
+    write(os.path.join(src, f"page-{pid('https://boards.example.com/acme/jobs/2')}.html"),
+          "<html>" + ld + "<p>Platform Engineer, Rome</p></html>")
+    out_dir = os.path.join(root, "c2-out")
+    os.makedirs(out_dir, exist_ok=True)
+    code, out, err = run(home, "collect_postings.py", "--list", "--since", SINCE, "--from", src, "--out",
+                         os.path.join(out_dir, "search.json"), "--add")
+    data, later_id, sooner_id, plain_id = (tracker(home), pid("https://boards.example.com/acme/jobs/1"),
+                                           pid("https://boards.example.com/acme/jobs/2"),
+                                           pid("https://boards.example.com/acme/jobs/3"))
+    ends = [data.get(i, {}).get("ends") for i in (sooner_id, later_id, plain_id)]
+    print(f"    collect: exit {code}; ends {ends}")
+    if code or ends != [sooner, later, None]:
+        return [f"collect: exit {code}, {ends}, {short(out + err)!r}"]
+    for text, jid in (("Sign in to Acme Careers", later_id), ("Sign in to Globex Careers", sooner_id),
+                      ("Sign in to Initech Careers", plain_id)):
+        code, out, err = run(home, "questions.py", "add", "task", text, "link=https://example.com/login",
+                             "kind=sign-in", f"job={jid}")
+        if code:
+            return [f"questions.py add task: {short(out + err)}"]
+    named = lambda when: f"posting ends {when.date().isoformat()} {when:%H:%M}"  # noqa: E731 (3 days and more away)
+    want = {"Sign in to Globex Careers": f"Sign in to Globex Careers: {named(datetime.datetime.fromisoformat(sooner).astimezone())}",
+            "Sign in to Acme Careers": f"Sign in to Acme Careers: posting ends {later}",  # a date alone: no time named
+            "Sign in to Initech Careers": "Sign in to Initech Careers"}
+    page_dir = os.path.join(root, "c2-page")
+    code, out, err = run(home, "questions.py", "build", page_dir)
+    docs = {}
+    for name in os.listdir(os.path.join(page_dir, "questions")) if not code else []:
+        doc = load(os.path.join(page_dir, "questions", name))
+        docs[doc.get("text", "").split(":")[0]] = doc
+    asks = sorted((d.get("order", 99), d.get("text")) for k, d in docs.items() if k in want)
+    print(f"    the Questions page: {asks}")
+    if code or [t for _, t in asks] != list(want.values()):
+        bad.append(f"the Questions page: exit {code}, {asks}, {short(out + err)!r}")
+    dash = os.path.join(root, "c2-dash")
+    code, out, err = run(home, "export_dashboard.py", dash)
+    rows = load(os.path.join(dash, "actions.json")) if not code else []
+    texts = [a["text"] for a in rows if a.get("text", "").split(":")[0] in want]
+    print(f"    Do now: {texts}")
+    if code or texts != list(want.values()):
+        bad.append(f"Do now: exit {code}, {texts}, {short(out + err)!r}")
+    return bad
+
+
+def generator_removed(base, root):
+    """A term the person removed on one saved row of a source is never generated for another row of that source
+    (as seeding and tune.py winner block it); a row of another source still gets it."""
+    home = mk(base, root, "c3", [{"site": "RR Italy", "query": "rust engineer, go engineer", "source": "remoterocketship",
+                                  "board": "italy"},
+                                 {"site": "RR Spain", "query": "rust engineer", "source": "remoterocketship",
+                                  "board": "spain"},
+                                 {"site": "Remotive", "query": "rust engineer", "source": "remotive"}])
+    code, out, err = run(home, "searches.py", "terms", "1", "remove", "go engineer")
+    if code:
+        return [f"terms 1 remove: exit {code}, {short(out + err)!r}"]
+    code, out, err = run(home, "searches.py", "terms", "--all", "--generate")
+    adds = [ln for ln in out.splitlines() if ': + "' in ln]
+    print(f"    --generate: {adds}")
+    two = [ln for ln in adds if ln.startswith("search 2 ")]
+    three = [ln for ln in adds if ln.startswith("search 3 ")]
+    if code or not two or any('"go engineer"' in ln for ln in two) or not any('"go engineer"' in ln for ln in three):
+        return [f"--generate: exit {code}, {out.splitlines()}, {short(err)!r}"]
+    return []
+
+
+found = globals()[sys.argv[1]](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+s89c() { "$PY" -I -B "$T/s89c.py" "$@"; }
+mkhome "$T/h89c" flat
+mkdir -p "$T/k89c"
+use "$T/h89c"
+check "0.89.0 together: a term's postings the requirements stage dropped count as its skips, by gap kind, in refine" \
+    s89c term_skips "$T/h89c" "$T/k89c"
+check "0.89.0 together: a job's end from the collector orders its sign-in ask and names the end on both pages" \
+    s89c ends_ask "$T/h89c" "$T/k89c"
+check "0.89.0 together: a term removed on one row of a source is never generated for another row of it" \
+    s89c generator_removed "$T/h89c" "$T/k89c"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

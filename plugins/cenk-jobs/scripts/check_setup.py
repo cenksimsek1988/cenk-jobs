@@ -341,14 +341,14 @@ for key in REQUIRED_DIRS + OPTIONAL_DIRS:
 def moved():
     """True where a folder move ended (0.88.0, the build's own rule: the new layout and appview.moved_home): each job
     has its fixed folder, so no stage folder is required but not-applied/, which the build keeps for its list."""
-    import appview
     try:
-        return jobstore.layout_of(env) == "new" and appview.moved_home(env)
+        return appview.moved(env)
     except SystemExit:  # a JOBS or TRACKER key the store cannot take: its own line says so; read as before a move
         return False
 
 
-STAGE_FOLDERS = ("pending", "approved", "rejected", "closed", "declined", "not-applied")
+import appview  # noqa: E402  (its stages: no-answer/ too, 0.89.0)
+STAGE_FOLDERS = appview.STAGES + ("not-applied",)
 for stage in (STAGE_FOLDERS[-1:] if moved() else STAGE_FOLDERS) if env.get("APPLICATIONS_DIR") else ():
     path = env.path("APPLICATIONS_DIR", stage)
     report("OK" if os.path.isdir(path) else "FAIL", f"applications/{stage}", "" if os.path.isdir(path)

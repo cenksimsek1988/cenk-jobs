@@ -265,6 +265,16 @@ window.jaKindByDue = (kind, due, today) => {
   const tomorrow = d3.timeFormat('%Y-%m-%d')(d3.timeDay.offset(new Date(today + 'T12:00:00'), 1));
   return kind === 'task' && due && due <= tomorrow ? 'urgent' : kind;
 };
+// A sign-in ask whose posting ends (export_dashboard.py, 0.89.0): late once the end passed, urgent within 24 hours
+// of it, else its own kind, placed right after the Urgent rows.
+window.jaKindByEnd = (kind, ends, now) => {
+  const left = new Date(ends) - now;
+  return left <= 0 ? 'late' : left <= 24 * 3600 * 1000 ? 'urgent' : kind;
+};
+// Its text once the end passed at page time, as its kind reads it: "...: posting ends today 20:00" -> "...: posting
+// ended today 20:00".
+window.jaTextByEnd = (text, ends, now) => (new Date(ends) - now <= 0
+  ? String(text).replace(': posting ends ', ': posting ended ') : text);
 // Do now's kinds in their order: [group, rank in the group] (export_dashboard.KINDS).
 window.jaKinds = {urgent: [0, 0], session: [1, 0], working: [2, 0], late: [3, 0], task: [3, 1], click: [3, 2],
                   todo: [3, 3], info: [3, 4], queued: [4, 0]};
@@ -302,23 +312,27 @@ dash.calc('calendar_jobs', {
 dash.calc('do_now', {
   inputs: ['actions', 'applications', 'logins'],
   title: 'What to do now',
-  description: 'Each action with the application or login it belongs to, looked up by id; its kind worked out again for today from its due date (past due: late; a task due today or tomorrow: urgent), in Do now order.',
+  description: 'Each action with the application or login it belongs to, looked up by id; its kind worked out again for today from its due date (past due: late; a task due today or tomorrow: urgent), or for a sign-in whose posting ends from that end (past: late; within 24 hours: urgent; else right after the urgent rows), in Do now order.',
   fn: (actions, applications, logins) => {
     const app = new Map(applications.map((a) => [a.id, a]));
     const login = new Map(logins.map((l) => [l.id, l]));
     const today = window.jaToday();
+    const now = new Date();
     const order = (k) => window.jaKinds[k] || [3, 5];
+    // A sign-in ask whose posting ends and is not urgent yet: in the Urgent group, after its rows (the export's order).
+    const group = (r) => (r.ends && r.kind !== 'urgent' && r.kind !== 'late' ? 0 : order(r.kind)[0]);
     return actions.map((x, i) => {
       const a = app.get(x.app);
       const l = login.get(x.login);
       // A row for several applications (Claude's next) names each, the first six in full.
       const many = window.jaIds(x.apps).map((id) => app.get(id)).filter(Boolean).map((j) => j.company + ' – ' + j.role);
-      return {key: x.key, due: x.due || '', kind: window.jaKindByDue(x.kind, x.due || '', today), rank: Number(x.rank) || 0,
-              where: x.where || '', text: x.text, link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
+      const kind = x.ends ? window.jaKindByEnd(x.kind, x.ends, now) : window.jaKindByDue(x.kind, x.due || '', today);
+      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', rank: Number(x.rank) || 0,
+              where: x.where || '', text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text, link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
               for: many.length ? many.slice(0, 6).join('; ') + (many.length > 6 ? ` and ${many.length - 6} more` : '')
                 : a ? a.company + ' – ' + a.role : l ? l.name : (x.for || '')};
     // The export's order inside each group; a row whose kind changed today moves to its new group.
-    }).sort((x, y) => order(x.kind)[0] - order(y.kind)[0] || x.at - y.at);
+    }).sort((x, y) => group(x) - group(y) || x.at - y.at);
   },
 });
 

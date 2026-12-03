@@ -1,0 +1,713 @@
+"""A saved search's terms, each with its state (0.89.0); the terms the master record gives; what each term found; the
+title rules learned from the skips. One implementation for searches.py (terms, add --generated, rates --terms,
+refine, rules, suggest) and tune.py (winner --apply).
+
+A row's "terms": {"<term>": {"state": "on"|"retired"|"removed", "by": "auto"|"person", "since": "<date>", "reason":
+"<why>"}}, beside its "query", which stays its live terms (the "on" ones, in order): every reader of query reads as
+before. A row with no "terms" reads as before: its query's terms on, by the person. A term on in "terms" that query
+lacks (query edited by hand, or by an older version's query command) reads as removed by the person; a query term
+"terms" lacks or holds off reads as on, by the person. Example: {"go developer": {"state": "retired", "by": "auto",
+"since": "2026-12-03", "reason": "11 graded in 30 days, none high or normal; skips: fit-hard 7; gaps: seniority 6"}}.
+removed: the person's only (terms remove, or query leaving it out): never generated or added by the plugin again,
+only his own add brings it back. retired: the plugin's (refine, suggest, tune), never his: not generated again for
+RETIRED_DAYS.
+
+The generator: role terms from the master record (the CV versions' titles split at " <middle dot> ": the first part
+a role, the rest areas; the profile's past roles, the current first; skills by level, then recency, each with the
+roles' engineer or developer noun), each with its word forms (FORMS: engineer/developer, lead/team lead), shaped for
+the row's source (shape_of: a page a term, at most PAGES[source] terms; LinkedIn's OR query within LINKEDIN_MAX
+characters; a board's title words, at most WORDS_MAX; an agent's role terms, at most AGENT_MAX), never a term on,
+removed (on any saved row of the source: removed_terms), or retired within RETIRED_DAYS.
+
+Per term (stats): the jobs found in the last WINDOW days by each row (the job's search) and term (its found.term; a
+job without one counts for its row, "(no term)"): found, graded high, normal, long-shot, weak, and skips by reason
+code and gap kind.
+
+The title rules learned (learn): a word in the titles of RULE_MIN or more postings skipped in WINDOW days for one gap
+kind of RULE_KINDS, in no high or normal fit's title, no word of a row's live terms (nor of ROLE_TERMS, the record's
+roles or skills), no stop word, no word the person's need or no rule matches: appended to the title rules file's
+"no" (so every reader of the rules reads it as before) and kept in its "learned" list with its reason, date and
+count. A learned rule the person removes (rules
+remove, or its pattern taken out of "no" by hand) stays removed and is never learned again.
+"""
+import collections
+import datetime
+import glob
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cascade  # noqa: E402
+import recordlib  # noqa: E402
+from trackerlib import FIT_CODES, fit_reason, reason_code, terms as split_terms  # noqa: E402
+
+STATES = ("on", "retired", "removed")
+BYS = ("auto", "person")
+RETIRED_DAYS = 90  # a term the plugin retired is not generated again for this long
+WINDOW = 30  # days of found postings a term's results count
+GRADED_MIN = 10  # graded postings in WINDOW days with no high or normal fit: the term is retired
+RULE_MIN = 5  # skipped postings of one gap kind whose titles hold a word: the word becomes a learned title rule
+RULE_KINDS = ("domain", "scope", "stack", "seniority")
+RULES_A_RUN = 3  # at most this many title rules learned a run, the most skips first
+GRADES = ("high", "normal", "long-shot", "weak")
+GOOD = ("high", "normal")
+# The page budget a row of a source searched by its terms (a page a term): Remote Rocketship a title page a term,
+# Remotive its first 8 terms, Himalayas search up to 3 pages a term, Workable search a page a term.
+PAGES = {"remoterocketship": 8, "remotive": 8, "himalayas-search": 4, "workable-search": 8}
+LINKEDIN_MAX = 200  # LinkedIn's OR query: its keywords, at most this many characters
+WORDS_MAX = 8  # a board or feed read whole: its terms filter titles
+AGENT_MAX = 5  # an agent row's role terms (Mercor)
+DOT = " " + chr(0xB7) + " "  # a CV version's title parts: "Platform Engineer <dot> Rust <dot> Go"
+# The generic word forms: a role's last word (or two) and another form of it.
+FORMS = (("team lead", "tech lead"), ("tech lead", "team lead"), ("engineer", "developer"), ("developer", "engineer"),
+         ("programmer", "developer"), ("lead", "team lead"))
+# A role whose other form is no title: no word form. Example: "site reliability engineer", never "... developer".
+NO_FORM = ("reliability engineer", "devops engineer", "solutions engineer", "support engineer", "sales engineer",
+           "test engineer", "qa engineer")
+COMBO_NOUNS = ("engineer", "developer", "programmer")  # a skill becomes a role with one of these: "rust engineer"
+NOUNS = ("engineer", "developer", "programmer", "architect", "lead", "team lead", "tech lead")  # a role's last words
+LEVELS = {"expert": 5, "advanced": 4, "strong": 4, "proficient": 4, "fluent": 4, "intermediate": 3, "good": 3,
+          "working": 3, "basic": 2, "beginner": 1, "familiar": 1, "learning": 1}
+LEVEL_MIN = 3  # a skill with a lower level (basic, beginner) gives no term; one with no level does
+SENIORITY = re.compile(r"(?i)(?<!\w)(senior|sr|junior|jr|mid|mid-level|i{1,3}|iv)(?!\w)\.?")
+ROLE_CUT = re.compile(r"\s[-|/" + chr(0x2013) + r"]\s|,|\(|\[|\s@\s|\sat\s")
+WORD = re.compile(r"[^\W\d_][^\W_]*[+#]*")
+STOP = frozenset((
+    "a an and or of the for to in on at by with from as is are be we our your you us eu uk usa emea apac latam "
+    "remote hybrid onsite on-site office full time part contract contractor freelance permanent temporary temp "
+    "fixed term job role position opening vacancy team new hiring urgent immediate start based anywhere worldwide "
+    "global europe european international senior sr junior jr mid level ii iii iv i m f d w x h all").split())
+
+
+class Fault(Exception):
+    """A fault the person can cause: its one line."""
+
+
+def key(term):
+    """A term as rows and jobs compare it: one space between words, lower case (trackerlib.terms' form)."""
+    return " ".join(str(term or "").split()).lower()
+
+
+def checked(term):
+    """A term as given, checked: a word or a phrase on one line, no comma (commas part a row's terms). Example:
+    " Go  Developer " -> "go developer"."""
+    k = key(term)
+    if not k:
+        raise Fault("a term is a word or a phrase: got none")
+    if "," in k:
+        raise Fault(f"a term holds no comma (commas part a row's terms): got {k[:40]!r}")
+    if any(ord(c) < 32 for c in str(term)):
+        raise Fault(f"a term is one line: got {k[:40]!r}")
+    return k
+
+
+def live(row):
+    """The row's live terms, in order: its query's (the readers' list)."""
+    return [key(t) for t in split_terms(row.get("query"))]
+
+
+def states(row):
+    """{term: entry} of a row, in order (the module doc: query wins over "terms")."""
+    on = live(row)
+    held = row.get("terms") if isinstance(row.get("terms"), dict) else {}
+    out = {}
+    for term, entry in held.items():
+        if not isinstance(entry, dict) or entry.get("state") not in STATES or not key(term):
+            continue  # an entry nobody can read says nothing: the query decides
+        k = key(term)
+        entry = {f: str(entry.get(f) or "") for f in ("state", "by", "since", "reason")}
+        if entry["by"] not in BYS:
+            entry["by"] = "person"
+        if entry["state"] == "on" and k not in on:
+            entry.update(state="removed", by="person", reason="left out of the row's query")
+        out[k] = entry
+    added = str(row.get("added") or "")
+    for k in on:
+        if out.get(k, {}).get("state") != "on":
+            out[k] = {"state": "on", "by": "person", "since": added if re.fullmatch(r"\d{4}-\d\d-\d\d", added) else "",
+                      "reason": ""}
+    return out
+
+
+def put(row, entries):
+    """entries as the row's "terms", and its query their on terms, in order, each as the query spelled it before; a
+    held title (no_page) of a term no longer on is dropped, as query did (0.88.0)."""
+    spelled = {key(t): t.strip() for t in str(row.get("query") or "").split(",") if t.strip()}
+    row["terms"] = entries
+    row["query"] = ", ".join(spelled.get(k, k) for k, e in entries.items() if e["state"] == "on")
+    kept = row.get("no_page") if isinstance(row.get("no_page"), dict) else {}
+    if kept:
+        left = {t: v for t, v in kept.items() if t in split_terms(row["query"])}
+        if left:
+            row["no_page"] = left
+        else:
+            row.pop("no_page", None)
+
+
+def refused(entry, k, today):
+    """The plugin's (by auto) refusal of a term (Fault): one the person removed, or one it retired less than
+    RETIRED_DAYS ago. today: an ISO date."""
+    if not entry:
+        return
+    if entry["state"] == "removed":
+        raise Fault(f'"{k}" was removed by the person: only his own add brings it back')
+    if entry["state"] == "retired" and blocked(entry, datetime.date.fromisoformat(str(today)[:10])):
+        raise Fault(f'"{k}" was retired by the plugin on {entry.get("since") or "an unknown day"}: not added again by '
+                    f"it for {RETIRED_DAYS} days")
+
+
+def last(row, k=None):
+    """A change that leaves the row no term (Fault): a row with none searches ROLE_TERMS, which may hold a term
+    removed. k: the one term it takes off; None: a query of none."""
+    what = f'"{k}" is the last term of search {row.get("id")}' if k else f"search {row.get('id')} keeps one term"
+    raise Fault(f"{what}: a row with none searches ROLE_TERMS; searches.py every {row.get('id')} off turns the row "
+                "off")
+
+
+def change(row, term, state, by, reason, today):
+    """One term's new state on the row (put); False when it holds that state already. Refusals (Fault): the plugin
+    adding or retiring a term the person removed, or adding one it retired within RETIRED_DAYS; a term the row does
+    not hold, retired or removed; the row's last term taken off (last)."""
+    entries = states(row)
+    k = checked(term)
+    held = entries.get(k)
+    if by == "auto" and state == "on" or by == "auto" and held and held["state"] == "removed":
+        refused(held, k, today)
+    if state != "on" and not held:
+        raise Fault(f'search {row.get("id")} holds no term "{k}" (searches.py terms {row.get("id")} lists them)')
+    if state != "on" and live(row) == [k]:
+        last(row, k)
+    if held and held["state"] == state and (state != "on" or held["by"] == by or by == "auto"):
+        return False
+    entries[k] = {"state": state, "by": by, "since": today, "reason": reason}
+    put(row, entries)
+    return True
+
+
+def replace(row, new, by, reason, today):
+    """The row's terms replaced by new (a list, in order; searches.py query, suggest's commands, tune.py winner): each
+    new term on (one on already keeps its entry), each on term left out removed (by the person) or retired (by auto,
+    with reason). The plugin's (by auto) refuses a term the person removed or one it retired within RETIRED_DAYS
+    (refused); a query of none on a row with terms is refused (last); Fault, nothing changed. Example: query
+    3 "rust engineer" on a row of "rust engineer, go developer" -> "go developer" removed by the person."""
+    entries = states(row)
+    keys = list(dict.fromkeys(key(t) for t in new if key(t)))
+    if by == "auto":
+        for k in keys:
+            if entries.get(k, {}).get("state") != "on":
+                refused(entries.get(k), k, today)
+    if not keys and live(row):
+        last(row)
+    out = {}
+    for k in keys:
+        held = entries.get(k)
+        out[k] = held if held and held["state"] == "on" else {"state": "on", "by": by, "since": today,
+                                                                "reason": reason if by == "auto" else ""}
+    for k, held in entries.items():
+        if k in out:
+            continue
+        if held["state"] == "on":
+            out[k] = {"state": "removed", "by": "person", "since": today, "reason": "left out of the row's query"} \
+                if by == "person" else {"state": "retired", "by": "auto", "since": today, "reason": reason}
+        else:
+            out[k] = held
+    row["query"] = ", ".join(str(t).strip() for t in new if key(t))
+    put(row, out)
+
+
+def seeded(row, role_terms, today, removed=()):
+    """A row that never had a term of its own (it searches ROLE_TERMS: no query and no "terms" entry) before terms
+    are added to it: ROLE_TERMS as its own, each on by the person, so the added terms join today's; never a term the
+    person removed (removed: removed_terms of the row's source). Example: "" and ROLE_TERMS "data engineer" -> query
+    "data engineer"."""
+    kept = [t for t in role_terms if key(t) and key(t) not in removed]
+    if not live(row) and not states(row) and kept:
+        replace(row, kept, "person", "", today)
+
+
+def removed_terms(rows, source):
+    """The terms the person removed in any saved row of a source (tune.py winner adds none of them)."""
+    return {k for r in rows if r.get("source") == source for k, e in states(r).items() if e["state"] == "removed"}
+
+
+def winner_rows(candidates, rows):
+    """tune.py winner's candidate rows with no term the person removed in a saved row of their source (rows), and a
+    line for each term or row left out: a row whose every term he removed is dropped (with none it would search
+    ROLE_TERMS). Example: 'a remotive row (Remotive) left out: the person removed each of its terms'."""
+    kept, said = [], []
+    for r in candidates:
+        removed = removed_terms(rows, r.get("source"))
+        given = [t.strip() for t in str(r.get("query") or "").split(",") if key(t)]
+        out = [t for t in given if key(t) in removed]
+        said += [f'"{key(t)}" left out of a {r.get("source")} row: the person removed it' for t in out]
+        if out and len(out) == len(given):
+            said.append(f"a {r.get('source')} row ({r.get('site') or r.get('board') or r.get('place') or 'no name'}) "
+                        "left out: the person removed each of its terms")
+            continue
+        kept.append(dict(r, query=", ".join(t for t in given if key(t) not in removed)) if out else r)
+    return kept, said
+
+
+def blocked(entry, today):
+    """A term the generator never adds now: on already, removed by the person, or retired within RETIRED_DAYS."""
+    if not entry:
+        return False
+    if entry["state"] in ("on", "removed"):
+        return True
+    try:
+        since = datetime.date.fromisoformat(entry.get("since", "")[:10])
+    except ValueError:
+        return True  # a retirement with no day: read as recent
+    return (today - since).days < RETIRED_DAYS
+
+
+# --- the generator --------------------------------------------------------------------------------------------------
+def role_of(text):
+    """A title or role as a search term: the part before a dash, bar, comma or bracket, without seniority words.
+    Example: "Senior Backend Engineer (Remote)" -> "backend engineer"; "Team Lead, Payments" -> "team lead"."""
+    core = ROLE_CUT.split(str(text or ""))[0]
+    core = SENIORITY.sub(" ", core)
+    return " ".join(w for w in core.lower().replace("_", " ").split() if re.search(r"\w", w)).strip(" .-")
+
+
+def forms(role):
+    """The role and its other forms (FORMS: the last word or two replaced). Example: "platform engineer" ->
+    ["platform engineer", "platform developer"]."""
+    out = [role]
+    if role.endswith(NO_FORM):
+        return out
+    for head, other in FORMS:
+        if role == head or role.endswith(" " + head):
+            out.append((role[:-len(head)] + other).strip())
+            break
+    return out
+
+
+def skill_name(name):
+    text = " ".join(str(name or "").replace("_", " ").split()).lower()
+    return text if text and len(text) <= 30 and len(text.split()) <= 3 and re.fullmatch(r"[\w+#. -]+", text) else ""
+
+
+def rank(level):
+    if isinstance(level, (int, float)) and not isinstance(level, bool):
+        return float(level)
+    return float(LEVELS.get(str(level or "").strip().lower(), 0))
+
+
+def year(value):
+    found = re.search(r"\d{4}", str(value or ""))
+    return int(found.group(0)) if found else 0
+
+
+def skills_of(record):
+    """The record's skill names by level (best first), then recency (last used), then their order; a pending one
+    left out. Schema 2: [{key, level, last_used}]; schema 1: a list of names, or {group: [names]} or {name: level}."""
+    raw = record.get("skills") if isinstance(record, dict) else None
+    items = []
+
+    def one(name, level=None, used=None, pending=False):
+        name = skill_name(name)
+        if name and not pending and not 0 < rank(level) < LEVEL_MIN:
+            items.append((name, rank(level), year(used), len(items)))
+    if isinstance(raw, list):
+        for s in raw:
+            if isinstance(s, str):
+                one(s)
+            elif isinstance(s, dict):
+                one(s.get("key") or s.get("name") or s.get("skill"), s.get("level"), s.get("last_used"),
+                    s.get("status") == "pending")
+    elif isinstance(raw, dict):
+        for k, v in raw.items():
+            if str(k).startswith("_"):
+                continue
+            if isinstance(v, list):
+                for x in v:
+                    if isinstance(x, str):
+                        one(x)
+                    elif isinstance(x, dict):
+                        one(x.get("key") or x.get("name"), x.get("level"), x.get("last_used"),
+                            x.get("status") == "pending")
+            elif isinstance(v, dict):
+                one(k, v.get("level"), v.get("last_used"), v.get("status") == "pending")
+            elif isinstance(v, (str, int, float)) and not isinstance(v, bool):
+                one(k, v)
+    items.sort(key=lambda s: (-s[1], -s[2], s[3]))
+    return list(dict.fromkeys(s[0] for s in items))
+
+
+def cv_titles(env):
+    """[(role, [areas])] of the CV versions (CV_VERSIONS_DIR/<n> <Variant>.json), by their number: each title split
+    at the middle dot. A version that cannot be read gives none."""
+    folder = env.path("CV_VERSIONS_DIR") if env.get("CV_VERSIONS_DIR") else ""
+    out = []
+
+    def number(path):
+        found = re.match(r"\d+", os.path.basename(path))
+        return (int(found.group(0)) if found else 10 ** 6, os.path.basename(path))
+    names = sorted(glob.glob(os.path.join(folder, "*.json")) if folder and os.path.isdir(folder) else [], key=number)
+    for path in names:
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        title = data.get("title") if isinstance(data, dict) else None
+        if not isinstance(title, str) or not title.strip():
+            continue
+        parts = [p.strip() for p in title.split(chr(0xB7)) if p.strip()]
+        role = role_of(parts[0]) if parts else ""
+        if role:
+            out.append((role, [skill_name(p) for p in parts[1:] if skill_name(p)]))
+    return out
+
+
+def past_roles(env):
+    """The profile's past roles (employment.<employer>-<year>.role), the current one first, then the latest start."""
+    import profilelib as pl
+    try:
+        data = pl.load(env).get("data") or {}
+    except Exception:  # noqa: BLE001 - a profile that cannot be read gives no role; profilelib.py names its fault
+        return []
+    held = data.get("employment") if isinstance(data, dict) else None
+    rows = held.values() if isinstance(held, dict) else held if isinstance(held, list) else []
+    found = [(not e.get("end"), year(e.get("start")), role_of(e.get("role"))) for e in rows
+             if isinstance(e, dict) and e.get("status") != "pending" and e.get("role")]
+    found.sort(key=lambda r: (-int(r[0]), -r[1]))
+    return [r[2] for r in found if r[2]]
+
+
+def record_terms(env):
+    """{"roles": [(term, why)], "skills": [names], "counts": {...}} from the master record, the CV versions and the
+    profile. A master record that is there and cannot be read: Fault (its path); none: skills from nothing."""
+    path = env.path("MASTER_RECORD") if env.get("MASTER_RECORD") else ""
+    record = {}
+    if path and os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                record = json.load(fh)
+        except (OSError, ValueError) as problem:
+            raise Fault(f"{recordlib.shown(env, path)}: no readable master record ({type(problem).__name__})")
+        if not isinstance(record, dict):
+            raise Fault(f"{recordlib.shown(env, path)}: no readable master record (not a JSON object)")
+    cvs = cv_titles(env)
+    past = past_roles(env)
+    skills = skills_of(record)
+    roles, why = [], {}
+
+    def add(term, reason):
+        if term and term not in why:
+            why[term] = reason
+            roles.append(term)
+    for role, _ in cvs:
+        for n, form in enumerate(forms(role)):
+            add(form, "a CV version's title" if n == 0 else f'a form of "{role}"')
+    for role in past:
+        for n, form in enumerate(forms(role)):
+            add(form, "a past role" if n == 0 else f'a form of "{role}"')
+    nouns = list(dict.fromkeys(f for r in roles for f in forms(r.split()[-1]) if r.split()[-1] in COMBO_NOUNS
+                               and f in COMBO_NOUNS))
+    areas = list(dict.fromkeys(a for _, parts in cvs for a in parts))
+    for skill in areas + [s for s in skills if s not in areas]:
+        for noun in nouns:
+            add(f"{skill} {noun}", f'skill "{skill}"' if skill in skills else f'"{skill}" in a CV title')
+    return {"roles": [(t, why[t]) for t in roles], "skills": list(dict.fromkeys(areas + skills)),
+            "counts": {"CV titles": len(cvs), "past roles": len(past), "skills": len(skills)}}
+
+
+def shape_of(row):
+    """(kind, budget, words) of a row's source: "pages", "linkedin", "words" or "agent"."""
+    source = str(row.get("source") or "")
+    if row.get("method") != "script" or not source:
+        return "agent", AGENT_MAX, f"an agent's role terms, at most {AGENT_MAX}"
+    if source == "linkedin":
+        return "linkedin", LINKEDIN_MAX, f"one OR query, at most {LINKEDIN_MAX} characters"
+    if source in PAGES:
+        per = " (up to 3 pages a term)" if source == "himalayas-search" else ""
+        return "pages", PAGES[source], f"a page a term{per}, at most {PAGES[source]} terms"
+    return "words", WORDS_MAX, f"title words that filter what it reads, at most {WORDS_MAX}"
+
+
+def qualifier(role):
+    """A role without its last words (NOUNS), as a board's title word: "platform engineer" -> "platform"; "" for a
+    bare noun ("engineer")."""
+    for noun in sorted(NOUNS, key=len, reverse=True):
+        if role == noun:
+            return ""
+        if role.endswith(" " + noun):
+            return role[:-len(noun)].strip()
+    return role
+
+
+def pool(row, made):
+    """[(term, why)] the row's shape takes from record_terms' answer, in order: the role terms; a board's or feed's
+    title words, the roles' qualifiers then the one-word skills of 3 letters or more (a bare "engineer" would pass
+    every engineering title)."""
+    kind = shape_of(row)[0]
+    roles = made["roles"]
+    if kind != "words":
+        return roles
+    out, seen = [], set()
+    words = [(qualifier(t), w) for t, w in roles]
+    for term, why in words + [(s, f'skill "{s}"') for s in made["skills"] if " " not in s and len(s) >= 3]:
+        if term and term not in seen:
+            seen.add(term)
+            out.append((term, why))
+    return out
+
+
+def keywords(words):
+    import collect_postings as cp
+    return cp.linkedin_keywords(list(words))
+
+
+def generated(row, made, today, budget=True, removed=()):
+    """[(term, why)] the generator adds to the row: its pool's terms in order, none blocked and none the person
+    removed in a saved row of its source (removed: removed_terms, as seeded and winner_rows take it), within the
+    shape's budget counted with the row's live terms (budget False: the next one, whatever the count: a retired
+    term's place)."""
+    entries = states(row)
+    on = [k for k, e in entries.items() if e["state"] == "on"]
+    kind, most, _ = shape_of(row)
+    out = []
+    for term, why in pool(row, made):
+        if blocked(entries.get(term), today) or term in removed or term in [t for t, _ in out]:
+            continue
+        if kind == "linkedin":
+            if len(keywords(on + [t for t, _ in out] + [term])) > most:
+                continue
+        elif budget and len(on) + len(out) >= most:
+            break
+        out.append((term, why))
+        if not budget:
+            break
+    return out
+
+
+# --- what each term found -------------------------------------------------------------------------------------------
+def found_day(job):
+    """The day a job was found: its first history row's, else its date."""
+    days = [str(h.get("date", ""))[:10] for h in job.get("history") or [] if isinstance(h, dict) and h.get("date")]
+    return min(days, default=str(job.get("found_date") or job.get("date") or "")[:10])
+
+
+def term_of(job):
+    """The term that found a job (found.term; found_term in a flat row), "" for an older job."""
+    found = job.get("found") if isinstance(job.get("found"), dict) else {}
+    return key(job.get("found_term") or found.get("term") or "")
+
+
+def outcome(job, prep):
+    """A job's fit result: a grade of GRADES, "skip" (a skip by the fit check), or None (not graded)."""
+    grade = prep.get("grade") or job.get("grade")
+    if grade in GRADES:
+        return grade
+    if skip_code(job, prep):
+        return "skip"
+    return None
+
+
+def skip_code(job, prep):
+    """The reason code of a fit skip ("" for no fit skip): the row's, else its note's."""
+    if job.get("status") != "skipped":
+        return ""
+    code = reason_code(job)
+    said = str(job.get("note") or job.get("outcome") or "")
+    if not code and (said.startswith("fit:") or prep.get("action") == "skip"):
+        code = fit_reason(job.get("note") or job.get("outcome") or prep.get("reason"))[0]
+    return code if code in FIT_CODES else ""
+
+
+def gap_kinds(prep, job=None):
+    """The gap kinds of a skip: its fit record's gaps; a job with no fit record dropped by the requirements stage
+    (cascade.drop_kind of its note): that stage's kind. Example: "fit: a hard gap: domain: load calculations
+    (requirements check)" -> ["domain"]."""
+    kinds = [str(g.get("kind")) for g in prep.get("gaps") or [] if isinstance(g, dict) and g.get("kind")]
+    if not kinds and not prep and job is not None:
+        kinds = [cascade.drop_kind(job.get("note") or job.get("outcome"))]
+    return list(dict.fromkeys(k for k in kinds if k))
+
+
+def skip_day(job):
+    days = [str(h.get("date", ""))[:10] for h in job.get("history") or []
+            if isinstance(h, dict) and h.get("status") == "skipped" and h.get("date")]
+    return max(days, default=found_day(job))
+
+
+def counter():
+    return {"found": 0, **{g: 0 for g in GRADES}, "skip": 0, "codes": collections.Counter(),
+            "gaps": collections.Counter()}
+
+
+def stats(jobs, prep_of, today):
+    """{(row id as text, term or ""): counter} of the jobs found in the last WINDOW days."""
+    since = (today - datetime.timedelta(days=WINDOW)).isoformat()
+    out = collections.defaultdict(counter)
+    for job in jobs:
+        sid = str(job.get("search") or "")
+        if not sid or found_day(job) < since:
+            continue
+        prep = prep_of(job)
+        c = out[(sid, term_of(job))]
+        c["found"] += 1
+        result = outcome(job, prep)
+        if result:
+            c[result] += 1
+        code = skip_code(job, prep)
+        if code:  # a fit skip, a cut weak or long-shot fit too: its code and its gaps' kinds
+            c["codes"][code] += 1
+            c["gaps"].update(gap_kinds(prep, job))
+    return out
+
+
+def graded(c):
+    return sum(c[g] for g in GRADES) + c["skip"]
+
+
+def mostly(c):
+    """The commonest gap kind, else skip code, else grade, of a term's results."""
+    for counts in (c["gaps"], c["codes"], collections.Counter({g: c[g] for g in GRADES if c[g]})):
+        if counts:
+            return counts.most_common(1)[0][0]
+    return "no result"
+
+
+def why_retired(c):
+    """A retired term's reason: its counts, the commonest skip codes and gap kinds."""
+    parts = [f"{graded(c)} graded in {WINDOW} days, none high or normal"]
+    if c["codes"]:
+        parts.append("skips: " + ", ".join(f"{k} {n}" for k, n in c["codes"].most_common(2)))
+    if c["gaps"]:
+        parts.append("gaps: " + ", ".join(f"{k} {n}" for k, n in c["gaps"].most_common(2)))
+    return "; ".join(parts)
+
+
+def line(c):
+    """A term's results in one line's tail."""
+    out = f"found {c['found']} | " + " | ".join(f"{g} {c[g]}" for g in GRADES)
+    if c["codes"]:
+        out += f" | skipped {sum(c['codes'].values())}: " + ", ".join(f"{k} {n}" for k, n in c["codes"].most_common())
+        if c["gaps"]:
+            out += "; gaps " + ", ".join(f"{k} {n}" for k, n in c["gaps"].most_common())
+    return out
+
+
+# --- the title rules learned ----------------------------------------------------------------------------------------
+def rules_path(env):
+    """The person's title rules (SEARCH_RULES, default apply/search-rules.json)."""
+    return env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply", "search-rules.json")
+
+
+def read_rules(env):
+    """(the rules file as an object, or None when there is none, its path). One that cannot be read: Fault."""
+    path = rules_path(env)
+    if not os.path.exists(path):
+        return None, path
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as problem:
+        raise Fault(f"{recordlib.shown(env, path)}: not readable as title rules ({type(problem).__name__})")
+    if not isinstance(raw, dict) or not isinstance(raw.get("no", ""), str) or not isinstance(raw.get("learned", []),
+                                                                                              list):
+        raise Fault(f"{recordlib.shown(env, path)}: not readable as title rules (a JSON object of regular expressions)")
+    return raw, path
+
+
+def pattern(word):
+    """A learned word as a part of "no": the word whole, case aside. Example: "sales" -> (?<!\\w)sales(?!\\w)."""
+    return r"(?<!\w)" + re.escape(word) + r"(?!\w)"
+
+
+def learned(raw):
+    """The rules file's learned entries: [{key, word, pattern, reason, count, date[, removed]}]."""
+    return [e for e in (raw or {}).get("learned") or [] if isinstance(e, dict) and isinstance(e.get("word"), str)]
+
+
+def has_pattern(raw, entry):
+    """True while the learned word's pattern is in "no" (an entry with no pattern: its word's)."""
+    pat = entry.get("pattern") if isinstance(entry.get("pattern"), str) and entry.get("pattern") else \
+        pattern(entry["word"])
+    return pat in str(raw.get("no") or "")
+
+
+def unlearn(raw, word, today, how):
+    """Take a learned word's pattern out of "no" and mark it removed (never learned again); False when no such word
+    is learned and kept."""
+    entry = next((e for e in learned(raw) if e["word"] == word and not e.get("removed")), None)
+    if entry is None:
+        return False
+    pat = entry.get("pattern") or pattern(word)
+    no = str(raw.get("no") or "")
+    for cut in ("|" + pat, pat + "|", pat):
+        if cut in no:
+            no = no.replace(cut, "", 1)
+            break
+    raw["no"] = no
+    entry.update(removed=today, by=how)
+    return True
+
+
+def learn(raw, rows, jobs, prep_of, today, also=()):
+    """[(word, kind, count)] to learn now (at most RULES_A_RUN, the most skips first), and [words] whose learned
+    pattern the person took out of "no" by hand (to mark removed). raw: the rules file (None: none); also: more terms
+    whose words are never learned (searches.py refine: ROLE_TERMS, the record's roles and skills, the rows' terms
+    before the run). A job found before the window gives its row's grade alone (no prep file opened)."""
+    since = (today - datetime.timedelta(days=WINDOW)).isoformat()
+    try:
+        need = re.compile(raw["need"], re.I) if raw and isinstance(raw.get("need"), str) and raw["need"] else None
+        no = re.compile(raw["no"], re.I) if raw and raw.get("no") else None
+    except re.error as problem:
+        raise Fault(f"the title rules: need or no is no regular expression ({problem}): searches.py rules names it")
+    known = {e["word"] for e in learned(raw)}
+    gone = [e["word"] for e in learned(raw) if not e.get("removed") and not has_pattern(raw, e)]
+    own = {w for r in rows for t in live(r) for w in t.split()} | {w for t in also for w in key(t).split()}
+    good, counts = set(), collections.defaultdict(collections.Counter)
+    for job in jobs:
+        prep = prep_of(job) if "prep" in job or found_day(job) >= since or skip_day(job) >= since else {}
+        title = str(job.get("title") or prep.get("title") or "").lower()
+        words = set(WORD.findall(title))
+        if outcome(job, prep) in GOOD:
+            good |= words
+            continue
+        if not skip_code(job, prep) or skip_day(job) < since:
+            continue
+        for kind in set(gap_kinds(prep, job)) & set(RULE_KINDS):
+            for w in words:
+                counts[w][kind] += 1
+    out = []
+    for w, by_kind in counts.items():
+        kind, n = by_kind.most_common(1)[0]
+        if n < RULE_MIN or w in good or w in own or w in STOP or w in known or len(w) < 2 \
+                or (need and need.search(w)) or (no and no.search(w)):
+            continue
+        out.append((w, kind, n))
+    out.sort(key=lambda x: (-x[2], x[0]))
+    return out[:RULES_A_RUN], gone
+
+
+def carried(old, new):
+    """The title rules tune.py winner writes (new) with the old file's learned rules: each kept one appended to "no"
+    when new lacks it, each one the person removed kept removed (never learned again)."""
+    entries = learned(old)
+    out = dict(new)
+    if entries:
+        out["learned"] = entries
+        for e in entries:
+            pat = e.get("pattern")
+            if not e.get("removed") and isinstance(pat, str) and pat and pat not in str(out.get("no") or ""):
+                out["no"] = f"{out['no']}|{pat}" if out.get("no") else pat
+    return out
+
+
+def add_rule(raw, word, kind, n, today):
+    pat = pattern(word)
+    raw["no"] = f"{raw['no']}|{pat}" if raw.get("no") else pat
+    raw.setdefault("learned", []).append({"key": "no", "word": word, "pattern": pat, "reason": kind, "count": n,
+                                          "date": today})
+
+
+def rules_text(raw):
+    """The rules file as written: one-space indent, as the template."""
+    return json.dumps(raw, ensure_ascii=False, indent=1) + "\n"

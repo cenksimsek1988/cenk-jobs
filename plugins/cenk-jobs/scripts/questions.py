@@ -46,9 +46,12 @@ python -I questions.py build <out dir> [--page <dir>]
     jobs go on and nothing is asked. Then it ends each job question whose jobs all ended: closed, with a note saying when, if one was
     sent; dropped, with a note naming what happened, if none was (excluded, declined, skipped, closed, failed); one
     marked keep, or one the person chose to discuss, stays open (a discussed one with that note, "still needed?").
-    A dropped question shows under Done for 7 days, like a closed one. --page <dir>: the page's questions as an
-    ArtifactData list saved there (<dir>/questions/*.json): prints the ids to delete on the page (done or dropped
-    more than 7 days ago). Each build records a fingerprint of the files it writes.
+    A dropped question shows under Done for 7 days, like a closed one. 0.89.0: a sign-in or sign-up task item ends so
+    too; an open one of a job whose posting ends (the job's ends) is first, the soonest end first, its text naming
+    the end in the computer's zone: "Sign in to Acme's portal: posting ends today 20:00", marked urgent on the page
+    within 24 hours of the end. --page <dir>: the page's questions as an ArtifactData list saved there
+    (<dir>/questions/*.json): prints the ids to delete on the page (done or dropped more than 7 days ago). Each build
+    records a fingerprint of the files it writes.
 python -I questions.py build --check
     writes nothing: "the Questions page is behind the records: <n> file(s)" when a build now would write other
     files than the last build did, else "the Questions page is up to date" (export_dashboard.py --check prints it)
@@ -110,6 +113,7 @@ from trackerlib import answered as employer_answered  # noqa: E402  (this script
 from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
 from trackerlib import is_waiting, note_key, waited_from  # noqa: E402  (0.88.0: an answer ends the wait it names)
+from trackerlib import SIGN_IN_TASKS, ends_at, ends_kind, ends_text  # noqa: E402  (0.89.0: the posting's end)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -415,7 +419,8 @@ def page_doc(q, jobs):
            "category": q.get("category_label", ""), "placeholder": q.get("placeholder", ""),
            "open": q["status"] == "open", "done": q["status"] in SHOWN_DONE, "note": q.get("note", ""),
            "noted_at": q.get("noted_at", ""), "order": q.get("order", 0), "options": q.get("options", []),
-           "task": q.get("task", ""), "link": q.get("link", "")}  # a task item's kind and its page (0.88.0)
+           "task": q.get("task", ""), "link": q.get("link", ""),  # a task item's kind and its page (0.88.0)
+           "urgent": True if q.get("urgent") else None}  # 0.89.0: a sign-in ask within 24 hours of its posting's end
     return {k: v for k, v in doc.items() if v not in ("", [], None) or k in ("open", "personal", "done")}
 
 
@@ -597,10 +602,11 @@ elif args[0] == "build":
     # A job question whose jobs all ended (the asks() rule: is_over or a PIPELINE row), so nobody answers it for
     # nothing: closed with a note when one was sent, else dropped with a note. One the person chose to discuss stays
     # open, with what happened to its jobs: only the person drops it.
+    # 0.89.0: a sign-in or sign-up task item too (its job closed when its posting ended: track.py ends).
     sent, ended = ended_jobs(tracker, pipeline)
     for qid, q in qs.items():
-        if q["kind"] == "job" and q["status"] == "open" and not q.get("keep") and q.get("jobs") \
-                and all(j in ended for j in q["jobs"]):
+        if (q["kind"] == "job" or q["kind"] == "task" and q.get("task") in SIGN_IN_TASKS) and q["status"] == "open" \
+                and not q.get("keep") and q.get("jobs") and all(j in ended for j in q["jobs"]):
             if any(j in sent for j in q["jobs"]):
                 when = max(sent.get(j, "") for j in q["jobs"]) or today
                 q.update(status="closed", closed=today, noted_at=now,
@@ -612,11 +618,29 @@ elif args[0] == "build":
             else:
                 q.update(status="dropped", dropped=today, noted_at=now,
                          note=f"Dropped: {ended_text(q['jobs'], tracker, pipeline, jobs)}; nothing to answer now.")
-    # The page's files: one per open question and per one done or dropped in the last KEEP_DONE_DAYS.
+    # The page's files: one per open question and per one done or dropped in the last KEEP_DONE_DAYS. An open sign-in
+    # or sign-up task of a job whose posting ends (0.89.0, trackerlib.ends_at) first, the soonest end first, its text
+    # naming the end: "Sign in to Acme's portal: posting ends today 20:00".
+    clock = datetime.datetime.now().astimezone()
+    ending, flat = {}, {j["id"]: j for j in jobs_of(tracker)}
+    for qid, q in qs.items():
+        if q["status"] != "open" or q["kind"] != "task" or q.get("task") not in SIGN_IN_TASKS:
+            continue
+        ends = [ends_at(flat[j]) for j in q.get("jobs") or [] if j in flat and j not in ended]
+        if any(e is not None for e in ends):
+            ending[qid] = min(e for e in ends if e is not None)
     docs, open_ids = {}, []
     for n, (qid, q) in enumerate(sorted(((k, v) for k, v in qs.items() if v["status"] == "open" or recent(v)),
-                                        key=lambda kv: (kv[1].get("category_label", ""), kv[1]["asked"], kv[0]))):
-        docs[qid] = page_doc(dict(q, order=n), jobs)
+                                        key=lambda kv: (kv[0] not in ending, ending[kv[0]][0] if kv[0] in ending
+                                                        else clock, kv[1].get("category_label", ""), kv[1]["asked"],
+                                                        kv[0]))):
+        shown = dict(q, order=n)
+        if qid in ending:
+            state = ends_kind(ending[qid], clock)
+            shown["text"] = f"{q['text']}: posting {'ended' if state == 'past' else 'ends'} " \
+                            f"{ends_text(ending[qid], clock)}"
+            shown["urgent"] = state == "urgent"  # the page's Urgent chip (RULES/urgent.md)
+        docs[qid] = page_doc(shown, jobs)
         if q["status"] == "open":
             open_ids.append(qid)
     # at: when an answer was last recorded (the page's Send button counts the answers saved after it). open: how many

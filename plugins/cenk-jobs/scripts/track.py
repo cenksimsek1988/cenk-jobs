@@ -3,11 +3,19 @@
 python -I track.py add <id> "<company>" "<title>" <url> [key=value ...]   add a job (keys: location, work_mode, cv,
                                                                            letter, apply_url, salary_note, note); an id
                                                                            that is no file name for prep/<id>.json or
-                                                                           another id ignoring case ends with one line
+                                                                           another id ignoring case ends with one line.
+                                                                           found_by=person (0.89.0): a link the person
+                                                                           sent; the next run skips its place, title
+                                                                           and requirements stages, the repost check,
+                                                                           the 30-day fit-skip cache and the
+                                                                           employer's application limit; an employer
+                                                                           the records exclude still keeps it out,
+                                                                           with one line in the run's report
 python -I track.py add --file <search file>                               every job of a search file ({companies:
                                                                            [{name, jobs: [{id, title, url, ...}]}]}) as
                                                                            found, in one write, with its found_by, date,
-                                                                           location, apply_url and search; a job whose
+                                                                           location, apply_url, search, found_term and
+                                                                           ends (0.89.0); a job whose
                                                                            id or link the tracker holds is named and
                                                                            left out, and one whose id is no file name
                                                                            or another id ignoring case, with its line
@@ -34,7 +42,8 @@ python -I track.py set <id> <status> ["<note>"] [key=value ...]           record
                                                                            salary_note, note, platform, platform_key,
                                                                            mode_key, cv_variant, variant, repeat_of,
                                                                            found_by, date, search, applied,
-                                                                           pay_posted; add takes the same. The note is
+                                                                           pay_posted, found_term, ends (0.89.0); add
+                                                                           takes the same. The note is
                                                                            optional: none keeps the saved one
 python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
                                                                            an application sent (0.68.0): what set <id>
@@ -62,7 +71,7 @@ python -I track.py signed-in "<site>"                                     the pe
                                                                            is signed-in that no job waits on:
                                                                            unchanged; a site no row names: exit 1,
                                                                            nothing written
-python -I track.py end <id> <reason> [<detail>] ["<note>"]              end a job with a reason code (0.67.0): the
+python -I track.py end <id> <reason> [<detail>] ["<note>"]                end a job with a reason code (0.67.0): the
                                                                            code's status, the code (reason) and its
                                                                            detail (reason_detail: a job id, a
                                                                            setting's key, a range; at most 60
@@ -158,6 +167,18 @@ python -I track.py no-answer [--apply]                                    the se
                                                                            calls it first). Example: "J7: pending ->
                                                                            no-answer (last word 2026-11-01)", then
                                                                            "no-answer: 1 moved"
+python -I track.py ends [--apply]                                         the jobs not sent whose posting's end (ends,
+                                                                           0.89.0) passed with a sign-in ask open (an
+                                                                           open sign-in or sign-up task item, a click
+                                                                           to-do whose text names a sign-in,
+                                                                           account-needed; trackerlib.ends_at):
+                                                                           closed, reason posting-closed (its to-dos
+                                                                           and wait gone); one line a job, then a
+                                                                           count line; --apply writes them (run.py
+                                                                           checks calls it after no-answer). Example:
+                                                                           "J7: closed: the posting ended 2026-12-02
+                                                                           20:00 with its sign-in open", then "ends: 1
+                                                                           closed"
 python -I track.py show <id> [--full]                                     print one job's summary row, without its
                                                                            prep, history and earlier, on every tracker
                                                                            shape; --full: the row with them
@@ -223,7 +244,7 @@ python -I track.py list --open | --count | --employer "<name>"            --open
 python -I track.py summary                                                counts by status (and screening verdict)
 python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
                                                                            step), rejected, closed, no reply
-python -I track.py sync [<journal.jsonl> ...]                             merge screening and preparation results
+python -I track.py sync [<journal.jsonl> ...] [--result <file>]           merge screening and preparation results
                                                                            into the tracker, print the queue (no
                                                                            journal: the settings' overrides applied,
                                                                            the queue printed again); then
@@ -253,7 +274,16 @@ python -I track.py sync [<journal.jsonl> ...]                             merge 
                                                                            -> <question>"), never a second time; one
                                                                            answered "Prepare it unread" is prepared,
                                                                            grade unread ("prepared unread (your
-                                                                           answer): <id> <employer> · <title>")
+                                                                           answer): <id> <employer> · <title>").
+                                                                           --result (0.89.0): the workflow's result
+                                                                           (its list or its counts, a JSON file): each
+                                                                           model-stage drop it names by id is skipped,
+                                                                           fit-hard ("fit: a hard gap: domain: load
+                                                                           calculations (requirements check)"), and
+                                                                           each found job that waits keeps the stages'
+                                                                           answers (stage_answers), reused by the next
+                                                                           run; without it, a journal of the model
+                                                                           stages records no drop, in one line
 python -I track.py split [--apply]                                       split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
@@ -335,6 +365,7 @@ willing_to_relocate equals the record and is wrong.
 Older runs, search-result files to merge and per-company decisions
 come from the "sync" part of the TRACKER_SETTINGS file (see templates/tracker-settings-example.json).
 """
+import argparse
 import collections
 import copy
 import datetime
@@ -347,6 +378,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cascade  # noqa: E402
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
@@ -365,6 +397,7 @@ from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS
 from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
 from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_fresh, screened_on, waited_from  # noqa: E402
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
+from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -436,7 +469,7 @@ def link_key(url):
 SET_KEYS = ("cv", "letter", "apply_url", "url", "title", "location", "work_mode", "mode", "setup", "salary_note",
             "note", "platform", "platform_key", "mode_key", "cv_variant", "variant", "repeat_of", "found_by", "date",
             "search", "applied", "pay_posted", "login", "posted", "country", "other_urls", "grade",
-            "salary", "salary_target_eur", "company")
+            "salary", "salary_target_eur", "company", "found_term", "ends")
 # Keys whose value is a day (YYYY-MM-DD, a day of the calendar): another value is refused on a wish, left out on an
 # event.
 DATE_KEYS = ("applied",)
@@ -470,6 +503,14 @@ def fields(pairs, event=False, command="track.py set"):
                 sys.exit(f"{key} is a date, YYYY-MM-DD: got {no_pay(value)[:30]!r}")
             print(f"left out: {key}= is no date, YYYY-MM-DD")
             continue
+        if key == "ends" and value:
+            # A posting's end date (0.89.0): a date, or a date-time with its offset; one without it is its date.
+            if not cascade.ends_value(value):
+                if not event:
+                    sys.exit(f"ends is a date, YYYY-MM-DD, or a date-time with its offset: got {no_pay(value)[:30]!r}")
+                print("left out: ends= is no date, YYYY-MM-DD, nor a date-time with its offset")
+                continue
+            value = cascade.ends_value(value)
         out[NOTE if key == "note" else key] = value
     lists = {"platform_key": PLATFORM_KEYS, "mode_key": MODES}
     if "cv_variant" in out or "cv" in out:
@@ -1007,6 +1048,17 @@ def overridden(data, overrides, exclude_overrides):
 def sync(journals):
     every = "--all" in journals  # every pending job's line, as before 0.64.0
     no_funnel = "--no-funnel" in journals  # tune.py winner: its fit results are no run of the funnel
+    part = None  # --result (0.89.0): the workflow's result, whose cascade part names its drops and waiting answers
+    if "--result" in journals:
+        i = journals.index("--result")
+        if i + 1 >= len(journals):
+            sys.exit("--result takes the workflow's result, a JSON file")
+        try:
+            with open(journals[i + 1], encoding="utf-8-sig") as fh:
+                part = cascade.result_part(json.load(fh))
+        except (OSError, ValueError):
+            sys.exit(f"--result: {journals[i + 1][:80]} is not a readable JSON file")
+        journals = journals[:i] + journals[i + 2:]
     journals = [j for j in journals if j not in ("--all", "--no-funnel")]
     if env.get("EMPLOYER_CHECKS"):  # read before any write: a broken file ends here (0.83.0: after the tracker's)
         recordlib.load_or_exit(env, "employer-checks")
@@ -1249,6 +1301,7 @@ def sync(journals):
             company["verdict"], company["override"] = overrides[name]
             if company["verdict"] in OPEN_VERDICTS and name not in attached:
                 attach(company)
+    cascade_skips(data, done, part)
     st.ready()
     st.save_tracker(data)  # rows with a detail file go back to summary rows and their files
     for name, verdict, records in kept:
@@ -1423,6 +1476,43 @@ def with_keys(prep):
     if "setup" in out:
         out["mode_key"] = mode_key(out.get("setup"))
     return out
+
+
+def cascade_skips(data, done, part):
+    """The model stages' drops and answers (0.89.0), from the workflow's result (--result, its cascade part), exactly
+    as it returns them (cascade.dropped_of): each dropped job still found and not prepared is skipped as a fit skip is,
+    its note "fit: a hard gap: ..." and its reason code fit-hard, so the fit cache (reposts.py) and the term results
+    read it; each job that waits keeps its answers (stage_answers: {date, gaps?, must_haves?}, cascade.answers_of),
+    which the next run reuses. Prints one line of the count. Example: "cheap fit stages: 3 jobs skipped (a place, a
+    title or a requirement)". Without --result, a journal of the model stages records none: one line says so."""
+    if part is None:
+        if any(label.startswith(("fit-cheap:", "fit-req:")) for label, _ in done):
+            print("the model stages' drops are not recorded: run track.py sync <journal> --result <the workflow's "
+                  "result>")
+        return
+    drops, answers = cascade.dropped_of(part), cascade.answers_of(part, today)
+    n = 0
+    for company in data["companies"] if drops or answers else []:
+        for job in company.get("jobs", []):
+            if job.get("status") != "found" or "prep" in job:
+                continue
+            if str(job.get("id")) in answers:
+                job["stage_answers"] = answers[str(job.get("id"))]
+            why = drops.get(str(job.get("id")))
+            if not why:
+                continue
+            job.pop("stage_answers", None)
+            note = shorten("fit: " + why, CAPS["note"])
+            code, detail = fit_reason(why)
+            change = {"date": today, "status": "skipped", NOTE: note}
+            set_reason(change, code, detail)
+            job.setdefault("history", []).append(change)
+            job["status"], job[NOTE] = "skipped", note
+            set_reason(job, code, detail)
+            job.pop("unread", None)
+            n += 1
+    if n:
+        print(f"cheap fit stages: {n} job{'s' if n != 1 else ''} skipped (a place, a title or a requirement)")
 
 
 def attach_prep(company, prep):
@@ -1761,7 +1851,6 @@ def warned_booking(job_id, employer, step):
     answered Seen (closed, the jobs go on) or Exclude (employer.py decide, as an "Allow, or exclude?" answer). Written
     by questions.py add decision, after the step. Example: 'Acme Corp: Interview booked (2026-12-05); warned for
     Defence industry (indirect). Seen, or exclude?'."""
-    import subprocess
     try:
         _, _, warns = el.findings(env, employer)
     except (OSError, ValueError, SystemExit) as fault:
@@ -1891,7 +1980,7 @@ def no_answer_moves(data, pipeline):
 if not args or args[0] not in ("add", "set", "end", "todo", "wait", "step", "outcome", "show", "brief", "list",
                                "summary",
                                "replies", "sync", "split", "reopen", "regrade", "role", "get", "queue", "sent",
-                               "signed-in", "received", "no-answer"):
+                               "signed-in", "received", "no-answer", "ends"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 SENT_USAGE = 'sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]'
@@ -2054,8 +2143,13 @@ if cmd == "add" and args[1:2] == ["--file"]:
                 print(f"add --file: left out: {fault}")
                 continue
             job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}
-            for key in ("found_by", "date", "location", "apply_url", "search"):
+            for key in ("found_by", "date", "location", "apply_url", "search", "found_term", "ends"):
                 value = str(pj.get(key) or "").strip()
+                if key == "ends" and value and not cascade.ends_value(value):
+                    # An end date it cannot read is none, with its line, as add and set say it (0.89.0).
+                    print(f"left out: ends= of {job_id} is no date, YYYY-MM-DD, nor a date-time with its offset")
+                if key == "ends":
+                    value = cascade.ends_value(value) or ""
                 if value and not (key == "apply_url" and value == url):
                     job[key] = value
             job.setdefault("found_by", "file:" + name_of_file)
@@ -2439,6 +2533,46 @@ elif cmd == "no-answer":
             entry_of(pipeline, job_id)[1]["stage"] = now
         st.save_pipeline(pipeline, [m[0] for m in moves])
         print(f"no-answer: {len(moves)} moved")
+        print(PAGES_BEHIND)
+elif cmd == "ends":
+    # A posting that ended with its sign-in ask still open (0.89.0, lesson 276): the ask leaves the open asks and the
+    # job ends closed, posting closed before sending. A QUESTIONS that cannot be read: one line, its task items not
+    # read, the other asks still are.
+    class Usage(argparse.ArgumentParser):
+        def error(self, message):  # a wrong call: the command's usage lines, exit 2
+            print(cli.usage(__doc__, __file__), file=sys.stderr)
+            sys.exit(2)
+
+    parser = Usage(prog="track.py ends", add_help=False, allow_abbrev=False)
+    parser.add_argument("--apply", action="store_true")
+    apply = parser.parse_args(args[1:]).apply
+    try:
+        held = recordlib.load(env, "questions", {"questions": {}})[0]
+    except ValueError as problem:
+        held = {}
+        print(f"ends: {recordlib.broken(env, recordlib.path(env, 'questions'), problem)}: its task items not read")
+    tasks = held.get("questions") if isinstance(held, dict) and isinstance(held.get("questions"), dict) else {}
+    now = datetime.datetime.now().astimezone()
+    closing = []
+    for _, job in companies(data):
+        end = ends_at(job)
+        if end is None or is_over(job.get("status")) or ends_kind(end, now) != "past":
+            continue
+        asks = sign_in_asks(job, tasks)
+        if asks:
+            closing.append((job.get("id", ""), f"the posting ended {ends_text(end, now)} with its sign-in open"))
+    for job_id, why in closing:
+        print(f"{job_id}: closed: {why}")
+    if not closing:
+        print("ends: none to close")
+    elif not apply:
+        print(f"ends: {len(closing)} would close -> track.py ends --apply")
+    else:
+        st.ready()
+        for job_id, why in closing:
+            set_one(data, job_id, "closed", why, [], "posting-closed", "", say=False)
+        st.save([job_id for job_id, _ in closing])
+        print(f"ends: {len(closing)} closed")
         print(PAGES_BEHIND)
 elif cmd == "show":
     # Read only: an id on two rows shows both, so the person can see which one to give a new id (find refuses it).

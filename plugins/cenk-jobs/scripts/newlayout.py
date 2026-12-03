@@ -68,15 +68,17 @@ ROW_KEYS = ("employer", "company", "title", "own", "url", "apply_url", "prep_app
             "country", "mode", "mode_key", "posted", "found", "status", "waits_on", "login", "method", "platform",
             "platform_key", "variant", "cv", "cv_variant", "letter", "grade", "applied", "acknowledged", "repeat_of",
             "process_of", "process", "todo", "needs", "reason", "reason_detail", "unread", "unreviewed", "reopened",
-            "prep_hash", "folder", "note", "history")
+            "prep_hash", "folder", "note", "history", "ends", "stage_answers")
 # The resolved keys a flat row (trackerlib.flat_jobs) holds on the old layout too: st.full of a flat row keeps them.
 FLAT_KEYS = ("title", "apply_url", "platform", "needs")
 # form key -> stored place; a dotted place is inside an object.
 RENAMES = {"outcome": "note", "date": "posted", "found_by": "found.by", "search": "found.search",
-           "found_date": "found.date"}
+           "found_date": "found.date", "found_term": "found.term"}
 STORED_ONLY = ("employer", "own", "posted", "found", "process_of", "process", "prep_hash", "note")
 SAME = tuple(k for k in ROW_KEYS if k not in STORED_ONLY)  # the same name in the form and on the stored row
-FOUND = (("found_date", "date"), ("found_by", "by"), ("search", "search"))
+# found.term (0.89.0): the search term whose page returned the job; ends (0.89.0, a row key): the posting's end date;
+# stage_answers (0.89.0, a row key): the model stages' answers of a found job that waits (track.py sync --result).
+FOUND = (("found_date", "date"), ("found_by", "by"), ("search", "search"), ("found_term", "term"))
 # PIPELINE entry keys (pipeline.schema.json, closed) and where each goes in process.
 # by (0.77.0): the outcome's own key in jobs.schema.json (who ended it), carried as mail and why are.
 ENTRY_KEYS = ("stage", "date", "reason", "mail", "why", "category", "by", "same_as", "steps", "rejected", "reminder",

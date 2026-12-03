@@ -140,6 +140,7 @@ from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
                         is_ready, login_of, no_pay, pipeline_entry, step_closed, step_done, waits_on_person)
 from trackerlib import WAITING_STAGE, answered, made_by_sync, site_key  # noqa: E402
+from trackerlib import SIGN_IN_TASKS, ends_at, ends_kind, ends_text, sign_in_todo  # noqa: E402  (0.89.0: the end)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -168,6 +169,7 @@ KINDS = {"urgent": (0, 0), "session": (1, 0), "working": (2, 0), "late": (3, 0),
 # A Questions page task item's row kind (0.88.0, questions.py TASK_KINDS): a sign-in or sign-up is a click, an AI
 # interview or a test a task, a message or another one a to-do.
 TASK_ROW = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "test": "task"}
+ENDS = (0, 1)  # a sign-in ask whose posting ends (0.89.0): its place in Do now, after Urgent's (0, 0)
 # A to-do that is Claude's own work ("Claude: score the fit"), not the person's: Claude's next, never To do.
 CLAUDES = re.compile(r"(?i)^\s*claude\b\s*[:,-]")
 # A rejection's reason that says the role itself ended: "closed" (RULES/hiring-steps.md, Outcomes), not "rejected".
@@ -1016,6 +1018,7 @@ def build(env, now, calendar=None, cap=None, log=False):
     owned = set()  # jobs with a row, a wait, a question or a session of their own
     row_job = {}  # action key -> job id, for the session order
     undated = []  # "<job id> (<n>)": open jobs with to-dos that have no "since" (older records)
+    sign_ins = set()  # the keys of the to-do rows that are a sign-in ask (trackerlib.sign_in_todo)
     # Every row gets a link: its own, else the job's application page off the job boards.
     job_links = {j["id"]: employer_link(j, login_of(j)) or j.get("apply_url", "") for j in jobs}
     # The Questions page's open questions (QUESTIONS): Do now's Question rows, one each, so the two never differ; a
@@ -1076,6 +1079,8 @@ def build(env, now, calendar=None, cap=None, log=False):
                 folded.setdefault(t["session"], []).append((job["id"], short(t.get("text", ""), 120)))
                 continue
             row_job[f"{job['id']}:{i}"] = job["id"]
+            if sign_in_todo(t):
+                sign_ins.add(f"{job['id']}:{i}")  # a sign-in ask (0.89.0: its posting's end, below)
             if shown == "late":
                 checks.append(f'past due: {job["id"]} "{short(t.get("text", ""), 60)}", due {t["due"]}')
             if CLAUDES.match(t.get("text", "")) and shown not in ("urgent", "late"):
@@ -1256,6 +1261,27 @@ def build(env, now, calendar=None, cap=None, log=False):
         shown = [j for j in ids if j in known]
         actions.append({"key": key, "app": shown[0] if shown else "", "apps": shown, "login": "", "kind": "queued",
                         "text": text, "link": "", "due": "", "since": ""})
+    # A sign-in ask of a job whose posting ends (0.89.0, trackerlib.ends_at): its text names the end, the soonest
+    # first; within ENDS_URGENT of it Urgent, past it late (the run closes the job: track.py ends --apply), else
+    # right after the Urgent rows. Its jobs: a sign-in task item's, a click to-do's, a sign-in row's, a login row's.
+    clock, ending = now.astimezone(), {}  # ending: a row's end as a moment, its sort key (offsets may differ)
+    for a in actions:
+        key = a["key"]
+        q = qs_open.get(key[2:]) if key.startswith("q:") else None
+        ids = (q.get("jobs") or [] if q and q.get("kind") == "task" and q.get("task") in SIGN_IN_TASKS
+               else [row_job[key]] if key in sign_ins or key.endswith(":signin")
+               else (login_by_id.get(key[6:]) or {}).get("jobs") or [] if key.startswith("login:") else [])
+        ends = [ends_at(by_id[j]) for j in ids if isinstance(j, str) and j in by_id
+                and not ended(by_id[j], pipeline)[0]]
+        if not any(ends):
+            continue
+        end = min(e for e in ends if e)
+        state = ends_kind(end, clock)
+        ending[key] = end[0].timestamp()
+        a.update(ends=end[0].isoformat(timespec="minutes"),
+                 text=f"{a['text']}: posting {'ended' if state == 'past' else 'ends'} {ends_text(end, clock)}")
+        if state != "soon":
+            a["kind"] = state if state == "urgent" else "late"
     # A row whose job has no folder yet still names it: company and role from the tracker (the page's For column).
     for a in actions:
         job = by_id.get(row_job.get(a["key"], ""))
@@ -1298,7 +1324,10 @@ def build(env, now, calendar=None, cap=None, log=False):
     # Urgent first (it expires), then the sessions to answer, in their order, then "working" (Claude or a session is
     # on it: the person waits), then by deadline (a past one on top), then the rows of a session's jobs in the
     # session order, then by age: the older "since" first, rows without one last in the tracker's order.
-    actions.sort(key=lambda a: (KINDS.get(a["kind"], (3, 5))[0], a.get("rank", 0), a["due"] == "", a["due"],
+    # 0.89.0: a sign-in ask whose posting ends, not Urgent yet, right after the Urgent rows (ENDS), the soonest first.
+    group = lambda a: ENDS if a.get("ends") and a["kind"] not in ("urgent", "late") else (  # noqa: E731
+        KINDS.get(a["kind"], (3, 5))[0], a.get("rank", 0))
+    actions.sort(key=lambda a: (*group(a), ending.get(a["key"], 0) if group(a) == ENDS else 0, a["due"] == "", a["due"],
                                 job_rank.get(row_job.get(a["key"]), 999), a["since"] == "", a["since"],
                                 KINDS.get(a["kind"], (3, 5))[1]))
 

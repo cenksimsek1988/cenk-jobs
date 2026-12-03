@@ -27,3 +27,9 @@ its own rule, the last one below.
   notification for all such steps at its end, and the session that found one sends none; outside a run, the session
   that finds it notifies at once. Example: a take-home due tomorrow at 10:00, found by the 19:00 run's prep
   session: in the coordinator's last notification of the run.
+- A sign-in ask (a sign-in task item, a sign-in wait, a click to-do whose text names a sign-in: "Log in on Workday",
+  never "Click confirm in Acme's email") of a job whose posting ends (its `ends`) is first on the Questions page and
+  right after Urgent in Do now, its line naming the end in the computer's zone; within 24 hours of the end it is
+  Urgent on both, as a step due within 24 hours. Past the end, the run's checks close the
+  job (`track.py ends --apply`: posting closed, one line in the run report). Example: "Sign in to Acme's portal:
+  posting ends today 20:00".

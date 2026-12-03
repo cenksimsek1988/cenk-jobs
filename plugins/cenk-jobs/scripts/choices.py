@@ -42,7 +42,7 @@ Keys (default first):
                                              empty: all alone. Without the key: free_text, and send when
                                              APPLY_MODE=review (what a folder from before 0.35.0 did)
     CALENDAR        auto | self              Claude books slots and keeps the calendar, or only records the date
-    MAX_NEW_PER_RUN 30 | <n> | unlimited     postings one run takes into the funnel
+    MAX_NEW_PER_RUN 30 | <n> | unlimited     postings one run's full fit check takes (0.89.0: the cheap stages see all)
     SESSION_MODEL   sonnet | opus | haiku | (empty)   the model new sub-sessions start with; empty: sonnet
                                              (an essays round always takes the main session's model)
     STUDY_MODEL     main | sonnet            the model a study or practice session starts with: the main session's,
@@ -170,9 +170,11 @@ def problem(key, value):
     if key == "ASK_FIRST":
         bad = [s for s in value.split(",") if s.strip() and s.strip() not in STEPS]
         return f"ASK_FIRST takes {', '.join(STEPS)}, comma-separated: got {', '.join(bad)}" if bad else None
+    # Decimal digits only (0.89.0): isdigit() also takes a superscript such as "²", which int() refuses (a traceback).
     if key in ("LONG_SHOTS_PER_DAY", "WEAK_PER_DAY"):
-        return None if value.isdigit() else f"{key} is a number: got {value!r}"
-    return None if value == "unlimited" or value.isdigit() else f"MAX_NEW_PER_RUN is a number or unlimited: got {value!r}"
+        return None if value.isdecimal() else f"{key} is a number: got {value!r}"
+    return None if value == "unlimited" or value.isdecimal() else \
+        f"MAX_NEW_PER_RUN is a number or unlimited: got {value!r}"
 
 
 def value(env, key):

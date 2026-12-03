@@ -590,6 +590,68 @@ def no_answer(job, entry, today, others=()):
         return False
 
 
+# --- the posting's end (0.89.0) ---------------------------------------------------------------------------------------
+# A job's "ends": the day or time its posting closes (an ISO date, or a date-time with its offset). A sign-in ask of a
+# job that ends (SIGN_IN_TASKS task items, a click to-do, a sign-in wait) is first on the Questions page and in Do
+# now, its line naming the end; within ENDS_URGENT of it Urgent (RULES/urgent.md); past it, the job closes
+# (track.py ends --apply). Times are the computer's zone: the plugin has no zone setting.
+SIGN_IN_TASKS = ("sign-in", "sign-up")
+ENDS_URGENT = datetime.timedelta(hours=24)
+# A click to-do that is a sign-in: its text names one. Example: "Sign in to Acme's portal", "Log in on Workday",
+# "Create the account on Greenhouse"; never "Click confirm in Acme's email".
+SIGN_IN_TEXT = re.compile(r"(?i)\b(?:sign(?:ing)?[ -]?(?:in|up|on)|log(?:ging)?[ -]?(?:in|on)"
+                          r"|create (?:an |the |your )?account)\b")
+
+
+def sign_in_todo(todo):
+    """True for a to-do that is a sign-in ask: a click (or a to-do of a sign-in kind) whose text names a sign-in."""
+    if not isinstance(todo, dict):
+        return False
+    kind = todo.get("kind") or "todo"
+    return kind in SIGN_IN_TASKS or kind == "click" and bool(SIGN_IN_TEXT.search(str(todo.get("text") or "")))
+
+
+def ends_at(job):
+    """(the end as a time in the computer's zone, whether it names a time of day) of a job's "ends", or None: none, or
+    one that is no ISO date or date-time. A date alone ends at the end of that day. Example: "2026-12-04T20:00+01:00"
+    -> (20:00 that day in Rome, True); "2026-12-04" -> (23:59 local, False)."""
+    raw = str((job or {}).get("ends") or "").strip()
+    if not raw:
+        return None
+    try:
+        if ISO_DATE.fullmatch(raw):
+            day = datetime.date.fromisoformat(raw)
+            return datetime.datetime.combine(day, datetime.time(23, 59)).astimezone(), False
+        return datetime.datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(), True
+    except (ValueError, OverflowError):
+        return None
+
+
+def ends_text(end, now):
+    """The end as an ask's line names it: "today 20:00", "tomorrow 09:30", "2026-12-07 20:00", a date alone without
+    its time ("today"). end: ends_at's pair; now: an aware time."""
+    at, timed = end
+    days = (at.date() - now.astimezone().date()).days
+    word = "today" if days == 0 else "tomorrow" if days == 1 else at.date().isoformat()
+    return f"{word} {at:%H:%M}" if timed else word
+
+
+def ends_kind(end, now):
+    """"past" once the end passed, "urgent" within ENDS_URGENT of it, else "soon"."""
+    left = end[0] - now
+    return "past" if left.total_seconds() <= 0 else "urgent" if left <= ENDS_URGENT else "soon"
+
+
+def sign_in_asks(job, tasks):
+    """A job's open sign-in asks: the open task items of SIGN_IN_TASKS that name it (tasks: QUESTIONS' questions
+    object), its click to-dos that are a sign-in (sign_in_todo), its sign-in wait (account-needed). Example:
+    ["t-sign-in-to-acme", "to-do 2", "account-needed"]."""
+    out = [qid for qid, q in (tasks or {}).items() if isinstance(q, dict) and q.get("kind") == "task"
+           and q.get("status") == "open" and q.get("task") in SIGN_IN_TASKS and job.get("id") in (q.get("jobs") or [])]
+    out += [f"to-do {n}" for n, t in enumerate(job.get("todo") or [], 1) if sign_in_todo(t)]
+    return out + (["account-needed"] if job.get("status") == "account-needed" else [])
+
+
 def process_owner(pipeline, job_id):
     """The id of the job whose PIPELINE entry holds this job's process: the job its same_as names (text), else its
     own (0.86.0). Example: J2 {"same_as": "J1"} -> "J1"."""

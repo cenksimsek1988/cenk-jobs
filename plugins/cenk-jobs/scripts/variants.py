@@ -18,7 +18,10 @@ python -I variants.py funnel <result>    log one run's funnel numbers from the w
                                          fit_stops, quick_ran, quick_stops, ...}). After track.py sync logged the
                                          same run's row (the newest funnel row, of today, with the result's
                                          fit_runs and quick_runs) it adds no second row, writes nothing and says
-                                         so; anything else appends a full row
+                                         so; anything else appends a full row. 0.89.0: counts with a "cascade"
+                                         part (the model stages) also log one row a stage, b-model, c-model, d
+                                         and e, while the run is open (cascade.py); example: "cascade rows
+                                         logged: b-model, c-model, d, e"
 python -I variants.py order              "employer-first" or "fit-first" for this person: the check that stops the
                                          most employers per token runs first. Stops from the funnel rows, tokens per
                                          employer from this computer's transcripts (token_report.py); each starts
@@ -48,6 +51,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import cascade  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
@@ -519,7 +523,9 @@ def main():
             sys.exit(f"variants.py funnel: {args[1][:80]} is not a readable JSON file")
         result = result.get("result", result) if isinstance(result, dict) else result
         now = datetime.datetime.now().replace(microsecond=0).isoformat()
+        stages = None  # 0.89.0: the model stages' counts (cascade), in the counts of either form
         if isinstance(result, dict) and isinstance(result.get("fit_ran"), int):
+            stages = result.get("cascade")
             # The counts a --script run returns (0.52.0): its companies do not fit a notification.
             if not isinstance(result.get("fit_stops"), int):
                 sys.exit("these counts come from a run script older than 0.52.0 (no fit_stops): its fit results are "
@@ -529,6 +535,7 @@ def main():
                    "quick_stops": int(result.get("quick_stops") or 0)}
         elif isinstance(result, list) and all(isinstance(r, dict) for r in result):
             # 0.64.0: the list ends with the run's counts (counts: true), which is no employer.
+            stages = next((r.get("cascade") for r in result if r.get("counts") is True), None)
             result = [r for r in result if r.get("counts") is not True]
             row = {"time": now, "step": "funnel", "result": "ok",
                    "fit_runs": sum(1 for r in result if r.get("fit_ran")),
@@ -538,6 +545,9 @@ def main():
         else:
             sys.exit("the workflow's result is a list of companies (or {\"result\": [...]}), or the counts of a "
                      "--script run")
+        logged = cascade.log_workflow(env, stages) if isinstance(stages, dict) else []
+        if logged:
+            print(f"cascade rows logged: {', '.join(logged)}")
         if logged_by_sync(rows, row):
             return
         with open(log_path, "a", encoding="utf-8", newline="\n") as fh:

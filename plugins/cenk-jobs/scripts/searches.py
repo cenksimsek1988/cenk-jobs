@@ -29,6 +29,12 @@ python -I searches.py add "<site>" "<terms>" source=<kind> board=<name> [place="
                                                                                  board (job-boards.eu.greenhouse.io,
                                                                                  jobs.eu.lever.co), read from its EU
                                                                                  API
+python -I searches.py add "<site>" --generated [key=value ...]                   a row whose terms the master record
+                                                                                 gives (0.89.0, terms --generate's, each
+                                                                                 on by auto), none asked; no term from
+                                                                                 the record: one line, exit 1, nothing
+                                                                                 written. Example: add "Mercor"
+                                                                                 --generated alert=no (an agent row)
 python -I searches.py import <profile.json>                                      rows from a profile: {"linkedin":
                                                                                  [{location, remote, queries}],
                                                                                  "boards": [{source, board, site} or a
@@ -39,6 +45,79 @@ python -I searches.py rates                                                     
                                                                                  and the rate; then the rows with 20+
                                                                                  screened and no real fit, to ask the
                                                                                  person about
+python -I searches.py rates --terms [<id>]                                       per row and term (0.89.0), the jobs
+                                                                                 found in the last 30 days: found, high,
+                                                                                 normal, long-shot, weak, and the skips
+                                                                                 by reason code and gap kind; a job with
+                                                                                 no found.term counts for its row, as
+                                                                                 "(no term)"
+python -I searches.py terms <id>                                                 a row's terms (0.89.0), one line each:
+                                                                                 its state (on, retired, removed), by
+                                                                                 whom (auto, person), since and why. The
+                                                                                 row's query stays its on terms, in
+                                                                                 order; a row with no terms reads as
+                                                                                 before: its query's terms on, by the
+                                                                                 person
+python -I searches.py terms <id> add "<term>" [by=auto reason="<why>"]           a term on: the person's (his add brings
+                                                                                 back a term he removed); by=auto: the
+                                                                                 plugin's, refused for a term he removed
+                                                                                 or one it retired in the last 90 days
+python -I searches.py terms <id> remove "<term>"                                 the person's removal: never generated or
+                                                                                 added by the plugin again; refused for
+                                                                                 the row's last term on (searches.py
+                                                                                 every <id> off turns the row off)
+python -I searches.py terms <id> retire "<term>" reason="<why>"                  the plugin's: off, not generated again
+                                                                                 for 90 days; refused for a term he
+                                                                                 removed
+python -I searches.py terms <id>|--all --generate [--apply]                      each row's terms from the master record
+                                                                                 (the CV versions' titles split at the
+                                                                                 middle dot, the profile's past roles,
+                                                                                 skills by level and recency, the word
+                                                                                 forms engineer/developer, lead/team
+                                                                                 lead), shaped for the row's source and
+                                                                                 added to its terms within its budget: a
+                                                                                 page a term (Remote Rocketship,
+                                                                                 Remotive, Workable search 8 terms,
+                                                                                 Himalayas search 4), LinkedIn's OR
+                                                                                 query (200 characters), a board's or
+                                                                                 feed's title words (8), an agent row's
+                                                                                 role terms (5); never a term on, one
+                                                                                 the person removed or one retired in
+                                                                                 the last 90 days. A row that never had
+                                                                                 terms starts from ROLE_TERMS, less the
+                                                                                 terms the person removed on its
+                                                                                 source's rows. First line: "from the
+                                                                                 record: <n> role terms (...)", or
+                                                                                 "from the record: none". --all: every
+                                                                                 row not off, gone or an email alert;
+                                                                                 each of those one line ("search 6
+                                                                                 Acme: left out (off)"). Prints; --apply
+                                                                                 writes, each added term on by auto
+python -I searches.py refine [--apply]                                           after the fit results are recorded
+                                                                                 (0.89.0; the search skill and the run
+                                                                                 call it after track.py sync): a term
+                                                                                 with a high or normal fit in 30 days
+                                                                                 stays; one with 10 or more graded and
+                                                                                 none high or normal is retired by auto
+                                                                                 and the row's next generated term takes
+                                                                                 its place: 'terms: search 12 "go
+                                                                                 developer" retired (11 graded, no good
+                                                                                 fit; mostly seniority) -> "go engineer"
+                                                                                 added' (a row's last term with no other
+                                                                                 to try is kept, said so). A title word
+                                                                                 in 5 or more postings skipped in 30
+                                                                                 days for one gap kind (domain, scope,
+                                                                                 stack, seniority), in no high or normal
+                                                                                 fit's title, no word of a row's terms,
+                                                                                 ROLE_TERMS or the record's roles and
+                                                                                 skills, no stop word, none the need or
+                                                                                 no rule matches, becomes a learned "no"
+                                                                                 title rule, at most 3 a run: 'title
+                                                                                 rule learned: "sales" (6 skips in 30
+                                                                                 days, domain)'. Each line goes into the
+                                                                                 run's report as printed; none: "refine:
+                                                                                 no change". Without --apply nothing is
+                                                                                 written
 python -I searches.py list                                                       one line per search (a LinkedIn row's
                                                                                  place id: "| geo <id>"; a held title:
                                                                                  | held: "<title>" since <date>)
@@ -62,15 +141,24 @@ python -I searches.py due [--json] [--all]                                      
                                                                                  due row: its "held:" line too
 python -I searches.py scope-ok <id>                                              keep a row outside the scope: the
                                                                                  person said so
-python -I searches.py query <id> "<terms>"                                       a row's terms, replaced; example: a
+python -I searches.py query <id> "<terms>" [by=auto reason="<why>"]               a row's terms, replaced; example: a
                                                                                  Remote Rocketship title with no page
-                                                                                 left out
+                                                                                 left out. 0.89.0: each term it leaves
+                                                                                 out is removed by the person (never
+                                                                                 generated or added by the plugin
+                                                                                 again), each new one on, by him;
+                                                                                 by=auto (suggest's commands): left out
+                                                                                 is retired, new is on by auto, and a
+                                                                                 term he removed is refused
 python -I searches.py sites [--add]                                              the sites of the tracker's jobs that
                                                                                  have no saved search, most jobs first;
                                                                                  --add: a script row for each employer
                                                                                  whose job links are on a board the
-                                                                                 script reads, named by the employer
-python -I searches.py fail <id> <code>                                           a script search's board answered with
+                                                                                 script reads, named by the employer,
+                                                                                 its terms ROLE_TERMS, or with none set
+                                                                                 the master record's (0.89.0, terms
+                                                                                 --generate's, on by auto)
+python -I searches.py fail <id> <code>                                          a script search's board answered with
                                                                                  an error; two 404s in a row make it
                                                                                  "gone": no longer due, listed with it
 python -I searches.py every <id|source> <days|off>                               how often a row (or every row of a
@@ -111,14 +199,21 @@ python -I searches.py suggest [--days <n>] [--from <dir>]                       
                                                                                  scope's remote regions the rows lack;
                                                                                  prints the query and add commands,
                                                                                  changes nothing (the person's yes
-                                                                                 first); --from: saved pages
+                                                                                 first; its query commands say by=auto:
+                                                                                 a title it drops is retired, never
+                                                                                 removed by him); --from: saved pages
                                                                                  (rocketship-<country>-<title>.html)
 python -I searches.py rules [--write]                                            the title rules in use (SEARCH_RULES,
                                                                                  default apply/search-rules.json),
                                                                                  checked: their keys, or why they
                                                                                  cannot be read; --write: the default
                                                                                  (templates/search-rules-example.json)
-                                                                                 when there is no file yet
+                                                                                 when there is no file yet. Then each
+                                                                                 learned rule (refine, 0.89.0): 'learned:
+                                                                                 "sales" (domain, 6 skips in 30 days,
+                                                                                 2026-12-03)', or removed by the person
+python -I searches.py rules remove "<word>"                                      a learned title rule out of "no", kept
+                                                                                 as removed: never learned again
 python -I searches.py done <id> found=<n>                                        record that a search was read, and
                                                                                  how many postings it found (found= is
                                                                                  needed: 0 when none)
@@ -139,6 +234,8 @@ SEARCHES, else searches.json beside TRACKER; every write goes through recordlib.
 add also takes note="<text>". Example: searches.py add "Acme careers" "engineering" alert=no note="no alert offered, 2026-11-13"
 Example: searches.py add LinkedIn "Backend engineer, remote" alert=yes gmail="from:jobalerts-noreply@linkedin.com newer_than:2d"
 """
+import argparse
+import copy
 import datetime
 import json
 import os
@@ -150,6 +247,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
+import searchterms as stt  # noqa: E402
 from trackerlib import flat_jobs, held_titles, route_key, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
 
@@ -176,12 +274,51 @@ if "--today" in args:
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
                                "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe", "set",
-                               "no-page"):
+                               "no-page", "terms", "refine"):
     sys.exit(cli.usage(__doc__, __file__))
 for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(errors="replace")
+
+
+class Usage(argparse.ArgumentParser):
+    """A 0.89.0 command's arguments: a wrong call ends in the command's usage lines, exit 2."""
+
+    def error(self, message):
+        print(cli.usage(__doc__, __file__), file=sys.stderr)
+        sys.exit(2)
+
+
+def parsed(argv, *spec, flags=()):
+    """argv read by argparse: spec the positionals as (name, nargs), flags the store_true options."""
+    p = Usage(prog="searches.py", add_help=False, allow_abbrev=False)
+    for name, nargs in spec:
+        p.add_argument(name, nargs=nargs)
+    for flag in flags:
+        p.add_argument(flag, action="store_true")
+    return p.parse_args(argv)
+
+
+def wrong():
+    Usage().error("")
+
+
 env = jsenv.load(env_arg, __file__)
+today = datetime.date.fromisoformat(as_of) if as_of else datetime.date.today()
+if args[0] == "rules" and args[1:2] == ["remove"]:
+    # rules remove "<word>" (0.89.0): a learned title rule out of "no", kept as removed: never learned again.
+    word = parsed(args[2:], ("word", None)).word
+    try:
+        raw, rules_at = stt.read_rules(env)
+    except stt.Fault as problem:
+        sys.exit(str(problem))
+    if raw is None:
+        sys.exit(f"no title rules at {recordlib.shown(env, rules_at)}: no learned rule to remove")
+    if not stt.unlearn(raw, stt.key(word), today.isoformat(), "person"):
+        sys.exit(f'no learned title rule "{stt.key(word)}" (searches.py rules lists them)')
+    recordlib.write_file(rules_at, stt.rules_text(raw))
+    print(f'removed: the learned title rule "{stt.key(word)}": out of "no", never learned again')
+    sys.exit(0)
 if args[0] == "rules":
     # The person's title rules (0.48.0), checked as collect_postings.py reads them; --write puts the default in place
     # once (seen 23 Nov: no rules file existed, so no title rule ran and every row's terms filtered its titles).
@@ -189,29 +326,36 @@ if args[0] == "rules":
     import collect_postings as cp
     rules_path = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply",
                                                                                        "search-rules.json")
+    seen = recordlib.shown(env, rules_path)
     if "--write" in args[1:]:
         template = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates",
                                                  "search-rules-example.json"))
         if os.path.isfile(rules_path):
-            print(f"{rules_path} exists: left as it is")
+            print(f"{seen} exists: left as it is")
         elif not os.path.isfile(template):
             sys.exit(f"the default title rules are missing from the plugin ({template}): reinstall it")
         else:
             os.makedirs(os.path.dirname(rules_path), exist_ok=True)
             shutil.copyfile(template, rules_path)
-            print(f"wrote {rules_path}: the default title rules (templates/search-rules-example.json)")
+            print(f"wrote {seen}: the default title rules (templates/search-rules-example.json)")
     if not os.path.isfile(rules_path):
-        sys.exit(f"no title rules at {rules_path}: every row's terms filter its titles (searches.py rules --write)")
+        sys.exit(f"no title rules at {seen}: every row's terms filter its titles (searches.py rules --write)")
     have = cp.title_rules(env)  # exits naming the problem when a value is no regular expression
     keep = (env.get("ROW_TERMS") or "").strip().lower() == "filter"
-    print(f"{rules_path}: {', '.join(k for k in cp.RULE_KEYS if k in have) or 'no rule'}; "
+    print(f"{seen}: {', '.join(k for k in cp.RULE_KEYS if k in have) or 'no rule'}; "
           + ("ROW_TERMS=filter: every row's terms filter its titles" if keep
              else "need is set: a searching row's terms only search" if "need" in have
              else "no need: every row's terms filter its titles"))
+    try:
+        raw = stt.read_rules(env)[0]
+    except stt.Fault as problem:
+        sys.exit(str(problem))
+    for e in stt.learned(raw):  # 0.89.0: the rules refine learned, and those the person removed
+        print(f'learned: "{e["word"]}" ({e.get("reason", "?")}, {e.get("count", "?")} skips in {stt.WINDOW} days, '
+              f'{e.get("date", "?")})' + (f": removed by the person {e['removed']}" if e.get("removed") else ""))
     sys.exit(0)
 PATH = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
 PATH = os.path.normpath(PATH)
-today = datetime.date.fromisoformat(as_of) if as_of else datetime.date.today()
 
 
 BASE = ""
@@ -363,6 +507,43 @@ rows = data["searches"]
 # A blocked source, held until the person fixes it or says skip (0.50.3; seen 27 Nov: LinkedIn answered 429 on every
 # row, and each run tried it again). Example: {"linkedin": {"cause": "429 on every page", "since": "2026-11-27"}}.
 holds = data.get("holds") if isinstance(data.get("holds"), dict) else {}
+
+
+def record_terms():
+    """searchterms.record_terms, a master record that cannot be read ending in its one line."""
+    try:
+        return stt.record_terms(env)
+    except stt.Fault as problem:
+        sys.exit(str(problem))
+
+
+def from_line(made):
+    counts = ", ".join(f"{k} {n}" for k, n in made["counts"].items())
+    if not made["roles"] and not made["skills"]:
+        return f"from the record: none ({counts})"
+    return f"from the record: {len(made['roles'])} role terms, {len(made['skills'])} skills ({counts})"
+
+
+def generate_into(row, made):
+    """The generated terms added to the row (searchterms.generated, after seeded: ROLE_TERMS first for a row with no
+    terms of its own), each on by auto; one line each, or one saying nothing was added."""
+    removed = stt.removed_terms(rows, row.get("source"))
+    stt.seeded(row, terms(env.get("ROLE_TERMS")), today.isoformat(), removed)
+    head = f"search {row['id']} {row['site']} ({stt.shape_of(row)[2]})"
+    adds = stt.generated(row, made, today, removed=removed)
+    for term, why in adds:
+        stt.change(row, term, "on", "auto", f"generated: {why}", today.isoformat())
+    return [f'{head}: + "{term}" ({why})' for term, why in adds] or [f"{head}: nothing to add "
+                                                                     f"({len(stt.live(row))} terms on)"]
+
+
+def row_by_id(rid):
+    row = next((r for r in rows if str(r["id"]) == str(rid)), None)
+    if row is None:
+        sys.exit(f"no search {rid}; see searches.py list")
+    return row
+
+
 cmd = args[0]
 if cmd == "release" and len(args) == 3:
     # A held title (0.88.0): its count from 0, fetched again at the next run.
@@ -427,7 +608,13 @@ elif cmd == "release":
         save(data)
         print(f"released: {args[1]}: its searches are due again")
 elif cmd == "add":
-    if len(args) < 4:
+    made_terms = "--generated" in args[2:]  # 0.89.0: its terms from the master record, none asked
+    if made_terms:
+        args.remove("--generated")
+        if len(args) < 2 or any("=" not in a for a in args[2:]):
+            wrong()
+        args.insert(2, "")
+    if len(args) < (3 if made_terms else 4):
         sys.exit(cli.usage(__doc__, __file__))
     extra = pairs(args[3:])
     alert = extra.get("alert", "").lower() == "yes"
@@ -446,16 +633,24 @@ elif cmd == "add":
         sys.exit(f"every is a number of days: got {extra['every']!r}")
     if extra.get("region") and (extra["region"] not in REGIONS or source not in ("greenhouse", "lever")):
         sys.exit(f"region is {', '.join(REGIONS)}, for a greenhouse or lever board: got {extra['region']!r}")
-    if source and not args[2].strip() and not env.get("ROLE_TERMS"):
+    if source and not args[2].strip() and not env.get("ROLE_TERMS") and not made_terms:
         sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
     next_id = max([r["id"] for r in rows], default=0) + 1
-    rows.append({"id": next_id, "site": args[1], "query": args[2], "alert": alert, "gmail": extra.get("gmail", ""),
-                 "every_days": int(extra.get("every") or (7 if source in WEEKLY else 1)), "added": today.isoformat(),
-                 "last_checked": "", "last_found": None, "method": "script" if source else "agent",
-                 **{k: extra[k] for k in ("note", "source", "board", "place", "employer", "mode", "tech", "tag", "region")
-                    if extra.get(k)}})
+    new_row = {"id": next_id, "site": args[1], "query": args[2], "alert": alert, "gmail": extra.get("gmail", ""),
+               "every_days": int(extra.get("every") or (7 if source in WEEKLY else 1)), "added": today.isoformat(),
+               "last_checked": "", "last_found": None, "method": "script" if source else "agent",
+               **{k: extra[k] for k in ("note", "source", "board", "place", "employer", "mode", "tech", "tag", "region")
+                  if extra.get(k)}}
+    said = []
+    if made_terms:
+        made = record_terms()
+        said = [from_line(made)] + generate_into(new_row, made)
+        if not stt.live(new_row):
+            sys.exit(f"no term from the record for {args[1]} (no CV version title, past role or skill gives one, and "
+                     f'no ROLE_TERMS): nothing written; searches.py add "{args[1]}" "<terms>" ... names them')
+    rows.append(new_row)
     save(data)
-    print(next_id, args[1], args[2])
+    print("\n".join(said + [f"{next_id} {args[1]} {new_row['query']}"]))
 elif cmd == "import":
     # A profile in the search experiment's shape: {"linkedin": [{location, remote, queries}], "boards": [{source,
     # board, site|employer} or the path of a JSON list of them], "feeds": [names]}. A row already saved is kept.
@@ -513,6 +708,26 @@ elif cmd == "import":
             row_of(feed, "", source=feed, mode="remote")
     save(data)
     print("\n".join(added + [f"{len(added)} searches added"]))
+elif cmd == "rates" and "--terms" in args:
+    # Per row and term (0.89.0): the jobs found in the last 30 days by the term that found them (found.term).
+    opts = parsed(args[1:], ("id", "?"), flags=("--terms",))
+    pick = rows if opts.id is None else [row_by_id(opts.id)]
+    st = jobstore.open(env)
+    stat = stt.stats(st.jobs("all"), lambda j: st.held_prep(j, True), today)
+    since = (today - datetime.timedelta(days=stt.WINDOW)).isoformat()
+    print(f"the jobs found since {since} ({stt.WINDOW} days), by the term that found them; one with no found.term "
+          'counts for its row as "(no term)"')
+    for r in pick:
+        sid, entries = str(r["id"]), stt.states(r)
+        on = [k for k, e in entries.items() if e["state"] == "on"]
+        more = sorted(t for s, t in stat if s == sid and t and t not in on)
+        keys = on + more + ([""] if (sid, "") in stat else [])
+        if not keys:  # no term of its own (ROLE_TERMS) and no job found
+            print(f"{sid} {r['site']} | (ROLE_TERMS) | no job found")
+        for k in keys:
+            label = f'"{k}" ({entries[k]["state"]})' if k in entries else f'"{k}" (no term of the row)' if k \
+                else "(no term)"
+            print(f"{sid} {r['site']} | {label} | {stt.line(stat.get((sid, k)) or stt.counter())}")
 elif cmd == "rates":
     # Real fits only (the funnel's high or normal grade), never a cheaper judge's: a row's rate is real fits per
     # posting the funnel screened. ASK_AFTER screened with no fit is a question for the person, never dropped alone.
@@ -642,19 +857,22 @@ elif cmd == "set":
     print(f"{hit[0]['id']} {hit[0]['site']}: geo {value}")
 elif cmd == "query":
     # query <id> "<terms>": the row's terms, replaced (comma-separated; a script row needs at least one, or ROLE_TERMS).
-    hit = [r for r in rows if len(args) == 3 and str(r["id"]) == args[1]]
+    # 0.89.0: through the terms' state (searchterms.replace): left out is removed by the person; by=auto (suggest's
+    # commands) retired. A held title (no_page) of a term left out has no count (0.88.0), held or not.
+    hit = [r for r in rows if len(args) >= 3 and str(r["id"]) == args[1]]
     if not hit:
         sys.exit('query takes a search id and its new terms: query <id> "<terms>"; see searches.py list')
+    how = pairs(args[3:])
+    if len(how) != len(args[3:]) or (how and (set(how) != {"by", "reason"} or how["by"] != "auto"
+                                               or not how["reason"].strip())):
+        wrong()  # 0.89.0: before, any word after the terms was refused in one line, exit 1
     if hit[0].get("method") == "script" and not terms(args[2]) and not env.get("ROLE_TERMS"):
         sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
-    hit[0]["query"] = ", ".join(t.strip() for t in args[2].split(",") if t.strip())
-    kept = hit[0].get("no_page") if isinstance(hit[0].get("no_page"), dict) else {}
-    if kept:  # 0.88.0: a title the new terms leave out has no count, held or not; one they keep is counted as it was
-        left = {t: v for t, v in kept.items() if t in terms(hit[0]["query"])}
-        if left:
-            hit[0]["no_page"] = left
-        else:
-            hit[0].pop("no_page")
+    try:
+        stt.replace(hit[0], [t for t in args[2].split(",") if t.strip()], "auto" if how else "person",
+                    how.get("reason", "").strip(), today.isoformat())
+    except stt.Fault as problem:
+        sys.exit(f"search {hit[0]['id']}: {problem}: nothing written")
     save(data)
     print(f"{hit[0]['id']} {hit[0]['site']}: {hit[0]['query'] or '(ROLE_TERMS)'}")
 elif cmd == "suggest":
@@ -741,9 +959,12 @@ elif cmd == "suggest":
             known.setdefault(slug(t), []).append(r)
             words.setdefault(slug(t), t)
     counts = {}
+    # 0.89.0: a title the person removed from a Remote Rocketship row, or one retired in the last 90 days, is never
+    # suggested again (searchterms.blocked).
+    blocked = {k for r in rr for k, e in stt.states(r).items() if e["state"] != "on" and stt.blocked(e, today)}
     for j in fits:
         t = title_words(j.get("title", ""))
-        if t and slug(t) not in known:
+        if t and slug(t) not in known and stt.key(t) not in blocked:
             counts[t] = counts.get(t, 0) + 1
     wanted = sorted(counts, key=lambda t: -counts[t])
     probe = (boards or countries or ["europe"])[0]
@@ -777,8 +998,8 @@ elif cmd == "suggest":
         if not mine + new:
             print(f"off: search {r['id']}: none of its titles has a page")
             commands.append(f"searches.py every {r['id']} off")
-        elif new or drops[r["id"]]:
-            commands.append(f'searches.py query {r["id"]} "{", ".join(mine + new)}"')
+        elif new or drops[r["id"]]:  # 0.89.0: the plugin's change: a title it drops is retired, never removed
+            commands.append(f'searches.py query {r["id"]} "{", ".join(mine + new)}" by=auto reason=suggest')
     for c, _ in add_countries:
         commands.append(f'searches.py add "Remote Rocketship {c.replace("-", " ").title()}" "{", ".join(titles)}" '
                         f"source=remoterocketship board={c} mode=remote" + (f" tech={tech}" if tech else ""))
@@ -787,6 +1008,130 @@ elif cmd == "suggest":
     unchecked = sum(1 for s, _ in pages.values() if s == "unchecked" or s.startswith("error"))
     print(f"{len(commands)} commands; nothing was changed: each waits for the person's yes"
           + (f"; {unchecked} pages not checked (run it again later)" if unchecked else ""))
+elif cmd == "terms":
+    # A row's terms, each with its state (0.89.0; searchterms.py's doc): listed, the person's add and remove, the
+    # plugin's retire, and the generator.
+    opts = parsed(args[1:], ("target", "?"), ("action", "?"), ("term", "?"), ("more", "*"),
+                  flags=("--all", "--generate", "--apply"))
+    more = pairs(opts.more)
+    if opts.generate:
+        if bool(opts.all) == bool(opts.target) or opts.action or opts.term or opts.more:
+            wrong()
+        targets = [r for r in rows if not (r.get("off") or r.get("gone") or r.get("alert"))] if opts.all \
+            else [row_by_id(opts.target)]
+        if not opts.all and targets[0].get("alert"):
+            sys.exit(f"search {targets[0]['id']} is an email alert: its terms are the alert's own")
+        made = record_terms()
+        said, added = [from_line(made)], 0
+        for r in rows if opts.all else ():
+            why = "an email alert" if r.get("alert") else "gone" if r.get("gone") else "off" if r.get("off") else ""
+            if why:
+                said.append(f"search {r['id']} {r.get('site') or ''}: left out ({why})")
+        for r in targets:
+            work = copy.deepcopy(r)
+            before = stt.live(work)
+            said += generate_into(work, made)
+            added += len(stt.live(work)) - len(before)
+            if opts.apply:
+                r.clear()
+                r.update(work)
+        if opts.apply and added:
+            save(data)
+        print("\n".join(said + [f"{added} terms added, each on by auto" if opts.apply else
+                                f"{added} terms to add; nothing written (--apply adds them, each on by auto)"]))
+        sys.exit(0)
+    if opts.all or opts.apply or not opts.target or opts.action not in (None, "add", "remove", "retire") \
+            or (opts.action is None) != (opts.term is None) \
+            or len(more) != len(opts.more) or (opts.action in (None, "remove") and more) \
+            or (opts.action == "retire" and (set(more) != {"reason"} or not more["reason"].strip())) \
+            or (opts.action == "add" and more and (set(more) != {"by", "reason"} or more["by"] != "auto"
+                                                   or not more["reason"].strip())):
+        wrong()
+    row = row_by_id(opts.target)
+    if opts.action is None:
+        entries = stt.states(row)
+        print(f"search {row['id']} {row['site']} ({stt.shape_of(row)[2]}): {len(stt.live(row))} terms on"
+              + ("" if entries else "; none of its own: it searches ROLE_TERMS"))
+        for k, e in entries.items():
+            print(f'{row["id"]} "{k}": {e["state"]}, by {e["by"]}' + (f", since {e['since']}" if e["since"] else "")
+                  + (f": {e['reason']}" if e["reason"] else ""))
+        sys.exit(0)
+    state = {"add": "on", "remove": "removed", "retire": "retired"}[opts.action]
+    by = "auto" if opts.action == "retire" or more.get("by") == "auto" else "person"
+    try:
+        done = stt.change(row, opts.term, state, by, more.get("reason", "").strip(), today.isoformat())
+    except stt.Fault as problem:
+        sys.exit(f"search {row['id']}: {problem}: nothing written")
+    if done:
+        save(data)
+    print(f'search {row["id"]} "{stt.key(opts.term)}": {state}, by {by}' + ("" if done else " already")
+          + f"; its query: {row.get('query') or '(ROLE_TERMS)'}")
+elif cmd == "refine":
+    # After the fit results are recorded (0.89.0; the searches.py docstring says what changes): a term's results in
+    # 30 days retire it or keep it; a title word behind 5 skips of one gap kind becomes a learned "no" title rule.
+    opts = parsed(args[1:], flags=("--apply",))
+    st = jobstore.open(env)
+    jobs = st.jobs("all")
+    prep_of = lambda j: st.held_prep(j, True)  # noqa: E731
+    stat = stt.stats(jobs, prep_of, today)
+    said, moved = [], False
+    try:
+        made = stt.record_terms(env)
+    except stt.Fault as problem:
+        made = {"roles": [], "skills": [], "counts": {}}
+        said.append(f"refine: no generated term: {problem}")
+    # The words no title rule is learned from: every row's terms before this run's changes, ROLE_TERMS, the record's
+    # roles and skills (a skill's name is never a word to drop).
+    keep = [t for r in rows for t in stt.live(r)] + terms(env.get("ROLE_TERMS")) + [t for t, _ in made["roles"]] \
+        + made["skills"]
+    for r in rows:
+        if r.get("off") or r.get("gone") or r.get("alert"):
+            continue
+        for term in stt.live(r):
+            c = stat.get((str(r["id"]), term))
+            if not c or c["high"] + c["normal"] or stt.graded(c) < stt.GRADED_MIN:
+                continue  # a good fit in 30 days, or too few graded to say: it stays
+            trial = copy.deepcopy(r)
+            # the term is on: never its own next; never one the person removed in a row of the source
+            nxt = stt.generated(trial, made, today, budget=False, removed=stt.removed_terms(rows, r.get("source")))
+            why = f"({stt.graded(c)} graded, no good fit; mostly {stt.mostly(c)})"
+            if stt.live(trial) == [term] and not nxt:
+                said.append(f'terms: search {r["id"]} "{term}" kept {why}: the row\'s last term, no other to try')
+                continue
+            if nxt:  # added first: the row never holds no term (searchterms.last)
+                stt.change(trial, nxt[0][0], "on", "auto", f'generated: {nxt[0][1]}; in place of "{term}"',
+                           today.isoformat())
+            stt.change(trial, term, "retired", "auto", stt.why_retired(c), today.isoformat())
+            r.clear()
+            r.update(trial)
+            moved = True
+            said.append(f'terms: search {r["id"]} "{term}" retired {why} -> '
+                        + (f'"{nxt[0][0]}" added' if nxt else "no untried term to add"))
+    learnt = False
+    try:
+        raw, rules_at = stt.read_rules(env)
+        if raw is None:
+            said.append(f"title rules: none at {recordlib.shown(env, rules_at)}: none learned (searches.py rules "
+                        "--write)")
+        else:
+            new, gone = stt.learn(raw, rows, jobs, prep_of, today, keep)
+            for word in gone:
+                stt.unlearn(raw, word, today.isoformat(), "person")
+                said.append(f'title rule removed by the person: "{word}" (taken out of "no"): never learned again')
+            for word, kind, n in new:
+                stt.add_rule(raw, word, kind, n, today.isoformat())
+                said.append(f'title rule learned: "{word}" ({n} skips in {stt.WINDOW} days, {kind})')
+            learnt = bool(new or gone)
+    except stt.Fault as problem:
+        said.append(f"title rules: {problem}: none learned")
+    if opts.apply:
+        if moved:
+            save(data)
+        if learnt:
+            recordlib.write_file(rules_at, stt.rules_text(raw))
+    print("\n".join(said or ["refine: no change"]))
+    if not opts.apply and (moved or learnt):
+        print("dry run: nothing written (searches.py refine --apply)")
 elif cmd == "discover":
     # Board discovery: links from web searches, one per line in a file (never typed into a command). A board the
     # script reads that has no row (gone or off rows included) is printed once; any other link is left out.
@@ -854,8 +1199,10 @@ elif cmd == "fail":
     print(row["id"], row["site"], f"gone since {row['gone']}: the board is not found" if row.get("gone")
           else f"answered {args[2]}; it stays due")
 elif cmd == "sites" and "--add" in args:
-    if not env.get("ROLE_TERMS"):
-        sys.exit("a script search needs terms (a title must hold one): set ROLE_TERMS in job-search.env first")
+    made = None if env.get("ROLE_TERMS") else record_terms()  # 0.89.0: no ROLE_TERMS: the record's terms
+    if made is not None and not made["roles"] and not made["skills"]:
+        sys.exit("a script search needs terms (a title must hold one): the master record gives none (searches.py "
+                 "terms --all --generate names what it read); set ROLE_TERMS in job-search.env first")
     jobs = jobstore.open(env).jobs("all")
     have = {(r.get("source"), r.get("board", "").lower()) for r in rows}
     added, excluded = [], {}
@@ -881,6 +1228,8 @@ elif cmd == "sites" and "--add" in args:
                      "last_found": None, "method": "script", "source": hit[0], "board": hit[1],
                      **({"region": hit[2]} if hit[2] else {}),
                      **({"place": env["PLACES"]} if env.get("PLACES") else {})})
+        if made is not None:
+            generate_into(rows[-1], made)
         added.append(f"{next_id} {rows[-1]['site']} | {hit[0]} {hit[1]}")
     save(data)
     print("\n".join(added + [f"{len(added)} script searches added"]))

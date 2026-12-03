@@ -11,7 +11,8 @@ Creates in the main folder:
                                (profilelib.py)
   CVs/versions/                one JSON per CV version; build_cv.py prints them to PDF into CVs/
   certificates/ diplomas/ portfolio/   the person's documents (portfolio: e.g. an architect's project catalogue)
-  job-applications/{pending,approved,rejected,not-applied}/   one folder per application
+  job-applications/{pending,no-answer,approved,rejected,closed,declined,not-applied}/   one folder per application;
+                               after a folder move (appview.moved) only not-applied/
   apply/targets.json, apply/pipeline.json, apply/letters/, apply/bodies/   tracker, hiring stages, cover letters
   career-records/employer-rules.json, apply/employer-checks.json   employer rules (defaults) and the person's checks
   career-records/interview-lessons/{technical,screening,roadmap}.md   interview study notes, empty (study only)
@@ -45,8 +46,18 @@ made = []
 # tracker or PIPELINE file: the migration renamed them away (0.81.0: the default-named files were made again).
 import jsenv  # noqa: E402
 import jobstore  # noqa: E402
+import appview  # noqa: E402
 ENV = jsenv.Env(os.path.join(home, "job-search.env")) if os.path.isfile(os.path.join(home, "job-search.env")) else None
 NEW = ENV is not None and jobstore.layout_of(ENV) == "new"
+
+
+def moved():
+    """appview.moved (check_setup.py's rule): a folder move ended here, so no stage folder is made but not-applied/
+    (0.89.0: before, each was made again on a second run). A key the store cannot take: read as before a move."""
+    try:
+        return ENV is not None and appview.moved(ENV)
+    except SystemExit:
+        return False
 
 
 def at(key, default):
@@ -62,7 +73,7 @@ for path in (at("DOCUMENTS_INBOX_DIR", "documents-inbox"), at("RECORDS_DIR", "ca
              at("LETTERS_DIR", os.path.join("apply", "letters")),
              at("LETTER_BODIES_DIR", os.path.join("apply", "bodies")),
              *(os.path.join(at("APPLICATIONS_DIR", "job-applications"), s)
-               for s in ("pending", "no-answer", "approved", "rejected", "closed", "declined", "not-applied"))):
+               for s in (() if moved() else appview.STAGES) + ("not-applied",))):
     if not os.path.isdir(path):
         os.makedirs(path)
         made.append(path)

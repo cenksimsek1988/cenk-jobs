@@ -1130,6 +1130,12 @@ def lookup(env, name, facts=True, history=False, employers=None):
     return out
 
 
+def check_inputs(env):
+    """(rules, the summary's employers): what employer.py check reads once for every name, and the collector's stage
+    a by the same call (0.89.0). A file that cannot be read ends in its own line (SystemExit)."""
+    return rules(env), checks_file(env).get("employers", {})
+
+
 def check_view(env, name, rule_set=None, full=False, employers=None):
     """What employer.py check prints for a name: {name, match, matched, verdict, reasons, never_checked, checks, unknown,
     recheck, has_environment, possible}; full adds the environment finding and each check's history. A possible match with no
@@ -1165,6 +1171,21 @@ def check_view(env, name, rule_set=None, full=False, employers=None):
     if full:
         out["environment"] = environment_of(env, name, own={"employers": employers})
     return out
+
+
+def exclusion_note(view, rule_set):
+    """The note of a job whose employer is excluded (employer.py check --record, and the collector's stage a):
+    "employer excluded: " and the excluding categories' labels, or the category of the person's decision. Example:
+    "employer excluded: Defence"."""
+    labels = [r.split(": ", 1)[1].split(" (")[0] for r in view["reasons"] if r.startswith("exclude: ")]
+    for r in view["reasons"]:
+        decided = re.fullmatch(r"the person decided exclude on \S+(?: \(([^)]+)\))?", r)
+        if decided and not labels:
+            cat = decided.group(1) or ""
+            labels = [(rule_set["categories"].get(cat) or {}).get("label") or cat or "your decision"]
+        if r.startswith("held: ") and not labels:
+            labels = ["when screened"]  # a held exclusion (0.85.0): no check carries it
+    return "employer excluded: " + (", ".join(dict.fromkeys(labels)) or "the employer rules")
 
 
 def recheck_of(env, name, checks, rule_set):

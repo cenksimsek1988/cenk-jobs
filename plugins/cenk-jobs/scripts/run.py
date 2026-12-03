@@ -29,7 +29,10 @@ python -I run.py start <session id> by-hand|scheduled
 python -I run.py checks <session id>
     first (0.86.0) track.py no-answer --apply, logged as the step "no answer" ("2 moved"): each line of a job it moved
     and its count line ("J7: pending -> no-answer (last word 2026-11-01)", "no-answer: 1 moved"), nothing when none
-    moved; then the run's three checks, each logged as a step (shared list, needs, setup check):
+    moved; then (0.89.0) track.py ends --apply, logged as the step "posting ends" ("1 closed"): each line of a job
+    whose posting ended with its sign-in open, closed, and its count line ("J7: closed: the posting ended 2026-12-02
+    20:00 with its sign-in open", "ends: 1 closed"), nothing when none closed; then the run's three checks, each
+    logged as a step (shared list, needs, setup check):
     employer.py shared-update, a dry run. Per ask item, one line: "ask: <question> | questions.py add decision
     "..." employer="<name>" category=<category> detail="<fact>" source=<link>" ("..." stands for the question;
     the Questions page keeps one question an employer). An item with several changes names each one in the
@@ -67,7 +70,9 @@ python -I run.py turn <session id>
 python -I run.py finish <session id> ok|failed|stopped
     a run's end: usage.py log run <result>, token_report.py --days 1, variants.py count, records.py archive (the new
     layout only, 0.78.0; on the old layout no call and no line), records.py state --write, sessions.py unlock,
-    usage.py due. "run finished 21:40 (ok)"; "tokens: <the run's line of the token report>"; "counted: <a line of
+    usage.py due. "run finished 21:40 (ok)"; "tokens: <the run's line of the token report>"; the fit check's stages
+    from their usage-log rows (0.89.0, cascade.py), none without a row: "cascade: a 412>190 | b 190>120 | c 120>45 |
+    d 45>18 | e 18>6 (2 high)"; "counted: <a line of
     variants.py count>" per run counted; last "hand-off written; lock freed; usage report: ask|due|not due". A run
     with no start row has no token line: "run finished 21:40 (ok); no start row: no token line". The lock is another
     coordinator's by now: its refusal first, then the end row, the token line and the count as ever (the usage log is
@@ -138,6 +143,7 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import cascade  # noqa: E402  (the fit check's stages: their line in the run's end)
 import cost  # noqa: E402  (the coordinator's transcript: its finder and its verdict)
 import jobstore  # noqa: E402  (layout_of: the archive runs on the new layout only)
 import jsenv  # noqa: E402
@@ -192,6 +198,7 @@ SWEPT = re.compile(r"archive: (\d+) (?:job\(s\) (moved)(?: \(([^)]*)\))?|prep fi
                    r"(removed)(?:, [^:]*: (.*))?)")
 PAGE = "check: the page is behind the records: "
 MOVED = re.compile(r"\S+: (pending|no-answer) -> ")  # track.py no-answer's line of a job it moved (0.86.0)
+ENDED = re.compile(r"\S+: closed: the posting ended ")  # track.py ends' line of a job it closed (0.89.0)
 # Then "is behind the records: 2 file(s) -> ...", or "has no build record -> ...".
 QUESTIONS_PAGE = "check: the Questions page "
 
@@ -545,10 +552,27 @@ def no_answer(env, sid):
     logged(env, sid, "no answer", "ok", f"{sum(1 for ln in shown if MOVED.match(ln))} moved")
 
 
+def posting_ends(env, sid):
+    """The second call of checks (0.89.0): track.py ends --apply, logged as the step "posting ends" ("1 closed"): each
+    line of a job closed and its count line ("J7: closed: the posting ended 2026-12-02 20:00 with its sign-in open",
+    "ends: 1 closed"), the run report's lines; nothing when none closed."""
+    NOW["step"] = "posting ends"
+    res = call(env, "track.py", "ends", "--apply")
+    if res.returncode:
+        failed(env, "track.py", "ends --apply", res)
+        logged(env, sid, "posting ends", "failed")
+        return
+    shown = [ln for ln in lines_of(res) if ENDED.match(ln) or ln.startswith("ends: ") and ln != "ends: none to close"]
+    for ln in shown:
+        print(no_pay(ln))
+    logged(env, sid, "posting ends", "ok", f"{sum(1 for ln in shown if ENDED.match(ln))} closed")
+
+
 def checks(env, sid):
     if not lock(env, sid):
         return 1
     no_answer(env, sid)
+    posting_ends(env, sid)
     NOW["step"] = "shared list"
     ran, note = shared_list(env)
     logged(env, sid, "shared list", "ok" if ran else "failed", note)
@@ -679,6 +703,12 @@ def finish(env, sid, result):
             failed(env, "token_report.py", "--days 1", res, f"no line for the run of {began[:16]}")
         else:
             print("tokens: " + no_pay(mine[-1]))
+        try:  # 0.89.0: the fit check's stages, from their rows in the usage log
+            said = cascade.run_line(env, began)
+        except (OSError, ValueError) as fault:
+            said = unreadable(fault)
+        if said:
+            print(said)
     res = call(env, "variants.py", "count")
     if res.returncode:
         failed(env, "variants.py", "count", res)

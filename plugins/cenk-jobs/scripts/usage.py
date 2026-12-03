@@ -182,8 +182,8 @@ STAGES = ("pending", "no-answer", "approved", "rejected", "closed", "declined")
 
 # The steps a problem is counted by in a report; any other step word (run.py problem takes any two short words,
 # which may be a name) counts as "other", so no free text leaves the computer.
-PROBLEM_STEPS = ("run", "no answer", "shared list", "needs", "setup check", "gmail", "calendar", "sessions",
-                 "questions", "search", "screen", "plan", "apply", "prep", "folders", "dashboard")
+PROBLEM_STEPS = ("run", "no answer", "posting ends", "shared list", "needs", "setup check", "gmail", "calendar",
+                 "sessions", "questions", "search", "screen", "plan", "apply", "prep", "folders", "dashboard")
 
 
 def problem_counts(log):

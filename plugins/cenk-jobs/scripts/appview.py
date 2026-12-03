@@ -178,6 +178,14 @@ def moved_home(env):
         return False
 
 
+def moved(env):
+    """True where a folder move ended on the new layout (jobstore.layout_of "new" and moved_home): each job has its
+    fixed folder, so no stage folder is made or required but not-applied/. One rule for check_setup.py and
+    init_career_folder.py. Example: jobs.json and move-folders/move.done.json there -> True."""
+    import jobstore
+    return jobstore.layout_of(env) == "new" and moved_home(env)
+
+
 def keyed(job, layout="new"):
     """True when a row holds a valid "folder" on the new layout: its folder is that one, there or not (a reader
     never takes a stage folder for such a job; the build makes the folder again)."""

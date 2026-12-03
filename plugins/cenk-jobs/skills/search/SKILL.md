@@ -18,7 +18,8 @@ the tracker, and nothing is prepared or sent.
    most 10 pages and 60 texts, counted from their hand-backs; this session opens no LinkedIn page and saves each
    hand-back, `linkedin.py save`). Then
    `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last
-   finished run; the search file holds at most `MAX_NEW_PER_RUN` postings, the rest wait for the next run; a repost of a role
+   finished run; the search file holds every posting that passes the stages a, b and c, RULES.md "The fit check",
+   and the full check takes at most `MAX_NEW_PER_RUN` of them, the rest wait for the next run; a repost of a role
    already applied to or declined is left out and recorded `skipped`, `reposts.py`; it prints counts by source and
    by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
    read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
@@ -49,7 +50,8 @@ the tracker, and nothing is prepared or sent.
      <own id> search "Sign in to <site> in Chrome" why="signed out" task=sign-in link=<its sign-in page>`), in the
      run's first list to the person, not only in Problems; they sign in themselves (never a password, a code or a
      new account typed by Claude), then that source is read.
-   - Mercor is a source of its own (`../../references/sites/mercor.md`): its explore list in Chrome, an agent row.
+   - Mercor is a source of its own (`../../references/sites/mercor.md`): its explore list in Chrome, an agent row
+     made with its terms from the master record, none asked: `searches.py add "Mercor" --generated alert=no`.
    - Its lines for the session: "outside the scope" (from `searches.py due`): one question each on the Questions
      page, `questions.py add general "Turn off the saved search <site> (<place>)? It is outside your search scope."
      options="off:Turn it off|keep:Keep it"`; the answer runs `searches.py every <id> off` or `searches.py scope-ok
@@ -72,7 +74,8 @@ the tracker, and nothing is prepared or sent.
      in the tracker. Example: last check 6 Nov; the list reaches a posting of 5 Nov: stop there.
    - A browser last, only for a search nothing else covers: one tab for the whole sweep, navigated per page, closed
      at the end. Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
-   After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`.
+   After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`
+   and the term it searched, `found_term=<term>`; a link the person sends with `found_by=person`.
    A source an agent found that has no alert: check whether a script can read it (a public board API, a plain page);
    if so, add it as a script row (`searches.py add ... source=<kind> board=<name>`), so the script's share grows. A posting's date comes from the employer's board, since a job
    board's card dated this week is often a repost: `first_published` (Greenhouse), `publishedAt` (Ashby),
@@ -104,14 +107,19 @@ the tracker, and nothing is prepared or sent.
    <outDir>/search.json --lookup <outDir>/lookup.json --script <outDir>/run.js`, then the Workflow tool with
    `scriptPath` `<outDir>/run.js` (the args written in; it leaves out each excluded employer and names it; one jobs
    file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). The funnel: the
-   fit check and the cheap employer check (for a company with `quick: true`, from its lookup line) in the order
-   `variants.py order` gives; the full employer check only for one with `screen: true`; then the form answers, the
-   letter and the review. Then `track.py sync <journal>` (a fit's skip becomes `skipped` with its reason, an apply
+   model stages b-model, c-model and d (RULES.md, "The fit check"), then the fit check and the cheap employer check
+   (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
+   employer check only for one with `screen: true`; then the form answers, the letter and the review. Then
+   `track.py sync <journal>` with `--result <the workflow's result>` (saved as a JSON file; a fit's skip becomes
+   `skipped` with its reason, each model-stage drop the result names too, a waiting job keeps its answers, an apply
    `pending`; its `script check` lines are reported only and change no job: the review agent reviewed each one;
    many single changes by hand go in one `track.py set --file`; it logs the run's funnel row and prints the counts
    per grade and this run's jobs only, `--all` every pending job), `variants.py funnel <the workflow's result>` (after
-   that row it writes nothing: never a second row), and `employer.py recheck-running`
-   (RULES/employers.md, "Running applications").
+   that row it writes nothing: never a second row; it logs the model stages' rows, `cascade rows logged: b-model,
+   c-model, d, e`; a `cascade` problem names a stage a to d that dropped over 80% for one reason: check that stage's
+   rule on its examples), and `employer.py recheck-running` (RULES/employers.md, "Running applications").
+   Then `searches.py refine --apply`: each line it prints goes into the run report as printed, and nothing is
+   asked. Example: `title rule learned: "sales" (6 skips in 30 days, domain)`.
 5. Record every finding as found (`../../RULES/employers-judging.md`, "Recording a finding"). Postings that
    closed: `track.py set <id> closed`.
    Never skip a found posting as a weak fit by its title alone when the title is ambiguous (a contract or a

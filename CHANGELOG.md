@@ -6,6 +6,144 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.89.0] - 2026-12-03
+
+The fit check runs cheapest first: an excluded employer, the place and the title by script, then a cheap sift and a
+requirements check by model, and the full check last, at most `MAX_NEW_PER_RUN` a run. A saved search's terms are
+made from the master record for each source, each with its state, and what each term found retires it or keeps it
+and teaches title rules; the requirements stage's drops count as its term's skips. A sign-in ask of a posting that
+ends comes first, naming the end, and the run closes the job once the end passed.
+
+### Added
+
+- The fit check in stages, cheapest first (`scripts/cascade.py`, RULES.md "The fit check"): a, an employer the
+  records exclude (`employer.py check`'s rule, one call `employerlib.check_inputs`), left out before the run's limit
+  with code `employer-excluded`; b, the place of every finder's posting (script, agent, by hand, `track.py add
+  --file`): its labels, then its saved text's location lines and remote mode, in, out or unclear; c, the title: the
+  person's rules and, for a software profile (`work_languages`, or a programming language in the master record's
+  skills), a non-software engineering discipline (civil, mechanical, electrical, structural, chemical, HVAC) as a
+  no, never a long shot. Example: "Civil Engineer" from an agent, PLACES Rome, profile Rust and Go: left out,
+  `fit-hard`.
+- The model stages in `workflows/screen-and-prepare.js`: the sift (agent `cenk-jobs:sifter`, Haiku, one call per 50
+  postings: an unclear place in, out or unclear, the title go or no), the requirements check (agent
+  `cenk-jobs:requirements`, Sonnet at low effort, 10 a call: the requirement lines cut by script, at most 1,500
+  characters, against a short fit record; a hard gap drops), then the full check with the requirements check's
+  must-haves and gaps. Only a clear no drops.
+- `track.py sync <journal> --result <the workflow's result>` records exactly the drops the workflow returns
+  (`cascade.drops`: id, stage, reason, why) as fit skips (`fit-hard`, "fit: a hard gap: domain: load calculations
+  (requirements check)"); without `--result` it records none and says so in one line.
+- A posting that waits keeps its sift and requirements answers on its job (`stage_answers`, both layouts): the next
+  run asks neither again for 30 days (d's row: `reused`).
+- A funnel row a stage in the usage log (`event` cascade: run, stage a, b, c, b-model, c-model, d or e, in, out,
+  dropped by reason, three examples, a model stage's tokens by agent kind from the run's transcripts); `run.py
+  finish` prints `cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6 (2 high)`; a stage a to d that drops
+  over 80% of over 50 postings for one reason is one problem row (step `cascade`) with its examples and the fix
+  "check the <stage> rule's reason on these examples". `variants.py funnel` logs b-model, c-model, d and e: "cascade
+  rows logged: b-model, c-model, d, e".
+- `track.py add <id> "<employer>" "<title>" <link> found_by=person`: a link the person sends skips the place, title
+  and requirements stages, the repost check, the 30-day fit-skip cache and the employer's application limit; an
+  excluded employer still keeps it out, with one line ("your link stays out: K2 | Initech | Civil Engineer |
+  employer excluded: ...").
+- `found.term` (tracker `found_term`): the search term whose page returned the job, else the row's term its title
+  holds, else an agent's `found_term=<term>`. `ends` (both layouts): the posting's end date from its source's field,
+  its page's JSON-LD `validThrough`, else a date after "apply by", "closing date" or "deadline" in its text; a date or
+  a date-time with its offset. Both job schemas say both.
+- A saved search's terms each have a state (`terms` on the row: on, retired by the plugin, removed by the person,
+  with by, since and reason); `query` stays the live terms, and a row without `terms` reads as before.
+  `searches.py terms <id>` lists them; `terms <id> add|remove "<term>"` is the person's, `retire` the plugin's; a
+  term the person removed is never generated or added by the plugin again. Example: `searches.py terms 12 remove
+  "go developer"`.
+- `searches.py terms <id>|--all --generate [--apply]`: each row's terms from the master record (the CV versions'
+  titles split at the middle dot, the profile's past roles, skills by level and recency, the forms engineer/developer
+  and lead/team lead), shaped for the row's source within its budget (a page a term: Remote Rocketship, Remotive and
+  Workable search 8, Himalayas search 4; LinkedIn's OR query 200 characters; a board's title words 8; an agent row
+  5). First line: `from the record: 13 role terms, 3 skills (CV titles 2, past roles 2, skills 3)`. An alert, a row
+  off or gone: one line, `search 6 LinkedIn alert: left out (an email alert)`.
+- `searches.py add "<site>" --generated [key=value ...]`: a row whose terms come from the record, none asked.
+  Example: `searches.py add "Mercor" --generated alert=no`.
+- `searches.py rates --terms [<id>]`: per row and term, the jobs found in 30 days, their grades and skips by reason
+  code and gap kind; a requirements-stage drop counts with its stage's gap kind. Example: `1 Remotive | "go" (on) |
+  found 10 | ... | skipped 10: fit-hard 10; gaps domain 10`.
+- `searches.py refine [--apply]`, after the fit results (the search skill, after `employer.py recheck-running`): a
+  term with a high or normal fit stays; one with 10 or more graded and none is retired and the row's next generated
+  term added (`terms: search 12 "go developer" retired (11 graded, no good fit; mostly seniority) -> "go engineer"
+  added`), not generated again for 90 days; a title word in 5 or more skips of one gap kind becomes a learned `no`
+  rule (`title rule learned: "sales" (6 skips in 30 days, domain)`), at most 3 a run. `searches.py rules` lists the
+  learned rules; `rules remove "<word>"` takes one out for good.
+- `track.py ends [--apply]`: a job not sent whose posting's end (`ends`) passed with its sign-in ask open is closed
+  (posting closed), one line each; `run.py checks` runs it and logs the step "posting ends".
+- A sign-in ask (a sign-in or sign-up task item, a click to-do whose text names a sign-in, account-needed) of a job
+  with `ends` is first on the Questions page and in Do now, the soonest end first, its line naming the end (`Sign in
+  to Acme's portal: posting ends today 20:00`); within 24 hours of it Urgent on both pages (the Questions page's
+  `urgent` chip); past it, the page reads "posting ended".
+
+### Changed
+
+- `MAX_NEW_PER_RUN` (30) limits the full check, not the collector: the search file holds every posting that passes
+  a, b and c (`{"cascade": true, "companies": [...]}`), the full check takes the person's links first, then no gap,
+  then newest; the rest wait for the next run. The collector prints "45 postings for this run's fit stages; the full
+  check takes at most MAX_NEW_PER_RUN=30 of them, the rest wait for the next run"; without `--add` it names how many
+  new postings past the limit are not kept (they are in no tracker).
+- Stage c's row counts a LinkedIn remote posting with no text saved as waiting (`c 45>40 (5 wait)`), not as passed.
+- The person's title rules file reads a list value, its entries a regular expression or a learned rule `{"pattern":
+  "surveyor", "reason": "skipped 6 times"}`, as one rule.
+- `agents/fitter.md`: for a software profile (RULES.md, The fit check), a non-software engineering discipline is a
+  gap of kind domain, never a long shot.
+- `searches.py query <id> "<terms>"`: each term it leaves out is removed by the person; `by=auto reason=<why>` is
+  the plugin's form (a term left out retired, a removed one refused). `suggest` prints its query commands so.
+  Another word after the terms: exit 2 with the usage (was exit 1).
+- A row's last live term is never taken off (`terms remove`, `query <id> ""`): one line, exit 1, nothing written
+  (`"staff engineer" is the last term of search 2: a row with none searches ROLE_TERMS; searches.py every 2 off
+  turns the row off`); refine adds the next term before it retires the last. The plugin's add of a term it retired
+  within 90 days is refused; the person's is not.
+- A term the person removed on any saved row of a source is never generated for another row of it (one rule,
+  `searchterms.removed_terms`, in the seeding, the generator, refine's next term and `tune.py winner`). Example: "go
+  engineer" removed on RR Italy is not added to RR Spain; a Remotive row still gets it.
+- `tune.py winner --apply`: no term the person removed; a candidate row whose every term he removed is dropped
+  (`a remotive row (Remotive) left out: the person removed each of its terms`); added terms on by auto; the learned
+  title rules carried.
+- `searches.py sites --add` with no ROLE_TERMS: the record's terms. The setup skill asks for ROLE_TERMS only when the
+  record gives no term.
+- `searches.py rules` names its file relative to the folder (`apply/search-rules.json: ...`), as the other lines do.
+
+### Fixed
+
+- An agent's or a hand-added lead on site outside the person's places, with no remote stated, reached the fit check:
+  the place check ran only on postings a script found.
+- The postings the row's terms and places left out were counted nowhere: stage b's row counts them.
+- A `MAX_NEW_PER_RUN`, `LONG_SHOTS_PER_DAY` or `WEAK_PER_DAY` of digits that are no decimal digits (`²`) passed the
+  setting's check and ended `workflow_args.py` in a traceback: refused in one line.
+- An employer whose postings all wait for a later run got its screen (and a failure when the screen answered
+  nothing): no screen, no verify, no failure.
+- `track.py add --file` left an unreadable `ends` out silently: one line with the job's id.
+- `init_career_folder.py` after a folder move made every stage folder again: only not-applied/ now (appview.moved).
+- `check_setup.py` did not require no-answer/ before a folder move.
+- `track.py` imported subprocess a second time inside a function.
+- `track.py`'s usage: the `show` and `end <id> <reason>` lines start their descriptions in the usage column.
+
+### Tests
+
+- `# --- 0.89.0: the fit check, cheapest first ---`: 20 checks: stages a, b and c, the person's link, the limit at
+  the full check, `--out` without `--add`, a limit of no decimal digits, stage a's one call, a waiting LinkedIn
+  posting, the requirement lines, `ends`, `found.term`, the 80% row, the model stages on a stub agent (no model),
+  an employer whose postings all wait, `sync --result`, the funnel rows and the cascade line, the answers carried
+  and reused, the docs.
+- `# --- 0.89.0: generated search terms, the end date ---`: 28 checks: the four fixes; terms with their state,
+  add, remove, retire and query; the generator per source, its budgets, a removed term; `add --generated`; `rates
+  --terms`; refine (terms, 90 days, title rules); `tune.py winner`; the last term; the plugin's re-add; `rules`'
+  path; line widths; the end-date ask on the Questions page and Do now, `track.py ends`, urgent, a click to-do, the
+  order across a fall-back night; the docs; the page's rules by node.
+- `# --- 0.89.0: the two parts together ---`: 3 checks on one made-up run each: the collector's `found.term` and a
+  requirements-stage drop recorded by `sync --result`, read by `rates --terms` and refine (gap kind domain, the
+  title rule learned); the collector's `ends` ordering and naming the sign-in ask on both pages; a term removed on
+  one row of a source not generated for another.
+- Existing checks changed to the new behaviour: 0.34.1 (the collector's line and every posting in the search file),
+  0.46.2 (suggest's query commands with `by=auto reason=suggest`), 0.70.0 (`searches.py` opens the store 7 times:
+  `rates --terms` and refine). `tests/commands.py`: rows for `track.py add ...
+  found_by=person found_term=... ends=`, `set ... ends=`, `track.py ends --apply`, `searches.py terms`, `--generate`,
+  `add --generated`, `rates --terms`, `refine`, `rules remove`, `query ... by=auto`; a size in bytes is normalised
+  at any number of digits.
+
 ## [0.88.0] - 2026-12-02
 
 A run's problems are one row a cause, each with its fix, and what a run holds back is put where the person sees it.

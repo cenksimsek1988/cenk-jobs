@@ -90,9 +90,9 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 11. `run.py finish <own id> ok|failed|stopped`, one call, after the run's last record write: it logs the end,
     writes the hand-off, frees the lock (one left holds the next coordinator 30 minutes), prints the `problems:`
     and the `usage.py due` word ("Ending"). "Run finished at 21:40.", then the report's last line: its `tokens:`
-    line (after the end row, so the run is in its own report) and each `counted:` line. Its last: `hand-off
-    written; lock freed; usage report: not due`. Exit 1 (another coordinator took the lock meanwhile): the
-    end row is logged, no hand-off here, the lock stays theirs (`lock not held: ...`): say so in the report.
+    line (after the end row, so the run is in its own report), its `cascade:` line (RULES.md, "The fit check") and
+    each `counted:` line. Its last: `hand-off written; lock freed; usage report: not due`. Exit 1 (another
+    coordinator took the lock meanwhile): the end row is logged, no hand-off, the lock theirs: say so.
 
 `run.py` logs its own steps; each other step: `usage.py log <step> <ok|failed|stopped> "<note>"` (the dashboard
 header reads these rows). A `FAILED <script> <step>: <line>` line of `run.py`: that script failed or hit its limit
@@ -263,8 +263,8 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
 - Every run ends with `records.py state --write`, which `run.py finish` runs: `handoffs/job-search-coordinator.md`
   (the coordinator's hand-off, shared rules) from the records, at most 1,500 characters: what waits on the person,
   the next steps with employers, every open sub-session. A line is added by hand only for what no record holds.
-  An older `handoffs/coordinator.md` is read once by the next handoff check, like any other file there.
-- The run's report, in this order: what was sent; **Problems**: each line `run.py finish` printed under
+- The run's report, in this order: what was sent; the lines of `searches.py refine` and `run.py checks`'
+  `closed: the posting ended` lines, as printed; **Problems**: each line `run.py finish` printed under
   `problems:` (`Problems: none`), never folded into "the rest"; what waits on the person (Do now, their task items,
   open questions), each form held for their step with its link and "do it tonight, or it is filled again"; what is
   next; the links `DASHBOARD_URL`, `QUESTIONS_PAGE`. A funnel count says where the rest

@@ -98,6 +98,12 @@ ROWS = [
     # --- track.py ---
     R("track.py", ["add", "J9", "Zeta Labs", "Platform Engineer", "https://example.com/j9"], REC + (CL,), w=True),
     R("track.py", ["add", "--file", "{H}/in/search.json"], REC + (CL, "in/search.json"), w=True, f=2),
+    # 0.89.0: a link the person sent (found_by=person), the term that found a job, the posting's end date (a word
+    # for it is refused); a dropped link is the row above's case. On an event (closed) a word for ends is left out
+    # with one line, as a word for a date key is: no n there.
+    R("track.py", ["add", "J8", "Zeta Labs", "Data Engineer", "https://example.com/j8", "found_by=person",
+                   "found_term=data engineer", "ends=2026-12-31"], REC + (CL,), w=True, d=None, n=7),
+    R("track.py", ["set", "J3", "closed", "posting gone", "ends=2026-12-31T23:59:00+01:00"], (T, CL), w=True, d=None),
     R("track.py", ["role", "J1", "Lead Engineer"], (T, CL), w=True),
     # 0.88.0: the owner's answers of 2 Dec: set, brief, sync, logins.py set, sessions.py order and statusline.py with
     # their optional part left out do as before, their usage lines say so (the 0.88.0 section pins each); employer.py
@@ -126,6 +132,7 @@ ROWS = [
     R("track.py", ["outcome", "J1", "rejected", PAST], REC + (CL,), w=True, n=3),
     R("track.py", ["received", "J1", PAST], REC + (CL,), w=True, n=2),  # 0.86.0; J1 has a step: in PIPELINE
     R("track.py", ["no-answer", "--apply"], REC, w=True, d=None, bare=False),  # 0.86.0: no sent job moves here
+    R("track.py", ["ends", "--apply"], REC + (Q,), w=True, d=None, bare=False),  # 0.89.0: no job here ends
     R("track.py", ["show", "J1"], (T,)),
     R("track.py", ["get", "J1", "status"], REC + (L, Q)),
     R("track.py", ["queue"], REC + (L, Q, EC)),
@@ -229,6 +236,23 @@ ROWS = [
     R("searches.py", ["release", "2", "principal engineer"], (SR, CL), w=True,
       pre=[RR_ROW, ("searches.py", "no-page", "2", "2026-12-01T19:00:00", "principal engineer"),
            ("searches.py", "no-page", "2", "2026-12-02T19:00:00", "principal engineer")]),
+    # 0.89.0: a row's terms with their state, the generator (the made-up record gives the skill java alone: a board's
+    # title word, no role term), what each term found, refine and its learned title rules
+    R("searches.py", ["terms", "1"], (SR,)),
+    R("searches.py", ["terms", "1", "add", "rust engineer"], (SR, CL), w=True),
+    R("searches.py", ["terms", "1", "remove", "java engineer"], (SR, CL), w=True,  # not the row's last term
+      pre=[("searches.py", "terms", "1", "add", "rust engineer")]),
+    R("searches.py", ["terms", "1", "retire", "java engineer", "reason=no fit"], (SR, CL), w=True,
+      pre=[("searches.py", "terms", "1", "add", "rust engineer")]),
+    R("searches.py", ["terms", "1", "--generate"], (SR, MR), d=1),
+    R("searches.py", ["terms", "--all", "--generate", "--apply"], (SR, MR, CL), w=True, d=1),
+    R("searches.py", ["add", "Globex Board", "--generated", "source=greenhouse", "board=globex"], (SR, MR, CL), w=True),
+    R("searches.py", ["rates", "--terms", "1"], (SR, T), d=None, bare=False),
+    R("searches.py", ["refine"], (SR, T, MR, "apply/search-rules.json"), bare=False),
+    R("searches.py", ["refine", "--apply"], (SR, T, MR, CL, "apply/search-rules.json"), w=True, d=None, bare=False),
+    R("searches.py", ["rules", "remove", "sales"], ("apply/search-rules.json",), x=1, bare=False,
+      why="the made-up home's title rules hold no learned rule: one line, nothing written"),
+    R("searches.py", ["query", "1", "java developer", "by=auto", "reason=tune"], (SR, CL), w=True),
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),
@@ -789,7 +813,10 @@ def norm(text, home):
     # characters" in one case's slot and "100" in the next one's, whose number has one digit more: <n> for the one,
     # 99 kept for the other, so the BOM case failed now and then).
     text = re.sub(r"\b\d+ characters\b", "<n> characters", text)
-    # A size (3 digits or more): a BOM adds 3 bytes to a file, and a case folder's name its length to a path inside.
+    # A size in bytes, of any number of digits (0.89.0: a 98-byte file and its BOM case's 101: "98" kept in one slot,
+    # "<n>" in the other).
+    text = re.sub(r"\b\d+ bytes\b", "<n> bytes", text)
+    # Any other number of 3 digits or more: a case folder's name adds its length to a path inside.
     return re.sub(r"\b\d{3,}\b", "<n>", text)
 
 
@@ -1363,6 +1390,12 @@ SKILL_CALLS = [
       line=r"nothing was written\. Ask the person first|[Nn]o profile"),  # the permissions listed; a yes first
     K(SETUP, "career_view.py", "pay", "Rome", "--set", "50000 EUR"),
     K(SETUP, "tune.py", "start"),
+    # 0.89.0: the roles from the record; Mercor's agent row made from it (no role term in either state's record: its
+    # one line, nothing written); refine after the fit results
+    K(SETUP, "searches.py", "terms", "--all", "--generate"),
+    K(SEARCH, "searches.py", "add", "Mercor", "--generated", "alert=no", x={"first": 1, "old": 1},
+      line="no term from the record for Mercor"),
+    K(SEARCH, "searches.py", "refine", "--apply"),
 ]
 
 

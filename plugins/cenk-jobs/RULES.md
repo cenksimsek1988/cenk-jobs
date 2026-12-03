@@ -239,11 +239,28 @@ Never read a screenshot, in any browser: no `computer` with `screenshot` or `zoo
   wait about 60 s and reload once before calling it blocked; a challenge that asks for an action (a checkbox, a
   puzzle) is never answered. Example: a Himalayas page still loading after 20 s.
 
+## The fit check
+
+A found posting passes these stages, cheapest first (`scripts/cascade.py`); a stage drops only a clear no.
+- a, the employer (one the records exclude), b, the place, c, the title (the person's title rules; for a software
+  profile also a non-software engineering discipline: civil, mechanical, HVAC): `collect_postings.py`, no model. A
+  software profile: the fit settings name work languages, or the master record's skills hold a programming language.
+- b-model, c-model: unclear places and every title, one `sifter` call (Haiku) per 50; d: the requirement lines,
+  10 postings a `requirements` call; e: the full check (`fitter`), at most `MAX_NEW_PER_RUN` a run, no gap first,
+  then newest; the rest wait for the next run, keeping their b-model, c-model and d answers (not asked again).
+- `track.py sync <journal> --result <the workflow's result>` records each model-stage drop the result names.
+- A link the person sends (`track.py add <id> "<employer>" "<title>" <link> found_by=person`) skips the place, title
+  and requirements stages, the repost check, the 30-day fit-skip cache and the employer's application limit; an
+  excluded employer still keeps it out, with one line in the run's report.
+- One usage-log row a stage; `run.py finish` prints `cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6
+  (2 high)`. A `cascade` problem: a stage a to d dropped over 80% of over 50 postings for one reason; check that
+  stage's rule on its examples.
+
 ## Cost
 
 - A subagent in any cenk-jobs session is one of the plugin's own agents (`cenk-jobs:applier`, `reader`, `fitter`,
-  `former`, `writer`, `reviewer`, `screener`, `checker`, `verifier`), never `general-purpose`, `Explore` or another
-  kind.
+  `sifter`, `requirements`, `former`, `writer`, `reviewer`, `screener`, `checker`, `verifier`), never
+  `general-purpose`, `Explore` or another kind.
   Work with no agent of its own runs as a script or a sub-session on `SESSION_MODEL`, or in a scheduled run's own
   session (/cenk-jobs:coordinate, "Pieces"). Example: one general-purpose agent on Opus cost about 567k W.
 - A long context is re-read on every turn: 68% of the measured cost was cache reads. Keep a session to its piece

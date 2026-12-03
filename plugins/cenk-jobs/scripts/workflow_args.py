@@ -27,6 +27,10 @@
         lists none): one line, exit 1, no args.json.
         --lookup: employer_lookup.py --out's file: "exclude" leaves the employer out, "undecided"
         passes it with quick and its lookup line.
+        A collector's search file (cascade: true, 0.89.0) also gives cascade (each posting's id, title, date,
+        location lines, unclear place and requirement lines, or person; the person's places, the roles sought, the
+        short fit record) and fitLimit (MAX_NEW_PER_RUN; none when unlimited): the workflow's model stages and the
+        full check's limit. A list run gets neither.
     workflow_args.py --search <file> --list [--fit-model sonnet|opus|opus-max] [--script <run.js>]
         --list: a list run (APPLY=list: the fit check only; no letters, no drafts, each step's own model); --fit-model:
         the fit check's model for this run; --script: also the run script, the workflow's own text with these args
@@ -162,6 +166,55 @@ def draft_answers(env):
         return False
 
 
+def cascade_args(env, found, passed, fit):
+    """The model stages' args (0.89.0, A.cascade): each posting of an employer the run passes (not screen_only) as
+    {id, company, title, date, location (its label and its text's location lines), place "unclear" (the collector's
+    stage b could not tell), requirements (cascade.requirement_lines of its saved text), answers (the search file's:
+    the stages' answers of a run it waited in)}, a link the person sent as
+    {id, company, title, date, person: true} alone; the person's places and remote regions (collect_postings.py's,
+    one rule), the roles sought in one line (ROLE_TERMS and the saved searches' terms, at most 12), the short fit
+    record (cascade.fit_short) and whether the profile is a software one (the discipline rule)."""
+    import cascade
+    import collect_postings as cp
+    from trackerlib import terms
+    names = {e["name"] for e in passed if not e.get("screen_only")}
+    postings = []
+    for c in found:
+        if c.get("name") not in names:
+            continue
+        for j in c.get("jobs") if isinstance(c.get("jobs"), list) else []:
+            if not isinstance(j, dict) or not j.get("id"):
+                continue
+            item = {"id": str(j["id"]), "company": c["name"], "title": str(j.get("title") or "")[:160],
+                    "date": str(j.get("date") or "")}
+            if j.get("person") is True:
+                postings.append(dict(item, person=True))
+                continue
+            text = ""
+            if j.get("text_file") and os.path.isfile(j["text_file"]):
+                try:
+                    with open(j["text_file"], encoding="utf-8-sig") as fh:
+                        text = fh.read()
+                except (OSError, ValueError):
+                    text = ""
+            item["location"] = [x for x in dict.fromkeys([str(j.get("location") or "")]
+                                                         + cascade.location_lines(text)) if x][:5]
+            if j.get("place") == "unclear":
+                item["place"] = "unclear"
+            item["requirements"] = cascade.requirement_lines(text) if text else ""
+            if isinstance(j.get("answers"), dict):  # the stages' answers of a run it waited in: not asked again
+                item["answers"] = j["answers"]
+            postings.append(item)
+    cp.ENV = env
+    regions = cp.load_places(env)
+    roles = list(dict.fromkeys(terms(env.get("ROLE_TERMS")) + [w for r in cp.saved_rows(env)
+                                                                for w in terms(r.get("query"))]))[:12]
+    work = fit.get("work_languages") or []
+    return {"postings": postings, "places": list(cp.PLACES), "regions": list(regions),
+            "roles": ", ".join(roles) + (f"; work languages: {', '.join(work)}" if work else ""),
+            "fitShort": cascade.fit_short(env, fit), "software": cascade.software_profile(env, fit)}
+
+
 def main():
     args = sys.argv[1:]
     opts, screens = {}, []
@@ -193,7 +246,9 @@ def main():
     if opts.get("--search"):
         search = os.path.abspath(opts["--search"])
         out_dir = os.path.dirname(search)
-        found = read_json(search, "--search").get("companies") or []
+        doc = read_json(search, "--search")
+        found = doc.get("companies") or []
+        cascading = doc.get("cascade") is True  # a collector's file of 0.89.0: the model stages run
         if not isinstance(found, list) or not all(isinstance(c, dict) for c in found):
             sys.exit(f"--search {search}: its companies are not a list of objects")
         # A posting's text saved after the search file was written (0.88.0: fetch_jd.py --missing, or the session with
@@ -213,7 +268,7 @@ def main():
                     j["prepare_unread"] = True
                     unread_ok.append(str(j["id"]))
     else:
-        search, out_dir, found = "", os.path.abspath(opts["--out"]), []
+        search, out_dir, found, cascading = "", os.path.abspath(opts["--out"]), [], False
         os.makedirs(out_dir, exist_ok=True)
     lookup = {}
     if opts.get("--lookup"):
@@ -350,6 +405,12 @@ def main():
         result["fitClues"] = slash(clues)  # feedback.py clues: earlier replies, read by the fit check
     if unread_ok:
         result["unreadOk"] = unread_ok  # the person answered "Prepare it unread": the grade lets these on
+    if cascading and not listed:
+        # 0.89.0: the model stages (b-model, c-model, d) before the full check, which takes at most MAX_NEW_PER_RUN.
+        result["cascade"] = cascade_args(env, found, passed, result["fit"])
+        limit = choices.value(env, "MAX_NEW_PER_RUN")[0]  # a number of decimal digits, or unlimited (choices.problem)
+        if limit != "unlimited":
+            result["fitLimit"] = int(limit)
     if listed:
         result.update(apply="list", letters="never", draftAnswers=False, models={})
     if opts.get("--fit-model"):

@@ -322,23 +322,9 @@ def brief(views):
     return excluded
 
 
-def exclusion_note(view, rule_set):
-    """The note of a job whose employer is excluded: "employer excluded: " and the excluding categories' labels, or
-    the category of the person's decision. Example: "employer excluded: Defence"."""
-    labels = [r.split(": ", 1)[1].split(" (")[0] for r in view["reasons"] if r.startswith("exclude: ")]
-    for r in view["reasons"]:
-        decided = re.fullmatch(r"the person decided exclude on \S+(?: \(([^)]+)\))?", r)
-        if decided and not labels:
-            cat = decided.group(1) or ""
-            labels = [(rule_set["categories"].get(cat) or {}).get("label") or cat or "your decision"]
-        if r.startswith("held: ") and not labels:
-            labels = ["when screened"]  # a held exclusion (0.85.0): no check carries it
-    return "employer excluded: " + (", ".join(dict.fromkeys(labels)) or "the employer rules")
-
-
 def record_excluded(env, excluded, jobs_of, rule_set):
     """check --brief --record: each excluded employer's jobs of the search file become "excluded" with the note
-    exclusion_note gives and the reason code employer-excluded beside it, by track.py end --file (one tracker write,
+    el.exclusion_note gives and the reason code employer-excluded beside it, by track.py end --file (one tracker write,
     0.67.0; set --file before). A job already excluded with that note, sent, or ended is left as it is, so a second
     run writes nothing."""
     import subprocess
@@ -349,7 +335,7 @@ def record_excluded(env, excluded, jobs_of, rule_set):
     rows = {str(j.get("id")): j for j in st.jobs("all")}  # an ended job counts as "same", never "absent"
     lines, same, absent = [], 0, 0
     for v in excluded:
-        whole = exclusion_note(v, rule_set)
+        whole = el.exclusion_note(v, rule_set)
         note = shorten(whole, CAPS["note"])  # this script's own sentence, to the note's cap (0.68.0)
         for job_id in jobs_of.get(v["name"], []):
             row = rows.get(job_id)
@@ -409,8 +395,7 @@ if cmd == "merge":
 
 env = jsenv.load(env_arg, __file__)
 if cmd == "check":
-    rule_set = el.rules(env)
-    employers = el.checks_file(env).get("employers", {})  # the summary, read once for every name
+    rule_set, employers = el.check_inputs(env)  # the summary, read once for every name (the collector's stage a too)
     names, jobs_of = list(args[1:]), {}
     if not names and not search_file:  # 0.88.0: no name printed [], which reads as "nothing found"
         sys.exit(cli.usage(__doc__, __file__))

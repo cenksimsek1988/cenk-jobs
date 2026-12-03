@@ -28,8 +28,10 @@ python -I tune.py score <n> <journal> [<journal> ...] [--recheck]
     until then.
 python -I tune.py winner <n> <candidate> [--apply]
     what the candidate changes: its rows as the saved searches (a saved script row with the same search keeps its id
-    and history; one the candidate lacks is turned off), its title rules as SEARCH_RULES (the old file kept beside it
-    as .before-tune-<date>.json, once a day), the high fits no tracker job holds, added (track.py add --file) with
+    and history; one the candidate lacks is turned off; 0.89.0: a new row's terms are on by auto, and a term the
+    person removed from a row of its source is left out, named in one line), its title rules as SEARCH_RULES (the old
+    file kept beside it as .before-tune-<date>.json, once a day; its learned rules carried over, searches.py refine),
+    the high fits no tracker job holds, added (track.py add --file) with
     their own fit results attached, the counted model's first (track.py sync of new-high-fits.jsonl, a company-shape
     tracker): each then stands as a pending high fit. A dry run without --apply; --apply writes it and deletes the
     cache.
@@ -67,6 +69,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import reposts  # noqa: E402
+import searchterms as stt  # noqa: E402
 from trackerlib import (as_result, companies, expand_row, is_company_shape, job_urls, pay_for, pay_table,  # noqa: E402
                         terms)
 import cli  # noqa: E402
@@ -287,6 +290,7 @@ class Context:
         self.rules = cp.title_rules(env)
         self.row_terms = (env.get("ROW_TERMS") or "").strip().lower()
         self.fit = choices.fit_settings(env)
+        self.software = cp.cascade.software_profile(env, self.fit)  # stage c's discipline rule (0.89.0)
         self.results = read_json(run.file("fit-results.json"), {})
         self.texts_dir = os.path.join(run.data["cache"], "texts")
         os.makedirs(self.texts_dir, exist_ok=True)
@@ -484,7 +488,7 @@ def read_round(run, ctx, cands, offline):
 def compile_rules(raw):
     """A candidate's title rules as collect_postings.py reads a SEARCH_RULES file."""
     try:
-        return {k: re.compile(raw[k], re.I) for k in cp.RULE_KEYS if raw.get(k)}
+        return {k: re.compile(cp.rule_text(raw[k]), re.I) for k in cp.RULE_KEYS if raw.get(k) and cp.rule_text(raw[k])}
     except (TypeError, AttributeError, re.error) as problem:
         sys.exit(f"a candidate's rules: not readable as title rules: {problem}")
 
@@ -500,7 +504,7 @@ def run_candidate(cand, pool, ctx):
         for row in [by_key[k] for k in post["rows"] if k in by_key]:
             place = next((x for x in [post["place"]] + post["places"]
                           if cp.wanted(row, post["title"], x, ctx.role_terms, ctx.regions, term_rules)), None)
-            if place is None or cp.title_out(post["title"], rules):
+            if place is None or cp.title_out(post["title"], rules, ctx.software):
                 continue
             if choices.other_language({"title": post["title"]}, ctx.fit):
                 result = result or "other"
@@ -781,7 +785,12 @@ def winner_cmd(env, n, name, apply):
     for r in rows:
         if r.get("method") == "script":
             saved[row_key(r)].append(r)
-    want = {row_key(r): r for r in cand.get("rows") or []}
+    want = {}
+    kept, said = stt.winner_rows(cand.get("rows") or [], rows)  # 0.89.0: no term the person removed
+    for line in said:
+        print(line)
+    for r in kept:
+        want[row_key(r)] = r
     add = [k for k in want if k not in saved]
     off = [r for k, rs in saved.items() if k not in want for r in rs if not r.get("off")]
     back = [r for k in want for r in saved.get(k, []) if r.get("off")]
@@ -812,10 +821,13 @@ def winner_cmd(env, n, name, apply):
     for k in add:
         r = want[k]
         next_id += 1
-        rows.append({"id": next_id, "site": r.get("site") or r["source"], "query": r.get("query", ""), "alert": False,
+        rows.append({"id": next_id, "site": r.get("site") or r["source"], "query": "", "alert": False,
                      "gmail": "", "every_days": int(r.get("every_days") or (7 if r["source"] in WEEKLY else 1)),
                      "added": today, "last_checked": "", "last_found": None, "method": "script",
                      **{f: r[f] for f in KEY_FIELDS + ("employer",) if f != "query" and r.get(f)}})
+        # 0.89.0: its terms the plugin's, each on by auto (the person's removed ones left out above).
+        stt.replace(rows[-1], [t for t in str(r.get("query") or "").split(",") if stt.key(t)], "auto",
+                    f"tune.py winner {n} {name}", today)
     for r in off:
         r["off"] = today  # the date, as searches.py every <id> off writes it
         r["note"] = "; ".join(x for x in (r.get("note"), f"off: tune-search {today}") if x)
@@ -826,9 +838,13 @@ def winner_cmd(env, n, name, apply):
     if cand.get("rules") is not None:
         compile_rules(cand["rules"])
         backup = f"{os.path.splitext(rules_path)[0]}.before-tune-{today}.json"
+        try:  # 0.89.0: the learned title rules carried over (searchterms.carried); an unreadable file has none
+            old = stt.read_rules(env)[0]
+        except stt.Fault:
+            old = None
         if os.path.isfile(rules_path) and not os.path.isfile(backup):  # a second --apply keeps the person's own
             shutil.copyfile(rules_path, backup)
-        write_json(rules_path, cand["rules"])
+        write_json(rules_path, stt.carried(old, cand["rules"]))
         print(f"title rules: {rules_path.replace(os.sep, '/')} (the old file beside it, .before-tune-{today}.json)")
     if new_highs:
         path = run.file("new-high-fits.json")

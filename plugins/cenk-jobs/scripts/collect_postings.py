@@ -15,13 +15,27 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     starts at its own last read; one left due before it was ever read whole (read in part, or not read) at the
     window's start it still owes (its since, searches.py owe). Postings dated before the start's day, less one day
     of margin (a source's date is its own zone's), are left out.
-    --out: also writes the postings for workflows/screen-and-prepare.js ({companies: [{name, jobs: [{id, title, url,
-    apply_url, location, date, found_by, text_file?, questions_file?}]}]}): at most MAX_NEW_PER_RUN (default 30)
-    jobs, newest first, then the tracker's found jobs from earlier runs that were never prepared, whoever found them
-    (a script, an agent, track.py add --file); the rest wait for the next run.
-    --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>); one
-    left out is skipped with its sentence and the reason code beside it (track.py end --file; example: "repost of
-    J7" -> repost, detail J7; a location -> location; one that matches no kind -> other).
+    --out: also writes the postings for workflows/screen-and-prepare.js ({cascade: true, companies: [{name, jobs:
+    [{id, title, url, apply_url, location, date, found_by, found_term?, ends?, place?, person?, answers?, text_file?,
+    questions_file?}]}]}): every posting that passes the cheap stages (cascade.py, 0.89.0), newest first, then the
+    tracker's found jobs from earlier runs that were never prepared, whoever found them (a script, an agent, track.py
+    add --file). a: an employer the records exclude is left out (employer-excluded); b: every posting's place, its
+    text when saved, then its labels (place "unclear": the model stage reads it); c: the title rules, and for a
+    software profile a non-software engineering discipline. A job of found_by person (a link the person sent) skips
+    the place, title and requirements stages, the repost check, the fit cache and the employer's application limit;
+    an employer the records exclude still keeps it out, with one line ("your link stays out: <id> | ..."). answers:
+    a found job's stage_answers of a run it waited in (track.py sync --result), dated within FIT_CACHE_DAYS days: the
+    model stages do not ask again. The full fit check takes at most MAX_NEW_PER_RUN (default 30) of them a run
+    (workflow_args.py fitLimit); the rest wait (without --add, a new one past it is lost: its count is said). One
+    line of the stages, "cascade: a 412>190 | b 190>120 | c 120>45 (5 wait)", and in an open run one usage-log row a
+    stage (c's waiting: the LinkedIn remote postings with no text saved).
+    found_term: the term whose page returned it (a source searched per term), else the row's term its title holds;
+    ends: its end date (Himalayas' expiryDate, the page's JSON-LD validThrough, else a date its text gives after
+    "apply by", "closing date" or "deadline").
+    --add: also adds every new posting to the tracker (track.py add <id> ... found_by=<source> date=<date>
+    found_term=<term> ends=<date>); one left out is skipped with its sentence and the reason code beside it (track.py
+    end --file; example: "repost of J7" -> repost, detail J7; a location -> location; an employer the records exclude
+    -> employer-excluded; one that matches no kind -> other).
     --linkedin <dir>: the LinkedIn rows' pages, read in the person's signed-in Chrome (linkedin.py plan,
     references/sites/linkedin-search.md): <dir>/<row id>.json, {"place": <the place the page showed>, "geo": <its
     geoId>, "postings": [{title, company, place, date, url or id, text}]} (linkedin.py save writes it). A card's id
@@ -145,6 +159,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import cascade  # noqa: E402
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
@@ -442,6 +457,14 @@ def keep_texts(jobs, field, link):
             keep_text(str(link(j) or ""), j.get(field))
 
 
+def keep_ends(jobs, field, link):
+    """Each posting's end date from its source's own field (ENDS, by link; 0.89.0). Example: Himalayas' expiryDate,
+    a Unix time."""
+    for j in jobs if isinstance(jobs, list) else []:
+        if isinstance(j, dict) and link(j) and cascade.ends_value(j.get(field)):
+            ENDS[str(link(j))] = cascade.ends_value(j.get(field))
+
+
 def keep_places(url, places, primary):
     """A board's posting's other places, by link (PLACES_OF): each once, the first place left out. A posting that is
     not remote keeps only concrete ones: a bare "Remote" or a region alone ("EMEA") would pass an office job anywhere.
@@ -590,6 +613,7 @@ def feed_postings(source, data, board=""):
         return out
     if source == "himalayas-search":
         keep_texts(jobs, "description", lambda j: j.get("applicationLink") or j.get("guid"))
+        keep_ends(jobs, "expiryDate", lambda j: j.get("applicationLink") or j.get("guid"))
         return [(j.get("title", ""), j.get("companyName", ""),
                  remote(", ".join(j.get("locationRestrictions") or []) or "Worldwide"), day(j.get("pubDate")),
                  j.get("applicationLink") or j.get("guid") or "") for j in jobs]
@@ -623,6 +647,7 @@ def feed_postings(source, data, board=""):
                  j.get("url", "")) for j in jobs]
     if source == "himalayas":
         keep_texts(jobs, "description", lambda j: j.get("applicationLink") or j.get("guid"))
+        keep_ends(jobs, "expiryDate", lambda j: j.get("applicationLink") or j.get("guid"))
         return [(j.get("title", ""), j.get("companyName", ""),
                  remote(", ".join(j.get("locationRestrictions") or []) or "Worldwide"), day(j.get("pubDate")),
                  j.get("applicationLink") or j.get("guid") or "") for j in jobs]
@@ -682,6 +707,16 @@ SEEN_STATUS = {}  # a saved answer's ".status" codes used so far (tests): "429 2
 # A row whose pages were read in part (row id -> the fault of the first page not read): it stays due, so the next
 # read starts at its own last read and nothing is skipped (30 Nov 2026: a feed's later terms were lost).
 PARTIAL = {}
+# The term of each answer text of a row searched per term (0.89.0, found_term): row id -> [term per text], in the
+# texts' order; a text of no term is "". Example: a Remote Rocketship row's second title page -> its second title.
+PAGE_TERMS = {}
+# A posting's end date by link (0.89.0, ends): its source's own field (Himalayas' expiryDate) or its page's JSON-LD
+# validThrough (own_page); else its text's date after "apply by", "closing date" or "deadline" (cascade.text_ends).
+ENDS = {}
+# The postings a cheap stage dropped before any is new (0.89.0, the funnel rows): (stage, reason, job id, title), for
+# the row's terms and places (wanted), the title rules and the links seen before.
+DROPS = []
+FOUND_LINKS = set()  # every posting's link found in the window: stage a's in, with the carried ones
 
 
 def saved_status(base):
@@ -717,15 +752,22 @@ def left_kind(why):
     rules = (("repost of ", "repost"), ("skipped for fit", "skipped for fit before"),
              ("(already in the tracker)", "seen before"), ("(found twice this run)", "found twice"),
              ("other-language role", "other language"), ("applications sent (its limit)", "employer's limit"),
+             ("employer excluded", "employer excluded"), ("title rule: ", "title rule"),
              ("outside your places", "location"), ("location", "location"), ("hires only in", "location"),
              ("works ", "location"))
     return next((kind for words, kind in rules if words in why or why.startswith(words)), "other")
 
 
-# The reason code of each kind of left_kind (0.67.0): what --add records beside the sentence.
+# The reason code of each kind of left_kind (0.67.0): what --add records beside the sentence. 0.89.0: an employer
+# the records exclude (stage a) is recorded excluded; a carried posting the title rules leave out (stage c) a fit skip.
 LEFT_CODES = {"repost": "repost", "skipped for fit before": "duplicate", "seen before": "duplicate",
               "found twice": "duplicate", "other language": "fit-hard", "employer's limit": "employer-limit",
-              "location": "location", "other": "other"}
+              "employer excluded": "employer-excluded", "title rule": "fit-hard", "location": "location",
+              "other": "other"}
+# The stage of each kind (the funnel rows, 0.89.0): a, the free checks and the employer verdict; b, the place; c, the
+# title. The row's terms and places (wanted) are c's and b's.
+STAGE_OF = {"location": "b", "outside the row's places": "b", "title rule": "c", "other language": "c",
+            "row's terms": "c"}
 
 
 def left_code(why):
@@ -796,6 +838,7 @@ def rocketship_pages(row, words, from_dir=None):
                 NO_PAGE.setdefault(row.get("id"), []).append(words[n])  # one row a cause, after every row (0.88.0)
                 continue
             out.append(text)
+            PAGE_TERMS.setdefault(row.get("id"), []).append(words[n])  # the page's title is its term (0.89.0)
         except Refused as problem:
             if problem.code == 404:
                 missing += 1
@@ -907,6 +950,7 @@ def answers(row, from_dir, start, words=(), chrome=None):
     the chrome folder, never fetched), a feed's pages."""
     source, board = row["source"], row.get("board", "")
     PARTIAL.pop(row.get("id"), None)
+    PAGE_TERMS.pop(row.get("id"), None)
     if source == "linkedin" and not from_dir:
         path = os.path.join(chrome, f"{row['id']}.json") if chrome else ""
         if not path or not os.path.isfile(path):
@@ -958,7 +1002,11 @@ def answers(row, from_dir, start, words=(), chrome=None):
         return saved()
     if source in FEEDS:
         out = []
-        for url in feed_urls(row, list(words)):
+        # A page of a source searched per term is that term's (PAGE_TERMS: found_term, 0.89.0).
+        per_term = source in ("remotive", "himalayas-search", "workable-search")
+        page_terms = PAGE_TERMS.setdefault(row.get("id"), [])
+        for n_url, url in enumerate(feed_urls(row, list(words))):
+            term = list(words)[n_url] if per_term and n_url < len(words) else ""
             try:
                 text = paced_fetch(source, url)
             except (Refused, OSError, ValueError) as problem:
@@ -968,6 +1016,7 @@ def answers(row, from_dir, start, words=(), chrome=None):
                 PARTIAL[row.get("id")] = problem
                 break  # a later page that fails ends the feed; the pages read are kept, the row stays due
             out.append(text)
+            page_terms.append(term)
             n = 1  # a Himalayas search reads on while a page is new enough (HIMALAYAS_PAGES)
             while source == "himalayas-search" and n < HIMALAYAS_PAGES and not older_than(text, start):
                 n += 1
@@ -981,6 +1030,7 @@ def answers(row, from_dir, start, words=(), chrome=None):
                         return out
                     break
                 out.append(text)
+                page_terms.append(term)
         return out
     if source == "smartrecruiters":
         return smartrecruiters_pages(row)
@@ -1056,6 +1106,8 @@ def own_page(url, from_dir, pid):
             FORMS[url] = found
         return [(d.get("location") or {}).get("name", "")], re.sub(r"<[^>]+>", " ", html.unescape(d.get("content") or ""))
     page = read(f"page-{pid}.html", url)
+    if cascade.ld_ends(page):  # its end date (0.89.0): the page's JSON-LD validThrough, read before scripts go
+        ENDS[url] = cascade.ld_ends(page)
     page = re.sub(r"(?s)<script.*?</script>|<style.*?</style>", " ", page)
     return [], re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
 
@@ -1101,6 +1153,12 @@ def location_out(p, from_dir, regions):
         places, text = own_page(p["url"], from_dir, p["id"])
     except (Refused, OSError, ValueError):
         return ""
+    return text_out(places, text, regions)
+
+
+def text_out(places, text, regions):
+    """Why a posting's own places and text put it outside the person's places, or "" (location_out's rule; stage b
+    reads it on a saved text too, the places being its location lines, 0.89.0)."""
     named = [x for x in places if x] + ["Remote, " + x for found in named_matches(REMOTE_IN, text, regions)
                                         for x in found]
     if named and not any(place_ok(x, PLACES, regions) or everywhere(x) for x in named):
@@ -1125,24 +1183,42 @@ ENGINEERING = re.compile(r"(?i)\b(engineer\w*|develop\w*|software|backend|back-e
                          r"platform|devops|data|tech\w*|security|java|kotlin|cloud|infrastructure|qa|sre|it)\b")
 
 
+def rule_text(value):
+    """A title rule's regular expression: the value itself, or a list's members joined by "|", each a regular
+    expression or an entry {"pattern": <regex>, "reason": <why>} (a learned rule; 0.89.0). Example: ["sales",
+    {"pattern": "surveyor", "reason": "skipped 6 times"}] -> "(?:sales)|(?:surveyor)"."""
+    if isinstance(value, list):
+        parts = [x.get("pattern") if isinstance(x, dict) else x for x in value]
+        return "|".join(f"(?:{x})" for x in parts if isinstance(x, str) and x)
+    return value
+
+
 def title_rules(env):
     """The person's title rules (SEARCH_RULES, default apply/search-rules.json), compiled; {} when there are none.
-    Each value is a regular expression, matched case-insensitively. Example: {"no": "sales|marketing"}."""
+    Each value is a regular expression, matched case-insensitively, or a list of them (rule_text). Example: {"no":
+    "sales|marketing"}."""
     path = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply", "search-rules.json")
     if not os.path.isfile(path):
         return {}
     try:
         with open(path, encoding="utf-8-sig") as fh:
             raw = json.load(fh)
-        return {k: re.compile(raw[k], re.I) for k in RULE_KEYS if raw.get(k)}
+        return {k: re.compile(rule_text(raw[k]), re.I) for k in RULE_KEYS if raw.get(k) and rule_text(raw[k])}
     except (OSError, ValueError, TypeError, AttributeError, re.error) as problem:
         sys.exit(f"{path}: not readable as title rules (a JSON object of regular expressions): {problem}")
 
 
-def title_out(title, rules):
+def title_out(title, rules, software=False):
     """Why the title rules leave a title out before any text is read, or "". In order: another language's title
     form, a level too low, no level word, a word to drop, a soft word without an engineering word, a "senior"-only
-    title outside senior_need or inside senior_no, no engineering word."""
+    title outside senior_need or inside senior_no, no engineering word; then, for a software profile (software), the
+    plugin's own rule: a non-software engineering discipline (cascade.discipline_out, 0.89.0)."""
+    why = person_title_out(title, rules)
+    return why or (cascade.discipline_out(title) if software else "")
+
+
+def person_title_out(title, rules):
+    """title_out by the person's own title rules alone."""
     def has(key):
         return key in rules and rules[key].search(title)
     if has("forms_out"):
@@ -1262,14 +1338,63 @@ def wanted(row, title, place, role_terms, regions, rules=None):
     search's postings often name only a city. A place that names a hybrid or office part is not remote here. Seen 20
     Nov: LinkedIn city rows the person had dropped gave 89 of 103 postings out of scope. Example: a row "Berlin" with
     PLACES=Rome, Italy passes no "Berlin, Germany" and no "Berlin (Hybrid, remote 2 days)"."""
-    words, own = terms(row.get("query")) or role_terms, terms(row.get("place"))
-    if not (searches_by_terms(row) and "need" in (rules or {})) and not title_has(title, words):
+    own = terms(row.get("place"))
+    if not title_wanted(row, title, role_terms, rules):
         return False
     if not place_ok(place, own or PLACES, regions):
         return False
     where = place.lower()
     remote_only = remote_like(where)
     return not own or row.get("mode") == "remote" or remote_only or place_ok(place, PLACES, regions)
+
+
+def title_wanted(row, title, role_terms, rules=None):
+    """wanted()'s title part: the title holds one of the row's terms (else ROLE_TERMS), unless the row searches by
+    its terms and the person's title rules name an engineering word (need). A posting it drops is counted as stage
+    c's "row's terms"; one dropped by its place as stage b's "outside the row's places" (0.89.0)."""
+    words = terms(row.get("query")) or role_terms
+    return (searches_by_terms(row) and "need" in (rules or {})) or title_has(title, words)
+
+
+def saved_text(p, postings):
+    """A posting's own text: this run's (TEXTS), else its saved text file (<postings>/<id>.md); "" with none."""
+    text = TEXTS.get(p["url"], "")
+    path = os.path.join(postings, p["id"] + ".md")
+    if not text and os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                text = fh.read()
+        except (OSError, ValueError):
+            text = ""
+    return text
+
+
+def place_verdict(p, text, regions):
+    """Stage b (0.89.0, lesson 274): ("in", "out" or "unclear", why) of a posting's place, whoever found it. Its own
+    text first, when saved: its location lines and remote words outside the person's places (text_out) put it out.
+    Then its labels (its location, PLACES_OF): one in the person's places is in, and so is a new posting, which passed
+    its row's places (wanted). A text whose location lines or remote words name one of their places or a remote
+    region they accept is in (0.52.0: a lead labelled "Remote, Germany" whose text says "Remote - European Union").
+    A label outside them is out when a script found the posting (the board's own data) or when neither its labels
+    nor its text state remote work; the rest, a posting with no label and no text among them, is unclear: the model
+    stage reads it. Example: an agent's lead "Berlin, Germany" with no text, PLACES Rome -> out."""
+    flat = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    lines = cascade.location_lines(text) if text else []
+    if text:
+        why = text_out(lines, flat, regions)
+        if why:
+            return "out", why
+    places = PLACES if p.get("places") is None else p["places"]
+    labels = [x for x in dict.fromkeys([p.get("location") or ""] + PLACES_OF.get(p["url"], [])) if x]
+    if p.get("wanted") or any(place_ok(x, places, regions) or everywhere(x) for x in labels):
+        return "in", ""
+    named = lines + ["Remote, " + x for found in named_matches(REMOTE_IN, flat, regions) for x in found]
+    if any(place_ok(x, PLACES, regions) or everywhere(x) for x in named):
+        return "in", ""
+    remote = any(remote_like(x.lower()) for x in labels) or bool(REMOTE_WORDS.search(flat))
+    if labels and (str(p.get("found_by") or "").startswith("script:") or not remote):
+        return "out", "outside your places: " + labels[0]
+    return "unclear", ""
 
 
 def remote_like(where):
@@ -1395,6 +1520,71 @@ def job_id(url):
     return "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
 
 
+def excluded_employers(postings):
+    """Stage a (0.89.0): {posting id: note} of the postings whose employer the records exclude, by employer.py
+    check's rule (employerlib.check_view, its note el.exclusion_note): read only, nothing recorded here. A records
+    file that cannot be read turns this stage off for the run, with one line. Example: {"P1": "employer excluded:
+    Defence"}."""
+    out, notes = {}, {}
+    try:
+        rule_set, employers = el.check_inputs(ENV)  # employer.py check's own inputs, by one call
+        for p in postings:
+            name = p.get("company") or ""
+            if name and name not in notes:
+                view = el.check_view(ENV, name, rule_set, employers=employers)
+                notes[name] = el.exclusion_note(view, rule_set) if view["verdict"] == "exclude" else ""
+            if notes.get(name):
+                out[p["id"]] = notes[name]
+    except SystemExit as problem:
+        print(f"the employer filter is off this run: {problem}")
+        return {}
+    return out
+
+
+def stored_answers(job):
+    """The model stages' answers a found job keeps from a run it waited in (its stage_answers, track.py sync --result),
+    while dated within FIT_CACHE_DAYS days; else None (asked again). Example: {"date": "2026-12-01", "gaps": [],
+    "must_haves": ["Go"]}."""
+    got = job.get("stage_answers")
+    if not isinstance(got, dict) or not isinstance(got.get("date"), str):
+        return None
+    since = (datetime.date.today() - datetime.timedelta(days=reposts.FIT_CACHE_DAYS)).isoformat()
+    return got if got["date"][:10] >= since else None
+
+
+def cheap_rows(found, new_urls, new, backlog, left, unread=0):
+    """The funnel rows of stages a, b and c (cascade.log_stage, in an open run only) and their line, from this run's
+    postings: in, every posting found in the window and every carried one; dropped, each once, by its first reason
+    (the row's terms and places, the title rules, seen before, then the left-out reasons by left_kind); c's waiting,
+    unread: the LinkedIn remote postings with no text saved, which wait, none dropped. Example: "cascade: a 412>190 |
+    b 190>120 | c 120>45 (5 wait)"."""
+    titles = {p["id"]: p["title"] for p in new + backlog}
+    kept = {job_id(p["url"]) for p in found}  # a posting a second row kept is no drop
+    carried = {p["url"] for p in backlog}
+    drops, ids = [], set()
+    for stage, reason, pid, title in DROPS:
+        if pid not in ids and pid not in kept:
+            ids.add(pid)
+            drops.append((stage, reason, pid, title))
+    for p in found:
+        if p["url"] not in new_urls and p["url"] not in carried and job_id(p["url"]) not in ids:
+            ids.add(job_id(p["url"]))
+            drops.append(("a", "seen before", job_id(p["url"]), p["title"]))
+    for pid, why in left.items():
+        kind = left_kind(why)
+        drops.append((STAGE_OF.get(kind, "a"), kind, pid, titles.get(pid, "")))
+    n_in = len(FOUND_LINKS | carried)
+    rows = {}
+    for stage in ("a", "b", "c"):
+        mine = [(reason, pid, title) for s, reason, pid, title in drops if s == stage]
+        counts, samples = cascade.tally(mine)
+        waits = unread if stage == "c" else 0
+        rows[stage] = cascade.stage_row(stage, n_in, counts, samples, waits=waits)
+        cascade.log_stage(ENV, stage, n_in, counts, samples, waits=waits)
+        n_in = rows[stage]["out"]
+    return cascade.line(rows)
+
+
 def main():
     """collect(), then a last line with its own seconds ("took 742 s": it runs in the background, where a long run is
     no problem); ended by one of its own exits with a text (a broken setting, a script that failed): that text is
@@ -1440,6 +1630,13 @@ def collect():
         sys.exit("--since takes a date, YYYY-MM-DD or YYYY-MM-DDTHH:MM")
     role_terms, regions = terms(ENV.get("ROLE_TERMS")), load_places(ENV)
     rules = title_rules(ENV)
+    try:
+        # Stage c's own rule (0.89.0, lesson 277): a non-software engineering discipline is a no for a software
+        # profile; for another profile the rule is off.
+        software = cascade.software_profile(ENV)
+    except SystemExit as problem:
+        print(f"the engineering-discipline title rule is off this run: {problem}")
+        software = False
     # ROW_TERMS=filter: every row's terms stay its title filter (0.48.0; seen 23 Nov: rows tuned with their terms as
     # filters got 93 more fit checks a week and no more high fits when their terms only searched).
     row_terms = (ENV.get("ROW_TERMS") or "").strip().lower()
@@ -1516,7 +1713,9 @@ def collect():
             refusals[row["source"]] = 0  # an answer ends a run of refusals
         try:
             # An answer that is no source's JSON (a maintenance page, another shape) costs its own row, never the run.
-            postings = [p for text in texts for p in parse(row["source"], row.get("board", ""), text)]
+            page_terms = PAGE_TERMS.get(row.get("id")) or []
+            postings = [(p, page_terms[n] if n < len(page_terms) else "") for n, text in enumerate(texts)
+                        for p in parse(row["source"], row.get("board", ""), text)]
         except (ValueError, AttributeError, TypeError, KeyError) as problem:
             read.append(f"search {row['id']} {row['site']}: not read (not the source's JSON: "
                         f"{type(problem).__name__}); it stays due")
@@ -1529,15 +1728,19 @@ def collect():
         since = "" if row["source"] in BOARDS and not last[:10] else \
             (start - datetime.timedelta(days=1)).date().isoformat()
         kept, dropped = [], {}
-        for t, c, p, d, u in postings:
+        for (t, c, p, d, u), page_term in postings:
             t, c, p, u = (str(x or "") for x in (t, c, p, u))  # a null title or place ("name": null) is ""
             if not u or (d and since and d < since):
                 continue
+            FOUND_LINKS.add(u)  # stage a's in: every posting found in the window (0.89.0)
             # Every place the board names (PLACES_OF): the first one that passes is the posting's place. A LinkedIn
             # page of the row's own geoId: the place name it shows counts as the row's (geo_place).
             place = next((x for x in [p] + PLACES_OF.get(u, [])
                           if wanted(row, t, geo_place(row, x), role_terms, regions, term_rules)), None)
             if place is None:
+                # Counted (0.89.0): a title without the row's terms is stage c's, a place outside the row's stage b's.
+                reason = "outside the row's places" if title_wanted(row, t, role_terms, term_rules) else "row's terms"
+                DROPS.append((STAGE_OF[reason], reason, job_id(u), t))
                 # A posting saved from Chrome under a row whose terms its title lacks, and whose place passes (the
                 # same row with the title as its terms takes it): named with its title and row (0.82.0; four were
                 # dropped with no line, and added again by hand).
@@ -1546,11 +1749,14 @@ def collect():
                                 for x in [p] + PLACES_OF.get(u, [])):
                     by_terms.setdefault(u, f'"{t}" (row {row["id"]})')
                 continue
-            why = title_out(t, rules)  # before any text is read: the person's title rules
+            # Before any text is read: the person's title rules, then the plugin's discipline rule (stage c).
+            why = title_out(t, rules, software)
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
+                DROPS.append(("c", "title rule", job_id(u), t))
             else:
-                kept.append((t, c, place, d, u))
+                # The term that found it (0.89.0): its page's, else the row's term its title holds.
+                kept.append((t, c, place, d, u, page_term or cascade.term_of(t, terms(row.get("query")) or role_terms)))
         if dropped:
             TITLE_LEFT[0] += sum(dropped.values())
             read.append(("title rules", f"search {row['id']} {row['site']}: title rules left out "
@@ -1558,8 +1764,8 @@ def collect():
         by = found_by(row)
         # A board's postings carry the employer's name as the search row names it, never the board's slug.
         found += [dict(title=t, company=employer_of(row, c), location=p, date=d, url=u, found_by=by, search=row["id"],
-                       rank=rank(row), gate=remote_gate(row, p))
-                  for t, c, p, d, u in kept]
+                       rank=rank(row), gate=remote_gate(row, p), found_term=term)
+                  for t, c, p, d, u, term in kept]
         if part is not None:
             read.append(f"search {row['id']} {row['site']}: read in part ({part}); it stays due")
             in_part.setdefault(row["source"], []).append(row["id"])  # one row a source, after every row (0.88.0)
@@ -1611,12 +1817,14 @@ def collect():
         raw = (ENV.get("MAX_NEW_PER_RUN") or "30").strip().lower()
         if raw != "unlimited" and not raw.isdecimal():
             sys.exit(f"MAX_NEW_PER_RUN is a number or unlimited: got {raw!r}")
-        cap = None if raw == "unlimited" else int(raw)
+        # 0.89.0: the run's limit is the full fit check's (workflow_args.py fitLimit): every posting that passes the
+        # cheap stages a, b and c goes into the search file, for the model stages.
         rows_by_id = {r["id"]: r for r in saved_rows(ENV)}
         held = jobstore.open(ENV)  # a summary row's prep is in its detail or prep file (0.74.0: held_prep)
         backlog = [dict(id=j["id"], title=j.get("title", ""), company=j.get("company", ""), url=j.get("url", ""),
                         location=j.get("location", ""), date=j.get("date", ""), found_by=j.get("found_by", ""),
-                        search=j.get("search", ""), unread=j.get("unread", ""))
+                        search=j.get("search", ""), unread=j.get("unread", ""), found_term=j.get("found_term", ""),
+                        ends=j.get("ends", ""), answers=stored_answers(j))
                    for j in held.jobs() if j.get("id")  # a row with no id is no backlog job (0.81.1)
                    # Any finder (0.47.0; before, only "script:" ones: a job added by track.py add --file or
                    # by hand reached no run). track.py reopen: from its "reopened" day on (--per-day paces
@@ -1630,15 +1838,24 @@ def collect():
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
             # A remote search's posting passes the row's places as when it was new (wanted); its text decides.
             p["places"] = terms(row.get("place")) or PLACES if row and row.get("mode") == "remote" else None
+            # A link the person sent (0.89.0): no stage but a (an excluded employer), no repost check, no fit cache,
+            # no employer limit: straight to the full fit check.
+            p["person"] = p["found_by"] == cascade.PERSON
+        all_backlog = list(backlog)  # the funnel rows' in counts every carried posting
+        for p in new:
+            p["wanted"] = True  # its labels passed its row's places (wanted): stage b reads its text only
+        postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
         # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
-        # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache).
+        # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache); neither check takes the
+        # person's own link.
         store = jobstore.open(ENV)
         index = reposts.Index(ENV, store.tracker(scope="all"), store.full,
                               store.title if store.layout == "new" else None)
-        repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog}
+        repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog
+                    if not p.get("person")}  # the person's own link: no repost check (0.89.0)
         left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
         skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
-                   if p["id"] not in left}
+                   if p["id"] not in left and not p.get("person")}
         left.update({k: f"the same job as {v}, skipped for fit" for k, v in skipped.items() if v})
         # The same employer and title already in the tracker under another link (another source): never new again.
         tracked = tracked_keys()
@@ -1649,16 +1866,36 @@ def collect():
                              if (k, tk) in tracked), "")
                 if twin and twin != p["id"]:
                     left[p["id"]] = f"the same job as {twin} (already in the tracker)"
-        # A posting a script found, carried from an earlier run, passes the person's places too (seen: 19 of 263
-        # outside them): its place is the board's own data. A lead from another finder (by hand, a file, an agent)
-        # goes to the fit check, where the posting's own words decide, never its label (0.52.0; seen 24 Nov: a lead
-        # added as "Remote, <country>" was cut while the same employer's "Remote, European Union" postings passed).
-        left.update({p["id"]: "outside your places: " + p["location"] for p in backlog
-                     if p["id"] not in left and p["location"] and p["found_by"].startswith("script:")
-                     and not place_ok(p["location"], PLACES if p["places"] is None else p["places"], regions)})
+        cheap = lambda: [p for p in new + backlog if p["id"] not in left and not p.get("person")]  # noqa: E731
+        # Stage a (0.89.0): an employer the records exclude, before the run's limit; read only, as employer.py check
+        # reads it (employerlib.check_view): employer.py check --file --record goes on for the rest.
+        # The person's own link too: an excluded employer keeps it out, with its line in the run's report.
+        sent = [p for p in new + backlog if p.get("person") and p["id"] not in left]
+        excluded = excluded_employers(cheap() + sent)
+        for p in sent:
+            if p["id"] in excluded:
+                print(f"your link stays out: {p['id']} | {p['company']} | {p['title']} | {excluded[p['id']]}")
+        left.update(excluded)
+        # Stage b (0.89.0, lesson 274): every posting's place, whoever found it: its own text when saved, then its
+        # labels (place_verdict). A script's label outside the places is out (seen: 19 of 263 carried postings); a
+        # lead from another finder with no remote stated and a city outside them is out too (before, a lead went to
+        # the fit check on any label); the 0.52.0 case stays in: a lead labelled "Remote, <country>" whose text says
+        # remote work in a region the person accepts. Unclear: the model stage reads it.
+        for p in cheap():
+            verdict, why = place_verdict(p, saved_text(p, postings), regions)
+            if verdict == "out":
+                left[p["id"]] = why
+            elif verdict == "unclear":
+                p["place"] = "unclear"
+        # Stage c (0.89.0): a carried posting gets the title rules too (a new one had them before its text was read).
+        carried = {p["id"] for p in backlog}
+        for p in [p for p in cheap() if p["id"] in carried]:
+            why = title_out(p["title"], rules, software)
+            if why:
+                left[p["id"]] = "title rule: " + why
         try:
             fit = choices.fit_settings(ENV)
-            left.update(language_left([p for p in new + backlog if p["id"] not in left], fit))
+            left.update(language_left(cheap(), fit))
         except SystemExit as problem:  # a broken fit settings file stops this filter only, never the search
             print(f"the other-language filter is off this run: {problem}")
         # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0). flat_jobs of
@@ -1667,7 +1904,7 @@ def collect():
             else {}
         if reached:
             left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
-                         if p["id"] not in left and el.limit_hit(p["company"], reached)})
+                         if p["id"] not in left and not p.get("person") and el.limit_hit(p["company"], reached)})
         for p in new + backlog if listing else []:
             if p["id"] in left:
                 print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
@@ -1678,15 +1915,15 @@ def collect():
         order = sorted(fresh, key=lambda p: p["date"] or "", reverse=True) + \
             sorted(backlog, key=lambda p: p["date"] or "", reverse=True)
         order.sort(key=lambda p: p["rank"])
-        postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
         checks_raw = (ENV.get("LOCATION_CHECKS") or str(LOCATION_CHECKS)).strip()
         if not checks_raw.isdecimal():
             sys.exit(f"LOCATION_CHECKS is a number: got {checks_raw!r}")
         checks = int(checks_raw)
         chosen, unread = [], 0
         for p in order:
-            if cap is not None and len(chosen) >= cap:
-                break
+            if p.get("person"):
+                chosen.append(p)  # the person's own link: no place check
+                continue
             if p.get("gate"):
                 # Its text from Chrome: this run's page (TEXTS), else a text file saved before.
                 text_file = os.path.join(postings, p["id"] + ".md")
@@ -1715,14 +1952,6 @@ def collect():
             chosen.append(p)
         if unread:
             print(f"{unread} LinkedIn remote postings wait for the next run: no text saved from Chrome")
-        taken = {p["id"] for p in chosen}
-        fresh = [p for p in fresh if p["id"] not in left]
-        backlog = [p for p in backlog if p["id"] not in left]
-        new_out = sum(1 for p in fresh if p["id"] not in taken)
-        # In the tracker, a posting left out waits for the next run; without --add a new one is not there: it is lost.
-        waiting = sum(1 for p in backlog if p["id"] not in taken) + (new_out if add else 0)
-        later = f"{waiting} wait for the next run" + ("" if add or not new_out else
-                                                       f"; {new_out} new left out (not in the tracker without --add)")
         companies = {}
         pays = pay_table(ENV)[1]
         # A posting the last fit check could not read: its text is saved now (fetch_jd.py --posting) for this one.
@@ -1765,7 +1994,12 @@ def collect():
             text_file = os.path.join(postings, p["id"] + ".md")
             form_file = os.path.join(postings, p["id"] + ".questions.json")
             discovery = (p["found_by"].split(":") + [""])[1] in DISCOVERY_ONLY
+            p["ends"] = p.get("ends") or ENDS.get(p["url"]) or cascade.text_ends(saved_text(p, postings)) or ""
+            # 0.89.0: the term that found it, its end date, b's unclear place (the model stage reads it) and the
+            # person's own link (no cheap stage) and the stages' stored answers, each only when there is one.
             companies.setdefault(p["company"], []).append({k: p[k] for k in ("id", "title", "url", "location", "date", "found_by")}
+                                                          | {k: p[k] for k in ("found_term", "ends", "place", "person",
+                                                                                "answers") if p.get(k)}
                                                           | ({"pay": p["pay"]} if p["pay"] else {})
                                                           | ({"text_file": text_file.replace(os.sep, "/")}
                                                              if os.path.isfile(text_file) else {})
@@ -1775,14 +2009,31 @@ def collect():
                                                           | ({"apply_url": "", "apply_note": "apply on the employer's "
                                                               "own careers page (this site's posting pages are blocked)"}
                                                              if discovery else {"apply_url": p["url"]}))
+        # "cascade": true (0.89.0): the file of a collector that ran the cheap stages; workflow_args.py passes its
+        # postings to the model stages, and the full check takes at most MAX_NEW_PER_RUN of them.
         with open(opts["--out"], "w", encoding="utf-8", newline="\n") as fh:
-            json.dump({"companies": [{"name": n, "jobs": j} for n, j in companies.items()]}, fh, ensure_ascii=False, indent=1)
-        print(f"{len(chosen)} postings for this run's funnel (MAX_NEW_PER_RUN={raw}); {later}")
+            json.dump({"cascade": True, "companies": [{"name": n, "jobs": j} for n, j in companies.items()]}, fh,
+                      ensure_ascii=False, indent=1)
+        # In the tracker, a posting the full check does not take waits for the next run; without --add a new one is
+        # not there: past the limit, it is lost (named by its count: the model stages decide which ones).
+        past = max(0, len(chosen) - int(raw)) if raw != "unlimited" else 0
+        new_ids = {p["id"] for p in new}
+        lost = 0 if add else min(past, sum(1 for p in chosen if p["id"] in new_ids))
+        print(f"{len(chosen)} postings for this run's fit stages; the full check takes at most MAX_NEW_PER_RUN={raw} "
+              "of them, the rest wait for the next run" + (f"; up to {lost} new past it are not kept (not in the "
+                                                            "tracker without --add)" if lost else ""))
+        said = cheap_rows(found, new_urls, new, all_backlog, left, unread)
+        if said:
+            print(said)
     if add:
         for p in new:
+            ends = p.get("ends") or ENDS.get(p["url"]) or cascade.text_ends(TEXTS.get(p["url"], "")) or ""
             run("track.py", "add", p["id"], p["company"], p["title"], p["url"], f"found_by={p['found_by']}",
                 f"search={p['search']}",
-                *([f"location={p['location']}"] if p["location"] else []), *([f"date={p['date']}"] if p["date"] else []))
+                *([f"location={p['location']}"] if p["location"] else []),
+                *([f"date={p['date']}"] if p["date"] else []),
+                *([f"found_term={p['found_term']}"] if p.get("found_term") else []),
+                *([f"ends={ends}"] if ends else []))
     if add and left:
         # One tracker write for every posting left out: it is in the tracker, so it is never "new" again. Each is
         # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.

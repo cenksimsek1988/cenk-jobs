@@ -68,7 +68,13 @@ folder>/job-search.env"`.
   `--write` puts the default in place once), hold and release (a blocked source, until the person fixes it or says
   skip), set (`set <id> geo=<digits>`: a LinkedIn row's place id, listed as `| geo <id>`), no-page (a Remote
   Rocketship title with no page, counted a run; two runs in a row hold it: not fetched, asked once; `release <id>
-  "<title>"` fetches it again). done needs `found=` and seen a link (else a usage line).
+  "<title>"` fetches it again). done needs `found=` and seen a link (else a usage line). Terms (0.89.0): `terms
+  <id>` lists each term's state (on, retired by auto, removed by the person), `terms <id> add|remove "<term>"` is
+  the person's (a row's last term is not removed: `every <id> off` turns the row off), `terms <id>|--all
+  --generate [--apply]` adds terms from the master record, `add "<site>" --generated` asks the person for none,
+  `rates --terms` counts each term's fits, `refine --apply` (after `track.py sync`) retires a term with 10 graded
+  and no good fit and learns a title rule, `rules remove "<word>"` drops a learned one for good. Example: `terms:
+  search 12 "go developer" retired (11 graded, no good fit; mostly seniority) -> "go engineer" added`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.

@@ -49,6 +49,7 @@ a.open { font-weight: 500; color: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-family: var(--mono); font-size: .75rem; background: var(--chip); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
 .chip.private { color: var(--exclude); }
+.chip.urgent { color: var(--exclude); font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 button { font: inherit; font-weight: 500; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -289,6 +290,7 @@ textarea { min-height: 7rem; resize: vertical; }
 
   function chipsOf(q) {
     const chips = el('div', 'chips');
+    if (q.urgent) chips.appendChild(el('span', 'chip urgent', 'urgent'));  // a sign-in ask near its posting's end
     (q.jobs || []).forEach((j) => chips.appendChild(el('span', 'chip', j)));
     if (q.personal) chips.appendChild(el('span', 'chip private', 'private'));
     return chips.childNodes.length ? chips : null;

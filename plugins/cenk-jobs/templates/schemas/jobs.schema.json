@@ -70,7 +70,9 @@
                       "description": "the first 12 hex of the sha256 of prep/<id>.json's bytes"},
         "folder": {"type": "string"},
         "note": {"description": "the form's outcome (the note)"},
-        "history": {"type": "array"}
+        "history": {"type": "array"},
+        "ends": {"$ref": "tracker.schema.json#/$defs/ends"},
+        "stage_answers": {"$ref": "tracker.schema.json#/$defs/stage_answers"}
       },
       "additionalProperties": false
     },
@@ -87,7 +89,8 @@
     },
     "found": {
       "type": "object",
-      "properties": {"date": {}, "by": {}, "search": {}},
+      "properties": {"date": {}, "by": {}, "search": {},
+                     "term": {"type": "string", "description": "0.89.0: the search term whose page returned the job, else the row's term its title holds, else an agent's term"}},
       "additionalProperties": false
     },
     "waits_on": {
