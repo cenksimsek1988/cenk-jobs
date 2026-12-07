@@ -8,7 +8,10 @@ Usage: python -I export_dashboard.py <out dir> [--env <job-search.env>]   write 
        python -I export_dashboard.py --uploaded <out dir> <file> ...       record the files really uploaded as the ones
                                                                            on the page; the others keep their earlier
                                                                            record. "all" in place of the names: every
-                                                                           file.
+                                                                           data file. A page, named on its own:
+                                                                           index.html (the dashboard's) or
+                                                                           questions-page, once written from its
+                                                                           template.
 Every run ends with one "check:" line per mismatch between the records and the page, then "check: <n> mismatches";
 the exit code stays 0. Example: "check: to-do on an ended job: J3 (rejected 2026-11-10), 2 to-do(s) -> track.py
 todo J3 done all".
@@ -58,6 +61,11 @@ dinner" none of Eta). Example:
 the person's yes, delete the event".
 --page <file> (with either form): the dashboard store's files/index.html as saved (ArtifactData list with out_dir);
 a first check line when it is not the plugin's templates/dashboard/index.html.
+0.91.0: with dashboard-uploads.json present, the export and --check also print a page line when the template a page
+was last written from (--uploaded <out dir> index.html, or questions-page) is not the plugin's now, or was never
+recorded: "the dashboard page is not the plugin's template -> write files/index.html from
+templates/dashboard/index.html (RULES/run.md, Dashboard), then export_dashboard.py --uploaded <out dir> index.html".
+The Questions page's comes only when the questions file exists; the dashboard's is left to --page when given.
 After the files it prints "upload:" (the files that differ from the ones on the page) and "unchanged:" (no new
 upload needed), against the record --uploaded keeps beside the tracker (dashboard-uploads.json). The export time
 alone (meta:generated) is no change: index.json is listed for upload only when its other rows differ.
@@ -851,8 +859,7 @@ def page_check(saved):
     # The heading may be the person's own (templates/dashboard/datasets.json offers it): left out of both texts.
     bare = lambda t: HEADING.sub("", t.replace("\r\n", "\n"), count=1).strip()  # noqa: E731
     same = bare(text) == bare(want)
-    return [] if same else ["the dashboard page is not the plugin's template: write files/index.html from "
-                            "templates/dashboard/index.html (RULES/run.md, Dashboard)"]
+    return [] if same else [PAGE_LINES["index.html"]]
 
 
 def folder_lines(extra, counted, by_id, cap=None):
@@ -1368,6 +1375,18 @@ def build(env, now, calendar=None, cap=None, log=False):
 
 FILES = ("index.json", "applications.json", "steps.json", "actions.json", "logins.json", "excluded.json",
          "sessions.json")
+# 0.91.0: the page code of each page, recorded by --uploaded <out dir> <page> once it is written: the template's
+# sha256 in dashboard-uploads.json's "pages". Before 0.91.0 a page left on an older template went unseen (seen
+# 7 Dec 2026: the counts paragraph 0.86.0 replaced, shown as plain text).
+PAGES = {"index.html": TEMPLATE,
+         "questions-page": os.path.join(os.path.dirname(TEMPLATE), "..", "questions", "index.html")}
+PAGE_LINES = {
+    "index.html": "the dashboard page is not the plugin's template -> write files/index.html from "
+                  "templates/dashboard/index.html (RULES/run.md, Dashboard), then export_dashboard.py --uploaded "
+                  "<out dir> index.html",
+    "questions-page": "the Questions page is not the plugin's template -> publish templates/questions/index.html to "
+                      "QUESTIONS_PAGE (RULES/questions.md), then export_dashboard.py --uploaded <out dir> "
+                      "questions-page"}
 
 
 def uploads_path(env):
@@ -1376,21 +1395,52 @@ def uploads_path(env):
 
 
 def read_uploads(env):
-    """({file name: sha256} on the page, the fault's name or ""): a record that is missing gives {}; one that is
-    empty, no JSON or not {"files": {...}} gives {} and its fault, so it counts as nothing uploaded."""
+    """({file name: sha256} on the page, {page: its template's sha256}, the fault's name or ""): a record that is
+    missing gives {}, {}; one that is empty, no JSON or not {"files": {...}, "pages": {...}} gives {}, {} and its
+    fault, so it counts as nothing uploaded. "pages" (0.91.0) may be absent: no page recorded."""
     path = uploads_path(env)
     if not os.path.isfile(path):
-        return {}, ""
+        return {}, {}, ""
     try:
         with open(path, encoding="utf-8-sig") as fh:
-            files = json.load(fh).get("files")
-        if files is None:
-            files = {}
-        if not isinstance(files, dict):
-            raise TypeError("files is no object")
-        return dict(files), ""
+            data = json.load(fh)
+        files, pages = data.get("files"), data.get("pages")
+        files, pages = ({} if files is None else files), ({} if pages is None else pages)
+        if not isinstance(files, dict) or not isinstance(pages, dict):
+            raise TypeError("files or pages is no object")
+        return dict(files), dict(pages), ""
     except (OSError, ValueError, AttributeError, TypeError) as e:
-        return {}, type(e).__name__
+        return {}, {}, type(e).__name__
+
+
+def template_digest(page):
+    """The sha256 of a page's template, line ends as LF (a checkout with CRLF gives the same digest), or "" when the
+    plugin's own file cannot be read (then the page counts as not recorded)."""
+    try:
+        with open(PAGES[page], encoding="utf-8-sig") as fh:
+            return hashlib.sha256(fh.read().replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    except (OSError, ValueError):
+        return ""
+
+
+def questions_path(env):
+    return env.path("QUESTIONS") if env.get("QUESTIONS") else os.path.join(env.home, "apply", "questions.json")
+
+
+def template_lines(env, pages, saved_page):
+    """A line for each page whose recorded template is not the plugin's now (none recorded: before 0.91.0, or never
+    written). The dashboard's is left to page_check when the saved page was given; the Questions page's when the
+    person has no questions file yet (no page)."""
+    lines = []
+    for page in PAGES:
+        if page == "index.html" and saved_page or page == "questions-page" and not os.path.isfile(questions_path(env)):
+            continue
+        want = template_digest(page)
+        if not want:  # the plugin's own file: writing the page again would never clear the line
+            lines.append(f"the plugin's {os.path.normpath(PAGES[page])} is not readable -> install the plugin again")
+        elif pages.get(page) != want:
+            lines.append(PAGE_LINES[page])
+    return lines
 
 
 def uploads_line(problem):
@@ -1452,8 +1502,7 @@ def digest_file(path):
 
 def questions_check(env):
     """The Questions page's line for --check: "" when it is up to date or the person has no questions file yet."""
-    qpath = env.path("QUESTIONS") if env.get("QUESTIONS") else os.path.join(env.home, "apply", "questions.json")
-    if not os.path.isfile(qpath):
+    if not os.path.isfile(questions_path(env)):
         return ""
     # -X utf8: a child under -I writes the ANSI code page otherwise, and an employer's "ü" ends the read.
     res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.py"),
@@ -1510,30 +1559,38 @@ def main():
         # Only what was really uploaded is on the page: a file the export wrote and nobody uploaded is not.
         if "all" in rest[1:] and rest[1:] != ["all"]:
             sys.exit('"all" stands alone, without file names')
+        # "all": the seven data files. A page (index.html, questions-page) is named on its own once it is written.
         names = list(FILES) if rest[1:] == ["all"] else list(dict.fromkeys(rest[1:]))
-        unknown = [n for n in names if n not in FILES]
+        unknown = [n for n in names if n not in FILES and n not in PAGES]
         missing = [n for n in names if n in FILES and not os.path.isfile(os.path.join(rest[0], n))]
         if unknown or missing:
             sys.exit((f"not a file of the export: {', '.join(unknown)}. " if unknown else "")
                      + (f"not in {rest[0]}: {', '.join(missing)}. " if missing else "") + "Nothing recorded.")
-        have, problem = read_uploads(env)
+        have, pages, problem = read_uploads(env)
         if problem and names != list(FILES):  # "all" replaces an unreadable record whole
             sys.exit(f"{uploads_path(env)} is not readable ({problem}): upload every file, then --uploaded <out dir> "
                      "all. Nothing recorded.")
         try:
-            have.update({name: digest_file(os.path.join(rest[0], name)) for name in names})
+            have.update({name: digest_file(os.path.join(rest[0], name)) for name in names if name in FILES})
         except (OSError, ValueError) as e:
             sys.exit(f"an exported file is not readable ({e}): export again, then --uploaded. Nothing recorded.")
+        for page in (n for n in names if n in PAGES):
+            pages[page] = template_digest(page)
+            if not pages[page]:
+                sys.exit(f"the plugin's {os.path.normpath(PAGES[page])} is not readable: install the plugin again. "
+                         "Nothing recorded.")
         have = {name: have[name] for name in FILES if name in have}
+        record = {"at": now.replace(microsecond=0).isoformat(), "files": have}
+        if pages:
+            record["pages"] = {page: pages[page] for page in PAGES if page in pages}
         # A tmp file, then one replace: a write cut short never leaves half a record.
         import recordlib
         try:
-            recordlib.write_file(uploads_path(env), json.dumps({"at": now.replace(microsecond=0).isoformat(),
-                                                                "files": have}, indent=1))
+            recordlib.write_file(uploads_path(env), json.dumps(record, indent=1))
         except OSError as e:
             sys.exit(f"{uploads_path(env)} was not written ({type(e).__name__}): nothing recorded")
         print(f"recorded as on the page: {' '.join(names)}")
-        kept = [name for name in have if name not in names]
+        kept = [name for name in list(have) + list(record.get("pages", {})) if name not in names]
         print(f"earlier record kept: {' '.join(kept) or 'none'}")
         never = [name for name in FILES if name not in have]
         if never:
@@ -1544,9 +1601,11 @@ def main():
     # The lines that name a page come first, and --check prints them at every call: each asks for a refresh.
     pages = page_check(given["--page"]) if "--page" in given else []
     behind = []
-    on_page, problem = read_uploads(env)
+    on_page, page_code, problem = read_uploads(env)
     if problem:
         pages.insert(0, uploads_line(problem))
+    elif os.path.isfile(uploads_path(env)):  # a person with no ledger yet has no page uploaded: no line
+        pages += template_lines(env, page_code, "--page" in given)
     if "--check" in flags and os.path.isfile(uploads_path(env)) and not problem:  # one line for one cause
         # The records against what is on the page, without writing: each file as the export would write it.
         behind = [name for name, rows in files if digest(name, rows) != on_page.get(name)]

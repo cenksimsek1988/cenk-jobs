@@ -6360,6 +6360,13 @@ def write(path, data):
         f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
 
 
+def pages_now():
+    """dashboard-uploads.json's "pages" as --uploaded writes them for the plugin's templates now (0.91.0)."""
+    sys.path.insert(0, os.environ["SCRIPTS"])
+    import export_dashboard
+    return {page: export_dashboard.template_digest(page) for page in export_dashboard.PAGES}
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -6445,8 +6452,10 @@ elif mode == "export":  # f59.py export <tmp> <home>: sent jobs with steps, ten 
     for stage in ("pending", "approved"):
         write(f"{home}/job-applications/{stage}/Delta Co - Engineer/overview.md",
               f"# Delta Co - Engineer\n\n- **Job id:** P1\n- **Applied:** {day(-5)}\n")
-    # A page that is behind: the record of what is on the page names one file, with another content.
-    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64}})
+    # A page that is behind: the record of what is on the page names one file, with another content. Its page code
+    # is the plugin's (0.91.0: none recorded is a line of its own, tested in the 0.91.0 part).
+    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64},
+                                                   "pages": pages_now()})
     # A connector nobody checked for ten days: its line is printed at every --check.
     seen = (datetime.datetime.now() - datetime.timedelta(days=10)).replace(microsecond=0).isoformat()
     write(f"{home}/apply/logins.json", {"logins": [{"id": "gmail", "name": "Gmail", "kind": "connector", "jobs": [],
@@ -7066,6 +7075,13 @@ def write(path, data):
         f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
 
 
+def pages_now():
+    """dashboard-uploads.json's "pages" as --uploaded writes them for the plugin's templates now (0.91.0)."""
+    sys.path.insert(0, os.environ["SCRIPTS"])
+    import export_dashboard
+    return {page: export_dashboard.template_digest(page) for page in export_dashboard.PAGES}
+
+
 def rows(path, found):
     write(path, "".join(json.dumps(r) + "\n" for r in found))
 
@@ -7165,7 +7181,8 @@ elif mode == "stale":  # f60.py stale <home>: another coordinator's lock, its la
 elif mode == "free":  # f60.py free <home>: nobody holds the lock
     os.remove(f"{home}/.coordinator.lock")
 elif mode == "uploads":  # f60.py uploads <home>: the record of the page names one file, with another content
-    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64}})
+    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64},
+                                                   "pages": pages_now()})  # the plugin's page code (0.91.0)
 elif mode == "slow":  # f60.py slow <script>: run as a command it sleeps two minutes first; imported, it is as it was
     with open(home, encoding="utf-8") as f:
         text = f.read()
@@ -41035,6 +41052,132 @@ check "0.90.0 run.sh: a TERM ends the suite, exit 2, its throwaway folder remove
     sh "$2/term.sh" x "$2/term.dir" >"$2/term.out" 2>&1; code=$?
     [ "$code" -eq 2 ] && ! grep -q "went on" "$2/term.out" && [ ! -d "$(cat "$2/term.dir")" ]' \
     _ "$HERE/run.sh" "$T"
+# --- 0.91.0: each page's template recorded; a page on another template named at every check ---
+# --uploaded <out dir> index.html (or questions-page) records the page's template; with dashboard-uploads.json and
+# none recorded, or another, the export and --check print the page's line. A made-up folder (Jane Doe).
+cat >"$T/r91.py" <<'PYEOF'
+import json
+import os
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import export_dashboard as x  # noqa: E402
+
+DASH, QUEST = "the dashboard page is not the plugin's template -> ", "the Questions page is not the plugin's template -> "
+
+
+def run(env, *args):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout, r.stderr
+
+
+def page_lines(out):
+    return [ln[7:] for ln in out.splitlines() if ln.startswith("check: ") and "plugin's template" in ln]
+
+
+def pages(home):
+    code, out, err = run(os.path.join(home, "job-search.env"), "export_dashboard.py", "--check")
+    lines = [("D" if ln.startswith(DASH) else "Q" if ln.startswith(QUEST) else "?") for ln in page_lines(out)]
+    if code or "Traceback" in err:
+        lines.append(f"exit {code} {err[-200:]}")
+    return "".join(lines)
+
+
+def ledger(home):
+    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def main(home):
+    bad, env, out_dir = [], os.path.join(home, "job-search.env"), os.path.join(home, "out91")
+    code, out, err = run(env, "export_dashboard.py", out_dir)
+    got = [pages(home)]  # no ledger yet: no page uploaded, no line
+    run(env, "export_dashboard.py", "--uploaded", out_dir, "all")
+    got.append(pages(home))  # the data files recorded, no page: the dashboard's line; no questions file: none
+    code, out, err = run(env, "questions.py", "add", "general", "Which monitor holds the call?")
+    got.append(pages(home))  # a questions file: the Questions page's line too
+    code, out, err = run(env, "export_dashboard.py", out_dir)  # the export prints them as well, every line
+    got.append("".join("D" if ln.startswith(DASH) else "Q" for ln in page_lines(out)))
+    code, out, err = run(env, "export_dashboard.py", "--uploaded", out_dir, "index.html")
+    said = out.splitlines()
+    got.append(pages(home))
+    run(env, "export_dashboard.py", "--uploaded", out_dir, "questions-page")
+    got.append(pages(home))  # both recorded: no line
+    run(env, "export_dashboard.py", "--uploaded", out_dir, "all")
+    kept = ledger(home).get("pages", {})
+    got.append(pages(home))  # "all" again keeps the pages
+    data = ledger(home)
+    data["pages"]["index.html"] = "0" * 64  # another template than the plugin's now (a plugin update)
+    with open(os.path.join(home, "apply", "dashboard-uploads.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    got.append(pages(home))
+    saved = os.path.join(home, "page91.html")
+    with open(x.TEMPLATE, encoding="utf-8-sig") as src, open(saved, "w", encoding="utf-8") as f:
+        f.write(src.read())
+    code, out, err = run(env, "export_dashboard.py", "--check", "--page", saved)
+    got.append("".join("D" if ln.startswith(DASH) else "Q" for ln in page_lines(out)))  # --page: the saved page decides
+    code, out, err = run(env, "export_dashboard.py", "--uploaded", out_dir, "page.html")
+    refused = code == 1 and "not a file of the export: page.html" in (out + err)
+    want = ["", "D", "DQ", "DQ", "Q", "", "", "D", ""]
+    if got != want:
+        bad.append(f"page lines {got}, want {want}")
+    if said[:2] != ["recorded as on the page: index.html", "earlier record kept: index.json applications.json "
+                    "steps.json actions.json logins.json excluded.json sessions.json"]:
+        bad.append(f"--uploaded index.html said {said[:3]}")
+    if sorted(kept) != ["index.html", "questions-page"] or not all(len(v) == 64 for v in kept.values()):
+        bad.append(f"pages after --uploaded all: {kept}")
+    if not refused:
+        bad.append(f"--uploaded page.html: exit {code}, {(out + err)[-160:]!r}")
+    # The template's digest is the same with CRLF line ends (a checkout's autocrlf).
+    crlf = os.path.join(home, "crlf91.html")
+    with open(x.TEMPLATE, encoding="utf-8-sig") as src, open(crlf, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(src.read())
+    lf = x.template_digest("index.html")
+    x.PAGES["index.html"] = crlf
+    if x.template_digest("index.html") != lf or not lf:
+        bad.append("a CRLF template has another digest")
+    x.PAGES["index.html"] = os.path.join(home, "none.html")
+    if x.template_digest("index.html") != "":
+        bad.append("a missing template has a digest")
+    x.PAGES = {"index.html": os.path.join(home, "none.html")}  # the plugin's own file unreadable: its own line
+    lost = x.template_lines(None, {}, False)
+    if len(lost) != 1 or not lost[0].endswith("none.html is not readable -> install the plugin again"):
+        bad.append(f"an unreadable template: {lost}")
+    # run.py turn names both pages in its one pages line, and prints neither line again.
+    import contextlib
+    import io
+    import run as rp
+    answer = ["check: " + x.PAGE_LINES["index.html"], "check: " + x.PAGE_LINES["questions-page"],
+              "check: no owner: J1", "check: 3 mismatches (1 new, 2 unchanged)"]
+    rp.call = lambda e, script, *more: subprocess.CompletedProcess(
+        [script], 0, "\n".join(answer if script == "export_dashboard.py" else ["not due: today's run is at 19:00"]), "")
+    rp.context_line = lambda e: "context: none"
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        rp.turn(None)
+    want = ["run: not due: today's run is at 19:00", "context: none",
+            "pages: behind (dashboard page: not the plugin's template; Questions page: not the plugin's template)",
+            "checks: 1 new, 2 unchanged", "check: no owner: J1"]
+    if said.getvalue().splitlines() != want:
+        bad.append(f"run.py turn said {said.getvalue().splitlines()}")
+    print("    no ledger: none; data only: the dashboard's; a questions file: both, the export too; each recorded: "
+          "gone; all again: kept; another template: back; --page: its own; CRLF: same digest; run.py turn: one "
+          "pages line names both")
+    return bad
+
+
+found = main(sys.argv[1])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+mkhome "$T/h91" old
+use "$T/h91"
+check "0.91.0 page templates: --uploaded index.html and questions-page record them; none or another: a line at every check" \
+    "$PY" -I "$T/r91.py" "$T/h91"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

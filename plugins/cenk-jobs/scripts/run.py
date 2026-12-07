@@ -64,7 +64,8 @@ python -I run.py turn <session id>
     it), left out when it holds no request. No transcript with the coordinator's title: "context: no coordinator
     transcript".
     "pages: current", or "pages: behind (index.json actions.json; Questions page: 2 file(s))" (a Questions page
-    never built: "Questions page: no build record"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
+    never built: "Questions page: no build record"; 0.91.0, a page on another template: "dashboard page: not the
+    plugin's template"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
     --check: its own counts, the page lines and the connector line among them), then each check line it printed
     that names no page. Its "connectors not checked" line is left out: the run's setup check reads the connectors.
 python -I run.py finish <session id> ok|failed|stopped
@@ -199,8 +200,10 @@ SWEPT = re.compile(r"archive: (\d+) (?:job\(s\) (moved)(?: \(([^)]*)\))?|prep fi
 PAGE = "check: the page is behind the records: "
 MOVED = re.compile(r"\S+: (pending|no-answer) -> ")  # track.py no-answer's line of a job it moved (0.86.0)
 ENDED = re.compile(r"\S+: closed: the posting ended ")  # track.py ends' line of a job it closed (0.89.0)
-# Then "is behind the records: 2 file(s) -> ...", or "has no build record -> ...".
+# Then "is behind the records: 2 file(s) -> ...", "has no build record -> ...", or (0.91.0) "is not the plugin's
+# template -> ...".
 QUESTIONS_PAGE = "check: the Questions page "
+DASHBOARD_PAGE = "check: the dashboard page "  # 0.91.0: "is not the plugin's template -> ..."
 
 
 def limit_of(script):
@@ -656,13 +659,15 @@ def turn(env):
     # A page line without the command it ends with: the files behind, then what the Questions page lacks.
     behind = [ln[len(PAGE):].split(" -> ")[0] for ln in out if ln.startswith(PAGE)]
     for ln in out:
-        if ln.startswith(QUESTIONS_PAGE):
-            what = ln[len(QUESTIONS_PAGE):].split(" -> ")[0]
-            behind.append("Questions page: " + what.removeprefix("is behind the records: ").removeprefix("has "))
+        for prefix, label in ((DASHBOARD_PAGE, "dashboard page: "), (QUESTIONS_PAGE, "Questions page: ")):
+            if ln.startswith(prefix):
+                what = ln[len(prefix):].split(" -> ")[0]
+                behind.append(label + what.removeprefix("is behind the records: ").removeprefix("has ")
+                              .removeprefix("is "))
     print("pages: " + (f"behind ({'; '.join(behind)})" if behind else "current"))
     print(f"checks: {count.group(1)} new, {count.group(2)} unchanged")
     # Left out: the page lines (above), and the lines the check prints at every call (the connectors: a run's own).
-    skipped = (PAGE, QUESTIONS_PAGE) + tuple("check: " + words for words in EVERY_CALL)
+    skipped = (PAGE, QUESTIONS_PAGE, DASHBOARD_PAGE) + tuple("check: " + words for words in EVERY_CALL)
     for ln in out[:-1]:
         if not ln.startswith(skipped):
             print(no_pay(ln))

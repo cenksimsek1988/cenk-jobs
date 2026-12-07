@@ -58,7 +58,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   but Claude). Every open job has one owner there: the person, a session, the employer or Claude.
 - Setup creates it from the Artifact "Dashboard" type (quickstart, intent "other"): upload the seven files from
   `export_dashboard.py <out dir>`, write the store documents as in `templates/dashboard/datasets.json` and
-  `files/index.html` from `templates/dashboard/index.html`, and put its link in `DASHBOARD_URL`. Its name is
+  `files/index.html` from `templates/dashboard/index.html`, record both (`export_dashboard.py --uploaded <out dir>
+  all`, then `--uploaded <out dir> index.html`), and put its link in `DASHBOARD_URL`. Its name is
   "cenk-jobs · Job applications" (`dash/meta`), the Questions page's "cenk-jobs · Questions for you": the plugin's
   name, so a page is never just "Dashboard". Both are pinned to the claude.ai sidebar, one of the defaults setup
   offers.
@@ -98,8 +99,13 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   as JSON, and Google Calendar's `list_events` from today to 60 days ahead once per run (a later refresh in the run
   passes the same file), then `export_dashboard.py <out dir> --page <dir>/files/index.html.json --calendar
   <events.json>`. "the dashboard page is not the plugin's template":
-  write `files/index.html` from `templates/dashboard/index.html` in the same run. Example: after a plugin update the
-  page still lacks the Sessions tab.
+  write `files/index.html` from `templates/dashboard/index.html` in the same run, then `export_dashboard.py
+  --uploaded <out dir> index.html`. Example: after a plugin update the page still lacks the Sessions tab.
+- Each page's template is recorded (0.91.0): `--uploaded <out dir> index.html` after the dashboard's
+  `files/index.html` is written, `--uploaded <out dir> questions-page` after the Questions page is published. With
+  none recorded, or another, the export and `--check` print `the dashboard page is not the plugin's template ->
+  ...` (or `the Questions page ...`) until it is written and recorded. Seen 7 Dec 2026: a page on the template
+  before 0.86.0 showed the counts as plain text.
 - Every export ends with one `check:` line per mismatch between the records and the page (`export_dashboard.py
   --check` prints alone the ones new since the last `--check` of the same day, then `check: 9 mismatches (2 new, 7
   unchanged)`; the first one of a day prints every line; the connector line and each page line every time;

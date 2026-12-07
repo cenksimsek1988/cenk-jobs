@@ -6,6 +6,25 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.91.0] - 2026-12-07
+
+A page left on an older template is named at every check until it is written again and recorded.
+
+### Fixed
+
+- The dashboard's `files/index.html` and the Questions page were written again only by hand, on a plugin version
+  that changed them, and no script said when that was missed: only an export given the saved page (`--page`)
+  compared it, and `--check` is never given it. Seen 7 Dec 2026: a dashboard on the template before 0.86.0 showed its counts
+  as a paragraph of plain text. `export_dashboard.py --uploaded <out dir> index.html` (or `questions-page`) now
+  records the sha256 of the page's template in `dashboard-uploads.json` (`pages`), and the export and `--check`
+  print one page line, at every call, while none is recorded or another is: `the dashboard page is not the
+  plugin's template -> write files/index.html from templates/dashboard/index.html (RULES/run.md, Dashboard), then
+  export_dashboard.py --uploaded <out dir> index.html`. An install from before 0.91.0 gets the line at its first
+  check. The Questions page's line comes only when the questions file exists; with no `dashboard-uploads.json`
+  (no page uploaded) neither comes. `run.py turn`: `pages: behind (dashboard page: not the plugin's template)`.
+- `--page`'s line is now the same line, ending with the command that records the page. A template the plugin
+  cannot read is its own line: `the plugin's <file> is not readable -> install the plugin again`.
+
 ## [0.90.0] - 2026-12-07
 
 A record read while another session replaces it waits for that write in every script, not only in recordlib's own

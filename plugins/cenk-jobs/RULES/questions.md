@@ -74,7 +74,9 @@ What an application needs and the records do not answer is asked once, on the pe
   failed), it drops it with a note naming what happened. A question marked keep, or one the person chose to discuss,
   stays open until it is answered; a discussed one gets the note "<company · role> was skipped: still needed?".
 - A plugin version that changes `templates/questions/index.html`: the coordinator publishes it again to
-  `QUESTIONS_PAGE` (its `url`, capabilities left out so the page keeps them); the questions and answers stay.
+  `QUESTIONS_PAGE` (its `url`, capabilities left out so the page keeps them); the questions and answers stay. Then
+  `export_dashboard.py --uploaded <out dir> questions-page` (0.91.0): until then `export_dashboard.py --check`
+  prints `the Questions page is not the plugin's template -> ...`.
 - Every handled or dropped question gets a note saying what happened and stays on the page under Done until the
   first build after 7 days. When its
   job moves on, a new note: `questions.py note <id> "Submitted on 8 Nov; the confirmation is in Gmail."`.

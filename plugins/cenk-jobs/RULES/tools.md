@@ -163,7 +163,8 @@ folder>/job-search.env"`.
   files 58 before, 58 after; folder keys 16 (2 archived)`.
 - `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
-  line every time; `--check --all`: every one; `--uploaded`; `--calendar <file>`: the calendar tool's answer as
+  line every time; `--check --all`: every one; `--uploaded`, also a page once written: `index.html`, `questions-page`;
+  `--calendar <file>`: the calendar tool's answer as
   it came, or one line an event). It reads the records and the folders' `index.json`; with no index, the
   folders' `overview.md` as before. Example: a job added since the last build is a row with no folder.
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call; the step's folder by `index.json`, else
