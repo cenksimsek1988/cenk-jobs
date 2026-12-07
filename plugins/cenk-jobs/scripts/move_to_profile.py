@@ -25,9 +25,9 @@ Statuses: add (the profile has no value), done (it holds the same; an entry: eve
 referee's agreed_on set later keeps it done), different (it holds another: never overwritten;
 show the person both values and ask), confirm (needs --confirm <key>), left (a second source for one key).
 Exit: 0 done, 1 refused (no profile, an unreadable file), 2 bad arguments, 3 a field holds another value in the
-profile (--apply and --remove-old still do the rest), 4 --remove-old changed nothing in MASTER_RECORD (it changed
-since it was read, or its write was refused: the line says which; PERSONAL_RECORD was still done): run it again;
-a field marked different (exit 3) may be among them.
+profile (--apply and --remove-old still do the rest), 4 --remove-old changed nothing in MASTER_RECORD or in
+PERSONAL_RECORD (it changed since it was read, or its write was refused: the line says which; the other file was
+still done): run it again; a field marked different (exit 3) may be among them.
 """
 import datetime
 import hashlib
@@ -88,11 +88,10 @@ personal_path = env.path("PERSONAL_RECORD") if env.get("PERSONAL_RECORD") else \
 
 def read(path):
     """(data, the sha256 of its bytes: recordlib's base); (None, "") for a missing file."""
-    if not os.path.exists(path):
-        return None, ""
     try:
-        with open(path, "rb") as f:
-            raw = f.read()
+        raw = rl.read_raw(path)  # a read during another session's write waits for it (0.90.0)
+        if raw is None:
+            return None, ""
         return rl.parse_object(raw), hashlib.sha256(raw).hexdigest()  # a list or null: NotObject (0.83.0)
     except (OSError, ValueError) as e:
         print(f"cannot read {path} ({e}): nothing was changed", file=sys.stderr)
@@ -107,7 +106,7 @@ master, master_base = read(master_path)
 master = master or {}
 import careerlib  # noqa: E402
 careerlib.schema_of(master)  # the keys it moves are the same in both shapes; another shape ends here, in one line
-personal = read(personal_path)[0]
+personal, personal_base = read(personal_path)
 moves = []  # {key, value, source: (file label, [path parts]), confirm}
 by_hand = []  # lines
 taken = {}
@@ -297,27 +296,37 @@ def remove_at(data, parts):
     return True
 
 
-def save(path, data):
-    """Keep the file's indent, line endings and permissions; through a temporary file, removed when the write fails:
-    it holds the person's values."""
-    with open(path, "rb") as f:
-        crlf = b"\r\n" in f.read(4096)
-    text = json.dumps(data, ensure_ascii=False, indent=json_indent(path)) + "\n"
-    temp = path + ".tmp"
-    try:
-        with open(temp, "wb") as f:
-            f.write((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
-        shutil.copymode(path, temp)
-        os.replace(temp, path)
-    except OSError:
+def save(path, data, base):
+    """Keep the file's indent, line endings and permissions; through a temporary file of this process, removed when
+    the write fails: it holds the person's values. data None: the file is deleted. Under the file's lock
+    (recordlib.locked), base checked there: a file changed since it was read is STALE (SystemExit 3, its line on
+    stderr; the caller reports it and ends with exit 4), nothing written; a replace Windows refuses a moment is tried
+    again (recordlib.retried_replace). Before 0.90.0: no lock, one <file>.tmp for every writer, no retry, and the
+    delete with no lock or base check."""
+    with rl.locked(env, path):
+        raw = rl.read_raw(path)
+        if raw is None or hashlib.sha256(raw).hexdigest() != base:
+            rl.stale(env, path)
+        if data is None:
+            os.remove(path)
+            return
+        crlf = b"\r\n" in raw[:4096]
+        text = json.dumps(data, ensure_ascii=False, indent=json_indent(path)) + "\n"
+        temp = f"{path}.{os.getpid()}.tmp"
         try:
-            os.remove(temp)
-        except OSError:
-            pass
-        raise
+            with open(temp, "wb") as f:
+                f.write((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+            shutil.copymode(path, temp)
+            rl.retried_replace(temp, path)
+        except BaseException:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            raise
 
 
-backups, removed, master_kept = [], 0, False
+backups, removed, kept = [], 0, []
 if remove_old:
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     gone = {MR: [], PR: []}
@@ -333,22 +342,23 @@ if remove_old:
         backups.append(backup)
         count = sum(remove_at(data, parts) for parts in todo)
         removed += count
-        if label == PR and not data.get("facts") and set(data) <= {"_about", "facts"}:
-            os.remove(path)
+        empty = label == PR and not data.get("facts") and set(data) <= {"_about", "facts"}
+        try:
+            if label == MR:  # a shared record: through recordlib (a moved base is STALE; the change log) (0.81.0)
+                rl.save(env, "career", data, master_base, "move_to_profile.py")
+            else:  # under its lock, its base checked; emptied: deleted so (0.90.0)
+                save(path, None if empty else data, personal_base)
+        except SystemExit as stop:  # STALE or REFUSED, its line above: nothing written; the other record goes on
+            removed -= count
+            backups.remove(backup)
+            os.remove(backup)
+            kept.append(label)
+            print(f"not removed from {path}: its write ended (exit {stop.code}, the line above): nothing "
+                  "changed there; run --remove-old again")
+            continue
+        if empty:
             print(f"deleted {path}: everything in it is in the profile; the PERSONAL_RECORD line in "
                   f"{env.file} is no longer used")
-        elif label == MR:  # a shared record: through recordlib (a moved base is STALE; the change log) (0.81.0)
-            try:
-                rl.save(env, "career", data, master_base, "move_to_profile.py")
-            except SystemExit as stop:  # STALE or REFUSED, its line above: nothing written; the other record goes on
-                removed -= count
-                backups.remove(backup)
-                os.remove(backup)
-                master_kept = True
-                print(f"not removed from {master_path}: its write ended (exit {stop.code}, the line above): nothing "
-                      "changed there; run --remove-old again")
-        else:
-            save(path, data)
 
 # --- MASTER_RECORD history entries about moved fields ------------------------------------------------------------------
 moved_paths = [dotted(m["parts"]) for m in moves if m["label"] == MR]
@@ -464,8 +474,8 @@ if apply:
     print(f"Written: {written} field(s) added to the profile. Now: {summary}.")
 elif remove_old:
     print(f"Removed {removed} moved field(s) from the old files. "
-          + ("MASTER_RECORD: nothing removed (above)." if master_kept
+          + (f"{' and '.join(kept)}: nothing removed (above)." if kept
              else "Kept there: every field not marked done."))
 else:
     print(f"Dry run, nothing written: {summary}. --apply adds the fields marked add.")
-sys.exit(4 if master_kept else 3 if counts["different"] else 0)
+sys.exit(4 if kept else 3 if counts["different"] else 0)

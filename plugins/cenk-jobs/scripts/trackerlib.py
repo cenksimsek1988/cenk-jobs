@@ -1066,10 +1066,11 @@ def read_detail(tracker_path, row):
     if not path:
         return {}
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            detail = json.load(f)
+        detail = recordlib.read_json(path, tracker_path)  # written under the tracker's lock: a read waits (0.90.0)
     except FileNotFoundError:
         raise SystemExit(f"the row names {row[DETAILS]}, which does not exist beside {tracker_path}")
+    except recordlib.Busy:
+        raise SystemExit(f"the detail file {row[DETAILS]} is being written by another session: run the command again")
     except ValueError as problem:  # empty, cut, or no UTF-8 (a sync conflict copy put back)
         raise SystemExit(f"the detail file {row[DETAILS]} of {row.get('id') or row.get('name')} is no JSON object "
                          f"({problem})")
@@ -1216,8 +1217,11 @@ def scope_of(env):
     if not path or not os.path.isfile(path):
         return None, None
     try:
-        with open(path, encoding="utf-8-sig") as fh:
-            record = json.load(fh)
+        record = recordlib.read_json(path)  # a read during a write waits for it (0.90.0)
+    except FileNotFoundError:
+        return None, None  # gone since the look above, and no write under way
+    except recordlib.Busy:
+        raise SystemExit(f"{path}: being written by another session: run the command again")
     except ValueError as problem:
         raise SystemExit(f"{path}: not readable JSON ({problem})")
     import careerlib  # here: careerlib reads the profile, which a tracker script may never need

@@ -1493,7 +1493,6 @@ def result(work, kind, layout):
 REPLACES = [  # os.replace( outside recordlib: a whole file is written through recordlib.write_file
     ("migratelib.py", "os.replace(marker_path + \".tmp\", marker_path)",
      "the migration's marker is synced to disk (fsync) before its replace"),
-    ("move_to_profile.py", "os.replace(temp, path)", "keeps the file's mode (copymode) of a record it rewrites once"),
     ("newlayout.py", "os.replace(tmp, path)", "the store's own write of jobs.json and the prep files, under its lock"),
     ("statusline.py", "os.replace(tmp, opts[\"--out\"])",
      "the copy in the main folder runs alone, with no recordlib beside it"),

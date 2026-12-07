@@ -219,8 +219,7 @@ def profile_checks():
         out.append(("WARN", "Old private record", f"still there ({old}): run move_to_profile.py, then --remove-old "
                     "after the person's OK"))
     try:
-        with open(env.path("MASTER_RECORD"), encoding="utf-8-sig") as f:
-            master = json.load(f)
+        master = recordlib.read_json(env.path("MASTER_RECORD"))  # a read during a write waits for it (0.90.0)
     except (OSError, ValueError, SystemExit):
         master = {}
     master = master if isinstance(master, dict) else {}  # its own line says so (load_json); 0.83.0: an AttributeError
@@ -286,8 +285,7 @@ def load_json(path, what, check=None):
     """The file's JSON, after one OK line; a FAIL line and None when it is missing, no JSON, or check (a function of
     the data) exits with its one line. Example: check=lambda d: loginlib.version(env, d)."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            data = json.load(f)
+        data = recordlib.read_json(path)  # a read during another session's write waits for it (0.90.0)
         if not isinstance(data, dict):  # 0.83.0: a list or null went on to an AttributeError
             report("FAIL", what, f"{type(data).__name__ if data is not None else 'null'} at the top of "
                    f"{os.path.basename(path)}, not a JSON object: {GOOD_COPY}")
@@ -304,6 +302,8 @@ def load_json(path, what, check=None):
         report("FAIL", what, f"missing: create it, or correct its key in job-search.env: {path}")
     except json.JSONDecodeError as e:
         report("FAIL", what, f"not valid JSON ({e.msg}, line {e.lineno} column {e.colno}): {GOOD_COPY}")
+    except recordlib.Busy:  # another session held the file's lock for the whole wait (0.90.0)
+        report("FAIL", what, f"being written by another session: run the check again: {path}")
     except (OSError, ValueError) as e:  # not UTF-8 (an editor's UTF-16 or ANSI), a folder, no access
         report("FAIL", what, f"not readable ({type(e).__name__}): save it as UTF-8, or close what holds it: {path}")
     return None

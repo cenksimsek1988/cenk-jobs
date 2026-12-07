@@ -134,6 +134,7 @@ import appview as av  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import loginlib  # noqa: E402
+import recordlib  # noqa: E402
 import records  # noqa: E402
 import sessions as sl  # noqa: E402
 from reposts import repeat_pairs  # noqa: E402
@@ -214,8 +215,13 @@ def open_questions(path):
     if not os.path.exists(path):
         return {}
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            data = json.load(f)
+        data = recordlib.read_json(path)  # a read during a write waits for it (0.90.0)
+    except FileNotFoundError:
+        return {}
+    except OSError as e:  # Busy: another session held its lock for the whole wait (0.90.0); no access
+        print(f"warning: {path} could not be read ({e.strerror or type(e).__name__}); Do now shows no questions",
+              file=sys.stderr)
+        return {}
     except ValueError as e:
         print(f"warning: {path} is not valid JSON ({e}); Do now shows no questions", file=sys.stderr)
         return {}

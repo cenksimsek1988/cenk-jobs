@@ -6,6 +6,38 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.90.0] - 2026-12-07
+
+A record read while another session replaces it waits for that write in every script, not only in recordlib's own
+readers; `move_to_profile.py` writes the old private record under its lock; a stopped test run stops.
+
+### Fixed
+
+- A script that opened a record itself (the master record in `career_view.py get` and `answer`, `careerlib.record`,
+  `check_setup.py`, `trackerlib.scope_of`, `move_to_profile.py` with PERSONAL_RECORD; `check_setup.py`'s tracker, jobs, pipeline and logins; a tracker's detail
+  files in `trackerlib.read_detail`; the questions file in `export_dashboard.py`) read it with `open`: during
+  another session's replace on Google Drive for desktop it found no file and said the record was missing or
+  unreadable (cenk-base measured 3 of 53 reads during writes, 2 Dec 2026). Each now reads through
+  `recordlib.read_json`, which waits for a write under way (0.88.0's `_read`), with the same faults as before
+  otherwise. A detail file waits on its tracker's lock, the one its write holds. A lock held for the whole wait
+  raises `recordlib.Busy` (an OSError), so each reader says it with its own line and exit: `check_setup.py` a FAIL
+  line `being written by another session: run the check again`, the export a warning and no questions, a tracker
+  script one line naming the file.
+- `move_to_profile.py --remove-old` wrote PERSONAL_RECORD with no lock, through one `<file>.tmp` for every writer, and
+  with no retry while Windows held the file. It now writes under the file's lock, its base checked there, through a
+  tmp of its own process, the replace tried again for about a second. A file changed since the read, or a lock
+  held for the whole wait, is STALE: `not removed from <file>: its write ended (exit 3 ...)`, its backup removed,
+  exit 4, as the master record's write already did. Example: `PERSONAL_RECORD: nothing removed (above).` A record
+  emptied by the move is deleted under the same lock and base check (before: deleted with neither).
+- `tests/run.sh`: a run stopped by INT, TERM or HUP removed its throwaway folder and went on, failing every later
+  check (3 Dec 2026). It now ends there, exit 2.
+
+### Added
+
+- `recordlib.read_raw(file, owner=None)` and `recordlib.read_json(file, owner=None)`: a record's bytes or JSON for a
+  script with its own lines for a fault; `recordlib.Busy` when another session held the lock for the whole wait.
+  owner: the record whose lock covers the file. Example: `recordlib.read_json(detail, tracker_path)`.
+
 ## [0.89.0] - 2026-12-03
 
 The fit check runs cheapest first: an excluded employer, the place and the title by script, then a cheap sift and a

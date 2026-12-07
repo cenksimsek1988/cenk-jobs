@@ -119,6 +119,7 @@ import jsenv  # noqa: E402
 import profilelib as pl  # noqa: E402
 import cli  # noqa: E402
 import careerlib  # noqa: E402
+import recordlib  # noqa: E402
 from build_cv import why  # noqa: E402  (a JSON fault with its line and column)
 
 if __name__ == "__main__":
@@ -347,8 +348,7 @@ if len(args) == 2 and args[0] in ("get", "answer"):
     # One fact, one call (0.55.0): no view of 30 to 90 KB is read for a single key.
     env = jsenv.load(env_arg, __file__)
     try:
-        with open(env.path("MASTER_RECORD"), encoding="utf-8-sig") as f:
-            value = json.load(f)
+        value = recordlib.read_json(env.path("MASTER_RECORD"))  # a read during a write waits for it (0.90.0)
     except (OSError, ValueError) as problem:
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {problem}")
     if not isinstance(value, dict):  # 0.83.0: a list or null read as a record with no such key

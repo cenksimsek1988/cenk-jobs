@@ -5,7 +5,8 @@
 # Usage: sh tests/run.sh          (PYTHON=<python> sh tests/run.sh to pick the interpreter)
 # The profile is read through the base plugin cenk-base: CENK_BASE_SRC names its folder, else the session's
 # CENK_BASE, else a cenk-base folder beside this repository's main checkout. Example: CENK_BASE_SRC=../cenk-base.
-# Exit 0: every check passed. 1: at least one failed. 2: the tests could not start.
+# Exit 0: every check passed. 1: at least one failed. 2: the tests could not start, or were stopped (INT, TERM, HUP:
+# the run ends there, its folder removed; 0.90.0).
 # Safety: every script runs with --env <throwaway folder>/<home>/job-search.env and JOB_SEARCH_ENV points there too,
 # from a working folder inside the throwaway folder, so no real job-search.env can be found. CENK_HOME always names a
 # folder inside the throwaway folder (use() sets each home's own) and the Claude config folder is a throwaway one, so
@@ -33,7 +34,8 @@ fi
 [ -n "$PY" ] || { echo "no python found: set PYTHON" >&2; exit 2; }
 
 T=$(mktemp -d) || exit 2
-trap 'rm -rf "$T"' EXIT INT TERM HUP
+trap 'rm -rf "$T"' EXIT
+trap 'exit 2' INT TERM HUP
 # Windows programs need the C:/ form of a Git Bash path; elsewhere cygpath does not exist.
 win() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 T=$(win "$T")
@@ -40852,6 +40854,187 @@ check "0.89.0 together: a job's end from the collector orders its sign-in ask an
     s89c ends_ask "$T/h89c" "$T/k89c"
 check "0.89.0 together: a term removed on one row of a source is never generated for another row of it" \
     s89c generator_removed "$T/h89c" "$T/k89c"
+# --- 0.90.0: reads during a write, PERSONAL_RECORD's write, a stopped run ---
+# A read that finds no record while another process holds its lock waits for that write (recordlib.read_json, its
+# owner: a tracker's detail file under the tracker's lock; careerlib.record); move_to_profile.py writes PERSONAL_RECORD
+# under its lock; INT, TERM or HUP end this suite. A made-up folder (Jane Doe); a second process holds each lock.
+cat >"$T/r90.py" <<'PYEOF'
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+import careerlib  # noqa: E402
+import recordlib  # noqa: E402
+
+# A second process: takes the lock of argv[1], says "held", waits argv[3] s, writes argv[2] (when not "-"), lets go.
+HOLDER = """import os, sys, time
+sys.path.insert(0, os.environ["SCRIPTS"])
+import recordlib
+with recordlib.locked(None, sys.argv[1]):
+    print("held", flush=True)
+    time.sleep(float(sys.argv[3]))
+    if sys.argv[2] != "-":
+        with open(sys.argv[2], "w", encoding="utf-8") as f:
+            f.write('{"written": "by the holder"}')
+"""
+
+
+def hold(lock_of, writes, seconds):
+    p = subprocess.Popen([sys.executable, "-I", "-c", HOLDER, lock_of, writes, str(seconds)], stdout=subprocess.PIPE,
+                         text=True)
+    p.stdout.readline()
+    return p
+
+
+class Env:
+    def __init__(self, master):
+        self.master = master
+
+    def path(self, key):
+        return self.master
+
+
+def reads(root):
+    """read_json and its callers wait for a write under way; with no write under way a missing file is said at once."""
+    bad = []
+    os.makedirs(root, exist_ok=True)
+    record = os.path.join(root, "career.json")
+    p = hold(record, record, 1)
+    got = recordlib.read_json(record)
+    p.wait()
+    if got != {"written": "by the holder"}:
+        bad.append(f"read_json during a write: {got}")
+    os.remove(record)
+    p = hold(record, record, 1)
+    got = careerlib.record(Env(record))
+    p.wait()
+    if got != {"written": "by the holder"}:
+        bad.append(f"careerlib.record during a write: {got}")
+    tracker, detail = os.path.join(root, "tracker.json"), os.path.join(root, "detail.json")
+    p = hold(tracker, detail, 1)
+    got = recordlib.read_json(detail, tracker)
+    p.wait()
+    if got != {"written": "by the holder"}:
+        bad.append(f"a detail file under the tracker's lock: {got}")
+    os.remove(record)
+    start = time.monotonic()
+    try:
+        recordlib.read_json(os.path.join(root, "none.json"))
+        bad.append("a missing file with no lock: no FileNotFoundError")
+    except FileNotFoundError:
+        pass
+    try:
+        recordlib.read_json(record)  # its lock file is there, held by nobody
+        bad.append("a missing file, its lock free: no FileNotFoundError")
+    except FileNotFoundError:
+        pass
+    if time.monotonic() - start > 1:
+        bad.append(f"a missing file with no write under way took {time.monotonic() - start:.1f} s")
+    with open(record, "wb") as f:
+        f.write(b"\xef\xbb\xbf[1]")
+    if recordlib.read_json(record) != [1]:
+        bad.append("a BOM and a list at the top: not read as before")
+    os.remove(record)
+    recordlib.LOCK_WAIT = 0.3  # a lock held past the wait: Busy, an OSError, never an exit
+    p = hold(record, "-", 3)
+    try:
+        recordlib.read_json(record)
+        bad.append("a lock held past the wait: no Busy")
+    except recordlib.Busy as e:
+        if not isinstance(e, OSError) or "being written by another session" not in str(e):
+            bad.append(f"Busy: {e!r}")
+    except SystemExit as e:
+        bad.append(f"a lock held past the wait: exit {e.code}")
+    try:
+        careerlib.record(Env(record))
+        bad.append("careerlib.record, a lock held past the wait: no exit")
+    except SystemExit as e:
+        if "no readable master record" not in str(e.code):
+            bad.append(f"careerlib.record, a lock held past the wait: {e.code}")
+    p.wait()
+    print("    a record, careerlib.record and a detail file under its tracker's lock: read after the write; missing "
+          "with no write: at once; a BOM read away; a lock held past the wait: Busy, careerlib's own line")
+    return bad
+
+
+def personal(home):
+    """move_to_profile.py --remove-old while another process holds PERSONAL_RECORD's lock: exit 4, its line, the file
+    and the master record's write as they are; once free: written, its other keys kept, no tmp left."""
+    bad = []
+    file = os.path.join(home, "career-records", "personal.json")
+    diet = {"answer": "vegetarian", "words": "veggie", "date": "2026-11-01", "source": "chat"}  # as the profile's
+    with open(file, "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"facts": {"diet": diet}, "notes": "kept"}, f, indent=2)
+    with open(file, "rb") as f:
+        before = f.read()
+    env = dict(os.environ, CENK_HOME=os.path.join(home, "profile"), JOB_SEARCH_ENV=os.path.join(home, "job-search.env"),
+               CENK_JOBS_LOCK_WAIT="0.5")
+    argv = [sys.executable, "-I", os.path.join(SCRIPTS, "move_to_profile.py"), "--env",
+            os.path.join(home, "job-search.env"), "--remove-old"]
+    p = hold(file, "-", 4)
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       cwd=os.path.dirname(home))
+    p.wait()
+    out = r.stdout.replace("\\", "/")
+    folder = os.path.join(home, "career-records")
+    left = [n for n in os.listdir(folder) if n.startswith("personal.json.") and not n.endswith(".lock")]
+    with open(file, "rb") as f:
+        now = f.read()
+    if r.returncode != 4 or "being written by another session" not in r.stderr or "Traceback" in r.stderr \
+            or "personal.json: its write ended (exit 3" not in out \
+            or "PERSONAL_RECORD: nothing removed (above)" not in out or now != before or left:
+        bad.append(f"held: exit {r.returncode}, left {left}, unchanged {now == before}: {out[-300:]} "
+                   f"{r.stderr[-200:]}")
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       cwd=os.path.dirname(home))
+    with open(file, encoding="utf-8") as f:
+        data = json.load(f)
+    tmps = [n for n in os.listdir(folder) if n.startswith("personal.json.") and n.endswith(".tmp")]
+    if r.returncode or "Traceback" in r.stderr or data.get("notes") != "kept" or data.get("facts") or tmps:
+        bad.append(f"free: exit {r.returncode}, {sorted(data)}, tmps {tmps}: {r.stdout[-300:]} {r.stderr[-200:]}")
+    # Emptied, it is deleted: under its lock too, its base checked.
+    with open(file, "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"facts": {"diet": diet}}, f, indent=2)
+    p = hold(file, "-", 4)
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       cwd=os.path.dirname(home))
+    p.wait()
+    if r.returncode != 4 or not os.path.exists(file) or "deleted " in r.stdout:
+        bad.append(f"emptied, held: exit {r.returncode}, there {os.path.exists(file)}: {r.stdout[-300:]}")
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                       cwd=os.path.dirname(home))
+    if r.returncode or os.path.exists(file) or "deleted " not in r.stdout:
+        bad.append(f"emptied, free: exit {r.returncode}, there {os.path.exists(file)}: {r.stdout[-300:]}")
+    print("    held by another process: exit 4, its line, nothing changed; free: written, notes kept, no tmp; emptied: "
+          "deleted only once free")
+    return bad
+
+
+cmd = sys.argv[1]
+found = {"reads": reads, "personal": personal}[cmd](*sys.argv[2:])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+r90() { "$PY" -I "$T/r90.py" "$@"; }
+check "0.90.0 records recordlib.read_json: a read during another process's write gets the record (careerlib.record, a detail file under its tracker's lock); missing with no write: at once" \
+    r90 reads "$T/k90"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+mkhome "$T/h90p" old
+check "0.90.0 move_to_profile.py --remove-old: PERSONAL_RECORD held by another process: exit 4, its line, nothing changed; free: written" \
+    r90 personal "$T/h90p"
+# The suite's own traps, taken from this file: a TERM ends the run (exit 2, the folder gone), never the next line
+# (3 Dec 2026: a run stopped by a time limit went on and failed every later check).
+check "0.90.0 run.sh: a TERM ends the suite, exit 2, its throwaway folder removed" sh -c '
+    { echo "T=\$(mktemp -d)"; echo "echo \"\$T\" >\"\$2\""; grep "^trap " "$1"; echo "kill -TERM \$\$"
+      echo "echo went on"; } >"$2/term.sh"
+    sh "$2/term.sh" x "$2/term.dir" >"$2/term.out" 2>&1; code=$?
+    [ "$code" -eq 2 ] && ! grep -q "went on" "$2/term.out" && [ ! -d "$(cat "$2/term.dir")" ]' \
+    _ "$HERE/run.sh" "$T"
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

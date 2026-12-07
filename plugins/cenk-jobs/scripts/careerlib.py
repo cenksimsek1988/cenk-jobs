@@ -26,6 +26,7 @@ import os
 import re
 
 import profilelib as pl
+import recordlib
 
 DEFAULTS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates",
                                          "career-parts.json"))
@@ -568,8 +569,7 @@ def record(env):
     """The master record; a file that is not one ends the script with its path, never a traceback."""
     path = env.path("MASTER_RECORD")
     try:
-        with open(path, encoding="utf-8-sig") as f:  # a BOM, as recordlib reads it
-            data = json.load(f)
+        data = recordlib.read_json(path)  # a BOM read away; a read during a write waits for it (0.90.0)
     except (OSError, ValueError) as problem:
         raise SystemExit(f"{path}: no readable master record: {type(problem).__name__}") from None
     if not isinstance(data, dict):

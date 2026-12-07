@@ -32,7 +32,8 @@ another fault of a replace: its line, exit 1. A killed writer's tmp is removed b
 check and the write hold the file's lock (locked, below): a second writer waits, then reads the moved base and ends
 STALE; the system frees a killed writer's lock; the empty <file>.lock stays beside the record. A read that finds no
 file while another process holds that lock (a replace on Google Drive for desktop leaves a moment with no file) waits
-for the write and reads again (_read, 0.88.0). A changes.jsonl held
+for the write and reads again (_read, 0.88.0); a script with its own lines for a fault reads a record with read_raw
+or read_json, never open (0.90.0). A changes.jsonl held
 open for about a second: "written, not logged: <file>", and the write goes on. A write whose data
 equals the file's is no write: nothing is written or logged. A command that writes two files saves them with
 save_many: every base and every change is checked before the first write. save_many is checked, then written: a
@@ -133,25 +134,58 @@ def _read_now(file):
             time.sleep(0.05)
 
 
-def _read(file):
+class Busy(OSError):
+    """read_raw and read_json: another session held the file's lock (or its owner's) for the whole wait. An OSError,
+    so each reader's own line for an unreadable file says it, with its own exit. Example: "[Errno 16] being written
+    by another session: run the command again: 'career.json'"."""
+
+
+def _busy_error(env, file):
+    raise Busy(errno.EBUSY, "being written by another session: run the command again", os.path.basename(file))
+
+
+def _read(file, owner=None, on_busy=None):
     """A record file's bytes, None when it does not exist: every reader of a record (load, fingerprint, the store's
-    raw_of) reads here. On Google Drive for desktop a replace over a file leaves a moment with no file at all (2 Dec
-    2026, cenk-base's profile: 3 of 53 reads during writes saw none; 0 of 45 on a local disk), and every write of a
-    record replaces it under its <file>.lock (locked). So a miss looks at that lock without waiting: held by another
-    process, a write is under way: it waits for it (LOCK_WAIT at most, then STALE, exit 3, as a writer does) and reads
-    again; free, or no lock file: the file is missing, at once (one more read under the lock). A lock this process
-    holds: missing at once (its own write is not under way here)."""
+    raw_of, read_raw, read_json) reads here. On Google Drive for desktop a replace over a file leaves a moment with no
+    file at all (2 Dec 2026, cenk-base's profile: 3 of 53 reads during writes saw none; 0 of 45 on a local disk), and
+    every write of a record replaces it under its <file>.lock (locked). So a miss looks at that lock without waiting:
+    held by another process, a write is under way: it waits for it (LOCK_WAIT at most, then STALE, exit 3, as a writer
+    does) and reads again; free, or no lock file: the file is missing, at once (one more read under the lock). A lock
+    this process holds: missing at once (its own write is not under way here). owner: the record whose lock covers
+    file (a tracker's detail file is written under the tracker's lock); default file itself. on_busy: what a lock held
+    for the whole wait does instead of busy (read_raw, read_json: raise Busy)."""
     raw = _read_now(file)
-    if raw is not None or os.path.normcase(os.path.abspath(file)) in _held:
+    owner = owner or file
+    if raw is not None or os.path.normcase(os.path.abspath(owner)) in _held:
         return raw
     # Holding another record's lock: a short wait only, as locked() takes an inner lock out of order.
-    fd = _take_lock(None, file, min(LOCK_WAIT, LOCK_INNER_WAIT) if _held else LOCK_WAIT, create=False)
+    fd = _take_lock(None, owner, min(LOCK_WAIT, LOCK_INNER_WAIT) if _held else LOCK_WAIT, create=False,
+                    on_busy=on_busy)
     if fd is None:
         return None
     try:
         return _read_now(file)
     finally:
         _os_unlock(fd)
+
+
+def read_raw(file, owner=None):
+    """A record file's bytes, None when it is not there, for a script that reads a record without load (its own
+    lines for a fault): a read during another session's replace waits for it (_read, 0.90.0); a lock held for the
+    whole wait raises Busy, an OSError, never an exit. owner: as _read."""
+    return _read(file, owner, _busy_error)
+
+
+def read_json(file, owner=None):
+    """A record file's JSON, a BOM read away, whatever its top: what open(file, encoding="utf-8-sig") and json.load
+    gave each such reader before 0.90.0, the same faults included: FileNotFoundError for no file, ValueError
+    (UnicodeDecodeError, JSONDecodeError) for no JSON; a read during another session's replace waits for it (_read),
+    and a lock held for the whole wait raises Busy (an OSError). Example:
+    data = recordlib.read_json(env.path("MASTER_RECORD"))."""
+    raw = _read(file, owner, _busy_error)
+    if raw is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), file)
+    return _parse(raw)
 
 
 def _sha(raw):
@@ -283,7 +317,7 @@ def _os_unlock(fd):
         pass
 
 
-def _take_lock(env, file, wait, create=True):
+def _take_lock(env, file, wait, create=True, on_busy=None):
     """The open fd of <file>.lock, locked; None when this disk or folder takes no lock (the base check alone, as
     before 0.81.0: the write itself says what is wrong with a folder it cannot write). create False (a reader's look
     after a miss, _read): no folder or lock file is made, and None when there is no lock file."""
@@ -305,7 +339,7 @@ def _take_lock(env, file, wait, create=True):
                 return None
         if time.monotonic() >= end:
             _os_unlock(fd)
-            busy(env, file)
+            (on_busy or busy)(env, file)
         time.sleep(0.05)
 
 
