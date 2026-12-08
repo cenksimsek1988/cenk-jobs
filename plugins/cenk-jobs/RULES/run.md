@@ -63,6 +63,12 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   "cenk-jobs · Job applications" (`dash/meta`), the Questions page's "cenk-jobs · Questions for you": the plugin's
   name, so a page is never just "Dashboard". Both are pinned to the claude.ai sidebar, one of the defaults setup
   offers.
+- A page's icon (0.92.0) is one plain word: `question` for the Questions page, given when it is published. Never a
+  favicon or an emoji: an emoji draws differently per device (seen: a chart emoji showed as a red falling line on a
+  phone). A republish leaves the icon out, so the page keeps it. The dashboard's create (`create_from_type`) takes
+  no icon: it shows the Data type's own, and none is added by another route.
+- A page already made with an emoji keeps it: the dashboard is a typed artifact, and no tool changes its icon. Tell
+  the person once that only they can change it, on claude.ai; the page works the same either way.
 - A script that changes a record the pages show prints `pages behind: refresh both`: the turn ends with
   `export_dashboard.py --check`, and both pages are refreshed once when it names one (/cenk-jobs:coordinate).
   A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:

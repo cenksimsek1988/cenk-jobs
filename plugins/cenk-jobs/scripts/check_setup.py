@@ -136,15 +136,7 @@ PROBLEM = re.compile(r"settings\.([\w-]+)(?:\.([\w-]+))? \((folder|common)\): (.
 def setting_checks(prof):
     """(level, what, detail) for the settings cenk-jobs reads (profilelib.setting, 0.88.0): an unset one asked once
     (ASKED), each problem of cenk-base's list in those topics with its fix. A held value is never printed (a text key
-    holds an address). A cenk-base older than 0.3.0: one line to update it; the unset draft_answers as before."""
-    if not pl.strict():
-        out = [("WARN", "cenk-base settings", "older than 0.3.0, so the settings read as before 0.88.0 and the "
-                "job-search folder's own are not read: update it (claude plugin update cenk-base@cenk), then start "
-                "a new session")]
-        if pl.need().setting(prof, "draft_answers", None, pl.PLUGIN) is None:
-            out.append(("WARN", "Setting draft_answers", "not set, so no essay is drafted: ask the person (true: "
-                        f"{ASKED[0][3]}), then profilelib.py set settings.cenk-jobs.draft_answers true --yes"))
-        return out
+    holds an address). A cenk-base older than 0.3.0 never gets here: profilelib refuses it (0.92.0)."""
     try:
         report = pl.settings_report(prof)
     except pl.ProfileError as fault:
@@ -188,9 +180,14 @@ def profile_checks():
         # The cause first, as --needs names it ("profile: cenk-base is not loaded (<path> cannot be used (no ...))");
         # a ": " inside it would cut the line's fix, so it reads ", ".
         used = pl.MISSING.split("cenk-base is not loaded")[0].strip().rstrip(".")
+        if "update cenk-base" in used:  # an old cenk-base (0.92.0: older than 0.3.0): the fix is its update
+            fix = "update cenk-base (claude plugin update cenk-base@cenk), then start a new session in Git Bash"
+            used = used.split(": update cenk-base")[0]
+        else:
+            fix = ("install or enable cenk-base (claude plugin install cenk-jobs@cenk, again), then start a new "
+                   "session in Git Bash")
         out.append(("FAIL", "Profile reader (base plugin cenk-base)", "cenk-base is not loaded"
-                    + (f" ({used.replace(': ', ', ')})" if used else "") + ": install or enable cenk-base (claude "
-                    "plugin install cenk-jobs@cenk, again), then start a new session in Git Bash"))
+                    + (f" ({used.replace(': ', ', ')})" if used else "") + ": " + fix))
     elif not prof["exists"]:
         out.append(("WARN", "Profile (the person's own facts)",
                     f"none yet: ask the person where to create it, suggesting {prof['suggested']}; then "

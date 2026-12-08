@@ -6,6 +6,32 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.92.0] - 2026-12-08
+
+cenk-jobs reads settings only through cenk-base's checked read, and its pages get a plain icon word.
+
+### Changed
+
+- Breaking: cenk-base 0.3.0 or later is required. Its raw `setting()` (deprecated in cenk-base 0.4.0, which a later
+  version removes) is no longer called: every setting read goes through `read_setting` with cenk-jobs' key list. A
+  cenk-base without `read_setting` cannot be used: each profile read says so, and the setup check's line is `FAIL
+  Profile reader (base plugin cenk-base) - cenk-base is not loaded (<path> cannot be used (no read_setting,
+  settings_report)): update cenk-base (claude plugin update cenk-base@cenk), then start a new session in Git Bash`.
+  Before, such a base was read as before 0.88.0, with the required consent ticked by default; now no setting is
+  granted until it is updated (drafts off, no contact channel, no consent ticked).
+- The Questions page is published with one plain icon word, `question`, never a favicon or an emoji: an emoji draws
+  differently per device (seen: a chart emoji showed as a red falling line on a phone). The dashboard's create
+  (`create_from_type`) takes no icon, so it shows the Data type's own. A dashboard is a typed artifact: no tool
+  changes the icon of one already made, so the person is told once that only they can change it, on claude.ai
+  (RULES/run.md, Dashboard).
+- The message for a cenk-base too old to use gives only the cause and the update command, without the install
+  advice for a missing cenk-base.
+
+### Tests
+
+- `--uploaded <out dir> index.html` with the plugin's template not readable: exit 1, `dashboard-uploads.json`
+  unchanged (the 0.91.0 refusal had no case).
+
 ## [0.91.0] - 2026-12-07
 
 A page left on an older template is named at every check until it is written again and recorded.

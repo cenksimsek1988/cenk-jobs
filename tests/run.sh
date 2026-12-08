@@ -37449,8 +37449,8 @@ def contact_consent(base, root):
 
 
 def old_base(base, root):
-    """A cenk-base older than 0.3.0 (no read_setting): one setup line to update it, no traceback, and the reads as
-    before 0.88.0: a stored "yes" drafts, the profile's email and phone, the required consent ticked."""
+    """A cenk-base older than 0.3.0 (no read_setting): cannot be used (0.92.0: cenk-base's raw setting() is no
+    longer read): the setup check names the update, no traceback; drafts off, no channel, no consent ticked."""
     bad = []
     lib = os.path.join(root, "c8co-base", "lib")
     os.makedirs(lib, exist_ok=True)
@@ -37461,14 +37461,14 @@ def old_base(base, root):
     home = copy(base, root, "c8co")
     settings(home, {"cenk-jobs": {"draft_answers": "yes"}})
     code, out, err = run(home, "check_setup.py", "--all", extra=old)
-    if not any(ln.startswith("WARN  cenk-base settings - older than 0.3.0") and "claude plugin update cenk-base@cenk"
-               in ln for ln in out.splitlines()) or "Traceback" in out + err:
+    if not any(ln.startswith("FAIL  Profile reader") and "cannot be used (no read_setting, settings_report)): update "
+               "cenk-base (claude plugin update cenk-base@cenk)" in ln for ln in out.splitlines()) \
+            or "Traceback" in out + err:
         bad.append(f"the setup line: {short(out + err)}")
-    if drafts(home, old) != "True":
+    if drafts(home, old) != "False":
         bad.append(f"draft_answers yes: {drafts(home, old)}")
     got = brief(home, root, "c8co-brief", old)
-    if got != ["contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email",
-               "consent: required=yes optional=no"]:
+    if got != ["contact: name=Jane Doe", "consent: required=no optional=no"]:
         bad.append(f"the brief: {got}")
     return bad
 
@@ -37795,7 +37795,7 @@ check "0.88.0 settings: the setup check's hint works as typed; required consent 
     s88c setup_hint "$T/h88c" "$T/k88c"
 check "0.88.0 settings: the brief names only the allowed channels, the preferred one and the consent setting" \
     s88c contact_consent "$T/h88c" "$T/k88c"
-check "0.88.0 settings: a cenk-base older than 0.3.0: one setup line to update it; the reads as before" \
+check "0.88.0 settings: a cenk-base older than 0.3.0 cannot be used (0.92.0): setup names the update; nothing granted" \
     s88c old_base "$T/h88c" "$T/k88c"
 check "0.88.0 a task item: its link and kind, refused without; the page's file and Do now's row from one record" \
     s88c task_item "$T/h88c" "$T/k88c"
@@ -41146,6 +41146,21 @@ def main(home):
     lost = x.template_lines(None, {}, False)
     if len(lost) != 1 or not lost[0].endswith("none.html is not readable -> install the plugin again"):
         bad.append(f"an unreadable template: {lost}")
+    # 0.92.0: --uploaded refuses a page whose template is not readable: exit 1, the ledger unchanged.
+    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
+        before = f.read()
+    sys.argv = ["export_dashboard.py", "--uploaded", out_dir, "index.html", "--env", env]
+    try:
+        x.main()
+        refused = None
+    except SystemExit as stop:
+        refused = stop.code
+    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
+        after = f.read()
+    if not (isinstance(refused, str) and "none.html is not readable: install the plugin again. Nothing recorded."
+            in refused) or after != before:
+        bad.append(f"--uploaded with an unreadable template: {refused!r}, "
+                   f"ledger {'kept' if after == before else 'changed'}")
     # run.py turn names both pages in its one pages line, and prints neither line again.
     import contextlib
     import io

@@ -3,14 +3,14 @@ loads its lib/profile.py by path from CENK_BASE (set by cenk-base's SessionStart
 standard library has a module named profile) and adds only what cenk-jobs needs: its settings, a job-search.env
 PROFILE line of an old install, and move_to_profile.py's backups.
 
-Settings (0.88.0, cenk-base 0.3.0 or later): every read goes through cenk-base's strict get with cenk-jobs' key list
-(setting-keys/cenk-jobs.json: draft_answers, form_facts) and the job-search folder named, so the folder's
-cenk-settings.json wins over the profile. The topics read: cenk-jobs, contact (preferred_channel, allowed_channels, an
-address for each channel) and consent (required_to_apply; consent.optional is never read: an optional box stays off).
-A write of a setting says where it applies: --common (the profile, every cenk plugin) or --here (this job-search
-folder only). Example: profilelib.py set settings.cenk-jobs.draft_answers true --common --yes. A cenk-base older than
-0.3.0 has no key list: each read gives what cenk-jobs did before 0.88.0 (settings.cenk-jobs, then settings.common, as
-they are; the profile's email and phone; the required consent ticked), and check_setup.py names the update.
+Settings (0.88.0; cenk-base 0.3.0 or later, 0.92.0): every read goes through cenk-base's read_setting with
+cenk-jobs' key list (setting-keys/cenk-jobs.json: draft_answers, form_facts) and the job-search folder named, so the
+folder's cenk-settings.json wins over the profile. The topics read: cenk-jobs, contact (preferred_channel,
+allowed_channels, an address for each channel) and consent (required_to_apply; consent.optional is never read: an
+optional box stays off). A write of a setting says where it applies: --common (the profile, every cenk plugin) or
+--here (this job-search folder only). Example: profilelib.py set settings.cenk-jobs.draft_answers true --common --yes.
+A cenk-base without read_setting (older than 0.3.0) cannot be used: every profile read says to update it (MISSING).
+cenk-base's raw setting() (deprecated in its 0.4.0) is never called.
 
 Lookup (cenk-base's, first match wins): CENK_HOME; cenk/profile.json in a Google Drive "My Drive" folder; cenk/ in the
 Claude config folder; then old places, read with a note to move: CENK_PROFILE (a PROFILE line in job-search.env counts
@@ -29,7 +29,6 @@ python -I profilelib.py [--env <job-search.env>] <command>
 Exit: cenk-base's (0 done, 1 refused, 2 bad arguments, 3 the file holds another value than --old says); 1 when
 cenk-base is not found.
 """
-import copy
 import glob
 import importlib.util
 import os
@@ -44,13 +43,6 @@ PLUGIN = "cenk-jobs"
 # (its key list's allowed words; default none). ID numbers, passwords and card numbers: never, and no key.
 FORM_FACTS = ("birth_date", "address", "references", "criminal_record", "relatives", "health")
 KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setting-keys")
-STRICT = ("read_setting", "settings_report")  # cenk-base 0.3.0: key lists, the strict get, the folder's layer
-# The topics and keys cenk-jobs reads, as they read with a cenk-base older than 0.3.0 (no key list): the behaviour
-# before 0.88.0, so nothing breaks until it is updated. The cenk-jobs topic reads its stored value as before.
-CHANNELS = ("email", "phone", "teams", "whatsapp", "linkedin")
-BEFORE = {("cenk-jobs", "draft_answers"): False, ("cenk-jobs", "form_facts"): [],
-          ("contact", "preferred_channel"): "email", ("contact", "allowed_channels"): ["email", "phone"],
-          ("consent", "required_to_apply"): True}
 MISSING = ("cenk-base is not loaded (CENK_BASE is not set or has no lib/profile.py): cenk-jobs cannot read the "
            "person's profile. Either cenk-base is not installed or enabled (a plain plugin update does not install "
            "it: run `claude plugin install cenk-jobs@cenk`, or cenk-jobs@<its marketplace>, again), or this session "
@@ -59,7 +51,8 @@ MISSING = ("cenk-base is not loaded (CENK_BASE is not set or has no lib/profile.
 
 
 USED = ("ProfileError", "ABSENT", "FORBIDDEN", "same", "text_of", "cloud_note", "move_message", "missing_message",
-        "locate", "load", "get", "set_value", "setting", "main")
+        "locate", "load", "get", "set_value", "main",
+        "read_setting", "settings_report")  # the last two: cenk-base 0.3.0 (key lists, the folder's layer)
 
 
 def load_base():
@@ -75,10 +68,12 @@ def load_base():
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         lacking = [name for name in USED if not hasattr(module, name)]
-        if lacking:
-            raise ImportError(f"no {', '.join(lacking)}: update cenk-base")
     except Exception as problem:  # noqa: BLE001 - any failure means no usable base; the cause is reported
         MISSING = f"{path} cannot be used ({problem}). " + MISSING
+        return None
+    if lacking:  # an old cenk-base: only the update fixes it, so the install advice is left out (0.92.0)
+        MISSING = (f"{path} cannot be used (no {', '.join(lacking)}): update cenk-base (claude plugin update "
+                   "cenk-base@cenk), then start a new session. cenk-base is not loaded.")
         return None
     return module
 
@@ -165,29 +160,12 @@ def set_value(key, value, old=ABSENT, env=None, yes=False, **where):
     return need().set_value(key, value, old, yes, **where)
 
 
-def strict():
-    """Whether the cenk-base in use has key lists and the strict get (0.3.0 or later)."""
-    return bool(base) and all(hasattr(base, name) for name in STRICT)
-
-
 def setting(profile, topic, key):
     """A setting's value in force: a bool, a word, a list of words, a text, or None (a text not set). profile: load()'s
-    answer (its folder: the job-search folder, whose cenk-settings.json wins). cenk-base 0.3.0 or later: its strict
-    get with cenk-jobs' key list (ProfileError: code 2 a key no list names, code 1 a held value the key does not
-    take, a file that cannot be read). Older, or none: what cenk-jobs read before 0.88.0 (BEFORE; the cenk-jobs
-    topic's stored value as it is: "yes" is true, a comma list a list). Example: setting(p, "cenk-jobs",
-    "draft_answers") -> True."""
-    if strict():
-        return base.read_setting(profile, topic, key, [KEYS_DIR], profile.get("folder"))
-    if (topic, key) not in BEFORE:
-        raise ProfileError(f'No key "{key}" in the topic {topic} that cenk-jobs reads.', 2)
-    value = base.setting(profile, key, None, topic) if base and topic == PLUGIN else None
-    if value is None:
-        return copy.deepcopy(BEFORE[(topic, key)])
-    if key == "draft_answers":
-        return value is True or str(value).strip().lower() in ("yes", "true")
-    names = value if isinstance(value, list) else re.split(r"\s*,\s*", str(value).strip())
-    return [str(n).strip() for n in names if str(n).strip() in FORM_FACTS]
+    answer (its folder: the job-search folder, whose cenk-settings.json wins). cenk-base's read_setting with
+    cenk-jobs' key list (ProfileError: code 2 a key no list names, code 1 a held value the key does not take, a file
+    that cannot be read; no cenk-base: MISSING). Example: setting(p, "cenk-jobs", "draft_answers") -> True."""
+    return need().read_setting(profile, topic, key, [KEYS_DIR], profile.get("folder"))
 
 
 def form_facts(profile):
@@ -201,23 +179,20 @@ def form_facts(profile):
 
 def settings_report(profile):
     """cenk-base's settings_report for cenk-jobs (its key list, the job-search folder): {layers, rows, problems,
-    notes}; None with a cenk-base older than 0.3.0. ProfileError for a broken key list or a file that cannot be
-    read."""
-    return base.settings_report(profile, [KEYS_DIR], profile.get("folder")) if strict() else None
+    notes}. ProfileError for a broken key list or a file that cannot be read, or no cenk-base (MISSING)."""
+    return need().settings_report(profile, [KEYS_DIR], profile.get("folder"))
 
 
 def contact(profile):
     """How a form may reach the person, for the applier's brief: {"preferred": <channel>, "values": {channel:
     address}}, only the allowed channels (contact.allowed_channels) that hold an address (contact.<channel>: the
     folder's, else the profile's setting, else its fact person.*). The preferred channel only when it is allowed.
-    Before cenk-base 0.3.0: the profile's email and phone, as before 0.88.0. ProfileError as setting's."""
+    ProfileError as setting's."""
     allowed = setting(profile, "contact", "allowed_channels")
     preferred = setting(profile, "contact", "preferred_channel")
-    own = (profile.get("data") or {}).get("person")
-    own = own if isinstance(own, dict) else {}
     values = {}
     for channel in allowed:
-        value = setting(profile, "contact", channel) if strict() else own.get(channel)
+        value = setting(profile, "contact", channel)
         if value:
             values[channel] = str(value)
     return {"preferred": preferred if preferred in values else "", "values": values}
@@ -297,10 +272,8 @@ def main(argv):
         print(coordinator_rules())
         return
     old_profile_line(env)
-    if strict():  # cenk-jobs' key list and the job-search folder: a setting's write names --common or --here
-        base.main(argv, key_dirs=[KEYS_DIR], folder=env.home if env is not None else None)
-    else:
-        need().main(argv)
+    # cenk-jobs' key list and the job-search folder: a setting's write names --common or --here
+    need().main(argv, key_dirs=[KEYS_DIR], folder=env.home if env is not None else None)
     if argv[:1] == ["create"] and env is not None and env.get("PROFILE"):
         print(f"Remove the PROFILE line from {env.file} after the person's yes: cenk-jobs no longer reads it, and "
               "CENK_PROFILE above means that line.")
