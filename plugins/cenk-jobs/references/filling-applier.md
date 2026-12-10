@@ -84,4 +84,5 @@ applier never needs it.
   script click, no `submit()`, no copy of the form in another tab.
 - Any other page the person must open (a sign-in, a posting, a confirmation): its address as text in your return,
   and close your own tab.
-- Tabs: close only the tab you opened; a confirmation tab closes right after its Submit; a held tab stays.
+- Tabs: close only the tab you opened; a confirmation tab closes right after its Submit; a held tab stays. Your
+  return names your tab: `tab: <id> | <site> | <title> | open|closed` (`chrome.md`, "Tabs").

@@ -6,6 +6,29 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.93.0] - 2026-12-09
+
+Every browser session closes its tab group's tabs at its end and names the tabs it can no longer reach.
+
+### Changed
+
+- A session keeps a tab list in its own context, one line per tab it or its appliers opened (`<tab id> | <site> |
+  <title>`); no file, no script. Each applier's returned block carries its tab as `tab: <id> | <site> | <title> |
+  open|closed`.
+- The end step, before the final report or hand-off (apply, the search sweep, every sub-session; chrome.md "Tabs"):
+  `tabs_context_mcp`, then every tab in the group closed except held `>>>` tabs. The report names each held tab
+  with its link, and each listed tab that is neither closed nor in the group as `Stray tab: "<title>", <site>`, for
+  the person to close (Chrome's tab search, Ctrl+Shift+A). Strays go in the report only, never on the dashboard.
+- A broken group at the end (no group, or none of the listed tabs still open in it): nothing is closed, no
+  `createIfEmpty` repair (it opens a new window and group), and every listed open tab is named as a stray. No tool
+  can see or close a tab outside the session's group: the tab list is its only trace. A group gone before an
+  applier starts: every listed open tab becomes a stray first, then the `createIfEmpty` for that applier.
+
+### Tests
+
+- A text check that chrome.md, the applier, the filling references and the apply and search skills name the tab
+  list, the end step, held tabs with their link, strays and the broken-group case.
+
 ## [0.92.0] - 2026-12-08
 
 cenk-jobs reads settings only through cenk-base's checked read, and its pages get a plain icon word.

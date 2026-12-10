@@ -48,6 +48,21 @@ connector is down. Their sign-ins are there, and a second browser loses them.
 - A session that starts appliers keeps one own tab open while an applier is still to start, and right before each
   one calls `tabs_context_mcp` with `createIfEmpty`, so its group is there (an applier may not make it). Example:
   a run that read LinkedIn keeps that tab until its last applier has started.
-- Before the final report or handoff: `tabs_context_mcp`, then close every own tab except a held `>>> ... <<<` tab;
-  a group that holds filled forms is never closed, and its session is never archived (`held` lines,
-  `handoff.md`; `filling.md`).
+- The tab list: the session keeps, in its own context, one line per tab it or its appliers opened, `<tab id> |
+  <site> | <title>` (the page title last read, or the `>>>` title); a closed tab's line ends `| closed`. No file, no
+  script. An applier's returned block carries its tab as a `tab:` line; a reader works in the session's own tab.
+  Example: `tab: 812 | acme.example | Senior Engineer - Acme | closed`.
+- A tab that left the group (the group broke, Chrome restarted, a `createIfEmpty` made a new group) cannot be seen
+  or closed by any tool: `tabs_context_mcp` returns, and `tabs_close_mcp` closes, only the group's tabs. The tab list
+  is the only trace of it. A `tabs_context_mcp` that names no group before an applier starts: every listed open tab
+  is a stray from then on, and only then the `createIfEmpty` for that applier.
+- Before the final report or handoff, the end step: `tabs_context_mcp` (never with `createIfEmpty`), then close every
+  tab in the group except a held `>>> ... <<<` tab. A group that holds filled forms is never closed, and
+  its session is never archived (`held` lines, `handoff.md`; `filling.md`).
+- The final report names each held tab with its link (the `Held:` line, `filling-session.md`; the link from the
+  applier's return), and each listed tab not closed and not in the group as a stray, for the person to close:
+  `Stray tab: "<title>", <site>`, found by Chrome's tab search (Ctrl+Shift+A); a held tab outside the group is both.
+  Example: `Stray tab: "Senior Engineer - Acme", acme.example`. Strays go in the report only, never on the dashboard.
+- A broken group (`tabs_context_mcp` names no group, or none of the listed tabs still open): close nothing,
+  never repair it with `createIfEmpty` (a new window and group strand more tabs), and name every listed tab not
+  closed as a stray.

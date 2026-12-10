@@ -97,5 +97,5 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - A tab in another session's tab group cannot be seen: a form another session filled is filled again by the session
   that takes it over; say so, do not look for the tab.
 - Tabs: only the session that opened a tab closes it; a tab group that holds filled forms is never closed, else it
-  is emptied before the session's final report or handoff (`chrome.md`, "Tabs"); a confirmation tab closes
-  right after its Submit.
+  is emptied before the session's final report or handoff (`chrome.md`, "Tabs": the end step, held tabs named
+  with their link, strays named); a confirmation tab closes right after its Submit.

@@ -33,5 +33,7 @@ result and logs it.
 - Before you return a held tab, read its title back: a tab that fell out of the group has lost it. Say which.
 - Write no record and run no script: other appliers run beside you, and your returned block is the report.
 - Return one short block: the status (submitted, ready at review, needs-person and which field, closed, failed),
-  the CV and letter files sent, the next step seen, and only the fields whose value did not come from your brief:
-  a field the session sent you a guarded or private value for by its name, never the value.
+  the CV and letter files sent, the next step seen, your tab as `tab: <id> | <site> | <title> | open|closed` (the
+  session's tab list, `chrome.md`, "Tabs"), and only the fields whose value did not come from your brief: a field
+  the session sent you a guarded or private value for by its name, never the value. Example: `tab: 812 |
+  acme.example | >>> Jane: Acme type the code <<< | open`.

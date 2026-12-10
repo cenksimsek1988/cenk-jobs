@@ -114,6 +114,9 @@ RULES.md, "Claude in Chrome").
 - A report to the person: one block per job, by company and role: status (submitted, ready at review,
   needs-person and which field, closed, failed), the CV and letter sent, the fields answered by name (a value only
   from the master record's form answers; never a profile, private, guarded or pay value), the next step seen.
+- Before the report, the end step (`../../references/chrome.md`, "Tabs"): the session's tab list, each applier's
+  `tab:` line added, then the group's tabs closed except held ones; the report names each held tab with its link
+  and each stray. Example: `Stray tab: "Senior Engineer - Acme", acme.example`.
 - Then its Problems (RULES.md). Example: "fill: Acme's Workday form timed out twice at the review page; held in its
   tab; press Submit there."
 - Log it: `usage.py log apply ok "<n sent>"`.

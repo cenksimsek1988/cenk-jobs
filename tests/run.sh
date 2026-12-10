@@ -3269,6 +3269,20 @@ check "0.46.1 text: a held form has its tab title, plain link and draft fact; it
     grep -q "its session is never archived" "$1/references/chrome.md" && grep -q "Never one with .tab=yes." "$1/skills/coordinate/SKILL.md" &&
     grep -q "one .Held:. line per form left open" "$1/references/coordinator-cases.md" && grep -q "Held:" "$1/skills/apply/SKILL.md" &&
     for f in "$1"/references/sites/*.md; do grep -q "^- Draft: " "$f" || exit 1; done' _ "$S/.."
+check "0.93.0 text: a tab list in context, the end step closes the group's tabs, held tabs named with their link, strays by title and site, a broken group not repaired" sh -c '
+    c="$1/references/chrome.md" &&
+    grep -q "^- The tab list: the session keeps, in its own context" "$c" && grep -q "No file, no" "$c" &&
+    grep -q "only then the .createIfEmpty. for that applier" "$c" && grep -q "none of the listed tabs still open" "$c" &&
+    grep -q "^- Before the final report or handoff, the end step: .tabs_context_mcp. (never with .createIfEmpty.)" "$c" &&
+    grep -q "Stray tab: .<title>., <site>" "$c" && grep -q "report only, never on the dashboard" "$c" &&
+    grep -q "^- A broken group" "$c" && grep -q "never repair it with" "$c" &&
+    grep -q "^- The final report names each held tab with its link" "$c" &&
+    grep -q "tab: <id> | <site> | <title> | open|closed" "$1/agents/applier.md" &&
+    grep -q "tab: <id> | <site> | <title> | open|closed" "$1/references/filling-applier.md" &&
+    grep -q "each applier.s" "$1/skills/apply/SKILL.md" && grep -q "Stray tab:" "$1/skills/apply/SKILL.md" &&
+    grep -q "names each held tab with its link" "$1/skills/apply/SKILL.md" &&
+    grep -q "by the end step" "$1/skills/search/SKILL.md" &&
+    grep -q "strays named" "$1/references/filling-session.md"' _ "$S/.."
 # --- 0.45.0: recordlib (a stale base refused, the changed rows checked, the change log), PIPELINE by command,
 # waits_on and a login row's origin as fields, records.py check -------------------------------------------------
 mkhome "$T/h45" flat

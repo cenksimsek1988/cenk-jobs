@@ -73,7 +73,8 @@ the tracker, and nothing is prepared or sent.
    - A site without an alert: newest first, and stop at the first posting older than the row's last check or already
      in the tracker. Example: last check 6 Nov; the list reaches a posting of 5 Nov: stop there.
    - A browser last, only for a search nothing else covers: one tab for the whole sweep, navigated per page, closed
-     at the end. Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
+     at the end by the end step (`../../references/chrome.md`, "Tabs": a tab that left the group named as a stray).
+     Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
    After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`
    and the term it searched, `found_term=<term>`; a link the person sends with `found_by=person`.
    A source an agent found that has no alert: check whether a script can read it (a public board API, a plain page);
