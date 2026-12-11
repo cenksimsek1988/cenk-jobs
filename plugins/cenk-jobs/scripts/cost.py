@@ -10,7 +10,8 @@ python -I cost.py calibrate [<plan>]
     W of every transcript on this computer in between; then the plan's week and Pro's week in W. Needs a rise of 5
     points or more within one reset period.
 python -I cost.py context [--log]
-    the main folder's coordinator session ("Job search coordinator", the newest): its context and the day it
+    the main folder's coordinator session (0.94.1: titled as the coordinator recorded by id, sessions.py set <id>
+    role=coordinator; none recorded: "Job search coordinator"; the newest): its context and the day it
     started, then "hand off" when its context is over COORDINATOR_CONTEXT (default 200000 tokens), else "keep";
     0.94.0: by size alone (the coordinator and the standing sessions are kept for days). Then one line per standing
     session (titled "Job search · Mail", "Job search · Search", "Job search · Apply", a state prefix aside), "over"
@@ -150,11 +151,32 @@ def calibrate(env, plan):
         print("Pro week: name the plan (cost.py calibrate pro|max5|max20)")
 
 
+def coordinator_title(env):
+    """0.94.1: the title of the coordinator recorded by id (sessions.py set <id> role=coordinator; sync keeps its
+    title), else TITLE. A record that cannot be read gives TITLE, with one line on stderr: the cost lines never stop
+    on it."""
+    from recordlib import read_json
+    from sessions import record_path
+    path, title = "", ""
+    try:
+        path = record_path(env)
+        data = read_json(path)
+        title = (data.get("coordinator") or {}).get("title") if isinstance(data, dict) else ""
+    except FileNotFoundError:
+        pass  # no sessions record yet: no coordinator recorded
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"sessions record unreadable ({os.path.basename(path) or 'sessions'}: {type(e).__name__}): the "
+              f"coordinator's title falls back to {TITLE!r}", file=sys.stderr)
+    return title if isinstance(title, str) and title.strip() else TITLE
+
+
 def coordinator(env, titled=None):
-    """The main folder's coordinator transcript, read once: the newest one titled TITLE, as (its path, the time of
-    its first line, its last request's usage, the W of each of its requests in the file's order). None when no
-    transcript has the title. run.py turn reads the same pass: the context line and a call's cost from one read.
-    titled (0.94.0): another title test, a compiled pattern (a standing session's)."""
+    """The main folder's coordinator transcript, read once: the newest one titled as the recorded coordinator
+    (coordinator_title, 0.94.1), as (its path, the time of its first line, its last request's usage, the W of each of
+    its requests in the file's order). None when no transcript has the title. run.py turn reads the same pass: the
+    context line and a call's cost from one read. titled (0.94.0): another title test, a compiled pattern (a
+    standing session's)."""
+    wanted = None if titled else coordinator_title(env)
     folder = projects_dir(env)
     paths = sorted(glob.glob(os.path.join(folder, "*.jsonl")), key=os.path.getmtime, reverse=True)
     for path in paths:
@@ -183,7 +205,7 @@ def coordinator(env, titled=None):
                             weights[m["id"]] = weight(last, m.get("model") or "")
                     except (AttributeError, TypeError):  # a usage that is no numbers: the context line needs no W
                         pass
-        if (titled.match(title) if titled else title == TITLE):
+        if (titled.match(title) if titled else title == wanted):
             return path, first, last, list(weights.values())
     return None
 
@@ -205,7 +227,7 @@ def verdict(env, first, last):
 def context(env, log=False):
     found = coordinator(env)
     if found is None:
-        sys.exit(f"no session titled {TITLE!r} in {projects_dir(env)}")
+        sys.exit(f"no session titled {coordinator_title(env)!r} in {projects_dir(env)}")
     path, first, last, _ = found
     ctx, word = verdict(env, first, last)
     print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: {word}")

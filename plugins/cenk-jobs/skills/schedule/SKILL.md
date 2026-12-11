@@ -12,10 +12,11 @@ Read `../../RULES.md` first.
 - Create (on the person's OK): a scheduled task "Job search: weekday run", Monday to Friday at `SEARCH_TIME`
   (default 19:00 local time; cron `0 19 * * 1-5`; the scheduler may add a few minutes). Weekend runs only when the
   person asks: then "Job search: daily run", cron `0 19 * * *`. Its working folder is the main folder; its
-  prompt is the text `run.py prompt` prints. With the person's coordinator open, the task's own session is a
-  waker (0.94.0): it wakes the standing Mail and Search sessions and ends (`../../references/standing-sessions.md`,
-  "The daily run"). With none open, it is that day's coordinator: it takes the title "Job search coordinator" and
-  starts with the handoff check, so no run pays for an older session's context.
+  prompt is the text `run.py prompt` prints. With the person's coordinator open (recorded by id, any title:
+  `sessions.py role coordinator`; none recorded: its title), the task's own session is a waker (0.94.0): it wakes
+  the standing Mail and Search sessions and ends (`../../references/standing-sessions.md`, "The daily run"). With
+  none open, it is that day's coordinator: it takes the title "Job search coordinator" and records its id only as
+  that file says, then starts with the handoff check, so no run pays for an older session's context.
 - The prompt is that one line, nothing else: no rule of its own, no version, no one-off step; the skills hold the
   rules. It names each write action the run takes: the app lets a scheduled run take only those its task asks for.
   Example: with "Run /cenk-jobs:coordinate for today's run." alone, no session gets its message and no calendar

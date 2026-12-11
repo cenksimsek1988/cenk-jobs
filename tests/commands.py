@@ -271,7 +271,7 @@ ROWS = [
     # --- run.py ---
     R("run.py", ["start", "local_r1", "by-hand"], (UL,), w=True),
     R("run.py", ["checks", "local_r1"], (UL,) + REC, w=True, pre=[START]),  # 0.88.0: the steps, for the calendar
-    R("run.py", ["turn", "local_r1"], (UL, "apply/dashboard-checks.json"), pre=[START],
+    R("run.py", ["turn", "local_r1"], (UL, SE, "apply/dashboard-checks.json"), pre=[START],  # 0.94.1: the coordinator
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
     R("run.py", ["finish", "local_r1", "ok"], (UL, T), w=True, pre=[START]),  # 0.88.0: a first step's check to-dos
     R("run.py", ["problem", "local_r1", "search", "a board did not answer"], (UL,), w=True, pre=[START]),
@@ -338,7 +338,7 @@ ROWS = [
     # --- cost.py, practice.py, linkedin.py, statusline.py ---
     R("cost.py", ["table"], (UL,)),
     R("cost.py", ["calibrate"], ("apply/plan-usage-log.jsonl",)),
-    R("cost.py", ["context"], (), x=1,
+    R("cost.py", ["context"], (SE,), x=1,  # 0.94.1: the recorded coordinator's title
       why="it reads a coordinator session's transcript, which no made-up home has (Claude Code writes it)"),
     R("practice.py", ["where"], ()),
     R("practice.py", ["set", "project={H}/practice"], (), w=True),

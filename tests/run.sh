@@ -41380,6 +41380,130 @@ check "0.94.0 text: standing sessions, three labels, one per mail, the send rule
     grep -q "kind=send draft=" "$1/RULES/questions.md" &&
     grep -q "standing-sessions.md" "$1/skills/coordinate/SKILL.md" &&
     grep -q "standing-sessions.md" "$1/skills/schedule/SKILL.md"' _ "$S/.."
+# --- 0.94.1: the person's coordinator by session id (role=coordinator), any title; sync skips it by id and keeps
+# its title; cost.py finds its transcript by that title; the title "Job search coordinator" only with none recorded.
+cat >"$T/r941.py" <<'PYEOF'
+import json
+import os
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+
+
+def run(env, *args):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout, r.stderr
+
+
+def record(home):
+    with open(os.path.join(home, "apply", "sessions.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def main(home):
+    bad, env = [], os.path.join(home, "job-search.env")
+    code, out, _ = run(env, "sessions.py", "role", "coordinator")
+    if code != 1 or out.strip() != "none":
+        bad.append(f"role coordinator with none: {code} {out!r}")
+    # A row of that id is removed: the coordinator is no row.
+    run(env, "sessions.py", "add", "local_k1", "name=jane-main")
+    code, out, err = run(env, "sessions.py", "set", "local_k1", "role=coordinator")
+    if code or "coordinator -> local_k1" not in out or "row jane-main removed" not in out:
+        bad.append(f"set role=coordinator: {code} {out!r} {err[-200:]}")
+    if run(env, "sessions.py", "role", "coordinator")[1].strip() != "local_k1":
+        bad.append("role coordinator does not print local_k1")
+    if any(s["id"] == "local_k1" for s in record(home).get("sessions") or []):
+        bad.append("the coordinator kept a row")
+    if run(env, "sessions.py", "set", "local_k1", "role=coordinator", "name=x")[0] == 0:
+        bad.append("role=coordinator with another key was not refused")
+    # sync: the recorded coordinator by id, any title, no row, its title kept; a session titled "Job search
+    # coordinator" is an ordinary row while one is recorded; a scheduled run's session is never a row.
+    listed = [{"sessionId": "local_k1", "title": "Jane jobs coordination", "cwd": home, "isArchived": False,
+               "isRunning": True},
+              {"sessionId": "local_j2", "title": "Job search coordinator", "cwd": home, "isArchived": False},
+              {"sessionId": "local_r3", "title": "Job search: weekday run", "cwd": home, "isArchived": False}]
+    path = os.path.join(home, "list941.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(listed, fh)
+    code, out, err = run(env, "sessions.py", "sync", path)
+    data = record(home)
+    ids = {s["id"] for s in data.get("sessions") or []}
+    if code or "local_k1" in ids or "local_r3" in ids or "local_j2" not in ids:
+        bad.append(f"sync with a coordinator recorded: {code} {sorted(ids)} {err[-200:]}")
+    if (data.get("coordinator") or {}).get("title") != "Jane jobs coordination":
+        bad.append(f"sync kept no title: {data.get('coordinator')}")
+    # cost.py: the transcript titled as the recorded coordinator; a record that cannot be read: the fallback title.
+    import cost
+    import jsenv
+    os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(home, "claude941")
+    e = jsenv.load(env, os.path.join(SCRIPTS, "cost.py"))
+    folder = cost.projects_dir(e)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "a1b2c3.jsonl"), "w", encoding="utf-8") as fh:
+        print(json.dumps({"type": "custom-title", "customTitle": "Jane jobs coordination",
+                          "timestamp": "2026-12-11T08:00:00Z"}), file=fh)
+        print(json.dumps({"type": "assistant", "message": {"id": "m1", "model": "claude-x", "usage": {
+            "input_tokens": 1000, "output_tokens": 10}}}), file=fh)
+    found = cost.coordinator(e)
+    if cost.coordinator_title(e) != "Jane jobs coordination" or not found or \
+            os.path.basename(found[0]) != "a1b2c3.jsonl":
+        bad.append(f"cost.py by the recorded title: {cost.coordinator_title(e)!r} {found and found[0]}")
+    # Another id replaces it, named; role=none on it clears it; then the title is the fallback again in sync.
+    code, out, _ = run(env, "sessions.py", "set", "local_n4", "role=coordinator")
+    if code or "coordinator was local_k1" not in out:
+        bad.append(f"replace the coordinator: {code} {out!r}")
+    code, out, _ = run(env, "sessions.py", "set", "local_n4", "role=none")
+    if code or "cleared" not in out or run(env, "sessions.py", "role", "coordinator")[0] != 1:
+        bad.append(f"clear the coordinator: {code} {out!r}")
+    if cost.coordinator_title(e) != cost.TITLE:
+        bad.append(f"cost.py with none recorded: {cost.coordinator_title(e)!r}")
+    listed = [{"sessionId": "local_j9", "title": "Job search coordinator", "cwd": home, "isArchived": False}]
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(listed, fh)
+    run(env, "sessions.py", "sync", path)
+    if any(s["id"] == "local_j9" for s in record(home).get("sessions") or []):
+        bad.append("with none recorded, the title did not keep the coordinator out")
+    # A recorded coordinator the list shows archived is cleared first: the title is the fallback in that same sync.
+    run(env, "sessions.py", "set", "local_k5", "role=coordinator")
+    listed = [{"sessionId": "local_j6", "title": "Job search coordinator", "cwd": home, "isArchived": False},
+              {"sessionId": "local_k5", "title": "Jane jobs coordination", "cwd": home, "isArchived": True}]
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(listed, fh)
+    code, out, _ = run(env, "sessions.py", "sync", path)
+    ids = {s["id"] for s in record(home).get("sessions") or []}
+    if code or "coordinator local_k5 archived: cleared" not in out or "coordinator" in record(home) \
+            or "local_j6" in ids or "local_k5" in ids:
+        bad.append(f"sync of an archived coordinator: {code} {out!r} {sorted(ids)}")
+    import contextlib
+    import io
+    with open(os.path.join(home, "apply", "sessions.json"), "w", encoding="utf-8") as fh:
+        fh.write("{cut")
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        title = cost.coordinator_title(e)
+    if title != cost.TITLE or "sessions record unreadable" not in said.getvalue():
+        bad.append(f"cost.py on a record that cannot be read: {title!r} {said.getvalue()!r}")
+    return bad
+
+
+found = main(sys.argv[1])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+mkhome "$T/h941" old
+use "$T/h941"
+check "0.94.1 coordinator by id: role=coordinator, no row, sync by id and its title, cost.py, the title fallback" \
+    "$PY" -I "$T/r941.py" "$T/h941"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.94.1 text: the coordinator records its id; the run, schedule and rules look it up by id" sh -c '
+    grep -q "sessions.py set <own id> role=coordinator" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "sessions.py role coordinator" "$1/references/standing-sessions.md" &&
+    grep -q "never over the person.s open" "$1/references/standing-sessions.md" &&
+    grep -q "sessions.py role coordinator" "$1/skills/schedule/SKILL.md" &&
+    grep -q "sessions.py role coordinator" "$1/RULES.md"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

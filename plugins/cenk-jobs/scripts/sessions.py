@@ -33,9 +33,13 @@ python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|do
                                                         ignoring case; never empty), role=mail|search|apply|none
                                                         (0.94.0: a standing session; one row a role, so it leaves
                                                         the row that had it, named); state=done is refused while
-                                                        tab=yes or the row has a role
-python -I sessions.py role <mail|search|apply>          the standing session of that role: its id, else "none",
-                                                        exit 1. Example: `sessions.py role search` -> local_ab12
+                                                        tab=yes or the row has a role. 0.94.1: role=coordinator,
+                                                        alone: the person's coordinator, by id (any title); it is
+                                                        no row (a row of that id is removed) and replaces the one
+                                                        recorded before, named; role=none on it clears it
+python -I sessions.py role <mail|search|apply|coordinator>
+                                                        the session of that role: its id, else "none", exit 1.
+                                                        Example: `sessions.py role search` -> local_ab12
 python -I sessions.py order [<id|name> ... | auto]      these first, in this order; the rule orders the rest.
                                                         auto: the rule alone; none: the order as it is, printed
 python -I sessions.py show                              the order, one line per session, and each title to set
@@ -69,7 +73,9 @@ session in the main folder is added with the state of its title's prefix (none: 
 title, running and last activity, and keeps its state; one the list marks archived is dropped and named (one that
 held a form, tab=yes, on its own line: its tab group went with it; a standing one, role=, on its own line: "standing
 session gone: role search (local_ab12)"); one missing from the list stays and is named.
-The main session ("Job search coordinator") is no row.
+The person's coordinator is no row: the one recorded by id (role=coordinator, 0.94.1; sync keeps its title in the
+record), else, with none recorded, the one titled "Job search coordinator". A scheduled run's session ("Job search:
+daily run") is no row either.
 A list that does not start with "[" or "{" (a file, or stdin) is lines. Every line is a session of this folder (a
 line carries no folder): a new id comes in without a name (`add` names it) and a known row keeps its link. A row's last
 activity (active, local time) is the list's lastActivityAt: from lines the fifth field, and without one the time of
@@ -112,13 +118,15 @@ TITLE = re.compile(r"^(You|Ready|Done) · ")
 # The prefix as a pipe that is not UTF-8 brings it: "?" (Windows PowerShell 5.1) or U+FFFD (a cp1252 byte B7).
 LOST_DOT = re.compile(r"^(You|Ready|Done) [?\ufffd] ")
 LOST = "\ufffd"
-MAIN_TITLE = "Job search coordinator"
 # A hiring step that is a task by its name (whole words: "Platform architecture interview" is no form, "Performance
 # chat" no task); export_dashboard.py reads this one.
 TASKLIKE = re.compile(r"(?i)\b(?:tasks?|tests?|assessments?|assignments?|questionnaires?|ai interview|video interview"
                       r"|forms?|challenges?)\b")
 # The scheduled run's sessions (/cenk-jobs:schedule) are coordinators too: never a piece of the work.
-RUN_TITLE = re.compile(r"(?i)^job search(: (weekday|daily) run| coordinator)\b")
+RUN_TITLE = re.compile(r"(?i)^job search: (weekday|daily) run\b")
+# 0.94.1: the coordinator's title is only the fallback, with no coordinator recorded by id (role=coordinator).
+COORDINATOR_TITLE = re.compile(r"(?i)^job search coordinator\b")
+COORDINATOR = "coordinator"
 
 
 def record_path(env):
@@ -313,6 +321,14 @@ def sync(env, data, path, today, partial=False):
     listed, lines = read_list(path)
     now = datetime.datetime.now()
     known = {s["id"]: s for s in data.get("sessions") or []}
+    coordinator = data.get(COORDINATOR) if isinstance(data.get(COORDINATOR), dict) else None
+    if coordinator and any((r.get("sessionId") or r.get("id")) == coordinator.get("id") and r.get("isArchived")
+                           for r in listed):
+        # An archived coordinator is no coordinator: cleared, so the title is the fallback until the next records its id.
+        data.pop(COORDINATOR)
+        print(f"coordinator {coordinator.get('id')} archived: cleared (the next coordinator records its own id: "
+              "sessions.py set <id> role=coordinator)")
+        coordinator = None
     seen, added, dropped = set(), [], []
     for row in listed:
         sid = row.get("sessionId") or row.get("id")
@@ -320,8 +336,14 @@ def sync(env, data, path, today, partial=False):
         # Lines carry no folder: they hold only this folder's sessions, so a new id comes in.
         if not sid or (sid not in known and not lines and not same_folder(row.get("cwd"), env.home)):
             continue  # another project's session
-        if row.get("title") == MAIN_TITLE or RUN_TITLE.search(row.get("title") or ""):
-            known.pop(sid, None)  # a main session (the person's, or a scheduled run's): no row
+        if coordinator and sid == coordinator.get("id"):
+            known.pop(sid, None)  # the person's coordinator, by id (0.94.1): no row; its title kept
+            if row.get("title"):
+                coordinator["title"] = row["title"]
+            continue
+        title = row.get("title") or ""
+        if RUN_TITLE.search(title) or (not coordinator and COORDINATOR_TITLE.search(title)):
+            known.pop(sid, None)  # a scheduled run's session, or the coordinator by its title: no row
             continue
         seen.add(sid)
         if row.get("isArchived"):
@@ -464,7 +486,42 @@ def stale_handoffs(env, data):
     print(f"{found} stale hand-off{'' if found == 1 else 's'}")
 
 
+def set_coordinator(data, word, pairs, today):
+    """0.94.1: role=coordinator records the person's coordinator by id, any title (no row; a row of that id or name
+    is removed); role=none (or role=) on the recorded one clears it. True when the call was one of the two."""
+    old = data.get(COORDINATOR) if isinstance(data.get(COORDINATOR), dict) else {}
+    if f"role={COORDINATOR}" not in pairs and not (old.get("id") == word and pairs in (["role=none"], ["role="])):
+        return False
+    if len(pairs) != 1:
+        sys.exit("role=coordinator (and role=none on the coordinator) takes no other key: the coordinator is no row")
+    if pairs != [f"role={COORDINATOR}"]:
+        data.pop(COORDINATOR)
+        print(f"coordinator {word} cleared: none recorded (the title \"Job search coordinator\" is the fallback)")
+        return True
+    rows = data.get("sessions") or []
+    hit = [s for s in rows if s["id"] == word] or [s for s in rows if s.get("name") == word]
+    if len(hit) > 1:
+        sys.exit(f"more than one session {word!r} in the record: name it by its id: " + ", ".join(s["id"] for s in hit))
+    sid = hit[0]["id"] if hit else word
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+        sys.exit(f"the coordinator is a session id (local_ab12), got {sid!r}")
+    if hit:
+        if hit[0].get("tab") or hit[0].get("role"):
+            sys.exit(f"{hit[0].get('name') or sid} holds a form or a standing role: tab=no and role=none first")
+        rows.remove(hit[0])
+        print(f"row {hit[0].get('name') or sid} removed: the coordinator is no row")
+    if old.get("id") and old["id"] != sid:
+        print(f"coordinator was {old['id']}")
+    data[COORDINATOR] = {"id": sid, "title": old.get("title", "") if old.get("id") == sid else
+                         (hit[0].get("title", "") if hit else ""), "since": old.get("since", today)
+                         if old.get("id") == sid else today}
+    print(f"coordinator -> {sid}")
+    return True
+
+
 def set_fields(env, data, word, pairs, today):
+    if set_coordinator(data, word, pairs, today):
+        return
     s = find(data, word)
     for pair in pairs:
         key, eq, value = pair.partition("=")
@@ -674,9 +731,12 @@ def main():
         stale_handoffs(env, data)
         return
     if args[0] == "role":
-        if len(args) != 2 or args[1] not in ROLES:
-            sys.exit(f"sessions.py role <{'|'.join(ROLES)}>")
-        sid = next((s["id"] for s in data.get("sessions") or [] if s.get("role") == args[1]), "")
+        if len(args) != 2 or args[1] not in ROLES + (COORDINATOR,):
+            sys.exit(f"sessions.py role <{'|'.join(ROLES + (COORDINATOR,))}>")
+        if args[1] == COORDINATOR:  # 0.94.1: recorded by id, no row
+            sid = (data.get(COORDINATOR) or {}).get("id", "") if isinstance(data.get(COORDINATOR), dict) else ""
+        else:
+            sid = next((s["id"] for s in data.get("sessions") or [] if s.get("role") == args[1]), "")
         print(sid or "none")
         sys.exit(0 if sid else 1)
     if args[0] == "sync":

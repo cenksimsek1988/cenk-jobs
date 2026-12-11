@@ -18,12 +18,16 @@ Since 0.94.0.
 
 ## The daily run
 
-1. `list_sessions` (archived included): the person's session titled "Job search coordinator", not archived, not
-   itself. Found: one message to it, "Today's run: waking Mail and Search; their reports come to you."
+1. `sessions.py role coordinator`: the person's coordinator, by id, any title (0.94.1). `list_sessions` (archived
+   included): that id, not archived, not itself; none recorded: the session titled "Job search coordinator", not
+   archived, not itself. Found: one message to it, "Today's run: waking Mail and Search; their reports come to you."
 2. That message delivered: `run.py start <own id> scheduled --coordinator <its id>`: no lock, no coordinator role.
    Not found or not delivered: `run.py start <own id> scheduled` (no `--coordinator`), and the run is the day's
    coordinator as before 0.94.0 (/cenk-jobs:coordinate); it wakes the standing sessions the same way, itself as
-   the report address.
+   the report address. It takes the title "Job search coordinator" and records its own id (`sessions.py set <own
+   id> role=coordinator`) only when none is recorded or the list shows the recorded one archived; else (a message
+   not delivered) it keeps the task's title ("Job search: weekday run"), never a row: never over the person's open
+   coordinator.
 3. `sessions.py role mail`, `search`, `apply`: each id, or `none`. Then one message each to Mail ("Today's mail
    step; your digest to <coordinator id>") and Search ("Today's run: search, screen, plan; report to <coordinator
    id>"). Apply is woken by the coordinator after Search's report.

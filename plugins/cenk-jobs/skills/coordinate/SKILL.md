@@ -16,8 +16,9 @@ up yet starts with `/cenk-jobs:setup`.
 
 ## First: the main folder and the title
 
-A coordinator started anywhere else moves to the main folder first (`../../RULES/start.md`), then takes the title
-"Job search coordinator" (the app's session-title tool), so the person and other sessions find it.
+A coordinator started anywhere else moves to the main folder first (`../../RULES/start.md`), takes the title
+"Job search coordinator" (the session-title tool) unless the person named it, and records its own id:
+`sessions.py set <own id> role=coordinator` (a scheduled run: `../../references/standing-sessions.md`).
 
 ## Then: the handoff check
 
@@ -33,12 +34,12 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 1. The run's one sync of the sessions record: `list_sessions` with `linked: true` (this session's own family), then
    `sessions.py sync - --partial` with one line a session of the main folder on stdin:
    `id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity` (the list's `lastActivityAt`, as it
-   came). Example line: `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`.
+   came). Example: `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`.
 2. `sessions.py stale-handoffs`: each id it prints (an open session with no handoff file, or one active after it
    wrote one) gets one message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short
    name>.md, then stop." A running session finishes first. Example: `local_ab12 | apply-acme | active
    2026-11-29T18:02 | handoff older`. An id whose message cannot be delivered (a session archived outside a run)
-   is dropped: `sessions.py drop <id>`. Example: `sessions.py drop local_cd34` prints `dropped: prep-beta`.
+   is dropped: `sessions.py drop <id>`.
 3. Each file of `handoffs/*.md`, oldest first, never a subfolder or a `*.answer.md`: `records.py apply <file>
    --session <own id>`, then its printed lines, as in "The handoff" below.
 4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
@@ -128,11 +129,11 @@ waits" why="a scheduled run" job=J7`.
   proposed as a card, with one line saying so. Its forms may need the person, who may be away.
 - A finished search's questions go on the Questions page at once, and to the person in the chat in the run's last
   list (RULES.md, "Apply order"), in the order of "Answer first".
-- Runs in the main folder and is titled **Job search coordinator**: only the person's own main session, started in
-  their main folder by them or by the schedule. A development or test session that loads this skill keeps its own
-  title and writes no record, so it runs no `run.py start`, `checks` or `finish` (each takes the lock and logs a
-  row). At the start of each run it says so in one line: "This is your main job-search session: ask here for
-  anything; I start one session per piece of work and record what it reports."
+- Runs in the main folder, recorded by id (`sessions.py role coordinator`): only the person's own main session,
+  started in their main folder by them or by the schedule. A development or test session that loads this skill
+  keeps its own title and writes no record, so it runs no `run.py start`, `checks` or `finish`. At the start of
+  each run it says so in one line: "This is your main job-search session: ask here for anything; I start one
+  session per piece of work and record what it reports."
 - The lock, held before any record is written, is taken and refreshed by `run.py start`, `checks` and `finish`
   and by `records.py apply --session`; `run.py turn` only reads and takes none; a single write command outside
   them: `sessions.py lock <its own local_... id>` first (it refreshes the beat). `run.py finish` frees it at a

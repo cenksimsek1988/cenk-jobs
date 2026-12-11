@@ -8,7 +8,8 @@
     "version": {"enum": [1], "description": "migrate_records.py (0.80.0) puts it at the top; every reader takes the file with or without it"},
     "synced": {"type": "string"},
     "order": {"type": "array"},
-    "sessions": {"type": "array", "items": {"$ref": "#/$defs/session"}}
+    "sessions": {"type": "array", "items": {"$ref": "#/$defs/session"}},
+    "coordinator": {"type": "object", "required": ["id"], "description": "0.94.1: the person's coordinator by id (sessions.py set <id> role=coordinator): no row; title kept by sync", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "since": {"type": "string"}}}
   },
   "$defs": {
     "state": {"enum": ["you", "ready", "done"]},

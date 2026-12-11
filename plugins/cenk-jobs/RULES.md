@@ -37,11 +37,11 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 
 ## One main session
 
-- The newest session titled **Job search coordinator** is the person's main session (`coordinate`). The person asks
-  there for anything; it starts one session per piece of work (/cenk-jobs:coordinate, "Pieces") and records what
-  each reports. A sub-session writes
-  the shared records only through their scripts, which refuse a stale base; the master record, the study notes and
-  the pages are the coordinator's alone (/cenk-jobs:coordinate, "Keeps the shared records"). An older one with
+- The session recorded as coordinator (`sessions.py role coordinator`, any title; none recorded: the newest titled
+  **Job search coordinator**) is the person's main session (`coordinate`). The person asks there for anything; it
+  starts one session per piece of work (/cenk-jobs:coordinate, "Pieces") and records what each reports. A sub-session
+  writes the shared records only through their scripts, which refuse a stale base; the master record, the study notes
+  and the pages are the coordinator's alone (/cenk-jobs:coordinate, "Keeps the shared records"). An older one with
   that title sends the person to the newest.
 - A skill started in another session while a coordinator exists says so in one line and sends the person there
   (a link to that session when the app gives one). A sub-session the coordinator started is the exception: its

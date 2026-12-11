@@ -6,6 +6,21 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.94.1] - 2026-12-11
+
+The person's coordinator is found by its session id, whatever its title.
+
+### Changed
+
+- `sessions.py set <id> role=coordinator` records the coordinator by id: no row, any title; `sessions.py role
+  coordinator` prints it. A new coordinator records its own id at start (/cenk-jobs:coordinate). Example: `sessions.py
+  set local_c1 role=coordinator` -> `coordinator -> local_c1`.
+- The daily run looks up that id, checks in `list_sessions` that it is there and not archived, and messages it. A run
+  that is the day's coordinator records its own id only when none is recorded or the recorded one is archived.
+- `sessions.py sync` skips the recorded coordinator by id and keeps its title, and clears one the list shows
+  archived; `cost.py context` finds its transcript by that title. The title "Job search coordinator" is the fallback
+  only when no coordinator is recorded. A run whose message to the open coordinator failed keeps its task's title.
+
 ## [0.94.0] - 2026-12-10
 
 Three standing sessions, Mail, Search and Apply, do the daily work; the scheduled run only wakes them. Every mail the
