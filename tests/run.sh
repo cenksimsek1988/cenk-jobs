@@ -2430,9 +2430,9 @@ CLAUDE_CONFIG_DIR="$T/c40" "$PY" -I "$S/cost.py" context --env "$ENVF" >"$T/ctx1
 CLAUDE_CONFIG_DIR="$T/c40" "$PY" -I "$S/cost.py" context --env "$ENVF" >"$T/ctx2.out" 2>&1
 "$PY" -I "$T/mk40.py" "$H" "$T/c40" "$H/apply/plan-usage-log.jsonl" k1 2 50000
 CLAUDE_CONFIG_DIR="$T/c40" "$PY" -I "$S/cost.py" context --env "$ENVF" >"$T/ctx3.out" 2>&1
-check "cost context: keep today under 200k; hand off past 200k or when started before today" sh -c '
+check "cost context: keep under 200k; hand off past 200k; an older one under 200k kept (0.94.0: by size alone)" sh -c '
     grep -q "^coordinator context 50k, started .*: keep$" "$1" && grep -q "^coordinator context 250k, .*: hand off$" "$2" &&
-    grep -q "^coordinator context 50k, .*: hand off$" "$3"' _ "$T/ctx1.out" "$T/ctx2.out" "$T/ctx3.out"
+    grep -q "^coordinator context 50k, .*: keep$" "$3"' _ "$T/ctx1.out" "$T/ctx2.out" "$T/ctx3.out"
 check "choices: plans pro, max5, max20; SESSION_MODEL sonnet by default" sh -c '
     "$1" -I "$2/choices.py" suggest max20 --env "$3" | grep -q "^SESSION_MODEL=sonnet$" &&
     ! "$1" -I "$2/choices.py" suggest max7 --env "$3" >/dev/null 2>&1' _ "$PY" "$S" "$ENVF"
@@ -7606,8 +7606,8 @@ elif part == "finish":
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
     usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held",  # held: 0.88.0
-             "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
-             "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
+             "start-local_a1": "usage: run.py start <session id> by-hand|scheduled [--coordinator <its session id>]",
+             "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled [--coordinator <its session id>]",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
              "turn": "usage: run.py turn <session id>", "checks-local_a1-more": "usage: run.py checks <session id>"}
     for name, line in usage.items():
@@ -7671,7 +7671,7 @@ elif part == "words":
     assert run.call_cost(weights) == (30250, 12000) and run.call_cost([]) is None, run.call_cost(weights)
     assert cost.coordinator(env) is None  # no transcript with the title
 elif part == "text":
-    for word, head in (("start", "<session id> by-hand|scheduled"), ("checks", "<session id>"),
+    for word, head in (("start", "<session id> by-hand|scheduled [--coordinator <its session id>]"), ("checks", "<session id>"),
                        ("turn", "<session id>"), ("finish", "<session id> ok|failed|stopped")):
         helped = open(f"{tmp}/n60-help-{word}.out", encoding="utf-8", errors="replace").read()
         assert helped.startswith(f"python -I run.py {word} {head}\n") and len(helped.splitlines()) > 3, helped[:200]
@@ -14611,11 +14611,12 @@ if part == "safety":
                      "it); the home address and the birth date only into forms. Never into a CV, letter, shared file "
                      "or the dashboard."),
         ("skills/cheat-sheet/SKILL.md", "Pay figures never go on the page"),
-        ("RULES.md", "Messages and emails: drafts only; the person sends them."),
+        ("RULES.md", "Messages and emails: drafts; one goes out only after the person's yes on that exact final "
+                     "text"),
         ("RULES.md", "Never the Claude desktop app's built-in browser pane for a job site, a job board or the "
                      "person's mail."),
-        ("RULES/hiring-steps.md", "Drafts (a reply, a withdrawal, an application by email), each one a draft the "
-                                  "person sends:"),
+        ("RULES/hiring-steps.md", "Drafts (a reply, a withdrawal, an application by email), each one a draft until "
+                                  "the person's yes on it:"),
         ("RULES.md", "A job-search session never edits the plugin's files, by any tool: no Edit, no Write, no shell "
                      "command."),
     )
@@ -37697,7 +37698,7 @@ def docs(base, root):
     steps = text("RULES/hiring-steps.md").split("## Mail")[1]
     if "GMAIL_WAITING_LABEL" not in steps or "questions.py add task" not in steps or "unlabel_message" not in steps \
             or "GMAIL_WAITING_LABEL=cenk-jobs/Waiting" not in text("templates/job-search.env.template") \
-            or "both" not in text("skills/setup/SKILL.md").split("cenk-jobs/Waiting")[1][:200]:
+            or "all three" not in text("skills/setup/SKILL.md").split("cenk-jobs/Waiting")[1][:300]:
         bad.append("13: the Waiting label, its item, setup's two labels")
     if "add task" not in text("RULES/questions.md"):
         bad.append("12: RULES/questions.md has no task item")
@@ -41207,6 +41208,178 @@ use "$T/h91"
 check "0.91.0 page templates: --uploaded index.html and questions-page record them; none or another: a line at every check" \
     "$PY" -I "$T/r91.py" "$T/h91"
 grep '^    ' "$T/last.out" | sed 's/^/ /'
+# --- 0.94.0: standing sessions (roles), the run as a waker, the Mail session's draft and send tasks, the Read label,
+# the context check by size alone. A made-up folder (Jane Doe, Acme).
+cat >"$T/r94.py" <<'PYEOF'
+import datetime
+import glob
+import json
+import os
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+
+
+def run(env, *args, stdin=None):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin)
+    return r.returncode, r.stdout, r.stderr
+
+
+def main(home):
+    bad, env = [], os.path.join(home, "job-search.env")
+    # sessions.py: one row a role; role prints the id; a standing row never done, dropped or asked for a hand-off.
+    run(env, "sessions.py", "add", "local_m1", "name=mail-one")
+    run(env, "sessions.py", "add", "local_m2", "name=mail-two")
+    code, out, err = run(env, "sessions.py", "set", "local_m1", "role=mail")
+    if code or "role=mail" not in out:
+        bad.append(f"set role: {code} {out} {err}")
+    code, out, _ = run(env, "sessions.py", "role", "mail")
+    if code or out.strip() != "local_m1":
+        bad.append(f"role mail: {code} {out!r}")
+    code, out, _ = run(env, "sessions.py", "role", "apply")
+    if code != 1 or out.strip() != "none":
+        bad.append(f"role apply with none: {code} {out!r}")
+    code, out, _ = run(env, "sessions.py", "set", "local_m2", "role=mail")
+    if code or "role mail left mail-one" not in out or run(env, "sessions.py", "role", "mail")[1].strip() != "local_m2":
+        bad.append(f"role taken over: {code} {out!r}")
+    for args in (("set", "local_m2", "state=done"), ("drop", "local_m2"), ("set", "local_m2", "role=boss")):
+        if run(env, "sessions.py", *args)[0] == 0:
+            bad.append(f"sessions.py {' '.join(args)} was not refused")
+    code, out, _ = run(env, "sessions.py", "stale-handoffs")
+    if "mail-two" in out or "mail-one" not in out:
+        bad.append(f"stale-handoffs: {out!r}")
+    line = "local_m2\tJob search · Mail\tno\tyes\n"
+    code, out, err = run(env, "sessions.py", "sync", "-", "--partial", stdin=line)
+    if code or "standing session gone: role mail (local_m2)" not in out:
+        bad.append(f"sync of an archived standing session: {code} {out!r} {err[-200:]}")
+    # questions.py: draft and send tasks, list by kind, close, sha, the send line, a draft never the person's Done.
+    for args in (("add", "task", "Acme slots", "link=https://mail.example.com/1", "kind=draft"),
+                 ("add", "task", "Send Acme", "link=https://mail.example.com/1", "kind=send", "mail=18c2b"),
+                 ("add", "task", "Send Acme", "link=https://mail.example.com/1", "kind=send", "mail=18c2b",
+                  "draft=r-77", "sha=xyz"),
+                 ("add", "task", "Sign in", "link=https://acme.example.com", "kind=sign-in", "draft=r-1",
+                  "sha=0123456789ab"),
+                 ("add", "general", "Which day?", "mail=18c2b")):
+        if run(env, "questions.py", *args)[0] == 0:
+            bad.append(f"questions.py {' '.join(args)} was not refused")
+    code, out, err = run(env, "questions.py", "add", "task", "Acme asks for slots: draft for the coordinator",
+                         "link=https://mail.example.com/1", "kind=draft", "mail=18c2b", "detail=Tue 10:00 or Wed 15:00")
+    draft_id = out.split(" ->")[0].strip()
+    if code or not draft_id.startswith("t-"):
+        bad.append(f"add draft task: {code} {out!r} {err[-200:]}")
+    code, out, _ = run(env, "questions.py", "list", "task", "kind=draft")
+    if code or draft_id not in out or "mail 18c2b" not in out:
+        bad.append(f"list task kind=draft: {code} {out!r}")
+    code, a, _ = run(env, "questions.py", "sha", "-", stdin="Dear Acme,  \r\nTuesday works.\r\n\r\n")
+    code2, b, _ = run(env, "questions.py", "sha", "-", stdin="Dear Acme,\nTuesday works.")
+    if code or code2 or a.strip() != b.strip() or len(a.strip()) != 12:
+        bad.append(f"sha: {a!r} {b!r}")
+    sha = a.strip()
+    code, out, err = run(env, "questions.py", "add", "task", "Send Acme the slots reply",
+                         "link=https://mail.example.com/d", "kind=send", "mail=18c2b", "draft=r-77", f"sha={sha}")
+    send_id = out.split(" ->")[0].strip()
+    if code:
+        bad.append(f"add send task: {out!r} {err[-200:]}")
+    code, out, _ = run(env, "questions.py", "close", send_id, "done")
+    if code == 0:
+        bad.append("close of a send task was not refused")
+    code, out, _ = run(env, "questions.py", "answer", draft_id, "done")
+    if "skipped (a draft task is the coordinator's" not in out:
+        bad.append(f"a draft task's Done: {out!r}")
+    code, out, err = run(env, "questions.py", "close", draft_id, "send")
+    if code or "mail 18c2b: cenk-jobs/Waiting stays" not in out:
+        bad.append(f"close send: {code} {out!r} {err[-200:]}")
+    run(env, "questions.py", "add", "task", "Acme newsletter: draft for the coordinator",
+        "link=https://mail.example.com/2", "kind=draft", "mail=18c2c")
+    code, out, err = run(env, "questions.py", "close", "t-acme-newsletter-draft-for-the-coordinato", "read")
+    if code or "mail 18c2c: cenk-jobs/Read on, cenk-jobs/Waiting off" not in out:
+        bad.append(f"close read: {code} {out!r} {err[-200:]}")
+    run(env, "questions.py", "add", "task", "Acme invites: draft for the coordinator",
+        "link=https://mail.example.com/3", "kind=draft", "mail=18c2d")
+    # The page's run.json counts the person's open items only; the dashboard leaves the draft task out.
+    out_dir = os.path.join(home, "out94")
+    code, out, err = run(env, "questions.py", "build", out_dir)
+    with open(os.path.join(out_dir, "status", "run.json"), encoding="utf-8") as f:
+        opened = json.load(f).get("open")
+    if code or opened != 1:
+        bad.append(f"build: open {opened} (want 1: the send task), {code} {err[-200:]}")
+    code, out, err = run(env, "export_dashboard.py", os.path.join(home, "dash94"))
+    shown = "".join(open(p, encoding="utf-8").read() for p in glob.glob(os.path.join(home, "dash94", "**", "*.json"),
+                                                                        recursive=True))
+    if code or "Acme invites: draft for the coordinator" in shown or "Send Acme the slots reply" not in shown:
+        bad.append(f"dashboard: a draft task shown, or the send task not ({code} {err[-200:]})")
+    if run(env, "questions.py", "list", "task", "kind=send", "--approved")[1].strip()             or run(env, "questions.py", "close", send_id, "sent")[0] == 0:
+        bad.append("a send task with no yes: listed as approved, or closed as sent")
+    code, out, err = run(env, "questions.py", "answer", send_id, "done")
+    if code or f"{send_id} | Send Acme the slots reply | mail 18c2b | draft r-77 | sha {sha}" not in out:
+        bad.append(f"a send task's yes: {code} {out!r} {err[-200:]}")
+    code, out, _ = run(env, "questions.py", "list", "task", "kind=send", "--approved")
+    if code or not out.startswith(f"{send_id} | mail 18c2b | draft r-77 | sha {sha} | yes chat "):
+        bad.append(f"list --approved after the yes: {code} {out!r}")
+    code, out, _ = run(env, "questions.py", "close", send_id, "sent")
+    if code or "mail 18c2b: cenk-jobs/Done on, cenk-jobs/Waiting off" not in out             or run(env, "questions.py", "list", "task", "kind=send", "--approved")[1].strip()             or run(env, "questions.py", "close", send_id, "sent")[0] == 0:
+        bad.append(f"close sent: {code} {out!r}")
+    # run.py start --coordinator: a waker; no lock, its row, the open-run check; its own id refused.
+    code, out, err = run(env, "run.py", "start", "local_w1", "scheduled", "--coordinator", "local_c1")
+    lock = os.path.join(home, ".coordinator.lock")
+    rows = [json.loads(ln) for ln in open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8")
+            if ln.strip()]
+    started = [r for r in rows if r.get("step") == "run" and r.get("result") == "started"]
+    if code or "(scheduled, waker of local_c1)" not in out or os.path.exists(lock) \
+            or not started or started[-1].get("note") != "scheduled; waker local_w1"             or started[-1].get("session") != "local_c1":
+        bad.append(f"waker start: {code} {out!r} {err[-300:]} lock={os.path.exists(lock)} {started[-1:]}")
+    code, out, _ = run(env, "run.py", "start", "local_w2", "scheduled", "--coordinator", "local_c1")
+    if code != 2:
+        bad.append(f"a second waker under an open run: {code} {out!r}")
+    for args in (("local_w3", "scheduled", "--coordinator", "local_w3"), ("local_w3", "by-hand", "--coordinator",
+                                                                          "local_c1")):
+        if run(env, "run.py", "start", *args)[0] == 0:
+            bad.append(f"run.py start {' '.join(args)} was not refused")
+    # cost.py: size alone; an old transcript under the limit is kept; the standing titles.
+    import cost
+    import jsenv
+    e = jsenv.load(env)
+    old = datetime.datetime.now() - datetime.timedelta(days=5)
+    if cost.verdict(e, old, {"input_tokens": 1000})[1] != "keep" \
+            or cost.verdict(e, None, {"cache_read_input_tokens": 250000})[1] != "hand off":
+        bad.append("cost.verdict: not by size alone")
+    if not cost.STANDING["search"].match("Ready · Job search · Search") \
+            or cost.STANDING["apply"].match("Job search · Search"):
+        bad.append("cost.STANDING titles")
+    print("    roles: one a row, never done or dropped, no hand-off ask, gone named; draft and send tasks: refused "
+          "shapes, list, sha, close, the send line; page and dashboard leave a draft out; waker start; cost by size")
+    return bad
+
+
+found = main(sys.argv[1])
+print("\n".join(found))
+sys.exit(1 if found else 0)
+PYEOF
+mkhome "$T/h94" old
+use "$T/h94"
+check "0.94.0 standing sessions: roles, the waker start, draft and send tasks, the context by size" \
+    "$PY" -I "$T/r94.py" "$T/h94"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.94.0 text: standing sessions, three labels, one per mail, the send rule, the waker" sh -c '
+    r="$1/references/standing-sessions.md" &&
+    grep -q "^## The daily run$" "$r" && grep -q "scheduled --coordinator <its id>" "$r" &&
+    grep -q "^## Sending" "$r" && grep -q "only when a fresh .get_draft. gives the same hash" "$r" &&
+    grep -q "kind=send --approved" "$r" && grep -q "Attachments:" "$r" &&
+    grep -q "kind=draft" "$r" && grep -q "role=mail" "$r" &&
+    grep -q "one goes out only after the person.s yes on that exact final text" "$1/RULES.md" &&
+    grep -q "GMAIL_READ_LABEL" "$1/RULES/hiring-steps.md" &&
+    grep -q "exactly one Gmail label" "$1/RULES/hiring-steps.md" &&
+    grep -q "label:\"cenk-jobs/Read\"" "$1/RULES/hiring-steps.md" &&
+    grep -q "label:\"cenk-jobs/Read\"" "$1/skills/prepare/SKILL.md" &&
+    grep -q "GMAIL_READ_LABEL=cenk-jobs/Read" "$1/templates/job-search.env.template" &&
+    grep -q "all three" "$1/skills/setup/SKILL.md" && grep -q -- "-from:me" "$1/skills/setup/SKILL.md" &&
+    grep -q "GMAIL_READ_LABEL" "$1/skills/search/SKILL.md" && grep -q "GMAIL_READ_LABEL" "$1/skills/apply/SKILL.md" &&
+    grep -q "kind=send draft=" "$1/RULES/questions.md" &&
+    grep -q "standing-sessions.md" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "standing-sessions.md" "$1/skills/schedule/SKILL.md"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

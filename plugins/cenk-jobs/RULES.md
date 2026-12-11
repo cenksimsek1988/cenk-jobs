@@ -141,7 +141,8 @@ count with samples.
 - A form's contact fields name only the channels in `contact.allowed_channels`, each with its `contact.<channel>`
   address, and `contact.preferred_channel` where the form takes one (the applier's brief carries them: `track.py
   brief`). Example: `contact: name=Jane Doe | email=jane@example.com | phone=+39 06 0000 0000 | preferred=email`.
-- Messages and emails: drafts only; the person sends them.
+- Messages and emails: drafts; one goes out only after the person's yes on that exact final text (a `send` task,
+  RULES/hiring-steps.md, "Mail"), sent by the Mail session. No other session sends one.
 - Applications: the person's choices (`choices.py show`). `send` is in `ASK_FIRST` by a new setup's default (the
   person can drop it); the older `APPLY_MODE=review` counts as it.
 

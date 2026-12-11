@@ -27,16 +27,38 @@ python -I questions.py add general "<question>" [job=<id> ...] [detail="..."] [o
     options: value:label pairs separated by "|" (a label may hold a comma: "fix:Yes, I correct them|no:No"); with no
     "|", by commas. keep=yes: the build keeps a question with jobs open until it is answered, even once its jobs are
     sent; set by itself when a job was already sent or ended at add (example: withdraw from a sent application)
-python -I questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test|message|other [job=<id>]
-    [mail=<message id>] [detail="..."]
+python -I questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test|message|other|draft|send
+    [job=<id>] [mail=<message id>] [draft=<draft id> sha=<sha>] [detail="..."]
     a task item (0.88.0): something only the person does, with its link (a sign-in or sign-up: open its tab in their
     Chrome too), shown first on the page with the link and a Done button, and in the dashboard's Do now. mail=: the
     Gmail message it came from, labelled GMAIL_WAITING_LABEL meanwhile. Their Done is recorded at once and printed
     under "finish" (the mail's GMAIL_DONE_LABEL on, GMAIL_WAITING_LABEL off); a wait put on a job with question=<its
     id> ends with it. link=, kind= and mail= are a task's only. Example: add task "Take the AI interview of Acme"
     link=https://example.com/ai/123 kind=ai-interview job=J7 -> t-take-the-ai-interview-of-acme
-python -I questions.py list [--open]         (--open changes nothing: the list holds only open questions)
-    the open questions, one line each
+    0.94.0, two kinds of the Mail session (RULES/hiring-steps.md, "Mail"), each with mail=: draft, a mail with the
+    coordinator, holding Mail's draft in detail= (the page shows it as "with the coordinator", no Done button; the
+    dashboard leaves it out), ended with close; send, a final Gmail draft that waits for the person's yes, with
+    draft=<its draft id> and sha=<questions.py sha of the draft read back>: its Done (the page's button, or answer
+    <id> done for the person's own words in the chat) is printed under "send". Example: add task "Send Acme the
+    slots reply" link=https://mail.google.com/mail/u/0/#drafts kind=send mail=18c2b draft=r-77 sha=3f9a0c1d2e4b
+    job=J7
+python -I questions.py list [--open] [task kind=<task kind> [--approved]]   (--open changes nothing: the list holds
+    only open questions)
+    the open questions, one line each; task kind=draft|send|...: only the open task items of that kind, each with its
+    mail, and a send's draft and sha (0.94.0). Example: list task kind=draft. task kind=send --approved: the send
+    tasks the person said yes to and not sent yet, "<id> | mail <id> | draft <id> | sha <hash> | yes <source>
+    <date>": the only list the Mail session sends from
+python -I questions.py close <id> done|read|send|sent
+    0.94.0: the coordinator ends a draft task: done (its step recorded), read (nothing to do) or send (its send task
+    added); the Mail session marks a send task sent once the mail went out (only one the person said yes to): one
+    line with the mail's label change. Example: close t-acme-asks-for-slots read -> "mail 18c2b: cenk-jobs/Read on,
+    cenk-jobs/Waiting off". Any other task, or another word: refused (the person's Done ends it)
+python -I questions.py sha <file>|-
+    0.94.0: the hash a send task holds: the first 12 hex digits of SHA-256 of the text (UTF-8, line ends as LF, each
+    line's trailing spaces and the text's ends cut). Its text: the draft read back (get_draft) as one block, the lines
+    "To:", "Cc:", "Bcc:", "Subject:" and "Attachments:" (file names, in order), a blank line, then the body, so a
+    changed recipient or file changes the hash too. Mail runs it when it adds the task and again before it sends; a
+    different hash: not sent
 python -I questions.py build <out dir> [--page <dir>]
     the page's files: <out dir>/questions/<id>.json for each open question and each one done in the last 7 days
     (with its note), and <out dir>/status/run.json (at and summary: when an answer was last recorded, and what;
@@ -126,7 +148,10 @@ KINDS = ("fact", "job", "decision", "general", "task")
 # A task item's kinds (0.88.0): what the person does with its link. The Questions page lists them first, as their
 # task list; the dashboard's Do now shows each as its own row kind (TASK_ROW in export_dashboard.py).
 TASK_KINDS = recordlib.vocabulary("questions", "task")  # sign-in, sign-up, ai-interview, test, message, other
-TASK_KEYS = ("link", "kind", "mail")  # add's keys only a task takes
+TASK_KEYS = ("link", "kind", "mail", "draft", "sha")  # add's keys only a task takes
+MAIL_TASKS = ("draft", "send")  # 0.94.0: the Mail session's task kinds; a draft task is the coordinator's
+CLOSE = ("done", "read", "send")  # how the coordinator ends a draft task (close)
+SENT = "sent"  # how the Mail session closes a send task it sent (close), after the person's yes
 DONE = "done"  # a task's one answer: the page's Done button
 SEEN = {"value": "seen", "label": "Seen"}  # a warned employer's booking (track.py step add): its answer besides Exclude
 # Question statuses shown under Done. "done" is an older word for answered (seen in a record, 17 Nov): read as answered
@@ -158,6 +183,7 @@ QUESTIONS = path_of("QUESTIONS", "apply/questions.json")
 # the person pressed Done (0.88.0).
 DONE_LABEL = env.get("GMAIL_DONE_LABEL") or "cenk-jobs/Done"
 WAITING_LABEL = env.get("GMAIL_WAITING_LABEL") or "cenk-jobs/Waiting"
+READ_LABEL = env.get("GMAIL_READ_LABEL") or "cenk-jobs/Read"  # 0.94.0: read, nothing to do
 PROFILE_SECTIONS = ("person.", "private.")  # a fact key starting with one of these is a key in the profile
 
 
@@ -450,7 +476,29 @@ def run(script, *argv):
     return res.stdout.strip()
 
 
-if not args or args[0] not in ("add", "list", "build", "record", "answer", "note"):
+
+
+def draft_sha(text):
+    """sha's hash: the draft's text with LF line ends, each line's trailing spaces and the text's ends cut."""
+    # A Windows pipe in text mode can double the CR ("\r\r\n"): every CR run before a LF is one line end.
+    body = "\n".join(line.rstrip() for line in re.sub(r"\r+\n", "\n", text).replace("\r", "\n").split("\n")).strip()
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+
+
+if args[:1] == ["sha"]:
+    if len(args) != 2:
+        sys.exit(cli.usage(__doc__, __file__))
+    try:
+        if args[1] == "-":
+            raw = sys.stdin.buffer.read().decode("utf-8-sig")
+        else:
+            with open(args[1], encoding="utf-8-sig") as fh:
+                raw = fh.read()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"sha: cannot read {args[1]} as UTF-8 text: {type(e).__name__}")
+    print(draft_sha(raw))
+    sys.exit(0)
+if not args or args[0] not in ("add", "list", "build", "record", "answer", "note", "close"):
     sys.exit(cli.usage(__doc__, __file__))
 ST = jobstore.open(env, missing={"tracker": {}})  # the reads of add and build; each file read once, at first use
 data, QBASE = recordlib.load_or_exit(env, "questions", {
@@ -498,7 +546,14 @@ if args[0] == "add":
     if kind == "job" and not opts.get("job"):
         sys.exit("a job question needs job=<id>")
     if kind != "task" and any(k in opts for k in TASK_KEYS):
-        sys.exit("link=, kind= and mail= are a task's: questions.py add task \"<what>\" link=<url> kind=<kind>")
+        sys.exit("link=, kind=, mail=, draft= and sha= are a task's: questions.py add task \"<what>\" link=<url> "
+                 "kind=<kind>")
+    if kind == "task" and opts.get("kind") in MAIL_TASKS and not opts.get("mail"):
+        sys.exit(f"a {opts['kind']} task needs mail=<the Gmail message id>")
+    if kind == "task" and (opts.get("kind") == "send") != bool(opts.get("draft") and opts.get("sha")):
+        sys.exit("draft= and sha= go together, on a send task only: kind=send draft=<draft id> sha=<questions.py sha>")
+    if opts.get("sha") and not re.fullmatch(r"[0-9a-f]{12}", opts["sha"]):
+        sys.exit("sha is the 12 hex digits questions.py sha prints")
     if kind == "task" and (not re.match(r"https?://\S+$", opts.get("link", "")) or opts.get("kind") not in TASK_KINDS):
         sys.exit(f"a task needs link=<its http(s) page> and kind= one of {', '.join(TASK_KINDS)}")
     if kind == "decision" and not (opts.get("employer") and opts.get("category")):
@@ -537,7 +592,8 @@ if args[0] == "add":
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
         if kind == "task":  # its link, its kind (q["task"]) and the mail it came from
-            q.update(link=opts["link"], task=opts["kind"], **({"mail": opts["mail"]} if opts.get("mail") else {}))
+            q.update(link=opts["link"], task=opts["kind"], **{k: opts[k] for k in ("mail", "draft", "sha")
+                                                               if opts.get(k)})
         if kind == "job":
             j = next((x for x in ST.jobs("all") if x.get("id") == opts["job"]), {})
             q.update(employer=j.get("company", ""), role=j.get("title", ""))
@@ -556,9 +612,57 @@ if args[0] == "add":
     print(PAGES_BEHIND)
 
 elif args[0] == "list":
+    approved = "--approved" in args[1:]
+    rest = [a for a in args[1:] if a not in ("--open", "--approved")]
+    only = ""
+    if rest:  # 0.94.0: list task kind=<task kind>
+        if len(rest) != 2 or rest[0] != "task" or not rest[1].startswith("kind=") or rest[1][5:] not in TASK_KINDS:
+            sys.exit(f"questions.py list task kind=<{'|'.join(TASK_KINDS)}>")
+        only = rest[1][5:]
+    if approved and only != "send":
+        sys.exit("--approved lists send tasks: questions.py list task kind=send --approved")
+    if approved:  # the person's yes, kept on the task until Mail marks it sent (close <id> sent)
+        for qid, q in qs.items():
+            yes = q.get("yes") or {}
+            if q["kind"] == "task" and q.get("task") == "send" and q["status"] == "answered" and yes \
+                    and not q.get("sent"):
+                print(f"{qid} | mail {q.get('mail', '?')} | draft {q.get('draft', '?')} | sha {q.get('sha', '?')} | "
+                      f"yes {yes.get('source', '?')} {yes.get('date', '?')}")
+        sys.exit(0)
     for qid, q in qs.items():
-        if q["status"] == "open":
-            print(f"{qid:44} {q['kind']:8} {q['text'][:70]}  [{', '.join(q.get('jobs', []))}]")
+        if q["status"] != "open" or (only and (q["kind"] != "task" or q.get("task") != only)):
+            continue
+        more = "".join(f" {k} {q[k]}" for k in ("mail", "draft", "sha") if only and q.get(k))
+        print(f"{qid:44} {q['kind']:8} {q['text'][:70]}  [{', '.join(q.get('jobs', []))}]{more}")
+
+elif args[0] == "close":
+    if len(args) != 3 or args[2] not in CLOSE + (SENT,):
+        sys.exit(cli.usage(__doc__, __file__))
+    q = qs.get(args[1])
+    if not q:
+        sys.exit(f"no question {args[1]!r}")
+    if q["kind"] == "task" and q.get("task") == "send" and args[2] == SENT:
+        if not q.get("yes") or q["status"] != "answered" or q.get("sent"):
+            sys.exit(f"{args[1]}: no yes of the person waiting to be sent (list task kind=send --approved)")
+        q.update(sent=today, noted_at=now, note=f"Sent on {today}, after your yes.")
+        save_questions()
+        print(f"{args[1]} -> sent; mail {q.get('mail', '?')}: {DONE_LABEL} on, {WAITING_LABEL} off")
+        print(PAGES_BEHIND)
+        sys.exit(0)
+    if q["kind"] != "task" or q.get("task") != "draft" or args[2] == SENT:
+        sys.exit(f"{args[1]} is no draft task: the person's Done ends it (record, or answer <id> done); a send task "
+                 "takes only sent")
+    if q["status"] != "open":
+        sys.exit(f"{args[1]} is {q['status']} already")
+    note = {"done": "Done by Claude: its step is recorded.", "read": "Read by Claude: nothing to do.",
+            "send": "Its final text waits for your yes as a send task."}[args[2]]
+    q.update(status="answered", answered=today, noted_at=now, note=note,
+             answer={"answer": args[2], "date": today, "source": "coordinator"})
+    save_questions()
+    label = {"done": f"{DONE_LABEL} on, {WAITING_LABEL} off", "read": f"{READ_LABEL} on, {WAITING_LABEL} off",
+             "send": f"{WAITING_LABEL} stays (its send task)"}[args[2]]
+    print(f"{args[1]} -> closed ({args[2]}); mail {q.get('mail', '?')}: {label}")
+    print(PAGES_BEHIND)
 
 elif args[0] == "note":
     if len(args) < 3 or args[1] not in qs:
@@ -655,7 +759,9 @@ elif args[0] == "build":
     if recorded:
         talks = sum(1 for x in qs.values() if x["status"] == "open" and x.get("discuss"))
         handled["summary"] = recorded.group(0) + (f", {talks} to discuss" if talks else "")
-    status_doc = dict(handled, open=len(open_ids), dashboard=env.get("DASHBOARD_URL") or "")
+    # 0.94.0: a draft task is the coordinator's: not counted as waiting on the person.
+    theirs = [i for i in open_ids if not (qs[i]["kind"] == "task" and qs[i].get("task") == "draft")]
+    status_doc = dict(handled, open=len(theirs), dashboard=env.get("DASHBOARD_URL") or "")
     # What this build puts on the page, so --check can tell when the records moved on without a build.
     digests = {qid: doc_digest(doc) for qid, doc in docs.items()}
     digests["status/run.json"] = doc_digest(status_doc)
@@ -734,6 +840,7 @@ else:  # record, answer
     later = {"career-history.jsonl": [], CAREER_LOG: []}  # appended once the record holding them is written
     changed = {"tracker": False, "master": False}
     go_on, delete, discuss, read_first, ask_person, no_profile, act_on, finish = [], [], [], [], [], [], [], []
+    send = []  # 0.94.0: the send tasks the person said yes to: Mail sends each draft
     recorded = []  # this round's recorded ids; delete also lists answers of questions handled earlier
     names = labels(tracker)
 
@@ -885,10 +992,19 @@ else:  # record, answer
             if answer != DONE:
                 print(f"{qid}: skipped (a task's answer is done)")
                 continue
-            if q.get("mail"):
+            if q.get("task") == "draft":  # 0.94.0: the coordinator's, never the person's Done
+                print(f"{qid}: skipped (a draft task is the coordinator's: questions.py close)")
+                continue
+            if q.get("task") == "send":
+                send.append(f"{qid} | {q['text']} | mail {q.get('mail', '?')} | draft {q.get('draft', '?')} | sha "
+                            f"{q.get('sha', '?')}" + (f" | {', '.join(q['jobs'])}" if q.get("jobs") else ""))
+                q["yes"] = dict(entry)  # kept until Mail marks it sent: list task kind=send --approved
+                note = f"Done on {today}: your yes. Claude sends the draft as it stands."
+            elif q.get("mail"):
                 finish.append(f"{qid} | {q['text']} | mail {q['mail']}: {DONE_LABEL} on, {WAITING_LABEL} off"
                               + (f" | {', '.join(q['jobs'])}" if q.get("jobs") else ""))
-            note = (f"Done on {today}." + (" Claude labels its mail done." if q.get("mail") else ""))
+            if q.get("task") != "send":
+                note = f"Done on {today}." + (" Claude labels its mail done." if q.get("mail") else "")
         elif q["kind"] == "general" or (q.get("keep") and q.get("options")):
             # Not a form field: Claude acts on it (example: drafts the withdrawal mail after "Withdraw").
             if q.get("options") and answer not in [o["value"] for o in q["options"]]:
@@ -1016,6 +1132,9 @@ else:  # record, answer
              ("act on (do what the answer says, then questions.py note):", "; ".join(act_on)),
              (f"finish (the person did these: label each mail {DONE_LABEL}, take {WAITING_LABEL} off; label_message "
               "and unlabel_message):", "; ".join(finish)),
+             ("send (the person's yes: message the Mail session; it sends only what list task kind=send --approved "
+              "lists, by its draft id, when questions.py sha gives the same hash, then close <id> sent; another hash: "
+              "not sent, a new send task):", "; ".join(send)),
              ("ask the person (not recorded; the answer stays on the page):", "; ".join(ask_person)),
              ("no profile (not recorded; ask the person where it goes, then profilelib.py create <folder>):",
               "; ".join(no_profile)))

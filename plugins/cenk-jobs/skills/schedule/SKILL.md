@@ -12,8 +12,10 @@ Read `../../RULES.md` first.
 - Create (on the person's OK): a scheduled task "Job search: weekday run", Monday to Friday at `SEARCH_TIME`
   (default 19:00 local time; cron `0 19 * * 1-5`; the scheduler may add a few minutes). Weekend runs only when the
   person asks: then "Job search: daily run", cron `0 19 * * *`. Its working folder is the main folder; its
-  prompt is the text `run.py prompt` prints. The task's own session is that day's coordinator: it takes
-  the title "Job search coordinator" and starts with the handoff check, so no run pays for an older session's context.
+  prompt is the text `run.py prompt` prints. With the person's coordinator open, the task's own session is a
+  waker (0.94.0): it wakes the standing Mail and Search sessions and ends (`../../references/standing-sessions.md`,
+  "The daily run"). With none open, it is that day's coordinator: it takes the title "Job search coordinator" and
+  starts with the handoff check, so no run pays for an older session's context.
 - The prompt is that one line, nothing else: no rule of its own, no version, no one-off step; the skills hold the
   rules. It names each write action the run takes: the app lets a scheduled run take only those its task asks for.
   Example: with "Run /cenk-jobs:coordinate for today's run." alone, no session gets its message and no calendar
@@ -32,8 +34,9 @@ Read `../../RULES.md` first.
 - Say the result in one line: "Scheduled run: weekdays at 19:00, in a fresh main session."
 - A trigger's turn may not start other sessions: the run, a fresh session, does its pieces itself and applies through
   `cenk-jobs:applier` subagents (the one exception, /cenk-jobs:coordinate "Pieces"), or proposes a piece as a card.
-- A scheduled run that finds a coordinator active (its lock is held: `run.py start <own id> scheduled` prints the
-  holder's line and exits 1) takes over: it asks that coordinator for its handoff ("write your handoff, unlock,
+- A scheduled run that finds the person's coordinator open wakes the standing sessions and takes no lock (`run.py
+  start <own id> scheduled --coordinator <its id>`). Only one that started without it and finds a coordinator's
+  lock held (`run.py start` prints the holder's line and exits 1) takes over: it asks that coordinator for its handoff ("write your handoff, unlock,
   reply 'handoff written', then stop"), waits for the lock in the background
   (`sessions.py lock <id> --wait 45`), and runs as the day's coordinator once it holds the lock: on the reply, or
   when the wait takes the freed lock (/cenk-jobs:coordinate). Example: the coordinator was active 4 minutes before
@@ -41,7 +44,8 @@ Read `../../RULES.md` first.
 
 ## What each run does
 
-The coordinator's "Each run" list (/cenk-jobs:coordinate), in its order, from `run.py start <own id> scheduled`
-to `run.py finish <own id> ok|failed|stopped`. Example: `run started 19:02 (scheduled); apply: auto, high fits,
+A waker: `../../references/standing-sessions.md`, "The daily run": the standing sessions do the work and the
+coordinator finishes the run. Otherwise the coordinator's "Each run" list (/cenk-jobs:coordinate), in its order,
+from `run.py start <own id> scheduled` to `run.py finish <own id> ok|failed|stopped`. Example: `run started 19:02 (scheduled); apply: auto, high fits,
 sent alone; variant default`. In a scheduled run the pieces run in the run's own session, applying through
 `applier` subagents, or become cards, since a trigger's turn starts no session (above).

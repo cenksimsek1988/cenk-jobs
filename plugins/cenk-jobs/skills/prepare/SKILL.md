@@ -11,11 +11,14 @@ steps first; a far-off step's prep waits.
 
 ## Mail and calendar
 
-1. Gmail, every job-search message without the label `GMAIL_DONE_LABEL` or `GMAIL_WAITING_LABEL`, whatever its age
+0. The standing Mail session does this step's reading and its mechanical writes, and passes a judgement on as a
+   `draft` task; the coordinator does the rest (`../../references/standing-sessions.md`, "Mail"). No Mail session:
+   the session that runs this step does all of it.
+1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL`, whatever its age
    (no date window in the search; an old one is handled as a new one): interview invitations, availability requests,
    booking links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails.
-   Example: `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" (interview OR availability OR application OR
-   assessment)`. An automatic receipt of an application: `track.py
+   Example: `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability
+   OR application OR assessment)`. A matched mail that is no job-search mail: `GMAIL_READ_LABEL`. An automatic receipt of an application: `track.py
    received <id> <the mail's date> mail=<message id>` (RULES/hiring-steps.md, "Mail").
    Then the person's LinkedIn messages, each run (`../../references/sites/linkedin-messages.md`), each handled as a
    mail.
@@ -25,7 +28,7 @@ steps first; a far-off step's prep waits.
 2. With `CALENDAR=auto` (`choices.py show`): book slots by the person's scheduling rules (`career_view.py get
    preferences.interview_scheduling`); with `interview` in `ASK_FIRST`, propose the slot and book it after their
    yes. With `CALENDAR=self`: book nothing and write no event; record the date the person gives. A reply to a
-   recruiter is a draft the person sends.
+   recruiter is a draft until the person's yes on it (RULES/hiring-steps.md, "Mail").
 3. With `CALENDAR=auto`, each step and deadline into the calendar (RULES.md, "Calendar"), with its own link and the email link; the same
    two and the event's id into the step (`track.py step <id> add name="<step>" date=<date> link=<url> mail=<message
    id> event=<event id>`); slots asked and no date yet: `proposed=yes` with no date, never a made-up one; a step due

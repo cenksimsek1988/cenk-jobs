@@ -5,7 +5,9 @@ Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading
 
 ## A refused lock and the scheduled takeover
 
-- A scheduled run refused the lock (`run.py start <own id> scheduled` exits 1 with the holder's line) takes over:
+- A scheduled run that found the person's coordinator open is a waker and takes no lock (0.94.0;
+  `standing-sessions.md`). One that found none, then was refused the lock (`run.py start <own id> scheduled` exits
+  1 with the holder's line), takes over:
   it sends the holder one message ("Today's scheduled run takes over: write your handoff, unlock, reply 'handoff
   written' to <its id>, then stop."), starts `sessions.py lock <its id> --wait 45` in the background, ends its turn,
   and runs as the day's coordinator once it holds the lock: on the reply, or when the wait takes the freed lock (the
@@ -15,10 +17,18 @@ Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading
   start: the open Job search coordinator kept the lock; tell it 'run my job search now'.", and the run ends.
 - The holder that gets this message does just that, never a card.
 
+## Small cases
+
+- "I'm at my PC": list every step waiting at the PC (Urgent to-dos with `"where": "pc"`) and have each session go
+  on, one at a time (example: press Submit, so the emailed code arrives now).
+- The first run of the week, when `sessions.py show` lists no open session: the report also says "Chrome: Claude tab
+  groups with no `>>>` tab can be closed (right-click the group name, Close group)."
+- When the person says they are signed in to a site, the piece for that site starts at once: sign-ins expire.
+
 ## A fresh coordinator
 
 - A fresh coordinator is the person's choice: the `context:` line of `run.py turn` (`cost.py context`) says "hand
-  off" (it started before today, or its context is over `COORDINATOR_CONTEXT`, 200k by default) with its cost, a
+  off" (its context is over `COORDINATOR_CONTEXT`, 200k by default; by size alone since 0.94.0) with its cost, a
   call's W now and in the same session while fresh: one line at the end of that turn's answer, then go on as
   usual. Example: `context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)` becomes "This coordinator
   holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about 14k. Hand off?" A line with no

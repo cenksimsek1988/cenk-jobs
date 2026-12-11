@@ -6,7 +6,9 @@ description: "Apply to planned jobs in the person's Chrome: fills each form from
 # Apply: fill, review, send
 
 Read `../../RULES.md` first: never an ID number, password, verification code or CAPTCHA; optional consents off, a
-required one only by `consent.required_to_apply`; open free-text questions stay the person's. Read `../../RULES/urgent.md` and `../../RULES/questions.md` when a form
+required one only by `consent.required_to_apply`; open free-text questions stay the person's. The standing Apply
+session applies the jobs the coordinator's message names and reports to it by message
+(`../../references/standing-sessions.md`). Read `../../RULES/urgent.md` and `../../RULES/questions.md` when a form
 waits on the person, and `../../references/drafts.md` before a drafted answer (`draft_answers` `true`) or a form's
 question on AI.
 
@@ -97,8 +99,9 @@ RULES.md, "Claude in Chrome").
   it. Recorded as submitted once the sent mail is in the thread. Example: "Application: Engineering Manager (ref.
   1234)".
 - `EMAILED_CODES=on` (`choices.py show`): after a Submit that emails a code or a confirmation link, this session reads
-  it in Gmail (the site's own sender, within 15 minutes, this form only) and types it in the held tab or opens it. A
-  sign-in or sign-up code, a CAPTCHA and a password stay the person's.
+  it in Gmail (the site's own sender, within 15 minutes, this form only) and types it in the held tab or opens it,
+  then labels that mail `GMAIL_READ_LABEL` (RULES/hiring-steps.md, "Mail"). A sign-in or sign-up code, a CAPTCHA and
+  a password stay the person's.
 - After each submission: `track.py sent <id> cv=<variant> letter=<path> "<what was sent>"`; a form without a
   letter field: `letter=none`, so its folder lists no prepared letter. A long text is cut, never refused. Example:
   `track.py sent J7 cv="Backend Lead" letter=none "sent on Greenhouse"`. Then `fetch_jd.py

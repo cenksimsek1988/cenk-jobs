@@ -6,6 +6,58 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.94.0] - 2026-12-10
+
+Three standing sessions, Mail, Search and Apply, do the daily work; the scheduled run only wakes them. Every mail the
+plugin reads gets exactly one label, and a final mail goes out only after the person's yes on its exact text.
+
+### Added
+
+- `references/standing-sessions.md`: the set-up (once, in a turn the person started), the run as a waker, the
+  coordinator's turns on each report, what Mail does and what it passes on, sending, and context.
+- `sessions.py set <id> role=mail|search|apply|none` and `sessions.py role <role>` (prints the id, or `none`, exit 1).
+  One row a role: a recreated session takes it over. A standing row is never set done or dropped, `stale-handoffs`
+  leaves it out, and `sync` names an archived one ("standing session gone: role search (local_ab12)").
+- `run.py start <id> scheduled --coordinator <its id>`: the run as a waker when the person's coordinator is open
+  (listed, not archived, the run's message to it delivered): no lock, no coordinator role; the "run started" row is
+  the coordinator's ("scheduled; waker <id>"), so every problem logged meanwhile is its run's. The coordinator runs
+  `checks` and `finish` when Search reports.
+- Task kinds `draft` (a mail with the coordinator, its draft in `detail=`) and `send` (a final Gmail draft, with
+  `draft=` and `sha=`). `questions.py list task kind=<kind>`, `questions.py close <id> done|read|send` (a draft task;
+  prints the mail's label change), `questions.py sha <file>|-` (the hash of the draft read back as one block: To,
+  Cc, Bcc, Subject, attachment names, then the body). A send task's Done, or `answer <id> done` for the person's
+  own words, is printed under "send" and kept on the task; Mail sends only what `questions.py list task kind=send
+  --approved` lists, then `close <id> sent`. A draft task's Done is refused.
+- Label `cenk-jobs/Read` (`GMAIL_READ_LABEL`): read, nothing to do (a job alert once its postings are added, a
+  matched mail that is no job-search mail, an emailed code once used).
+
+### Changed
+
+- RULES.md: "Messages and emails: drafts; one goes out only after the person's yes on that exact final text (a
+  `send` task), sent by the Mail session." Mail sends with the draft id only when the draft read back gives the same
+  hash; never a mail that accepts an offer.
+- Every job-search mail the plugin reads gets exactly one of Done, Waiting and Read; a mail passed to the
+  coordinator gets Waiting and a `draft` task at once. The work search, prepare's step and the Chrome fallback leave
+  out all three; Search's alert queries add `-label:"cenk-jobs/Read"` when read. Setup creates the three labels and
+  says the Gmail search for the mails never read (`-from:me` and the three labels, with the work terms and alert
+  senders).
+- The Questions page shows a draft task as "with the coordinator", with no button, and counts only the person's
+  items; Do now leaves it out; a send task is a click row.
+- `cost.py context` judges by size alone (the coordinator and the standing sessions are kept for days), and adds a
+  line for each standing session with a transcript.
+- The coordinate skill: two small cases moved to `coordinator-cases.md`, "Small cases".
+
+### Landing steps (the person's word)
+
+- `"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "35"}` in the job-search folder's `.claude/settings.local.json`.
+- The `cenk-jobs/Read` label created in Gmail.
+
+### Tests
+
+- Roles, the waker start, draft and send tasks (refused shapes, list, sha, close, the send line), the page and
+  dashboard leaving a draft task out, and the context verdict by size; a text check of the new rules. The older
+  context check now keeps a coordinator started before today under the limit.
+
 ## [0.93.0] - 2026-12-09
 
 Every browser session closes its tab group's tabs at its end and names the tabs it can no longer reach.

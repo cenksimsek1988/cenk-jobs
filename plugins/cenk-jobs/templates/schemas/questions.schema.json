@@ -13,7 +13,7 @@
   "$defs": {
     "status": {"enum": ["open", "answered", "closed", "done", "dropped"]},
     "kind": {"enum": ["fact", "job", "decision", "general", "task"]},
-    "task": {"enum": ["sign-in", "sign-up", "ai-interview", "test", "message", "other"], "description": "a task item's kind (0.88.0), questions.py TASK_KINDS"},
+    "task": {"enum": ["sign-in", "sign-up", "ai-interview", "test", "message", "other", "draft", "send"], "description": "a task item's kind (0.88.0), questions.py TASK_KINDS; 0.94.0: draft (a mail with the coordinator, not the person's) and send (a final draft that waits for the person's yes)"},
     "question": {
       "type": "object",
       "properties": {
@@ -23,7 +23,7 @@
         "jobs": {"type": "array", "items": {"type": "string"}},
         "task": {"$ref": "#/$defs/task"},
         "link": {"type": "string", "pattern": "^https?://", "description": "a task item's page"},
-        "mail": {"type": "string", "description": "the Gmail message a task item came from"}
+        "mail": {"type": "string", "description": "the Gmail message a task item came from"}, "draft": {"type": "string", "description": "0.94.0: a send task's Gmail draft id"}, "sha": {"type": "string", "pattern": "^[0-9a-f]{12}$", "description": "0.94.0: questions.py sha of the draft read back"}, "yes": {"type": "object", "description": "0.94.0: a send task's yes (answer, date, source), kept until it is sent"}, "sent": {"type": "string", "description": "0.94.0: the day the Mail session sent a send task's draft"}
       }
     }
   }

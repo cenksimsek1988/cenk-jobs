@@ -62,13 +62,17 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   `draft_answers`: then Claude drafts each answer and fills it only after your approval): they wait for you on your
   Questions page, with every other question your records do not answer. Each answer goes into your records, so it
   is asked once. To write one with Claude: `/cenk-jobs:write`.
-- Emails and messages are drafts; you send them.
+- Emails and messages are drafts; one goes out only after your yes on its final text, on your Questions page.
 - Applications: by your cost choices below (`APPLY`, `ASK_FIRST`); you hear what was sent after each run. Only what
   Claude cannot do waits for you in Do now: CAPTCHAs, passwords, sign-ups, emailed codes, ID numbers, essays, pay below your
   target, answers your records do not hold.
-- Job-search mails Claude has finished get the Gmail label `cenk-jobs/Done` (`GMAIL_DONE_LABEL`); one whose task
-  waits on you gets `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) and its item on your Questions page. Create both
-  labels once the defaults are accepted.
+- Every job-search mail Claude reads gets one Gmail label: `cenk-jobs/Done` (`GMAIL_DONE_LABEL`) once handled;
+  `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) while it waits on you or the coordinator, with its item on your
+  Questions page; `cenk-jobs/Read` (`GMAIL_READ_LABEL`) when it needs nothing. Create all three labels once the
+  defaults are accepted. A mail with none was never read by Claude: say the Gmail search that lists them, built from
+  the three labels and each saved alert row's sender. Example: `-from:me -label:cenk-jobs/Done
+  -label:cenk-jobs/Waiting -label:cenk-jobs/Read (interview OR availability OR application OR assessment OR
+  from:jobalerts-noreply@linkedin.com)`; without `-from:me` it lists your own sent mails and drafts too.
 - Your two private pages, "cenk-jobs · Job applications" (the dashboard) and "cenk-jobs · Questions for you", are
   pinned to your claude.ai sidebar, so each is one click away.
 - Pay figures go only into forms and onto your own Questions page (only you read it); your address only into

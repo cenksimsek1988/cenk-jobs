@@ -3,8 +3,13 @@ finish take or refresh that session's lock (sessions.py lock); turn only reads a
 plugin's scripts as they are, as subprocesses on the same env file, and prints only the lines that need action. It
 writes no record itself: every write is the called script's.
 
-python -I run.py start <session id> by-hand|scheduled
-    a run's start. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
+python -I run.py start <session id> by-hand|scheduled [--coordinator <its session id>]
+    a run's start. 0.94.0, --coordinator (scheduled only): the run is a waker. The person's coordinator session is
+    open (the app lists it, not archived, and the run's message to it was delivered), so the run takes no lock and
+    becomes no coordinator: after the open-run check it logs "run started" as the coordinator's ("scheduled; waker
+    <its own id>") and prints "run
+    started 19:02 (scheduled, waker of local_cd34)"; it then wakes the standing sessions (sessions.py role) and
+    ends; that coordinator runs checks and finish when Search's report comes. Its own id given: refused, exit 1. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
     (RUN_PY_WAIT=<seconds> replaces the limit), with one line when the wait begins ("the main folder is not there
     (~/jobs): looking every 5 s, 120 s at most"): back, the run starts and logs the problem ("the main folder was not
     there for 55 s"); still gone, "the main folder is not there (~/jobs) after 120 s: no run started", exit 1. A
@@ -390,10 +395,39 @@ def home_env(env_arg):
         time.sleep(min(LOOK, limit - waited))
 
 
-def start(env, sid, how, waited=0):
+def wake(env, sid, coordinator, waited=0):
+    """0.94.0: the scheduled run as a waker (start --coordinator): no lock, no coordinator role. The open-run check
+    and the start row under the usage log's OS lock, as start's; nothing else runs (the coordinator's checks do).
+    The start row is the coordinator's (its session), the waker named in the note: the problems the coordinator and
+    the standing sessions log are its run's."""
+    with recordlib.locked(env, variants.usage_log(env)):
+        try:
+            again = last_run(env)
+        except (OSError, ValueError) as problem:
+            print(unreadable(problem) + ": no run started")
+            return 1
+        began = moment(again.get("time")) if again and again.get("result") == "started" else None
+        if began and datetime.datetime.now() - began < datetime.timedelta(hours=RUN_HOURS):
+            print(f"a run started {began:%Y-%m-%d %H:%M} has no end row (under {RUN_HOURS} hours ago): no new run "
+                  "started")
+            return 2
+        closed = bool(began) and logged(env, sid, "run", "stopped", "no end row: closed by the next start")
+        if not logged(env, coordinator, "run", "started", f"{HOW['scheduled']}; waker {sid}"):
+            return 1
+    if waited:  # as start's: the Drive drop came back
+        note_problem(env, "run", f"the main folder was not there for {max(waited, 1):.0f} s",
+                     "keep Google Drive for desktop running and signed in while a run is due")
+    print(f"run started {datetime.datetime.now():%H:%M} (scheduled, waker of {coordinator})"
+          + ("; the last run had no end row: logged stopped" if closed else ""))
+    return 0
+
+
+def start(env, sid, how, waited=0, coordinator=""):
     # The usage log first, before any lock: a log nobody can read (a folder), or a run that is still going, starts
     # nothing. It is read without its unreadable lines; they are moved out below, under the lock. Then the lock, one
     # step (sessions.py: of the starts of two sessions in the same moment one goes on, the other is refused).
+    if coordinator:
+        return wake(env, sid, coordinator, waited)
     NOW["held"] = []  # the FAILED lines met before this start's own row
     try:
         last = last_run(env)
@@ -783,7 +817,8 @@ def finish(env, sid, result):
 
 
 HELD_KEYS = ("why", "job", "employer", "question", "options", "link", "task")
-TASK_KINDS = recordlib.vocabulary("questions", "task")  # a held action that is the person's to do (0.88.0)
+# A held action that is the person's to do (0.88.0); 0.94.0: draft and send are the Mail session's, never held.
+TASK_KINDS = tuple(k for k in recordlib.vocabulary("questions", "task") if k not in ("draft", "send"))
 ASK_OPTIONS = "yes:Yes, do it|no:No, leave it"  # a held action asked on the Questions page, when no options are given
 
 
@@ -1022,13 +1057,23 @@ def main():
         if begun and begun.get("session") and begun["session"] != args[1]:
             print(f"the open run is {begun['session']}'s, not {args[1]}'s: logged in it all the same")
         sys.exit(0)
+    coordinator = ""
+    if args[:1] == ["start"] and "--coordinator" in args:  # 0.94.0: the run as a waker
+        i = args.index("--coordinator")
+        coordinator = args[i + 1] if i + 1 < len(args) else ""
+        del args[i:i + 2]
+        if not coordinator or coordinator.startswith("-") or args[2:3] != ["scheduled"]:
+            sys.exit(cli.usage(__doc__, __file__))
+        if coordinator == args[1]:
+            sys.exit("--coordinator names another session: the run's own id makes it the coordinator (no "
+                     "--coordinator)")
     if not args or WORDS.get(args[0]) != len(args) or not args[1] or args[1].startswith("-") \
             or (args[0] == "start" and args[2] not in HOW) or (args[0] == "finish" and args[2] not in RESULTS):
         sys.exit(cli.usage(__doc__, __file__))
     cmd, sid = args[0], args[1]
     if cmd == "start":
         env, waited = home_env(env_arg)
-        sys.exit(start(env, sid, args[2], waited))
+        sys.exit(start(env, sid, args[2], waited, coordinator))
     env = jsenv.load(env_arg, __file__)
     if cmd == "checks":
         sys.exit(checks(env, sid))

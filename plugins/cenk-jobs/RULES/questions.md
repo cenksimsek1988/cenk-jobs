@@ -39,6 +39,13 @@ What an application needs and the records do not answer is asked once, on the pe
     id>`). An item added before the task kind (a general question for a task) shows its link from its text and
     closes by its own answer under "act on". Example: `questions.py add task "Sign in to Acme Careers"
     link=https://acme.example.com/careers kind=sign-in job=J7`.
+  - Two kinds belong to the Mail session (0.94.0, `../references/standing-sessions.md`), each with `mail=`:
+    `kind=draft`, a mail with the coordinator, its draft in `detail=` (the page shows it as "with the coordinator",
+    no Done button; Do now leaves it out), ended by the coordinator with `questions.py close <id> done|read|send`;
+    `kind=send draft=<draft id> sha=<questions.py sha>`, a final Gmail draft waiting for the person's yes: its Done,
+    or `questions.py answer <id> done` for their own words in the chat, is printed under "send" and kept on the task;
+    the Mail session sends only what `questions.py list task kind=send --approved` lists, then `questions.py close
+    <id> sent`. Example: `questions.py list task kind=draft`.
   - Options are `value:label` pairs separated by `|`, so a label may hold a comma; with no `|`, by commas. Example:
     `options="fix:Yes, I correct them|no:No"`.
   - A question about a job already sent or ended is marked keep at `add` and stays open until answered (example:

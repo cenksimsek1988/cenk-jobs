@@ -265,7 +265,7 @@ textarea { min-height: 7rem; resize: vertical; }
 
   // A task item's page, named by its kind (questions.py TASK_KINDS).
   const OPEN = { 'sign-in': 'Open the sign-in page', 'sign-up': 'Open the sign-up page', 'ai-interview': 'Open the interview',
-    test: 'Open the test', message: 'Open the message' };
+    test: 'Open the test', message: 'Open the message', draft: 'Open the mail', send: 'Open the draft' };
 
   function header(c, q) {
     if (q.employer || q.role) c.appendChild(el('p', 'who', [q.employer, q.role].filter(Boolean).join(' · ')));
@@ -314,6 +314,11 @@ textarea { min-height: 7rem; resize: vertical; }
     if (chips) c.appendChild(chips);
     const note = noteOf(q);
     if (note) c.appendChild(note);
+    // 0.94.0: a draft task is a mail with the coordinator: shown, never the person's to do (no button).
+    if (q.kind === 'task' && q.task === 'draft') {
+      c.appendChild(el('p', 'detail', 'With the coordinator: Claude finishes it; nothing for you to do yet.'));
+      return c;
+    }
     // Every button question has a middle answer, Discuss: it goes to Claude at once. A task has Done alone.
     const base = q.kind === 'task' ? [['done', 'Done']]
       : Array.isArray(q.options) && q.options.length ? q.options.map((o) => [o.value, o.label])
@@ -397,7 +402,9 @@ textarea { min-height: 7rem; resize: vertical; }
     let answered = 0;
     open.forEach((q) => { if (state.answers[q.id]) answered += 1; });
     const asked = open.length - groups.task.length;
-    $('tally').textContent = open.length ? [groups.task.length ? `${groups.task.length} to do` : '',
+    const coord = groups.task.filter((q) => q.task === 'draft').length;  // 0.94.0: with the coordinator
+    const todo = groups.task.length - coord;
+    $('tally').textContent = open.length ? [todo ? `${todo} to do` : '', coord ? `${coord} with the coordinator` : '',
       asked ? `${asked} open question${asked === 1 ? '' : 's'}` : '', `${answered} answered`].filter(Boolean).join(' · ')
       + (done.length ? ` · ${done.length} done` : '') : (done.length ? `${done.length} done` : '');
     const s = state.status;

@@ -7,7 +7,8 @@ description: "Find and screen job postings: searches job boards and company site
 
 Read `../../RULES.md` first, and `../../RULES/employers.md` before step 3; a level to judge by hand:
 `../../RULES/employers-judging.md`. This skill only searches: it writes postings and their screening results into
-the tracker, and nothing is prepared or sent.
+the tracker, and nothing is prepared or sent. The standing Search session runs it on the daily run's message and
+reports to the coordinator by message (`../../references/standing-sessions.md`).
 
 ## Steps
 
@@ -64,8 +65,9 @@ the tracker, and nothing is prepared or sent.
    covers it, in this order.
    Keep only postings that match the roles and the location rule; drop what the tracker has (`searches.py seen --file
    <links file>`, one link per line, never typed into a command).
-   - Alert emails: Gmail `search_threads` with the row's `gmail` query, `pageSize` 10; open only messages newer than
-     the row's last check.
+   - Alert emails: Gmail `search_threads` with the row's `gmail` query and `-label:"<GMAIL_READ_LABEL>"` added (the
+     saved row unchanged), `pageSize` 10; open only messages newer than the row's last check. Each alert gets
+     `GMAIL_READ_LABEL` once its postings are in the tracker, never before (RULES/hiring-steps.md, "Mail").
    - Connectors: Indeed `search_jobs` and `get_job_details`; Develop21 `develop21_execute_job_search` (`list` with
      `brief`, `check` to drop rows already seen). Indeed mostly returns older listings: a supplement, not the source
      of new ones.

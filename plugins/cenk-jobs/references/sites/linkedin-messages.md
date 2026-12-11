@@ -16,7 +16,8 @@ Recruiters and hiring managers write there as often as by mail.
   sends. One whose task waits on the person (a reply only they send, a test, an AI interview) is a task item with the
   conversation's link (`questions.py add task "<who>: reply on LinkedIn" link=<the conversation's link>
   kind=message [job=<id>] [mail=<its notification mail>]`), its notification mail in Gmail, when there is one,
-  labelled `GMAIL_WAITING_LABEL`. A sales or network message is left as it is.
+  labelled `GMAIL_WAITING_LABEL`. A sales or network message is left as it is; its notification mail gets
+  `GMAIL_READ_LABEL`.
 - Then `linkedin.py handled <id> <the newest message's time>` for every conversation read, one left as it is (a
   sales or network message) too, so the next run reads only newer ones. Example: `linkedin.py handled 2-AbC
   2026-12-01T09:30`.

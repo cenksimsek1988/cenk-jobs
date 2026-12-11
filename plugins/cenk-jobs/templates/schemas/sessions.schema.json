@@ -19,7 +19,8 @@
         "id": {"type": "string"},
         "title": {"type": "string"},
         "state": {"$ref": "#/$defs/state"},
-        "jobs": {"type": "array", "items": {"type": "string"}}
+        "jobs": {"type": "array", "items": {"type": "string"}},
+        "role": {"enum": ["mail", "search", "apply"], "description": "0.94.0: a standing session the daily run wakes (sessions.py role)"}
       }
     }
   }

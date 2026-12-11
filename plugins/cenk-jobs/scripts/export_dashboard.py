@@ -177,7 +177,8 @@ KINDS = {"urgent": (0, 0), "session": (1, 0), "working": (2, 0), "late": (3, 0),
          "todo": (3, 3), "info": (3, 4), "queued": (4, 0)}
 # A Questions page task item's row kind (0.88.0, questions.py TASK_KINDS): a sign-in or sign-up is a click, an AI
 # interview or a test a task, a message or another one a to-do.
-TASK_ROW = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "test": "task"}
+TASK_ROW = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "test": "task", "send": "click"}
+# 0.94.0: a draft task item is a mail with the coordinator, not the person's to do: no Do now row.
 ENDS = (0, 1)  # a sign-in ask whose posting ends (0.89.0): its place in Do now, after Urgent's (0, 0)
 # A to-do that is Claude's own work ("Claude: score the fit"), not the person's: Claude's next, never To do.
 CLAUDES = re.compile(r"(?i)^\s*claude\b\s*[:,-]")
@@ -1037,7 +1038,8 @@ def build(env, now, calendar=None, cap=None, log=False):
     # The Questions page's open questions (QUESTIONS): Do now's Question rows, one each, so the two never differ; a
     # job with an open question there shows no other row from its note.
     qpath = env.path("QUESTIONS") if env.get("QUESTIONS") else os.path.join(env.home, "apply", "questions.json")
-    qs_open = open_questions(qpath)
+    qs_open = {qid: q for qid, q in open_questions(qpath).items()
+               if not (q.get("kind") == "task" and q.get("task") == "draft")}
     asked_jobs = {j for q in qs_open.values() for j in q.get("jobs", [])}
     owned |= asked_jobs
     for qid, q in qs_open.items():

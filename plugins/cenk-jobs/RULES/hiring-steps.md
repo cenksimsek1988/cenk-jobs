@@ -54,7 +54,7 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
 
 ## Mail
 
-Drafts (a reply, a withdrawal, an application by email), each one a draft the person sends:
+Drafts (a reply, a withdrawal, an application by email), each one a draft until the person's yes on it:
 - A posting is named by company, role and its reference, never by a link: the Gmail connector rewrites the links in
   a draft. Example: "the Engineering Manager role at Acme (ref. 1234)".
 - After `create_draft`, read the stored draft back (`get_draft`) before telling the person it is ready: every link
@@ -62,7 +62,19 @@ Drafts (a reply, a withdrawal, an application by email), each one a draft the pe
 - A draft with files is never changed with `update_draft`, which drops them: make a new draft and name the old one
   for the person to delete.
 
-A job-search message whose action is done gets the Gmail label `GMAIL_DONE_LABEL` (default `cenk-jobs/Done`).
+Every job-search mail the plugin reads gets exactly one Gmail label (0.94.0), so a mail with none was never read by it
+and is the person's to review:
+- `GMAIL_DONE_LABEL` (default `cenk-jobs/Done`): handled, its record written.
+- `GMAIL_WAITING_LABEL` (default `cenk-jobs/Waiting`): waits on the person or the coordinator, with its task item.
+- `GMAIL_READ_LABEL` (default `cenk-jobs/Read`): read, nothing to do: a job alert once its postings are in the
+  tracker (search), a matched mail that is no job-search mail (Mail), an emailed code once used (apply).
+- One label: a change puts the new one on and takes the old one off in the same step (`update_message_labels`).
+  Example: a `send` task done: Waiting off, Done on.
+- The standing Mail session reads the mail; a mail that needs a judgement gets Waiting and a `draft` task at once,
+  which the coordinator ends with `questions.py close` (`../references/standing-sessions.md`, "Mail").
+- Sending: a final text is a Gmail draft and a `send` task (`draft=`, `sha=`); the Mail session sends it only after
+  the person's yes on that task and only when the draft read back gives the same `questions.py sha`
+  (`../references/standing-sessions.md`, "Sending"). Never a mail that accepts an offer.
 - Done: the step is booked and in the calendar, a deadline is in the calendar, a rejection, closed post or
   receipt is recorded, or the person's reply is sent (the thread has their sent reply after it).
 - A message read whose task waits on the person (a sign-in, a reply only they write, an AI interview, a test; a
@@ -86,17 +98,19 @@ A job-search message whose action is done gets the Gmail label `GMAIL_DONE_LABEL
 - Not done: a reply draft not sent yet, a CAPTCHA, a sign-in or an answer only the person can give. The message
   gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
-- Search for work with `-label:"<GMAIL_DONE_LABEL>" -label:"<GMAIL_WAITING_LABEL>"` and no date window: every
-  job-search mail without either label, whatever its age, and an old one is handled as a new one; a Waiting message
-  is followed by its item, and a new reply in its thread comes unlabelled. Example: `-label:"cenk-jobs/Done"
-  -label:"cenk-jobs/Waiting" (interview OR availability OR application OR assessment)`. Seen 1 Dec 2026: two
+- Search for work with `-label:"<GMAIL_DONE_LABEL>" -label:"<GMAIL_WAITING_LABEL>" -label:"<GMAIL_READ_LABEL>"` and
+  no date window: every job-search mail without any of the three, whatever its age, and an old one is handled as a
+  new one; a Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
+  `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability OR
+  application OR assessment)`. Seen 1 Dec 2026: two
   rejections a week old stayed unlabelled.
 - Gmail's list shows a thread with the label when any of its messages has it; a new reply shows there as unread.
 - Gmail's search lags new mail by minutes: before calling a receipt or a code missing, search again after a minute,
   or read the known thread (`get_thread`).
-- Setup creates both labels (`create_label`, purple; parents are created with it). One missing at a run: create it.
+- Setup creates the three labels (`create_label`, purple; parents are created with it). One missing at a run:
+  create it.
 - The mail connector is down: read and label the mail in the person's signed-in Chrome instead, say so, and keep
-  asking for the reconnect. Search `-label:<GMAIL_DONE_LABEL> -label:<GMAIL_WAITING_LABEL>`, no date window; to
+  asking for the reconnect. Search `-label:<GMAIL_DONE_LABEL> -label:<GMAIL_WAITING_LABEL> -label:<GMAIL_READ_LABEL>`, no date window; to
   label, tick the handled rows, open
   the Labels menu, type the label, press Enter. A mail's snippet can show a one-time code: mask every code in what
   is printed. Example: `security code: ******`.

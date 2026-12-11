@@ -168,6 +168,12 @@ ROWS = [
     R("questions.py", ["record", "{H}/in/answers"], (T, Q, MR, "in/answers/answers/" + QID + ".json"), w=True, f=1),
     R("questions.py", ["answer", QID, "Rome"], (T, Q, MR, CL), w=True),
     R("questions.py", ["note", QID, "asked twice"], (Q, CL), w=True),
+    # 0.94.0: a draft's hash (it reads only the file: any text is a draft) and a draft task closed
+    R("questions.py", ["sha", "{H}/in/search.json"], ("in/search.json",), f=1,
+      goes_on={"in/search.json": "any text is a draft: its hash, whatever the file holds"}),
+    R("questions.py", ["close", "t-acme-asks-for-slots", "read"], (Q, CL), w=True,
+      pre=[("questions.py", "add", "task", "Acme asks for slots", "link=https://example.com/acme", "kind=draft",
+            "mail=18c2b")]),
     # --- logins.py ---
     R("logins.py", ["sync"], REC + (L, EC, CL), w=True),
     R("logins.py", ["set", "Workday", "signed-in", "account made"], (L, CL), w=True, d=2),  # no note: ends 0
@@ -183,6 +189,7 @@ ROWS = [
     R("sessions.py", ["set", "local_s1", "state=you"], (SE, CL), w=True),
     R("sessions.py", ["order", "auto"], (SE,), w=True, bare=False),  # no argument: the order printed, ends 0
     R("sessions.py", ["show"], REC + (SE,)),
+    R("sessions.py", ["role", "mail"], (SE,), pre=[("sessions.py", "set", "local_s1", "role=mail")]),  # 0.94.0
     R("sessions.py", ["lock", "local_c1"], (), w=True),
     R("sessions.py", ["unlock", "local_c1"], (), pre=[("sessions.py", "lock", "local_c1")]),
     # --- employer.py ---

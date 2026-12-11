@@ -15,22 +15,27 @@ python -I sessions.py add <id> name=<short name> [title="<title>"] [state=ready|
                                                         "known: <name>" (with "(state and jobs: sessions.py
                                                         set)" when one of the two was given: add changes neither)
 python -I sessions.py drop <id|name>                    after a session is archived: removes its row; refused while
-                                                        tab=yes
+                                                        tab=yes or while it has a role
 python -I sessions.py stale-handoffs                    the open sessions to ask for a hand-off: one line per row not
                                                         done whose handoffs/<name>.md in the main folder is missing
                                                         or older than its last activity ("<id> | <name> | active
                                                         <time> | handoff none|older"), then the count. A row
                                                         with no name has no such file: "<id> | (no name) | active
                                                         <time> | no name -> sessions.py add <id> name=<short
-                                                        name>", not counted. It writes nothing
+                                                        name>", not counted. A standing session (role=) is
+                                                        never asked: left out. It writes nothing
 python -I sessions.py set <id|name> [key=value ...]     keys: state=you|ready|done, waits="<what it waits on>" (at
                                                         most 80 characters, else refused: 0.68.0),
                                                         jobs=J1,J2 (the job in hand first; empty clears),
                                                         due=<date>|none, tab=yes|no (it holds a filled form open
                                                         in a browser tab), steps=<n>|none (the person's steps
                                                         left to finish it), name=<short name> (not another row's,
-                                                        ignoring case; never empty); state=done is refused while
-                                                        tab=yes
+                                                        ignoring case; never empty), role=mail|search|apply|none
+                                                        (0.94.0: a standing session; one row a role, so it leaves
+                                                        the row that had it, named); state=done is refused while
+                                                        tab=yes or the row has a role
+python -I sessions.py role <mail|search|apply>          the standing session of that role: its id, else "none",
+                                                        exit 1. Example: `sessions.py role search` -> local_ab12
 python -I sessions.py order [<id|name> ... | auto]      these first, in this order; the rule orders the rest.
                                                         auto: the rule alone; none: the order as it is, printed
 python -I sessions.py show                              the order, one line per session, and each title to set
@@ -54,7 +59,7 @@ takes of two sessions in the same moment exactly one gets the lock, the other is
 --wait try that cannot get the OS lock in 10 s: "STALE: .coordinator.lock is being written by another session: run
 the command again", exit 3. On a disk that takes no file lock the take is a read, then a write, as before 0.82.0.
 The coordinator keeps this record; the dashboard only reads it (export_dashboard.py cannot call the app).
-A session: {id, name, title, state, waits, jobs, due, tab, steps, since, active, running, link}. state: you (it waits on
+A session: {id, name, title, state, waits, jobs, due, tab, steps, role, since, active, running, link}. state: you (it waits on
 the person), ready (it works alone), done (its report is recorded): the three title prefixes "You · ", "Ready · ",
 "Done · ". The record's state is the source and the title follows: show prints "rename <id> to: Done · Acme open
 questions" where a title's prefix differs.
@@ -62,7 +67,8 @@ sync reads the list as the app's session tool returns it: an array of {sessionId
 isRunning, lastActivityAt, name, link}. Ask for 200 sessions, archived included: the tool lists 20 by default. A new
 session in the main folder is added with the state of its title's prefix (none: ready); a known one gets its
 title, running and last activity, and keeps its state; one the list marks archived is dropped and named (one that
-held a form, tab=yes, on its own line: its tab group went with it); one missing from the list stays and is named.
+held a form, tab=yes, on its own line: its tab group went with it; a standing one, role=, on its own line: "standing
+session gone: role search (local_ab12)"); one missing from the list stays and is named.
 The main session ("Job search coordinator") is no row.
 A list that does not start with "[" or "{" (a file, or stdin) is lines. Every line is a session of this folder (a
 line carries no folder): a new id comes in without a name (`add` names it) and a known row keeps its link. A row's last
@@ -100,6 +106,7 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
 STATES = ("you", "ready", "done")
+ROLES = ("mail", "search", "apply")  # 0.94.0: the standing sessions the daily run wakes (sessions.py role)
 PREFIX = {"you": "You", "ready": "Ready", "done": "Done"}
 TITLE = re.compile(r"^(You|Ready|Done) · ")
 # The prefix as a pipe that is not UTF-8 brings it: "?" (Windows PowerShell 5.1) or U+FFFD (a cp1252 byte B7).
@@ -349,6 +356,9 @@ def sync(env, data, path, today, partial=False):
         if rows:
             print(f"{word}: " + ", ".join(f"{label(s)} ({state_of(s)})" for s in rows))
     for s in dropped:
+        if s.get("role"):
+            print(f"standing session gone: role {s['role']} ({s['id']}): the run does its step today; a card to "
+                  "recreate it")
         if s.get("tab"):
             jobs = ", ".join(s.get("jobs") or []) or "none"
             print(f"archived while holding a filled form: {label(s)} (jobs {jobs}); "
@@ -417,6 +427,9 @@ def drop(data, word):
     if s.get("tab"):
         sys.exit(f"{name} holds a filled form (tab=yes): give the person its tab title, plain link and draft fact "
                  "first, then set tab=no; a session with tab=yes is never dropped or archived")
+    if s.get("role"):
+        sys.exit(f"{name} is the standing {s['role']} session: never archived; once the app lost it, `sessions.py "
+                 f"set {s['id']} role=none`, then drop it")
     data["sessions"] = [x for x in data["sessions"] if x is not s]
     data["order"] = [sid for sid in data.get("order") or [] if sid != s["id"]]
     print(f"dropped: {name}")
@@ -428,8 +441,8 @@ def stale_handoffs(env, data):
     name (a line of sync added it) can have no such file: it is named with the command that names it, not counted."""
     found = 0
     for s in data.get("sessions") or []:
-        if s.get("state") == "done":
-            continue
+        if s.get("state") == "done" or s.get("role"):
+            continue  # a standing session (0.94.0) keeps its context, auto-compacted: never asked for a hand-off
         name = s.get("name") or ""
         active = s.get("active") or s.get("since") or ""
         if not name:
@@ -457,8 +470,8 @@ def set_fields(env, data, word, pairs, today):
         key, eq, value = pair.partition("=")
         if key == "quick":
             sys.exit("quick is gone: steps=1 says one step is left, tab=yes that a filled form is open in a tab")
-        if not eq or key not in ("state", "waits", "jobs", "due", "tab", "steps", "name"):
-            sys.exit(f"expected state=, waits=, jobs=, due=, tab=, steps= or name=, got {pair!r}")
+        if not eq or key not in ("state", "waits", "jobs", "due", "tab", "steps", "name", "role"):
+            sys.exit(f"expected state=, waits=, jobs=, due=, tab=, steps=, name= or role=, got {pair!r}")
         if key == "state":
             if value not in STATES:
                 sys.exit(f"state is one of {', '.join(STATES)}")
@@ -480,16 +493,31 @@ def set_fields(env, data, word, pairs, today):
                 sys.exit(f"steps is a number, or none: got {value!r}")
             s["steps"] = 0 if value in ("", "none") else int(value)
             s.pop("quick", None)
+        elif key == "role":
+            if value not in ROLES + ("none", ""):
+                sys.exit(f"role is one of {', '.join(ROLES)}, or none")
+            for other in data.get("sessions") or []:
+                if value in ROLES and other is not s and other.get("role") == value:
+                    other.pop("role")  # one row a role: a recreated session takes it over
+                    print(f"role {value} left {other.get('name') or other['id']}")
+            if value in ROLES:
+                s["role"] = value
+            else:
+                s.pop("role", None)
         elif key == "waits":
             s[key] = capped("waits text", value, False)  # a wish: over 80 characters refused (0.68.0)
         else:
             name_free(data.get("sessions") or [], s["id"], value)  # as add: one name, one row
             s[key] = value
+    if s.get("state") == "done" and s.get("role"):
+        sys.exit(f"{s.get('name') or s['id']} is the standing {s['role']} session: never done or archived "
+                 "(role=none first)")
     if s.get("state") == "done" and s.get("tab"):
         # Archiving a session closes its tab group: a held form would be lost (seen 21 Nov).
         sys.exit(f"{s.get('name') or s['id']} holds a filled form (tab=yes): give the person its tab title, plain "
                  "link and draft fact first, then set tab=no; a session with tab=yes is never done or archived")
-    print(s.get("name") or s["id"], "->", ", ".join(f"{k}={s.get(k)}" for k in ("state", "waits", "jobs", "due", "tab", "steps")
+    print(s.get("name") or s["id"], "->", ", ".join(f"{k}={s.get(k)}" for k in ("state", "waits", "jobs", "due", "tab", "steps",
+                                                                            "role")
                                                    if s.get(k) not in (None, "", [], False, 0)))
 
 
@@ -617,7 +645,8 @@ def main():
             sys.exit(cli.usage(__doc__, __file__))
         env_arg = args[i + 1]
         del args[i:i + 2]
-    if not args or args[0] not in ("sync", "add", "drop", "stale-handoffs", "set", "order", "show", "lock", "unlock"):
+    if not args or args[0] not in ("sync", "add", "drop", "stale-handoffs", "set", "order", "show", "lock", "unlock",
+                                   "role"):
         sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # a title may hold a character the console cannot print
@@ -644,6 +673,12 @@ def main():
     if args[0] == "stale-handoffs":
         stale_handoffs(env, data)
         return
+    if args[0] == "role":
+        if len(args) != 2 or args[1] not in ROLES:
+            sys.exit(f"sessions.py role <{'|'.join(ROLES)}>")
+        sid = next((s["id"] for s in data.get("sessions") or [] if s.get("role") == args[1]), "")
+        print(sid or "none")
+        sys.exit(0 if sid else 1)
     if args[0] == "sync":
         partial = "--partial" in args
         args = [a for a in args if a != "--partial"]

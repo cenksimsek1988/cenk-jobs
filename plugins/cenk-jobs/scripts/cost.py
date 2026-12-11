@@ -11,8 +11,11 @@ python -I cost.py calibrate [<plan>]
     points or more within one reset period.
 python -I cost.py context [--log]
     the main folder's coordinator session ("Job search coordinator", the newest): its context and the day it
-    started, then "hand off" when it started before today or its context is over COORDINATOR_CONTEXT (default
-    200000 tokens), else "keep". Example: "coordinator context 340k, started 2026-11-06: hand off".
+    started, then "hand off" when its context is over COORDINATOR_CONTEXT (default 200000 tokens), else "keep";
+    0.94.0: by size alone (the coordinator and the standing sessions are kept for days). Then one line per standing
+    session (titled "Job search · Mail", "Job search · Search", "Job search · Apply", a state prefix aside), "over"
+    or "keep" by the same limit; a role with no transcript has no line. Example: "coordinator context 340k, started
+    2026-11-06: hand off", "search context 120k, started 2026-12-10: keep".
     --log: also appends {"at", "session", "context"} to context-log.jsonl beside the usage log: the context after
     each piece of a run, by the transcript's own session id.
 Add --env <job-search.env> anywhere to pick the env file. Exit 0; 1 when nothing can be read.
@@ -21,6 +24,7 @@ import datetime
 import glob
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +39,9 @@ if __name__ == "__main__":
 
 TABLE = os.path.join(os.path.dirname(HERE), "data", "plan-costs.json")
 TITLE = "Job search coordinator"
+# 0.94.0: the standing sessions' titles (the coordinate skill names them), with a state prefix or none.
+STANDING = {role: re.compile(rf"^(?:(?:You|Ready|Done) \u00b7 )?Job search \u00b7 {role.title()}$")
+            for role in ("mail", "search", "apply")}
 MIN_RISE = 5
 
 
@@ -143,10 +150,11 @@ def calibrate(env, plan):
         print("Pro week: name the plan (cost.py calibrate pro|max5|max20)")
 
 
-def coordinator(env):
+def coordinator(env, titled=None):
     """The main folder's coordinator transcript, read once: the newest one titled TITLE, as (its path, the time of
     its first line, its last request's usage, the W of each of its requests in the file's order). None when no
-    transcript has the title. run.py turn reads the same pass: the context line and a call's cost from one read."""
+    transcript has the title. run.py turn reads the same pass: the context line and a call's cost from one read.
+    titled (0.94.0): another title test, a compiled pattern (a standing session's)."""
     folder = projects_dir(env)
     paths = sorted(glob.glob(os.path.join(folder, "*.jsonl")), key=os.path.getmtime, reverse=True)
     for path in paths:
@@ -175,14 +183,14 @@ def coordinator(env):
                             weights[m["id"]] = weight(last, m.get("model") or "")
                     except (AttributeError, TypeError):  # a usage that is no numbers: the context line needs no W
                         pass
-        if title == TITLE:
+        if (titled.match(title) if titled else title == TITLE):
             return path, first, last, list(weights.values())
     return None
 
 
 def verdict(env, first, last):
-    """(the context of a transcript's last request in tokens, "hand off" when the transcript started before today
-    or that context is over COORDINATOR_CONTEXT, else "keep")."""
+    """(the context of a transcript's last request in tokens, "hand off" when that context is over
+    COORDINATOR_CONTEXT, else "keep"). 0.94.0: by size alone; first is kept for the callers' started line."""
     ctx = sum((last or {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens",
                                                  "cache_creation_input_tokens"))
     try:
@@ -191,8 +199,7 @@ def verdict(env, first, last):
         print(f"COORDINATOR_CONTEXT={env.get('COORDINATOR_CONTEXT')} is not a number: using 200000",
               file=sys.stderr)
         limit = 200000
-    old = first is not None and first.date() < datetime.date.today()
-    return ctx, "hand off" if old or ctx > limit else "keep"
+    return ctx, "hand off" if ctx > limit else "keep"
 
 
 def context(env, log=False):
@@ -202,6 +209,14 @@ def context(env, log=False):
     path, first, last, _ = found
     ctx, word = verdict(env, first, last)
     print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: {word}")
+    for role, titled in STANDING.items():  # 0.94.0: the standing sessions, by the same limit
+        found = coordinator(env, titled)
+        if found is None:
+            continue  # no standing session of that role on this computer: no line
+        _, first_, last_, _ = found
+        size, said = verdict(env, first_, last_)
+        print(f"{role} context {size // 1000}k, started {first_.date() if first_ else 'unknown'}: "
+              f"{'over' if said == 'hand off' else 'keep'}")
     if log:
         row = {"at": datetime.datetime.now().replace(microsecond=0).isoformat(),
                "session": os.path.basename(path)[:-6], "context": ctx}
