@@ -39,8 +39,10 @@ question on AI.
   update the prep.
 - Years of experience (in total or of a skill) have one source: the master record's
   `form_answers.years_of_experience` line (at schema 2 `answers.years_of_experience`; example: "Java 9, Spring 7,
-  total 12"), read for every form; never counted from the dates per job. A skill it does not name goes to the
-  Questions page (`questions.py add`, kind fact, key `years_of_experience`), and its answer joins that line.
+  total 12") and its per-skill answers `years_<skill>`, read for every form (the brief's `years:` line); never
+  counted from the dates per job. A skill neither names goes to the Questions page as its own key (`questions.py
+  add fact ... key=years_<skill> --new-key`; example: `years_kotlin`), never `years_of_experience` (0.97.0; seen 13
+  Dec 2026: a new question on that key overwrote the line).
 - The person must be signed in to the site: sign-ins are asked in one round, after every application that needs
   nothing from the person (RULES.md, "Apply order"). Ask them to tick "Keep me signed in" or "Remember me" where
   the site offers it, and to keep Chrome's "clear cookies when you close all windows" off. A sign-in that expired

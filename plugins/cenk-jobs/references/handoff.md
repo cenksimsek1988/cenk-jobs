@@ -75,3 +75,32 @@ coordinator's.
   Example: `open J9 needs-person: the tracker says submitted`.
 - The same file applied again changes nothing. Example: `already applied 2026-11-29 21:05: nothing changed`.
   A file whose lines were only printed is applied again as often as asked.
+
+## The handoff check
+
+The coordinator's start (/cenk-jobs:coordinate, "Then: the handoff check"; moved from the skill in 0.97.0). Every
+new coordinator starts here: right after "run started" in a run, else at once. `handoffs/` in the main folder holds
+one file per session that ended or is ending; create it if missing. This check is the job search's take-over (shared rules, "One
+coordinator"): the new coordinator writes no other record until the older one's handoff is recorded and it is
+archived. A scheduled run reaches the older one's sub-sessions by message and restarts none.
+
+0. The base plugin: `profilelib.py coordinator` (Bash tool). Exit 1: stop here, write no record, and tell the
+   person in plain words with the line for their terminal, then a new session: "cenk-base is not loaded" as RULES.md
+   says ("Keep learning about the person"); "coordinator.md is missing" (cenk-base older than 0.2.0): `claude
+   plugin update cenk-base@cenk`. A scheduled run puts the same line in Do now and ends.
+1. The run's one sync of the sessions record: `list_sessions` with `linked: true` (this session's own family), then
+   `sessions.py sync - --partial` with one line a session of the main folder on stdin:
+   `id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity` (the list's `lastActivityAt`, as it
+   came). Example: `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`.
+2. `sessions.py stale-handoffs`: each id it prints (an open session with no handoff file, or one active after it
+   wrote one) gets one message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short
+   name>.md, then stop." A running session finishes first. Example: `local_ab12 | apply-acme | active
+   2026-11-29T18:02 | handoff older`. An id whose message cannot be delivered (a session archived outside a run)
+   is dropped: `sessions.py drop <id>`.
+3. Each file of `handoffs/*.md`, oldest first, never a subfolder or a `*.answer.md`: `records.py apply <file>
+   --session <own id>`, then its printed lines, as in /cenk-jobs:coordinate, "The handoff".
+4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
+   the person still uses, or one holding a form (`tab=yes`, a `held` line), stays and is named in Do now.
+   Example: a prep session whose interview is tomorrow stays.
+5. Delete each recorded file: its facts are in the records now.
+6. One line: "Read 4 handoffs; ended 3 sessions; kept 'Prep Acme' until the interview on 12 Nov."

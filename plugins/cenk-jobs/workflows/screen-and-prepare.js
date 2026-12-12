@@ -86,7 +86,8 @@
 //                 it the list of employers, the same counts its last item (counts: true)
 //   cascade       optional (0.89.0; workflow_args.py, from a collector's search file): {postings: [{id, company, title,
 //                 date, location: [lines], place?: "unclear", person?: true, requirements, answers?: {gaps?,
-//                 must_haves?, date} (the stages' answers of a run it waited in)}], places, regions, roles,
+//                 must_haves?, date, reader_fit?} (the stages' answers of a run it waited in, or a reader's fit)}],
+//                 places, regions, roles,
 //                 fitShort, software}: the model stages before the full check (b-model, c-model, d; CASCADE below)
 //   fitLimit      optional (0.89.0): the most postings the full check takes a run (MAX_NEW_PER_RUN); none: all
 // Each stage's model and short tool list are in agents/<name>.md: a default subagent starts at 66k context, these at 15k.
@@ -218,13 +219,16 @@ function decide(name, result) {
   return { ...result, agentVerdict, verdict, reasons }
 }
 
-// The second check: the flagged categories with the person's own rules (notes) and no own level yet, or the categories
-// named in only (a known employer's due ones). One agent per employer, only when one is due; it fails safe: never an
-// allow while a second check is missing.
-async function withOwn(c, final, only) {
+// The second check, by employerlib.second_check_due's rule (one rule with employer.py recheck-running, 0.97.0; seen 12
+// Dec 2026: the two disagreed on an undecided finding): the categories workflow_args.py names as due for a known
+// employer (c.own: their notes changed, or no own level yet), and the flagged findings with the person's own rules
+// (notes), no own level and a level other than undecided (that one is asked). One agent per employer, only when one
+// is due; it fails safe: never an allow while a second check is missing.
+async function withOwn(c, final) {
   if (!final || final.agentVerdict === 'exclude') return final
+  const named = c.own || []
   const due = (final.checks || []).filter(k => k.status === 'flagged' && notesOf(k.category) &&
-    (only ? only.includes(k.category) : !OWN_LEVELS.includes(k.own_level)))
+    (named.includes(k.category) || !OWN_LEVELS.includes(k.own_level) && k.level !== 'undecided'))
   if (!due.length) return final
   const o = await agent(ownPrompt(c, due), { label: label('excl-own', c.name), phase: 'Verify', schema: OWN_SCHEMA, agentType: 'cenk-jobs:screener', ...modelOf('screen') })
   if (!o) return { ...final, verdict: final.verdict === 'allow' ? 'discuss' : final.verdict, reasons: [...(final.reasons || []), 'second check failed: ' + due.map(k => k.category).join(', ')] }
@@ -643,7 +647,8 @@ const cascadeRun = async () => {
   const all = C.postings || []
   const rest = all.filter(p => !p.person)
   // A posting that waited with its answers (p.answers, from its job's stage_answers): no sift again; with its gaps
-  // too, no requirements call again (reused).
+  // too, no requirements call again (reused). A LinkedIn reader's fit (answers.reader_fit, 0.97.0) comes with answers
+  // and no gaps: no sift (its title question), straight to the requirements check.
   const fresh = rest.filter(p => !p.answers)
   const toReq = rest.filter(p => p.answers && !Array.isArray(p.answers.gaps))
   const known = rest.filter(p => p.answers && Array.isArray(p.answers.gaps))
@@ -701,7 +706,8 @@ const cascadeRun = async () => {
   // passed it; gaps and must_haves when the requirements check answered. The date of a reused answer stays.
   const answers = Object.fromEntries(ranked.slice(chosen.length).filter(p => !p.person).map(p => [p.id, {
     ...(Array.isArray(p.gaps) ? { gaps: p.gaps, must_haves: p.must_haves || [] } : {}),
-    ...(p.answers && p.answers.date ? { date: p.answers.date } : {}) }]))
+    ...(p.answers && p.answers.date ? { date: p.answers.date } : {}),
+    ...(p.answers && p.answers.reader_fit === true ? { reader_fit: true } : {}) }]))
   return { stages: st, chosen: new Set(chosen.map(p => p.id)), byId: Object.fromEntries(all.map(p => [p.id, p])),
     found: Object.fromEntries(passed.map(p => [p.id, p])), companies: new Set(chosen.map(p => p.company)),
     waiting: ranked.length - chosen.length, drops, answers }
@@ -772,7 +778,7 @@ const results = await pipeline(
     if (c.known && (c.own || []).length && !c.recheck) {
       // Screened earlier; only the second check is due, on the findings already known.
       const known = Object.entries(((A.known || {})[c.name] || {}).checks || {}).map(([category, k]) => ({ ...k, category }))
-      return { ...r, final: await withOwn(c, decide(c.name, { verdict: 'allow', hits: [], ties: c.ties || [], checks: known, notes: 'screened earlier; second check only' }), c.own), route: 'own' }
+      return { ...r, final: await withOwn(c, decide(c.name, { verdict: 'allow', hits: [], ties: c.ties || [], checks: known, notes: 'screened earlier; second check only' })), route: 'own' }
     }
     if (!c.screen || (c.known && c.verdict === 'allow' && !c.recheck)) {
       return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: c.screen ? 'screened earlier' : 'not screened: no recorded finding, no hiring step' }, route: c.screen ? 'known' : 'not-screened' }

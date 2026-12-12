@@ -44,7 +44,8 @@ Since 0.94.0.
 ## The coordinator's turns
 
 - A run the coordinator starts itself (the person's word, or a message, with no waker today): `run.py start <own
-  id> by-hand` first, then the messages of step 3 above, itself as the report address (0.95.0; seen 11 Dec: with no
+  id> by-hand` first, then the messages of step 3 above to the ids its `wake:` line names (Mail and Search),
+  itself as the report address (0.95.0; seen 11 Dec: with no
   start row a held action logged no problem). Example: `run started 10:14 (by hand); ...`, then "Today's run:
   search, screen, plan; report to <own id>".
 - Search's report (a message): `run.py checks <own id>`, the report's lines recorded (as a hand-off's), the
@@ -57,7 +58,9 @@ Since 0.94.0.
 
 ## Mail
 
-Mail does the mechanical work; any judgement is a draft task the coordinator finishes.
+Mail does the mechanical work; any judgement is a draft task the coordinator finishes. A problem Mail or Search
+meets is logged into the coordinator's open run with its own id: `run.py problem <own id> mail "<what>"` (the row
+keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answered 0 of 3 labels"`.
 
 | Mail | Mail | The coordinator |
 |---|---|---|

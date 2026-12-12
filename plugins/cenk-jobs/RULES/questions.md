@@ -15,7 +15,9 @@ What an application needs and the records do not answer is asked once, on the pe
   J7?" asked in chat is also `questions.py add job "Withdraw from Acme J7?" job=J7
   options="withdraw:Withdraw|keep:Keep it"`. The kinds:
   - `questions.py add fact "<question>" key=<answer key> job=<id>`: a fact forms ask for; `personal=yes` for
-    health, family or identity. The same key again only adds the job. Example: `key=notice_period`. A fact about
+    health, family or identity. The same key again only adds the job while its question is open; a key already
+    answered is refused (a new fact takes its own key, `years_kotlin`; `--replace` asks it again). Example:
+    `key=notice_period`. A fact about
     the person themselves takes its profile key. Example: `key=person.birth_date`.
   - `questions.py add job "<question>" job=<id>`: an essay or a motivation answer for one application;
     `options="apply:Apply,decline:Don't apply"` asks whether to apply to that job (pay below target, a weak fit).

@@ -386,13 +386,15 @@ TASK_STEPS = ("task", "test", "ai-interview")  # the kinds that are tasks: a dea
 # The kind track.py step add gives a step written with no kind=, and migrate_records.py --records-2 an older step: by
 # whole words of its name, the first that matches. No reader looks at the name. Example: "AI interview" ->
 # ai-interview, "Online assessment" -> test, "Take-home task" -> task, "Platform architecture interview" ->
-# interview, "Offer call" -> offer.
+# interview, "Offer call" -> offer, "Detailed CV requested" -> task (0.97.0: a request for documents is a task).
 _STEP_WORDS = (("ai-interview", re.compile(r"(?i)\bai interview\b")),
                ("offer", re.compile(r"(?i)\boffers?\b")),
                ("test", re.compile(r"(?i)\b(?:tests?|assessments?|questionnaires?)\b")),
                ("task", re.compile(r"(?i)\b(?:tasks?|assignments?|forms?|challenges?|take-home|video interview)\b")),
                ("interview", re.compile(r"(?i)\binterviews?\b")),
-               ("call", re.compile(r"(?i)\b(?:calls?|phone|screen(?:ing)?|chat)\b")))
+               ("call", re.compile(r"(?i)\b(?:calls?|phone|screen(?:ing)?|chat)\b")),
+               # last: a request for documents is a task, after interview and call ("Interview requested": interview)
+               ("task", re.compile(r"(?i)\b(?:requests?|requested|cvs?|documents?|references)\b")))
 
 
 def step_kind_of(name):

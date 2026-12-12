@@ -255,6 +255,8 @@ A found posting passes these stages, cheapest first (`scripts/cascade.py`); a st
   10 postings a `requirements` call; e: the full check (`fitter`), at most `MAX_NEW_PER_RUN` a run, no gap first,
   then newest; the rest wait for the next run, keeping their b-model, c-model and d answers (not asked again).
 - `track.py sync <journal> --result <the workflow's result>` records each model-stage drop the result names.
+- A posting a LinkedIn reader hands back with `"fit": true` (its duties are one of the person's roles) skips c and
+  the sift's title question only (0.97.0).
 - A link the person sends (`track.py add <id> "<employer>" "<title>" <link> found_by=person`) skips the place, title
   and requirements stages, the repost check, the 30-day fit-skip cache and the employer's application limit; an
   excluded employer still keeps it out, with one line in the run's report.

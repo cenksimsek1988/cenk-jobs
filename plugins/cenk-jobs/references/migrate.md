@@ -20,9 +20,9 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
 - Records 2 (0.96.0, either layout): `migrate_records.py --env <env> --records-2`, a dry run of counts and job ids;
   `--apply --session <own id>` writes, with a `.bak-<date>` of each file it changes, then `sessions.py unlock <own
   id>`. It moves the live records to the fields the pages read: a to-do's kind (`info` or none: `todo`) and owner
-  (`Claude: ...`: owner claude), each step's kind (its listed `other` ones set by hand), a rejection that says the
-  role closed to `closed`, a signed-in login whose note asks a sign-in to `needs-sign-in` (the dry run lists those
-  login ids: name each to the person before the yes). Run in the first turn
+  (`Claude: ...`, and any `working` one: owner claude), each step's kind (its listed `other` ones set by hand), a
+  rejection that says the role closed to `closed`; a login's note changes nothing (0.97.0). On records 2 already, a
+  second run changes only the `working` to-dos the first left to the person (0.97.0). Run in the first turn
   after the update, on the person's yes; then the pages' refresh, which publishes the new dashboard (its link to
   the person) and the Questions page; the page's old `questions` and `status` documents are deleted once.
 - One folder a job (0.87.0, after the move): the person's own step. A backup of `APPLICATIONS_DIR` and the records

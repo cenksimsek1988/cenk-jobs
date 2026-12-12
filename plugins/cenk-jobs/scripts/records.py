@@ -888,7 +888,14 @@ class Batch:
             return "refused"
         self.printed = False
         result = self.command(n, "career_view.py", ["set", key, value], ("career",))
-        if result == "applied" and holder not in (None, "", [], {}):
+        # 0.97.0: said only when an old text was there and differs (seen 13 Dec 2026: a pending entry with no value,
+        # and an unchanged one, were reported as replaced).
+        if isinstance(holder, dict):  # record 2 keeps the text under value, record 1 under answer
+            old = holder.get("value") if "value" in holder else holder.get("answer")
+        else:
+            old = holder
+        old = old if isinstance(old, str) else "" if old in (None, [], {}) else json.dumps(old, ensure_ascii=False)
+        if result == "applied" and old.strip() and " ".join(old.split()) != " ".join(str(value).split()):
             print(f"fact {key}: replaced a value (the old one: career-history.jsonl)")
         return result
 
@@ -900,7 +907,7 @@ class Batch:
         def named(todo):
             return todo == text or title.strip() in todo and todo.startswith(("Held:", title.strip()))
         if not any(named(known) for known in self.todos(job_id)):
-            more = [f"link={link}"] + ([f"session={row['id']}"] if row else [])
+            more = ["owner=person", f"link={link}"] + ([f"session={row['id']}"] if row else [])
             result = self.command(n, "track.py", ["todo", job_id, "add", "todo", text, *more], ("tracker",), job_id)
             if result == "refused":
                 return result
@@ -969,7 +976,8 @@ class Batch:
             text = f"Send the draft: {a[2]} (thread {a[1].partition('=')[2]})"
             if text in self.todos(a[0]):
                 return "unchanged"
-            return self.command(n, "track.py", ["todo", a[0], "add", "todo", text], ("tracker",), a[0])
+            return self.command(n, "track.py", ["todo", a[0], "add", "todo", text, "owner=person"], ("tracker",),
+                                a[0])
         if action == "weak":
             if not self.session:
                 print(f"line {n}: refused: {COORDINATORS.format(what='the study notes')}")

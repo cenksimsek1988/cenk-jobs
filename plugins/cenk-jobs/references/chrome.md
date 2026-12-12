@@ -15,6 +15,10 @@ for permission the first time. If its tools do not answer, say so and ask the pe
 - Read a page with the smallest read that answers, capped: `find`, `read_page` (`filter: interactive`,
   `max_chars` 5000), `javascript_tool` returning JSON, or `fetch_jd.py`; `get_page_text` has no cap, so only on a
   short page. A booking page: `find` or `read_page`. Example: `find` "Submit" to click it.
+- A page that loads in waves (a booking page's slots; example: GoodTime): `find` for the slots, then `wait` 3 s and
+  `find` again, at most 3 waits, before reading them. Never a page-wide script (`querySelectorAll('*')`,
+  `getComputedStyle` on every node): it froze Chrome's page (0.97.0, seen 13 Dec 2026). A script queries one
+  container by its selector.
 - `javascript_tool` cuts its result at about 1,000 characters: a script returns ids or counts, never a page's text.
 
 ## One browser
@@ -45,8 +49,9 @@ connector is down. Their sign-ins are there, and a second browser loses them.
   navigated for each page, never one per posting, and closed as soon as its piece is done (a posting read, a Submit
   confirmed, a link handed over). `tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: close
   it when unused.
-- A session that starts appliers keeps one own tab open while an applier is still to start, and right before each
-  one calls `tabs_context_mcp` with `createIfEmpty`, so its group is there (an applier may not make it). Example:
+- A session that starts appliers or LinkedIn readers keeps one own tab open while one is still to start, and right
+  before each calls `tabs_context_mcp` with `createIfEmpty` (once more if that fails), so its group is there (an
+  applier or reader may not make it). Example:
   a run that read LinkedIn keeps that tab until its last applier has started.
 - The tab list: the session keeps, in its own context, one line per tab it or its appliers opened, `<tab id> |
   <site> | <title>` (the page title last read, or the `>>>` title); a closed tab's line ends `| closed`. No file, no

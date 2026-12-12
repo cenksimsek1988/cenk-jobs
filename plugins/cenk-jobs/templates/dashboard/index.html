@@ -26,6 +26,7 @@
 #dash-root .ja-pill.notsent, #dash-root .ja-pill.warn, #dash-root .ja-pill.task { color: var(--color-warn); border-color: var(--color-warn); }
 #dash-root .ja-pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
 #dash-root .ja-pill.rejected, #dash-root .ja-pill.muted { color: var(--color-fg-muted); }
+#dash-root .ja-fold { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 #dash-root tr.ja-group td { padding-top: var(--cds-pad-md); font-weight: var(--cds-font-weight-medium); color: var(--color-fg); border-bottom: 1px solid var(--color-fg-muted); }
 #dash-root .ja-tools { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; margin-bottom: var(--cds-gap-sm); }
 #dash-root .ja-chip { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border-radius: 999px; border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
@@ -113,7 +114,7 @@
 
   <section class="ja-card ja-page" id="do-now">
     <h2>Do now</h2>
-    <p class="ja-note">Urgent first: do it now, it expires (a code, a CAPTCHA, a deadline within 24 hours). Then Answer first: one row per session that waits on you, numbered in the order to answer them, with its applications; a one-line answer can go to your main session. Then in progress: Claude, or a session with you, is on it, so wait for it. Then everything waiting on you, deadlines first (a past one on top: tell Claude whether it was done), then the longest-waiting first: sign-ins to click, questions only you can answer, and tasks such as online tests or AI interviews. When one is done, tell Claude. Last, Claude's next: applications that wait on nobody but Claude. A wait on an employer is not here: see Hiring steps.</p>
+    <p class="ja-note">Urgent first: do it now, it expires (a code, a CAPTCHA, a deadline within 24 hours). Then Answer first: one row per session that waits on you, numbered in the order to answer them, with its applications; a one-line answer can go to your main session. Then in progress: Claude, or a session with you, is on it, so wait for it. Then everything waiting on you, deadlines first (a past one on top: tell Claude whether it was done), then the longest-waiting first: sign-ins to click, questions only you can answer, and tasks such as online tests or AI interviews. When one is done, tell Claude. These are For you. For Claude, folded under its own line (click it to open): what Claude is on now (In progress) and Claude's next, applications that wait on nobody but Claude. Each row: what to do, the application it is for, its due date. A wait on an employer is not here: see Hiring steps.</p>
     <p class="ja-note" data-draw="q-link" data-source="index" data-field="label" data-where="key=meta:questions"></p>
     <div class="ja-tools">
       <button type="button" class="ja-chip ja-kind" data-kind="all" aria-pressed="true">All</button>
@@ -129,7 +130,7 @@
     </div>
     <div class="ja-scroll">
       <table data-source="do_now" data-row-key="key">
-        <thead><tr><th data-field="kind">Kind</th><th data-field="text">What to do</th><th data-field="for">For</th><th data-field="link">Link</th></tr></thead>
+        <thead><tr><th data-field="kind">Kind</th><th data-field="text">What to do</th><th data-field="for">For</th><th data-field="due">Due</th><th data-field="link">Link</th></tr></thead>
         <tbody data-draw="do-rows"></tbody>
       </table>
     </div>
@@ -387,7 +388,7 @@ dash.calc('sessions_view', {
   },
 });
 
-window.jaState = {kind: 'all', stage: 'all', q: '', how: 'all', xq: '', steps: 'open', problems: false};
+window.jaState = {kind: 'all', stage: 'all', q: '', how: 'all', xq: '', steps: 'open', problems: false, claudeOpen: false};
 const KIND = {urgent: 'Urgent', working: 'In progress', task: 'Task', click: 'Sign-in / click', todo: 'To do', info: 'Question',
               late: 'Past due', queued: "Claude's next", session: 'Answer first'};
 // The Sessions tab in groups, in this order, each state in words.
@@ -607,12 +608,38 @@ const said = (tbody, d, cols, rows) => {
   return true;
 };
 
+// Do now in two groups (0.97.0): For you, then For Claude (in progress and Claude's next), folded until opened or
+// picked by its chip. Seen 12 Dec 2026: Claude's own search and apply work read as the person's to-dos.
+const FOR_CLAUDE = ['working', 'queued'];
 dash.draw('do-rows', (tbody) => {
   const d = dash.data('do_now');
   tbody.replaceChildren();
   const shown = d.status === 'ok' ? d.data.filter((r) => window.jaState.kind === 'all' || r.kind === window.jaState.kind) : null;
-  if (said(tbody, d, 4, shown)) return;
-  shown.forEach((r) => {
+  if (said(tbody, d, 5, shown)) return;
+  const mine = shown.filter((r) => !FOR_CLAUDE.includes(r.kind));
+  const claude = shown.filter((r) => FOR_CLAUDE.includes(r.kind));
+  const open = window.jaState.claudeOpen || FOR_CLAUDE.includes(window.jaState.kind);
+  const head = (name, n, fold) => {
+    const tr = document.createElement('tr');
+    tr.className = 'ja-group';
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    if (fold) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ja-fold';
+      b.setAttribute('aria-expanded', String(open));
+      b.textContent = `${open ? '▾' : '▸'} ${name} · ${n}`;
+      b.addEventListener('click', () => { window.jaState.claudeOpen = !open; dash.draw('do-rows'); });
+      td.appendChild(b);
+    } else td.textContent = `${name} · ${n}`;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  };
+  if (mine.length) head('For you', mine.length, false);
+  const rows = mine.concat(claude.length ? [null] : [], open ? claude : []);
+  rows.forEach((r) => {
+    if (r === null) { head('For Claude', claude.length, true); return; }
     const tr = document.createElement('tr');
     tr.dataset.key = r.key;
     // A click that is not a login (a filled form waiting on a CAPTCHA, say) is "Click", never "Sign in".
@@ -621,10 +648,10 @@ dash.draw('do-rows', (tbody) => {
     // A session that waits on the person carries its number: the order to answer them.
     const label = (r.kind === 'click' ? (r.login ? 'Sign in' : 'Click') : (KIND[r.kind] || r.kind)) + where
       + (r.kind === 'session' && r.rank ? ' · ' + r.rank : '');
-    // No Due column: only tasks have one, and their text says it; one that does not gets it added. A date that
-    // passed reads "was due": the person says whether it was done.
-    const text = r.due && !String(r.text).includes(r.due) ? `${r.text} · ${r.kind === 'late' ? 'was due' : 'due'} ${r.due}` : r.text;
-    pill(tr, label, PILL[r.kind]); cell(tr, text); cell(tr, r.for); link(tr, r.link, 'Open');
+    // What to do, the application, the due date, in this order on every row. A date that passed reads "was due":
+    // the person says whether it was done.
+    const due = r.due ? (r.kind === 'late' ? 'was due ' : '') + r.due : '';
+    pill(tr, label, PILL[r.kind]); cell(tr, r.text); cell(tr, r.for); cell(tr, due, 'ja-when'); link(tr, r.link, 'Open');
     tbody.appendChild(tr);
   });
 });

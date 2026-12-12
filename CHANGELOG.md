@@ -6,6 +6,62 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.97.0] - 2026-12-12
+
+A good fit reaches preparing by any route: title rules only find and filter. Answers, runs and employer checks follow
+one source each. The dashboard's Do now says whose each item is: For you, then For Claude.
+
+### Added
+
+- A LinkedIn reader's `"fit": true` on a posting whose text is one of the person's roles: the title rules and the
+  sift's title question pass it; the place, the requirements and the fit check still apply. Example: a "Solutions
+  Architect" text whose duties are Java backend design, for the role "java".
+- `run.py start` prints a wake line after every start, by hand too: `wake: mail local_ab12; search none: report to
+  local_cd34 (...)`.
+- `GMAIL_SINCE=YYYY-MM-DD` in job-search.env, optional: the Gmail step's `after:`; empty reads every job-search mail.
+  `check_setup.py` warns on a value that is no date.
+- The applier's brief has a `years:` line (the record's years line and its `years_<skill>` answers), and `NEED: total
+  years` when the line has no total.
+- `references/pieces.md` and the handoff check in `references/handoff.md`: moved from the coordinate skill, which
+  keeps a pointer to each.
+- The dashboard's Do now in two groups: For you, then For Claude (in progress and Claude's next), folded under its
+  line with a count until clicked or picked by its chip. Every row: kind, what to do, the application, a Due column
+  (`was due <date>` once passed), the link.
+
+### Changed
+
+- `linkedin.py plan` reads due rows oldest first, city or remote alike (remote rows were ranked last and never read
+  under the 10-page cap).
+- `ROW_TERMS=filter` keeps a title another due row's terms or ROLE_TERMS hold.
+- The reader hands back an extract in its own words (title, employer, location, pay, requirements, nice to have,
+  duties, how to apply, deadline) instead of the whole text. The search session opens its tab group before the
+  first reader (`createIfEmpty`, once more on a failure).
+- `questions.py add fact` refuses a key the record already answers, or whose question was answered: a new fact takes
+  its own key (`years_kotlin`), `--replace` asks the answered one again.
+- `run.py problem` from a session that is not the run's keeps it as `by` on the row; Mail and Search log their
+  problems this way.
+- The workflow's second employer check follows `employerlib.second_check_due`: the categories `workflow_args.py`
+  names as due, and no second check of an undecided finding.
+- A login's note no longer decides or blocks its status: `logins.py set` takes any note, and `migrate_records.py
+  --records-2` no longer changes a login.
+- A step named for a request of documents is a `task` ("Detailed CV requested"); `track.py step add` prints a hint
+  when the kind is `other`.
+- Chrome: a page that loads in waves (a booking page's slots) is read with `find` and short waits, never a page-wide
+  script.
+- Every script that adds a to-do names its owner: `run.py`'s ask, `records.py`'s held form and draft, `track.py
+  wait` are `owner=person`, also when the same wait comes again on an older to-do; a `working` to-do is always
+  `owner=claude` (`owner=person` refused) and stays an In progress row, not Claude's next.
+- `migrate_records.py --records-2` also gives a `working` to-do owner claude; on records already at 2, a second run
+  changes only those.
+
+### Fixed
+
+- `track.py sync`'s script check no longer reports "an answer has no key" for an answer from outside form_answers.
+- A found or pending job with no owner was the person's Do now row ("Waits on you: unknown, ask Claude"), so search
+  and apply work read as theirs: it is one Claude's next row now (`queued:noowner`), with its check line.
+- `records.py` says "replaced a value" only when an old text was there and differs.
+- `linkedin.py messages` and `handled` take a conversation id that ends in "=" or holds "+" or "/".
+
 ## [0.96.0] - 2026-12-12
 
 Both pages are rendered by a script from the records: no model writes their content. The records the pages read hold

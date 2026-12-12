@@ -22,31 +22,9 @@ A coordinator started anywhere else moves to the main folder first (`../../RULES
 
 ## Then: the handoff check
 
-Every new coordinator starts here: right after "run started" in a run, else at once. `handoffs/` in the main folder holds one file per session that
-ended or is ending; create it if missing. This check is the job search's take-over (shared rules, "One
-coordinator"): the new coordinator writes no other record until the older one's handoff is recorded and it is
-archived. A scheduled run reaches the older one's sub-sessions by message and restarts none.
-
-0. The base plugin: `profilelib.py coordinator` (Bash tool). Exit 1: stop here, write no record, and tell the
-   person in plain words with the line for their terminal, then a new session: "cenk-base is not loaded" as RULES.md
-   says ("Keep learning about the person"); "coordinator.md is missing" (cenk-base older than 0.2.0): `claude
-   plugin update cenk-base@cenk`. A scheduled run puts the same line in Do now and ends.
-1. The run's one sync of the sessions record: `list_sessions` with `linked: true` (this session's own family), then
-   `sessions.py sync - --partial` with one line a session of the main folder on stdin:
-   `id<TAB>title<TAB>running yes|no<TAB>archived yes|no<TAB>last activity` (the list's `lastActivityAt`, as it
-   came). Example: `local_ab12<TAB>You · Acme open questions<TAB>no<TAB>no<TAB>2026-11-29T17:02:00Z`.
-2. `sessions.py stale-handoffs`: each id it prints (an open session with no handoff file, or one active after it
-   wrote one) gets one message (`SendMessage` to its `local_...` id): "Write your handoff to handoffs/<short
-   name>.md, then stop." A running session finishes first. Example: `local_ab12 | apply-acme | active
-   2026-11-29T18:02 | handoff older`. An id whose message cannot be delivered (a session archived outside a run)
-   is dropped: `sessions.py drop <id>`.
-3. Each file of `handoffs/*.md`, oldest first, never a subfolder or a `*.answer.md`: `records.py apply <file>
-   --session <own id>`, then its printed lines, as in "The handoff" below.
-4. Archive by the shared rules (`ARCHIVE_SESSIONS`), the older coordinator last; one the app will not archive, one
-   the person still uses, or one holding a form (`tab=yes`, a `held` line), stays and is named in Do now.
-   Example: a prep session whose interview is tomorrow stays.
-5. Delete each recorded file: its facts are in the records now.
-6. One line: "Read 4 handoffs; ended 3 sessions; kept 'Prep Acme' until the interview on 12 Nov."
+Every new coordinator starts here: right after "run started" in a run, else at once. Its steps (the base plugin,
+the sessions sync, stale handoffs, recording, archiving, its one line): `../../references/handoff.md`, "The handoff
+check". The new coordinator writes no other record until the older one's handoff is recorded and it is archived.
 
 ## Each run
 
@@ -62,6 +40,8 @@ A scheduled run that finds the coordinator open is a waker; standing sessions re
    lock ("The lock", below), the usage log is no readable file (`FAILED usage log:`), or the main folder
    stayed away 120 s. A log line it cannot read goes to `usage-log.broken.jsonl` (kept; a problem). A scheduled
    run then reads its task's text: `run.py prompt <its file> --session <own id>` (/cenk-jobs:schedule).
+   Then its `wake:` line: one message to Mail and one to Search (`../../references/standing-sessions.md`, step 3),
+   by hand too; a role `none`: that step in this session.
    "Run my job search now": in a coordinator with a conversation behind it, a fresh session for the run (as at
    `run-due`, below); in a fresh one, the run itself, at once.
    Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each connector's tools
@@ -207,43 +187,9 @@ waits" why="a scheduled run" job=J7`.
 
 ## Pieces
 
-One sub-session per piece (`start_session`): fresh context, the same main folder, a short name. Its brief (shared
-rules) names the jobs by company, role and id, the CV and letter files, the answers from `MASTER_RECORD` it needs,
-`${CLAUDE_PLUGIN_ROOT}/RULES.md` and the skill it runs, the script path (`${CLAUDE_PLUGIN_ROOT}/scripts`), and
-the handoff below. It ends with: "Close your Chrome tabs before your final report; keep only held `>>>` tabs, and
-name each in the report."
-
-Every long piece goes to a fresh session: searches, workflows, analyses, page-check rounds, publish-and-verify
-rounds, and requests from other sessions. The coordinator records results and answers messages. A piece the app
-will not start (a turn a message started) is a card or a question to the person (shared rules), never run in the
-coordinator's own context, a form whose sign-in may expire included. Example: a search, a workflow of many agents
-or an analysis is a sub-session's, never the coordinator's. One exception: a scheduled run starts no session (a
-trigger's turn may not; `/cenk-jobs:schedule`): it runs the scripts, the workflow, plan and the Gmail step in its
-own fresh context, applies through `cenk-jobs:applier` subagents, which share its tab group, and proposes any
-other piece as a card. A coordinator by hand fills no form and runs no browser sweep: an apply sub-session's
-appliers share that sub-session's tab group.
-
-| Piece | What the sub-session does | Example name |
-|---|---|---|
-| Apply | Every form is filled by a `cenk-jobs:applier`, a single one too, one tab each: it fills the form and submits by `ASK_FIRST` (with `send`: after the forwarded go-ahead), and returns a block the session records. The session opens no form itself. At most `APPLY_PARALLEL` at once, never two on the same site. A step only the person can do live (a code, a sign-in, a CAPTCHA) is done in the applier's held tab, in a sub-session with `/cenk-jobs:apply`. | `apply-acme` |
-| Prepare one step | `/cenk-jobs:prepare` prep notes for one hiring step, in its own folder. | `prep-acme-18nov` |
-| Study for one step | `/cenk-jobs:prepare` studying: brief, weak points, likely questions, with the person. | `study-acme-6nov` |
-| Practice for one step | `/cenk-jobs:practice`, on prepare's request with its question list: coding tasks and a theory quiz in the person's practice project, one topic a session. | `practice-acme-18nov` |
-| Plan | `/cenk-jobs:plan`: the cleared jobs in the apply order, each CV and letter, the batch. | `plan-2026-11-29` |
-| Search sweep | `/cenk-jobs:search`; one row per posting. | `search-2026-11-06` |
-| Tune the search | `/cenk-jobs:tune-search`, on the person's word: candidate searches over one week, the winner applied, its report. | `tune-2026-11-23` |
-| Employer check | Before an employer's first hiring step: `workflow_args.py --screen "<name>" --out <dir>` (it prints "screened on <date>" when the check ran in the last 90 days), the workflow on that `args.json`, and the journal's path in the handoff; the coordinator runs `track.py sync <journal>`. | `check-acme` |
-| Essays round | `/cenk-jobs:write` with the person, one question or letter at a time: the company and role, their background and gaps, a draft in their voice, revised together. | `write-acme-why` |
-
-An essays round, and every session that drafts answers for a form: `../../references/drafts.md`, "A posting that
-closes".
-
-In progress (RULES/run.md, "Dashboard": `working` to-dos, the sessions record): work in a scheduled run's subagent
-gets a `working` to-do on each job, removed when its report is recorded. Example: `track.py todo J1 add working
-"Claude: filling the Workday form; wait"`.
-
-Limits: at most `APPLY_PARALLEL` (default 2) sessions or subagents use the browser at once, each only in tabs it opened. A piece that needs a file
-outside its own step folder or `apply/bodies` / `apply/letters` asks the coordinator first.
+One sub-session per piece (`start_session`), with its brief, its kinds and their limits:
+`../../references/pieces.md`, read before starting one. Every long piece goes to a fresh session; the coordinator
+records results and answers messages.
 
 ## The handoff every sub-session ends with
 

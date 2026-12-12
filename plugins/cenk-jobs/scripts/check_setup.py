@@ -312,6 +312,14 @@ missing_keys = [k for k in REQUIRED_KEYS if not env.get(k)]
 report("FAIL" if missing_keys else "OK", "job-search.env has every required value",
        ", ".join(missing_keys) + " empty or missing: set each in job-search.env (templates/job-search.env.template)"
        if missing_keys else "")
+# 0.97.0: GMAIL_SINCE, optional: the Gmail step's start date (after:). Not set: every job-search mail is read.
+gmail_since = (env.get("GMAIL_SINCE") or "").strip()
+if gmail_since and not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", gmail_since):
+    report("WARN", "GMAIL_SINCE", f"{gmail_since!r} is no date: YYYY-MM-DD, or empty for every mail "
+           "(job-search.env)")
+else:
+    report("OK", "GMAIL_SINCE", f"mail from {gmail_since} on" if gmail_since
+           else "not set: every job-search mail is read")
 if not os.path.isdir(env.home):
     report("FAIL", "Main folder (JOB_SEARCH_HOME)", "missing: bring it back (Google Drive for desktop running), or "
            f"correct the env file's place: {env.home}")
@@ -536,7 +544,7 @@ if os.path.isdir(handoffs):
 # Records 2 (0.96.0): live records still to move to the fields the pages read.
 try:
     import migrate_records  # noqa: E402
-    changes = sum(migrate_records.records_2_changes(env, jobstore.open(env))[5].values())
+    changes = sum(migrate_records.records_2_changes(env, jobstore.open(env))[3].values())
 except (SystemExit,) + jobstore.UNREADABLE:  # a records' fault has its own line above
     changes = 0
 report("WARN" if changes else "OK", "Records 2 (the fields the pages read, 0.96.0)",

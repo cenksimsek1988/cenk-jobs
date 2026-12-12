@@ -12,7 +12,8 @@ e        the full fit check (FIT_MODEL, cenk-jobs:fitter), at most MAX_NEW_PER_R
          stores them on the job, stage_answers; the next run asks neither again for FIT_CACHE_DAYS days)
 a, b and c run in collect_postings.py, the model stages in workflows/screen-and-prepare.js. A link the person sent
 (found_by person, PERSON) skips b, c, b-model, c-model and d, the repost check, the fit-skip cache and the employer's
-application limit; an employer the records exclude (a) still keeps it out, with one line. A library:
+application limit; an employer the records exclude (a) still keeps it out, with one line. A LinkedIn reader's fit
+(collect_postings.READER_FIT, 0.97.0) skips only c and c-model: its answers carry reader_fit while it waits. A library:
 collect_postings.py, workflow_args.py, track.py, variants.py and run.py read it.
 A stage's row in the usage log (log_stage), only while a run is open: {"time", "event": "cascade", "run": <its start>,
 "stage", "in", "out", "dropped": {reason: n}, "examples": [{"id", "title", "reason"}] (three, the commonest reason
@@ -266,9 +267,9 @@ def drop_kind(note):
 
 
 def answers_of(part, today):
-    """{job id: stage_answers} of the postings that wait (the cascade part's answers): {date, gaps?, must_haves?}, the
-    date the answer's own (a reused one) else today. Example: {"P2": {"date": "2026-12-01", "gaps": [], "must_haves":
-    ["Go"]}}."""
+    """{job id: stage_answers} of the postings that wait (the cascade part's answers): {date, gaps?, must_haves?,
+    reader_fit?}, the date the answer's own (a reused one) else today. Example: {"P2": {"date": "2026-12-01", "gaps":
+    [], "must_haves": ["Go"]}}."""
     out = {}
     answers = part.get("answers") if isinstance(part, dict) else None
     for job_id, a in (answers if isinstance(answers, dict) else {}).items():
@@ -283,6 +284,8 @@ def answers_of(part, today):
         if isinstance(a.get("gaps"), list):
             row["gaps"] = [g for g in a["gaps"] if isinstance(g, dict)]
             row["must_haves"] = [str(m) for m in a.get("must_haves") or [] if m]
+        if a.get("reader_fit") is True:  # 0.97.0: a reader's fit keeps passing the title rules while it waits
+            row["reader_fit"] = True
         out[str(job_id)] = row
     return out
 

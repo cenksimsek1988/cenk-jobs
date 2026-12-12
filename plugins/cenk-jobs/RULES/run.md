@@ -147,8 +147,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - A row's state is what the last check found, with its time. A "connected" or "signed in" from before this run
   started reads "not checked since <time>" and is not counted as working: look again before a job needs it, and
   record what the page shows (`logins.py set`). Example: Greenhouse, signed in, last checked 6 Nov 08:10, on 13 Nov.
-- A row whose note asks the person to sign in or to create an account is never `signed-in`: `needs-sign-in` or
-  `needs-sign-up`. The export names such a row in a `check:` line.
+- A row's status alone is its state; its note is free text, never read for it (0.97.0). Example: `signed-in` with
+  the note "Signed in by a login link (9 Dec)".
 - A site no job waits on keeps its last state, with the reason in its note: signed in, or not signed in. Never
   "unknown". Example: a site whose offer closed: `signed-in`, note "no open job: the offer closed".
 - Excluded employers have their own tab, one row each, rebuilt at every export from the person's decisions, findings
@@ -163,7 +163,10 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   - `waiting`: the next move is the employer's. Never in Do now; in Hiring steps as "waiting since <date>".
     Example: `track.py todo J1 add waiting "feedback on the take-home"`.
   - `working`: Claude is on it inside the main session; set when the work starts, removed when it is recorded. A
-    piece in a sub-session is in the sessions record instead.
+    piece in a sub-session is in the sessions record instead. Always Claude's: `track.py` stores it owner claude.
+  - Every to-do names its owner: `owner=claude` for Claude's own work (search, a fit check, apply, prepare, mail, an
+    employer check), `owner=person` for what only the person does. The page lists them under For you and For
+    Claude. Example: `track.py todo J1 add todo "read the posting's saved text" owner=claude`.
   - A to-do names its session by id (`session=<id>`), never by a title in its text: titles change. It is then on
     that session's row, not a row of its own (an urgent or past-due one stays).
   - A job that is sent or ends loses its to-dos: `track.py set` drops and prints them. A to-do for after the end

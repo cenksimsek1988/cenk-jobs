@@ -36,7 +36,11 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
      Work Remotely: `source=weworkremotely board=<category>` (none: the whole feed); Jobicy by tag: `tag=java,backend`.
    - With title rules that set `need` (`searches.py rules`), a row's terms at LinkedIn, Himalayas, Remotive, Workable,
      Remote Rocketship and Jobicy tags only search, and the rules filter titles; a board row's terms still filter.
-     `ROW_TERMS=filter` in job-search.env keeps every row's terms as its title filter (rows tuned that way).
+     `ROW_TERMS=filter` in job-search.env keeps every row's terms as its title filter (rows tuned that way); a title
+     any due row's terms (or ROLE_TERMS) hold still passes.
+   - Title rules only find and filter (Cenk, 13 Dec 2026): a posting a LinkedIn reader hands back with `"fit": true`
+     passes them and the sift's title question; the place, the requirements and the fit check still apply. A fit
+     found by any other route: `track.py add ... found_by=person`.
    - RemoteOK's Apply needs a paid plan: the fit check takes the employer's own posting, else skips the job
      (`../../references/sites/remoteok.md`).
    - The scope: `preferences.locations.search_scope` in the master record; its `remote_regions` stands for

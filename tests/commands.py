@@ -136,7 +136,8 @@ ROWS = [
     R("track.py", ["show", "J1"], (T,)),
     R("track.py", ["get", "J1", "status"], REC + (L, Q)),
     R("track.py", ["queue"], REC + (L, Q, EC)),
-    R("track.py", ["brief", "J1", "--out", "{W}"], (T,), v=2, bare=False),  # no id: the filling settings, ends 0
+    # no id: the filling settings, ends 0; 0.97.0: the master record's years line
+    R("track.py", ["brief", "J1", "--out", "{W}"], (T, MR), v=2, bare=False),
     R("track.py", ["reopen"], (T, MR)),
     R("track.py", ["regrade"], REC + (MR,)),
     R("track.py", ["list"], (T,), bare=False),

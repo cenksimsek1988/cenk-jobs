@@ -216,7 +216,8 @@ def step_word(step):
     return step if isinstance(step, str) and len(step) <= 30 and STEP.fullmatch(step) else "other"
 
 
-# A problem of a run (0.82.0): one usage log row, {"time", "event": "problem", "in": <step>, "what", "do", "session"},
+# A problem of a run (0.82.0): one usage log row, {"time", "event": "problem", "in": <step>, "what", "do", "session",
+# "by"?: the session that logged it when not the run's (0.97.0)},
 # written when it happens by the script that sees it, or by run.py problem. It belongs to the run whose "run started"
 # row comes before it; with no run open nothing is written. A row with a key stands for its kind in the run: the last
 # one of a key counts, and one whose what is empty clears it. Example: the export's "check lines" row.
@@ -269,11 +270,12 @@ def problem_line(row):
     return f"{part['step']}: {part['what']}" + (f" -> {part['do']}" if part["do"] else "")
 
 
-def log_problem(env, step, what, do="", key="", force=False, lines=None):
+def log_problem(env, step, what, do="", key="", force=False, lines=None, by=""):
     """One problem row in the open run (force: the run's end row is written already, run.py finish's own lines).
     Returns the run's problem count, or None when no run is open (nothing written). A keyed row equal to the run's
     last one of that key is not written again. lines (0.88.0): a standing row's {key: text} of the lines it stands
-    for, kept on the row ("lines"), its what not cut (it names each one)."""
+    for, kept on the row ("lines"), its what not cut (it names each one). by (0.97.0): the session that logged it,
+    kept as "by" when it is not the run's (a standing session logging into the coordinator's run)."""
     rows = usage_rows(env)[1]
     start = open_run(rows)
     if start is None and force:
@@ -286,6 +288,7 @@ def log_problem(env, step, what, do="", key="", force=False, lines=None):
     row.update({"key": key} if key else {})
     row.update({"lines": dict(lines)} if lines else {})
     row.update({"session": start["session"]} if start.get("session") else {})
+    row.update({"by": by} if by and by != start.get("session") else {})
     mine = run_problems(rows)
     if key:
         begun = next(n for n, r in enumerate(rows) if r is start)

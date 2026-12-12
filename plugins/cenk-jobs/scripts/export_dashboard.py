@@ -88,8 +88,8 @@ Writes, in <out dir>:
                      hours; first in the list), working (Claude or a
                      session with the person is on it: wait), late (a due date that passed: the person says whether
                      it was done) or queued (Claude's next: a signed-in site's jobs, one row per site with their ids
-                     in apps); a found or pending job nobody owns is a to-do row of its own ("Waits on you: unknown, ask
-                     Claude"); each points at a job id (app) and/or a login id (login) instead of repeating them. A
+                     in apps); found or pending jobs nobody owns are one queued row (queued:noowner, 0.97.0: Claude's
+                     to take, never the person's); each points at a job id (app) and/or a login id (login) instead of repeating them. A
                      "waiting" to-do is never here. An ended job's to-dos are not listed: none for a job ended by
                      its tracker status, and for one ended in PIPELINE only those set on or after that date.
                      Order: urgent, working, rows with a date (the earliest first), rows without one (the older
@@ -1035,8 +1035,10 @@ def build(env, now, calendar=None, cap=None, log=False):
                 sign_ins.add(f"{job['id']}:{i}")  # a sign-in ask (0.89.0: its posting's end, below)
             if shown == "late":
                 checks.append(f'past due: {job["id"]} "{short(t.get("text", ""), 60)}", due {t["due"]}')
-            if t.get("owner") == "claude" and shown not in ("urgent", "late"):
-                shown = "queued"  # 0.96.0: Claude's own work (owner claude): Claude's next, not the person's
+            if t.get("owner") == "claude" and shown not in ("urgent", "late", "working"):
+                # 0.96.0: Claude's own work (owner claude): Claude's next, not the person's. 0.97.0: working (always
+                # Claude's) stays working: Claude is on it now, not next.
+                shown = "queued"
             actions.append({"key": f"{job['id']}:{i}", "app": app,
                             "login": login_alias.get(t.get("login", ""), t.get("login", "")),
                             "kind": shown,
@@ -1201,14 +1203,12 @@ def build(env, now, calendar=None, cap=None, log=False):
     if unread:
         queued.append(("queued:unread", unread, f"{len(unread)} posting{plural(len(unread))} not read in full: the "
                        "next fit check reads the saved text"))
-    # A found or pending job nobody owns is a gap in the records: a Do now row of its own, so it is never silent.
-    # Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days.
-    for job_id in new:
-        row_job[f"{job_id}:noowner"] = job_id
-        actions.append({"key": f"{job_id}:noowner", "app": job_id if job_id in known else "", "login": "",
-                        "kind": "todo",
-                        "text": "Waits on you: unknown, ask Claude (found or pending; no to-do, question or session)",
-                        "link": job_links.get(job_id, ""), "due": "", "since": ""})
+    # A found or pending job nobody owns is a gap in the records: one Claude's next row and a check line (no owner),
+    # so it is never silent. Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days.
+    # 0.97.0: Claude's to screen, prepare or send, never the person's ("Waits on you" listed search and apply work).
+    if new:
+        queued.append(("queued:noowner", new, f"{len(new)} application{plural(len(new))} found or pending with no "
+                       "owner: Claude takes them in the next run (records.py check)"))
     for key, ids, text in queued:
         shown = [j for j in ids if j in known]
         actions.append({"key": key, "app": shown[0] if shown else "", "apps": shown, "login": "", "kind": "queued",

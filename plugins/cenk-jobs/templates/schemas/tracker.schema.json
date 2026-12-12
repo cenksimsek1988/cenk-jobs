@@ -50,7 +50,8 @@
              "description": "0.89.0: the posting's end date (its source's field, the page's JSON-LD validThrough, else a date its text gives after apply by, closing date or deadline): a date, or a date-time with its offset"},
     "stage_answers": {"type": "object", "required": ["date"],
                       "properties": {"date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}, "gaps": {"type": "array", "items": {"type": "object"}},
-                                     "must_haves": {"type": "array", "items": {"type": "string"}}},
+                                     "must_haves": {"type": "array", "items": {"type": "string"}},
+                                     "reader_fit": {"const": true, "description": "0.97.0: a LinkedIn reader handed it back as one of the person's roles: the title rules and the sift pass it"}},
                       "additionalProperties": false,
                       "description": "0.89.0: the model stages' answers of a found job that waits for a later run (track.py sync --result): the sift passed it on date; gaps and must_haves when the requirements check answered. The next run asks neither again while date is within 30 days"},
     "company": {

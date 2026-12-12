@@ -105,8 +105,9 @@ and is the person's to review:
   gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
 - Search for work with `-label:"<GMAIL_DONE_LABEL>" -label:"<GMAIL_WAITING_LABEL>" -label:"<GMAIL_READ_LABEL>"` and
-  no date window: every job-search mail without any of the three, whatever its age, and an old one is handled as a
-  new one; a Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
+  no date window other than `after:<GMAIL_SINCE>` when job-search.env sets it (0.97.0; example:
+  `after:2026/10/01`): every job-search mail without any of the three, whatever its age, and an old one is handled
+  as a new one; a Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
   `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability OR
   application OR assessment)`. Seen 1 Dec 2026: two
   rejections a week old stayed unlabelled.

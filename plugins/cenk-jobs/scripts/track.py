@@ -97,7 +97,8 @@ python -I track.py todo <id> add <kind> "<text>" [key=value ...]          add a 
                                                                            owner=person|claude, person when left out:
                                                                            0.96.0, Claude's own work is owner=claude,
                                                                            and a text that starts "Claude:" is
-                                                                           refused)
+                                                                           refused; 0.97.0: working is always
+                                                                           owner=claude)
 python -I track.py todo <id> done <n>|all|kind=<kind>|session=<id>        remove to-dos: the one `list` numbers <n>, all,
                                                                            or every one of a kind or a session; when it
                                                                            removes nothing, it says where they are (the
@@ -209,7 +210,10 @@ python -I track.py queue --plan                                           the sa
                                                                            and sent as a pending one is
 python -I track.py brief [<id> ...] [--out <dir>]                         the filling settings (LETTERS, EMAILED_CODES,
                                                                            OPTIONAL_FIELDS: the same for every job, and
-                                                                           alone with no id), then a compact view of
+                                                                           alone with no id) and the years lines
+                                                                           (years: the record's line and years_<skill>
+                                                                           answers; NEED: total years when the line
+                                                                           has no total), then a compact view of
                                                                            prepared jobs: links, CV,
                                                                            letter, answers, open points; --out: an
                                                                            applier's brief as a file a job,
@@ -361,7 +365,7 @@ script reads; a pledge is answered (a question the fit check marked pledge, or a
 and the like); a guarded item (<item>) is answered with a value (date of birth, street address, references,
 criminal record, relatives at the company, health, by the key or by the question's words: age, arrest, a background
 check, knowing anyone at the company, accommodations and the like); form_answers.<key> is not one of its select's
-options; an answer has no key; form_answers.<key> is not in the record (a pending answer counts as none), cannot be
+options; form_answers.<key> is not in the record (a pending answer counts as none), cannot be
 compared (not a text) or differs from the record (blanks apart); the salary cannot be checked, does not end in 0
 or 5 (paylib) or is not the job's pay figure as typed (pay_typed: pay in the run's jobs/<employer>.json beside the
 prepared file); its answers or the master record cannot be read. "Would pass" is no review: a keyed answer that
@@ -574,6 +578,10 @@ def todo_command(row, action, rest):
             if key == "owner" and value not in TODO_OWNERS:
                 sys.exit(f"owner is {' or '.join(TODO_OWNERS)}")
             item[key] = value
+        if kind == "working":  # 0.97.0: Claude is on it: always Claude's, never a to-do of the person's
+            if item.get("owner", "claude") != "claude":
+                sys.exit("a working to-do is Claude's: owner=claude or none: nothing written")
+            item["owner"] = "claude"
         row["todo"] = todo + [item]
         print("added:", todo_line(len(todo) + 1, item))
         return True
@@ -734,7 +742,8 @@ def would_not_pass(job, answers, pay):
     never a value. It finds: a letter or a draft answer (it reads neither); an answer to a pledge (a question the fit
     check marked pledge, or a statement that starts "I certify", "I confirm" and the like); a guarded item answered
     with a value; a select's answer that is not one of its options; an answer with no key, with a key the record
-    lacks or holds as no text, or that differs from the record's answer (blanks apart); a salary that is neither 0
+    lacks or holds as no text, or that differs from the record's answer (blanks apart; an answer with no key is not
+    compared); a salary that is neither 0
     nor the job's own pay figure rounded by paylib (pay: its amount, currency and period, or None).
     Finding nothing proves little: a keyed answer that equals the record may still answer another question than
     its key's. So this is a report for the reader and for later numbers, never a review."""
@@ -764,7 +773,9 @@ def would_not_pass(job, answers, pay):
         if isinstance(options, list) and options and same(a["answer"]) not in [same(o) for o in options]:
             return (f"form_answers.{key}" if key else "an answer") + " is not one of its select's options"
         if not key:
-            return "an answer has no key"
+            # 0.97.0: the workflow gives an answer from outside form_answers no key (a profile value, "from the
+            # profile"): it is not compared, never a fault (seen 13 Dec 2026: two postings reported for it).
+            continue
         if key not in answers:
             return f"form_answers.{key} is not in the record"
         if not isinstance(answers[key], str):
@@ -787,6 +798,30 @@ def would_not_pass(job, answers, pay):
     if typed != salary:
         return "the salary is not the job's pay figure as typed (pay_typed)"
     return ""
+
+
+# 0.97.0: years of experience have one source, the record's years_of_experience line and its per-skill years_<skill>
+# answers (skills/apply/SKILL.md); a line with no total gives the applier a NEED, never a number from prose (seen 13 Dec
+# 2026: "11" typed from a reason line). Example: "Java 9, Spring 7" -> NEED: total years.
+TOTAL_YEARS = re.compile(r"(?i)\btotal\b\D{0,12}\d")
+
+
+def years_lines(env):
+    """The brief's years lines: "years: <years_of_experience> | java 9 (years_java)", and a NEED line when the record
+    holds no total; one line when the record cannot be read."""
+    import careerlib
+    try:
+        given = careerlib.answers_given(careerlib.record(env))
+    except (SystemExit, OSError, ValueError):
+        return ["NEED: total years (the master record cannot be read)"]
+    line = str(given.get("years_of_experience") or "").strip()
+    skills = [f"{k[len('years_'):]} {str(v).strip()} ({k})" for k, v in sorted(given.items())
+              if k.startswith("years_") and k != "years_of_experience" and str(v or "").strip()]
+    out = ["years: " + " | ".join(x for x in [line] + skills if x)] if line or skills else []
+    if not TOTAL_YEARS.search(line):
+        out.append("NEED: total years (form_answers.years_of_experience has no total): a form's total waits for "
+                   "the person")
+    return out
 
 
 def script_check(done, name, file_jobs, merged):
@@ -1786,6 +1821,9 @@ def step_command(pipeline, job, rest):
         steps.append(step)
         print(f"{pid} step {len(steps)}: {step['name']} ({step['kind']}), "
               + (step.get("date") or (f"due {step['due']}" if step.get("due") else "proposed, no date yet")))
+        if step["kind"] == "other":  # 0.97.0: the default made visible (seen: "Detailed CV requested" had none)
+            print(f"kind other: no word of its name matched: give kind= if wrong (track.py step {job['id']} set "
+                  f"{len(steps)} kind=<{'|'.join(STEP_KINDS)}>)")
         employer = str(job.get("company") or "")
         last = screened_on(st.tracker(), employer)
         need = screen_need(last, today, second_due(employer)) if first and employer else ""
@@ -2498,12 +2536,13 @@ elif cmd == "wait":
     same = next((t for t in row.get("todo") or [] if t.get("text") == what), None)
     if same:  # the same wait again, maybe now a sign-in: one to-do, with the new kind and site
         same["kind"] = kind
+        same["owner"] = "person"  # 0.97.0: a wait is the person's, also on a to-do written before owners
         same.pop("login", None)
         same.update({"login": login} if status == "account-needed" and login else {})
         same.update({"link": link} if link else {})
         same.update(asked)
     else:
-        todo_command(row, "add", [kind, what, *([f"link={link}"] if link else []),
+        todo_command(row, "add", [kind, what, "owner=person", *([f"link={link}"] if link else []),
                                   *([f"login={login}"] if status == "account-needed" and login else [])])
         row["todo"][-1].update(asked)
     st.save([job_id])
@@ -2646,7 +2685,7 @@ elif cmd == "brief":
                + f" first_name={profilelib.person(env)['first']}")
     # A file holds every answer whole; a value that is no text (an answer 8, a need that is an object) as it is.
     cut = (lambda text, n: str(text)) if out_dir else (lambda text, n: str(text)[:n])
-    head = [filling]
+    head = [filling] + years_lines(env)
     if out_dir:
         # The contact values a form asks for go into the file, for the applier, never onto the session's screen;
         # the address, the birth date and every private value stay in the profile (the session types those).
@@ -2670,7 +2709,7 @@ elif cmd == "brief":
                   "waits for the person", file=sys.stderr)
         head.append(f"consent: required={'yes' if required else 'no'} optional=no")
     else:
-        print(filling)
+        print("\n".join(head))
     # An archived job asked for: its row by the index, its month file alone (0.78.0); none on the old layout.
     live_ids = {j.get("id") for _, j in companies(data)}
     archived_rows = [st.job(i) for i in wanted if i not in live_ids] if st.layout == "new" else []

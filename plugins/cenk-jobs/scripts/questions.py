@@ -8,8 +8,10 @@ python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [person
     profile (person.birth_date, person.phone). personal=yes: a private fact (health, family, identity), kept only in
     the profile's private.<key>. The same key again adds the job to the same question. A master record at schema
     2: a key outside the answer keys (templates/answer-keys.json, then answer-keys.json beside the record) is
-    refused, an alias names its key; --new-key adds the key to the person's answer-keys.json; a key the record
-    already answers is said in one line (career_view.py answer <key>), and the question is still added.
+    refused, an alias names its key; --new-key adds the key to the person's answer-keys.json. A key the record
+    already answers, or whose question was answered, is refused, nothing written (0.97.0; seen 13 Dec 2026: a new
+    question on years_of_experience overwrote the line): a new fact takes its own key (example: years_kotlin), and
+    --replace asks the answered one again (its answer kept in earlier).
 python -I questions.py add job "<question>" job=<id> [job=<id> ...] [detail="..."] [options="yes:Yes,no:No"]
     writing only the person can do for one application (a motivation answer, an essay); with options, buttons
     instead of a reply box: the chosen label becomes each job's form answer, and "decline" (options
@@ -207,10 +209,18 @@ def master_at_2():
     return held if isinstance(held, dict) and careerlib.schema_of(held) == 2 else None
 
 
+def record_answers(key):
+    """True when the master record holds an answer for key (any schema; a profile key or no record: False)."""
+    try:
+        return key in careerlib.answers_given(careerlib.record(env))
+    except (SystemExit, OSError, ValueError):
+        return False
+
+
 def vocabulary_check(held, key, new_key):
     """add fact on a record at schema 2: a key outside the answer keys is refused, an alias named by its key; with
     --new-key, returns a function that adds it to the person's answer-keys.json, called once every refusal of add
-    has passed (right before the question is saved). Says when the record already holds an answer for it."""
+    has passed (right before the question is saved)."""
     try:
         keys = careerlib.answer_keys(env)
     except careerlib.PartsError as fault:
@@ -222,8 +232,6 @@ def vocabulary_check(held, key, new_key):
         if not new_key:
             sys.exit(f"key={key} is no answer key (templates/answer-keys.json, or answer-keys.json beside the master "
                      "record): pick one, or --new-key adds it")
-    if key in careerlib.answers_given(held):
-        print(f"the master record already holds an answer for {key}: career_view.py answer {key}")
     if key in keys:
         return None
 
@@ -522,8 +530,8 @@ if args[0] == "add":
         sys.exit(cli.usage(__doc__, __file__))
     # A question is a wish: over 200 characters, or a key add does not read, is refused, nothing written (0.68.0).
     kind, text = args[1], capped("question", args[2], False)
-    one_job, new_key = "--one-job" in args[3:], "--new-key" in args[3:]
-    rest = [a for a in args[3:] if a not in ("--one-job", "--new-key")]
+    one_job, new_key, replace = ("--one-job" in args[3:], "--new-key" in args[3:], "--replace" in args[3:])
+    rest = [a for a in args[3:] if a not in ("--one-job", "--new-key", "--replace")]
     known_pairs(rest, ADD_KEYS, False, "questions.py add")
     job_ids = [a.split("=", 1)[1] for a in rest if a.startswith("job=")]
     opts = pairs(a for a in rest if not a.startswith("job="))
@@ -575,6 +583,9 @@ if args[0] == "add":
     elif kind in ("job", "general", "task"):
         qid = free_id(qid, text, lambda o: o.get("text") == text)
     q = qs.get(qid)
+    if kind == "fact" and not replace and (q and q.get("status") == "answered" or record_answers(opts["key"])):
+        sys.exit(f"key={opts['key']} is answered already: a new fact takes its own key (example: years_kotlin, "
+                 "with --new-key), or --replace asks this one again: nothing written")
     if q and q["status"] == "open":
         q["jobs"] += [j for j in job_ids if j not in q["jobs"]]
     else:

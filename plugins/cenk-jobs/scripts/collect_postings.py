@@ -183,6 +183,10 @@ TEXTS = {}
 # by link: the place check passes the posting when one of its places passes (0.48.0; seen 23 Nov: a role open in a
 # second country of the person's was left out by its first place).
 PLACES_OF = {}
+# 0.97.0: the links of postings a LinkedIn reader handed back with "fit": true (its text is one of the person's roles):
+# the title rules and the sift's title question pass them; the place, the requirements and the fit check do not (Cenk,
+# 13 Dec 2026: a good fit found by any route is prepared like any other; title rules only help find and filter).
+READER_FIT = set()
 GEO_PLACE = {}  # LinkedIn row id -> the place name its page of the row's own geoId showed ("Munich") (0.88.0)
 
 
@@ -379,6 +383,8 @@ def parse(source, board, text):
             found = [card] if re.fullmatch(r"[0-9]{6,}", card) else [m.group(1)] if m else re.findall(r"\d{6,}", view)
             url = f"https://www.linkedin.com/jobs/view/{found[-1]}/" if found else url.split("?")[0]
             keep_text(url, str(j.get("text") or ""))
+            if j.get("fit") is True and url in TEXTS:  # a fit read in a text, never a card alone
+                READER_FIT.add(url)
             out.append((card_title(j.get("title")), str(j.get("company") or "").strip(),
                         str(j.get("place") or "").strip(), day(j.get("date")), url))
         return out
@@ -1670,6 +1676,10 @@ def collect():
     term_rules = {} if row_terms == "filter" else rules
     since_args = ["--since", opts["--since"]] if opts.get("--since") else []
     rows = [r for r in json.loads(run("searches.py", "due", "--json", *since_args) or "[]") if r.get("method") == "script"]
+    # 0.97.0: under ROW_TERMS=filter a title another due row's terms (or ROLE_TERMS) cover is kept, never dropped for
+    # its own row's (seen 13 Dec: "Solutions Architect" found by a "java" row was dropped, and a real fit lost).
+    covered = ",".join(sorted({w for r in rows for w in terms(r.get("query"))} | set(role_terms))) \
+        if row_terms == "filter" else ""
     if opts.get("--rows"):
         # A widening round reads only its own new rows, not every due row again (0.46.6; seen 21 Nov: about 160
         # rows, 30-40 minutes a round). Example: --rows 181,182.
@@ -1761,10 +1771,14 @@ def collect():
             # Every place the board names (PLACES_OF): the first one that passes is the posting's place. A LinkedIn
             # page of the row's own geoId: the place name it shows counts as the row's (geo_place).
             place = next((x for x in [p] + PLACES_OF.get(u, [])
-                          if wanted(row, t, geo_place(row, x), role_terms, regions, term_rules)), None)
+                          if wanted(row, t, geo_place(row, x), role_terms, regions, term_rules)
+                          or u in READER_FIT and wanted(dict(row, query=t), t, geo_place(row, x), role_terms, regions)
+                          or covered and wanted(dict(row, query=covered), t, geo_place(row, x), role_terms, regions,
+                                                term_rules)), None)
             if place is None:
                 # Counted (0.89.0): a title without the row's terms is stage c's, a place outside the row's stage b's.
-                reason = "outside the row's places" if title_wanted(row, t, role_terms, term_rules) else "row's terms"
+                reason = "outside the row's places" if title_wanted(row, t, role_terms, term_rules) or covered \
+                    and title_has(t, terms(covered)) else "row's terms"
                 DROPS.append((STAGE_OF[reason], reason, job_id(u), t))
                 # A posting saved from Chrome under a row whose terms its title lacks, and whose place passes (the
                 # same row with the title as its terms takes it): named with its title and row (0.82.0; four were
@@ -1775,7 +1789,7 @@ def collect():
                     by_terms.setdefault(u, f'"{t}" (row {row["id"]})')
                 continue
             # Before any text is read: the person's title rules, then the plugin's discipline rule (stage c).
-            why = title_out(t, rules, software)
+            why = "" if u in READER_FIT else title_out(t, rules, software)
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
                 DROPS.append(("c", "title rule", job_id(u), t))
@@ -1789,7 +1803,9 @@ def collect():
         by = found_by(row)
         # A board's postings carry the employer's name as the search row names it, never the board's slug.
         found += [dict(title=t, company=employer_of(row, c), location=p, date=d, url=u, found_by=by, search=row["id"],
-                       rank=rank(row), gate=remote_gate(row, p), found_term=term)
+                       rank=rank(row), gate=remote_gate(row, p), found_term=term,
+                       **({"answers": {"date": datetime.date.today().isoformat(), "reader_fit": True}}
+                          if u in READER_FIT else {}))
                   for t, c, p, d, u, term in kept]
         if part is not None:
             read.append(f"search {row['id']} {row['site']}: read in part ({part}); it stays due")
@@ -1914,7 +1930,7 @@ def collect():
                 p["place"] = "unclear"
         # Stage c (0.89.0): a carried posting gets the title rules too (a new one had them before its text was read).
         carried = {p["id"] for p in backlog}
-        for p in [p for p in cheap() if p["id"] in carried]:
+        for p in [p for p in cheap() if p["id"] in carried and not (p.get("answers") or {}).get("reader_fit")]:
             why = title_out(p["title"], rules, software)
             if why:
                 left[p["id"]] = "title rule: " + why

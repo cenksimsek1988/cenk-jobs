@@ -8,8 +8,8 @@ python -I run.py start <session id> by-hand|scheduled [--coordinator <its sessio
     open (the app lists it, not archived, and the run's message to it was delivered), so the run takes no lock and
     becomes no coordinator: after the open-run check it logs "run started" as the coordinator's ("scheduled; waker
     <its own id>") and prints "run
-    started 19:02 (scheduled, waker of local_cd34)"; it then wakes the standing sessions (sessions.py role) and
-    ends; that coordinator runs checks and finish when Search's report comes. Its own id given: refused, exit 1. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
+    started 19:02 (scheduled, waker of local_cd34)" and the wake line (below); it then wakes the standing sessions
+    and ends; that coordinator runs checks and finish when Search's report comes. Its own id given: refused, exit 1. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
     (RUN_PY_WAIT=<seconds> replaces the limit), with one line when the wait begins ("the main folder is not there
     (~/jobs): looking every 5 s, 120 s at most"): back, the run starts and logs the problem ("the main folder was not
     there for 55 s"); still gone, "the main folder is not there (~/jobs) after 120 s: no run started", exit 1. A
@@ -30,7 +30,8 @@ python -I run.py start <session id> by-hand|scheduled [--coordinator <its sessio
     APPLY, and for auto APPLY_FITS ("high fits", or "high and normal fits") and "sent alone" ("sent after your yes"
     when ASK_FIRST holds send). A part no script gives is left out (no status line file: no "plan used"). An open run
     of 6 hours or more is logged "run stopped" first, and the line ends with "; the run of 2026-11-28 19:02 had no end
-    row: logged stopped".
+    row: logged stopped". Every start, a waker's too, then prints the wake line (0.97.0, sessions.py role): "wake:
+    mail local_ab12; search none: report to <the coordinator> (...)": one message to each id, a role none done here.
 python -I run.py checks <session id>
     first (0.86.0) track.py no-answer --apply, logged as the step "no answer" ("2 moved"): each line of a job it moved
     and its count line ("J7: pending -> no-answer (last word 2026-11-01)", "no-answer: 1 moved"), nothing when none
@@ -97,7 +98,7 @@ python -I run.py problem <session id> <step> "<what happened>" [do="<what the pe
     run open: nothing logged -> the coordinator starts one first: run.py start <its session id> by-hand" (0.95.0;
     held and checks name the same start); the last one started over 6 hours ago: "the run started 2026-11-30 19:02
     is over 6 hours old: problem not logged"; each exit 1. An id that is not the open run's
-    session: one more line, logged all the same. The scripts log their own: every FAILED line of run.py, the setup
+    session (a standing session's): one more line, logged all the same, its row keeping "by": <that id> (0.97.0). The scripts log their own: every FAILED line of run.py, the setup
     check's WARN and FAIL lines, "lock not held"; collect_postings.py, export_dashboard.py and track.py sync theirs.
     Example: run.py problem local_ab12 search "Chrome did not answer" do="open Chrome and reconnect Claude".
 python -I run.py prompt [<file>] [--session <session id>]
@@ -423,7 +424,20 @@ def wake(env, sid, coordinator, waited=0):
                      "keep Google Drive for desktop running and signed in while a run is due")
     print(f"run started {datetime.datetime.now():%H:%M} (scheduled, waker of {coordinator})"
           + ("; the last run had no end row: logged stopped" if closed else ""))
+    print(wake_line(env, coordinator))
     return 0
+
+
+def wake_line(env, report_to):
+    """0.97.0: after every start, the standing sessions to wake, by role (sessions.py role), and where they report:
+    "wake: mail local_ab12; search none: report to local_cd34 (references/standing-sessions.md, step 3)". Seen 13 Dec
+    2026: a start by hand woke neither."""
+    ids = []
+    for role in ("mail", "search"):
+        got = lines_of(call(env, "sessions.py", "role", role))
+        ids.append(f"{role} {got[0] if got and got[0].startswith('local_') else 'none'}")
+    return (f"wake: {'; '.join(ids)}: report to {report_to} (references/standing-sessions.md, step 3; a role none: "
+            "do that step in this session)")
 
 
 def start(env, sid, how, waited=0, coordinator=""):
@@ -512,6 +526,7 @@ def start(env, sid, how, waited=0, coordinator=""):
     parts += [f"variant {variant}"] if variant else []
     parts += [f"the run of {left_open} had no end row: logged stopped"] if closed else []
     print(no_pay("; ".join(parts)))
+    print(wake_line(env, sid))
     return 0
 
 
@@ -864,7 +879,7 @@ def place(env, job, text, question="", detail="", options="", link="", task=""):
         return (f"Questions page: {qid}", "") if qid else ("", f"questions.py add general: {reason(env, res)}")
     if text in own_todos(env, job):
         return f"Do now: {job}'s to-do", ""
-    res = call(env, "track.py", "todo", job, "add", "click" if link else "todo", text,
+    res = call(env, "track.py", "todo", job, "add", "click" if link else "todo", text, "owner=person",
                *([f"link={link}"] if link else []))
     return (f"Do now: {job}'s to-do", "") if not res.returncode else ("", f"track.py todo add: {reason(env, res)}")
 
@@ -1057,7 +1072,7 @@ def main():
             and (len(args) == 4 or args[4].startswith("do=")):
         env = jsenv.load(env_arg, __file__)
         try:
-            count = variants.log_problem(env, args[2], args[3], args[4][3:] if len(args) == 5 else "")
+            count = variants.log_problem(env, args[2], args[3], args[4][3:] if len(args) == 5 else "", by=args[1])
         except OSError as fault:
             sys.exit(f"FAILED usage log: not written ({type(fault).__name__}): nothing logged")
         if count is None:
@@ -1065,7 +1080,7 @@ def main():
         print(f"problem logged: {count} in this run")
         begun = variants.open_run(usage_rows(env)[1])
         if begun and begun.get("session") and begun["session"] != args[1]:
-            print(f"the open run is {begun['session']}'s, not {args[1]}'s: logged in it all the same")
+            print(f"the open run is {begun['session']}'s, not {args[1]}'s: logged in it all the same, by {args[1]}")
         sys.exit(0)
     coordinator = ""
     if args[:1] == ["start"] and "--coordinator" in args:  # 0.94.0: the run as a waker

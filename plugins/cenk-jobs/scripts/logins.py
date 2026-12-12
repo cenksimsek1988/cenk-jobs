@@ -240,9 +240,8 @@ elif args[0] == "set":
         sys.exit(f"status must be one of {', '.join(STATUSES)}")
     # A check is a wish to record: a note over its cap or a key no reader knows is refused, nothing written (0.68.0).
     extra = known_pairs(args[4:], SET_KEYS, False, "logins.py set")
-    if status in OK and loginlib.asks_sign_in(note):  # 0.96.0: the status says the state, never the note
-        sys.exit(f"{login_id}: {status}, but the note asks for a sign-in or an account: the status is needs-sign-in or "
-                 "needs-sign-up, or the note says what was seen: nothing written")
+    # 0.97.0: the status alone is the state; the note is free text, never read for it (0.96.0 refused a signed-in
+    # note holding "sign" or "login": seen 13 Dec 2026, "Signed in by a login link" had to be reworded).
     set_login(rows, ref(login_id), status, capped("login note", note, False), extra, now)
     data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
     save(data)

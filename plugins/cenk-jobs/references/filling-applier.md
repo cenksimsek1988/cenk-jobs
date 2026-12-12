@@ -43,6 +43,9 @@ applier never needs it.
   answer.
 - A site that sends a one-time code on Submit (example: Greenhouse's emailed security code): fill everything and
   return before Submit, also when the brief says "alone"; the session presses it while the person is there.
+- A number of years comes only from a `Q:` line or the `years:` line, never from `reason:`, the letter or the CV;
+  a `NEED: total years` line makes a total-years field a `needs-person` return (0.97.0). Example: `years: Java 9,
+  Spring 7` and a field "Total years of experience": return it.
 - Every pay figure is the one the brief gives, typed as it stands (it is rounded already). A pay band only the form
   shows (a salary field's range, a select of bands) more than 10% under the brief's figure: stop and return the
   band; up to 10% under: fill the form at the brief's figure. Example: a band of EUR 1,200-1,700 a month against

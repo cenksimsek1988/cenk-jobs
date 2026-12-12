@@ -15,7 +15,8 @@ steps first; a far-off step's prep waits.
    `draft` task; the coordinator does the rest (`../../references/standing-sessions.md`, "Mail"). No Mail session:
    the session that runs this step does all of it.
 1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL`, whatever its age
-   (no date window in the search; an old one is handled as a new one): interview invitations, availability requests,
+   (no date window in the search, but `after:<GMAIL_SINCE as YYYY/MM/DD>` when job-search.env sets it; an old one
+   is handled as a new one): interview invitations, availability requests,
    booking links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails.
    Example: `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability
    OR application OR assessment)`. A matched mail that is no job-search mail: `GMAIL_READ_LABEL`. An automatic receipt of an application: `track.py
@@ -36,7 +37,8 @@ steps first; a far-off step's prep waits.
    Each employer reply also gets its feedback line: `feedback.py add <id> invitation|rejection
    not_fit="<what did not fit, from the reply and the posting>"`. Example: `not_fit="payments domain; Kotlin"`.
 4. Each message whose action is done, by any channel, gets the label `GMAIL_DONE_LABEL` (RULES.md, "Mail"): an
-   answer sent on a booking page, a form or a portal is recorded first (`track.py step <id> answered <n>
+   answer sent on a booking page (read with `find` or `read_page`, short waits while its slots load:
+   `../../references/chrome.md`, "Reading a page"), a form or a portal is recorded first (`track.py step <id> answered <n>
    link|form|portal`). A reply waiting as a draft gets it on the run that finds the person's sent reply. A message
    whose task waits on the person gets `GMAIL_WAITING_LABEL` and its task item (`questions.py add task ...
    mail=<message id>`; RULES/hiring-steps.md, "Mail"); Waiting comes off when the Done label goes on.

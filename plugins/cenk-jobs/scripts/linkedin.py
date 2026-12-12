@@ -6,7 +6,8 @@ with linkedin.py save as <dir>/<row id>.json; collect_postings.py --linkedin <di
 
 python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n>]
     one line per due LinkedIn search: <row id> | <site> | <address> | <file to save> | <place>; at most PAGES (10)
-    a run, the rest named and left due. --done: the LinkedIn pages read in this run so far (the hand-backs counted),
+    a run, the rest named and left due. Rows go oldest read first (never read before all), city or remote alike, so
+    no row waits past the cap for more than a run (0.97.0: remote rows ranked last were never read). --done: the LinkedIn pages read in this run so far (the hand-backs counted),
     taken off the 10: a plan after the needs geo lines (below) passes no page over the run's 10; 10 or more: no
     page, "every page of this run is read". The address is the signed-in search page (/jobs/search-results/): the
     row's terms (else ROLE_TERMS) joined with OR, geoId=<the row's geo> (searches.py set <id> geo=<digits>), newest
@@ -18,8 +19,9 @@ python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n
     no address.
 python -I linkedin.py save <hand-back file> --dir <dir>
     the reader's hand-back of one search line, written to a file by the session: {"row": <row id>, "place": <the
-    place the page showed>, "geo": <its geoId, or "">, "postings": [{id, title, company, place, date, text}]},
-    checked and saved as <dir>/<row id>.json, each posting's keys only; prints "saved: 12 25 cards 9 texts -> <file>".
+    place the page showed>, "geo": <its geoId, or "">, "postings": [{id, title, company, place, date, text, fit?}]},
+    checked and saved as <dir>/<row id>.json, each posting's keys only (fit: true alone, the reader's word that the
+    text is one of the person's roles: the title rules pass it, 0.97.0); prints "saved: 12 25 cards 9 texts -> <file>".
     Another shape, a row of no LinkedIn search, an id or a geo that is no number: one line, exit 1, nothing written.
 python -I linkedin.py wait
     waits a random GAP_MIN to GAP_MAX seconds (8 to 20) and prints it: the session's gap between two readers (a
@@ -84,7 +86,8 @@ def holds(env):
 
 
 MESSAGES = "linkedin-messages.json"  # beside the tracker: the conversations handled, by id (0.88.0)
-CONVERSATION = re.compile(r"[\w.:-]{1,200}")  # a conversation's id from its link (/messaging/thread/<id>/)
+# A conversation's id from its link (/messaging/thread/<id>/): base64 may end in "==" and hold + or / (0.97.0).
+CONVERSATION = re.compile(r"[\w.:=+/-]{1,200}")
 
 
 def a_time(value):
@@ -116,7 +119,7 @@ def messages(env, pairs):
     """linkedin.py messages: "new <id>" or "handled <id>" per conversation, then the counts; writes nothing."""
     seen = []
     for pair in pairs:
-        cid, eq, when = pair.partition("=")
+        cid, eq, when = pair.rpartition("=")  # the time holds no "=", an id may
         if not eq or not CONVERSATION.fullmatch(cid):
             sys.exit(cli.usage(__doc__, __file__))
         seen.append((cid, a_time(when)))
@@ -175,7 +178,8 @@ def save(env, path, folder):
         card = str(p.get("id") or "") if isinstance(p, dict) else ""
         if not re.fullmatch(r"[0-9]{6,}", card):
             sys.exit(f"save: a posting's id is LinkedIn's number of the job: got {card or p!r}: nothing written")
-        postings.append({"id": card, **{k: str(p.get(k) if p.get(k) is not None else "") for k in CARD_KEYS}})
+        postings.append({"id": card, **{k: str(p.get(k) if p.get(k) is not None else "") for k in CARD_KEYS},
+                         **({"fit": True} if p.get("fit") is True else {})})
     page = {"place": str(hand.get("place") or ""), "geo": geo, "postings": postings}
     target = os.path.join(folder, f"{int(row)}.json")
     os.makedirs(folder, exist_ok=True)
@@ -237,7 +241,7 @@ def main():
     since_args = ["--since", opts["--since"]] if opts.get("--since") else []
     rows = [r for r in json.loads(cp.run("searches.py", "due", "--json", *since_args) or "[]")
             if r.get("method") == "script" and r.get("source") == "linkedin"]
-    rows.sort(key=cp.rank)
+    rows.sort(key=lambda r: (str(r.get("last_checked") or "")[:16], cp.rank(r)))  # 0.97.0: oldest read first
     role_terms = terms(env.get("ROLE_TERMS"))
     folder = os.path.abspath(opts["--dir"])
     planned = needs = 0
