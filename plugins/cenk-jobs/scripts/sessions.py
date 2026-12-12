@@ -106,6 +106,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_closed  # noqa: E402
+from trackerlib import TASK_STEPS  # noqa: E402  (0.96.0: a step's kind)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -118,10 +119,6 @@ TITLE = re.compile(r"^(You|Ready|Done) · ")
 # The prefix as a pipe that is not UTF-8 brings it: "?" (Windows PowerShell 5.1) or U+FFFD (a cp1252 byte B7).
 LOST_DOT = re.compile(r"^(You|Ready|Done) [?\ufffd] ")
 LOST = "\ufffd"
-# A hiring step that is a task by its name (whole words: "Platform architecture interview" is no form, "Performance
-# chat" no task); export_dashboard.py reads this one.
-TASKLIKE = re.compile(r"(?i)\b(?:tasks?|tests?|assessments?|assignments?|questionnaires?|ai interview|video interview"
-                      r"|forms?|challenges?)\b")
 # The scheduled run's sessions (/cenk-jobs:schedule) are coordinators too: never a piece of the work.
 RUN_TITLE = re.compile(r"(?i)^job search: (weekday|daily) run\b")
 # 0.94.1: the coordinator's title is only the fallback, with no coordinator recorded by id (role=coordinator).
@@ -192,9 +189,10 @@ def facts(session, by_id, pipeline, today):
 
 def step_urgent(step, today, tomorrow):
     """Whether a hiring step not done is an Urgent row in Do now (export_dashboard.py's step rows): coming, not only
-    proposed, a deadline or a task by its name, and its due (else its date) today or tomorrow."""
+    proposed, a deadline or a task by its kind (0.96.0, trackerlib.TASK_STEPS), and its due (else its date) today or
+    tomorrow."""
     date, due = str(step.get("date") or "")[:10], str(step.get("due") or "")[:10]
-    if step.get("proposed") or max(date, due) < today or not (due or TASKLIKE.search(str(step.get("name") or ""))):
+    if step.get("proposed") or max(date, due) < today or not (due or step.get("kind") in TASK_STEPS):
         return False
     return today <= (due or date) <= tomorrow
 

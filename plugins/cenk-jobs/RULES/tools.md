@@ -22,7 +22,7 @@ folder>/job-search.env"`.
   `PIPELINE`: step (add, done, cancel, not-held, answered, set), outcome. 0.88.0: `step <id> not-held <n>` (a past
   step that never took place; the newest of done, cancelled, not held stands), `answered <n> link|form|portal|mail`,
   `add ... proposed=yes` with no date, `event=<id>`, `set <n> <key>=` (empty: the key out); a first step at an
-  employer with no full check prints it and adds the to-do "Claude: full employer check before the step". From
+  employer with no full check prints it and adds Claude's to-do "full employer check before the step". From
   0.68.0: queue --plan (the batch's pending jobs become to-apply), sent (`sent <id> cv=<variant> letter=<path|none>
   "<what was sent>"`: set submitted's row), signed-in (`signed-in "<site>"`: the login row signed-in, its waiting
   jobs back to the status they waited from, their to-dos naming the site gone).
@@ -161,10 +161,11 @@ folder>/job-search.env"`.
   (`references/migrate.md`): the dry run writes `map.tsv`, `files.tsv`, `links.tsv` in `<records>/move-folders/` and
   prints counts, never a name; `--apply` only on the person's yes. Example: `folders: moved 15, merged 1, in place 0;
   files 58 before, 58 after; folder keys 16 (2 archived)`.
-- `export_dashboard.py`: the dashboard's files, what to upload and the `check:` lines (`--check`: the ones new
+- `pages.py render <out dir> [--calendar <file>]`: both pages from the records, one `publish:` or `unchanged:`
+  line each; `pages.py published <out dir> <page>... [url=<link>]` after a publish (RULES/run.md, "Dashboard").
+- `export_dashboard.py`: the dashboard's data files and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
-  line every time; `--check --all`: every one; `--uploaded`, also a page once written: `index.html`, `questions-page`;
-  `--calendar <file>`: the calendar tool's answer as
+  line every time; `--check --all`: every one; `--calendar <file>`: the calendar tool's answer as
   it came, or one line an event). It reads the records and the folders' `index.json`; with no index, the
   folders' `overview.md` as before. Example: a job added since the last build is a row with no folder.
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call; the step's folder by `index.json`, else

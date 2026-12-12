@@ -17,6 +17,14 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
 - One verdict (0.85.0): `employer.py one-verdict`, a dry run; show its lines; `--apply` on the person's yes (it backs
   both files up). A listed `differ` or `one entry` needs their `decide "<name>" <exclude|allow>`; a listed `override`:
   the override out of TRACKER_SETTINGS, one `track.py sync`, then that decide (nothing is recorded for an override).
+- Records 2 (0.96.0, either layout): `migrate_records.py --env <env> --records-2`, a dry run of counts and job ids;
+  `--apply --session <own id>` writes, with a `.bak-<date>` of each file it changes, then `sessions.py unlock <own
+  id>`. It moves the live records to the fields the pages read: a to-do's kind (`info` or none: `todo`) and owner
+  (`Claude: ...`: owner claude), each step's kind (its listed `other` ones set by hand), a rejection that says the
+  role closed to `closed`, a signed-in login whose note asks a sign-in to `needs-sign-in` (the dry run lists those
+  login ids: name each to the person before the yes). Run in the first turn
+  after the update, on the person's yes; then the pages' refresh, which publishes the new dashboard (its link to
+  the person) and the Questions page; the page's old `questions` and `status` documents are deleted once.
 - One folder a job (0.87.0, after the move): the person's own step. A backup of `APPLICATIONS_DIR` and the records
   first, Drive's sync paused; `move_folders.py --env <env>` (the dry run); show the person its counts; `--cases`, and
   a line a case in `<records>/move-folders/decisions.tsv` with their reason (tab-separated: `J7 notes.md keep-both

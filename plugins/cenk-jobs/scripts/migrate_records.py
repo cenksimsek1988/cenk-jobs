@@ -66,6 +66,21 @@ CENK_MIGRATE_STOP=<step> (a test hook, read by this script only): the run stops 
 tracker's rename.
 Example: `migrate_records.py --env C:/t/m1/job-search.env --to C:/t/mig-1`, then the same with --apply --session
 local_ab12.
+
+python -I migrate_records.py --env <job-search.env> --records-2 [--apply --session <the coordinator's session id>]
+    0.96.0, on either layout: the live records to the strict fields the pages read, so no reader looks at words.
+    Alone, the dry run: what would change, counts and job ids only, nothing written. With --apply (under the
+    coordinator's lock): a .bak-<date> byte copy of each file it changes, then the changes through the records'
+    scripts' own saves (STALE: exit 3, run it again); a second run changes nothing. The changes:
+      a to-do of kind "info" or none: todo; a to-do whose text starts "Claude:" (trackerlib.CLAUDE_PREFIX): owner
+      claude, the prefix cut;
+      a hiring step with no kind: its kind from its name (trackerlib.step_kind_of); "other" (no word matched) is
+      listed by job and step;
+      a sent job recorded rejected whose reason says the role closed or was filled (trackerlib.CLOSED_WORDS): closed;
+      a login row connected or signed in whose note asks for a sign-in or an account (loginlib.asks_sign_in):
+      needs-sign-in (logins.py set, its note kept).
+    Archived jobs are ended and stay as they are. Example: --records-2, then the same with --apply --session
+    local_ab12.
 """
 import collections
 import contextlib
@@ -1343,10 +1358,105 @@ def finish(records, marker, marker_path):
     return name
 
 
+def records_2_changes(env, st):
+    """The --records-2 changes, made on the store's rows and a pipeline it read, nothing saved: (pipeline, jobs
+    changed, steps changed, logins, login ids to set, counts, steps listed as other). check_setup.py counts them."""
+    pipeline = st.pipeline()
+    jobs_changed, steps_changed, listed = set(), set(), []
+    counts = collections.Counter()
+    for job_id in dict.fromkeys(j["id"] for j in st.jobs() if j.get("id") and j.get("todo")):
+        row = st.find(job_id)[1]  # the writer's row: st.save writes what is changed on it (track.py todo's road)
+        for t in row.get("todo") or []:
+            if not isinstance(t, dict):
+                continue
+            if t.get("kind") in (None, "", "info"):
+                counts["to-do kind todo"] += 1
+                t["kind"] = "todo"
+                jobs_changed.add(row["id"])
+            hit = tl.CLAUDE_PREFIX.match(str(t.get("text") or ""))
+            if hit and t.get("owner") != "claude":
+                counts["to-do owner claude"] += 1
+                t.update(owner="claude", text=t["text"][hit.end():].strip() or t["text"])
+                jobs_changed.add(row["id"])
+    for pid, entry in pipeline.items():
+        if not isinstance(entry, dict):
+            continue
+        for n, step in enumerate(entry.get("steps") or [], 1):
+            if isinstance(step, dict) and not step.get("kind"):
+                step["kind"] = tl.step_kind_of(step.get("name"))
+                counts["step kind"] += 1
+                steps_changed.add(pid)
+                if step["kind"] == "other":
+                    listed.append(f"{pid} step {n}")
+        older = entry.get("rejected") if isinstance(entry.get("rejected"), dict) else {}
+        reason = str(entry.get("reason") or older.get("reason") or "")
+        if entry.get("stage") == "rejected" and tl.CLOSED_WORDS.search(reason):
+            entry["stage"] = "closed"
+            counts["rejected to closed"] += 1
+            steps_changed.add(pid)
+    try:
+        logins, _ = recordlib.load(env, "logins", {"logins": []})
+    except (OSError, ValueError) as e:  # NotObject is a ValueError
+        raise SystemExit(f"LOGINS cannot be read ({type(e).__name__}): fix or restore it, then run again. "
+                         "Nothing written.") from None
+    signs = [r["id"] for r in logins.get("logins") or [] if isinstance(r, dict) and r.get("id")
+             and r.get("status") in ("connected", "signed-in") and loginlib.asks_sign_in(r.get("note"))]
+    counts["login needs-sign-in"] = len(signs)
+    return pipeline, jobs_changed, steps_changed, logins, signs, counts, listed
+
+
+def records_2(env, apply_it, sid):
+    """The --records-2 step (0.96.0): the dry run, or with apply_it the changes; returns the exit code."""
+    day = today()
+    if apply_it:
+        take_lock(env, sid)
+    st = jobstore.open(env, write=SCRIPT)
+    tracker_paths = st.files(("tracker",))
+    pipeline, jobs_changed, steps_changed, logins, signs, counts, listed = records_2_changes(env, st)
+    print("records 2: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items()) if v) or "nothing to change"))
+    if signs:
+        print(f"login needs-sign-in (its note asks a sign-in; check each before --apply): {', '.join(signs)}")
+    if listed:
+        print(f"step kind other (no word of its name matched; set it with track.py step <id> set <n> kind=...): "
+              f"{', '.join(listed)}")
+    if not apply_it or not any(counts.values()):
+        if not apply_it and any(counts.values()):
+            print("dry run: nothing written -> the same with --apply --session <the coordinator's session id>")
+        return 0
+    baks = []
+    details = [f for job_id in sorted(jobs_changed | steps_changed) for f in st.files(job_id=job_id)]
+    for path in dict.fromkeys(tracker_paths + details + st.files(("pipeline",))
+                              + ([recordlib.path(env, "logins")] if signs else [])):
+        if os.path.isfile(path):
+            raw, name = read_bytes(path), free_name(path, day)
+            with open(name, "xb") as fh:  # a new name: never written over
+                fh.write(raw)
+            if read_bytes(name) != raw:
+                sys.exit(f"migrate: {shown(env, name)} read back differs from {shown(env, path)}: nothing written")
+            baks.append(shown(env, name))
+    if jobs_changed:
+        st.save(sorted(jobs_changed))
+    if steps_changed:
+        st.save_pipeline(pipeline, sorted(steps_changed))
+    for login_id in signs:
+        row = next(r for r in logins["logins"] if r.get("id") == login_id)
+        res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logins.py"), "set",
+                                       login_id, "needs-sign-in", str(row.get("note") or ""), "--env", env.file),
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode:
+            print(f"records 2: {login_id} not set ({((res.stderr or '').strip().splitlines() or ['no output'])[-1]}); "
+                  f"the rest written; backups: {', '.join(baks) or 'none'} -> set it by hand, then run it again")
+            print(tl.PAGES_BEHIND)
+            return 1
+    print(f"records 2: written; backups: {', '.join(baks) or 'none'}")
+    print(tl.PAGES_BEHIND)
+    return 0
+
+
 def main():
     cli.helped(__doc__, __file__)
     args = sys.argv[1:]
-    known = ("--env", "--to", "--keep", "--apply", "--session")
+    known = ("--env", "--to", "--keep", "--apply", "--session", "--records-2")
     values = {}
     rest = []
     i = 0
@@ -1372,6 +1482,11 @@ def main():
     if not os.path.isfile(path):
         sys.exit(f"migrate: no {jsenv.ENV_NAME} at {path}")
     env = jsenv.Env(path)
+    if "--records-2" in rest:
+        if "--to" in values or "--keep" in rest or ("--apply" in rest) != bool(values.get("--session")):
+            sys.exit("migrate: --records-2 alone is the dry run; --records-2 --apply --session <the coordinator's "
+                     "session id> writes")
+        sys.exit(records_2(env, "--apply" in rest, values.get("--session")))
     if "--apply" in rest:
         if "--to" in values or "--keep" in rest:
             sys.exit("migrate: --apply takes no --to or --keep (its copy is its own, deleted after step 2)")

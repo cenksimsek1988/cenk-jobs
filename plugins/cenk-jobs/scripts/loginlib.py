@@ -36,6 +36,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recordlib  # noqa: E402
 from trackerlib import BOARD_NAME, job_urls, login_of, made_by_sync, site_key, workday_host  # noqa: E402
 
+# 0.96.0: a row's state is its status alone. A note that asks the person to sign in or to make an account contradicts
+# a row that reads connected or signed in: logins.py set refuses it, and migrate_records.py --records-2 sets an older
+# one needs-sign-in. No reader looks at the note. Example: signed-in with "sign in again on Monday": refused.
+ASKS_SIGN_IN = re.compile(r"(?i)\b(sign[ -]?in|log[ -]?in|sign[ -]?up|register|(create|make|open)\b.{0,20}\baccount)\b")
+NOT_ASKING = re.compile(r"(?i)\b(signed[ -]in|logged[ -]in|no (sign[ -]?in|account|login))\b")
+
+
+def asks_sign_in(note):
+    return bool(ASKS_SIGN_IN.search(NOT_ASKING.sub("", note or "")))
+
 VERSIONS = (1, 2)
 RAISE = object()  # absent=RAISE: a file with no "logins" list ends in one line, exit 1 (logins.py)
 UNKNOWN = object()  # what a jobs function gives when it cannot read the jobs: every listed job counts as waiting

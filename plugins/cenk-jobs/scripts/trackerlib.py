@@ -380,6 +380,42 @@ def waits_on_person(status):
 
 # A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now).
 TODO_KINDS = recordlib.vocabulary("tracker", "todo_kind")
+TODO_OWNERS = recordlib.vocabulary("tracker", "todo_owner")  # 0.96.0: whose the to-do is; person when absent
+STEP_KINDS = recordlib.vocabulary("tracker", "step_kind")  # 0.96.0: a hiring step's kind, a field
+TASK_STEPS = ("task", "test", "ai-interview")  # the kinds that are tasks: a deadline, a Do now row when coming
+# The kind track.py step add gives a step written with no kind=, and migrate_records.py --records-2 an older step: by
+# whole words of its name, the first that matches. No reader looks at the name. Example: "AI interview" ->
+# ai-interview, "Online assessment" -> test, "Take-home task" -> task, "Platform architecture interview" ->
+# interview, "Offer call" -> offer.
+_STEP_WORDS = (("ai-interview", re.compile(r"(?i)\bai interview\b")),
+               ("offer", re.compile(r"(?i)\boffers?\b")),
+               ("test", re.compile(r"(?i)\b(?:tests?|assessments?|questionnaires?)\b")),
+               ("task", re.compile(r"(?i)\b(?:tasks?|assignments?|forms?|challenges?|take-home|video interview)\b")),
+               ("interview", re.compile(r"(?i)\binterviews?\b")),
+               ("call", re.compile(r"(?i)\b(?:calls?|phone|screen(?:ing)?|chat)\b")))
+
+
+def step_kind_of(name):
+    """The kind of a step named so (see _STEP_WORDS), "other" when no word matches."""
+    return next((kind for kind, words in _STEP_WORDS if words.search(str(name or ""))), "other")
+
+
+# 0.96.0: a rejection's reason that says the role itself ended is "closed" (RULES/hiring-steps.md, Outcomes): track.py
+# outcome refuses it as rejected, and migrate_records.py --records-2 moves an older one to closed. No reader looks at
+# the words. Example: "the position has been filled".
+CLOSED_WORDS = re.compile(r"(?i)\b(?:filled|no longer (?:open|available|hiring)|(?:position|role|posting|vacancy|job)"
+                          r" (?:has been |was |is )?(?:closed|cancell?ed|withdrawn|put on hold|on hold|paused))\b")
+
+
+# 0.96.0: a to-do text written as Claude's own ("Claude: score the fit"): refused by track.py todo add, and moved to
+# owner claude by migrate_records.py --records-2. No reader looks at the words.
+CLAUDE_PREFIX = re.compile(r"(?i)^\s*claude\s*:\s*")
+
+
+def todo_text(todo):
+    """A to-do's text without an older "Claude:" prefix (records 2 cuts it): Claude's own to-dos are found by their
+    text before and after the migration. Example: "Claude: calendar event for step 2" is "calendar event for step 2"."""
+    return CLAUDE_PREFIX.sub("", str(todo.get("text") or "")) if isinstance(todo, dict) else ""
 ENDED_STATUS = STATUS_GROUPS["ended"]  # tracker statuses: over before it was sent
 # Every tracker status the plugin knows; another one (an older "needs-<name>") is a records.py check shape line.
 STATUSES = recordlib.vocabulary("tracker", "status")
@@ -707,8 +743,9 @@ def step_closed(step):
 # "screened" date when the check completed (a clean screen, or a second check after it); one at most this many days
 # old counts, else the check runs again (approved 20 Nov 2026). workflow_args.py --screen and track.py step read it.
 SCREEN_AGE_DAYS = 90
-FULL_CHECK_TODO = "Claude: full employer check before the step"  # the Claude to-do of a first step (0.88.0)
-EVENT_TODO = "Claude: calendar event for step {n}"  # a confirmed step with no event (run.py checks; step set event=)
+# Claude's own to-dos, owner claude (0.96.0: the text holds no "Claude:"; records 2 cuts it from an older one).
+FULL_CHECK_TODO = "full employer check before the step"  # the Claude to-do of a first step (0.88.0)
+EVENT_TODO = "calendar event for step {n}"  # a confirmed step with no event (run.py checks; step set event=)
 
 
 def screened_on(tracker, name):

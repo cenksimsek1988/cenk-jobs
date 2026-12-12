@@ -533,6 +533,15 @@ if os.path.isdir(handoffs):
            f"{len(other)} other ({', '.join(other[:SHOWN])}{' ...' if len(other) > SHOWN else ''}): move each out of "
            "handoffs/, which the coordinator reads whole at every hand-off check; example: a folder old-reports/ to "
            "the main folder's archive/" if other else "")
+# Records 2 (0.96.0): live records still to move to the fields the pages read.
+try:
+    import migrate_records  # noqa: E402
+    changes = sum(migrate_records.records_2_changes(env, jobstore.open(env))[5].values())
+except (SystemExit,) + jobstore.UNREADABLE:  # a records' fault has its own line above
+    changes = 0
+report("WARN" if changes else "OK", "Records 2 (the fields the pages read, 0.96.0)",
+       f"{changes} change(s) left: run migrate_records.py --records-2, then with --apply on the person's yes "
+       "(references/migrate.md)" if changes else "")
 # The dashboard always exists: a run that finds no link creates it (RULES.md, "Dashboard").
 report("OK" if env.get("DASHBOARD_URL") else "FAIL", "Dashboard",
        env.get("DASHBOARD_URL") or "not created yet: create it now, then offer to pin it")

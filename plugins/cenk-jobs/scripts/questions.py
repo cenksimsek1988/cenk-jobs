@@ -59,7 +59,7 @@ python -I questions.py sha <file>|-
     "To:", "Cc:", "Bcc:", "Subject:" and "Attachments:" (file names, in order), a blank line, then the body, so a
     changed recipient or file changes the hash too. Mail runs it when it adds the task and again before it sends; a
     different hash: not sent
-python -I questions.py build <out dir> [--page <dir>]
+python -I questions.py build <out dir>
     the page's files: <out dir>/questions/<id>.json for each open question and each one done in the last 7 days
     (with its note), and <out dir>/status/run.json (at and summary: when an answer was last recorded, and what;
     checked: the time of this build; open: how many questions wait). First adds the
@@ -71,9 +71,8 @@ python -I questions.py build <out dir> [--page <dir>]
     A dropped question shows under Done for 7 days, like a closed one. 0.89.0: a sign-in or sign-up task item ends so
     too; an open one of a job whose posting ends (the job's ends) is first, the soonest end first, its text naming
     the end in the computer's zone: "Sign in to Acme's portal: posting ends today 20:00", marked urgent on the page
-    within 24 hours of the end. --page <dir>: the page's questions as an ArtifactData list saved there
-    (<dir>/questions/*.json): prints the ids to delete on the page (done or dropped more than 7 days ago). Each build
-    records a fingerprint of the files it writes.
+    within 24 hours of the end. Each build records a fingerprint of the files it writes. pages.py render runs it and
+    inlines its files in the page (0.96.0): the page's store holds only the answers.
 python -I questions.py build --check
     writes nothing: "the Questions page is behind the records: <n> file(s)" when a build now would write other
     files than the last build did, else "the Questions page is up to date" (export_dashboard.py --check prints it)
@@ -676,11 +675,9 @@ elif args[0] == "build":
     if len(args) < 2:
         sys.exit(cli.usage(__doc__, __file__))
     check = args[1] == "--check"
-    out_dir, page_dir = (None if check else args[1]), None
-    if "--page" in args:
-        if args.index("--page") + 1 >= len(args):
-            sys.exit(cli.usage(__doc__, __file__))
-        page_dir = args[args.index("--page") + 1]
+    out_dir = None if check else args[1]
+    if len(args) != 2:
+        sys.exit(cli.usage(__doc__, __file__))
     tracker = ST.tracker(scope="all")  # a question's ended job keeps its label, archived too (0.78.0)
     pipeline = ST.pipeline("all")
     jobs = labels(tracker)
@@ -768,11 +765,11 @@ elif args[0] == "build":
     if check:
         before = (data.get("page") or {}).get("docs")
         if before is None:
-            print("the Questions page has no build record -> questions.py build <dir> --page <dir>, then write the page")
+            print("the Questions page has no build record -> pages.py render <out dir>, then publish it")
         else:
             behind = sorted(k for k in set(before) | set(digests) if before.get(k) != digests.get(k))
-            print(f"the Questions page is behind the records: {len(behind)} file(s) -> questions.py build <dir> "
-                  "--page <dir>, then write the page" if behind else "the Questions page is up to date")
+            print(f"the Questions page is behind the records: {len(behind)} file(s) -> pages.py render <out dir>, "
+                  "then publish it" if behind else "the Questions page is up to date")
         sys.exit(0)
     data["page"] = {"built": now, "docs": digests}
     save_questions()
@@ -787,9 +784,6 @@ elif args[0] == "build":
     shown = list(docs)
     print(f"{len(open_ids)} open and {len(shown) - len(open_ids)} done questions -> {os.path.join(out_dir, 'questions')}")
     print("on the page:", " ".join(shown))
-    if page_dir:
-        on_page = [os.path.basename(p)[:-5] for p in glob.glob(os.path.join(page_dir, "questions", "*.json"))]
-        print("delete on the page:", " ".join(sorted(set(on_page) - set(shown))) or "none")
 
 else:  # record, answer
     if len(args) < (3 if args[0] == "answer" else 2):
@@ -1149,6 +1143,6 @@ else:  # record, answer
         if read_first or not quiet:
             print("read first (record each plain answer with answer, spelling and grammar fixed; reply to a question):")
             print("\n".join(read_first) or "none")
-        print("next, in this turn: questions.py build <dir> --page <dir> and write the page; until then it shows "
-              "these questions as open")
+        print("next, in this turn: pages.py render <out dir> and publish it; until then the page shows these "
+              "questions as open")
         print(PAGES_BEHIND)

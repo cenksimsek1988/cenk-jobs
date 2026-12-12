@@ -128,6 +128,10 @@ textarea { min-height: 7rem; resize: vertical; }
 (function () {
   const $ = (id) => document.getElementById(id);
   const state = { questions: [], answers: {}, status: null, sentAt: '', loaded: { q: false, a: false } };
+  let unread = '';  // why the inlined questions could not be read: named on the page, never a silent empty page
+  const inlined = (() => {
+    try { return JSON.parse($('ja-data').textContent); } catch (e) { console.error(e); unread = e.message; return {}; }
+  })();
   const KEEP_DONE_DAYS = 7;  // questions.py KEEP_DONE_DAYS: a handled question stays under Done this long
   let db = null;
   let comments = null;
@@ -453,20 +457,19 @@ textarea { min-height: 7rem; resize: vertical; }
   }
 
   async function start() {
-    const timer = setTimeout(() => notice('The questions can’t be reached yet. Check your connection; the page keeps trying.'), 10000);
+    // 0.96.0: the questions and the status come inlined in the page (pages.py render); only answers are in the store.
+    state.questions = (inlined.questions || []).slice();
+    state.status = inlined.status || null;
+    state.loaded.q = true;
+    render();
+    if (unread) {
+      notice('The questions on this page could not be read (' + unread + '). Ask Claude to refresh the pages.');
+    }
     try { db = window.claude && (await window.claude.use('db')); } catch (e) { db = null; }
     if (!db) {
-      clearTimeout(timer);
-      $('tally').textContent = '';
-      notice('Open this page signed in to claude.ai to see and answer your questions.');
+      if (!unread) notice('Open this page signed in to claude.ai to answer your questions.');
       return;
     }
-    db.collection('questions').onSnapshot((snap) => {
-      state.questions = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
-      state.loaded.q = true;
-      if (!snap.metadata.fromCache) { clearTimeout(timer); notice(''); }
-      render();
-    }, (e) => { clearTimeout(timer); notice('The questions could not be loaded: ' + ((e && e.message) || 'unknown error') + '.'); });
     db.collection('answers').onSnapshot((snap) => {
       const map = {};
       snap.docs.forEach((d) => { map[d.id] = d.data(); });
@@ -474,8 +477,6 @@ textarea { min-height: 7rem; resize: vertical; }
       state.loaded.a = true;
       render();
     }, () => {});
-    db.collection('status').doc('run').onSnapshot((d) => { state.status = d.exists ? d.data() : null; render(); },
-      (e) => notice('When Claude last handled this page could not be loaded: ' + ((e && e.message) || 'unknown error') + '.'));
     try { comments = window.claude && (await window.claude.use('comments')); } catch (e) { comments = null; }
     $('send').addEventListener('click', sendAll);
     refreshSend();

@@ -108,6 +108,7 @@
       "type": "object",
       "properties": {
         "kind": {"$ref": "#/$defs/todo_kind"},
+        "owner": {"$ref": "tracker.schema.json#/$defs/todo_owner"},
         "text": {"type": "string"},
         "since": {"$ref": "#/$defs/date"},
         "due": {"$ref": "#/$defs/date"},
@@ -152,6 +153,7 @@
       "properties": {
         "n": {"type": "integer", "description": "the step's position, 1, 2, ..."},
         "name": {"type": "string"},
+        "kind": {"$ref": "tracker.schema.json#/$defs/step_kind"},
         "date": {"$ref": "#/$defs/day"},
         "time": {"type": "string"},
         "due": {"$ref": "#/$defs/day"},

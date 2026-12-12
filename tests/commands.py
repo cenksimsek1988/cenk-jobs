@@ -370,6 +370,10 @@ ROWS = [
     R("export_dashboard.py", ["{W}"], REC + (L, Q, SE, EC, SR, UL, IX)),
     R("export_dashboard.py", ["--check"], REC + (L, Q, SE, EC, SR, UL, IX, "apply/dashboard-checks.json"),
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
+    # pages.py (0.96.0): both pages rendered from the records (+ its questions.py build, a child); published records
+    R("pages.py", ["render", "{W}"], REC + (L, Q, SE, EC, SR, UL, IX), w=True),  # pages.json, dashboard-calendar.json: none yet
+    R("pages.py", ["published", "{W}", "dashboard"], (), x=1, d=None,
+      why="no render in that folder: one line, nothing recorded"),
     R("fetch_jd.py", ["J1", "--text", "{H}/in/posting.md"], (T, IX, "in/posting.md"), f=2),
     R("fetch_jd.py", ["--missing", "{H}/in/search.json"], (T, "in/search.json"), f=1, c=""),  # 0.88.0
     R("fx.py", ["60000", "EUR", "USD", "--per", "year", "--rates", "{H}/in/rates.xml"], ("in/rates.xml",), n=0, f=6,
@@ -378,6 +382,7 @@ ROWS = [
     R("make_letter_pdf.py", ["--company", "Acme Corp", "--role", "Engineer", "--body", "{H}/in/posting.md"], (MR,),
       skip="needs Chrome: it prints the letter with headless Chrome"),
     R("migrate_records.py", ["--to", "{W}/migrated"], REC + (L, Q, SE, EC, SR), old=True),
+    R("migrate_records.py", ["--records-2"], REC + (L,), c="", d=None),  # 0.96.0: the dry run, nothing written
     # move_folders.py (0.87.0): the dry run, --cases, --apply; each refused on the old layout in one line
     R("move_folders.py", [], REC + ("job-applications/", "apply/", "in/", "career-records/"), x={"old": 1},
       bare=False, why="the old layout: one line (migrate it first), nothing written; on the new, the dry run"),
@@ -1551,8 +1556,8 @@ JSON_LOADS = [  # json.load or json.loads with no try around it that catches Val
     ("loginlib.py", "top = json.loads(raw.decode(\"utf-8-sig\"))  # as recordlib.load parsed it",
      "bytes recordlib.load has parsed already"),
     ("export_dashboard.py", "events = events_in(json.loads(raw))", "calendar_file: its caller names the file"),
-    ("export_dashboard.py", "return digest(os.path.basename(path), json.load(fh))",
-     "digest_file: the export's own files; --uploaded names a fault"),
+    ("pages.py", "qs.append(dict(json.load(fh), id=name[:-5]))", "questions.py build's own files, just written"),
+    ("pages.py", "status = json.load(fh)", "questions.py build's own file, just written"),
     ("employer_lookup.py", "saved = json.load(fh)", "a saved web answer of --from: main names a fault of a name"),
     ("variants.py", "return path, [json.loads(line.decode(\"utf-8\")) for line in lines]",
      "usage_rows strict: raises by its contract (run.py start names it)"),

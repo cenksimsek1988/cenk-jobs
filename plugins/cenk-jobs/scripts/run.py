@@ -68,9 +68,9 @@ python -I run.py turn <session id>
     14k)": the median W of that transcript's last 10 requests and of its first 10 (W as token_report.py counts
     it), left out when it holds no request. No transcript with the coordinator's title: "context: no coordinator
     transcript".
-    "pages: current", or "pages: behind (index.json actions.json; Questions page: 2 file(s))" (a Questions page
-    never built: "Questions page: no build record"; 0.91.0, a page on another template: "dashboard page: not the
-    plugin's template"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
+    "pages: current", or "pages: behind (dashboard page: behind the records; Questions page: 2 file(s))" (a
+    Questions page never built: "Questions page: no build record"; 0.96.0, a dashboard not rendered by pages.py yet:
+    "dashboard page: not a 0.96.0 page yet"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
     --check: its own counts, the page lines and the connector line among them), then each check line it printed
     that names no page. Its "connectors not checked" line is left out: the run's setup check reads the connectors.
 python -I run.py finish <session id> ok|failed|stopped
@@ -85,7 +85,7 @@ python -I run.py finish <session id> ok|failed|stopped
     this run's), but no hand-off and no unlock: last "lock not held: no hand-off written; usage report: <word>", exit
     1. A sweep that did anything, in one line, its counts then its ids: "archived: 7 jobs (B1, D1, ...); prep files
     removed: 3 (B1, D1, D2)"; its other lines as they are. A job whose first hiring step's full employer check is
-    still open (its to-do "Claude: full employer check before the step") is one problem of the run (0.88.0); one done
+    still open (its to-do "full employer check before the step", owner claude) is one problem of the run (0.88.0); one done
     since is cleared, at a second finish of the run too. Before
     the last line the run's problems: "problems: 2",
     then one line each, oldest first, "- <step>: <what happened> -> <what the person can do>" ("->" only with a do);
@@ -158,7 +158,7 @@ import recordlib  # noqa: E402  (shown: a file's name relative to the main folde
 from export_dashboard import EVERY_CALL  # noqa: E402
 from variants import RUN_HOURS  # noqa: E402  (a start this old with no end row did not finish)
 from records import no_event, run_script, said  # noqa: E402
-from trackerlib import CAPS, EVENT_TODO, FULL_CHECK_TODO, PAGES_BEHIND, no_pay  # noqa: E402
+from trackerlib import CAPS, EVENT_TODO, FULL_CHECK_TODO, PAGES_BEHIND, no_pay, todo_text  # noqa: E402
 import variants  # noqa: E402
 from variants import usage_rows  # noqa: E402
 import cli  # noqa: E402
@@ -203,13 +203,12 @@ COUNT = re.compile(r"check: \d+ mismatches \((\d+) new, (\d+) unchanged\)")
 # "archive: 3 prep file(s) of archived jobs removed, each line read back equal: B1, D1, D2".
 SWEPT = re.compile(r"archive: (\d+) (?:job\(s\) (moved)(?: \(([^)]*)\))?|prep file\(s\) of archived jobs "
                    r"(removed)(?:, [^:]*: (.*))?)")
-PAGE = "check: the page is behind the records: "
 MOVED = re.compile(r"\S+: (pending|no-answer) -> ")  # track.py no-answer's line of a job it moved (0.86.0)
 ENDED = re.compile(r"\S+: closed: the posting ended ")  # track.py ends' line of a job it closed (0.89.0)
-# Then "is behind the records: 2 file(s) -> ...", "has no build record -> ...", or (0.91.0) "is not the plugin's
-# template -> ...".
+# Then "is behind the records: 2 file(s) -> ...", "has no build record -> ...", "was rendered and not published ->
+# ..." (0.96.0).
 QUESTIONS_PAGE = "check: the Questions page "
-DASHBOARD_PAGE = "check: the dashboard page "  # 0.91.0: "is not the plugin's template -> ..."
+DASHBOARD_PAGE = "check: the dashboard page "  # 0.96.0: "is behind the records -> ...", "is not a 0.96.0 page yet"
 
 
 def limit_of(script):
@@ -702,7 +701,7 @@ def turn(env):
         failed(env, "export_dashboard.py", "--check", res)
         return 0
     # A page line without the command it ends with: the files behind, then what the Questions page lacks.
-    behind = [ln[len(PAGE):].split(" -> ")[0] for ln in out if ln.startswith(PAGE)]
+    behind = []
     for ln in out:
         for prefix, label in ((DASHBOARD_PAGE, "dashboard page: "), (QUESTIONS_PAGE, "Questions page: ")):
             if ln.startswith(prefix):
@@ -712,7 +711,7 @@ def turn(env):
     print("pages: " + (f"behind ({'; '.join(behind)})" if behind else "current"))
     print(f"checks: {count.group(1)} new, {count.group(2)} unchanged")
     # Left out: the page lines (above), and the lines the check prints at every call (the connectors: a run's own).
-    skipped = (PAGE, QUESTIONS_PAGE, DASHBOARD_PAGE) + tuple("check: " + words for words in EVERY_CALL)
+    skipped = (QUESTIONS_PAGE, DASHBOARD_PAGE) + tuple("check: " + words for words in EVERY_CALL)
     for ln in out[:-1]:
         if not ln.startswith(skipped):
             print(no_pay(ln))
@@ -843,7 +842,7 @@ def own_todos(env, job_id):
         print(hide(env, f"run.py: the to-dos of {job_id} not read ({said}): a to-do may be added twice"),
               file=sys.stderr)
         return set()
-    return {t.get("text") for t in job.get("todo") or [] if isinstance(t, dict)}
+    return {todo_text(t) for t in job.get("todo") or [] if isinstance(t, dict)}
 
 
 def place(env, job, text, question="", detail="", options="", link="", task=""):
@@ -1021,7 +1020,7 @@ def calendar_checks(env, sid):
                      fix, key=keys[-1])
         todo = EVENT_TODO.format(n=n)
         if todo not in own_todos(env, pid):
-            res = call(env, "track.py", "todo", pid, "add", "todo", todo)
+            res = call(env, "track.py", "todo", pid, "add", "todo", todo, "owner=claude")
             if res.returncode:
                 failed(env, "track.py", f"todo {pid} add", res)
     clear_gone(env, "calendar", "calendar: ", keys)

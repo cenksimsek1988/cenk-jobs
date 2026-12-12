@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+/* The page tokens the dashboard's page code reads (0.96.0: a plain page, no Data type runtime). */
+:root {
+  --font-anthropic-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-anthropic-serif: Georgia, "Times New Roman", serif;
+  --cds-font-size-caption: 12px; --cds-font-size-title: 16px; --cds-font-size-heading: 22px;
+  --cds-font-weight-medium: 500; --cds-dur-slow: 240ms; --cds-radius: 8px;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 12px; --cds-gap-lg: 20px;
+  --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 20px;
+  --color-bg: #ffffff; --color-panel: #f6f5f2; --color-fg: #1f1e1d; --color-fg-muted: #6b6a66;
+  --color-border-line: #e3e1db; --color-ok: #2f7d4f; --color-warn: #a86a00; --color-bad: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --color-bg: #1f1e1d; --color-panel: #2a2927; --color-fg: #f2f0eb; --color-fg-muted: #a8a6a0;
+          --color-border-line: #3a3936; --color-ok: #6cc08b; --color-warn: #e0a640; --color-bad: #f08a80; }
+}
+body { margin: 0; padding: 16px; background: var(--color-bg); color: var(--color-fg);
+       font-family: var(--font-anthropic-sans); }
+</style>
+</head>
+<body>
+<script type="application/json" id="ja-data">{{DATA}}</script>
+<script>
+// The small runtime the dashboard's page code calls: its data inlined above by pages.py, never fetched.
+(() => {
+  const raw = JSON.parse(document.getElementById('ja-data').textContent);
+  const calcs = {}, loaders = {}, draws = {}, memo = {};
+  const ok = (data) => ({status: 'ok', data, columns: Array.isArray(data) && data[0] ? Object.keys(data[0]) : [],
+                         message: '', refreshing: false, truncated: false, meta: null});
+  const data = (id) => {
+    if (id in memo) return memo[id];
+    if (calcs[id]) {
+      const c = calcs[id];
+      memo[id] = ok(c.fn(...(c.inputs || []).map((i) => data(i).data)));
+    } else if (loaders[id]) {
+      memo[id] = ok(loaders[id].fn({answer: raw[id]}));
+    } else if (id in raw) {
+      memo[id] = ok(raw[id]);
+    } else {
+      return {status: 'missing', data: [], columns: [], message: 'no data: ' + id};
+    }
+    return memo[id];
+  };
+  const run = (name) => {
+    const fn = draws[name];
+    if (!fn) return;
+    document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => {
+      try { fn(el); } catch (e) { el.textContent = '—'; console.error(name, e); }
+    });
+  };
+  const pad = (n) => String(n).padStart(2, '0');
+  const format = (f) => (d) => f.replace(/%([YmdHM])/g, (m, k) => ({Y: d.getFullYear(), m: pad(d.getMonth() + 1),
+    d: pad(d.getDate()), H: pad(d.getHours()), M: pad(d.getMinutes())})[k]);
+  window.d3 = {timeFormat: format,
+               timeDay: {offset: (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; }}};
+  window.dash = {
+    data,
+    calc: (id, c) => { calcs[id] = c; },
+    loader: (id, l) => { loaders[id] = l; },
+    draw: (name, fn) => { if (fn) draws[name] = fn; run(name); },
+    onData: (fn) => fn(),
+    setLink: (id) => { try { history.replaceState(null, '', '#' + id); } catch (e) { /* a sandboxed frame */ } },
+    setParams: () => {}, params: () => ({}), resetParams: () => {}, refresh: () => {}, colors: [],
+  };
+})();
+</script>
+<div id="dash-root">
+{{BODY}}
+</div>
+</body>
+</html>

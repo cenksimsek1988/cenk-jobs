@@ -15,9 +15,13 @@ A part of `RULES.md`. Read to record an outcome, write a calendar event or handl
 
 `PIPELINE` changes only by `track.py outcome`, `step`, `received` and `no-answer`, which check and log each write
 (recordlib.py); a hand edit skips both. Examples: "the position has now been filled" is closed; "we will not
-move forward with you" is rejected. A `rejected` whose reason says filled, no longer open, or the position (role, posting, vacancy, job)
-closed, cancelled, withdrawn or on hold is a `check:` line of `export_dashboard.py`: `track.py outcome <id> closed
-<date>`.
+move forward with you" is rejected. `track.py outcome <id> rejected` refuses a reason that says filled, no longer
+open, or the position (role, posting, vacancy, job) closed, cancelled, withdrawn or on hold (0.96.0): that is
+`track.py outcome <id> closed <date>`.
+- Each step has a kind (0.96.0): `call`, `interview`, `task`, `test`, `ai-interview`, `offer` or `other`, which the
+  pages read. `track.py step <id> add ... kind=<kind>`; with no `kind=` the step takes it from its name once and
+  prints it. Example: `J1 step 2: Online assessment (test), 2026-12-22`; "Coffee" is `other`: set it with `step set
+  <n> kind=`.
 
 ## Calendar
 
@@ -30,14 +34,16 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
   Gmail link; the same two and the event's id go into the step: `track.py step <id> add name="Interview"
   date=<date> time=<HH:MM> link=<url> mail=<message id> event=<event id>` (or `step <id> set <n> event=...`).
   With `CALENDAR=auto`, `run.py checks` names each step with a confirmed date and time from today on and no event
-  recorded: a line, a problem of the run and the to-do "Claude: calendar event for step <n>", which `event=` takes
+  recorded: a line, a problem of the run and Claude's to-do "calendar event for step <n>", which `event=` takes
   out. Look the step up in the calendar by its link first and record that event's id; create one only when none
   holds it. Example: a call booked on 30 Nov, held on 1 Dec, never in the calendar.
 - An online interview without a video link: draft a request for it to the recruiter the day before (a draft).
 - Each run, compare the category's coming events with the records: `export_dashboard.py --check --calendar
   <events.json>` prints a `calendar:` line for each event of an ended job, each coming step with no event on its
   date and each time that differs. A line printed earlier the same day is not printed again; `--all` prints every
-  line. Example: `check: 6 mismatches (0 new, 6 unchanged)`. An event of an excluded or withdrawn employer,
+  line. Example: `check: 6 mismatches (0 new, 6 unchanged)`. An event is a job's only by its tag or by its id on a
+  step, never by a company in its title: one with neither is named (`calendar: <day> "<title>" names no job ->
+  ...`); record its id on the step. An event of an excluded or withdrawn employer,
   or an invitation the person declined that still has the color, is named to the person; after their yes, an event
   they own is deleted and an invitation loses its color. Example: Acme was excluded on 12 Nov; "Job search · Acme
   interview" on 18 Nov is named.

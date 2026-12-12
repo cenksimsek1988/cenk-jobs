@@ -93,7 +93,11 @@ python -I track.py end --file <file>                                      many i
 python -I track.py todo <id> add <kind> "<text>" [key=value ...]          add a to-do to a job (kinds: urgent, working,
                                                                            task, click, todo, waiting; keys: where=pc|phone,
                                                                            due=<date>, link, login, session=<session id>,
-                                                                           since=<date>, today when left out)
+                                                                           since=<date>, today when left out;
+                                                                           owner=person|claude, person when left out:
+                                                                           0.96.0, Claude's own work is owner=claude,
+                                                                           and a text that starts "Claude:" is
+                                                                           refused)
 python -I track.py todo <id> done <n>|all|kind=<kind>|session=<id>        remove to-dos: the one `list` numbers <n>, all,
                                                                            or every one of a kind or a session; when it
                                                                            removes nothing, it says where they are (the
@@ -115,6 +119,7 @@ python -I track.py wait <id> needs-person|needs-captcha|account-needed "<what>" 
                                                                            record takes both out with the answer
 python -I track.py step <id> add name="<step>" date=<YYYY-MM-DD> [time=<HH:MM[-HH:MM]>] [due=<date>] [with=<who>]
                      [how=<how>] [link=<url>] [mail=<message id>] [proposed=yes] [event=<calendar event id>]
+                     [kind=call|interview|task|test|ai-interview|offer|other]
                                                                            a hiring step into PIPELINE, numbered 1, 2,
                                                                            ... in the order added (date= or due= is
                                                                            needed; due alone: a task; proposed=yes
@@ -124,7 +129,7 @@ python -I track.py step <id> add name="<step>" date=<YYYY-MM-DD> [time=<HH:MM[-H
                                                                            no full check in 90 days (its company's
                                                                            "screened", which sync writes): one line
                                                                            naming workflow_args.py --screen, and the
-                                                                           to-do "Claude: full employer check before
+                                                                           to-do "full employer check before
                                                                            the step" on the job, once; sync takes it
                                                                            out when the check completes. A first step
                                                                            at an employer the person's rules warn
@@ -395,9 +400,12 @@ from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS
                         cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
 from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
-from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, screened_on, waited_from  # noqa: E402
+from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, screened_on, todo_text, waited_from  # noqa: E402
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
+from trackerlib import CLAUDE_PREFIX, TODO_OWNERS  # noqa: E402  (0.96.0: a to-do's owner is a field)
+from trackerlib import STEP_KINDS, step_kind_of  # noqa: E402  (0.96.0: a step's kind is a field)
+from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -529,11 +537,11 @@ def fields(pairs, event=False, command="track.py set"):
     return out
 
 
-TODO_KEYS = ("where", "due", "link", "login", "session", "since")
+TODO_KEYS = ("where", "due", "link", "login", "session", "since", "owner")
 
 
 def todo_line(n, item):
-    extra = [f"{k} {item[k]}" for k in ("since", "due", "where", "session", "login") if item.get(k)]
+    extra = [f"{k} {item[k]}" for k in ("since", "due", "where", "session", "login", "owner") if item.get(k)]
     return f"{n:2} {item.get('kind', 'todo'):8} {item.get('text', '')}" + (f"  [{', '.join(extra)}]" if extra else "")
 
 
@@ -552,6 +560,8 @@ def todo_command(row, action, rest):
             sys.exit(f"kind must be one of {', '.join(TODO_KINDS)}")
         if not text:
             sys.exit("a to-do needs its text")
+        if CLAUDE_PREFIX.match(text):  # 0.96.0: the owner is a field, never a word in the text
+            sys.exit('a to-do of Claude\'s own is owner=claude, its text without "Claude:": nothing written')
         item = {"kind": kind, "text": capped("to-do", text, False), "since": today}  # a wish: 120 (0.68.0)
         for pair in rest[2:]:
             key, eq, value = pair.partition("=")
@@ -561,6 +571,8 @@ def todo_command(row, action, rest):
                 sys.exit(f"{key} is a date, YYYY-MM-DD: got {value!r}")
             if key == "where" and value not in ("pc", "phone"):
                 sys.exit("where is pc or phone")
+            if key == "owner" and value not in TODO_OWNERS:
+                sys.exit(f"owner is {' or '.join(TODO_OWNERS)}")
             item[key] = value
         row["todo"] = todo + [item]
         print("added:", todo_line(len(todo) + 1, item))
@@ -575,9 +587,8 @@ def todo_command(row, action, rest):
         elif which.isdigit() and not todo:  # the to-dos are gone: nothing removed, the caller says where they went
             gone = []
         elif eq and key in ("kind", "session"):
-            # No kind, or an older "info", counts as todo (RULES/run.md).
-            gone = [t for t in todo if (t.get(key) or ("todo" if key == "kind" else "")) == value
-                    or (key == "kind" and value == "todo" and t.get("kind") == "info")]
+            # No kind counts as todo (RULES/run.md; 0.96.0: an older "info" is migrated to todo).
+            gone = [t for t in todo if (t.get(key) or ("todo" if key == "kind" else "")) == value]
         else:
             sys.exit(f"todo <id> done <n>|all|kind=<kind>|session=<id>: this job has {len(todo)} to-do(s)")
         left = [t for t in todo if not any(t is g for g in gone)]
@@ -1191,8 +1202,7 @@ def sync(journals):
             # count). A screen whose second check failed leaves no date, so the next --screen runs the check again.
             company["screened"] = today
             for job in company.get("jobs") or []:  # 0.88.0: a first step's check to-do is done now
-                left = [t for t in job.get("todo") or [] if not (isinstance(t, dict)
-                                                                 and t.get("text") == FULL_CHECK_TODO)]
+                left = [t for t in job.get("todo") or [] if todo_text(t) != FULL_CHECK_TODO]
                 if len(left) < len(job.get("todo") or []):
                     print(f"{job.get('id')}: the full employer check of {name} is done: its to-do taken out")
                     if left:
@@ -1660,7 +1670,7 @@ def waits_on(job, status, site=""):
 
 
 # --- PIPELINE: a sent job's hiring steps and outcome ----------------------------------------------------------------
-STEP_KEYS = ("name", "date", "time", "due", "with", "how", "link", "mail", "proposed", "event")
+STEP_KEYS = ("name", "kind", "date", "time", "due", "with", "how", "link", "mail", "proposed", "event")
 # How the person's answer to a step's message went out (0.88.0, step <id> answered): a mail reply, a booking link, a
 # form or an employer's portal.
 CHANNELS = ("mail", "link", "form", "portal")
@@ -1736,6 +1746,8 @@ def step_fields(pairs, emptied=False):
             sys.exit("proposed is yes (a time the employer offered, not agreed yet) or no (agreed)")
         if key == "name":
             value = capped("step name", value, False)  # add and set plan a step: over 60 refused (0.68.0)
+        if key == "kind" and value not in STEP_KINDS:
+            sys.exit(f"kind is one of {', '.join(STEP_KINDS)}: got {value!r}")
         out[key] = (True if value == "yes" else None) if key == "proposed" else value
     return out
 
@@ -1765,13 +1777,14 @@ def step_command(pipeline, job, rest):
         if not step.get("name") or not (step.get("date") or step.get("due") or step.get("proposed")):
             sys.exit('step add needs name="<step>" and date=<YYYY-MM-DD> (or due=<date> for a task, or proposed=yes '
                      'for a date the employer has not set yet)')
+        step.setdefault("kind", step_kind_of(step["name"]))  # 0.96.0: a field; no reader looks at the name
         first = not steps
         if keep_outcome(entry):
             print(f"{pid}: its process had ended; this step makes it approved again (the outcome is in its history)")
         if entry.get("stage", "pending") in ("",) + WAITING_STAGE:  # 0.86.0: a no-answer job moves on as a pending one
             entry["stage"] = "approved"
         steps.append(step)
-        print(f"{pid} step {len(steps)}: {step['name']}, "
+        print(f"{pid} step {len(steps)}: {step['name']} ({step['kind']}), "
               + (step.get("date") or (f"due {step['due']}" if step.get("due") else "proposed, no date yet")))
         employer = str(job.get("company") or "")
         last = screened_on(st.tracker(), employer)
@@ -1852,10 +1865,10 @@ def first_step_check(job_id, employer, last):
     print(f"{job_id}: {employer} has no full employer check (last: {last or 'never'}): run it before the step: "
           f'workflow_args.py --screen "{employer}" --out <dir>, the workflow, then track.py sync <journal>')
     _, row = st.find(job_id)
-    if any(isinstance(t, dict) and t.get("text") == FULL_CHECK_TODO for t in row.get("todo") or []):
+    if any(todo_text(t) == FULL_CHECK_TODO for t in row.get("todo") or []):
         return
     st.ready()
-    if todo_command(row, "add", ["todo", FULL_CHECK_TODO]):
+    if todo_command(row, "add", ["todo", FULL_CHECK_TODO, "owner=claude"]):
         st.save([job_id])
 
 
@@ -1898,10 +1911,10 @@ def event_recorded(job_id, n):
     (EVENT_TODO) taken out of the job, when it is there."""
     _, row = st.find(job_id)
     todo = EVENT_TODO.format(n=n)
-    if not any(isinstance(t, dict) and t.get("text") == todo for t in row.get("todo") or []):
+    if not any(todo_text(t) == todo for t in row.get("todo") or []):
         return
     st.ready()
-    left = [t for t in row.get("todo") or [] if not (isinstance(t, dict) and t.get("text") == todo)]
+    left = [t for t in row.get("todo") or [] if todo_text(t) != todo]
     if left:
         row["todo"] = left
     else:
@@ -1929,6 +1942,9 @@ def outcome_command(pipeline, job, rest):
                  f'track.py set {job["id"]} closed|declined "<why>"')
     if kind in ("declined", "withdrawn"):
         extra["why"] = extra.get("why") or "other"
+    if kind == "rejected" and CLOSED_WORDS.search(extra.get("reason", "")):  # 0.96.0: the stage says it, not words
+        sys.exit(f"{job['id']}: the reason says the role closed or was filled: that is closed, not rejected: track.py "
+                 f"outcome {job['id']} closed {when} reason=...: nothing written")
     pid, entry = entry_of(pipeline, job["id"])
     keep_outcome(entry)
     # PIPELINE has no withdrawn stage: its readers show a declined entry with its why (ethics: "Withdrawn").

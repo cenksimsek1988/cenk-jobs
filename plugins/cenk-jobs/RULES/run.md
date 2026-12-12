@@ -56,31 +56,31 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   deadline first and a past one on top ("Past due":
   the person says whether it was done), then the longest wait first; last Claude's next (jobs that wait on nobody
   but Claude). Every open job has one owner there: the person, a session, the employer or Claude.
-- Setup creates it from the Artifact "Dashboard" type (quickstart, intent "other"): upload the seven files from
-  `export_dashboard.py <out dir>`, write the store documents as in `templates/dashboard/datasets.json` and
-  `files/index.html` from `templates/dashboard/index.html`, record both (`export_dashboard.py --uploaded <out dir>
-  all`, then `--uploaded <out dir> index.html`), and put its link in `DASHBOARD_URL`. Its name is
-  "cenk-jobs · Job applications" (`dash/meta`), the Questions page's "cenk-jobs · Questions for you": the plugin's
-  name, so a page is never just "Dashboard". Both are pinned to the claude.ai sidebar, one of the defaults setup
-  offers.
-- A page's icon (0.92.0) is one plain word: `question` for the Questions page, given when it is published. Never a
-  favicon or an emoji: an emoji draws differently per device (seen: a chart emoji showed as a red falling line on a
-  phone). A republish leaves the icon out, so the page keeps it. The dashboard's create (`create_from_type`) takes
-  no icon: it shows the Data type's own, and none is added by another route.
-- A page already made with an emoji keeps it: the dashboard is a typed artifact, and no tool changes its icon. Tell
-  the person once that only they can change it, on claude.ai; the page works the same either way.
+- Both pages are rendered by `pages.py render <out dir> [--calendar <events.json>]` (0.96.0): the records and the
+  templates in, `<out dir>/dashboard/index.html` and `<out dir>/questions/index.html` out, each a whole page with its
+  data inside. No model writes a page's content or its data; the same records give the same bytes. Then one line per
+  page: `publish: <page> -> publish_files ...` (that page's file, as `index.html`) or `unchanged: <page>`. After
+  each publish: `pages.py published <out dir> <page>...` records it. Example: `publish: dashboard -> publish_files
+  slug=<DASHBOARD_URL> as=index.html path=<file>`, then `pages.py published <out dir> dashboard`.
+- The dashboard is a plain artifact (0.96.0). The first render after the update, or with no `DASHBOARD_URL`, prints
+  `publish: dashboard -> a new page: publish_files with no slug, title "cenk-jobs · Job applications", icon chart`:
+  publish it, put its link in `DASHBOARD_URL` in `job-search.env`, run `pages.py published <out dir> dashboard
+  url=<link>`, and give the person the new link in the chat. The old dashboard (a Data artifact) is the person's
+  to delete, on claude.ai; Claude never deletes it. The Questions page keeps its link.
+- The names are "cenk-jobs · Job applications" and "cenk-jobs · Questions for you": the plugin's name, so a page is
+  never just "Dashboard". Both are pinned to the claude.ai sidebar, one of the defaults setup offers.
+- A page's icon (0.92.0) is one plain word, given when it is first published: `chart` for the dashboard, `question`
+  for the Questions page. Never a favicon or an emoji: an emoji draws differently per device (seen: a chart emoji
+  showed as a red falling line on a phone). A republish leaves the icon out, so the page keeps it.
 - A script that changes a record the pages show prints `pages behind: refresh both`: the turn ends with
   `export_dashboard.py --check`, and both pages are refreshed once when it names one (/cenk-jobs:coordinate).
   A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:
   behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
-  Example: `pages: behind (index.json actions.json; Questions page: 2 file(s))`.
-- Refresh: `logins.py sync`, `build_app_folders.py`, export (the sessions record is synced once a run, at the
-  handoff check: /cenk-jobs:coordinate). Upload only the files its `upload:` line names, update each one's
-  `source.url` and `updated`, delete the replaced uploads; a file under `unchanged:` gets only its dataset's
-  `updated.at`. Then `export_dashboard.py --uploaded
-  <out dir> <the files you uploaded>`: only those are recorded as on the page, and a bare `--uploaded <out dir>` is
-  refused. Example: `upload: index.json actions.json`, both uploaded: `--uploaded <out dir> index.json
-  actions.json`; an upload that failed is left out and stays under `upload:` at the next export.
+  Example: `pages: behind (dashboard page: behind the records; Questions page: 2 file(s))`.
+- Refresh: `logins.py sync`, `build_app_folders.py`, `pages.py render <out dir>` (the sessions record is synced once
+  a run, at the handoff check: /cenk-jobs:coordinate), then publish each page it names and `pages.py published`.
+  Once per turn that changed a record, never per record. A publish that failed is left out of `published`, and the
+  next render names that page again.
 - `build_app_folders: a folder move is under way`: a step that failed (`run.py problem`, do="finish the folder move:
   references/migrate.md"); a run never runs `move_folders.py --apply`, which is the person's own step.
 - `build_app_folders.py` exit 3 (`folder keys: not written (STALE: another session wrote the records)`): its folders,
@@ -98,25 +98,23 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   prints the lines of a folder that lags the records: `duplicate folders`, `stale folders`, `folder stage`,
   `<n> steps in PIPELINE, <m> in its folder`. Example: `check: folder stage: J3 is in pending/, the records say
   rejected -> build_app_folders.py`. A broken index is one line: `the folders' index.json is not readable`.
-- The same refresh builds the Questions page: `questions.py build <dir> --page <dir>`, write its files, delete the
-  ids it lists (RULES/questions.md). A dashboard uploaded without it leaves the page a run behind. Seen 19 Nov:
-  two questions open for jobs sent the day before.
-- Each refresh also passes the page and the calendar: save the store's `files` (ArtifactData list with `out_dir`)
-  as JSON, and Google Calendar's `list_events` from today to 60 days ahead once per run (a later refresh in the run
-  passes the same file), then `export_dashboard.py <out dir> --page <dir>/files/index.html.json --calendar
-  <events.json>`. "the dashboard page is not the plugin's template":
-  write `files/index.html` from `templates/dashboard/index.html` in the same run, then `export_dashboard.py
-  --uploaded <out dir> index.html`. Example: after a plugin update the page still lacks the Sessions tab.
-- Each page's template is recorded (0.91.0): `--uploaded <out dir> index.html` after the dashboard's
-  `files/index.html` is written, `--uploaded <out dir> questions-page` after the Questions page is published. With
-  none recorded, or another, the export and `--check` print `the dashboard page is not the plugin's template ->
-  ...` (or `the Questions page ...`) until it is written and recorded. Seen 7 Dec 2026: a page on the template
-  before 0.86.0 showed the counts as plain text.
+- The render builds the Questions page too (`questions.py build`, RULES/questions.md): both pages come from one
+  render, so neither is a run behind the other.
+- The calendar: once per run, Google Calendar's `list_events` from today to 60 days ahead, saved as JSON and passed
+  as `--calendar <events.json>`; the render keeps its job-search events (by colour, title prefix or tag) in
+  `dashboard-calendar.json` beside the tracker, and a later render with no `--calendar` shows that snapshot.
+  Example: `calendar: 3 kept events shown (no --calendar)`.
+- An event belongs to a job by its tag `[job-search: <id>]` or by the event id recorded on the step (`track.py step
+  <id> set <n> event=<event id>`), never by a company named in its title. Example: `calendar: 2026-12-20 "Acme
+  call" names no job -> add "[job-search: J1]" to its description, or record its id on the step`.
+- A template change in a plugin update changes the rendered bytes: the next render prints `publish:` for that page,
+  with no step of its own.
 - Every export ends with one `check:` line per mismatch between the records and the page (`export_dashboard.py
   --check` prints alone the ones new since the last `--check` of the same day, then `check: 9 mismatches (2 new, 7
   unchanged)`; the first one of a day prints every line; the connector line and each page line every time;
-  `--check --all` prints every one; with "the Questions page is behind the records" from `questions.py build
-  --check`), and the records' own faults by id (`records.py check`: shape, sent, waits, links, dupes, steps,
+  `--check --all` prints every one; the page lines: `the dashboard page is behind the records`, `the Questions page
+  is behind the records` (from `questions.py build --check`), `the Questions page was rendered and not published`),
+  and the records' own faults by id (`records.py check`: shape, sent, waits, links, dupes, steps,
   employer). Fix each in the same run; inside a run the export (not `--check`) logs the ones left as one problem
   ("check lines: 15: ..."), which the report's Problems carries. Example:
   `check: to-do on an ended job: J3 (rejected 2026-11-10), 2 to-do(s) -> track.py todo J3 done all`.

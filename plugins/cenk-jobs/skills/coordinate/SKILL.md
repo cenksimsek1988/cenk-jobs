@@ -80,12 +80,12 @@ A scheduled run that finds the coordinator open is a waker; standing sessions re
    instead: a sign-in task item, its tab opened (RULES/run.md, "Problems and what a run holds back").
 6. Its WARN and FAIL lines, then the rest of the setup check (RULES/run.md), then the calendar check
    (RULES/hiring-steps.md, "Calendar").
-7. The Questions page's answers: `questions.py record`, then `build` and write the page in the same turn, so the
+7. The Questions page's answers: `questions.py record`, then the pages' refresh in the same turn, so the
    jobs they free go on in this run and the page shows them done; act on each "act on" line; bring up every
    "Discuss" in the chat.
 8. The pieces of the day, one sub-session each ("Pieces"; search and apply to the standing sessions), in this
    order: search, plan, apply in the apply order (RULES.md), prep for the nearest steps.
-9. The run's new questions to the page (`questions.py build`), `build_app_folders.py` and the dashboard refresh
+9. `build_app_folders.py` and the pages' refresh, with the run's new questions
    (RULES/run.md, "Dashboard"): each `check:` line fixed, or named in the report.
 10. The run's own Chrome tabs closed, except held `>>>` tabs (`../../references/chrome.md`, "Tabs"); the deadline
     notification (RULES/urgent.md) and the report ("Ending"; the week's first: `../../references/coordinator-cases.md`,
@@ -162,8 +162,7 @@ waits" why="a scheduled run" job=J7`.
 - A turn in which a script printed `pages behind` (any record change: a job submitted, skipped, rejected or closed, a
   new or done step, a to-do, a login, a question) ends with `export_dashboard.py --check`; when it names a page, both
   pages are refreshed in that turn, once, after all its records (RULES/run.md, "Dashboard"). Example: three handoffs
-  recorded in one turn, one refresh. A refresh that writes a page template or uploads every file goes to a fresh
-  session that writes only the pages; the coordinator refreshes nothing while it runs.
+  recorded in one turn, one refresh: `pages.py render`, publish what it names, `pages.py published`.
   A `pages: behind (<files>)` line of `run.py turn` asks for the same refresh, once, in the turn it starts.
 - The dashboard is checked by `export_dashboard.py --check`, not by reading its tabs: a page is opened only when a
   check line names something the page shows wrong, or the person reports one. The Calendar tab is compared by the

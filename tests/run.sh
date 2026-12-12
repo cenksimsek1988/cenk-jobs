@@ -809,11 +809,11 @@ check "add general: a question with no job or key" sh -c 'grep -q "^q-which-moni
 rm -f "$T/qp-ans/answers/"*.json
 echo '{"answer": "withdraw", "sent": "2026-11-17T10:00:00.000Z"}' >"$T/qp-ans/answers/job-f1-withdraw-from-acme.json"
 questions record "$T/qp-ans" >"$T/qp-rec3.out" 2>&1
-check "record: a keep question's button answer is kept and listed under act on, never as a form answer; build is named next" sh -c '
+check "record: a keep question's button answer is kept and listed under act on, never as a form answer; the pages render is named next" sh -c '
     "$1" -I "$2/q.py" "$3" "questions.job-f1-withdraw-from-acme.status" eq answered &&
     "$1" -I "$2/q.py" "$3" "questions.job-f1-withdraw-from-acme.answer.answer" eq "Yes, withdraw it" &&
     grep -q "^act on (.*): job-f1-withdraw-from-acme | Withdraw from Acme? | Yes, withdraw it | F1$" "$4" &&
-    grep -q "^next, in this turn: questions.py build" "$4"' _ "$PY" "$T" "$QF" "$T/qp-rec3.out"
+    grep -q "^next, in this turn: pages.py render" "$4"' _ "$PY" "$T" "$QF" "$T/qp-rec3.out"
 questions answer q-which-monitor-holds-the-call "Monitor 2" >/dev/null 2>&1
 check "answer: a general question's answer is kept with a note" q "$QF" "questions.q-which-monitor-holds-the-call.answer.answer" eq "Monitor 2"
 employer decide "Acme Corp" exclude >"$T/qp-decide.out" 2>&1
@@ -1343,7 +1343,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump({"events": [ev("e1", "Job search · Beta Ltd: reply due", {"date": day(2)}, "[job-search: D3 due]"),
                           ev("e2", "Lunch", {"date": day(1)}, colour="")]}, f)
 with open(sys.argv[2], "w", encoding="utf-8") as f:
-    json.dump({"events": [ev("e3", "Online test with Acme Corp", {"date": day(5)})]}, f)
+    json.dump({"events": [ev("e3", "Online test with Acme Corp", {"date": day(5)}, colour="")]}, f)
 PYEOF
 "$PY" -I "$T/mkcal.py" "$T/cal-1.json" "$T/cal-2.json"
 export_dash --check --all --calendar "$T/cal-1.json" >"$T/cal-1.out" 2>&1
@@ -1351,8 +1351,9 @@ check "export --calendar: an event of an ended job, and a coming step with no ev
     grep -q "^check: calendar: .* \"Job search · Beta Ltd: reply due\" is for D3 Beta Ltd, which ended (rejected " "$1" &&
     grep -q "^check: calendar: no event for D1 Acme Corp step 2 \"Online test\" on " "$1" && ! grep -q "Lunch" "$1"' _ "$T/cal-1.out"
 export_dash --check --all --calendar "$T/cal-2.json" >"$T/cal-2.out" 2>&1
-check "export --calendar: an invitation titled with the company on the step's date counts as its event" sh -c '
-    ! grep -q "calendar:" "$1" && grep -q "mismatches$" "$1"' _ "$T/cal-2.out"
+check "export --calendar: an invitation titled with the company is no step's event (0.96.0: tag or recorded id only), and outside the category it is not named" sh -c '
+    grep -q "^check: calendar: no event for D1 Acme Corp step 2 \"Online test\" on " "$1" &&
+    ! grep -q "Online test with Acme Corp" "$1"' _ "$T/cal-2.out"
 check "calendar check: an event at another time than the step, by its job tag" "$PY" -I -c '
 import sys; sys.path.insert(0, sys.argv[1]); import export_dashboard as x
 env = {"CALENDAR_COLOR": "3"}
@@ -1366,21 +1367,6 @@ cal["events"][0]["start"]["dateTime"] = "2026-12-01T10:00:00"
 assert x.calendar_checks(env, cal, jobs, pipe, "2026-11-20") == []
 del pipe["J1"]["steps"][0]["time"]
 assert x.calendar_checks(env, cal, jobs, pipe, "2026-11-20") == []' "$S"
-check "outcome check: a rejection whose reason says the role was filled reads closed; a plain no does not" "$PY" -I -c '
-import sys; sys.path.insert(0, sys.argv[1]); import export_dashboard as x
-jobs = [{"id": "J1", "company": "Acme"}, {"id": "J2", "company": "Beta"}, {"id": "J3", "company": "Gamma"}]
-pipe = {"J1": {"stage": "rejected", "reason": "email: the position has been filled"},
-        "J2": {"stage": "rejected", "reason": "we will not move forward with you"},
-        "J3": {"stage": "closed", "reason": "the role was filled"}}
-out = x.outcome_checks(jobs, pipe)
-assert len(out) == 1 and out[0].startswith("recorded rejected, its reason reads closed: J1 Acme"), out' "$S"
-cp "$S/../templates/dashboard/index.html" "$T/page-now.html"
-sed 's/data-tab="sessions"/data-tab="old"/' "$S/../templates/dashboard/index.html" >"$T/page-old.html"
-check "export --page: the plugin's template passes; an older copy is the first check line" sh -c '
-    "$1" -I "$2/export_dashboard.py" --check --page "$3" --env "$5" | grep -qv "dashboard page is not" &&
-    ! "$1" -I "$2/export_dashboard.py" --check --page "$3" --env "$5" | grep -q "dashboard page is not" &&
-    "$1" -I "$2/export_dashboard.py" --check --page "$4" --env "$5" | head -n 1 | grep -q "^check: the dashboard page is not the plugin.s template"' \
-    _ "$PY" "$S" "$T/page-now.html" "$T/page-old.html" "$ENVF"
 export_dash "$OUT" >"$T/dash-export.out" 2>&1
 check "export: runs and writes the seven files" sh -c 'grep -q "applications, " "$1" && for f in index applications steps actions logins excluded sessions; do [ -f "$2/$f.json" ] || exit 1; done' \
     _ "$T/dash-export.out" "$OUT"
@@ -1500,7 +1486,6 @@ check "export: with a run recorded, a state from before its start reads not chec
     "$1" -I "$2/dq.py" "$2/dash-run/logins.json" "K[\"Lever\"][\"stale\"] == \"yes\" and K[\"gmail\"][\"stale\"] == \"yes\" and K[\"Workday · Epsilon Co\"][\"stale\"] == \"\"" &&
     "$1" -I "$2/dq.py" "$2/dash-run/logins.json" "sum(1 for r in R if r[\"status\"] in (\"signed-in\", \"connected\") and not r[\"stale\"]) == 1"' _ "$PY" "$T"
 check "check: a connector not checked in this run" grep -q "^check: connectors not checked in this run: Gmail (last " "$T/run-export.out"
-check "check: a row that reads signed in while its note asks for an account" grep -q "^check: reads signed in or connected, but its note asks for a sign-in or an account: Lever " "$T/run-export.out"
 check "check: only a sign-in older than 3 days is named as old" sh -c 'grep "^check: sign-ins not checked for more than 3 days" "$1" | grep -q "Greenhouse" && ! grep "^check: sign-ins not checked for more than 3 days" "$1" | grep -q "Lever"' _ "$T/run-export.out"
 cp "$T/logins.bak" "$H/apply/logins.json"
 rm -f "$H/apply/usage-log.jsonl"
@@ -1725,29 +1710,7 @@ check "check: a to-do older than its job's sending" has "to-do set before D9 was
 check "check: a sessions record not synced for days" \
     has "the sessions record was synced 3 days ago -> sessions.py sync - --partial (one line a session: " check2.out
 check "check: PIPELINE has a step the folder does not" has "D1: 4 steps in PIPELINE, 3 in its folder -> build_app_folders.py" check2.out
-# What to upload: every file at first; after --uploaded, only what changed.
-export_dash "$T/up" >"$T/up1.out" 2>&1
-check "export: with nothing recorded as on the page, every file is to upload" grep -q "^upload: index.json applications.json steps.json actions.json logins.json excluded.json sessions.json" "$T/up1.out"
-check "export --uploaded: without the uploaded files it is refused and records nothing" sh -c '
-    ! "$1" -I "$2/export_dashboard.py" --uploaded "$3" --env "$4" >"$5" 2>&1 && grep -q "name the files you uploaded" "$5" &&
-    [ ! -f "$6/apply/dashboard-uploads.json" ]' _ "$PY" "$S" "$T/up" "$ENVF" "$T/up-bare.out" "$H"
-export_dash --uploaded "$T/up" index.json actions.json >"$T/up-two.out" 2>&1
-export_dash "$T/up" >"$T/up1b.out" 2>&1
-check "export --uploaded <files>: only the files named are on the page; the others are still to upload" sh -c '
-    grep -q "^recorded as on the page: index.json actions.json$" "$1" && grep -q "^never recorded as uploaded: applications.json .* sessions.json" "$1" &&
-    grep "^upload:" "$2" | grep -q "sessions.json" && grep "^upload:" "$2" | grep -q "logins.json" &&
-    ! grep "^upload:" "$2" | grep -q "actions.json"' _ "$T/up-two.out" "$T/up1b.out"
-check "export --uploaded: a name that is no export file is refused" sh -c '
-    ! "$1" -I "$2/export_dashboard.py" --uploaded "$3" notes.json --env "$4" >"$5" 2>&1 && grep -q "not a file of the export: notes.json" "$5"' \
-    _ "$PY" "$S" "$T/up" "$ENVF" "$T/up-bad.out"
-export_dash --uploaded "$T/up" all >"$T/up-rec.out" 2>&1
-check "export --uploaded all: records the seven files beside the tracker" sh -c 'grep -q "^recorded as on the page: index.json .* sessions.json" "$1" && [ -f "$2/apply/dashboard-uploads.json" ]' \
-    _ "$T/up-rec.out" "$H"
-track todo D5 add todo "one more thing" >/dev/null 2>&1
-export_dash "$T/up" >"$T/up2.out" 2>&1
-check "export after --uploaded: only the changed files are to upload" sh -c '
-    grep "^upload:" "$1" | grep -q "actions.json" && ! grep "^upload:" "$1" | grep -q "logins.json" &&
-    grep "^unchanged:" "$1" | grep -q "logins.json" && grep "^unchanged:" "$1" | grep -q "excluded.json"' _ "$T/up2.out"
+# What to publish (0.96.0): the 0.96.0 section at the end, on a home of its own.
 
 # The pages: each one's script must parse (node --check); without node the check is skipped, and says so.
 if command -v node >/dev/null 2>&1; then
@@ -2660,7 +2623,7 @@ jobs = [
     job("K4", "Lambda Co", "Engineer", "to-apply", grade="long-shot"),
     job("K5", "Mu Ltd", "Analyst", "found", unread=day(-1)),
     job("K6", "Nu Inc", "Lead", "submitted", applied=day(-3),
-        todo=[{"kind": "todo", "text": "Claude: score with the weighted fit check", "since": day(-1)}]),
+        todo=[{"kind": "todo", "owner": "claude", "text": "score with the weighted fit check", "since": day(-1)}]),
     job("K7", "Xi AG", "Architect", "submitted", applied=day(-30)),
     job("K8", "Omicron SA", "Manager", "submitted", applied=day(-4)),
     job("K9", "Pi Co", "Tester", "submitted", applied=day(-4)),
@@ -2690,8 +2653,6 @@ for name, data in (("targets", {"jobs": jobs}), ("pipeline", pipeline), ("logins
 with open(f"{home}/apply/usage-log.jsonl", "w", encoding="utf-8") as f:
     f.write(json.dumps({"step": "run", "result": "started",
                         "time": (now - datetime.timedelta(hours=10)).isoformat()}) + "\n")
-with open(f"{home}/apply/dashboard-uploads.json", "w", encoding="utf-8") as f:
-    json.dump({"at": now.isoformat(), "files": {"index.json": "0" * 64}}, f)
 PYEOF
 "$PY" -I "$T/mk42.py" "$H"
 "$PY" -I "$S/build_app_folders.py" --env "$ENVF" >/dev/null 2>&1
@@ -2719,26 +2680,10 @@ check "export 0.42: one row per job board, the plainest name kept, the latest ch
     "$1" -I "$2/dq.py" "$3/logins.json" "len(R) == 3 and K[\"LinkedIn\"][\"jobs\"] == 3 and K[\"LinkedIn\"][\"status\"] == \"needs-sign-in\" and K[\"LinkedIn\"][\"needs\"] == \"yes\" and K[\"DataCo\"][\"needs\"] == \"\" and not any(r[\"needs\"] for r in R if r[\"id\"].startswith(\"Workday\"))" &&
     grep -q "^check: one site, 3 login rows: LinkedIn, LinkedIn Easy Apply, linkedin -> keep LinkedIn in LOGINS with the latest check (needs-sign-in" "$4" &&
     grep -q "^check: a site.s link is a job board.s page: DataCo" "$4"' _ "$PY" "$T" "$T/d42" "$T/d42.out"
-check "export 0.42: a run with no end for hours reads no end recorded; --check says the page is behind" sh -c '
-    "$1" -I "$2/dq.py" "$3/index.json" "\"no end recorded\" in K[\"meta:run\"][\"label\"] and K[\"meta:calendar_color\"][\"label\"] == \"3\"" &&
-    head -n 1 "$4" | grep -q "^check: the page is behind the records: index.json"' _ "$PY" "$T" "$T/d42" "$T/d42c.out"
+check "export 0.42: a run with no end for hours reads no end recorded" \
+    dq "$T/d42/index.json" '"no end recorded" in K["meta:run"]["label"] and K["meta:calendar_color"]["label"] == "3"' 
 check "export 0.42: a to-do with a due date is a task on a deadline" dq "$T/d42/actions.json" 'K["K13:1"]["kind"] == "task"'
-# 0.42.1: the export time alone is no change: an upload recorded with another export time, then --check and a new
-# export find nothing behind.
-"$PY" -I - "$T/d42/index.json" <<'PYEOF'
-import json
-import sys
-rows = json.load(open(sys.argv[1], encoding="utf-8"))
-for r in rows:
-    if r.get("key") == "meta:generated":
-        r["label"] = "2000-01-01 00:00"
-json.dump(rows, open(sys.argv[1], "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
-PYEOF
-"$PY" -I "$S/export_dashboard.py" --uploaded "$T/d42" all --env "$ENVF" >/dev/null 2>&1 || echo "setup failed: --uploaded" >&2
-"$PY" -I "$S/export_dashboard.py" --check --env "$ENVF" >"$T/d42c2.out" 2>&1 || echo "setup failed: --check" >&2
-"$PY" -I "$S/export_dashboard.py" "$T/d42b" --env "$ENVF" >"$T/d42b.out" 2>&1 || echo "setup failed: export" >&2
-check "export 0.42.1: after --uploaded all, another export time is not behind and nothing is to upload" sh -c '
-    ! grep -q "page is behind" "$1" && grep -q "^upload: none$" "$2" && grep -q "^unchanged: index.json" "$2"' _ "$T/d42c2.out" "$T/d42b.out"
+# 0.42.1, the export time alone is no change: pages.py's digest leaves it out (the 0.96.0 section).
 cat >"$T/run42.py" <<'PYEOF'
 import json
 import sys
@@ -6025,7 +5970,7 @@ step B5 done 1 2026-11-25
 step B5 add name="take-home" due=2026-12-10
 step B5 set 2 due=2026-12-12
 step B5 cancel 2 2026-12-01
-outcome B4 rejected 2026-12-04 reason="position filled"
+outcome B4 rejected 2026-12-04 reason="another candidate"
 login "Workday Acme" needs-sign-up "no account yet"
 log apply ok "2 sent"
 question job "Why Acme?" job=B3
@@ -6063,7 +6008,7 @@ use "$T/h58c"
     track step B5 add name="take-home" due=2026-12-10
     track step B5 set 2 due=2026-12-12
     track step B5 cancel 2 2026-12-01
-    track outcome B4 rejected 2026-12-04 reason="position filled"
+    track outcome B4 rejected 2026-12-04 reason="another candidate"
     "$PY" -I "$S/logins.py" set "Workday Acme" needs-sign-up "no account yet" --env "$ENVF"
     "$PY" -I "$S/usage.py" log apply ok "2 sent" --env "$ENVF"
     questions add job "Why Acme?" job=B3
@@ -6189,7 +6134,7 @@ elif part == "same":
                             for r in rows(home, "apply/changes.jsonl")]
     # 17 since 0.88.0: B4's first step at an employer with no full check also writes its to-do into the tracker.
     assert changes(first) == changes(c) and len(changes(c)) == 17, changes(first)
-    assert "Claude: full employer check before the step" in texts(first, "B4"), texts(first, "B4")
+    assert "full employer check before the step" in texts(first, "B4"), texts(first, "B4")
     assert {s for s, _, _ in changes(c)} == {"track.py", "logins.py", "questions.py", "career_view.py", "sessions.py"}
     assert job(first, "B1")["status"] == "submitted" and job(first, "B1")["letter"] == "none"
     assert job(first, "B2")["waits_on"]["login"] == "Workday Acme" and not texts(first, "B6")
@@ -6374,13 +6319,6 @@ def write(path, data):
         f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
 
 
-def pages_now():
-    """dashboard-uploads.json's "pages" as --uploaded writes them for the plugin's templates now (0.91.0)."""
-    sys.path.insert(0, os.environ["SCRIPTS"])
-    import export_dashboard
-    return {page: export_dashboard.template_digest(page) for page in export_dashboard.PAGES}
-
-
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -6466,26 +6404,26 @@ elif mode == "export":  # f59.py export <tmp> <home>: sent jobs with steps, ten 
     for stage in ("pending", "approved"):
         write(f"{home}/job-applications/{stage}/Delta Co - Engineer/overview.md",
               f"# Delta Co - Engineer\n\n- **Job id:** P1\n- **Applied:** {day(-5)}\n")
-    # A page that is behind: the record of what is on the page names one file, with another content. Its page code
-    # is the plugin's (0.91.0: none recorded is a line of its own, tested in the 0.91.0 part).
-    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64},
-                                                   "pages": pages_now()})
+    # A page that is behind (0.96.0): a dashboard link, and the record of what is on the page with another digest.
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("\nDASHBOARD_URL=https://claude.ai/artifact/d1\n")
+    write(f"{home}/apply/pages.json", {"pages": {"dashboard": "0" * 64}, "dashboard_url": "https://claude.ai/artifact/d1"})
     # A connector nobody checked for ten days: its line is printed at every --check.
     seen = (datetime.datetime.now() - datetime.timedelta(days=10)).replace(microsecond=0).isoformat()
     write(f"{home}/apply/logins.json", {"logins": [{"id": "gmail", "name": "Gmail", "kind": "connector", "jobs": [],
                                                     "status": "connected", "checked": seen, "note": "answered"}]})
     # The calendar tool's answer, wrapped twice (a tool result whose text is JSON), and the same events as lines:
     # an event of the ended C2 (its tag with no space; in the lines the job id alone), a private event, and Gamma's
-    # own invitation with no colour and no tag.
+    # own invitation with no colour, tagged with C3 (0.96.0: an event is a job's by its tag or its recorded id).
     events = [{"id": "e1", "summary": "Job search · Beta Ltd: reply due", "colorId": "3", "start": {"date": day(2)},
                "description": "[job-search:C2 due]"},
               {"id": "e2", "summary": "Lunch", "start": {"date": day(1)}},
               {"id": "e3", "summary": "Interview with Gamma Inc", "start": {"dateTime": day(7) + "T14:00:00"},
-               "attendees": [{"email": "recruiter@example.com"}]}]
+               "description": "[job-search: C3]", "attendees": [{"email": "recruiter@example.com"}]}]
     write(f"{tmp}/n59-cal.json", [{"type": "text", "text": json.dumps({"result": {"events": events, "more": []}})}])
     write(f"{tmp}/n59-cal.tsv", "".join("\t".join(fields) + "\n" for fields in (
         ("e1", "Job search · Beta Ltd: reply due", day(2), "3", "C2"), ("e2", "Lunch", day(1)),
-        ("e3", "Interview with Gamma Inc", day(7) + "T14:00:00", "", ""))))
+        ("e3", "Interview with Gamma Inc", day(7) + "T14:00:00", "", "C3"))))
     write(f"{tmp}/n59-cal-bad.tsv", "\t".join(("e1", "Lunch", day(1))) + "\n" + "\t".join(("e9", "No start")) + "\n")
 elif mode == "stale":  # f59.py stale <home> <n>: one more job that ended, with its not-applied folder
     home, n = sys.argv[2], int(sys.argv[3])
@@ -6783,7 +6721,7 @@ elif part == "check":
     assert lines("check1")[-1] == "exit=0" and len(first) >= 3, out("check1")
     assert all(x.startswith("check: ") for x in lines("check1")[:-1]), out("check1")
     page = first[0]
-    assert page.startswith("check: the page is behind the records: index.json applications.json "), page
+    assert page.startswith("check: the dashboard page is behind the records -> pages.py render"), page
     assert count == f"check: {len(first)} mismatches ({len(first)} new, 0 unchanged)", count
     # The second call, the same day: the page line and the connector line again, no other line, and the counts.
     gmail = [x for x in first if x.startswith("check: connectors not checked in this run: Gmail (last ")]
@@ -6811,7 +6749,6 @@ elif part == "all":
     exported, count4 = checks("export")
     assert count4 == f"check: {len(first) - 1} mismatches", count4
     assert rest(exported) == rest(first)[1:], exported  # every line but the page's, which only --check has
-    assert any(x.startswith("upload: ") for x in lines("export"))
     assert lines("all-export")[0].startswith("usage: export_dashboard.py") and lines("all-export")[-1] == "exit=1"
 elif part == "folders":
     head = "check: stale folders: {} (not counted; the job is sent or ended): "
@@ -6854,37 +6791,37 @@ elif part == "calendar":
     assert wrapped == typed and len(wrapped) == 2, (wrapped, typed)
     assert '"Job search · Beta Ltd: reply due" is for C2 Beta Ltd, which ended (rejected ' in wrapped[0], wrapped[0]
     assert wrapped[1].startswith('check: calendar: no event for C1 Acme Corp step 1 "Technical interview" on '), wrapped
-    # Gamma's own invitation, no colour and no tag, on its step's date: no "no event" line for C3.
+    # Gamma's own invitation, no colour, tagged C3, on its step's date: no "no event" line for C3.
     assert not any("C3" in x or "Gamma" in x for x in wrapped + typed), wrapped + typed
     assert "Lunch" not in out("cal-json") + out("cal-lines")
     assert lines("cal-json")[-1] == lines("cal-lines")[-1] == "exit=0"
-    # The same rule on its own: the invitation on the step's date is its event; none, or one on another day, is
-    # "no event"; one at another time is named with both times.
+    # The same rule on its own (0.96.0): the invitation whose id the step records is its event; untagged and
+    # unrecorded it is none, even with the company in its title; one on another day is "no event"; one at another
+    # time is named with both times.
     sys.path.insert(0, f"{plugin}/scripts")
     import export_dashboard as x
     env, since = {"CALENDAR_COLOR": "3"}, "2026-11-20"
     jobs = [{"id": "J1", "company": "Gamma Inc", "status": "submitted"}]
-    pipe = {"J1": {"stage": "approved", "steps": [{"date": "2026-12-01", "time": "14:00", "name": "Screening call"}]}}
+    step = {"date": "2026-12-01", "time": "14:00", "name": "Screening call", "event": "a"}
+    pipe = {"J1": {"stage": "approved", "steps": [step]}}
     invite = {"id": "a", "summary": "Interview with Gamma Inc", "start": {"dateTime": "2026-12-01T14:00:00"}}
     assert x.calendar_checks(env, [invite], jobs, pipe, since) == []
     assert len(x.calendar_checks(env, [], jobs, pipe, since)) == 1
+    unrecorded = {"J1": {"stage": "approved", "steps": [dict(step, event="")]}}
+    assert "no event for J1 Gamma Inc step 1" in x.calendar_checks(env, [invite], jobs, unrecorded, since)[0]
     moved = dict(invite, start={"dateTime": "2026-12-02T14:00:00"})
     assert "no event for J1 Gamma Inc step 1" in x.calendar_checks(env, [moved], jobs, pipe, since)[0]
     late = dict(invite, start={"dateTime": "2026-12-01T16:00:00"})
     assert "is at 14:00 in PIPELINE, its event at 16:00" in x.calendar_checks(env, [late], jobs, pipe, since)[0]
     # An answer with an empty list has no events; one with no list is no calendar answer.
     assert x.events_in({"events": [], "more": "x"}) == [] and x.events_in({"note": "none"}) is None
-    # The untagged rule takes the company's name as whole words, and no name of 3 characters or fewer.
+    # In the category (its colour set) with no tag and no recorded id: named as naming no job, and the step has none.
     call = {"J2": {"stage": "approved", "steps": [{"date": "2026-12-01", "name": "Call"}]}}
-    beta = [{"id": "J2", "company": "Beta", "status": "submitted"}]
-    lunch = {"id": "b", "summary": "Alphabeta lunch", "start": {"date": "2026-12-01"}}
-    assert "no event for J2 Beta step 1" in x.calendar_checks(env, [lunch], beta, call, since)[0]
-    assert x.calendar_checks(env, [dict(lunch, summary="Lunch with Beta")], beta, call, since) == []
     eta = [{"id": "J2", "company": "Eta", "status": "submitted"}]
-    dinner = dict(lunch, summary="Eta dinner")
-    assert "no event for J2 Eta step 1" in x.calendar_checks(env, [dinner], eta, call, since)[0]
-    # In the category (its colour set), the short name still names its job, as before.
-    assert x.calendar_checks(env, [dict(dinner, colorId="3")], eta, call, since) == []
+    dinner = {"id": "b", "summary": "Eta dinner", "start": {"date": "2026-12-01"}, "colorId": "3"}
+    got = x.calendar_checks(env, [dinner], eta, call, since)
+    assert len(got) == 2 and any("names no job" in g for g in got) and any("no event for J2 Eta step 1" in g
+                                                                         for g in got), got
     # A tag written with no space after the colon names its job: here one that ended.
     over = {"C2": {"stage": "rejected", "date": "2026-11-18"}}
     tagged = {"id": "c", "summary": "Reply due", "start": {"date": "2026-12-01"}, "description": "[job-search:C2]"}
@@ -6945,7 +6882,7 @@ elif part == "record":
     one = lines("q-one")
     assert one[0].startswith("job-f2-relocate-to-rome: recorded - Yes: the application goes on"), one
     assert one[1] == "go on with: F2" and one[2].endswith("then run build): job-f2-relocate-to-rome"), one
-    assert one[3].startswith("next, in this turn: questions.py build") and one[4:] == [PAGES, "exit=0"], one
+    assert one[3].startswith("next, in this turn: pages.py render") and one[4:] == [PAGES, "exit=0"], one
     assert "none" not in out("q-one")  # no list that holds nothing
     # answer prints each list, as before.
     spoken = out("q-answer")
@@ -6992,7 +6929,7 @@ elif part == "text":
     assert "`sessions.py sync <file>`" not in coordinate and "limit 200" not in coordinate
     run = flat(read("RULES/run.md"))
     assert "`logins.py seen <id> <id> ...`" in run and 'no answer is `needs-reconnect`: there is no "down"' in run
-    assert "- Refresh: `logins.py sync`, `build_app_folders.py`, export" in run and "sessions.py sync <list" not in run
+    assert "- Refresh: `logins.py sync`, `build_app_folders.py`, `pages.py render" in run and "sessions.py sync <list" not in run
     for words in ("prints alone the ones new since the last `--check` of the same day",
                   "the first one of a day prints every line; the connector line and each page line every time",
                   "`--check --all` prints every one"):
@@ -7047,7 +6984,7 @@ check "export 0.59.0: stale and duplicate folders, one line a kind: 8 jobs under
     t59 folders
 check "export --check 0.59.0: kept lines count on their day only; a line that came back is new; a failed write said" \
     t59 days
-check "export --calendar 0.59.0: a wrapped answer and lines agree; an untagged invitation by the company's whole name" \
+check "export --calendar 0.59.0: a wrapped answer and lines agree; an invitation by its tag or recorded id (0.96.0)" \
     t59 calendar
 check "export --check 0.59.0: calendar lines stay kept over a call with no --calendar; a bad calendar line is named" \
     t59 calkept
@@ -7087,13 +7024,6 @@ def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
-
-
-def pages_now():
-    """dashboard-uploads.json's "pages" as --uploaded writes them for the plugin's templates now (0.91.0)."""
-    sys.path.insert(0, os.environ["SCRIPTS"])
-    import export_dashboard
-    return {page: export_dashboard.template_digest(page) for page in export_dashboard.PAGES}
 
 
 def rows(path, found):
@@ -7194,9 +7124,10 @@ elif mode == "stale":  # f60.py stale <home>: another coordinator's lock, its la
     write(f"{home}/.coordinator.lock", {"id": "local_z9", "since": ago(hours=2), "beat": ago(hours=1)})
 elif mode == "free":  # f60.py free <home>: nobody holds the lock
     os.remove(f"{home}/.coordinator.lock")
-elif mode == "uploads":  # f60.py uploads <home>: the record of the page names one file, with another content
-    write(f"{home}/apply/dashboard-uploads.json", {"at": "2026-11-20T10:00:00", "files": {"index.json": "0" * 64},
-                                                   "pages": pages_now()})  # the plugin's page code (0.91.0)
+elif mode == "uploads":  # f60.py uploads <home>: a dashboard link, and a record of the page with another digest
+    with open(f"{home}/job-search.env", "a", encoding="utf-8") as f:
+        f.write("\nDASHBOARD_URL=https://claude.ai/artifact/d1\n")
+    write(f"{home}/apply/pages.json", {"pages": {"dashboard": "0" * 64}, "dashboard_url": "https://claude.ai/artifact/d1"})
 elif mode == "slow":  # f60.py slow <script>: run as a command it sleeps two minutes first; imported, it is as it was
     with open(home, encoding="utf-8") as f:
         text = f.read()
@@ -7504,7 +7435,7 @@ elif part == "turn":
     # The same day again: four lines.
     assert second == first[:3] + [f"checks: 0 new, {len(every)} unchanged", "exit=0"], second
     # The page behind the records, and the Questions page: one line names both; the page lines are not repeated.
-    files = "index.json applications.json steps.json actions.json logins.json excluded.json sessions.json"
+    files = "dashboard page: behind the records"
     assert third[2] == f"pages: behind ({files}; Questions page: no build record)", third[2]
     assert re.fullmatch(r"pages: behind \(" + files + r"; Questions page: \d+ file\(s\)\)", fourth[2]), fourth[2]
     for got in (third, fourth):
@@ -13928,7 +13859,7 @@ OPENS = {
     "build_app_folders.py": ['env, unset={"pipeline": jobstore.RAISE}'],
     "career_view.py": [RECORD],
     "cheat_sheet.py": ["env"],
-    "check_setup.py": ["env"] * 2,
+    "check_setup.py": ["env"] * 3,  # 0.96.0: the Records 2 warn
     "collect_postings.py": ["ENV"] * 4,
     # 0.85.0: one-verdict's writer (the second from the end)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
@@ -13937,7 +13868,8 @@ OPENS = {
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
-    "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env"],
+    "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
+                           "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
     "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
@@ -14184,11 +14116,12 @@ def files(home):
         row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "check the form", "since": TODAY}]
 
     def step():
-        ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20"}], "stage": "approved"}
-        # 0.88.0: a first step at an employer with no full check puts its Claude to-do on the job
+        # 0.96.0: the step's kind is a field, set from its name once
+        ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20", "kind": "call"}], "stage": "approved"}
+        # 0.88.0: a first step at an employer with no full check puts its Claude to-do on the job (0.96.0: owner)
         _, row = ex.row(a)
-        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "Claude: full employer check before the "
-                                                  "step", "since": TODAY}]
+        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "full employer check before the "
+                                                  "step", "since": TODAY, "owner": "claude"}]
 
     def outcome():
         ex.pipeline[a].update(stage="rejected", date="2026-11-21")
@@ -14370,9 +14303,8 @@ def x_new(e):
     return tracker, pipeline, st.jobs("all"), list(st.pairs("all"))
 
 
-def paths_old(e):  # export_dashboard uploads_path, seen_path
-    return [os.path.join(os.path.dirname(e.path("TRACKER")), n) for n in ("dashboard-uploads.json",
-                                                                           "dashboard-checks.json")]
+def paths_old(e):  # export_dashboard seen_path (0.96.0: the uploads record is gone)
+    return [os.path.join(os.path.dirname(e.path("TRACKER")), "dashboard-checks.json")]
 
 
 def b_old(e):  # build_app_folders.py's loads, and appview.Records.full
@@ -14428,7 +14360,7 @@ def f_new(e):
 
 
 def readers(first):
-    return {"export": (x_old, x_new), "export paths": (paths_old, lambda e: [ed.uploads_path(e), ed.seen_path(e)]),
+    return {"export": (x_old, x_new), "export paths": (paths_old, lambda e: [ed.seen_path(e)]),
             "build": (b_old, b_new), "cheat": (lambda e: c_old(e, first), lambda e: c_new(e, first)),
             "cheat, no such job": (lambda e: c_old(e, "NO-SUCH-JOB"), lambda e: c_new(e, "NO-SUCH-JOB")),
             "fetch": (f_old, f_new)}
@@ -19551,7 +19483,10 @@ def same_bytes(old, root, scripts, r490):
             p = subprocess.run([sys.executable, "-I", os.path.join(folder, argv[0]), *argv[1:], "--env",
                                 env_file(where)], capture_output=True, text=True, env=S77.child_env(where), cwd=root)
             bad += [] if p.returncode == 0 else [f"{' '.join(argv[:2])} by {name}: exit {p.returncode}"]
-            lines.append((p.returncode, clean(p.stdout, where).replace(f"bt79{name}", "bt79").replace(
+            # 0.96.0: questions.py record names pages.py render as the next step, on purpose: that line is left out.
+            said = "".join(ln for ln in clean(p.stdout, where).splitlines(True)
+                           if not ln.startswith("next, in this turn: "))
+            lines.append((p.returncode, said.replace(f"bt79{name}", "bt79").replace(
                 f"by79{name}", "by79"), clean(p.stderr, where)))
         printed.append(lines)
         homes += [home, tuned_home]
@@ -23715,6 +23650,9 @@ store.questions = {
   'job-j1-b': { kind: 'job', text: 'Why this role?', open: true, order: 2 },
   'ask-acme': { kind: 'decision', text: 'Allow Acme, or exclude?', open: true, order: 3, category: 'Defence industry' }
 }
+// 0.96.0: the questions come inlined in the page (pages.py render), not from the store
+const ja = node('script'); ja.id = 'ja-data'; root.appendChild(ja)
+ja.textContent = JSON.stringify({ questions: Object.entries(store.questions).map(([id, q]) => Object.assign({ id }, q)), status: {} })
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 const out = [];
 (async () => {
@@ -24348,7 +24286,7 @@ def f20(flat, root):
             {"id": "A4", "company": "Delta", "status": "submitted"}, {"id": "A5", "company": "Eta", "status": "submitted"}]
     pipeline = {"A2": {"stage": "approved", "steps": [{"name": "Test", "date": day(-1), "due": day(1)}]},
                 "A3": {"stage": "approved", "steps": [{"name": "Call", "date": day(6)}]},
-                "A4": {"stage": "approved", "steps": [{"name": "Online test", "date": day(1)}]},
+                "A4": {"stage": "approved", "steps": [{"name": "Online test", "kind": "test", "date": day(1)}]},
                 "A5": {"stage": "approved", "steps": [{"name": "Interview", "date": day(1)}]}}
     data = {"order": [], "sessions": [{"id": f"s{n}", "name": f"n{n}", "state": "you", "jobs": [f"A{n}"]}
                                       for n in (1, 2, 3, 4, 5)]}
@@ -24583,26 +24521,6 @@ def f6(flat, root):
     return bad
 
 
-def f10(old, root):
-    """F10: the page with the person's own heading is the template; another change is not."""
-    import export_dashboard as x
-    text = open(x.TEMPLATE, encoding="utf-8").read()
-    named = text.replace("<h1>Job applications</h1>", "<h1>Jane's job applications</h1>")
-    other = text.replace('data-tab="sessions"', 'data-tab="old"')
-    got = (x.page_check(named), x.page_check({"text": named.replace("\n", "\r\n")}), x.page_check(other))
-    saved = os.path.join(root, "d10-page.html")
-    with open(saved, "w", encoding="utf-8-sig") as f:  # saved with a BOM
-        f.write(named)
-    bad = [] if named != text and got[0] == got[1] == [] and len(got[2]) == 1 else [str(got)]
-    home = copy(old, root, "d10")
-    for layout, h in (("today", home), ("new", new_layout(home, root, "d10n"))):
-        code, out, err = run(h, "export_dashboard.py", "--check", "--page", saved)
-        if code or "not the plugin's template" in out:
-            bad.append(f"{layout}: exit {code}, {out[-200:]!r}")
-    print("    a heading changed (LF, CRLF, a file with a BOM on both layouts): no line; another change: the line")
-    return bad
-
-
 def e14(old, root):
     """employers F14: the Questions page's check runs its child with -X utf8 and reads it as UTF-8 with "replace". A
     child under -I writes the ANSI code page otherwise; this computer's is UTF-8, so the run itself shows nothing:
@@ -24628,35 +24546,35 @@ def e14(old, root):
 
 
 def f13(old, root):
-    """F13: an unreadable dashboard-uploads.json counts as nothing uploaded, one line for one cause; --uploaded all
-    replaces it, a list of names refuses it; written whole. On both layouts."""
+    """F13 (0.96.0: pages.json): an unreadable record of the published pages is one line at --check, no traceback;
+    a render and published write it whole again. On both layouts."""
     bad = []
     base = copy(old, root, "d13")
     for layout, home in (("today", base), ("new", new_layout(base, root, "d13n"))):
+        with open(env_file(home), "a", encoding="utf-8") as f:
+            f.write("\nDASHBOARD_URL=https://claude.ai/artifact/d13\n")
         out_dir = os.path.join(root, f"d13-out-{layout}")
-        path = os.path.join(home, "apply", "dashboard-uploads.json")
-        for body, modes in (("", ("--check", out_dir)), ('{"files": null}', ("--check",)), ("[1]", ("--check",))):
+        path = os.path.join(home, "apply", "pages.json")
+        for body in ("", '{"pages": null}', "[1]"):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(body)
-            for args in ((m,) for m in modes):
-                code, out, err = run(home, "export_dashboard.py", *args)
-                lines = [ln for ln in out.splitlines() if "dashboard-uploads.json" in ln or "page is behind" in ln]
-                want = 0 if body == '{"files": null}' else 1
-                if code or traceback_in(out, err) or len(lines) != (want if want or args[0] != "--check" else 1) \
-                        or (want and "dashboard-uploads.json is not readable" not in lines[0]):
-                    bad.append(f"{layout} {body!r} {args[0][-7:]}: exit {code}, {lines}, {err[-160:]}")
-        code, out, err = run(home, "export_dashboard.py", "--uploaded", out_dir, "index.json")
-        if code != 1:
-            bad.append(f"{layout}: --uploaded index.json on an unreadable record: exit {code}")
-        code, out, err = run(home, "export_dashboard.py", "--uploaded", out_dir, "all")
+            code, out, err = run(home, "export_dashboard.py", "--check")
+            lines = [ln for ln in out.splitlines() if "pages.json" in ln]
+            if code or traceback_in(out, err) or len(lines) != 1 or "pages.json is not readable" not in lines[0]:
+                bad.append(f"{layout} {body!r}: exit {code}, {lines}, {err[-160:]}")
+        code, out, err = run(home, "pages.py", "render", out_dir)
+        if code or traceback_in(out, err):
+            bad.append(f"{layout}: render over an unreadable record: exit {code}, {err[-160:]}")
+        code, out, err = run(home, "pages.py", "published", out_dir, "dashboard", "questions",
+                             "url=https://claude.ai/artifact/d13")
         left = [n for n in os.listdir(os.path.dirname(path)) if n.endswith(".tmp")]
-        if code or len(load(path)["files"]) != 7 or left:
-            bad.append(f"{layout}: --uploaded all over an unreadable record: exit {code}, {left}, {err[-120:]}")
+        if code or sorted(load(path)["pages"]) != ["dashboard", "questions"] or left:
+            bad.append(f"{layout}: published over an unreadable record: exit {code}, {left}, {err[-120:]}")
         code, out, err = run(home, "export_dashboard.py", "--check")
-        if code or "page is behind" in out or "not readable" in out:
-            bad.append(f"{layout}: --check after --uploaded all: {out[-200:]!r}")
-    print("    empty, files null, a list: one line each (null: the page is behind), no traceback; --uploaded all "
-          "replaces it, a name list refuses it; on both layouts")
+        if code or "dashboard page" in out or "not readable" in out:
+            bad.append(f"{layout}: --check after published: {out[-200:]!r}")
+    print("    empty, pages null, a list: one line each, no traceback; render and published write it whole; on both "
+          "layouts")
     return bad
 
 
@@ -24708,7 +24626,7 @@ def f7_home(flat, root):
         {"id": "S1", "company": "Acme Corp", "title": "Engineer", "url": "https://example.com/s1", "status": "submitted",
          "applied": day(-3), "note": "made up"}]})
     write(os.path.join(home, "apply", "pipeline.json"), {"S1": {"stage": "approved", "steps": [
-        {"name": "Online test", "date": day(1)}, {"name": "Coding task", "date": day(4)}]}})
+        {"name": "Online test", "kind": "test", "date": day(1)}, {"name": "Coding task", "kind": "task", "date": day(4)}]}})
     code, _, err = run(home, "build_app_folders.py")
     if code:
         sys.exit(f"build: {err[-200:]}")
@@ -24735,7 +24653,7 @@ def f7(flat, root):
 
 CASES = {"f1": f1, "f18": f18, "f3": f3, "f4": f4, "f9": f9, "f21": f21, "f24": f24, "f27": f27, "f5": f5,
          "f17": f17, "f25": f25, "f11": f11, "f12": f12, "f20": f20, "f22": f22, "f26": f26, "f23": f23, "f8": f8,
-         "f14": f14, "f15": f15, "f16": f16, "f2": f2, "f6": f6, "f10": f10, "e14": e14, "f13": f13, "r13": r13,
+         "f14": f14, "f15": f15, "f16": f16, "f2": f2, "f6": f6, "e14": e14, "f13": f13, "r13": r13,
          "f19": f19,
          "f7": f7}
 if sys.argv[1] == "f7home":  # d808.py f7home <flat home> <root> <out dir>: the F7 home's export, for the page's check
@@ -24766,9 +24684,8 @@ for c in "f1 statusline: the copy install puts in the main folder runs alone (no
          "f14 check_setup --needs on a cp1252 console prints its lines" \
          "f15 check_setup --help prints its docstring; an unknown flag is the usage line" \
          "f16 check_setup: a master record in UTF-16, or a folder, is one FAIL line and the check goes on" \
-         "f10 export --page: the person's own heading, or a saved file with a BOM, is the template (both layouts)" \
          "e14 export --check: the Questions page's child runs with -X utf8, read with errors=replace (employers F14)" \
-         "f13 export: an unreadable dashboard-uploads.json is one line; --uploaded all replaces it (both layouts)" \
+         "f13 export: an unreadable pages.json is one line; render and published write it whole (both layouts)" \
          "r13 export: a records.py check that ends with a line keeps that line in its check line" \
          "f19 export: a title's rate and a job note's figure never reach actions.json or excluded.json (both layouts)"; do
     check "0.81.0 dashboard ${c#* }" d808 "${c%% *}" "$T/h808o" "$T/k808"
@@ -29459,9 +29376,11 @@ def named(old, root):
             ("agency call", [{"id": "J1", "company": AGENCY_A, "status": "submitted"},
                              {"id": "J2", "company": AGENCY_B, "status": "submitted"}], False),
             ("agency call", [{"id": "J1", "company": AGENCY_A, "status": "submitted"}], True)):
+        # 0.96.0: an event is a job's only by its tag or its recorded id: a title naming the employer owns nothing
+        # (owned: what the name rule gave before)
         out = x.calendar_checks(env, [event(title)], jobs, {"J1": step}, since)
-        if any("no event for J1" in line for line in out) == owned:
-            bad.append(f"calendar: {title!r} with {[j['company'] for j in jobs]}: {out}")
+        if not (any("no event for J1" in line for line in out) and any("names no job" in line for line in out)):
+            bad.append(f"calendar: {title!r} with {[j['company'] for j in jobs]} (was owned: {owned}): {out}")
     session = {"id": "s1", "name": "s1", "state": "ready", "title": "Ready \u00b7 Globex prep", "date": "", "due": "",
                "jobs": []}
     jobs = [{"id": "J1", "company": "Acme (Globex)", "status": "submitted"}]
@@ -29480,12 +29399,12 @@ def named(old, root):
     if not el.named_in("Eta dinner", "Eta", (), shortest=1):
         bad.append("named_in with shortest=1: Eta is not named")
     # Round 4, CR-201: the same employer under another name takes no bracket part away. J1 at "Globex" ended, J2 at
-    # "Acme (Globex)" with a step that day: "Globex interview" is the event of both.
+    # "Acme (Globex)" with a step that day: "Globex interview" was the event of both; 0.96.0: of neither (no tag).
     jobs = [{"id": "J1", "company": "Globex", "status": "submitted"},
             {"id": "J2", "company": "Acme (Globex)", "status": "submitted"}]
     pipe = {"J1": {"stage": "rejected", "date": "2026-11-18"}, "J2": step}
     out = x.calendar_checks(env, [event("Globex interview")], jobs, pipe, since)
-    if any("which ended" in line or "no event for J2" in line for line in out):
+    if any("which ended" in line for line in out) or not any("no event for J2" in line for line in out):
         bad.append(f"calendar, Globex and Acme (Globex): {out}")
     both = ("Acme (Globex)", "Acme GmbH (Globex)")
     if not all(el.named_in("Globex interview", c, both) for c in both):
@@ -36650,8 +36569,8 @@ def steps(base, root):
     if code != 1 or steps_of(home, "J1"):
         bad.append(f"a step with no date and not proposed: exit {code}")
     code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", "proposed=yes")
-    if code or steps_of(home, "J1") != [{"name": "Interview", "proposed": True}] \
-            or "J1 step 1: Interview, proposed, no date yet" not in out:
+    if code or steps_of(home, "J1") != [{"name": "Interview", "proposed": True, "kind": "interview"}] \
+            or "J1 step 1: Interview (interview), proposed, no date yet" not in out:
         bad.append(f"slots asked, no date: exit {code}, {steps_of(home, 'J1')}, {short(out + err)!r}")
     out_dir = os.path.join(root, "c88d-out")
     run(home, "build_app_folders.py")
@@ -36706,7 +36625,7 @@ def first_step(base, root):
     bad = []
     home = opened(copy(base, root, "c88g"))
     code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", f"date={SOON}")
-    todo = "Claude: full employer check before the step"
+    todo = "full employer check before the step"
     if code or 'J1: Acme Corp has no full employer check (last: never): run it before the step: workflow_args.py ' \
             '--screen "Acme Corp"' not in out or [t["text"] for t in jobs_of(home)["J1"].get("todo") or []] != [todo]:
         bad.append(f"a first step: exit {code}, {jobs_of(home)['J1'].get('todo')}, {short(out + err)!r}")
@@ -36754,7 +36673,7 @@ def calendar(base, root):
     row = [r for r in mine(home) if r.get("key") == "calendar: J1 1"]
     todo = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
     if len(said) != 1 or not said[0].startswith(f'calendar: J1 step 1 "Interview" {SOON} 10:00: no calendar event') \
-            or len(row) != 1 or not row[0].get("do") or todo != ["Claude: calendar event for step 1"]:
+            or len(row) != 1 or not row[0].get("do") or todo != ["calendar event for step 1"]:
         bad.append(f"run.py checks: {said}, {row}, {todo}, {short(out)!r}")
     if check_lines(home, "event"):
         bad.append(f"records.py check names it: {check_lines(home, 'event')}")
@@ -36763,7 +36682,7 @@ def calendar(base, root):
         bad.append("checks twice: a second to-do or row")
     code, out, err = run(home, "track.py", "step", "J1", "set", "1", "event=evt123")
     if code or jobs_of(home)["J1"].get("todo") or steps_of(home, "J1")[0].get("event") != "evt123" \
-            or 'J1: the to-do "Claude: calendar event for step 1" is done: taken out' not in out:
+            or 'J1: the to-do "calendar event for step 1" is done: taken out' not in out:
         bad.append(f"the event recorded: {jobs_of(home)['J1'].get('todo')}, {short(out + err)!r}")
     code, out, err = run(home, "run.py", "checks", "local_p1")
     if any(ln.startswith("calendar: ") for ln in out.splitlines()):
@@ -36868,7 +36787,7 @@ def final_calendar(base, root):
     had = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
     run(home, "track.py", "step", "J1", "cancel", "2")
     left = [t["text"] for t in jobs_of(home)["J1"].get("todo") or []]
-    if "Claude: calendar event for step 2" not in had or "Claude: calendar event for step 2" in left:
+    if "calendar event for step 2" not in had or "calendar event for step 2" in left:
         bad.append(f"a cancelled step's calendar to-do: before {had}, after {left}")
     import records
     env = in_env(home)
@@ -36928,7 +36847,7 @@ def final_first_step(base, root):
     data = load(os.path.join(nameless, "apply", "targets.json"))
     data["companies"][2]["name"] = ""  # Gamma Inc's row, J3
     write(os.path.join(nameless, "apply", "targets.json"), json.dumps(data))
-    run(nameless, "track.py", "todo", "J3", "add", "todo", "Claude: full employer check before the step")
+    run(nameless, "track.py", "todo", "J3", "add", "todo", "full employer check before the step", "owner=claude")
     run(nameless, "run.py", "finish", "local_p1", "ok")
     row = [r for r in mine(nameless) if r.get("key") == "full check: J3"]
     if len(row) != 1 or '--screen ""' in row[0].get("do", "") or not row[0].get("do", "").startswith("name J3's"):
@@ -37861,6 +37780,9 @@ const store = { questions: {
   't-sign-in-acme': { kind: 'task', task: 'sign-in', link: 'https://example.com/acme', text: 'Sign in to Acme Careers', open: true },
   'q-reply-beta': { kind: 'general', text: 'Reply to Beta on LinkedIn: https://example.com/m/1.', open: true,
     options: [{ value: 'done', label: 'Done' }] } }, answers: {} }
+// 0.96.0: the questions come inlined in the page (pages.py render), not from the store
+const ja = node('script'); ja.id = 'ja-data'; root.appendChild(ja)
+ja.textContent = JSON.stringify({ questions: Object.entries(store.questions).map(([id, q]) => Object.assign({ id }, q)), status: {} })
 const subs = { questions: [], answers: [] }
 const snap = (c) => ({ metadata: { fromCache: false }, docs: Object.entries(store[c]).map(([id, d]) => ({ id, data: () => d })) })
 const db = { collection: (c) => ({
@@ -40274,8 +40196,7 @@ def widths(base, root):
                         ("skills/setup/SKILL.md", "writes the default for an engineering role"),
                         ("skills/setup/SKILL.md", "to the person's roles and `forms_out`"),
                         ("skills/setup/SKILL.md", "Rocketship, Jobicy tags) needs none of them"),
-                        ("scripts/run.py", "three checks"), ("scripts/questions.py", "--page <dir>: the page"),
-                        ("scripts/questions.py", "(<dir>/questions/*.json)"),
+                        ("scripts/run.py", "three checks"),
                         ("RULES/tools.md", "the person's (a row's last term")):
         hit = [ln for ln in source(os.path.join(PLUGIN, rel)).splitlines() if needle in ln]
         if not hit or any(len(ln) > 120 for ln in hit):
@@ -41067,147 +40988,7 @@ check "0.90.0 run.sh: a TERM ends the suite, exit 2, its throwaway folder remove
     sh "$2/term.sh" x "$2/term.dir" >"$2/term.out" 2>&1; code=$?
     [ "$code" -eq 2 ] && ! grep -q "went on" "$2/term.out" && [ ! -d "$(cat "$2/term.dir")" ]' \
     _ "$HERE/run.sh" "$T"
-# --- 0.91.0: each page's template recorded; a page on another template named at every check ---
-# --uploaded <out dir> index.html (or questions-page) records the page's template; with dashboard-uploads.json and
-# none recorded, or another, the export and --check print the page's line. A made-up folder (Jane Doe).
-cat >"$T/r91.py" <<'PYEOF'
-import json
-import os
-import subprocess
-import sys
-
-SCRIPTS = os.environ["SCRIPTS"]
-sys.path.insert(0, SCRIPTS)
-import export_dashboard as x  # noqa: E402
-
-DASH, QUEST = "the dashboard page is not the plugin's template -> ", "the Questions page is not the plugin's template -> "
-
-
-def run(env, *args):
-    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return r.returncode, r.stdout, r.stderr
-
-
-def page_lines(out):
-    return [ln[7:] for ln in out.splitlines() if ln.startswith("check: ") and "plugin's template" in ln]
-
-
-def pages(home):
-    code, out, err = run(os.path.join(home, "job-search.env"), "export_dashboard.py", "--check")
-    lines = [("D" if ln.startswith(DASH) else "Q" if ln.startswith(QUEST) else "?") for ln in page_lines(out)]
-    if code or "Traceback" in err:
-        lines.append(f"exit {code} {err[-200:]}")
-    return "".join(lines)
-
-
-def ledger(home):
-    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
-        return json.load(f)
-
-
-def main(home):
-    bad, env, out_dir = [], os.path.join(home, "job-search.env"), os.path.join(home, "out91")
-    code, out, err = run(env, "export_dashboard.py", out_dir)
-    got = [pages(home)]  # no ledger yet: no page uploaded, no line
-    run(env, "export_dashboard.py", "--uploaded", out_dir, "all")
-    got.append(pages(home))  # the data files recorded, no page: the dashboard's line; no questions file: none
-    code, out, err = run(env, "questions.py", "add", "general", "Which monitor holds the call?")
-    got.append(pages(home))  # a questions file: the Questions page's line too
-    code, out, err = run(env, "export_dashboard.py", out_dir)  # the export prints them as well, every line
-    got.append("".join("D" if ln.startswith(DASH) else "Q" for ln in page_lines(out)))
-    code, out, err = run(env, "export_dashboard.py", "--uploaded", out_dir, "index.html")
-    said = out.splitlines()
-    got.append(pages(home))
-    run(env, "export_dashboard.py", "--uploaded", out_dir, "questions-page")
-    got.append(pages(home))  # both recorded: no line
-    run(env, "export_dashboard.py", "--uploaded", out_dir, "all")
-    kept = ledger(home).get("pages", {})
-    got.append(pages(home))  # "all" again keeps the pages
-    data = ledger(home)
-    data["pages"]["index.html"] = "0" * 64  # another template than the plugin's now (a plugin update)
-    with open(os.path.join(home, "apply", "dashboard-uploads.json"), "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    got.append(pages(home))
-    saved = os.path.join(home, "page91.html")
-    with open(x.TEMPLATE, encoding="utf-8-sig") as src, open(saved, "w", encoding="utf-8") as f:
-        f.write(src.read())
-    code, out, err = run(env, "export_dashboard.py", "--check", "--page", saved)
-    got.append("".join("D" if ln.startswith(DASH) else "Q" for ln in page_lines(out)))  # --page: the saved page decides
-    code, out, err = run(env, "export_dashboard.py", "--uploaded", out_dir, "page.html")
-    refused = code == 1 and "not a file of the export: page.html" in (out + err)
-    want = ["", "D", "DQ", "DQ", "Q", "", "", "D", ""]
-    if got != want:
-        bad.append(f"page lines {got}, want {want}")
-    if said[:2] != ["recorded as on the page: index.html", "earlier record kept: index.json applications.json "
-                    "steps.json actions.json logins.json excluded.json sessions.json"]:
-        bad.append(f"--uploaded index.html said {said[:3]}")
-    if sorted(kept) != ["index.html", "questions-page"] or not all(len(v) == 64 for v in kept.values()):
-        bad.append(f"pages after --uploaded all: {kept}")
-    if not refused:
-        bad.append(f"--uploaded page.html: exit {code}, {(out + err)[-160:]!r}")
-    # The template's digest is the same with CRLF line ends (a checkout's autocrlf).
-    crlf = os.path.join(home, "crlf91.html")
-    with open(x.TEMPLATE, encoding="utf-8-sig") as src, open(crlf, "w", encoding="utf-8", newline="\r\n") as f:
-        f.write(src.read())
-    lf = x.template_digest("index.html")
-    x.PAGES["index.html"] = crlf
-    if x.template_digest("index.html") != lf or not lf:
-        bad.append("a CRLF template has another digest")
-    x.PAGES["index.html"] = os.path.join(home, "none.html")
-    if x.template_digest("index.html") != "":
-        bad.append("a missing template has a digest")
-    x.PAGES = {"index.html": os.path.join(home, "none.html")}  # the plugin's own file unreadable: its own line
-    lost = x.template_lines(None, {}, False)
-    if len(lost) != 1 or not lost[0].endswith("none.html is not readable -> install the plugin again"):
-        bad.append(f"an unreadable template: {lost}")
-    # 0.92.0: --uploaded refuses a page whose template is not readable: exit 1, the ledger unchanged.
-    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
-        before = f.read()
-    sys.argv = ["export_dashboard.py", "--uploaded", out_dir, "index.html", "--env", env]
-    try:
-        x.main()
-        refused = None
-    except SystemExit as stop:
-        refused = stop.code
-    with open(os.path.join(home, "apply", "dashboard-uploads.json"), encoding="utf-8") as f:
-        after = f.read()
-    if not (isinstance(refused, str) and "none.html is not readable: install the plugin again. Nothing recorded."
-            in refused) or after != before:
-        bad.append(f"--uploaded with an unreadable template: {refused!r}, "
-                   f"ledger {'kept' if after == before else 'changed'}")
-    # run.py turn names both pages in its one pages line, and prints neither line again.
-    import contextlib
-    import io
-    import run as rp
-    answer = ["check: " + x.PAGE_LINES["index.html"], "check: " + x.PAGE_LINES["questions-page"],
-              "check: no owner: J1", "check: 3 mismatches (1 new, 2 unchanged)"]
-    rp.call = lambda e, script, *more: subprocess.CompletedProcess(
-        [script], 0, "\n".join(answer if script == "export_dashboard.py" else ["not due: today's run is at 19:00"]), "")
-    rp.context_line = lambda e: "context: none"
-    said = io.StringIO()
-    with contextlib.redirect_stdout(said):
-        rp.turn(None)
-    want = ["run: not due: today's run is at 19:00", "context: none",
-            "pages: behind (dashboard page: not the plugin's template; Questions page: not the plugin's template)",
-            "checks: 1 new, 2 unchanged", "check: no owner: J1"]
-    if said.getvalue().splitlines() != want:
-        bad.append(f"run.py turn said {said.getvalue().splitlines()}")
-    print("    no ledger: none; data only: the dashboard's; a questions file: both, the export too; each recorded: "
-          "gone; all again: kept; another template: back; --page: its own; CRLF: same digest; run.py turn: one "
-          "pages line names both")
-    return bad
-
-
-found = main(sys.argv[1])
-print("\n".join(found))
-sys.exit(1 if found else 0)
-PYEOF
-mkhome "$T/h91" old
-use "$T/h91"
-check "0.91.0 page templates: --uploaded index.html and questions-page record them; none or another: a line at every check" \
-    "$PY" -I "$T/r91.py" "$T/h91"
-grep '^    ' "$T/last.out" | sed 's/^/ /'
+# --- 0.91.0: the pages' template records: replaced by pages.py in 0.96.0 (its section at the end) ---
 # --- 0.94.0: standing sessions (roles), the run as a waker, the Mail session's draft and send tasks, the Read label,
 # the context check by size alone. A made-up folder (Jane Doe, Acme).
 cat >"$T/r94.py" <<'PYEOF'
@@ -41751,5 +41532,337 @@ check "0.95.0 text: learn in the rules, the hand-off and the parts; the run the 
     grep -q "read before a wake and at each report" "$1/skills/coordinate/SKILL.md" &&
     grep -q "LinkedIn row is due on any day" "$1/references/saved-searches.md"' _ "$S/.."
 use "$H38"
+
+# --- 0.96.0: both pages rendered from the records by pages.py, published from files; the strict fields the pages read
+# (a to-do's owner, a step's kind, a closed role, a login's status, a calendar event by its tag); records 2 ----------
+cat >"$T/r960.py" <<'PYEOF'
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+NOW = "2026-12-12T19:00"
+
+
+def run(env, *args, stdin=None):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin)
+    return r.returncode, r.stdout, r.stderr
+
+
+def load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+
+
+def raw(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def inlined(html):
+    m = re.search(r'<script type="application/json" id="ja-data">(.*?)</script>', html, re.S)
+    return json.loads(m.group(1)) if m else None
+
+
+def render(env, out, *more):
+    return run(env, "pages.py", "render", out, "--now", NOW, *more)
+
+
+def setup(home, env):
+    """A sent job J1 with steps of every kind, to-dos of every kind (one Claude's own), every login status, questions
+    of every type. Returns the faults of the setup's own calls."""
+    bad = []
+    calls = [("track.py", "sent", "J1", "cv=none", "letter=none")]
+    for kind, name in (("call", "Intro call"), ("interview", "Tech interview"), ("task", "Take-home"),
+                       ("test", "Online test"), ("ai-interview", "AI interview"), ("offer", "Offer talk"),
+                       ("other", "Coffee")):
+        calls.append(("track.py", "step", "J1", "add", f"name={name}", "date=2026-12-20", f"kind={kind}"))
+    for kind in ("urgent", "working", "task", "click", "todo", "waiting"):
+        calls.append(("track.py", "todo", "J3", "add", kind, f"a {kind} to-do"))
+    calls.append(("track.py", "todo", "J3", "add", "todo", "score the fit", "owner=claude"))
+    calls.append(("track.py", "todo", "J3", "add", "todo", "</script><img src=x onerror=alert(1)>"))
+    calls.append(("track.py", "todo", "J3", "add", "todo", "<!--x--> {{BODY}}"))
+    for status in ("connected", "signed-in", "needs-sign-up", "expired", "needs-sign-in", "needs-reconnect",
+                   "blocked", "unknown"):
+        calls.append(("logins.py", "set", f"site-{status}", status, "seen"))
+    calls += [("questions.py", "add", "fact", "Your notice period?", "key=notice_period"),
+              ("questions.py", "add", "job", "Why Acme?", "job=J1"),
+              ("questions.py", "add", "general", "Which monitor holds the call?"),
+              ("questions.py", "add", "task", "Sign in to Acme", "link=https://example.com/s", "kind=sign-in"),
+              ("build_app_folders.py",)]
+    for c in calls:
+        code, out, err = run(env, *c)
+        if code:
+            bad.append(f"setup {c[:4]}: {code} {(out + err)[-200:]!r}")
+    return bad
+
+
+def same_bytes(home, env, base):
+    """Render twice, into another folder, and from records whose objects hold their keys in another order: the same
+    bytes each time."""
+    bad = []
+    render(env, f"{base}/a")
+    code, out, err = render(env, f"{base}/b")
+    render(env, f"{base}/c")
+    for page in ("dashboard", "questions"):
+        b, c = raw(f"{base}/b/{page}/index.html"), raw(f"{base}/c/{page}/index.html")
+        if b != c:
+            bad.append(f"{page}: two renders of the same records differ")
+    for name in ("targets.json", "pipeline.json", "logins.json", "questions.json"):
+        path = os.path.join(home, "apply", name)
+        data = load(path)
+        flip = lambda x: ({k: flip(x[k]) for k in reversed(list(x))} if isinstance(x, dict)  # noqa: E731
+                          else [flip(v) for v in x] if isinstance(x, list) else x)
+        write(path, flip(data))
+    render(env, f"{base}/d")
+    for page in ("dashboard", "questions"):
+        if raw(f"{base}/c/{page}/index.html") != raw(f"{base}/d/{page}/index.html"):
+            bad.append(f"{page}: the same records with their keys in another order render other bytes")
+    return bad
+
+
+def taxonomy(home, env, base):
+    bad = []
+    code, out, err = render(env, f"{base}/t")
+    data = inlined(open(f"{base}/t/dashboard/index.html", encoding="utf-8").read())
+    if data is None:
+        return [f"no inlined data in the dashboard: {code} {err[-200:]}"]
+    kinds = {a["kind"] for a in data["actions"]}
+    for kind in ("urgent", "working", "task", "click", "todo", "queued", "info"):
+        if kind not in kinds:
+            bad.append(f"no Do now row of kind {kind}: {sorted(kinds)}")
+    queued = [a for a in data["actions"] if a["kind"] == "queued"]
+    if not any(a["text"] == "score the fit" for a in queued):
+        bad.append(f"owner claude is not Claude's next: {queued}")
+    step_kinds = {s.get("kind") for s in data["steps"] if s["app"] == "J1"}
+    for kind in ("call", "interview", "task", "test", "ai-interview", "offer", "other"):
+        if kind not in step_kinds:
+            bad.append(f"no step of kind {kind}: {sorted(k or '' for k in step_kinds)}")
+    stages = {r["label"] for r in data["index"] if r["group"] == "stage"}
+    for label in ("Moving forward", "Waiting for reply", "No answer", "Rejected", "Closed", "Declined", "Not sent"):
+        if label not in stages:
+            bad.append(f"no stage row {label}")
+    statuses = {r["status"] for r in data["logins"]}
+    for status in ("connected", "signed-in", "needs-sign-up", "expired", "needs-sign-in", "needs-reconnect",
+                   "blocked", "unknown"):
+        if status not in statuses:
+            bad.append(f"no login of status {status}: {sorted(statuses)}")
+    q = inlined(open(f"{base}/t/questions/index.html", encoding="utf-8").read())
+    qkinds = {x["kind"] for x in q["questions"]}
+    for kind in ("fact", "job", "general", "task"):
+        if kind not in qkinds:
+            bad.append(f"no question of kind {kind} on the page: {sorted(qkinds)}")
+    if not isinstance(q.get("status"), dict) or "open" not in q["status"]:
+        bad.append(f"the Questions page has no status: {q.get('status')}")
+    html = open(f"{base}/t/dashboard/index.html", encoding="utf-8").read()
+    if "</script><img" in html or "<!--x" in html:
+        bad.append("a to-do holding </script>, <!-- or {{BODY}} is not kept as text in the data block")
+    texts = {a["text"] for a in data["actions"]}
+    for text in ("</script><img src=x onerror=alert(1)>", "<!--x--> {{BODY}}"):
+        if text not in texts:
+            bad.append(f"the to-do {text!r} does not read back from the page's data")
+    # The inlined data is the export's files, row for row.
+    code, out, err = run(env, "export_dashboard.py", f"{base}/x")
+    for name in ("index", "applications", "steps", "actions", "logins", "excluded", "sessions"):
+        rows = load(f"{base}/x/{name}.json")
+        if name == "index":
+            rows = [r for r in rows if r.get("key") != "meta:generated"]
+            have = [r for r in data[name] if r.get("key") != "meta:generated"]
+        else:
+            have = data[name]
+        if rows != have:
+            bad.append(f"{name}: the page's data is not the export's")
+    return bad
+
+
+def writers(home, env):
+    bad = []
+    for args, want in ((("track.py", "todo", "J3", "add", "todo", "Claude: check the form"), "owner=claude"),
+                       (("track.py", "todo", "J3", "add", "todo", "x", "owner=robot"), "owner is"),
+                       (("track.py", "step", "J1", "add", "name=Chat", "date=2026-12-21", "kind=lunch"), "kind is one of"),
+                       (("track.py", "outcome", "J1", "rejected", "2026-12-10", "reason=the position has been filled"),
+                        "that is closed, not rejected"),
+                       (("logins.py", "set", "site-x", "signed-in", "sign in again on Monday"), "needs-sign-in")):
+        code, out, err = run(env, *args)
+        if code != 1 or want not in out + err:
+            bad.append(f"{args[:3]} not refused: {code} {(out + err)[-160:]!r}")
+    code, out, err = run(env, "track.py", "step", "J1", "add", "name=Online assessment", "date=2026-12-22")
+    steps = load(os.path.join(home, "apply", "pipeline.json"))["J1"]["steps"]
+    if code or steps[-1].get("kind") != "test" or "(test)" not in out:
+        bad.append(f"a step with no kind= takes its kind from its name: {code} {steps[-1]} {out!r}")
+    return bad
+
+
+def migration(home, env):
+    """Older records: a to-do of kind info, one with no kind, one written "Claude: ..."; a step with no kind (one
+    "Coffee", listed as other); a rejection whose reason says filled; a signed-in login whose note asks a sign-in."""
+    bad = []
+    t = load(os.path.join(home, "apply", "targets.json"))
+    row = t["companies"][2]["jobs"][0]
+    row["todo"] = [{"kind": "info", "text": "an old one", "since": "2026-11-01"},
+                   {"text": "no kind", "since": "2026-11-01"},
+                   {"kind": "todo", "text": "Claude: score the fit", "since": "2026-11-01"}]
+    write(os.path.join(home, "apply", "targets.json"), t)
+    p = load(os.path.join(home, "apply", "pipeline.json"))
+    p["J1"] = {"steps": [{"name": "AI interview", "date": "2026-12-20"}, {"name": "Coffee", "date": "2026-12-21"}],
+               "stage": "rejected", "reason": "the role was filled internally", "date": "2026-12-10"}
+    write(os.path.join(home, "apply", "pipeline.json"), p)
+    lg = load(os.path.join(home, "apply", "logins.json"))
+    lg["logins"].append({"id": "acme-old", "name": "Acme old", "kind": "site", "status": "signed-in",
+                         "note": "sign in again on Monday", "checked": "2026-12-01 10:00"})
+    write(os.path.join(home, "apply", "logins.json"), lg)
+    before = [raw(os.path.join(home, "apply", n)) for n in ("targets.json", "pipeline.json", "logins.json")]
+    code, out, err = run(env, "migrate_records.py", "--records-2")
+    want = ("records 2: login needs-sign-in 1, rejected to closed 1, step kind 2, to-do kind todo 2, "
+            "to-do owner claude 1")
+    if code or want not in out or "J1 step 2" not in out or "check each before --apply): acme-old" not in out:
+        bad.append(f"the dry run: {code} {out!r} {err[-200:]}")
+    if [raw(os.path.join(home, "apply", n)) for n in ("targets.json", "pipeline.json", "logins.json")] != before:
+        bad.append("the dry run wrote")
+    code, out, err = run(env, "migrate_records.py", "--records-2", "--apply", "--session", "local_m960")
+    if code or "records 2: written" not in out:
+        bad.append(f"--apply: {code} {out!r} {err[-300:]}")
+    todo = load(os.path.join(home, "apply", "targets.json"))["companies"][2]["jobs"][0]["todo"]
+    if [x.get("kind") for x in todo] != ["todo"] * 3 or todo[2].get("owner") != "claude" \
+            or todo[2]["text"] != "score the fit":
+        bad.append(f"to-dos after: {todo}")
+    entry = load(os.path.join(home, "apply", "pipeline.json"))["J1"]
+    if [s.get("kind") for s in entry["steps"]] != ["ai-interview", "other"] or entry.get("stage") != "closed":
+        bad.append(f"PIPELINE after: {entry}")
+    row = next(r for r in load(os.path.join(home, "apply", "logins.json"))["logins"] if r["id"] == "acme-old")
+    if row.get("status") != "needs-sign-in":
+        bad.append(f"the login after: {row}")
+    if not [n for n in os.listdir(os.path.join(home, "apply")) if n.startswith("targets.json.bak-")]:
+        bad.append("no .bak of the tracker")
+    code, out, err = run(env, "migrate_records.py", "--records-2", "--apply", "--session", "local_m960")
+    if code or "records 2: nothing to change" not in out:
+        bad.append(f"a second run: {code} {out!r}")
+    return bad
+
+
+def publishing(home, env, base):
+    bad = []
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("DASHBOARD_URL=https://claude.ai/artifact/new-dash\nQUESTIONS_PAGE=https://claude.ai/artifact/q\n")
+    code, out, err = run(env, "export_dashboard.py", "--check")
+    if "the dashboard page is not a 0.96.0 page yet" not in out:
+        bad.append(f"--check before any publish: {out[-300:]!r}")
+    code, out, err = render(env, f"{base}/p1")
+    if "publish: dashboard -> a new page: publish_files with no slug" not in out or "publish: questions -> " \
+            "publish_files slug=https://claude.ai/artifact/q as=index.html" not in out:
+        bad.append(f"the first render: {out[-500:]!r}")
+    code, out, err = run(env, "pages.py", "published", f"{base}/p1", "dashboard", "questions",
+                         "url=https://claude.ai/artifact/new-dash")
+    if code or out.strip() != "recorded as on the page: dashboard questions":
+        bad.append(f"published: {code} {out!r} {err[-200:]}")
+    code, out, err = run(env, "pages.py", "render", f"{base}/p2", "--now", "2026-12-13T08:30")
+    if "unchanged: dashboard" not in out or "unchanged: questions" not in out:
+        bad.append(f"the same records at another time: {out[-300:]!r}")
+    code, out, err = run(env, "export_dashboard.py", "--check", "--all")
+    if "page" in "".join(ln for ln in out.splitlines() if "dashboard page" in ln or "Questions page" in ln):
+        bad.append(f"--check after the publish names a page: {out[-400:]!r}")
+    run(env, "track.py", "todo", "J3", "add", "todo", "one more")
+    code, out, err = run(env, "export_dashboard.py", "--check", "--all")
+    if "the dashboard page is behind the records" not in out:
+        bad.append(f"--check after a to-do: {out[-300:]!r}")
+    code, out, err = render(env, f"{base}/p3")
+    if "publish: dashboard -> publish_files slug=https://claude.ai/artifact/new-dash" not in out \
+            or "unchanged: questions" not in out:
+        bad.append(f"a to-do: {out[-300:]!r}")
+    code, out, err = run(env, "export_dashboard.py", "--check", "--all")
+    if "the Questions page was rendered and not published" in out:
+        bad.append("a render of an unchanged Questions page reads as not published")
+    run(env, "questions.py", "add", "general", "One more question?")
+    code, out, err = render(env, f"{base}/p4")
+    if "publish: questions -> " not in out:
+        bad.append(f"a question: {out[-300:]!r}")
+    code, out, err = run(env, "export_dashboard.py", "--check", "--all")
+    if "the Questions page was rendered and not published" not in out:
+        bad.append(f"--check after an unpublished render: {out[-300:]!r}")
+    code, out, err = run(env, "pages.py", "published", f"{base}/p4", "nonsense")
+    if code != 1 or "not a page of that render" not in out + err:
+        bad.append(f"published nonsense: {code} {out + err!r}")
+    # The calendar: a snapshot kept for the next render; only job-search events, the tag alone of a description.
+    cal = [{"id": "e1", "summary": "Job search · Acme call", "colorId": "", "start": {"dateTime": "2026-12-20T10:00:00+01:00"},
+            "end": {"dateTime": "2026-12-20T11:00:00+01:00"}, "description": "notes [job-search: J1] private"},
+           {"id": "e2", "summary": "Dentist", "colorId": "9", "start": {"date": "2026-12-21"}}]
+    write(f"{base}/cal.json", {"events": cal})
+    code, out, err = render(env, f"{base}/p5", "--calendar", f"{base}/cal.json")
+    events = inlined(open(f"{base}/p5/dashboard/index.html", encoding="utf-8").read())["calendar"]["events"]
+    if [e["id"] for e in events] != ["e1"] or events[0].get("description") != "[job-search: J1]":
+        bad.append(f"the calendar snapshot: {events}")
+    code, out, err = render(env, f"{base}/p6")
+    if "calendar: 1 kept events shown" not in out:
+        bad.append(f"a render with no --calendar: {out[:300]!r}")
+    return bad
+
+
+def steps_by_tag(home, env, base):
+    """An event names its job by its tag or its id on a step; a title naming the company is no step's event."""
+    bad = []
+    p = load(os.path.join(home, "apply", "pipeline.json"))
+    p["J1"] = {"stage": "approved", "steps": [{"name": "Call", "kind": "call", "date": "2026-12-20", "time": "10:00"}]}
+    write(os.path.join(home, "apply", "pipeline.json"), p)
+    cal = [{"id": "e9", "summary": "Acme Corp interview", "colorId": "", "start": {"dateTime": "2026-12-20T10:00:00"}}]
+    write(f"{base}/cal2.json", {"events": cal})
+    code, out, err = run(env, "export_dashboard.py", f"{base}/k", "--calendar", f"{base}/cal2.json")
+    if "calendar: no event for J1" not in out:
+        bad.append(f"an untagged invitation counted as the step's event: {out[-300:]!r}")
+    p["J1"]["steps"][0]["event"] = "e9"
+    write(os.path.join(home, "apply", "pipeline.json"), p)
+    code, out, err = run(env, "export_dashboard.py", f"{base}/k", "--calendar", f"{base}/cal2.json")
+    if "calendar: no event for J1" in out:
+        bad.append(f"the step's recorded event id is not its event: {out[-300:]!r}")
+    return bad
+
+
+if __name__ == "__main__":
+    part, home = sys.argv[1], sys.argv[2]
+    env = os.path.join(home, "job-search.env")
+    base = os.path.join(home, "out960")
+    os.makedirs(base, exist_ok=True)
+    bad = setup(home, env) if part == "all" else []
+    if part == "all":
+        bad += same_bytes(home, env, base) + taxonomy(home, env, base) + writers(home, env) + publishing(home, env, base)
+    elif part == "migrate":
+        bad += migration(home, env)
+    elif part == "calendar":
+        bad += steps_by_tag(home, env, base)
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+PYEOF
+r960() { SCRIPTS="$S" "$PY" -I -B "$T/r960.py" "$@"; }
+mkhome "$T/h960" old
+use "$T/h960"
+check "0.96.0 pages: the same records give the same bytes; every taxonomy value renders; a value stays text; the writers refuse a loose record; the publish lines and the page check; the calendar snapshot" \
+    r960 all "$T/h960"
+# Each script block of both rendered pages parses (the runtime, the page's own); without node: skipped.
+if command -v node >/dev/null 2>&1; then
+    for page in dashboard questions; do
+        "$PY" -I -c 'import re, sys; open(sys.argv[2], "w", encoding="utf-8").write("\n;\n".join(re.findall(r"<script>(.*?)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S)))' \
+            "$T/h960/out960/b/$page/index.html" "$T/r960-$page.js"
+        check "0.96.0 the rendered $page page's scripts parse" node --check "$T/r960-$page.js"
+    done
+else
+    echo "SKIP 0.96.0 the rendered pages' scripts: node not found"
+fi
+mkhome "$T/h960m" old
+use "$T/h960m"
+check "0.96.0 records 2: the dry run writes nothing; --apply moves to-dos, steps, a closed role and a login to the strict fields, with a .bak; again nothing" \
+    r960 migrate "$T/h960m"
+mkhome "$T/h960c" old
+use "$T/h960c"
+check "0.96.0 calendar: an event is a step's by its tag or its recorded id, never by a company named in its title" \
+    r960 calendar "$T/h960c"
+use "$T/old"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -6,6 +6,46 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.96.0] - 2026-12-12
+
+Both pages are rendered by a script from the records: no model writes their content. The records the pages read hold
+strict fields, so no reader matches words.
+
+### Added
+
+- `pages.py render <out dir> [--calendar <file>] [--now <ISO time>]`: the dashboard and the Questions page as whole
+  HTML files with their data inside, the same bytes for the same records; then `publish: <page> -> publish_files ...`
+  or `unchanged: <page>`. `pages.py published <out dir> <page>... [url=<link>]` records a publish. Example:
+  `publish: dashboard -> publish_files slug=<DASHBOARD_URL> as=index.html path=<file>`.
+- The calendar snapshot: a render with `--calendar` keeps its job-search events (id, title, times, the tag of the
+  description) in `dashboard-calendar.json`; one without shows the kept ones.
+- `migrate_records.py --records-2 [--apply --session <id>]`: to-dos of kind info or none become todo, a "Claude:" to-do
+  becomes owner claude, each step gets its kind (the ones left "other" listed), a rejection that says the role closed
+  becomes closed, a signed-in login whose note asks a sign-in becomes needs-sign-in (the dry run lists those login
+  ids). A `.bak-<date>` of each file it changes; a second run changes nothing. `check_setup.py` warns while changes are left.
+- A step's `kind` (`call`, `interview`, `task`, `test`, `ai-interview`, `offer`, `other`): `track.py step <id> add
+  ... kind=`; with none, taken from the name once and stored. A to-do's `owner` (`person`, `claude`).
+
+### Changed
+
+- The dashboard is a plain artifact published from files (title "cenk-jobs · Job applications", icon chart): the
+  first render after the update prints a new page; its link goes into `DASHBOARD_URL` and to the person, who deletes
+  the old Data page. The Questions page keeps its link and its answers; its questions and status are in the page,
+  and the old `questions` and `status` documents are deleted once.
+- The writers refuse a loose record: `track.py todo add` a text starting "Claude:" (owner=claude instead), `track.py
+  outcome <id> rejected` a reason that says closed or filled (closed instead), `logins.py set` signed-in or connected
+  with a note asking a sign-in. Claude's own to-dos (the employer check, a calendar event) are owner claude.
+- A calendar event belongs to a job only by its tag or by its id on a step; one with neither is a `calendar:` line.
+  Example: `calendar: 2026-12-20 "Acme call" names no job -> add "[job-search: J1]" ...`.
+- Do now and the urgent steps read a step's kind, Claude's next a to-do's owner; the actions order ends on the row
+  key, a total order.
+
+### Removed
+
+- `export_dashboard.py --uploaded` and `--page`, its `upload:` lines, and its word checks (a rejection that says
+  closed, a login note that asks a sign-in, the company names in a calendar title); `questions.py build --page`;
+  the to-do kind `info`; `templates/dashboard/datasets.json`.
+
 ## [0.95.0] - 2026-12-12
 
 Career facts learned in any session reach the master record at once, and the fit check, letters and reviews read
