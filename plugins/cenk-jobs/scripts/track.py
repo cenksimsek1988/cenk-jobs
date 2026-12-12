@@ -395,7 +395,7 @@ from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS
                         cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
 from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
-from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_fresh, screened_on, waited_from  # noqa: E402
+from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, screened_on, waited_from  # noqa: E402
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
 import cli  # noqa: E402
@@ -1775,8 +1775,12 @@ def step_command(pipeline, job, rest):
               + (step.get("date") or (f"due {step['due']}" if step.get("due") else "proposed, no date yet")))
         employer = str(job.get("company") or "")
         last = screened_on(st.tracker(), employer)
-        if first and employer and not screen_fresh(last, today):
+        need = screen_need(last, today, second_due(employer)) if first and employer else ""
+        if need == "full":
             FIRST_STEP.append((job["id"], employer, last))
+        elif need == "own":  # 0.95.0: one rule with workflow_args.py --screen and employer.py recheck-running
+            print(f'{job["id"]}: {employer} was screened {last}; its second check is due: run it before the step: '
+                  f'workflow_args.py --screen "{employer}" --out <dir>, the workflow, then track.py sync <journal>')
         if first and employer:
             WARNED.append((job["id"], employer, step))
         return pid
@@ -1828,6 +1832,16 @@ def step_command(pipeline, job, rest):
         print(f"{pid} step {n} {steps[n - 1].get('name', '')}: " + ", ".join(rest[2:]))
         return pid
     sys.exit(STEP_USAGE)
+
+
+def second_due(employer):
+    """The categories of an employer whose second check is due (employerlib.recheck_of), as recheck-running and
+    workflow_args.py --screen read them; [] when its checks cannot be read (the step is written all the same)."""
+    try:
+        return el.recheck_of(env, employer, el.lookup(env, employer), el.rules(env))
+    except (OSError, ValueError, KeyError, SystemExit) as fault:
+        print(f"second check of {employer} not read: {type(fault).__name__}: step written")
+        return []
 
 
 def first_step_check(job_id, employer, last):

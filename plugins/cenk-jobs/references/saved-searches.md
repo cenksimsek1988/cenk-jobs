@@ -10,7 +10,8 @@ Every search has a row in `SEARCHES` (`searches.py`), so the next run starts fro
 - A site searched without a row gets its row in the same run. Example: a posting found on a new board:
   `searches.py add "Acme careers" "engineering" alert=no`.
 - A row with an alert is read at every run. A site without one is searched at every weekday run, from its last
-  check on, and never on a weekend: a check that falls there is due on Monday. `every=7` makes it weekly.
+  check on, and never on a weekend: a check that falls there is due on Monday. `every=7` makes it weekly. A
+  LinkedIn row is due on any day, weekends too (0.95.0). Example: a Saturday run reads its LinkedIn rows.
 
 ## Tuning the searches
 

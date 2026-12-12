@@ -33,6 +33,10 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
 - `fact <key>=<value>`: a new fact the person stated, by its master-record key; a fact about the person themselves
   is in the profile already (`profilelib.py set`) and is named with no value.
   Example: `fact form_answers.notice_period="2 months"`.
+- `learn "<fact>" [source=<name>]`: a career fact with no key of its own, one line, at most 200 characters, no
+  first person, no pay (0.95.0). Sent to the coordinator by message the moment it is learned, then kept in the
+  hand-off too: the coordinator's second apply finds it unchanged. Example: `learn "Led the move to Kafka at Acme,
+  2021" source=write-acme`.
 - `weak technical|behavioural|roadmap "<line>"`: a weak answer for the study notes (`study.md`), a fact with its
   date and step.
   Example: `weak technical "2026-11-19 Acme technical: Kafka consumer groups, answered weakly -> study rebalancing"`.
@@ -54,7 +58,8 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
 ## What apply does with each line
 
 The coordinator runs `records.py apply <file> --session <its own id>`; a sub-session never passes `--session`,
-and without it a `fact` that would be written and a `weak` line are refused: both records are the coordinator's.
+and without it a `fact` that would be written, a `learn` and a `weak` line are refused: those records are the
+coordinator's.
 
 - `held`: a to-do on the job with the title, the draft fact and the link, unless one of its to-dos names the
   title already; the session's row gets `tab=yes`.
@@ -62,6 +67,8 @@ and without it a `fact` that would be written and a `weak` line are refused: bot
 - `fact`: written when the master record holds the key; else printed with the command that adds the key. A value
   it replaced is named. Example: `fact form_answers.notice_period: replaced a value (the old one:
   career-history.jsonl)`.
+- `learn`: appended to the master record's `learnings` as `{date, source, fact}` (`career_view.py learn`); the
+  same fact again is unchanged.
 - `weak`: appended to `technical.md`, `screening.md` (behavioural) or `roadmap.md` in `INTERVIEW_LESSONS_DIR`.
 - `ask`, `note`, `done`: printed for the coordinator; `ask` with the `questions.py add` line to run.
 - `open`: compared with the tracker and printed only when they differ.

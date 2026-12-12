@@ -727,6 +727,16 @@ def screen_fresh(when, today):
     return age is not None and age <= SCREEN_AGE_DAYS
 
 
+def screen_need(when, today, recheck):
+    """The employer check an employer needs before a first hiring step, one rule for workflow_args.py --screen,
+    track.py step and employer.py recheck-running (0.95.0): "full" when its last full check is older than
+    SCREEN_AGE_DAYS or has no date; "own" when that check is fresh but a second check is due (recheck: its
+    categories, employerlib.recheck_of); "" when none is. Example: screened 10 days ago, defence due -> "own"."""
+    if not screen_fresh(when, today):
+        return "full"
+    return "own" if recheck else ""
+
+
 def held_titles(row):
     """{title: the day it was held} of a Remote Rocketship row's titles held for having no page in two runs in a row
     (0.88.0: searches.py no-page keeps "no_page" on the row: {title: {"runs", "run", "held"}}); one rule for

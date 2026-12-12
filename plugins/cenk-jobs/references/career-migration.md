@@ -32,6 +32,8 @@ else sets `meta.schema`. Every line it prints is counts, key names and paths, ne
   `learnings[3]`.
 - A decision stays when its scope is employer: case and blanks apart, and `employers` counts too (staying is the
   safe side). Example: `" Employers "` stays.
+- A learning stays when it has `career_view.py learn`'s shape, `{date, source, fact}` (0.95.0); an older one is
+  logged. Example: `"learned Kafka"`, a plain text, goes to the log.
 - `archive`: top-level keys to `archive/<key>.json`; an existing file is never overwritten; no device name of
   Windows. Example: `archive/open_questions-2.json`; `con` is refused.
 - `fact_holders`: top-level keys or dotted paths of lists whose fact lines go to `facts`. Example: `profile.facts`.

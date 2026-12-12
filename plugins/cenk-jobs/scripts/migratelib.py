@@ -20,7 +20,8 @@ Steps, always in this order, each doing nothing when nothing of its kind is left
               each: {at, migration, path, value}. A pattern never walks into meta, answers, form_answers or facts,
               and one that meets a field name of schema 2 is a fault of the file. decisions: only the items whose
               scope is not employer (case and blanks apart; employers counts too), and only when one item carries
-              a scope; else the key stays whole.
+              a scope; else the key stays whole. learnings: only the items not of career_view.py learn's shape
+              ({date, source, fact}, 0.95.0), which stay.
   archive     the top-level keys named under archive, each to archive/<key>.json ({archived, migration, key,
               value}); a file of that name is never overwritten: the next is <key>-2.json.
   facts       in the lists named under fact_holders (top-level keys or dotted paths), each fact line
@@ -277,6 +278,18 @@ def step_log(rec, spec, at, lines):
                     kept.append(item)
                 else:
                     lines.append({"at": at, "migration": at, "path": f"decisions[{i + 1}]", "value": item})
+                    per[name] = per.get(name, 0) + 1
+            if kept:
+                rec[name] = kept
+            else:
+                del rec[name]
+            continue
+        if name == careerlib.LEARNINGS and isinstance(value, list):
+            # 0.95.0: career_view.py learn's items ({date, source, fact}) stay; only the older items are logged.
+            kept = [item for item in value if careerlib.is_learning(item)]
+            for i, item in enumerate(value):
+                if not careerlib.is_learning(item):
+                    lines.append({"at": at, "migration": at, "path": f"{name}[{i + 1}]", "value": item})
                     per[name] = per.get(name, 0) + 1
             if kept:
                 rec[name] = kept

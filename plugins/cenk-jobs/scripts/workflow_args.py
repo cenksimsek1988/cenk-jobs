@@ -5,9 +5,12 @@
     workflow_args.py --screen "<employer>" [--screen "<employer>" ...] --out <dir>
         the full employer check before a first hiring step (RULES/employers.md): each named employer gets screen; one
         with no new posting in the run is screen_only (no fit check). An employer track.py sync has marked screened
-        prints "screened on <date>: <name>" and is left out while that date is at most SCREEN_AGE_DAYS (90) old; an
+        prints "screened on <date>: <name>" and is left out while that date is at most SCREEN_AGE_DAYS (90) old,
+        unless its second check is due (trackerlib.screen_need, the rule employer.py recheck-running reads; 0.95.0):
+        then "screened on <date>: <name>: second check due: <categories>" and only that check runs (known, own); an
         excluded one is listed as left out. An employer with new postings in the run gets the full check too, never
-        only a due second check, whatever its postings' fit and also on a list run (hiring_step).
+        only a due second check, whatever its postings' fit and also on a list run (hiring_step), except a fresh
+        screen with a second check due: its new postings' fit, then only that check.
         writes <outDir>/args.json and prints its size and one line per employer left out. Beside it: rules.json (the
         person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json,
         form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
@@ -70,7 +73,7 @@ if __name__ == "__main__":
 
 KEEP = ("label", "action", "indirect", "custom", "notes")
 PARTS = ("screen", "facts", "fit", "form", "letter", "review")  # career_view.py's parts, each an args key <part>Record
-from trackerlib import SCREEN_AGE_DAYS, screen_fresh, screened_on  # noqa: E402,F401  (one rule with track.py step)
+from trackerlib import SCREEN_AGE_DAYS, screen_fresh, screen_need, screened_on  # noqa: E402,F401  (track.py step)
 
 
 def with_typed(job, unread):
@@ -358,14 +361,26 @@ def main():
     held = st.tracker()
     for name in screens:
         when = screened_on(held, name)
-        if screen_fresh(when, datetime.date.today().isoformat()):  # an unreadable date: the check runs again
+        view = el.check_view(env, name, rule_set, employers=employers)
+        # 0.95.0: one rule with employer.py recheck-running and track.py step: a screen 90 days old or less still
+        # gets its due second check ("own"), never only "screened on" (an unreadable date: the full check again).
+        need = screen_need(when, datetime.date.today().isoformat(), view["recheck"])
+        if not need:
             print(f"screened on {when}: {name}")
             continue
-        view = el.check_view(env, name, rule_set, employers=employers)
         if view["verdict"] == "exclude":
             left.append(f"{name} | exclude | " + "; ".join(view["reasons"])[:200])
             continue
         entry = next((e for e in passed if e["name"] == name), None)
+        if need == "own":
+            print(f"screened on {when}: {name}: second check due: " + ", ".join(view["recheck"]))
+            if entry:  # its new postings' fit first; then only the second check, on the findings known
+                entry.update(screen=True, known=True, own=view["recheck"], hiring_step=True)
+            else:
+                entry = {"name": name, "screen": True, "screen_only": True, "known": True, "own": view["recheck"]}
+                passed.append(entry)
+            known[name] = {"checks": view["checks"]}
+            continue
         if entry:
             # Its new postings are fit-checked first, then the full check runs: without "known", a due second check
             # ("own") runs after the screen instead of in its place. hiring_step: the screen runs whatever the

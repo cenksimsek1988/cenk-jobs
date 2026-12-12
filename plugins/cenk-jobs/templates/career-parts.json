@@ -13,7 +13,8 @@
   "fit": {
    "budget": null,
    "paths": ["profile", "employment_timeline", "education", "skills", "languages", "preferences.locations",
-             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+             "preferences.work_modes", "preferences.pay", "preferences.availability",
+             "learnings[]{date,fact}"],
    "person": ["languages", "location", "nationality", "work_authorisation"],
    "extra": []
   },
@@ -21,7 +22,8 @@
    "budget": null,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
              "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
-             "form_answers", "cv_rules"],
+             "form_answers", "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
@@ -38,7 +40,8 @@
    "budget": null,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
              "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
-             "cv_rules"],
+             "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
@@ -47,7 +50,8 @@
    "budget": null,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "languages",
              "preferences.locations", "preferences.work_modes", "preferences.pay", "preferences.availability",
-             "form_answers", "cv_rules"],
+             "form_answers", "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
@@ -64,7 +68,8 @@
   "fit": {
    "budget": 10000,
    "paths": ["profile", "employment_timeline", "education", "skills", "scope", "languages", "preferences.locations",
-             "preferences.work_modes", "preferences.pay", "preferences.availability"],
+             "preferences.work_modes", "preferences.pay", "preferences.availability",
+             "learnings[]{date,fact}"],
    "person": ["languages", "location", "nationality", "work_authorisation"],
    "extra": []
   },
@@ -72,7 +77,8 @@
    "budget": null,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope", "facts",
              "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
-             "preferences.availability", "form_answers", "cv_rules"],
+             "preferences.availability", "form_answers", "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
@@ -89,7 +95,8 @@
    "budget": 24000,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope",
              "facts[]{key,value}", "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
-             "preferences.availability", "cv_rules"],
+             "preferences.availability", "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]
@@ -98,7 +105,8 @@
    "budget": 32000,
    "paths": ["profile", "employment_timeline", "experience", "education", "certificates", "skills", "scope",
              "facts[]{key,value}", "languages", "preferences.locations", "preferences.work_modes", "preferences.pay",
-             "preferences.availability", "form_answers", "cv_rules"],
+             "preferences.availability", "form_answers", "cv_rules",
+             "learnings[]{date,fact}"],
    "person": ["name", "pronouns", "email", "phone", "location", "languages", "links", "nationality",
               "work_authorisation"],
    "extra": ["never_claim", "employment", "form_facts"]

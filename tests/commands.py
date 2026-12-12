@@ -317,6 +317,7 @@ ROWS = [
     R("career_view.py", ["get", "skills"], (MR,)),
     R("career_view.py", ["answer", "notice_period"], (MR,)),
     R("career_view.py", ["set", "skills", '["Java", "Kotlin"]'], (MR, CL), w=True),
+    R("career_view.py", ["learn", "Led a team of 4 at Acme, 2021", "--source", "x"], (MR, CL), w=True),  # 0.95.0
     R("career_view.py", ["check"], (MR,)),
     R("career_view.py", ["migrate"], (MR,)),
     R("career_view.py", ["evidence", "--job", "J1"], (MR, T), pre=[("career_view.py", "migrate", "--apply")], x=1,

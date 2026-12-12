@@ -50,11 +50,11 @@ archived. A scheduled run reaches the older one's sub-sessions by message and re
 
 ## Each run
 
-A scheduled run that finds the person's coordinator open is a waker; the standing sessions report here
-(`../../references/standing-sessions.md`, read at each report).
+A scheduled run that finds the coordinator open is a waker; standing sessions report here
+(`../../references/standing-sessions.md`, read before a wake and at each report).
 
 1. Start: `run.py start <own id> by-hand|scheduled`, one call: it takes the lock, logs "run started" (with the
-   variant when the person turned variants on) and prints one line, with the apply choices and the plan's share
+   variant when variants are on) and prints one line, with the apply choices and the plan's share
    when the status line gives one. Say it to the person, then "I'll tell you when it's done." Example: `run
    started 19:02 (scheduled); apply: auto, high fits, sent alone; plan used: 5 hours 23%, 7 days 41%; variant
    default`. Exit 2 (a run started under 6 hours ago has no end row; nothing is locked or logged): say its line

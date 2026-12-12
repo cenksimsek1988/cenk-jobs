@@ -94,8 +94,9 @@ python -I run.py finish <session id> ok|failed|stopped
 python -I run.py problem <session id> <step> "<what happened>" [do="<what the person can do>"]
     a problem of the open run, logged at once: one usage log row (variants.log_problem), each text one line with pay
     and the home folder masked, cut at 200 characters with "...". "problem logged: 3 in this run"; no run open: "no
-    run open: nothing logged"; the last one started over 6 hours ago: "the run started 2026-11-30 19:02 is over 6
-    hours old: problem not logged"; each exit 1. An id that is not the open run's
+    run open: nothing logged -> the coordinator starts one first: run.py start <its session id> by-hand" (0.95.0;
+    held and checks name the same start); the last one started over 6 hours ago: "the run started 2026-11-30 19:02
+    is over 6 hours old: problem not logged"; each exit 1. An id that is not the open run's
     session: one more line, logged all the same. The scripts log their own: every FAILED line of run.py, the setup
     check's WARN and FAIL lines, "lock not held"; collect_postings.py, export_dashboard.py and track.py sync theirs.
     Example: run.py problem local_ab12 search "Chrome did not answer" do="open Chrome and reconnect Claude".
@@ -314,6 +315,10 @@ def lock(env, sid):
     if NOW["lock"] == "failed":
         failed(env, "sessions.py", "lock", res)
     return not res.returncode
+
+
+# 0.95.0: a run the coordinator starts itself (by message, or the person's word) logs its start first.
+NO_RUN = "the coordinator starts one first: run.py start <its session id> by-hand"
 
 
 def logged(env, sid, step, result, note="", *more):
@@ -608,6 +613,10 @@ def posting_ends(env, sid):
 def checks(env, sid):
     if not lock(env, sid):
         return 1
+    try:  # 0.95.0: a run woken by message, with no start row
+        begun = variants.open_run(usage_rows(env)[1])
+    except OSError:
+        begun = True  # a log that cannot be read: each step's own line says so
     no_answer(env, sid)
     posting_ends(env, sid)
     NOW["step"] = "shared list"
@@ -652,6 +661,8 @@ def checks(env, sid):
         failed(env, "check_setup.py", "setup check", res, ended)
         logged(env, sid, "setup check", "failed")
     calendar_checks(env, sid)
+    if not begun:  # last: the steps' own lines come first
+        print(f"no run open: this run's problems are not logged -> {NO_RUN}")
     return 0
 
 
@@ -902,7 +913,7 @@ def held(env, sid, kind, what, opts):
     if fault:
         print(f"FAILED {fault}")
     print(f"held: {kind}: {where or 'not placed'}; " + (f"problem logged: {count} in this run" if count is not None
-                                                        else "no run open: no problem row"))
+                                                        else f"no run open: no problem row -> {NO_RUN}"))
     return 0  # a place not written is the FAILED line and the row's do, as run.py's other FAILED lines (exit 0)
 
 
@@ -1051,7 +1062,7 @@ def main():
         except OSError as fault:
             sys.exit(f"FAILED usage log: not written ({type(fault).__name__}): nothing logged")
         if count is None:
-            sys.exit(variants.dead_run(usage_rows(env)[1]) or "no run open: nothing logged")
+            sys.exit(variants.dead_run(usage_rows(env)[1]) or f"no run open: nothing logged -> {NO_RUN}")
         print(f"problem logged: {count} in this run")
         begun = variants.open_run(usage_rows(env)[1])
         if begun and begun.get("session") and begun["session"] != args[1]:

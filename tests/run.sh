@@ -29740,7 +29740,7 @@ def problem_list(base, root):
     # No run open: nothing logged, one line.
     before = rows(home)
     code, out, err = run(home, "run.py", "problem", "local_p1", "search", "after the end")
-    if code != 1 or (out + err).strip() != "no run open: nothing logged" or rows(home) != before:
+    if code != 1 or not (out + err).strip().startswith("no run open: nothing logged -> ") or rows(home) != before:
         bad.append(f"run.py problem with no run open: exit {code}, {short(out + err)!r}")
     # A finish with no run at all: "problems: none".
     bare = copy(base, root, "c820n")
@@ -41504,6 +41504,252 @@ check "0.94.1 text: the coordinator records its id; the run, schedule and rules 
     grep -q "never over the person.s open" "$1/references/standing-sessions.md" &&
     grep -q "sessions.py role coordinator" "$1/skills/schedule/SKILL.md" &&
     grep -q "sessions.py role coordinator" "$1/RULES.md"' _ "$S/.."
+# --- 0.95.0: career learnings; the logins read retried; a hybrid job by its office city; one rule for a due second
+# check; a run the coordinator starts itself; LinkedIn due on weekends ---------------------------------------------------
+cat >"$T/r950.py" <<'PYEOF'
+import builtins
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+sys.path.insert(0, SCRIPTS)
+
+
+def run(env, *args, stdin=None, extra=None):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin,
+                       env={**os.environ, **(extra or {})})
+    return r.returncode, r.stdout, r.stderr
+
+
+def load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def learnings(home):
+    return load(os.path.join(home, "career-records", "career.json")).get("learnings") or []
+
+
+def part_a(home, env, bad):
+    code, out, err = run(env, "career_view.py", "learn", "Led the move to Kafka at Acme, 2021", "--source", "write-acme")
+    if code or out.strip() != "ok learnings":
+        bad.append(f"learn: {code} {out!r} {err[-200:]}")
+    held = learnings(home)
+    if len(held) != 1 or held[0].get("source") != "write-acme" or held[0].get("fact") != \
+            "Led the move to Kafka at Acme, 2021" or held[0].get("date") != datetime.date.today().isoformat():
+        bad.append(f"learn wrote {held}")
+    code, out, _ = run(env, "career_view.py", "learn", "led the move  to Kafka at ACME, 2021", "--source", "x")
+    if code or out.strip() != "unchanged learnings" or len(learnings(home)) != 1:
+        bad.append(f"learn the same fact: {code} {out!r}")
+    for fact in ("I led the team at Acme", "x" * 201, "Earned 70k EUR at Acme", "Salary review at Acme",
+                 'Wrote "the guide" at Acme', "two\nlines"):
+        code, _, err = run(env, "career_view.py", "learn", fact, "--source", "x")
+        if not code or "refused" not in err:
+            bad.append(f"learn {fact[:30]!r} not refused: {code} {err[-120:]!r}")
+    if run(env, "career_view.py", "learn", "Built CI at Acme, 2020")[0] == 0:
+        bad.append("learn with no --source was not refused")
+    if len(learnings(home)) != 1:
+        bad.append(f"a refused learn wrote: {learnings(home)}")
+    # The line: a sub-session's --check takes it; without --session it is refused; the coordinator's writes it, the
+    # hand-off's name as its source; the same line again is unchanged.
+    line = 'learn "Built the CI of Acme on GitHub Actions, 2020"\n'
+    folder = os.path.join(home, "handoffs")
+    os.makedirs(folder, exist_ok=True)
+    hand = os.path.join(folder, "write-acme.md")
+    with open(hand, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(line + "done sent=0 held=0 asked=0 open=0\n")
+    code, out, err = run(env, "records.py", "apply", hand, "--check")
+    if code or "checked 2, refused 0" not in out:
+        bad.append(f"apply --check of a learn line: {code} {out!r} {err[-200:]}")
+    code, out, _ = run(env, "records.py", "apply", "-", stdin='learn "I built it"\n', extra=None)
+    if "refused" not in out:
+        bad.append(f"a first-person learn line was not refused: {out!r}")
+    code, out, _ = run(env, "records.py", "apply", "-", stdin=line)
+    if "refused: the master record: the coordinator's" not in out or len(learnings(home)) != 1:
+        bad.append(f"a learn line with no --session: {out!r}")
+    code, out, err = run(env, "records.py", "apply", hand, "--session", "local_c950")
+    held = learnings(home)
+    if code or len(held) != 2 or held[1].get("source") != "write-acme":
+        bad.append(f"apply a learn line as the coordinator: {code} {out!r} {err[-200:]} {held}")
+    code, out, _ = run(env, "records.py", "apply", "-", "--session", "local_c950",
+                       stdin='learn "built the CI of Acme on GitHub Actions, 2020" source=mail\n')
+    if "unchanged 1" not in out or len(learnings(home)) != 2:
+        bad.append(f"the same learn line from a message: {out!r}")
+    # The parts: fit, facts, letter and review carry date and fact, never the source; form does not.
+    for name, wanted in (("fit", True), ("facts", True), ("letter", True), ("review", True), ("form", False)):
+        code, out, err = run(env, "career_view.py", name)
+        has = "Led the move to Kafka at Acme, 2021" in out
+        if code or has != wanted or "write-acme" in out:
+            bad.append(f"part {name}: {code} learnings {'missing' if wanted else 'shown'} {err[-120:]}")
+    # The migration keeps learn's items and logs an older one.
+    import careerlib
+    import migratelib
+    rec = {"learnings": [{"date": "2026-12-01", "source": "write-acme", "fact": "Led a team of 4 at Acme"},
+                         "learned Kafka (2025)"]}
+    lines = []
+    migratelib.step_log(rec, {"log": ["learnings"], "patterns": [], "archive": []}, "2026-12-12", lines)
+    if rec.get("learnings") != [{"date": "2026-12-01", "source": "write-acme", "fact": "Led a team of 4 at Acme"}] \
+            or [x["value"] for x in lines] != ["learned Kafka (2025)"]:
+        bad.append(f"migration of learnings: {rec} {lines}")
+    if careerlib.learning_fault("Built .NET services and payment APIs at Acme"):
+        bad.append(".NET or payments read as pay")
+
+
+def part_b(home, env, bad):
+    # The logins read before the lock meets another writer's replace: a PermissionError for a moment is read again.
+    import jsenv
+    import loginlib
+    e = jsenv.load(env, os.path.join(SCRIPTS, "logins.py"))
+    target = os.path.normcase(os.path.abspath(os.path.join(home, "apply", "logins.json")))
+    real, fails = builtins.open, [2]
+
+    def flaky(file, *a, **k):
+        if fails[0] and isinstance(file, str) and os.path.normcase(os.path.abspath(file)) == target:
+            fails[0] -= 1
+            raise PermissionError(13, "Permission denied", file)
+        return real(file, *a, **k)
+    raw = real(os.path.join(home, "apply", "logins.json"), "rb").read()
+    import hashlib
+    builtins.open = flaky
+    try:
+        top = loginlib._content(e, [], hashlib.sha256(raw).hexdigest(), None)
+    except PermissionError as fault:
+        top = fault
+    finally:
+        builtins.open = real
+    if fails[0] or not isinstance(top, dict):
+        bad.append(f"loginlib._content on a file held open for a moment: {top!r}")
+
+
+def part_c1(bad):
+    import collect_postings as cp
+    cp.PLACES, cp.NOT_PLACES = ["rome"], []  # lowercase, as terms() reads them
+    regions = ["italy", "europe"]
+
+    def verdict(location, text="", wanted=False):
+        cp.PLACES_OF.clear()
+        p = {"url": "https://example.com/p", "location": location, "wanted": wanted, "found_by": "agent"}
+        return cp.place_verdict(p, text, regions)[0]
+    cases = [
+        ("Milan, Italy (Hybrid)", "Partly remote: two days a week in our Milan office.", True, "out"),
+        ("Milan, Lombardy, Italy (Hybrid)", "Remote work in Italy possible for part of the week.", False, "out"),
+        ("Rome, Italy (Hybrid)", "Three days in the office.", False, "in"),
+        ("Remote, Italy", "Fully remote within Italy.", False, "in"),
+        ("Milan (On-site)", "", True, "out"),
+        ("Hybrid", "", False, "unclear"),
+    ]
+    for location, text, wanted, want in cases:
+        got = verdict(location, text, wanted)
+        if got != want:
+            bad.append(f"place of {location!r}: {got}, wanted {want}")
+    got = cp.place_verdict({"url": "https://example.com/q", "location": "", "found_by": "agent"},
+                           "Location: Milan, Italy (hybrid)\nSome remote work.", regions)[0]
+    if got != "out":
+        bad.append(f"a hybrid location line naming Milan: {got}")
+
+
+def part_c2(home, env, bad):
+    import trackerlib
+    today = datetime.date.today()
+    fresh, old = (today - datetime.timedelta(days=10)).isoformat(), (today - datetime.timedelta(days=120)).isoformat()
+    t = today.isoformat()
+    if (trackerlib.screen_need(fresh, t, ["defence"]), trackerlib.screen_need(fresh, t, []),
+            trackerlib.screen_need(old, t, []), trackerlib.screen_need("", t, ["defence"])) != ("own", "", "full",
+                                                                                             "full"):
+        bad.append("screen_need: own, nothing, full, full")
+    with open(os.path.join(home, "apply", "targets.json"), "w", encoding="utf-8") as fh:
+        json.dump({"companies": [{"name": "Acme Corp", "verdict": "allow", "screened": fresh, "jobs": [
+            {"id": "R1", "title": "Engineer", "url": "https://example.com/r1", "status": "submitted"}]}]}, fh)
+    with open(os.path.join(home, "apply", "employer-rules.json"), "w", encoding="utf-8") as fh:
+        json.dump({"categories": {"defence": {"action": "exclude", "indirect": "warn", "notes": "a defence product "
+                                              "sold with no customer named counts as sold to armed forces"}},
+                   "changes": []}, fh)
+    with open(os.path.join(home, "apply", "employer-checks.json"), "w", encoding="utf-8") as fh:
+        json.dump({"employers": {"Acme Corp": {"checks": {"defence": {
+            "status": "flagged", "level": "indirect", "fact": "Acme sells its planning tool to an army",
+            "source_url": "https://example.com/d1", "checked": fresh}}, "verdict": "allow", "verdict_date": fresh}}},
+            fh)
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("EMPLOYER_RULES=apply/employer-rules.json\n")
+    no_config = {"CLAUDE_CONFIG_DIR": os.path.join(home, "no-config")}
+    code, out, err = run(env, "employer.py", "recheck-running")
+    if "Acme Corp" not in out or "defence" not in out:
+        bad.append(f"recheck-running lists no due second check: {code} {out!r} {err[-200:]}")
+    folder = os.path.join(home, "scr950")
+    code, out, err = run(env, "workflow_args.py", "--screen", "Acme Corp", "--out", folder, extra=no_config)
+    entry = next((c for c in (load(os.path.join(folder, "args.json")).get("companies") or [])
+                  if c.get("name") == "Acme Corp"), None) if not code else None
+    if code or f"screened on {fresh}: Acme Corp: second check due: defence" not in out or not entry or \
+            entry.get("own") != ["defence"] or not entry.get("known") or not entry.get("screen_only"):
+        bad.append(f"--screen of a fresh screen with a due second check: {code} {out!r} {err[-200:]} {entry}")
+    run(env, "employer.py", "own", "Acme Corp", "defence", "indirect", "why=sales to an army, no defence line")
+    code, out, _ = run(env, "employer.py", "recheck-running")
+    if "Acme Corp" in out:
+        bad.append(f"recheck-running after the second check: {out!r}")
+    code, out, err = run(env, "workflow_args.py", "--screen", "Acme Corp", "--out", folder + "b", extra=no_config)
+    if f"screened on {fresh}: Acme Corp" not in out or "second check due" in out:
+        bad.append(f"--screen after the second check: {code} {out!r} {err[-200:]}")
+
+
+def part_c3(home, env, bad):
+    held = ("held", "local_c950", "general", "ask about Acme's defence finding", "why=a scheduled run",
+            "question=Allow Acme, or exclude?")
+    code, out, err = run(env, "run.py", *held)
+    if code or "no run open: no problem row -> the coordinator starts one first: run.py start" not in out:
+        bad.append(f"run.py held with no run open: {code} {out!r} {err[-200:]}")
+    code, out, err = run(env, "run.py", "start", "local_c950", "by-hand")
+    if code or "run started" not in out:
+        bad.append(f"run.py start by-hand: {code} {out!r} {err[-200:]}")
+    code, out, err = run(env, "run.py", *held)
+    if code or "problem logged: 1 in this run" not in out:
+        bad.append(f"run.py held in a started run: {code} {out!r} {err[-200:]}")
+
+
+def part_c4(home, env, bad):
+    run(env, "searches.py", "add", "LinkedIn", "java", "source=linkedin", "place=Rome")
+    run(env, "searches.py", "add", "Acme careers", "engineering", "alert=no")
+    ids = [r["id"] for r in load(os.path.join(home, "apply", "searches.json")).get("searches") or []]
+    for i in ids:
+        run(env, "searches.py", "done", str(i), "found=0", "--today", "2026-11-13")
+    code, out, err = run(env, "searches.py", "due", "--today", "2026-11-14")
+    if code or "LinkedIn" not in out or "Acme careers" in out:
+        bad.append(f"searches due on a Saturday: {code} {out!r} {err[-200:]}")
+    code, out, _ = run(env, "searches.py", "due", "--today", "2026-11-16")
+    if "LinkedIn" not in out or "Acme careers" not in out:
+        bad.append(f"searches due on the Monday: {out!r}")
+
+
+def main(home):
+    bad, env = [], os.path.join(home, "job-search.env")
+    part_a(home, env, bad)
+    part_b(home, env, bad)
+    part_c1(bad)
+    part_c2(home, env, bad)
+    part_c3(home, env, bad)
+    part_c4(home, env, bad)
+    return bad
+
+
+found = main(sys.argv[1])
+print("\n".join("    " + x for x in found))
+sys.exit(1 if found else 0)
+PYEOF
+mkhome "$T/h950" old
+use "$T/h950"
+check "0.95.0 learnings, the logins read, a hybrid job's office city, one second-check rule, a started run, weekends" \
+    "$PY" -I "$T/r950.py" "$T/h950"
+grep '^    ' "$T/last.out" | sed 's/^/ /'
+check "0.95.0 text: learn in the rules, the hand-off and the parts; the run the coordinator starts; LinkedIn weekends" sh -c '
+    grep -q "learn \"<fact>\"" "$1/RULES.md" &&
+    grep -q "^- .learn \"<fact>\" \[source=<name>\]." "$1/references/handoff.md" &&
+    grep -q "learnings\[\]{date,fact}" "$1/templates/career-parts.json" &&
+    grep -q "A run the coordinator starts itself" "$1/references/standing-sessions.md" &&
+    grep -q "read before a wake and at each report" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "LinkedIn row is due on any day" "$1/references/saved-searches.md"' _ "$S/.."
 use "$H38"
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

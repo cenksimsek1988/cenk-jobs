@@ -24,8 +24,8 @@ python -I records.py apply <file|-> [--session <id>] [--check]
   record already held what the line says. Before it: "pages behind" when a page row changed.
   --check: only the checks, nothing written: "checked 9, refused 1"; exit 1 when a line is bad.
   --session <id>: the coordinator's own id; its lock is refreshed once before the first write (sessions.py lock;
-  refused: its line, nothing written, exit 1). A sub-session passes none: a fact that would be written and a
-  weak line are the coordinator's, refused without it. Example: "line 3: refused: the master record: the
+  refused: its line, nothing written, exit 1). A sub-session passes none: a fact that would be written, a learn
+  and a weak line are the coordinator's, refused without it. Example: "line 3: refused: the master record: the
   coordinator's, a hand-off line applied with --session".
   Exit 0 when a line was applied or unchanged; 1 when every line was refused.
   A file whose first line fits no action, by its first word or its argument count (an older prose hand-off, an
@@ -56,6 +56,13 @@ python -I records.py apply <file|-> [--session <id>] [--check]
                                                                      private., contacts.) takes no value and is
                                                                      only printed: "fact person.phone: the profile
                                                                      holds it"
+    learn "<fact>" [source=<name>]                                   career_view.py learn (0.95.0): a career fact
+                                                                     with no key of its own, to the master record's
+                                                                     learnings; its source the hand-off's name, else
+                                                                     the --session id; the same fact again is
+                                                                     unchanged. The coordinator's, as a fact: refused
+                                                                     without --session. Example: learn "Led the move
+                                                                     to Kafka at Acme, 2021" source=write-acme
   The hand-off lines (references/handoff.md):
     held <job id> "<tab title>" <link> draft=yes|no                  a to-do on the job: the title, the site's
                                                                      draft fact, the link (none when a to-do of
@@ -635,6 +642,7 @@ FORMS = {  # an action and its line, as a refusal shows it
     "log": 'log <step> <result> ["<note>"] [variant=<name>] [session=<id>]',
     "question": 'question fact|job|decision|general "<text>" [key=value ...]',
     "fact": "fact <key>=<value>",
+    "learn": 'learn "<fact>" [source=<name>]',
     "held": 'held <job id> "<tab title>" <link> draft=yes|no',
     "draft": "draft <job id> thread=<thread id> reply|withdrawal|application",
     "ask": 'ask <job id> decision|essay|answer|account|code|other "<text>"',
@@ -731,6 +739,11 @@ def line_fault(words, known):
         if key.split(".")[0] in PROFILE_KEYS:  # never echoed with its value
             return f"fact {key}: a profile key takes no value here (profilelib.py set writes it)" if eq else ""
         return "" if value.strip() else form
+    if action == "learn":  # 0.95.0: a career fact with no key of its own
+        if not a or not a[0].strip() or len(a) > 2 or len(a) == 2 and not re.fullmatch(r"source=\S.*", a[1]):
+            return form
+        import careerlib  # as fact does: only a learn line needs it
+        return careerlib.learning_fault(a[0])
     if action == "held":
         if len(a) != 4 or not a[1].strip() or not re.match(r"https?://", a[2]) or a[3] not in ("draft=yes", "draft=no"):
             return form
@@ -944,6 +957,12 @@ class Batch:
             return result
         if action == "fact":
             return self.fact(n, line, a[0])
+        if action == "learn":
+            if not self.session:
+                print(f"line {n}: refused: {COORDINATORS.format(what='the master record')}")
+                return "refused"
+            source = a[1].partition("=")[2] if len(a) == 2 else (self.name or self.session)
+            return self.command(n, "career_view.py", ["learn", a[0], "--source", source], ("career",))
         if action == "held":
             return self.held(n, *a)
         if action == "draft":

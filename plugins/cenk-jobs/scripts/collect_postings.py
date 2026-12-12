@@ -165,7 +165,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
-from trackerlib import flat_jobs, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
+from trackerlib import flat_jobs, mode_key, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
 from trackerlib import CAPS, held_titles, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, greenhouse_form, save_form, to_text  # noqa: E402
 import variants  # noqa: E402
@@ -1386,6 +1386,9 @@ def place_verdict(p, text, regions):
             return "out", why
     places = PLACES if p.get("places") is None else p["places"]
     labels = [x for x in dict.fromkeys([p.get("location") or ""] + PLACES_OF.get(p["url"], [])) if x]
+    office = office_verdict(labels, lines)
+    if office:
+        return office
     if p.get("wanted") or any(place_ok(x, places, regions) or everywhere(x) for x in labels):
         return "in", ""
     named = lines + ["Remote, " + x for found in named_matches(REMOTE_IN, flat, regions) for x in found]
@@ -1395,6 +1398,28 @@ def place_verdict(p, text, regions):
     if labels and (str(p.get("found_by") or "").startswith("script:") or not remote):
         return "out", "outside your places: " + labels[0]
     return "unclear", ""
+
+
+MODE_WORDS = re.compile(r"(?i)\(?\s*\b(?:hybrid|on[- ]?site|in[- ]office|office[- ]based)\b[^,;)]*\)?")
+
+
+def office_verdict(labels, lines):
+    """0.95.0 (seen 11 Dec: a hybrid posting outside the scope passed on its text's partial remote work and was
+    graded): a posting whose labels, else its location lines, read hybrid or on-site (trackerlib.mode_key) is judged
+    by its office places alone, against PLACES (the scope's any-mode places): ("in", "") when one passes, ("out",
+    why) when none does, ("unclear", "") when none names a place. Remote words, a remote region in its text and a
+    remote search row (wanted) do not put it in. None for any other posting. Example: "Milan, Italy (Hybrid)" with
+    PLACES Rome -> out; "Rome, Italy (Hybrid)" -> in."""
+    source = labels if mode_key(" ".join(labels)) in ("hybrid", "on-site") else \
+        lines if not labels and mode_key(" ".join(lines)) in ("hybrid", "on-site") else None
+    if source is None:
+        return None
+    named = [p for p in (" ".join(MODE_WORDS.sub(" ", x).split()).strip(" ,;-") for x in source) if p]
+    if not named:
+        return "unclear", ""
+    if any(place_ok(x, PLACES, []) for x in named):
+        return "in", ""
+    return "out", "a hybrid or office job outside your places: " + named[0]
 
 
 def remote_like(where):

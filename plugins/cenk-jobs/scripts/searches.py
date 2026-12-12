@@ -2,7 +2,8 @@
 
 A row with an email alert is read from Gmail at every run; a site without alerts is searched on every weekday
 by default (every=<days> for a longer gap), never on a Saturday or Sunday: a check that falls there is due on
-Monday. So a run looks only at what is new instead of searching every site again. A search never read is due at once.
+Monday. A LinkedIn row (source=linkedin) is due on any day, weekends too (0.95.0). So a run looks only at what
+is new instead of searching every site again. A search never read is due at once.
 
 python -I searches.py add "<site>" "<query>" alert=yes gmail="<Gmail query>"     a search with an email alert
 python -I searches.py add "<site>" "<query>" alert=no                            a site without alerts, every weekday
@@ -450,8 +451,8 @@ def is_due(row):
         return True
     if row.get("alert"):
         return (today - datetime.date.fromisoformat(last[:10])).days >= 1
-    if today.weekday() >= 5:  # a site search waits for Monday; an alert's emails are read at any run
-        return False
+    if today.weekday() >= 5 and row.get("source") != "linkedin":
+        return False  # a site search waits for Monday; an alert's emails and LinkedIn are read on any day (0.95.0)
     return (today - datetime.date.fromisoformat(last[:10])).days >= int(row.get("every_days") or 1)
 
 

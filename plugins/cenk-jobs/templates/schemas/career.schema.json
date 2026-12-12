@@ -15,6 +15,16 @@
     "skills": {"type": ["array", "object"], "items": {"$ref": "#/$defs/skill"}},
     "scope": {"type": "object"},
     "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}},
+    "learnings": {
+      "type": "array",
+      "description": "career facts with no key of their own (career_view.py learn, 0.95.0)",
+      "items": {
+        "type": "object",
+        "required": ["date", "source", "fact"],
+        "properties": {"date": {"$ref": "#/$defs/date"}, "source": {"type": "string"},
+                       "fact": {"type": "string", "maxLength": 200}}
+      }
+    },
     "rules": {
       "type": "object",
       "properties": {"never_claim": {"type": "array", "items": {"$ref": "#/$defs/never"}}}

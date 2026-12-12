@@ -36,6 +36,15 @@ python -I career_view.py set <dotted key> <json value> [--old <json value>] [--n
                                                  value is another; the replaced value goes to career-history.jsonl
                                                  beside the record ({at, key, old}); prints "ok <key>". Example:
                                                  set form_answers.notice_period '"2 months"' --old '"1 month"'
+python -I career_view.py learn "<fact>" --source <name>
+                                                 a career fact with no key of its own, appended to learnings as
+                                                 {date, source, fact} (0.95.0); the same fact again (case and spaces
+                                                 aside): "unchanged learnings"; refused, nothing written: over 200
+                                                 characters, more than one line, a first-person word or a quote, a
+                                                 pay word or figure. Prints "ok learnings"; the source is cut at 60
+                                                 characters. The fit, facts, letter and review parts carry date and
+                                                 fact. Example: learn "Led the move to Kafka at Acme, 2021" --source
+                                                 write-acme
 python -I career_view.py check                  counts only, never a value: values over 80 characters, values with a
                                                  first-person word or a pair of quote marks, facts kept as one
                                                  string, answer keys outside the vocabulary, experience items and
@@ -144,6 +153,7 @@ def option(name):
 
 env_arg, out, set_to, old_arg = option("--env"), option("--out"), option("--set"), option("--old")
 job_arg, limit_arg, steps_arg = option("--job"), option("--limit"), option("--steps")
+source_arg = option("--source")
 new_key, apply_arg = "--new-key" in args, "--apply" in args
 args = [a for a in args if a not in ("--new-key", "--apply")]
 if args == ["migrate"]:
@@ -248,6 +258,25 @@ if args == ["cvs"]:
         print(out, len(text.encode("utf-8")), "bytes")
     else:
         print(text)
+    sys.exit(0)
+if len(args) == 2 and args[0] == "learn":
+    # A career fact with no key of its own (0.95.0): {date, source, fact} in "learnings", the coordinator's write.
+    fault = careerlib.learning_fault(args[1])
+    if fault:
+        sys.exit(f"refused: {fault}: nothing written")
+    if not source_arg or not source_arg.strip():
+        sys.exit("learn takes --source <the session or step that learned it>: nothing written")
+    env = jsenv.load(env_arg, __file__)
+    try:
+        record, base = recordlib.load(env, "career", None)
+    except (OSError, ValueError) as problem:
+        sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {why(problem)}")
+    if not base or not isinstance(record, dict):
+        sys.exit(f"{env.path('MASTER_RECORD')}: no master record (MASTER_RECORD in job-search.env)")
+    result = careerlib.add_learning(record, args[1], " ".join(source_arg.split())[:60])
+    if result == "ok":
+        recordlib.save(env, "career", record, base, "career_view.py", [careerlib.LEARNINGS])
+    print(f"{result} learnings")
     sys.exit(0)
 if len(args) == 3 and args[0] == "set":
     # One value, written through recordlib (a moved base is refused, the change is logged by its key).

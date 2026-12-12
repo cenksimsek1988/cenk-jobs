@@ -496,11 +496,9 @@ def _content(env, rows, base, default):
     """What save writes: the file's other keys as they are, the rows in the file's own version. A missing file:
     default with the rows (version 1). A file that moved since base: recordlib refuses it (STALE) after this."""
     file = recordlib.path(env, "logins")
-    try:
-        with open(file, "rb") as f:
-            raw = f.read()
-    except FileNotFoundError:
-        raw = None
+    # 0.95.0: read before save takes the lock, so it can meet another writer's os.replace: Windows refuses the open
+    # for that moment (a PermissionError traceback in the 0.83.0 writers check); _read_now tries again ~1 s.
+    raw = recordlib._read_now(file)
     if raw is None or hashlib.sha256(raw).hexdigest() != base:
         top = copy.deepcopy(default if default is not None and raw is None else {"logins": []})
     else:

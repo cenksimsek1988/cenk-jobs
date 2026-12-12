@@ -81,6 +81,11 @@ count with samples.
   in the chat; look it up before asking: `career_view.py answer <key>` (a form answer) or `career_view.py get
   <key>`. "not in the records": ask on the Questions page, never infer it, a yes/no
   fact too. Example: whether they hold a driving licence is never read off a board profile or a rate.
+- A career fact with no key of its own (what they did, built or led) is a learning (0.95.0). A sub-session sends
+  it to the coordinator by message at once, one line, and keeps the same line in its hand-off: `learn "<fact>"
+  source=<its name>`. The coordinator writes it at once: the line through `records.py apply - --session <own id>`
+  (stdin), its own with `career_view.py learn "<fact>" --source coordinator`. Fit checks, letters and reviews read
+  them. Example: `learn "Led the move to Kafka at Acme, 2021" source=write-acme`.
 - A fact about the person themselves goes into the profile at once instead, from any session:
   `profilelib.py set <key> <json|->`, a private value through stdin (`-`). Example:
   `set person.phone '"+39 06 0000 0000"'`. A hand-off names the key, never the value: `fact person.phone`.

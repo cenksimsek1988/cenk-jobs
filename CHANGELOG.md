@@ -6,6 +6,37 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.95.0] - 2026-12-12
+
+Career facts learned in any session reach the master record at once, and the fit check, letters and reviews read
+them. Four lessons of the first standing Search run.
+
+### Added
+
+- `career_view.py learn "<fact>" --source <name>`: a career fact with no key of its own, appended to `learnings` in
+  the master record as `{date, source, fact}`; the same fact again is unchanged; over 200 characters, a first-person
+  word, a quote or a pay figure is refused. The fit, facts, letter and review parts carry date and fact. Example:
+  `learn "Led the move to Kafka at Acme, 2021" --source write-acme`.
+- `records.py apply` takes `learn "<fact>" [source=<name>]`, the coordinator's line as a fact is. A sub-session sends
+  it by message at once and keeps it in its hand-off; the second apply is unchanged. The schema 1-to-2 migration keeps
+  these items and logs only older ones.
+
+### Changed
+
+- A hybrid or on-site posting is judged by its office places alone: remote words, a remote region in its text and a
+  remote search row no longer pass it. Example: "Milan, Italy (Hybrid)" with the scope's places Rome is out.
+- A second employer check that is due runs even when the full check is under 90 days old: one rule
+  (`trackerlib.screen_need`) for `workflow_args.py --screen`, `track.py step` and `employer.py recheck-running`.
+  Example: `screened on 2026-12-02: Acme Corp: second check due: defence`.
+- A run the coordinator starts itself (by message, or the person's word) begins with `run.py start <own id>
+  by-hand`; with no run open, `run.py held`, `problem` and `checks` name that start.
+- LinkedIn rows are due on any day, weekends too; other site searches still wait for Monday.
+
+### Fixed
+
+- `logins.py`: the read before a write retries a Windows PermissionError while another writer replaces the file
+  (a traceback in the 0.83.0 writers check).
+
 ## [0.94.1] - 2026-12-11
 
 The person's coordinator is found by its session id, whatever its title.

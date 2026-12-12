@@ -43,7 +43,7 @@ PROFILE_KEYS = ("person", "private", "contacts")  # the profile's own: never a p
 # These three print the record as stored while the person has no file of their own: their output before 0.61.0.
 OLD_PARTS = ("screen", "fit", "facts")
 # career_view.py's own words: no part's name
-COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence", "migrate")
+COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence", "migrate", "learn")
 TOP = ("version", "drop_keys", "drop_key_patterns", "parts")
 SET_2 = "schema 2"  # a parts file's set of parts for a record at schema 2, shaped as "parts"
 SCHEMAS = (1, 2)  # the shapes of the master record this plugin reads
@@ -654,3 +654,55 @@ def size_line(name, size, budget):
     Example: "fit 32,619 characters (budget 10,000): over"; a part with no budget: "facts 2,442 characters"."""
     return f"{name} {size:,} characters" + (f" (budget {budget:,}): {'over' if size > budget else 'ok'}"
                                              if budget else "")
+
+
+# --- career learnings (0.95.0): a career fact with no key of its own, {date, source, fact} in "learnings" -----------
+LEARNINGS = "learnings"
+LEARNING_MAX = 200  # characters of one fact: one line a fact, never narrative
+LEARNING_KEYS = ("date", "source", "fact")
+# A pay figure stays out of the record's learnings (RULES.md, "Honesty and what Claude never does"): a pay word, or
+# an amount next to a currency sign or code. Never "net" (.NET) or "pay" (payments).
+PAY_WORDS = re.compile(r"(?i)\b(salary|salaries|wage|wages|compensation|RAL)\b")
+PAY_AMOUNT = re.compile(r"(?i)(?:[$\u20ac\u00a3]\s?\d|\d[\d.,]*\s?k?\s?(?:EUR|USD|GBP|CHF|TRY)\b|"
+                        r"\b(?:EUR|USD|GBP|CHF|TRY)\s?\d)")
+
+
+def learning_fault(fact):
+    """Why a career fact cannot be a learning, "" when it can: one line of at most LEARNING_MAX characters, no first
+    person, no quote marks, no pay. Example: "I led Acme's team" -> "a first-person word: write it as a fact"."""
+    if not isinstance(fact, str) or not fact.strip():
+        return "an empty fact"
+    if "\n" in fact.strip() or "\r" in fact:
+        return "one line a fact"
+    if len(fact.strip()) > LEARNING_MAX:
+        return f"over {LEARNING_MAX} characters ({len(fact.strip())}): one fact a line"
+    if FIRST_PERSON.search(fact) or QUOTES.search(fact):
+        return "a first-person word or a quote: write it as a fact (example: Led the move to Kafka at Acme, 2021)"
+    if PAY_WORDS.search(fact) or PAY_AMOUNT.search(fact):
+        return "a pay figure or word: pay stays out of the master record's learnings"
+    return ""
+
+
+def same_fact(a, b):
+    """Two facts are one when they differ only in case and spaces."""
+    return " ".join(str(a).split()).casefold() == " ".join(str(b).split()).casefold()
+
+
+def add_learning(rec, fact, source, today=None):
+    """Append {date, source, fact} to rec["learnings"]: "ok", or "unchanged" when the list holds that fact already.
+    A "learnings" that is no list is a SystemExit (nothing written)."""
+    held = rec.get(LEARNINGS)
+    if held is None:
+        held = rec[LEARNINGS] = []
+    if not isinstance(held, list):
+        raise SystemExit(f"{LEARNINGS} in the master record is no list: put it right first, nothing written")
+    fact = " ".join(fact.split())
+    if any(isinstance(item, dict) and same_fact(item.get("fact", ""), fact) for item in held):
+        return "unchanged"
+    held.append({"date": today or datetime.date.today().isoformat(), "source": source, "fact": fact})
+    return "ok"
+
+
+def is_learning(item):
+    """An item of today's learnings shape, {date, source, fact} (the schema 1-to-2 migration keeps these)."""
+    return isinstance(item, dict) and isinstance(item.get("fact"), str) and set(item) <= set(LEARNING_KEYS)

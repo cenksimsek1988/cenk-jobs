@@ -43,6 +43,10 @@ Since 0.94.0.
 
 ## The coordinator's turns
 
+- A run the coordinator starts itself (the person's word, or a message, with no waker today): `run.py start <own
+  id> by-hand` first, then the messages of step 3 above, itself as the report address (0.95.0; seen 11 Dec: with no
+  start row a held action logged no problem). Example: `run started 10:14 (by hand); ...`, then "Today's run:
+  search, screen, plan; report to <own id>".
 - Search's report (a message): `run.py checks <own id>`, the report's lines recorded (as a hand-off's), the
   Questions page and both pages refreshed, then one message to Apply with the day's jobs in the apply order.
   Nothing to apply: `run.py finish <own id> ok` at once.
