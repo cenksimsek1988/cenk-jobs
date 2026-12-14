@@ -136,8 +136,9 @@ and counts the rest, so a large tracker gives a few lines:
             per pair, with its command, up to 8 pairs).
   steps     a running process's step whose due date, else its date, passed with neither done nor cancelled nor not
             held (a take-home given on Monday and due Friday is not late on Tuesday); an older step whose done is
-            only the word in its how. An ended process is left out: its past steps are history. Fix: track.py step
-            <id> done|cancel|not-held <n> <date> (not-held: it never took place; the process waits for a new date).
+            only the word in its how (0.98.0: fix migrate_records.py --records-2). An ended process is left out: its
+            past steps are history. Fix: track.py step <id> done|cancel|not-held <n> <date> (not-held: it never took
+            place; the process waits for a new date).
   employer  a job not sent yet of an employer the records exclude.
   prep      the new layout (0.74.0): a prep file whose bytes no longer give its row's prep_hash, or a row naming one
             that does not exist. Example: "prep: 1 prep file(s) not matching the row's prep_hash: J7 -> a write cut
@@ -172,7 +173,7 @@ from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, ON_BOARD, PAGES_BEHIND,  # noqa: E402
                         PAY, STATUSES, TODO_KINDS, flat_jobs, login_of, no_pay, step_closed, step_done,
                         waits_on_person)
-from trackerlib import CAPS, is_over, shorten  # noqa: E402
+from trackerlib import CAPS, done_in_how, is_over, shorten  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -416,8 +417,9 @@ def steps(pipeline, today):
             if not isinstance(step, dict) or step_closed(step) in ("cancelled", "not held"):
                 continue
             if step_done(step):
-                if not step.get("done"):
-                    worded.append(f"{pid} step {n}")
+                continue
+            if done_in_how(step):  # 0.98.0: open until --records-2 moves the word to its done
+                worded.append(f"{pid} step {n}")
                 continue
             # The due date first: a take-home given on Monday and due Friday is not late on Tuesday.
             due, day = str(step.get("due") or "")[:10], str(step.get("date") or "")[:10]
@@ -429,8 +431,8 @@ def steps(pipeline, today):
         out.append(f"steps: {len(late)} past step(s) not done: {listed(late, '; ')} -> track.py step <id> done <n> "
                    "<date>, cancel <n>, or not-held <n> <date> (it never took place)")
     if worded:
-        out.append(f"steps: {len(worded)} step(s) done only in its how text: {listed(worded)} -> track.py step <id> "
-                   "done <n> <date>")
+        out.append(f"steps: {len(worded)} step(s) done only in its how text: {listed(worded)} -> "
+                   "migrate_records.py --records-2 (references/migrate.md)")
     return out
 
 

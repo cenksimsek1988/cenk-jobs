@@ -133,7 +133,8 @@ waits" why="a scheduled run" job=J7`.
 - The person asks to move the records to the new layout (`migrate_records.py`): read `../../references/migrate.md`.
 - Never changes the plugin and never starts a session in its repository (RULES.md, "The plugin's own files"). When
   a lesson comes (its own or a sub-session's), and at a coordinator's start when `plugin-lessons.md` holds lines
-  marked `(not sent)`: read `../../references/coordinator-cases.md`, "The lesson route".
+  marked `(not sent)`: read `../../references/coordinator-cases.md`, "The lesson route". A setting choice of the
+  person's is a settings key (same file, "A setting choice").
 - After every change that can move an employer's verdict (the person's rules, a decision, a sync, a shared-list
   update): `employer.py recheck-running`, and each employer it lists goes to the person (RULES/employers.md, "Running
   applications"; a withdrawal: RULES/employers-judging.md, "Withdrawal").

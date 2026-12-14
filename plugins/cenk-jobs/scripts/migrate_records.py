@@ -74,6 +74,8 @@ python -I migrate_records.py --env <job-search.env> --records-2 [--apply --sessi
     scripts' own saves (STALE: exit 3, run it again); a second run changes nothing. The changes:
       a to-do of kind "info" or none: todo; a to-do whose text starts "Claude:" (trackerlib.CLAUDE_PREFIX): owner
       claude, the prefix cut; a working to-do: owner claude (0.97.0: on records already at 0.96.0 too);
+      a hiring step done only by a word in its how ("phone, done 2026-11-10"; trackerlib.done_in_how): done
+      <that date, else the step's date> (0.98.0: on records already at 0.96.0 too);
       a hiring step with no kind: its kind from its name (trackerlib.step_kind_of); "other" (no word matched) is
       listed by job and step;
       a sent job recorded rejected whose reason says the role closed or was filled (trackerlib.CLOSED_WORDS): closed.
@@ -611,7 +613,7 @@ def build(env, work, day, taken=()):
     steps = [s for v in entries.values() for s in (v.get("steps") or []) if isinstance(s, dict)]
     b.counts["pipeline"] = {
         "entries": len(entries), "steps": len(steps),
-        "done in how": sum(1 for s in steps if not s.get("done") and tl._DONE_WORD.search(str(s.get("how") or ""))),
+        "done in how": sum(1 for s in steps if tl.done_in_how(s)),
         "approved with no step": sum(1 for v in entries.values()
                                      if v.get("stage") == "approved" and not v.get("steps")),
         "steps with no stage": sum(1 for v in entries.values() if v.get("steps") and "stage" not in v),
@@ -797,7 +799,7 @@ def report_lines(b):
                                 "other")))
     p = c["pipeline"]
     out.append(f"pipeline: {p['entries']} entries -> {p['after']}; steps {p['steps']}; done by a word in how "
-               f"{p['done in how']} (left in how: step_done reads it); approved with no step "
+               f"{p['done in how']} (left in how: --records-2 moves it); approved with no step "
                f"{p['approved with no step']}; steps with no stage {p['steps with no stage']}; entries of no job "
                f"{p['of no job']} (kept as processes); not carried {p['not carried']} (in the .bak only)")
     out.append(f"employers: {c['employers'][0]} companies, {c['employers'][1]} with no job")
@@ -1388,6 +1390,13 @@ def records_2_changes(env, st):
         if not isinstance(entry, dict):
             continue
         for n, step in enumerate(entry.get("steps") or [], 1):
+            done = tl.done_in_how(step) if isinstance(step, dict) else ""
+            if done:
+                # 0.98.0: the word in its how becomes its done (the date after the word, else the step's date); a
+                # second --records-2 run changes only these.
+                step["done"] = done
+                counts["step done from how"] += 1
+                steps_changed.add(pid)
             if isinstance(step, dict) and not step.get("kind"):
                 step["kind"] = tl.step_kind_of(step.get("name"))
                 counts["step kind"] += 1
@@ -1401,6 +1410,11 @@ def records_2_changes(env, st):
             counts["rejected to closed"] += 1
             steps_changed.add(pid)
     return pipeline, jobs_changed, steps_changed, counts, listed
+
+
+# The step --records-2 --apply leaves to the coordinator (0.98.0: printed, so references/migrate.md need not say it).
+DELETE_LINE = ("delete: the Questions page's old documents questions and status (ArtifactData), once the new page is "
+               "published")
 
 
 def records_2(env, apply_it, sid):
@@ -1435,6 +1449,7 @@ def records_2(env, apply_it, sid):
         st.save_pipeline(pipeline, sorted(steps_changed))
     print(f"records 2: written; backups: {', '.join(baks) or 'none'}")
     print(tl.PAGES_BEHIND)
+    print(DELETE_LINE)
     return 0
 
 

@@ -19,25 +19,20 @@ that names a page (behind the records, or not the plugin's template), which asks
 The kept lines that cannot be written: "check: the seen lines were not kept: <the error's name>" before the count
 line, and the exit code stays 0. Example: a second --check on the same records, the same day, prints only "check: 9
 mismatches (0 new, 9 unchanged)".
-The lines: with no APPLICATIONS_DIR/index.json only (a tree an older build made, read as before), the folders not
-counted, one line a kind with its count ("duplicate folders": a second folder of one job, "J7 in pending and
-not-applied"; "stale folders": a not-applied folder of a job that is sent or ended, "J1 in not-applied
-(submitted)"), under --check at most 8 jobs and "and <n> more", under --check --all and in the export every job,
-PIPELINE and a folder with different steps, and a folder in another stage than the records give; an index that
-cannot be read ("the folders' index.json is not readable (JSONDecodeError): ..."); with the index, one count of
-the jobs changed since the last build of the folders (not in the index, its folder gone or in another stage), the
-folders the index does not name ("folders not in the index: 2 (not on the page): <8 names at most> -> ..."), and a
-records' view that failed ("the records' view failed (<the script's own line, else the fault's kind>): the folders
-are read instead"); a to-do on an ended job, set before its job was sent, without "since", or naming a session the
-record does not hold; a to-do's past due
-date; a job whose site is signed in and that nobody started; a found or pending job with no owner; a job waiting on
-a sign-in with no row; sign-ins not checked for days; a session that is over, whose title differs from its state or
-names an employer whose jobs ended; a sessions record not synced for a day; an excluded employer without a source;
-a session whose title names an employer
-with a running job and that
-has no jobs; two login rows for one site (merged into one row on the page); a reminder that is not a date, or on an
-ended job; Moving forward with nothing for 7 days; and the records' own faults, from records.py check ("check: <id>:
-..."; shape, sent, waits, links, dupes, steps, employer). --check also says when the dashboard page is behind the
+The lines: with no APPLICATIONS_DIR/index.json, or one that cannot be read, and a job, one line and no folder links
+(0.98.0: no folder's overview.md is read; "the folders' index.json is missing: no folder links on the page ->
+build_app_folders.py", or "is not readable (JSONDecodeError)"); with the index, one count of the jobs changed since
+the last build of the folders (not in the index, its folder gone or in another stage), the folders the index does
+not name ("folders not in the index: 2 (not on the page): <8 names at most> -> ..."); a records' view that failed
+("the records' view failed (<the script's own line, else the fault's kind>): no applications or steps on the page");
+a to-do on an ended job, set before its job was sent, without "since", or naming a session the record does not hold;
+a to-do's past due date; a job whose site is signed in and that nobody started; a found or pending job with no
+owner; a job waiting on a sign-in with no row; sign-ins not checked for days; a session that is over, or whose title
+differs from its state (0.98.0: only jobs= links a session to jobs, never its title); a sessions record not synced
+for a day; an excluded employer without a source; two login rows for one site (merged into one row on the page); a
+reminder that is not a date, or on an ended job; Moving forward with nothing for 7 days; and the records' own
+faults, from records.py check ("check: <id>: ..."; shape, sent, waits, links, dupes, steps, employer).
+--check also says when the dashboard page is behind the
 records (pages.py behind, against pages.json beside the tracker), and when the Questions page is (questions.py build
 --check, and a render not published), so one check covers both pages.
 --calendar <file> (with either form): the Google Calendar list_events answer for today to 60 days ahead, saved as
@@ -64,22 +59,15 @@ Writes, in <out dir>:
                      CV, folder, reminder (a date, running jobs only), again ("re-application of <id>"), ended. With
                      APPLICATIONS_DIR/index.json (build_app_folders.py writes it): every job the build gives a
                      folder, from TRACKER and PIPELINE (appview.py: the overview's own lines, made from the records),
-                     its folder from the index ("" for a job added since the build). Without it, read from
-                     APPLICATIONS_DIR/<stage>/<folder>/overview.md, one folder per job: a not-applied folder counts
-                     only while the job is neither sent nor ended, and of two folders the one in the stage the
-                     records give. Example: a sent job whose old not-applied folder is kept for its notes.md is one
-                     row, under Waiting for reply.
+                     its folder from the index ("" for a job added since the build). Without the index the same
+                     rows, with no folder (0.98.0: no overview.md is read).
   steps.json         one row per hiring step: its job id (app), name, kind (0.96.0), date, due, details and state
-                     (upcoming, proposed:
-                     offered or with no date yet, done, past, cancelled, not held: a past step that never took
-                     place, ended: a step left open on a job that is
-                     over) - no company or role, which the page takes from applications.json by the id. A job whose
-                     folder lists no step takes them from PIPELINE. The page turns upcoming into past after its day.
-                     The words come from the overview's step lines; date, due, done and cancelled from PIPELINE, the
-                     same
-                     position. also: the applications that share the process (PIPELINE "same_as"). A wait on the
-                     employer (a "waiting" to-do) is on the job's last done step (awaits, since), else a row of its
-                     own (state waiting).
+                     (upcoming, proposed: offered or with no date yet, done, past, cancelled, not held: a past step
+                     that never took place, ended: a step left open on a job that is over) - no company or role, which
+                     the page takes from applications.json by the id. Every step comes from PIPELINE (0.98.0). The page
+                     turns upcoming into past after its day. also: the applications that share the process (PIPELINE
+                     "same_as"). A wait on the employer (a "waiting" to-do) is on the job's last done step (awaits,
+                     since), else a row of its own (state waiting).
   actions.json       one row per thing the person can do now: kind click (sign in, open a page), info (an open
                      question on the Questions page, from QUESTIONS; a task item there, 0.88.0, is a click, task or
                      todo row with its own link), todo (anything else a job waits on the person
@@ -147,7 +135,6 @@ FIELD = re.compile(r"^- \*\*(.+?):\*\*\s*(.*)$")
 STEP = re.compile(r"^\d+\.\s+\*\*(.+?)\*\*\s*-\s*(.+)$")
 # A markdown link; a target in <...> may hold spaces and parentheses (step folders such as "01 ... (45 min)").
 LINK = re.compile(r"\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)")
-DONE_NOTE = re.compile(r"\bdone \d{4}-\d{2}-\d{2}")  # the overview's "done <date>" is not the step's own date
 OK_LOGIN = ("connected", "signed-in")
 # An excluded employer (by the person's rules) needs no sign-in, so it is never in Do now.
 NO_ACTION = OK_LOGIN + ("excluded",)
@@ -164,7 +151,7 @@ TASK_ROW = {"sign-in": "click", "sign-up": "click", "ai-interview": "task", "tes
 # 0.94.0: a draft task item is a mail with the coordinator, not the person's to do: no Do now row.
 ENDS = (0, 1)  # a sign-in ask whose posting ends (0.89.0): its place in Do now, after Urgent's (0, 0)
 JOB_TAG = re.compile(r"\[job-search:\s*([^\s\]]+)")
-FOLDER_IDS = 8  # under --check a grouped folder line names this many jobs and counts the rest
+FOLDER_IDS = 8  # a folders-not-in-the-index line names this many and counts the rest
 # With the page lines, the lines --check prints at every call: the setup check's step reads this one each run.
 EVERY_CALL = ("connectors not checked",)
 
@@ -349,18 +336,9 @@ def kinds_of(lines):
     return kinds
 
 
-def dates(text):
-    return re.findall(r"\d{4}-\d{2}-\d{2}", text or "")
-
-
-def parse(path):
-    with open(path, encoding="utf-8-sig") as f:
-        return parse_lines(f.read().splitlines())
-
-
 def parse_lines(lines):
-    """An overview's title, fields (above its first section) and step lines; lines: its text, split, from the file
-    or from appview.Records.overview (the records alone)."""
+    """An overview's title, fields (above its first section) and step lines; lines: appview.Records.overview's,
+    made from the records alone (0.98.0: no overview.md is read)."""
     out = {"title": lines[0].lstrip("# ").strip() if lines else "", "fields": {}, "steps": []}
     section = None
     for line in lines[1:]:
@@ -380,56 +358,6 @@ def parse_lines(lines):
     return out
 
 
-def stage_dir_of(job, pipeline):
-    """The stage folder the records give a job: a sent one by its PIPELINE stage (pending without one), an open one
-    not-applied, and "" for one that ended before it was sent (it has no folder)."""
-    if job.get("status") == "submitted":
-        stage = pipeline_entry(pipeline, job["id"]).get("stage")
-        return stage if stage in STAGES and stage != "not-applied" else "pending"
-    return "" if job.get("status") in ENDED_STATUS else "not-applied"
-
-
-def application_folders(root, by_id, pipeline, fixed=None, gone=()):
-    """([(job id, stage folder, folder, parsed overview)], [(job id, stage folder, folder) not counted]): one folder
-    per job id. A not-applied folder counts only while the job is neither sent nor ended; of two folders, the one in
-    the stage the records give. A folder without a job id, or of a job the tracker does not know, counts as it is.
-    fixed (0.87.0): {job id: its fixed folder's name, there under root}: that folder counts first, its stage the one
-    the records give (stage_dir_of); a stage folder of the same job is a second one. gone: the jobs whose fixed folder
-    is not there: a stage folder of theirs gives the overview, never the cell (its folder is "")."""
-    found, order = {}, []
-    for job_id, name in sorted((fixed or {}).items()):
-        ov = os.path.join(root, name, "overview.md")
-        want = stage_dir_of(by_id[job_id], pipeline)
-        if want and os.path.isfile(ov):
-            order.append(job_id)
-            found[job_id] = [(want, name, parse(ov), name)]
-    for stage_dir in STAGES:
-        base = os.path.join(root, stage_dir)
-        for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-            ov = os.path.join(base, name, "overview.md")
-            if not os.path.isfile(ov):
-                continue
-            o = parse(ov)
-            job_id = o["fields"].get("job id") or f"{stage_dir}/{name}"
-            if job_id not in found:
-                order.append(job_id)
-            found.setdefault(job_id, []).append((stage_dir, name, o, "" if job_id in gone else f"{stage_dir}/{name}"))
-    chosen, extra = [], []
-    for job_id in order:
-        folders, job = found[job_id], by_id.get(job_id)
-        if job is not None:
-            want = stage_dir_of(job, pipeline)
-            extra += [(job_id, s, n) for s, n, _, _ in folders if s == "not-applied" and want != "not-applied"]
-            folders = sorted((f for f in folders if f[0] != "not-applied" or want == "not-applied"),
-                             key=lambda f: f[0] != want)  # stable: the stage the records give first
-        if folders:
-            chosen.append((job_id, *folders[0]))
-            extra += [(job_id, s, n) for s, n, _, _ in folders[1:]]
-    stage_order = list(STAGES)
-    chosen.sort(key=lambda c: (stage_order.index(c[1]), c[2]))
-    return [(job_id, stage_dir, rel, o) for job_id, stage_dir, name, o, rel in chosen], extra
-
-
 def own_line(env, fault):
     """The own one line of a SystemExit with a text, for a check line that quotes it: the home folder as "~" and the
     transcripts folder as "<transcripts>" (run.py's hide, as its FAILED line), pay figures as "[private]"; "" for any
@@ -442,10 +370,10 @@ def own_line(env, fault):
 
 def records_view(env, st, index):
     """[(job id, stage folder, folder under APPLICATIONS_DIR or "", parsed overview)] from the records (st: the
-    build's store, every job) and the build's index, in application_folders' order: every job the build gives a
-    folder (appview.Records.label), its stage from PIPELINE, its overview's head and steps made from the records,
-    never read from a file. A job the index does not name (added since the last build) has no folder until the next
-    build."""
+    build's store, every job) and the build's index, by stage and folder: every job the build gives a folder
+    (appview.Records.label), its stage from PIPELINE, its overview's head and steps made from the records, never read
+    from a file. A job the index does not name (added since the last build) has no folder until the next build;
+    index None (0.98.0: no index, or one that cannot be read): no job has one."""
     rec = av.Records(env, st.tracker(), st.pipeline("all"), st)
     chosen, taken = [], set()
     for company, job in st.pairs("all"):
@@ -456,8 +384,8 @@ def records_view(env, st, index):
             taken.add(job["id"])
             stage_dir, lines = rec.overview(company, job)
             # A row's own fixed folder wins (0.87.0, the record); else the index's entry.
-            rel = job["folder"] if st.layout == "new" and av.valid_folder(job["id"], job.get("folder")) else \
-                (index.get(job["id"]) or {}).get("folder", "")
+            rel = "" if index is None else job["folder"] if st.layout == "new" and av.valid_folder(
+                job["id"], job.get("folder")) else (index.get(job["id"]) or {}).get("folder", "")
             chosen.append((job["id"], stage_dir, rel, parse_lines(lines)))
     stage_order = list(STAGES)
     chosen.sort(key=lambda c: (stage_order.index(c[1]), c[2] == "", c[2].rsplit("/", 1)[-1], c[0]))
@@ -488,27 +416,22 @@ def index_checks(root, chosen, index):
 
 
 def step_rows(job_id, overview, pipeline, also, today, over=""):
-    """(rows, a check line or ""): one row per hiring step of an application. The overview's step lines give the
-    words; PIPELINE's steps, when there are as many, give each one's date, due, done, cancelled, not_held and
-    proposed (else
-    the dates in the words, and a line that says the two differ). over: how the job ended ("rejected"), or "": a
-    step of an ended job that was not done is "ended", never upcoming or past due. A proposed step is a date offered
-    and not confirmed yet; a step with no date at all is proposed too, never past. A job whose folder lists no step
-    (one outside approved/) takes its steps from PIPELINE, so they are never invisible."""
+    """One row per hiring step of an application, all from PIPELINE (0.98.0): the overview's step lines, made from
+    the same steps, give the words, and PIPELINE each one's date, due, done, cancelled, not_held and proposed. over:
+    how the job ended ("rejected"), or "": a step of an ended job that was not done is "ended", never upcoming or past
+    due. A proposed step is a date offered and not confirmed yet; a step with no date at all is proposed too, never
+    past. A job outside approved/ (its overview lists no step) takes its own steps from PIPELINE, so they are never
+    invisible."""
     lines = overview["steps"]
     p_steps = pipeline_entry(pipeline, job_id).get("steps") or []
     own = (pipeline.get(job_id) or {}).get("steps") if isinstance(pipeline.get(job_id), dict) else None
     if not lines and own:  # its own steps only: a shared process's steps stay on the job that owns them
         lines = [{"name": str(p.get("name") or "Step"), "detail": plain(str(p.get("note") or ""))} for p in own]
-    aligned = len(p_steps) == len(lines)
-    differ = "" if aligned or not lines else (f"{job_id}: {len(p_steps)} steps in PIPELINE, {len(lines)} in its "
-                                              "folder -> build_app_folders.py")
     rows = []
     for i, s in enumerate(lines, 1):
-        ps = p_steps[i - 1] if aligned else {}
-        found = dates(DONE_NOTE.sub("", s["detail"]))
-        date = str(ps.get("date") or "")[:10] or (found[0] if found else "")
-        due = str(ps.get("due") or "")[:10] if aligned else (max(found) if len(found) > 1 else "")
+        ps = p_steps[i - 1] if i <= len(p_steps) and isinstance(p_steps[i - 1], dict) else {}
+        date = str(ps.get("date") or "")[:10]
+        due = str(ps.get("due") or "")[:10]
         done = step_done(ps)
         last = max(date, due)
         coming = bool(last) and last >= today
@@ -519,7 +442,7 @@ def step_rows(job_id, overview, pipeline, also, today, over=""):
                      "date": date,
                      "due": due, "detail": short(s["detail"], 160), "state": state, "done": done if ISO_DATE.fullmatch(done) else "", "awaits": "", "since": "",
                      "also": also})
-    return rows, differ
+    return rows
 
 
 def checked_at(row):
@@ -543,15 +466,9 @@ def stale_login(row, now, run_start=None):
 
 def session_checks(record, ranked, jobs, pipeline, today, now):
     """The check lines about sessions: one whose date is past or whose jobs are all sent or ended and that is not
-    done; a title whose prefix differs from the state; a title that names an employer whose jobs there have ended;
-    a record not synced for more than a day. An employer named in a title: employerlib.named_in, the tracker's
-    other employers its candidates."""
-    import employerlib as el
+    done; a title whose prefix differs from the state; a record not synced for more than a day."""
     out = []
     by_id = {j["id"]: j for j in jobs}
-    at = {}  # employer -> its jobs
-    for j in jobs:
-        at.setdefault(j.get("company", ""), []).append(j)
     over = lambda j: j.get("status") == "submitted" or bool(ended(j, pipeline)[0])  # noqa: E731
     for s in ranked:
         name = s.get("name") or s["id"]
@@ -562,19 +479,7 @@ def session_checks(record, ranked, jobs, pipeline, today, now):
                 out.append(f"session {name}: its date {s['due']} is past {fix}")
             elif not s["date"] and mine and all(over(j) for j in mine):
                 out.append(f"session {name}: its jobs are all sent or ended {fix}")
-            # Its title names an employer: over when the session's jobs there (else all the tracker's) have ended.
-            words = sl.split_title(s.get("title", ""))[1]
-            for company, theirs in at.items():
-                there = [j for j in mine if j.get("company", "") == company] or theirs
-                gone = [j for j in there if ended(j, pipeline)[0]]
-                if gone and len(gone) == len(there) and el.named_in(words, company, at):
-                    out.append(f"session {name}: the title names {company}, whose job {gone[0]['id']} is "
-                               f"{ended(gone[0], pipeline)[0]}")
-                # No jobs recorded, and the title names an employer with a running job: the session is not linked.
-                running = [j["id"] for j in theirs if not ended(j, pipeline)[0]]
-                if not mine and running and el.named_in(words, company, at):
-                    out.append(f"session {name}: the title names {company} and it has no jobs "
-                               f"-> sessions.py set {name} jobs={','.join(running[:3])}")
+            # 0.98.0: only jobs= links a session to jobs; a title naming an employer is no check (it guessed wrong).
         said = sl.split_title(s.get("title", ""))[0]
         if s.get("title") and said != s["state"]:
             out.append(f"session {name}: its title says {said or 'no state'}, its state is {s['state']} "
@@ -800,25 +705,7 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     return out
 
 
-def folder_lines(extra, counted, by_id, cap=None):
-    """The folders not counted, one line a kind however many there are: a second folder of one job ("duplicate"),
-    and a not-applied folder of a job that is sent or ended ("stale"), each job with its folder. Each line has the
-    count, and every job, or with cap only that many and how many more. Example, cap 8: "stale folders: 106 (not
-    counted; the job is sent or ended): J1 in not-applied (submitted), ..., and 98 more"."""
-    kinds = (("duplicate", "the second is not counted",
-              [f"{j} in {counted[j]} and {stage}" for j, stage, _ in extra if j in counted]),
-             ("stale", "not counted; the job is sent or ended",
-              [f"{j} in {stage} ({by_id[j].get('status')})" for j, stage, _ in extra if j not in counted]))
-    out = []
-    for kind, why, items in kinds:
-        shown = items if cap is None else items[:cap]
-        if items:
-            out.append(f"{kind} folders: {len(items)} ({why}): {', '.join(shown)}"
-                       + (f", and {len(items) - len(shown)} more" if len(items) > len(shown) else ""))
-    return out
-
-
-def build(env, now, calendar=None, cap=None, log=False):
+def build(env, now, calendar=None, log=False):
     """([(file name, rows)], [check lines], the one-line summary): the seven files and what in the records disagrees
     with them. Writes nothing; log (0.82.0): inside a run its check lines are one problem of the run (keyed: one row a
     run, written again when they change, cleared when none is left), before the index takes the run's problems."""
@@ -841,36 +728,23 @@ def build(env, now, calendar=None, cap=None, log=False):
     jobs = [j for j in st.jobs("all") if j.get("id")]
     by_id = {j["id"]: j for j in jobs}
 
+    # The records and the build's index: nothing reads a folder's file, so one line counts what lags them. 0.98.0:
+    # with no index, or one that cannot be read, the same rows with no folder links, and one line; no overview.md is
+    # read; with no job, no line. A records' view that fails (a REDACT_FILE gone, a detail file half written) is one line, and the page has
+    # no applications or steps until it is fixed.
     index, problem = av.load_index(root)
-    if index is not None:
-        # The records and the build's index: nothing reads a folder's file, so one line counts what lags them. A
-        # records' view that fails (a REDACT_FILE gone, a detail file half written) is one line, and the folders,
-        # written with the redaction applied, are read as before: the export never stops where it used to work.
-        try:
-            chosen = records_view(env, st, index)
-        except (SystemExit, Exception) as e:  # noqa: BLE001 (any fault of the view: its own line, else its kind)
-            # A SystemExit's text is the script's own one line (0.81.1: "(SystemExit)" alone said nothing).
-            said = own_line(env, e) or type(e).__name__
-            checks.append(f"the records' view failed ({said}): the folders are read instead")
-            index = None
-        else:
-            checks += index_checks(root, chosen, index)
-    if index is None:
-        checks += [av.broken_line(problem)] if problem else []
-        chosen, extra = application_folders(root, by_id, pipeline, {
-            job_id: job["folder"] for job_id, job in by_id.items()
-            if st.layout == "new" and av.fixed(root, job)},  # each job's fixed folder (0.87.0), when there
-            {job_id for job_id, job in by_id.items() if av.keyed(job, st.layout) and not av.fixed(root, job)})
-        counted = {c[0]: c[1] for c in chosen}
-        checks += folder_lines(extra, counted, by_id, cap)
-        # The stage folder against the records: the page shows a row's stage from its folder.
-        for job_id, stage_dir, rel, _ in chosen:
-            job = by_id.get(job_id)
-            want = stage_dir_of(job, pipeline) if job else stage_dir
-            if want != stage_dir:
-                said = want or f"{job.get('status')} (no folder)"
-                checks.append(f"folder stage: {job_id} is in {stage_dir}/, the records say {said} "
-                              "-> build_app_folders.py")
+    if index is None and jobs:
+        checks.append(f"the folders' {av.INDEX} " + (f"is not readable ({problem})" if problem else "is missing")
+                      + ": no folder links on the page -> build_app_folders.py")
+    try:
+        chosen = records_view(env, st, index)
+    except (SystemExit, Exception) as e:  # noqa: BLE001 (any fault of the view: its own line, else its kind)
+        # A SystemExit's text is the script's own one line (0.81.1: "(SystemExit)" alone said nothing).
+        said = own_line(env, e) or type(e).__name__
+        checks.append(f"the records' view failed ({said}): no applications or steps on the page")
+        chosen = []
+    else:
+        checks += index_checks(root, chosen, index) if index is not None else []
     known = {c[0] for c in chosen}
     again = repeat_flags(jobs, pipeline)
     try:  # check: <id>: lines; a fault of the check itself is one line, never the export's end
@@ -904,10 +778,8 @@ def build(env, now, calendar=None, cap=None, log=False):
                      "reminder": reminder[:10] if running and ISO_DATE.fullmatch(reminder[:10]) else "",
                      "again": again.get(job_id, ""), "ended": "" if running or stage_dir == "not-applied" else "yes",
                      "folder": no_pay(f"{os.path.basename(root)}/{rel}") if rel else ""})
-        rows, differ = step_rows(job_id, o, pipeline, shared_by.get(job_id, []), today,
-                                 ended(by_id[job_id], pipeline)[0] if job_id in by_id else "")
-        steps += rows
-        checks += [differ] if differ and index is None else []  # a folder that lags PIPELINE: the old road only
+        steps += step_rows(job_id, o, pipeline, shared_by.get(job_id, []), today,
+                           ended(by_id[job_id], pipeline)[0] if job_id in by_id else "")
 
     view = employer_view(env)
     import employerlib as el
@@ -1402,8 +1274,8 @@ def main():
         sys.stdout.reconfigure(errors="replace")  # a check line may name an employer the console cannot print
     env = jsenv.load(env_arg, __file__)
     now = datetime.datetime.now()
-    quiet = "--check" in flags and not every  # only the new lines, and a folder line names FOLDER_IDS jobs at most
-    files, checks, summary = build(env, now, calendar, FOLDER_IDS if quiet else None, log="--check" not in flags)
+    quiet = "--check" in flags and not every  # only the new lines
+    files, checks, summary = build(env, now, calendar, log="--check" not in flags)
     # 0.96.0: the lines that name a page come first, and --check prints them at every call: each asks for a render.
     pages = []
     if "--check" in flags:

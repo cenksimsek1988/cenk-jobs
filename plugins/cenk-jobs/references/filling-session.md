@@ -12,6 +12,7 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - Build the letter on the day it is sent (`make_letter_pdf.py --company .. --role .. --body <body file> --variant
   "<CV variant>" --out-dir <letter folder>`), and copy it and the CV the plan chose into the session's scratchpad:
   Claude in Chrome `file_upload` reads only files this session may read. The brief names both copies.
+- A site's own profile (Indeed, MyGreenhouse) is no form: `platform-profiles.md`, its pay fields by `pay_on_profiles`.
 - The brief is a file: `track.py brief <id> ... --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole,
   the letter's text file, the contact values a form asks for); the applier gets its path. It never holds a guarded
   or private value.

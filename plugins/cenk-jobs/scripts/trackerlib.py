@@ -563,8 +563,8 @@ def cv_variant(text, variants):
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # "done" in a step's "how" (older records) only at its start, right after ",", ";" or ":", or with a date after it:
 # "phone, done 2026-11-10", "Done", "call: done". A plan's "send it when done", "must be done by Friday" is open
-# (the hunt of 30 Nov 2026: a new step's how ended it the day it was added). A step read open by mistake is seen and
-# closed with track.py step done; one read done by mistake leaves Do now unseen.
+# (the hunt of 30 Nov 2026: a new step's how ended it the day it was added). 0.98.0: only migrate_records.py
+# --records-2 and records.py check read it (done_in_how); step_done reads the step's "done" alone.
 _DONE_WORD = re.compile(r"(?i)(?:^|[,;:])\s*done\b|\bdone\s+\d{4}-\d{2}-\d{2}")
 
 
@@ -711,15 +711,26 @@ def process_jobs(rows, pipeline):
 
 
 def step_done(step):
+    """The step's done date from its "done" (its date when "done" holds none, "yes" with neither); "" when open.
+    0.98.0: a "done" in its how text is not read here (done_in_how, for --records-2)."""
     done = step.get("done")
     if done:
         found = ISO_DATE.search(str(done))
         return found.group(0) if found else str(step.get("date") or "yes")[:10]
-    said = _DONE_WORD.search(step.get("how") or "")
-    if said:
-        found = ISO_DATE.search(step["how"][said.end():])
-        return found.group(0) if found else str(step.get("date") or "yes")[:10]
     return ""
+
+
+def done_in_how(step):
+    """An open step's done date from the word in its how (_DONE_WORD: the date after it, else the step's date, else
+    "yes"); "" for none. Example: {"date": "2026-11-09", "how": "phone, done 2026-11-10"}: "2026-11-10"."""
+    if step.get("done"):
+        return ""
+    how = str(step.get("how") or "")
+    said = _DONE_WORD.search(how)
+    if not said:
+        return ""
+    found = ISO_DATE.search(how[said.end():])
+    return found.group(0) if found else str(step.get("date") or "yes")[:10]
 
 
 # A step's three closed states (0.88.0): done, cancelled, and not held (a past step that never took place: its date

@@ -6,6 +6,53 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.98.0] - 2026-12-14
+
+The export reads no folder's overview.md, a step is done only by its `done`, and a session's transcript is found by
+its id. The run's Gmail search is one printed query that also finds alerts from sites with no saved row. A job
+platform's own profile has its page and its pay setting.
+
+### Added
+
+- `searches.py mail-query`: the run's one Gmail query: `-from:me`, the three labels left out, `after:` from
+  `GMAIL_SINCE` when set, and any of the keywords, the alert subjects ("job matches", "new vacancies", "new offers",
+  "job alert", "jobs for you"), each saved alert row's sender and each login site's mail domain, each once. The
+  hiring steps, the prepare and setup skills show it instead of a hand-written query.
+- A job-alert mail from a sender no saved row names: Mail leaves it unread for Search, which adds its row and screens
+  its leads in the same run.
+- The setting `pay_on_profiles` (bool, default false): on a job platform's own profile, Claude keeps or fills the pay
+  expectation; never on a CV, letter or shared document. `references/platform-profiles.md`: a platform profile is
+  no form; its pay fields by the setting (false: empty, a figure there left as it is); MyGreenhouse overwrites
+  education and employment on a CV upload, so both are read again and corrected after it.
+- `references/chrome.md`, "Uploads": a field that opens the browser's own file picker (`showOpenFilePicker`) gets a
+  hidden file input from one page script, filled by `file_upload`; then a reload and a check. Example: Indeed's
+  profile photo.
+- A setting choice of the person's is a settings key (`settings.<topic>.<key>` with `profilelib.py set`), never prose
+  in CLAUDE.md, a hand-off or a note; a choice with no key is a key request to "Coordinator · workbench". A hand-off
+  names a setting by its key.
+- `sessions.py` stores the calling session's transcript id (`CLAUDE_CODE_SESSION_ID`) on the row its
+  `CLAUDE_CODE_HOST_SESSION_ID` names, or on the coordinator recorded by id, at every call that writes;
+  `cost.py context` opens that transcript, and falls back to the title when it has none or the file is gone.
+- `migrate_records.py --records-2 --apply` prints the step it leaves: `delete: the Questions page's old documents
+  questions and status (ArtifactData), once the new page is published`.
+- tests/run.sh: a failing check whose output shows an interpreter crash (exit 139, 0xC0000005, a fatal Python
+  error) prints `CRASH (exit 139): the interpreter, not an assertion`, and the last line counts crashes apart
+  (`1406 passed, 1 failed (1 crash)`); the records apply checks run with `-X faulthandler`. No retry.
+
+### Changed
+
+- The export with no folders' index, or one that cannot be read: the same rows from the records with no folder
+  links, and one line (`the folders' index.json is missing: no folder links on the page -> build_app_folders.py`;
+  none when the records hold no job).
+  No overview.md is read; the lines `duplicate folders`, `stale folders`, `folder stage` and `<n> steps in PIPELINE,
+  <m> in its folder` are gone. A records' view that fails: one line, and no applications or steps on the page.
+- Every step row comes from PIPELINE.
+- A step is done only by its `done`: a "done" in its how is no longer read by the pages, the plan or the checks.
+  `migrate_records.py --records-2` moves it to `done` (the date after the word, else the step's date), on records
+  already at 2 too; `records.py check` names such a step with that command.
+- A session's title naming an employer is no check line: only `jobs=` links a session to jobs. The state-prefix line
+  stays.
+
 ## [0.97.0] - 2026-12-12
 
 A good fit reaches preparing by any route: title rules only find and filter. Answers, runs and employer checks follow

@@ -14,7 +14,8 @@ Since 0.94.0.
   `local_ab12`.
 - A standing session is never archived, never set done and never asked for a hand-off (`sessions.py
   stale-handoffs` leaves it out). It keeps its context; auto-compact keeps it usable (below).
-- Told apart by role, keyed by the session id, never by title.
+- Told apart by role, keyed by the session id, never by title; its context too (0.98.0: cost.py opens the transcript
+  whose id its own `sessions.py` calls stored on its row).
 
 ## The daily run
 
@@ -71,6 +72,7 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 | A question to answer, a reply to the person's mail | Waiting, a `draft` task with the answer | the final text, then `close <id> send` |
 | Test, AI interview, portal message | Waiting, a `draft` task with the task line | the person's task (`questions.py add task`), then `close <id> done` |
 | Matched, but no job-search mail | Read | nothing |
+| Job alert from a sender no saved row names | left unread; one message to Search: add its row (0.98.0) | nothing |
 
 - A `draft` task: `questions.py add task "<company>: <what>, draft for the coordinator" link=<the mail's link>
   kind=draft mail=<message id> [job=<id>] detail="<the draft>"`, with Waiting on the mail in the same step. The

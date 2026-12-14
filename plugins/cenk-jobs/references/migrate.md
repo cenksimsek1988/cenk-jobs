@@ -21,10 +21,11 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
   `--apply --session <own id>` writes, with a `.bak-<date>` of each file it changes, then `sessions.py unlock <own
   id>`. It moves the live records to the fields the pages read: a to-do's kind (`info` or none: `todo`) and owner
   (`Claude: ...`, and any `working` one: owner claude), each step's kind (its listed `other` ones set by hand), a
-  rejection that says the role closed to `closed`; a login's note changes nothing (0.97.0). On records 2 already, a
-  second run changes only the `working` to-dos the first left to the person (0.97.0). Run in the first turn
-  after the update, on the person's yes; then the pages' refresh, which publishes the new dashboard (its link to
-  the person) and the Questions page; the page's old `questions` and `status` documents are deleted once.
+  step done only by a word in its how to its `done` (0.98.0), a rejection that says the role closed to `closed`; a
+  login's note changes nothing (0.97.0). On records 2 already, a second run changes only the `working` to-dos and
+  the steps done in how (0.97.0, 0.98.0). Run in the first turn after the update, on the person's yes; then the
+  pages' refresh, which publishes the new dashboard (its link to the person) and the Questions page; then the
+  `delete:` line `--apply` prints.
 - One folder a job (0.87.0, after the move): the person's own step. A backup of `APPLICATIONS_DIR` and the records
   first, Drive's sync paused; `move_folders.py --env <env>` (the dry run); show the person its counts; `--cases`, and
   a line a case in `<records>/move-folders/decisions.tsv` with their reason (tab-separated: `J7 notes.md keep-both
@@ -85,8 +86,8 @@ and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version":
 - `prep files:`, `archive lines:` the prep files, and the archived jobs by month.
 - `stayed live:` the ended jobs the sweep left live: a to-do, a step to come, a same_as pair, a prep file in another
   form, an outcome with no date.
-- `pipeline:` the entries, their steps, the steps done by a word in `how`, approved with no step, steps with no stage,
-  entries of no job (kept), lines not carried (`_about`: in the `.bak` only).
+- `pipeline:` the entries, their steps, the steps done by a word in `how` (moved by `--records-2`), approved with no
+  step, steps with no stage, entries of no job (kept), lines not carried (`_about`: in the `.bak` only).
 - `employers:` the companies in jobs.json's employers part, and those with no job; no verdict changes.
 - `logins:` the rows before and after (rows of one site become one), the ids changed, the jobs' sign-in names found.
 - `versions:` each file's new version, and the questions marked done that became answered.

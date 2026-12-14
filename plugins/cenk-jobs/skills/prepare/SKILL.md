@@ -14,15 +14,15 @@ steps first; a far-off step's prep waits.
 0. The standing Mail session does this step's reading and its mechanical writes, and passes a judgement on as a
    `draft` task; the coordinator does the rest (`../../references/standing-sessions.md`, "Mail"). No Mail session:
    the session that runs this step does all of it.
-1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL`, whatever its age
-   (no date window in the search, but `after:<GMAIL_SINCE as YYYY/MM/DD>` when job-search.env sets it; an old one
-   is handled as a new one): interview invitations, availability requests,
-   booking links, tests and forms, rejections and closed posts, confirmations, and replies to the person's own mails.
-   Example: `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability
-   OR application OR assessment)`. A matched mail that is no job-search mail: `GMAIL_READ_LABEL`. An automatic receipt of an application: `track.py
-   received <id> <the mail's date> mail=<message id>` (RULES/hiring-steps.md, "Mail").
-   Then the person's LinkedIn messages, each run (`../../references/sites/linkedin-messages.md`), each handled as a
-   mail.
+1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL`, whatever
+   its age, by the one query `searches.py mail-query` prints (0.98.0; an old one is handled as a new one; example:
+   `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR ...)`):
+   interview invitations, availability requests, booking links, tests and forms, rejections and closed posts,
+   confirmations, and replies to the person's own mails. A matched mail that is no job-search mail:
+   `GMAIL_READ_LABEL`. A job alert from a sender no saved row names: left unread for Search (RULES/hiring-steps.md,
+   "Mail"). An automatic receipt of an application: `track.py received <id> <the mail's date> mail=<message id>`
+   (RULES/hiring-steps.md, "Mail"). Then the person's LinkedIn messages, each run
+   (`../../references/sites/linkedin-messages.md`), each handled as a mail.
    A warned employer's step is booked as any other; its warning goes to the Questions page as one item (Seen, or
    exclude; `track.py step add` puts it) and to the report (RULES/employers.md, "What stops an application").
    Example: Acme, warned for defence, asks for slots: booked.

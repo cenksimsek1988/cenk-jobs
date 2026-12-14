@@ -23,6 +23,8 @@ if [ -z "$BASE_SRC" ]; then
         BASE_SRC="$(dirname "$(dirname "$common")")/cenk-base"
 fi
 unset CENK_HOME CENK_PROFILE CENK_BASE
+# 0.98.0: sessions.py stores the calling session's transcript id: the suite's own session is none of the made-up rows.
+unset CLAUDE_CODE_HOST_SESSION_ID CLAUDE_CODE_SESSION_ID
 [ -f "${BASE_SRC:-}/lib/profile.py" ] || { echo "cannot find cenk-base (${BASE_SRC:-none}): set CENK_BASE_SRC" >&2; exit 2; }
 
 PY=${PYTHON:-}
@@ -49,13 +51,21 @@ unset CLAUDE_PLUGIN_OPTION_PROFILE_PATH
 
 PASSED=0
 FAILED=0
+CRASHED=0
 pass() { PASSED=$((PASSED + 1)); echo "PASS $1"; }
 fail() { FAILED=$((FAILED + 1)); echo "FAIL $1"; }
 # check "<name>" <command ...>: PASS when the command exits 0; on FAIL its first lines follow, indented.
 check() {
     name=$1
     shift
-    if "$@" >"$T/last.out" 2>&1; then pass "$name"; else fail "$name"; head -n 6 "$T/last.out" | sed 's/^/     /'; fi
+    if "$@" >"$T/last.out" 2>&1; then pass "$name"; else
+        crc=$?
+        fail "$name"; head -n 6 "$T/last.out" | sed 's/^/     /'
+        # 0.98.0: an interpreter that crashed (a segfault), not an assertion: said and counted apart, never retried.
+        if [ "$crc" = 139 ] || grep -Eq "exit[= ]?(139|3221225477)([^0-9]|$)|Fatal Python error|Windows fatal exception" "$T/last.out"; then
+            CRASHED=$((CRASHED + 1)); echo "     CRASH (exit 139): the interpreter, not an assertion"
+        fi
+    fi
 }
 
 # A helper for the checks: values in JSON files, the split round trip, flat_jobs. Path syntax: a.b.0.c, id=J1 picks
@@ -1491,14 +1501,15 @@ cp "$T/logins.bak" "$H/apply/logins.json"
 rm -f "$H/apply/usage-log.jsonl"
 # The cross-check: one line per mismatch between the records and the page; it changes nothing and never fails a run.
 files_of() { find "$1" -type f | sort | cksum; }
-# 0.69.0: the folder lines (a second folder, PIPELINE and a folder) are the old road's: without the build's index.
+# 0.98.0: without the build's index, one line and no folder links; no overview.md is read.
 rm -f "$H/job-applications/index.json"
 BEFORE=$(files_of "$H")
 export_dash --check --all >"$T/check1.out" 2>&1
 check "export --check: exits 0 and writes no file" sh -c '[ "$1" = 0 ] && [ "$2" = "$3" ]' _ "$?" "$BEFORE" "$(files_of "$H")"
 has() { grep -q "^check: $1" "$T/${2:-check1.out}"; }
-check "check: a second folder of one job" \
-    has "duplicate folders: 1 (the second is not counted): D9 in pending and not-applied$"
+check "check 0.98.0: without the index, one line and no folder lines" sh -c '
+    grep -q "^check: the folders. index.json is missing: no folder links on the page -> build_app_folders.py$" "$1" &&
+    ! grep -q "^check: duplicate folders\|^check: stale folders\|^check: folder stage" "$1"' _ "$T/check1.out"
 check "check: to-dos on a rejected job, with the command that removes them" has "to-do on an ended job: D3 (rejected $(day -3)), 2 to-do(s) -> track.py todo D3 done all"
 check "check: to-dos on a job ended by its status, and on one where a later to-do stays" sh -c '
     grep -q "^check: to-do on an ended job: D8 (excluded), 1 to-do(s) -> track.py todo D8 done all" "$1" &&
@@ -1697,11 +1708,12 @@ def patch(name, change):
         json.dump(data, f, ensure_ascii=False, indent=2)
 patch("pipeline.json", lambda p: p["D1"]["steps"].append({"date": "2030-01-01", "name": "Final talk", "with": "the team"}))
 patch("sessions.json", lambda s: s.update(synced=(datetime.datetime.now() - datetime.timedelta(days=3)).replace(microsecond=0).isoformat()))' "$H"
-rm -f "$H/job-applications/index.json"  # 0.69.0: a folder that lags PIPELINE is a line on the old road only
+rm -f "$H/job-applications/index.json"
 export_dash --check --all >"$T/check2.out" 2>&1
 check "check: a session whose date is past" has "session study-acme: its date $(day -2) is past -> sessions.py set study-acme state=done" check2.out
 check "check: a session whose jobs are all sent or ended" has "session answers-zeta: its jobs are all sent or ended" check2.out
-check "check: a session whose title names an employer whose job ended" has "session beta-follow-up: the title names Beta Ltd, whose job D3 is rejected" check2.out
+check "check 0.98.0: a session whose title names an employer whose job ended: no line (only jobs= links it)" sh -c '
+    grep -q " mismatches" "$1" && ! grep -q "the title names" "$1"' _ "$T/check2.out"
 check "check: a session whose title differs from its state" has "session essays-eps: its title says you, its state is done -> rename it" check2.out
 check "check: a to-do that names a session the record does not hold, and one whose session is done" sh -c '
     grep -q "^check: to-do of D5 names session local_zz, not in the record" "$1" &&
@@ -1709,7 +1721,8 @@ check "check: a to-do that names a session the record does not hold, and one who
 check "check: a to-do older than its job's sending" has "to-do set before D9 was sent: \"an old row outside the sessions\"" check2.out
 check "check: a sessions record not synced for days" \
     has "the sessions record was synced 3 days ago -> sessions.py sync - --partial (one line a session: " check2.out
-check "check: PIPELINE has a step the folder does not" has "D1: 4 steps in PIPELINE, 3 in its folder -> build_app_folders.py" check2.out
+check "check 0.98.0: a step PIPELINE has and no folder lists is no line (steps come from PIPELINE)" sh -c '
+    grep -q " mismatches" "$1" && ! grep -q "steps in PIPELINE" "$1"' _ "$T/check2.out"
 # What to publish (0.96.0): the 0.96.0 section at the end, on a home of its own.
 
 # The pages: each one's script must parse (node --check); without node the check is skipped, and says so.
@@ -5957,7 +5970,7 @@ for root, dirs, files in os.walk(sys.argv[1]):
 print(total.hexdigest())
 PYEOF
 use "$T/h58b"
-apply58() { "$PY" -I "$S/records.py" apply "$@" --env "$ENVF"; }
+apply58() { "$PY" -I -X faulthandler "$S/records.py" apply "$@" --env "$ENVF"; }  # 0.98.0: a crash prints its stack
 sum58() { "$PY" -I "$T/sum58.py" "$H" >"$T/a58-$1.out"; }
 mkdir -p "$H/handoffs"
 cat >"$H/handoffs/apply-acme.md" <<'EOF'
@@ -6335,6 +6348,10 @@ def stale_folder(home, n):
           f"# Employer {n:02d} Holding - Engineer\n\n- **Job id:** S{n:02d}\n")
 
 
+# 0.98.0: the changing line is a to-do left on an ended job (no overview.md is read, so no folder line changes).
+CALL_BACK = {"kind": "todo", "text": "call back", "since": day(-12)}
+
+
 if mode == "title":  # f59.py title <home> <scripts>: a title with a middle dot never goes through the shell's argv
     home, scripts = sys.argv[2:4]
     done = subprocess.run([sys.executable, "-I", f"{scripts}/sessions.py", "add", "local_t1", "name=titled",
@@ -6395,6 +6412,7 @@ elif mode == "export":  # f59.py export <tmp> <home>: sent jobs with steps, ten 
     jobs = [job("C1", "Acme Corp", "submitted", applied=day(-10)), job("C2", "Beta Ltd", "submitted", applied=day(-10)),
             job("C3", "Gamma Inc", "submitted", applied=day(-10)), job("P1", "Delta Co", "submitted", applied=day(-5))]
     jobs += [job(f"S{n:02d}", f"Employer {n:02d} Holding", "skipped") for n in range(1, 11)]
+    jobs[4]["todo"] = [dict(CALL_BACK)]  # S01: one line, "to-do on an ended job"
     write(f"{home}/apply/targets.json", {"jobs": jobs})
     write(f"{home}/apply/pipeline.json", {
         "C1": {"stage": "approved", "steps": [{"name": "Technical interview", "date": day(5), "time": "10:00"}]},
@@ -6429,20 +6447,18 @@ elif mode == "export":  # f59.py export <tmp> <home>: sent jobs with steps, ten 
 elif mode == "stale":  # f59.py stale <home> <n>: one more job that ended, with its not-applied folder
     home, n = sys.argv[2], int(sys.argv[3])
     tracker = load(f"{home}/apply/targets.json")
-    tracker["jobs"].append(job(f"S{n:02d}", f"Employer {n:02d} Holding", "skipped"))
+    tracker["jobs"].append(job(f"S{n:02d}", f"Employer {n:02d} Holding", "skipped", todo=[dict(CALL_BACK)]))
     write(f"{home}/apply/targets.json", tracker)
     stale_folder(home, n)
 elif mode == "checked":  # f59.py checked <home>: Gmail's last check was days ago, so a new one always changes its row
     logins = load(f"{sys.argv[2]}/apply/logins.json")
     next(r for r in logins["logins"] if r["id"] == "gmail")["checked"] = "2026-11-20T10:00:00"
     write(f"{sys.argv[2]}/apply/logins.json", logins)
-elif mode == "dup":  # f59.py dup <home> off|on: the second folder of P1 goes, or is there again
-    path = f"{sys.argv[2]}/job-applications/approved/Delta Co - Engineer"
-    if sys.argv[3] == "off":
-        os.remove(f"{path}/overview.md")
-        os.rmdir(path)
-    else:
-        write(f"{path}/overview.md", f"# Delta Co - Engineer\n\n- **Job id:** P1\n- **Applied:** {day(-5)}\n")
+elif mode == "dup":  # f59.py dup <home> off|on: S01's to-do goes, or is there again (0.98.0)
+    tracker = load(f"{sys.argv[2]}/apply/targets.json")
+    s01 = next(j for j in tracker["jobs"] if j["id"] == "S01")
+    s01["todo"] = [] if sys.argv[3] == "off" else [dict(CALL_BACK)]
+    write(f"{sys.argv[2]}/apply/targets.json", tracker)
 elif mode == "seen":  # f59.py seen <home> yesterday|list|garbage|dir|none: the kept lines, as another day left them
     path, how = f"{sys.argv[2]}/apply/dashboard-checks.json", sys.argv[3]
     kept = load(path) if how == "yesterday" else None
@@ -6570,7 +6586,7 @@ sum59 sum2
 "$PY" -I "$T/f59.py" stale "$H" 11
 run59 check3 x59 --check
 run59 export x59 "$T/n59-export"
-# A line that went and came back is new: the second folder of P1 goes, then is there again.
+# A line that went and came back is new: S01's to-do goes, then is there again.
 "$PY" -I "$T/f59.py" dup "$H" off
 run59 gone x59 --check
 "$PY" -I "$T/f59.py" dup "$H" on
@@ -6736,38 +6752,34 @@ elif part == "check":
 elif part == "all":
     first, _ = checks("check1")
     every, count = checks("all")
-    rest = lambda found: [x for x in found if not x.startswith("check: stale folders: ")]  # noqa: E731
-    assert rest(every) == rest(first) and len(every) == len(first), (every, first)  # but the uncapped folder line
+    assert every == first, (every, first)
     assert count == f"check: {len(first)} mismatches", count
     assert sums("sum2") == sums("sum1")  # --all writes nothing, the kept lines too
-    # One more stale folder changes its line: that one is new, the rest unchanged.
+    # One more ended job with a to-do: its line is new, the rest unchanged (0.98.0: no folder line changes).
     third, count3 = checks("check3")
     gmail = [x for x in first if x.startswith("check: connectors not checked")]
-    assert len(third) == 3 and third[0] == first[0] and third[2:] == gmail, out("check3")
-    assert third[1].startswith("check: stale folders: 11 (") and third[1].endswith(", and 3 more"), third[1]
-    assert count3 == f"check: {len(first)} mismatches (1 new, {len(first) - 1} unchanged)", count3
+    new = "check: to-do on an ended job: S11 (skipped), 1 to-do(s) -> track.py todo S11 done all"
+    assert third == [first[0], new] + gmail, out("check3")
+    assert count3 == f"check: {len(first) + 1} mismatches (1 new, {len(first)} unchanged)", count3
     # The export prints every line, with the plain count line, and takes no --all.
     exported, count4 = checks("export")
-    assert count4 == f"check: {len(first) - 1} mismatches", count4
-    assert rest(exported) == rest(first)[1:], exported  # every line but the page's, which only --check has
+    assert count4 == f"check: {len(first)} mismatches", count4
+    assert sorted(exported) == sorted(first[1:] + [new]), exported  # every line but the page's, which only --check has
     assert lines("all-export")[0].startswith("usage: export_dashboard.py") and lines("all-export")[-1] == "exit=1"
 elif part == "folders":
-    head = "check: stale folders: {} (not counted; the job is sent or ended): "
-    item = "S{:02d} in not-applied (skipped)"
-    stale = lambda name: [x for x in checks(name)[0] if x.startswith("check: stale folder")]  # noqa: E731
-    # --check: the count and 8 jobs, each with its folder, then how many more.
-    assert stale("check1") == [head.format(10) + ", ".join(item.format(n) for n in range(1, 9)) + ", and 2 more"], \
-        stale("check1")
-    # --check --all and the export: every job.
-    assert stale("all") == [head.format(10) + ", ".join(item.format(n) for n in range(1, 11))], stale("all")
-    assert stale("export") == [head.format(11) + ", ".join(item.format(n) for n in range(1, 12))], stale("export")
-    twice = [x for x in checks("check1")[0] if x.startswith("check: duplicate folder")]
-    assert twice == ["check: duplicate folders: 1 (the second is not counted): P1 in pending and approved"], twice
+    # 0.98.0: no overview.md is read: without the index one line, and no folder line for ten stale folders and P1's
+    # two folders.
+    missing = "check: the folders' index.json is missing: no folder links on the page -> build_app_folders.py"
+    for name in ("check1", "all", "export"):
+        found = checks(name)[0]
+        assert [x for x in found if "index.json" in x] == [missing], found
+        assert not any(x.startswith(("check: stale folder", "check: duplicate folder", "check: folder stage"))
+                       for x in found), found
 elif part == "days":
     kept, _ = checks("check3")  # what a call prints when nothing is new: the page line and the connector line
     page, gmail = kept[0], kept[2]
-    total = len(checks("check1")[0])
-    twice = "check: duplicate folders: 1 (the second is not counted): P1 in pending and approved"
+    total = len(checks("export")[0]) + 1  # the export's lines and the page's
+    twice = "check: to-do on an ended job: S01 (skipped), 1 to-do(s) -> track.py todo S01 done all"
     # A line that went: one mismatch fewer, nothing new. The same line back: it is new again.
     assert lines("gone") == [page, gmail, f"check: {total - 1} mismatches (0 new, {total - 1} unchanged)", "exit=0"], \
         out("gone")
@@ -6981,7 +6993,7 @@ check "export --check 0.59.0: every line once, then the page and connector lines
     t59 check
 check "export --check --all 0.59.0: every line and nothing written; a changed line is new; the export as before" \
     t59 all
-check "export 0.59.0: stale and duplicate folders, one line a kind: 8 jobs under --check, every job with --all" \
+check "export 0.59.0, 0.98.0: no folder lines without the index, only its one line; stale folders read nothing" \
     t59 folders
 check "export --check 0.59.0: kept lines count on their day only; a line that came back is new; a failed write said" \
     t59 days
@@ -13372,9 +13384,14 @@ elif mode == "same":  # f69.py same <a> <b> [<part> ...]: the same files, bytes 
     a, b = drop(load(more[0])), drop(load(more[1]))
     assert len(a) > 10 and a == b, (sorted(set(a) ^ set(b)), [k for k in a if a[k] != b.get(k)])
 elif mode == "equal":  # f69.py equal <dir> ...: the export's seven files, byte for byte, the export time apart
+    # 0.98.0: an export with no index has no folder links, and its rows go by id where the index orders them by
+    # folder: the applications and steps are compared as rows by id, every folder as "".
     def raw(d, name):
         with open(os.path.join(d, name), "rb") as f:
             data = f.read()
+        if name in ("applications.json", "steps.json"):
+            rows = [dict(r, folder="") if "folder" in r else r for r in json.loads(data)]
+            return json.dumps(sorted(rows, key=lambda r: r.get("key") or r.get("id")), sort_keys=True).encode()
         return GENERATED.sub(rb'\1<time>"', data) if name == "index.json" else data
     assert GENERATED.search(raw(more[0], "index.json")) and b"<time>" in raw(more[0], "index.json")
     for name in FILES:
@@ -13383,6 +13400,12 @@ elif mode == "equal":  # f69.py equal <dir> ...: the export's seven files, byte 
             assert raw(d, name) == first, (name, d)
     apps = load(os.path.join(more[0], "applications.json"))
     assert len(apps) >= 3 and load(os.path.join(more[0], "steps.json")), apps
+elif mode == "rows":  # f69.py rows <dir> <dir>: the applications and steps as rows by id, every folder "" (0.98.0)
+    def rows(d, name):
+        found = [dict(r, folder="") if "folder" in r else r for r in load(os.path.join(d, name))]
+        return sorted(found, key=lambda r: r.get("key") or r.get("id"))
+    for name in ("applications.json", "steps.json"):
+        assert rows(more[0], name) == rows(more[1], name), name
 elif mode == "rich":  # f69.py rich <export dir>: the fixture's cases are on the page
     apps = {a["id"]: a for a in load(f"{more[0]}/applications.json")}
     steps = {s["key"]: s for s in load(f"{more[0]}/steps.json")}
@@ -13399,18 +13422,17 @@ elif mode == "lines":  # f69.py lines <with index> <without>: each road's own li
     read = lambda p: [x for x in open(p, encoding="utf-8").read().splitlines()  # noqa: E731
                       if x.startswith("check: ") and not x.endswith(" mismatches")]
     with_index, without = read(more[0]), read(more[1])
-    assert not any(lag(x) for x in with_index), with_index
-    want = {"check: duplicate folders: 1 (the second is not counted): B1 in rejected and pending",
-            "check: stale folders: 1 (not counted; the job is sent or ended): X1 in not-applied (excluded)",
-            "check: folder stage: C1 is in pending/, the records say declined -> build_app_folders.py",
-            "check: A1: 3 steps in PIPELINE, 2 in its folder -> build_app_folders.py"}
-    assert want <= set(without), sorted(set(without) - set(with_index))
+    # 0.98.0: no folder's overview.md is read: without the index one line, never a lagging folder's line.
+    missing = "check: the folders' index.json is missing: no folder links on the page -> build_app_folders.py"
+    assert not any(lag(x) for x in with_index + without), (with_index, without)
+    assert missing in without and missing not in with_index, without
+    without = [x for x in without if x != missing]
     mine = [x for x in with_index if own(x)]
     assert mine[0] == "check: 1 jobs changed since the last build of the folders -> build_app_folders.py", mine
     assert len(mine) == 2 and mine[1].startswith("check: folders not in the index: 3 (not on the page): pending/") \
         and mine[1].endswith(", not-applied/Eta Labs - Lead -> build_app_folders.py, or move them"), mine
     assert not any(own(x) for x in without), without
-    assert [x for x in without if not lag(x)] == [x for x in with_index if not own(x)], (with_index, without)
+    assert without == [x for x in with_index if not own(x)], (with_index, without)
 else:
     sys.exit(f"f69.py: unknown mode {mode}")
 PYEOF
@@ -13553,10 +13575,10 @@ x69 "$T/r69/d-index" >/dev/null 2>&1
 mv "$H/job-applications/index.json" "$T/r69/d-index.json"
 x69 "$T/r69/d-folders" >/dev/null 2>&1
 check "0.69.0 export: one id on two rows is one row, the first, the same on both roads" sh -c '
-    cmp -s "$1/d-index/applications.json" "$1/d-folders/applications.json" && cmp -s "$1/d-index/steps.json" "$1/d-folders/steps.json" &&
+    "$2" -I "$1/../f69.py" rows "$1/d-index" "$1/d-folders" &&
     "$2" -I "$1/../dq.py" "$1/d-index/applications.json" "[a[\"id\"] for a in R].count(\"J1\") == 1 and K[\"J1\"][\"role\"] == \"Engineer\""' \
     _ "$T/r69" "$PY"
-# A records' view that fails is one line, and the old road's files: the export never stops where it used to work.
+# A records' view that fails is one line, and (0.98.0) no applications or steps, with the index or without it.
 v69() {
     x69 "$T/r69/v-$1-i" >"$T/r69/v-$1-i.out" 2>&1
     echo "exit=$?" >>"$T/r69/v-$1-i.out"
@@ -13568,8 +13590,10 @@ v69() {
 # vok69 <case> <the start of the fault's own line> (0.81.1: the line itself, where 0.69.0 said "(SystemExit)" alone)
 vok69() {
     grep -q "^exit=0$" "$T/r69/v-$1-i.out" && grep -q "^exit=0$" "$T/r69/v-$1-f.out" &&
-        grep -q "^check: the records' view failed ($2.*): the folders are read instead$" "$T/r69/v-$1-i.out" &&
-        f69 equal "$T/r69/v-$1-i" "$T/r69/v-$1-f"
+        grep -q "^check: the records' view failed ($2.*): no applications or steps on the page$" "$T/r69/v-$1-i.out" &&
+        grep -q "^check: the records' view failed ($2.*): no applications or steps on the page$" "$T/r69/v-$1-f.out" &&
+        for d in i f; do for f in applications steps; do
+            [ "$(tr -d " \n" <"$T/r69/v-$1-$d/$f.json")" = "[]" ] || return 1; done; done
 }
 for v in gone regex nosettings badsettings; do cp -R "$T/h69v" "$T/h69v-$v"; done
 use "$T/h69v-gone"
@@ -13596,11 +13620,11 @@ f69 noname "$H"
 b69 >/dev/null 2>&1
 v69 noname
 vboth69() { vok69 "$1" "$2" && vok69 "$3" "$4"; }
-check "0.69.0 records' view: a REDACT_FILE that names no file, or holds no regular expression: one line, the old road" \
+check "0.69.0 records' view: a REDACT_FILE that names no file, or holds no regular expression: one line, no rows" \
     vboth69 gone "REDACT_FILE names " regex "REDACT_FILE line 3 is no regular expression "
-check "0.69.0 records' view: a TRACKER_SETTINGS missing, or no JSON: one line, the old road" \
+check "0.69.0 records' view: a TRACKER_SETTINGS missing, or no JSON: one line, no rows" \
     vboth69 nosettings "TRACKER_SETTINGS names " badsettings "TRACKER_SETTINGS .*: not readable JSON "
-check "0.69.0 records' view: a split tracker's detail file missing, or half written: one line, the old road" \
+check "0.69.0 records' view: a split tracker's detail file missing, or half written: one line, no rows" \
     vboth69 nodetail "the row names details/jobs/J1.json, which does not exist " \
     halfdetail "the detail file details/jobs/J1.json of J1 is no JSON object "
 # 0.81.0: a company row without a name is read as "" (appview's head, as everywhere else): the view works, no line.
@@ -13635,8 +13659,8 @@ x69 --check --all >"$T/r69/broken-check.out" 2>&1
 jd69 B1 --text "$T/r69/posting.txt" --force >"$T/r69/broken-jd.out" 2>&1
 cs69 A1 >"$T/r69/broken-cs.out" 2>&1
 b69 >"$T/r69/broken-build.out" 2>&1
-check "0.69.0 broken index: the export, fetch_jd and the cheat sheet say so and read the folders; the build writes it" sh -c '
-    grep -q "^check: the folders. index.json is not readable (JSONDecodeError): the folders are read instead -> build_app_folders.py$" "$1" &&
+check "0.69.0 broken index: the export says so (0.98.0: no folder links), fetch_jd and the cheat sheet read the folders; the build writes it" sh -c '
+    grep -q "^check: the folders. index.json is not readable (JSONDecodeError): no folder links on the page -> build_app_folders.py$" "$1" &&
     grep -q "index.json is not readable (JSONDecodeError)" "$2" && grep -q "^B1 saved " "$2" &&
     grep -q "index.json is not readable (JSONDecodeError)" "$4" && grep -q "(build_app_folders.py creates the folder)" "$4" &&
     grep -q "^index.json: not readable (JSONDecodeError): every folder is built again$" "$3" &&
@@ -13669,7 +13693,7 @@ mv "$(f69 folder "$H/job-applications" C1)" "$H/job-applications/pending/"
 x69 --check --all >"$T/r69/lag-index.out" 2>&1
 mv "$H/job-applications/index.json" "$T/r69/l-index.json"
 x69 --check --all >"$T/r69/lag-folders.out" 2>&1
-check "0.69.0 check lines: a lagging folder's four kinds without the index only; with it a count and the folders it lacks" \
+check "0.69.0 check lines: without the index one line (0.98.0: no folder read); with it a count and the folders it lacks" \
     f69 lines "$T/r69/lag-index.out" "$T/r69/lag-folders.out"
 # A sent job's files move into its new folder after the build wrote it: the next build rewrites that job once.
 use "$T/h69s"
@@ -14545,7 +14569,8 @@ if part == "safety":
                                           "in the message that resumes it, for that field only; never invented, never "
                                           "in a file (the brief's file too), a hand-off or a message to another "
                                           "session."),
-        ("RULES.md", "Pay figures go only into a form's pay fields and onto their own Questions page (only they read "
+        ("RULES.md", "Pay figures go only into a form's pay fields, a platform profile's under `pay_on_profiles` "
+                     "(`references/platform-profiles.md`), and onto their own Questions page (only they read "
                      "it); the home address and the birth date only into forms. Never into a CV, letter, shared file "
                      "or the dashboard."),
         ("skills/cheat-sheet/SKILL.md", "Pay figures never go on the page"),
@@ -20105,6 +20130,8 @@ def originals(pristine, home, count):
         if rel == "apply/changes.jsonl":  # the change log is only appended to: its old lines start the new file
             if not raw(os.path.join(home, rel)).startswith(raw(os.path.join(pristine, rel))):
                 bad.append(f"{rel}: its old lines are not its start")
+        elif rel == "apply/dashboard-checks.json":  # 0.98.0: --check's own state, no record: the read run rewrites
+            continue  # it, and the migration's folders' index drops its "index.json is missing" line
         elif rel.startswith("apply/") and digest not in new.values():
             bad.append(f"{rel}: under no name")
     print(f"{len(baks)} .bak files, each its original; {len([r for r in old if r.startswith('apply/')])} files of "
@@ -24617,9 +24644,12 @@ def f19(old, root):
         if code:
             bad.append(f"{layout} export: exit {code}: {err[-200:]}")
             continue
-        text = {n: open(os.path.join(out_dir, n), encoding="utf-8").read() for n in ("actions.json", "excluded.json")}
+        # 0.98.0: a job with no folder is on the page from the records, so its to-do names it by its row, not a for
+        text = {n: open(os.path.join(out_dir, n), encoding="utf-8").read()
+                for n in ("actions.json", "excluded.json", "applications.json")}
         found = {n: re.findall(r"EUR \d+", t) for n, t in text.items() if re.search(r"EUR \d+", t)}
-        seen = "Java Engineer - [private]" in text["actions.json"] and "Analyst - [private]" in text["excluded.json"]
+        seen = "Java Engineer - [private]" in text["actions.json"] + text["applications.json"] \
+            and "Analyst - [private]" in text["excluded.json"]
         if found or not seen:
             bad.append(f"{layout}: {found} {seen}")
     print("    a found job titled with a day rate (no folder), an excluded one with a rate and a note with a figure, "
@@ -25297,8 +25327,9 @@ def libs(old, root):
                       ("not yet done", ""), ("never done", ""), ("when it is done", ""), ("once it's done", ""),
                       ("should get it done", ""), ("unless done", ""), ("before done", ""), ("when  done", ""),
                       ("call; Done.", "yes")):
-        if tl.step_done({"how": how}) != want:
-            bad.append(f"step_done(how={how!r}) = {tl.step_done({'how': how})!r}, not {want!r}")
+        # 0.98.0: done_in_how reads the word (--records-2 and records.py check); step_done no longer does.
+        if tl.done_in_how({"how": how}) != want:
+            bad.append(f"done_in_how(how={how!r}) = {tl.done_in_how({'how': how})!r}, not {want!r}")
     for text in ('{{"jobs": []}}', "{[1]: 2}"):
         try:
             if tl.parse_value(text) != text:
@@ -29393,7 +29424,8 @@ def named(old, root):
                "jobs": []}
     jobs = [{"id": "J1", "company": "Acme (Globex)", "status": "submitted"}]
     out = x.session_checks({}, [session], jobs, {"J1": dict(step, stage="pending")}, "2026-11-20", None)
-    if not any("the title names Acme (Globex) and it has no jobs" in line for line in out):
+    # 0.98.0: only jobs= links a session to jobs: a title naming an employer is no line.
+    if any("the title names" in line for line in out):
         bad.append(f"a session titled Globex prep: {out}")
     mu = "M" + chr(0xFC) + "ller"
     if not hasattr(el, "named_in"):
@@ -35726,14 +35758,14 @@ def gone_fixed(home, root):
         bad.append(f"track.py get A2 folder: {out!r}")
     if whole(c) != held:
         bad.append("a file was written")
-    # the export's road without an index: A2's cell is empty, never its stage folder.
+    # the export without an index: A2's cell is empty, never its stage folder (0.98.0: every cell, no folder read).
     os.remove(os.path.join(apps(c), "index.json"))
     out_dir = os.path.join(root, "gone-out")
     shutil.rmtree(out_dir, ignore_errors=True)
     must(c, "export_dashboard.py", out_dir)
     data = load(os.path.join(out_dir, "applications.json"))
     cells = {r["id"]: r.get("folder") for r in (data["rows"] if isinstance(data, dict) else data)}
-    if cells.get("A2") != "" or cells.get("A3") != f"job-applications/{A3}":
+    if cells.get("A2") != "" or cells.get("A3") != "":
         bad.append(f"the export without an index: A2 {cells.get('A2')!r}, A3 {cells.get('A3')!r}")
     return bad
 
@@ -35781,7 +35813,8 @@ def readers(home, root):
         cells = {r["id"]: r.get("folder") for r in load(os.path.join(out_dir, "applications.json"))["rows"]} \
             if isinstance(load(os.path.join(out_dir, "applications.json")), dict) else \
             {r["id"]: r.get("folder") for r in load(os.path.join(out_dir, "applications.json"))}
-        if cells.get("A5") != f"job-applications/{A5}" or cells.get("A3") != f"job-applications/{A3}":
+        want = ("", "") if gone else (f"job-applications/{A5}", f"job-applications/{A3}")  # 0.98.0: no index, no link
+        if (cells.get("A5"), cells.get("A3")) != want:
             bad.append(f"export (index gone: {gone}): A5 {cells.get('A5')!r}, A3 {cells.get('A3')!r}")
         out = must(c, "export_dashboard.py", "--check", "--all")
         if "changed since the last build" in out or "folders not in the index" in out or "folder stage" in out \
@@ -37293,7 +37326,7 @@ def key_list(base, root):
         return [f"cenk-base does not load it: {short(err)}"]
     keys = json.loads(out)
     bad = []
-    if set(keys) != {"draft_answers", "form_facts"}:
+    if set(keys) != {"draft_answers", "form_facts", "pay_on_profiles"}:  # 0.98.0: pay_on_profiles
         bad.append(f"keys: {sorted(keys)}")
     d, f = keys.get("draft_answers") or {}, keys.get("form_facts") or {}
     if (d.get("type"), d.get("default"), d.get("permission")) != ("bool", False, "full"):
@@ -42192,6 +42225,320 @@ assert opened[5][2] == "Acme \u2013 Engineer; Acme \u2013 Lead" and opened[5][3]
 else
     echo "SKIP 0.97.0 page: no node"
 fi
+# --- 0.98.0: no overview.md read, steps done by done only, only jobs= links a session, the transcript by id, the run's
+# mail query, platform profiles, a setting as a key, a crash said apart -------------------------------------------------
+cat >"$T/r980.py" <<'PYEOF'
+import json
+import os
+import re
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+UUID1 = "3f2a0c1e-1111-4a2b-9c3d-000000000001"
+UUID2 = "3f2a0c1e-2222-4a2b-9c3d-000000000002"
+UUID3 = "3f2a0c1e-3333-4a2b-9c3d-000000000003"
+MISSING = "check: the folders' index.json is missing: no folder links on the page -> build_app_folders.py"
+
+
+def run(env, *args, extra=None):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=dict(os.environ, **(extra or {})))
+    return r.returncode, r.stdout, r.stderr
+
+
+def load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def export(home, env):
+    """No index: the same rows with no folder link and one line; an overview.md (a stray folder, a step line added
+    by hand) changes nothing; every step from PIPELINE; an unreadable index: its own line."""
+    bad = []
+    t = load(os.path.join(home, "apply", "targets.json"))
+    j1 = t["companies"][0]["jobs"][0]
+    j1.update(status="submitted", applied="2026-12-01", cv="CVs/backend.pdf")
+    write(os.path.join(home, "apply", "targets.json"), t)
+    write(os.path.join(home, "apply", "pipeline.json"), {"J1": {"stage": "approved", "steps": [
+        {"name": "Phone screen", "date": "2026-12-20", "kind": "call"},
+        {"name": "Panel", "date": "2026-12-28", "kind": "interview"}]}})
+    code, out, err = run(env, "build_app_folders.py")
+    if code:
+        return [f"build_app_folders.py: {code} {err[-200:]!r}"]
+    base = os.path.join(home, "out980")
+    code, out, err = run(env, "export_dashboard.py", os.path.join(base, "a"))
+    apps_a = {a["id"]: a for a in load(os.path.join(base, "a", "applications.json"))} if not code else {}
+    if code or not apps_a.get("J1", {}).get("folder") or MISSING in out:
+        bad.append(f"with the index: a folder link: {code} {apps_a.get('J1')} {err[-200:]!r}")
+    root = os.path.join(home, "job-applications")
+    index = load(os.path.join(root, "index.json"))
+    os.remove(os.path.join(root, "index.json"))
+    j1_overview = os.path.join(root, *index["jobs"]["J1"]["folder"].split("/"), "overview.md")
+    with open(j1_overview, "a", encoding="utf-8") as fh:
+        fh.write("3. **Added by hand** - 2027-01-05, the team.\n")
+    write(os.path.join(root, "pending", "Zeta Co - Engineer", "overview.md"), "# Zeta Co - Engineer\n\n- **Job id:** Z9\n")
+    code, out, err = run(env, "export_dashboard.py", os.path.join(base, "b"))
+    apps_b = {a["id"]: a for a in load(os.path.join(base, "b", "applications.json"))} if not code else {}
+    if code or MISSING not in out.splitlines():
+        bad.append(f"no index: its line: {code} {out[-400:]!r} {err[-200:]!r}")
+    if [ln for ln in out.splitlines() if re.search(r"duplicate folders|stale folders|folder stage|in its folder", ln)]:
+        bad.append(f"no index: a folder line: {out[-400:]!r}")
+    if sorted(apps_b) != sorted(apps_a) or any(a["folder"] for a in apps_b.values()):
+        bad.append(f"no index: rows {sorted(apps_b)} (with it {sorted(apps_a)}), folders {[a['folder'] for a in apps_b.values()]}")
+    if any(dict(apps_a[k], folder="") != apps_b[k] for k in apps_a if k in apps_b):
+        bad.append(f"no index: a row differs past its folder: {apps_a.get('J1')} / {apps_b.get('J1')}")
+    steps_a, steps_b = (load(os.path.join(base, d, "steps.json")) for d in ("a", "b"))
+    if steps_a != steps_b or [s["step"] for s in steps_b if s["app"] == "J1"] != ["Phone screen", "Panel"]:
+        bad.append(f"steps from PIPELINE only: {[s['step'] for s in steps_b]}")
+    write(os.path.join(root, "index.json"), "{")
+    code, out, err = run(env, "export_dashboard.py", "--check", "--all")
+    want = "check: the folders' index.json is not readable (JSONDecodeError): no folder links on the page -> build_app_folders.py"
+    if want not in out.splitlines():
+        bad.append(f"an unreadable index: {out[-300:]!r}")
+    return bad
+
+
+def titles(home, env):
+    """A session titled with an employer and no jobs: no line; the title's state prefix against the record: a line."""
+    sys.path.insert(0, SCRIPTS)
+    import export_dashboard as x
+    jobs = [{"id": "J1", "company": "Acme Corp", "status": "submitted"},
+            {"id": "J3", "company": "Gamma Inc", "status": "rejected"}]
+    rows = [{"id": "local_s1", "name": "acme-prep", "state": "ready", "title": "Ready \u00b7 Acme Corp prep", "date": "",
+             "due": "", "jobs": []},
+            {"id": "local_s2", "name": "gamma-follow", "state": "ready", "title": "You \u00b7 Gamma Inc follow-up",
+             "date": "", "due": "", "jobs": []}]
+    out = x.session_checks({}, rows, jobs, {"J1": {"stage": "pending"}}, "2026-12-14", None)
+    bad = [f"a title naming an employer: {ln}" for ln in out if "the title names" in ln]
+    if not any(ln.startswith("session gamma-follow: its title says you, its state is ready") for ln in out):
+        bad.append(f"the state prefix line: {out}")
+    return bad
+
+
+def migrate(home, env):
+    """A step done only by a word in its how: open for step_done, a records line, done after --records-2 (a plan's
+    "when done" stays open); a second run changes only a new such step; --apply prints the delete line."""
+    bad = []
+    sys.path.insert(0, SCRIPTS)
+    import trackerlib as tl
+    steps = [{"name": "Phone", "date": "2026-11-09", "how": "phone, done 2026-11-10", "kind": "call"},
+             {"name": "Letter", "date": "2026-11-12", "how": "send it when done", "kind": "other"}]
+    if tl.step_done(steps[0]) or tl.done_in_how(steps[0]) != "2026-11-10" or tl.done_in_how(steps[1]):
+        bad.append(f"step_done / done_in_how: {tl.step_done(steps[0])!r} {tl.done_in_how(steps[0])!r}")
+    write(os.path.join(home, "apply", "pipeline.json"), {"J1": {"stage": "approved", "steps": steps}})
+    code, out, err = run(env, "records.py", "check")
+    if "check: steps: 1 step(s) done only in its how text: J1 step 1 -> migrate_records.py --records-2" not in out:
+        bad.append(f"records.py check: {out[-400:]!r}")
+    code, out, err = run(env, "migrate_records.py", "--records-2")
+    if code or "records 2: step done from how 1" not in out:
+        bad.append(f"the dry run: {code} {out!r} {err[-200:]!r}")
+    delete = ("delete: the Questions page's old documents questions and status (ArtifactData), once the new page is "
+              "published")
+    code, out, err = run(env, "migrate_records.py", "--records-2", "--apply", "--session", "local_m980")
+    got = load(os.path.join(home, "apply", "pipeline.json"))["J1"]["steps"]
+    if code or "records 2: written" not in out or delete not in out.splitlines():
+        bad.append(f"--apply: {code} {out!r} {err[-300:]!r}")
+    if got[0].get("done") != "2026-11-10" or got[1].get("done"):
+        bad.append(f"after --apply: {got}")
+    code, out, err = run(env, "migrate_records.py", "--records-2", "--apply", "--session", "local_m980")
+    if code or "records 2: nothing to change" not in out or delete in out.splitlines():  # said once, when written
+        bad.append(f"a second run: {code} {out!r}")
+    p = load(os.path.join(home, "apply", "pipeline.json"))
+    p["J1"]["steps"].append({"name": "Call", "date": "2026-11-15", "how": "call: done", "kind": "call"})
+    write(os.path.join(home, "apply", "pipeline.json"), p)
+    code, out, err = run(env, "migrate_records.py", "--records-2", "--apply", "--session", "local_m980")
+    got = load(os.path.join(home, "apply", "pipeline.json"))["J1"]["steps"]
+    if code or "records 2: step done from how 1\n" not in out or got[2].get("done") != "2026-11-15" or got[1].get("done"):
+        bad.append(f"a run on records 2 with a new step done in how: {code} {out!r} {got}")
+    return bad
+
+
+def sessions(home, env):
+    """sessions.py stores the caller's transcript id on its own row, or on the coordinator recorded by id."""
+    bad = []
+    path = os.path.join(home, "apply", "sessions.json")
+    for args in (("add", "local_s1", "name=prep-acme"), ("set", "local_c1", "role=coordinator")):
+        code, out, err = run(env, "sessions.py", *args)
+        if code:
+            return [f"sessions.py {' '.join(args)}: {code} {err[-200:]!r}"]
+    if any("transcript" in s for s in load(path)["sessions"]):
+        bad.append("a transcript with no session ids set")
+    me = {"CLAUDE_CODE_HOST_SESSION_ID": "local_s1", "CLAUDE_CODE_SESSION_ID": UUID1}
+    code, out, err = run(env, "sessions.py", "set", "prep-acme", "waits=the form", extra=me)
+    row = next(s for s in load(path)["sessions"] if s["id"] == "local_s1")
+    if code or row.get("transcript") != UUID1:
+        bad.append(f"its own row: {code} {row} {err[-200:]!r}")
+    coord = {"CLAUDE_CODE_HOST_SESSION_ID": "local_c1", "CLAUDE_CODE_SESSION_ID": UUID2}
+    run(env, "sessions.py", "add", "local_s2", "name=study-beta", extra=coord)
+    data = load(path)
+    if data.get("coordinator", {}).get("transcript") != UUID2 or any(
+            s.get("transcript") for s in data["sessions"] if s["id"] == "local_s2"):
+        bad.append(f"the coordinator's: {data.get('coordinator')} {data['sessions']}")
+    run(env, "sessions.py", "set", "prep-acme", "waits=x", extra=dict(me, CLAUDE_CODE_SESSION_ID="not-a-uuid"))
+    run(env, "sessions.py", "set", "prep-acme", "waits=y", extra=dict(me, CLAUDE_CODE_HOST_SESSION_ID="local_zz"))
+    row = next(s for s in load(path)["sessions"] if s["id"] == "local_s1")
+    if row.get("transcript") != UUID1:
+        bad.append(f"another shape or another session changed it: {row}")
+    return bad
+
+
+def cost(home, env):
+    """cost.py context opens the coordinator's stored transcript; with a stored id whose file is gone, the title."""
+    bad = []
+    cc = os.path.join(home, "cc980")
+    proj = os.path.join(cc, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(home)))
+    os.makedirs(proj, exist_ok=True)
+
+    def transcript(name, title, ctx, mtime):
+        lines = [{"type": "user", "timestamp": "2026-12-01T08:00:00Z"}]
+        lines += [{"type": "custom-title", "customTitle": title}] if title else []
+        lines += [{"type": "assistant", "timestamp": "2026-12-14T08:00:00Z", "message": {
+            "id": name, "model": "claude-opus-5-5", "usage": {"input_tokens": ctx, "cache_creation_input_tokens": 0,
+                                                              "cache_read_input_tokens": 0, "output_tokens": 0}}}]
+        p = os.path.join(proj, name + ".jsonl")
+        write(p, "".join(json.dumps(x) + "\n" for x in lines))
+        os.utime(p, (mtime, mtime))
+
+    transcript("titled", "Job search coordinator", 100000, 2000000000)
+    transcript(UUID3, "", 300000, 1000000000)
+    path = os.path.join(home, "apply", "sessions.json")
+    data = load(path) if os.path.isfile(path) else {"sessions": []}  # its own record when run alone
+    data["coordinator"] = {"id": "local_c1", "title": "", "since": "2026-12-01", "transcript": UUID3}
+    write(path, data)
+    code, out, err = run(env, "cost.py", "context", extra={"CLAUDE_CONFIG_DIR": cc})
+    if "coordinator context 300k" not in out:
+        bad.append(f"the stored transcript: {code} {out!r} {err[-200:]!r}")
+    data["coordinator"]["transcript"] = UUID1  # no such file: the title
+    write(path, data)
+    code, out, err = run(env, "cost.py", "context", extra={"CLAUDE_CONFIG_DIR": cc})
+    if "coordinator context 100k" not in out:
+        bad.append(f"a stored id whose file is gone: {code} {out!r} {err[-200:]!r}")
+    return bad
+
+
+def mail(home, env):
+    """searches.py mail-query: -from:me, the labels, after: only with GMAIL_SINCE, the subjects, each alert row's
+    sender and each login site's domain, each once; no sender of a row without alert or one turned off."""
+    bad = []
+    for args in (("LinkedIn", "java", "alert=yes", "gmail=from:jobalerts-noreply@linkedin.com newer_than:2d"),
+                 ("Board", "java", "alert=yes", "gmail=from:(Alerts@Board.example) newer_than:2d"),
+                 ("Board again", "lead", "alert=yes",
+                  "gmail=-from:me from:(alerts@board.example OR jobs@other.example) newer_than:7d"),
+                 ("Old board", "java", "alert=yes", "gmail=from:old@gone.example"),
+                 ("Acme careers", "eng", "alert=no", "gmail=from:no-alert@acme.example")):
+        code, out, err = run(env, "searches.py", "add", *args)
+        if code:
+            bad.append(f"add {args[0]}: {code} {err[-200:]!r}")
+    run(env, "searches.py", "every", "4", "off")
+    write(os.path.join(home, "apply", "logins.json"), {"logins": [
+        {"id": "Greenhouse", "kind": "site", "link": "https://my.greenhouse.io/profile"},
+        {"id": "Acme Greenhouse", "kind": "site", "link": "https://boards.greenhouse.io/acme"},
+        {"id": "Board UK", "kind": "site", "link": "https://www.jobs.example.co.uk/login"},
+        {"id": "gmail", "kind": "connector", "link": "https://mail.google.com"},
+        {"id": "No link", "kind": "site"}]})
+    code, out, err = run(env, "searches.py", "mail-query")
+    q = out.strip()
+    head = '-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" ('
+    if code or not q.startswith(head) or "after:" in q:
+        bad.append(f"the head: {code} {q!r} {err[-200:]!r}")
+    for word in ('subject:"job matches"', 'subject:"new vacancies"', 'subject:"new offers"', 'subject:"job alert"',
+                 'subject:"jobs for you"', "from:jobalerts-noreply@linkedin.com", "from:alerts@board.example",
+                 "from:greenhouse.io", "from:example.co.uk", "interview", "from:jobs@other.example", "-from:me"):
+        if q.count(word) != 1:
+            bad.append(f"{word}: {q.count(word)} times in {q!r}")
+    for word in ("no-alert@acme.example", "old@gone.example", "google.com", " from:me", "OR)"):
+        if word in q:
+            bad.append(f"{word} in {q!r}")
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("GMAIL_SINCE=2026-10-01\n")
+    code, out, err = run(env, "searches.py", "mail-query")
+    if " after:2026/10/01 (" not in out:
+        bad.append(f"after: from GMAIL_SINCE: {out!r}")
+    return bad
+
+
+def text(home, env):
+    """The setting key, the platform-profiles page and the pointers to it, the upload route, the mail query and the
+    setting-as-a-key case in the docs."""
+    bad = []
+    keys = load(os.path.join(PLUGIN, "setting-keys", "cenk-jobs.json"))["keys"]
+    k = keys.get("pay_on_profiles") or {}
+    if (k.get("type"), k.get("default"), k.get("permission"), k.get("read_by")) != ("bool", False, "full", ["cenk-jobs"]) \
+            or set(k) != set(keys["draft_answers"]):
+        bad.append(f"pay_on_profiles: {k}")
+    for rel, words in (("references/platform-profiles.md", ("pay_on_profiles", "my.greenhouse.io", "showOpenFilePicker")),
+                       ("references/chrome.md", ("## Uploads", "showOpenFilePicker", "file_upload")),
+                       ("references/sites/greenhouse.md", ("my.greenhouse.io", "platform-profiles.md")),
+                       ("references/sites/indeed.md", ("profile.indeed.com", "Uploads")),
+                       ("RULES.md", ("pay_on_profiles", "references/platform-profiles.md")),
+                       ("skills/apply/SKILL.md", ("platform-profiles.md",)),
+                       ("references/filling-session.md", ("platform-profiles.md",)),
+                       ("references/filling-applier.md", ("platform-profiles.md",)),
+                       ("skills/setup/SKILL.md", ("pay_on_profiles", "searches.py mail-query")),
+                       ("RULES/hiring-steps.md", ("searches.py mail-query", "alert=yes gmail=")),
+                       ("skills/prepare/SKILL.md", ("searches.py mail-query",)),
+                       ("skills/search/SKILL.md", ("no row names",)),
+                       ("references/standing-sessions.md", ("no saved row names",)),
+                       ("skills/coordinate/SKILL.md", ("A setting choice",)),
+                       ("references/coordinator-cases.md", ("## A setting choice", "settings.<topic>.<key>")),
+                       ("references/handoff.md", ("settings.cenk-jobs.pay_on_profiles",)),
+                       ("references/migrate.md", ("`delete:` line",))):
+        body = read(os.path.join(PLUGIN, *rel.split("/")))
+        bad += [f"{rel}: no {w!r}" for w in words if w not in body]
+    return bad
+
+
+if __name__ == "__main__":
+    part, home = sys.argv[1], sys.argv[2]
+    env = os.path.join(home, "job-search.env")
+    bad = {"export": export, "titles": titles, "migrate": migrate, "sessions": sessions, "cost": cost, "mail": mail,
+           "text": text}[part](home, env)
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+PYEOF
+r980() { SCRIPTS="$S" "$PY" -I -B "$T/r980.py" "$@"; }
+mkhome "$T/h980e" old
+use "$T/h980e"
+check "0.98.0 export: no index, the same rows with no folder link and one line; an overview.md changes nothing; steps from PIPELINE; an unreadable index" \
+    r980 export "$T/h980e"
+check "0.98.0 export: a session titled with an employer is no line; the title's state prefix still is" r980 titles "$T/h980e"
+mkhome "$T/h980m" old
+use "$T/h980m"
+check "0.98.0 records 2: a step done only in its how is open, a records line, done after --records-2; a second run moves only a new one; the delete line once" \
+    r980 migrate "$T/h980m"
+mkhome "$T/h980s" old
+use "$T/h980s"
+check "0.98.0 sessions: the caller's transcript id on its own row and on the coordinator; another shape or session changes nothing" \
+    r980 sessions "$T/h980s"
+check "0.98.0 cost context: the coordinator's stored transcript; a stored id whose file is gone falls back to the title" \
+    r980 cost "$T/h980s"
+mkhome "$T/h980q" old
+use "$T/h980q"
+check "0.98.0 searches mail-query: labels, after: with GMAIL_SINCE only, subjects, alert senders and login domains, each once" \
+    r980 mail "$T/h980q"
+check "0.98.0 text: pay_on_profiles, platform profiles and their pointers, the upload route, the mail query, a setting as a key" \
+    r980 text "$T/h980q"
+# The crash guard, in a subshell: its counts stay there.
+(PASSED=0; FAILED=0; CRASHED=0; check "a made-up crash" sh -c 'echo "exit=139"; exit 1'; check "a made-up assertion" sh -c 'echo "assert"; exit 1'
+ echo "counted: $FAILED failed, $CRASHED crash") >"$T/crash980.out" 2>&1
+check "0.98.0 run.sh: a crashed interpreter is said apart and counted apart; an assertion is not" sh -c '
+    [ "$(grep -c "CRASH (exit 139): the interpreter, not an assertion" "$1")" = 1 ] && grep -q "^counted: 2 failed, 1 crash$" "$1"' \
+    _ "$T/crash980.out"
 use "$T/old"
-echo "$PASSED passed, $FAILED failed"
+case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
+echo "$PASSED passed, $FAILED failed$crashes"
 [ "$FAILED" -eq 0 ]

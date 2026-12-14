@@ -104,13 +104,16 @@ and is the person's to review:
 - Not done: a reply draft not sent yet, a CAPTCHA, a sign-in or an answer only the person can give. The message
   gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
-- Search for work with `-label:"<GMAIL_DONE_LABEL>" -label:"<GMAIL_WAITING_LABEL>" -label:"<GMAIL_READ_LABEL>"` and
-  no date window other than `after:<GMAIL_SINCE>` when job-search.env sets it (0.97.0; example:
-  `after:2026/10/01`): every job-search mail without any of the three, whatever its age, and an old one is handled
-  as a new one; a Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
-  `-label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR availability OR
-  application OR assessment)`. Seen 1 Dec 2026: two
-  rejections a week old stayed unlabelled.
+- Search for work with the one query `searches.py mail-query` prints (0.98.0): the three labels left out, no date
+  window other than `after:<GMAIL_SINCE>` when job-search.env sets it, and any of the keywords, the alert subjects
+  ("job matches", "new vacancies", "new offers", "job alert", "jobs for you"), each saved alert row's sender and
+  each login site's domain. Every job-search mail without a label, whatever its age, and an old one is handled as a
+  new one; a Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
+  `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR ... OR
+  "job alert" OR from:jobalerts-noreply@linkedin.com OR from:greenhouse.io)`. Seen 1 Dec 2026: two rejections a week
+  old stayed unlabelled; 14 Dec 2026: alerts from senders with no row stayed unread.
+- A job-alert mail from a sender no saved row names: left unread for Search, which adds its row (`searches.py add
+  <site> "<query>" alert=yes gmail="from:<sender>"`) and screens its leads in the same run.
 - Gmail's list shows a thread with the label when any of its messages has it; a new reply shows there as unread.
 - Gmail's search lags new mail by minutes: before calling a receipt or a code missing, search again after a minute,
   or read the known thread (`get_thread`).

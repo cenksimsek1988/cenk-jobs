@@ -436,7 +436,7 @@ class Scan:
 
 
 def stage_dir_of(st, row):
-    """The stage folder the records give a job (export_dashboard.stage_dir_of's rule): a sent one's PIPELINE stage,
+    """The stage folder the records give a job (appview.Records.stage's rule too): a sent one's PIPELINE stage,
     pending without one; an open one not-applied; "" for one ended before it was sent."""
     from trackerlib import ENDED_STATUS, pipeline_entry
     if row.get("status") == "submitted":

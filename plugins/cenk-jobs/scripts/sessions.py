@@ -91,6 +91,11 @@ tab (tab=yes); then the fewest steps left (steps=<n>); then the rest, the longes
 list of questions and the dashboard's Do now use this one order. Example: 1 apply-acme (urgent), 2 study-beta (by
 2026-11-16), 3 apply-gamma (form open in a tab), 4 answers-delta (1 step left). An older record's "quick": true
 reads as one step left.
+0.98.0: every call that writes (sync, add, drop, set, order) stores the calling session's transcript id on its own
+row, or on the coordinator recorded by id: CLAUDE_CODE_HOST_SESSION_ID names the row, CLAUDE_CODE_SESSION_ID is the
+transcript's file name (<id>.jsonl), when it changed. cost.py opens that file instead of looking for a title.
+Example: the coordinator local_ab12 runs `sessions.py add local_cd34 name=prep-acme`: its own record gets
+"transcript": "3f2a...".
 Add --env <job-search.env> anywhere to pick the env file. Every write goes through recordlib.py (STALE, exit 3: run
 the command again).
 """
@@ -124,6 +129,21 @@ RUN_TITLE = re.compile(r"(?i)^job search: (weekday|daily) run\b")
 # 0.94.1: the coordinator's title is only the fallback, with no coordinator recorded by id (role=coordinator).
 COORDINATOR_TITLE = re.compile(r"(?i)^job search coordinator\b")
 COORDINATOR = "coordinator"
+TRANSCRIPT = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def own_transcript(data):
+    """0.98.0: the calling session's transcript id (CLAUDE_CODE_SESSION_ID, a uuid) on the row its
+    CLAUDE_CODE_HOST_SESSION_ID names, or on the coordinator recorded by id, when it changed. Nothing for a session
+    the record does not hold, or an id of another shape."""
+    host, tid = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", ""), os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not host or not TRANSCRIPT.fullmatch(tid):
+        return
+    coord = data.get(COORDINATOR) if isinstance(data.get(COORDINATOR), dict) else {}
+    rows = ([coord] if coord.get("id") == host else []) + [s for s in data.get("sessions") or [] if isinstance(s, dict) and s.get("id") == host]
+    for row in rows:
+        if row.get("transcript") != tid:
+            row["transcript"] = tid
 
 
 def record_path(env):
@@ -758,6 +778,7 @@ def main():
     else:
         data["order"] = [] if args[1:] in ([], ["auto"]) else [find(data, word)["id"] for word in args[1:]]
         print("order:", ", ".join(data["order"]) or "auto (the rule alone)")
+    own_transcript(data)
     save(env, data)
 
 

@@ -233,6 +233,7 @@ ROWS = [
       goes_on={"in/links.txt": "a file of links with no link finds no board: its counts say 0"}),
     R("searches.py", ["suggest", "--from", "{H}/in/src"], (SR, T, MR), f=2, v=1, bare=False),
     R("searches.py", ["rules"], ("apply/search-rules.json",)),
+    R("searches.py", ["mail-query"], (SR, L), bare=False),  # 0.98.0: LOGINS not read is one stderr line, exit 0
     R("searches.py", ["done", "1", "found=2"], (SR, CL), w=True),  # no found=: refused (0.88.0)
     R("searches.py", ["owe", "1", f"{SOON}T10:00"], (SR, CL), w=True, n=2),
     R("searches.py", ["set", "1", "geo=103350119"], (SR,), x=1,  # 0.88.0

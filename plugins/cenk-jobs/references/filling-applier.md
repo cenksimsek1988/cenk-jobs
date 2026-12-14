@@ -63,7 +63,8 @@ applier never needs it.
 - One read-back of the page: every required field filled, no validation error. A field the read-back shows wrong is
   filled again alone, in place, never after a reload, so a CAPTCHA the person typed survives.
 - Upload the CV and the letter from the copies the brief names; start the next upload only after the last one has
-  finished.
+  finished. A field that opens the browser's own file picker: `chrome.md`, "Uploads"; a site's own profile:
+  `platform-profiles.md`.
 - A Radix select (a styled button over a hidden native `<select>`): set the native select's value with the
   prototype's value setter, then dispatch a `change` event; some fields save only on blur, so move focus off it.
   Example: `Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "IT")`.

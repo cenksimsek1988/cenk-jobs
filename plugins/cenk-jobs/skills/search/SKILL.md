@@ -70,7 +70,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    Keep only postings that match the roles and the location rule; drop what the tracker has (`searches.py seen --file
    <links file>`, one link per line, never typed into a command).
    - Alert emails: Gmail `search_threads` with the row's `gmail` query and `-label:"<GMAIL_READ_LABEL>"` added (the
-     saved row unchanged), `pageSize` 10; open only messages newer than the row's last check. Each alert gets
+     saved row unchanged), `pageSize` 10; open only messages newer than the row's last check. An alert from a
+     sender no row names (Mail's message, or the mail query's subjects): its row first (`searches.py add <site>
+     "<query>" alert=yes gmail="from:<sender>"`), then its leads in this run (0.98.0). Each alert gets
      `GMAIL_READ_LABEL` once its postings are in the tracker, never before (RULES/hiring-steps.md, "Mail").
    - Connectors: Indeed `search_jobs` and `get_job_details`; Develop21 `develop21_execute_job_search` (`list` with
      `brief`, `check` to drop rows already seen). Indeed mostly returns older listings: a supplement, not the source

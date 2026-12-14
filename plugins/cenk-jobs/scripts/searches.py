@@ -225,6 +225,18 @@ python -I searches.py owe <id> <YYYY-MM-DDTHH:MM>                               
 python -I searches.py seen <url> [<url> ...]                                     says "new" or "known" per link (at
                                                                                  least one)
 python -I searches.py seen --file <links file>                                   the same, one link per line in a file
+python -I searches.py mail-query                                                 the run's one Gmail query (0.98.0):
+                                                                                 -from:me, the three labels left out,
+                                                                                 after:<GMAIL_SINCE> when set, then any
+                                                                                 of the keywords, the alert subjects
+                                                                                 (MAIL_SUBJECTS), each alert row's
+                                                                                 from: sender and each LOGINS site's
+                                                                                 mail domain, each once. Example:
+                                                                                 -from:me -label:"cenk-jobs/Done" ...
+                                                                                 (interview OR ... OR
+                                                                                 subject:"job alert" OR
+                                                                                 from:jobalerts-noreply@linkedin.com
+                                                                                 OR from:greenhouse.io)
 Outside the scope: a script row of office or hybrid postings (mode not remote) whose every place is in NOT_PLACES, or,
 once the person has set the scope's any_mode_places (career_view.py scope), names none of them and is named by none,
 as whole words. Example: a LinkedIn row "Berlin" with any_mode_places Springfield. Seen 20 Nov: city rows the person
@@ -275,7 +287,7 @@ if "--today" in args:
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
                                "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe", "set",
-                               "no-page", "terms", "refine"):
+                               "no-page", "terms", "refine", "mail-query"):
     sys.exit(cli.usage(__doc__, __file__))
 for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
     if hasattr(stream, "reconfigure"):
@@ -543,6 +555,61 @@ def row_by_id(rid):
     if row is None:
         sys.exit(f"no search {rid}; see searches.py list")
     return row
+
+
+# 0.98.0, the run's Gmail query (mail-query): the words of a job-search mail, and the subjects of alert mails from job
+# sites with no saved row (lesson of 14 Dec 2026: such alerts stayed unread and their leads unscreened).
+MAIL_KEYWORDS = ("interview", "availability", "application", "assessment")
+MAIL_SUBJECTS = ("job matches", "new vacancies", "new offers", "job alert", "jobs for you")
+# A row's from: sender, never a "-from:me"; a group "from:(a@x OR b@y)" gives each.
+SENDER = re.compile(r"(?i)(?<![-\w])from:(\([^)]*\)|[^\s()]+)")
+TWO_PART_SUFFIX = ("co", "com", "org", "net", "ac", "gov")  # example.co.uk: three labels
+
+
+def mail_domain(link):
+    """The mail domain of a site's link: its host's last two labels, three under a two-part suffix; "" for none.
+    Example: "https://boards.greenhouse.io/acme" -> "greenhouse.io"."""
+    try:  # a link that is no text, or no URL (a bad port): no domain
+        host = (urllib.parse.urlparse(link.strip()).hostname or "").removeprefix("www.")
+    except (AttributeError, ValueError):
+        return ""
+    parts = [p for p in host.split(".") if p]
+    if len(parts) < 2:
+        return ""
+    keep = 3 if len(parts) >= 3 and parts[-2] in TWO_PART_SUFFIX and len(parts[-1]) == 2 else 2
+    return ".".join(parts[-keep:])
+
+
+def mail_query():
+    """The run's one Gmail query: -from:me, the three labels left out, after:<GMAIL_SINCE> when set, and any of the
+    keywords, the alert subjects, each saved alert row's from: sender and each LOGINS site's mail domain, each once.
+    No sender is written into the plugin: they come from the person's own rows."""
+    labels = [env.get(k) or d for k, d in (("GMAIL_DONE_LABEL", "cenk-jobs/Done"),
+                                           ("GMAIL_WAITING_LABEL", "cenk-jobs/Waiting"),
+                                           ("GMAIL_READ_LABEL", "cenk-jobs/Read"))]
+    head = ["-from:me"] + [f'-label:"{x}"' for x in labels]
+    since = (env.get("GMAIL_SINCE") or "").strip()
+    try:
+        head.append("after:" + datetime.date.fromisoformat(since).strftime("%Y/%m/%d"))
+    except ValueError:
+        pass  # empty, or no date (check_setup names it): every mail
+    anyof = list(MAIL_KEYWORDS) + [f'subject:"{s}"' for s in MAIL_SUBJECTS]
+    for r in rows:
+        if r.get("alert") and not (r.get("off") or r.get("gone")):
+            for found in SENDER.findall(str(r.get("gmail") or "")):
+                anyof += [f"from:{m.lower()}" for m in found.strip("()").split() if m.upper() != "OR"]
+    logins = []
+    if env.get("LOGINS") and os.path.isfile(env.path("LOGINS")):
+        try:
+            stored = recordlib.read_json(env.path("LOGINS"))
+            logins = stored.get("logins") if isinstance(stored, dict) else []
+        except (OSError, ValueError) as e:
+            print(f"mail-query: LOGINS not read ({type(e).__name__}): no site domains", file=sys.stderr)
+    for r in logins if isinstance(logins, list) else []:
+        domain = mail_domain(r.get("link")) if isinstance(r, dict) and r.get("kind", "site") != "connector" else ""
+        if domain:
+            anyof.append(f"from:{domain}")
+    return " ".join(head) + " (" + " OR ".join(dict.fromkeys(anyof)) + ")"
 
 
 cmd = args[0]
@@ -1257,3 +1324,5 @@ elif cmd == "seen":
         sys.exit(cli.usage(__doc__, __file__))
     for url in links:
         print("known" if key_of(url) in known else "new", url)
+elif cmd == "mail-query":
+    print(mail_query())

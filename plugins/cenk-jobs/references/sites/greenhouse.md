@@ -3,6 +3,8 @@
 Read by the applier, and by a session that fills this site's form, with `../filling.md`.
 
 - Draft: none; a Greenhouse form has no account to keep one.
+- MyGreenhouse (my.greenhouse.io), the candidate's own profile: a CV upload overwrites education and employment;
+  read both again and correct them from the master record after every upload (`../platform-profiles.md`).
 - (session) The form's questions, before opening Chrome: `https://boards-api.greenhouse.io/v1/boards/<board>/jobs/<id>?questions=true`.
 - (session) The search saves that form beside the posting's text, as `<job id>.questions.json` in `POSTINGS_DIR`,
   for the fit check. Example: `{"open": "yes", "letter_field": "yes", "questions": [...]}`.

@@ -56,6 +56,14 @@ Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading
   line with `(not sent)`; the next coordinator opened in the app sends those lines and removes the mark. Example:
   `grep -n "(not sent)" plugin-lessons.md` names them.
 
+## A setting choice
+
+- A choice the person makes that is on/off, a list or a value is stored as `settings.<topic>.<key>` with
+  `profilelib.py set`, never as prose in CLAUDE.md, a hand-off or a record's note (0.98.0). Example: "pay on
+  profiles: yes" is `profilelib.py set settings.cenk-jobs.pay_on_profiles true --common --yes`.
+- A choice with no key yet: one key request (topic, key, type, default, meaning) in the same message as the
+  lessons, to "Coordinator · workbench"; the choice waits as an open question meanwhile.
+
 ## A forwarded go-ahead
 
 A sub-session's application or letter that waits only on the person's go-ahead: after finding, in that session's

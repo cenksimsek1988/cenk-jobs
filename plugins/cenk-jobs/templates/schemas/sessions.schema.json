@@ -9,7 +9,7 @@
     "synced": {"type": "string"},
     "order": {"type": "array"},
     "sessions": {"type": "array", "items": {"$ref": "#/$defs/session"}},
-    "coordinator": {"type": "object", "required": ["id"], "description": "0.94.1: the person's coordinator by id (sessions.py set <id> role=coordinator): no row; title kept by sync", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "since": {"type": "string"}}}
+    "coordinator": {"type": "object", "required": ["id"], "description": "0.94.1: the person's coordinator by id (sessions.py set <id> role=coordinator): no row; title kept by sync", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "since": {"type": "string"}, "transcript": {"type": "string", "description": "0.98.0: its transcript's id (<id>.jsonl), stored by sessions.py; cost.py opens it"}}}
   },
   "$defs": {
     "state": {"enum": ["you", "ready", "done"]},
@@ -21,7 +21,8 @@
         "title": {"type": "string"},
         "state": {"$ref": "#/$defs/state"},
         "jobs": {"type": "array", "items": {"type": "string"}},
-        "role": {"enum": ["mail", "search", "apply"], "description": "0.94.0: a standing session the daily run wakes (sessions.py role)"}
+        "role": {"enum": ["mail", "search", "apply"], "description": "0.94.0: a standing session the daily run wakes (sessions.py role)"},
+        "transcript": {"type": "string", "description": "0.98.0: the session's transcript id (<id>.jsonl), stored by its own sessions.py calls; cost.py opens it"}
       }
     }
   }

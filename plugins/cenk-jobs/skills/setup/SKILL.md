@@ -54,6 +54,8 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   unless you let forms answer it from your profile (`form_facts`). Example: "let forms answer my birth date":
   `profilelib.py set settings.cenk-jobs.form_facts birth_date --common --yes`, after your yes to that key, value and
   place. ID numbers never.
+- Your pay expectation on a job site's own profile (Indeed, MyGreenhouse): only with `pay_on_profiles` on. Example:
+  `profilelib.py set settings.cenk-jobs.pay_on_profiles true --common --yes`, after your yes.
 - Forms reach you by email and phone (`contact.allowed_channels`, `contact.preferred_channel`); an address for this
   job search only (a work mail, WhatsApp) goes into its own folder's settings with `--here`.
 - Your permissions in one go: `profilelib.py full --common` lists them (drafting essays, guarded items, the
@@ -69,10 +71,10 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
 - Every job-search mail Claude reads gets one Gmail label: `cenk-jobs/Done` (`GMAIL_DONE_LABEL`) once handled;
   `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) while it waits on you or the coordinator, with its item on your
   Questions page; `cenk-jobs/Read` (`GMAIL_READ_LABEL`) when it needs nothing. Create all three labels once the
-  defaults are accepted. A mail with none was never read by Claude: say the Gmail search that lists them, built from
-  the three labels and each saved alert row's sender. Example: `-from:me -label:cenk-jobs/Done
-  -label:cenk-jobs/Waiting -label:cenk-jobs/Read (interview OR availability OR application OR assessment OR
-  from:jobalerts-noreply@linkedin.com)`; without `-from:me` it lists your own sent mails and drafts too.
+  defaults are accepted. A mail with none was never read by Claude: say the Gmail search that lists them,
+  `searches.py mail-query` (0.98.0: the three labels, the keywords, alert subjects, each saved alert row's sender
+  and each login site's domain). Example: `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR
+  ... OR from:jobalerts-noreply@linkedin.com)`; without `-from:me` it lists your own sent mails and drafts too.
 - Your two private pages, "cenk-jobs · Job applications" (the dashboard) and "cenk-jobs · Questions for you", are
   pinned to your claude.ai sidebar, so each is one click away.
 - Pay figures go only into forms and onto your own Questions page (only you read it); your address only into

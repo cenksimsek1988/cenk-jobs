@@ -163,8 +163,9 @@ count with samples.
   goes to Do now, and a question to the Questions page.
   Example: a form with every answer in the master record and no emailed code is sent; one with a motivation essay
   waits.
-- Pay figures go only into a form's pay fields and onto their own Questions page (only they read it); the
-  home address and the birth date only into forms. Never into a CV, letter, shared file or the dashboard.
+- Pay figures go only into a form's pay fields, a platform profile's under `pay_on_profiles`
+  (`references/platform-profiles.md`), and onto their own Questions page (only they read it); the home address and
+  the birth date only into forms. Never into a CV, letter, shared file or the dashboard.
 
 ## Apply order
 

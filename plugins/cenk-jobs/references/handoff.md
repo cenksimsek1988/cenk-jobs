@@ -13,7 +13,8 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
 - One line an item, quoted as in a shell, and nothing else: no heading, no list mark, no prose. An empty line is
   skipped. Example: `open J9 needs-person`.
 - Never a profile, private, guarded or pay value (RULES.md, "Honesty and what Claude never does"). A fact about
-  the person is its profile key alone. Example: `fact person.phone`.
+  the person is its profile key alone. Example: `fact person.phone`. A setting the same: its key, never its prose
+  (0.98.0). Example: `settings.cenk-jobs.pay_on_profiles`.
 - The last line is `done`.
 
 ## The lines

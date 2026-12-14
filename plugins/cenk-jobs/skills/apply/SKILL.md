@@ -19,7 +19,8 @@ question on AI.
   it) is not sent before the person answers about it (the plan skill, step 1).
 - Check the posting is still open and its link lands on the employer's own form (RULES.md, "Links"). The site's
   own note is the file in `../../references/sites/` named after the site (example: `greenhouse.md`; a talent
-  marketplace: `marketplaces.md`): the applier reads it; the session names it in the brief.
+  marketplace: `marketplaces.md`): the applier reads it; the session names it in the brief. A site that asks for
+  its own profile first (Indeed, MyGreenhouse): `../../references/platform-profiles.md`.
 - The letter is the one the funnel prepared (`track.py brief <id>`: its `letter:` line); the funnel writes one only
   for a form whose fields it read with a letter field, and with `LETTERS=always` for a form it could not read
   (an open posting with an apply link; never Easy Apply). A job without one gets it now, only when the open form

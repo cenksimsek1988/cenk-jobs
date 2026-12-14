@@ -21,6 +21,14 @@ for permission the first time. If its tools do not answer, say so and ask the pe
   container by its selector.
 - `javascript_tool` cuts its result at about 1,000 characters: a script returns ids or counts, never a page's text.
 
+## Uploads
+
+- A file field: `file_upload` with the copy the brief names. A field that opens the browser's own picker
+  (`window.showOpenFilePicker`, which the tools cannot drive): one page script puts a hidden `<input type=file>` in
+  its place for that upload, and `file_upload` fills it; it sends nothing and accepts nothing. Then reload and check
+  the file is there. The one page script that stands in for a page's own function (0.98.0). Example: Indeed's
+  profile photo.
+
 ## One browser
 
 One browser, the person's Chrome, for everything: applying, reading a posting, making a job alert, mail when its

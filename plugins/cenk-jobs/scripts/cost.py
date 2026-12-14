@@ -10,8 +10,10 @@ python -I cost.py calibrate [<plan>]
     W of every transcript on this computer in between; then the plan's week and Pro's week in W. Needs a rise of 5
     points or more within one reset period.
 python -I cost.py context [--log]
-    the main folder's coordinator session (0.94.1: titled as the coordinator recorded by id, sessions.py set <id>
-    role=coordinator; none recorded: "Job search coordinator"; the newest): its context and the day it
+    the main folder's coordinator session (0.98.0: its transcript by the id sessions.py stored on its record, the
+    standing sessions' on their rows; without one, or with that file gone, 0.94.1: titled as the coordinator recorded
+    by id, sessions.py set <id> role=coordinator; none recorded: "Job search coordinator"; the newest): its context
+    and the day it
     started, then "hand off" when its context is over COORDINATOR_CONTEXT (default 200000 tokens), else "keep";
     0.94.0: by size alone (the coordinator and the standing sessions are kept for days). Then one line per standing
     session (titled "Job search · Mail", "Job search · Search", "Job search · Apply", a state prefix aside), "over"
@@ -170,15 +172,39 @@ def coordinator_title(env):
     return title if isinstance(title, str) and title.strip() else TITLE
 
 
-def coordinator(env, titled=None):
-    """The main folder's coordinator transcript, read once: the newest one titled as the recorded coordinator
-    (coordinator_title, 0.94.1), as (its path, the time of its first line, its last request's usage, the W of each of
-    its requests in the file's order). None when no transcript has the title. run.py turn reads the same pass: the
-    context line and a call's cost from one read. titled (0.94.0): another title test, a compiled pattern (a
-    standing session's)."""
+def stored_transcript(env, role=None):
+    """0.98.0: the transcript id sessions.py stored: the recorded coordinator's, or with role the standing session's
+    row; "" for none, or a record that cannot be read (the title scan is the fallback)."""
+    from recordlib import read_json
+    from sessions import TRANSCRIPT, record_path
+    try:
+        data = read_json(record_path(env))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    if role is None:
+        row = data.get("coordinator") if isinstance(data.get("coordinator"), dict) else {}
+    else:
+        row = next((s for s in data.get("sessions") or [] if isinstance(s, dict) and s.get("role") == role), {})
+    tid = row.get("transcript") or ""
+    return tid if isinstance(tid, str) and TRANSCRIPT.fullmatch(tid) else ""
+
+
+def coordinator(env, titled=None, role=None):
+    """The main folder's coordinator transcript, read once, as (its path, the time of its first line, its last
+    request's usage, the W of each of its requests in the file's order): 0.98.0, the file of the id sessions.py
+    stored (stored_transcript; role: a standing session's row), else the newest one titled as the recorded
+    coordinator (coordinator_title, 0.94.1). None when neither is found. run.py turn reads the same pass: the context
+    line and a call's cost from one read. titled (0.94.0): another title test, a compiled pattern (a standing
+    session's)."""
     wanted = None if titled else coordinator_title(env)
     folder = projects_dir(env)
+    tid = stored_transcript(env, role if titled else None)
+    own = os.path.join(folder, f"{tid}.jsonl") if tid else ""
     paths = sorted(glob.glob(os.path.join(folder, "*.jsonl")), key=os.path.getmtime, reverse=True)
+    if own and os.path.isfile(own):  # first; one that cannot be read leaves the title scan
+        paths = [own] + [p for p in paths if p != own]
     for path in paths:
         title, first, last, weights = "", None, None, {}
         try:
@@ -205,7 +231,7 @@ def coordinator(env, titled=None):
                             weights[m["id"]] = weight(last, m.get("model") or "")
                     except (AttributeError, TypeError):  # a usage that is no numbers: the context line needs no W
                         pass
-        if (titled.match(title) if titled else title == wanted):
+        if path == own or (titled.match(title) if titled else title == wanted):
             return path, first, last, list(weights.values())
     return None
 
@@ -232,7 +258,7 @@ def context(env, log=False):
     ctx, word = verdict(env, first, last)
     print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: {word}")
     for role, titled in STANDING.items():  # 0.94.0: the standing sessions, by the same limit
-        found = coordinator(env, titled)
+        found = coordinator(env, titled, role)
         if found is None:
             continue  # no standing session of that role on this computer: no line
         _, first_, last_, _ = found

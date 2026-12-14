@@ -16,6 +16,13 @@
       "meaning": "The guarded items a form may answer from facts in the person's profile; a fact the profile lacks stays a question to them.",
       "read_by": ["cenk-jobs"],
       "permission": "full"
+    },
+    "pay_on_profiles": {
+      "type": "bool",
+      "default": false,
+      "meaning": "On a job platform's own profile (Indeed, MyGreenhouse, freelancermap and the like), Claude keeps or fills the person's pay expectation in every field that asks for it. CVs, letters and shared documents never carry it.",
+      "read_by": ["cenk-jobs"],
+      "permission": "full"
     }
   }
 }
