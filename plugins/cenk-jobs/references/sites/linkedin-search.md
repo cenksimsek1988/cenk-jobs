@@ -5,8 +5,8 @@ LinkedIn (0.50.3; seen 27 Nov 2026: its logged-out pages answered 429 after abou
 
 - Draft: none: a search page, no form.
 - `linkedin.py plan --dir <outDir>/linkedin`, its lines saved to a file: one per due LinkedIn row, `<row id> |
-  <site> | <address> | <file> | <place>`; a row with no place id, `<row id> | needs geo | <place>`. "LinkedIn is
-  held": read nothing; the Questions page already asks the person.
+  <site> | <address> | <file> | <place>`, the file `<row id>.hand.json`; a row with no place id, `<row id> | needs
+  geo | <lookup address> | <place>`. "LinkedIn is held": read nothing; the Questions page already asks the person.
 - The run opens no LinkedIn page: it gives each line to a reader agent, one agent at a time, `linkedin.py wait`
   between two (the gaps are the point); `needs geo` lines first, then `linkedin.py plan --done <the pages read so
   far>`, so the run reads at most 10 search pages; at most 60 texts, counted from the hand-backs; then LinkedIn
@@ -15,30 +15,33 @@ LinkedIn (0.50.3; seen 27 Nov 2026: its logged-out pages answered 429 after abou
   its group is there; every reader works in that tab (0.97.0; seen 13 Dec 2026: the group was lost overnight).
   Each `no place:`, `no geo:`, `no text:` or `blocked:` line is a problem of
   the run.
-- The reader writes no file and runs no script: the run saves each hand-back. A search line's: written as it came to
-  `<outDir>/linkedin/<row id>.hand.json` (the Write tool), then `linkedin.py save <that file> --dir
-  <outDir>/linkedin` (`saved: 12 25 cards 9 texts -> ...`; another shape: one line, nothing saved). A `geo:` line:
-  `searches.py set <row id> geo=<id>`. A chrome line's text: written as it came to the line's `<file>`, then
-  `fetch_jd.py <job id> --posting --text <file>`.
+- The reader writes its hand-back to the file its line names and runs no script (0.99.0; seen 14 Dec 2026: each
+  hand-back passed through the run's context, about 4k tokens a page). It returns one line: `wrote: <file> 25 cards
+  9 texts`. The run then: a search line's file, `linkedin.py save <that file> --dir <outDir>/linkedin` (`saved: 12
+  25 cards 9 texts -> ...`; another shape: one line, nothing saved). A `geo:` line: `searches.py set <row id>
+  geo=<id>`. A `no place:` line: `searches.py set <row id> geo=` (cleared: looked up again at the next plan). A
+  chrome line's file: `fetch_jd.py <job id> --posting --text <file>`. The run never opens the file.
 - Then `collect_postings.py --linkedin <outDir>/linkedin --out ... --add`: it saves each text as the posting's text
   file, so the fit check never opens LinkedIn. A row with no file, or a file of another place, stays due.
 
 ## The reader
 
 Its brief: the file of lines, which lines, how many texts it may read, and the person's roles (ROLE_TERMS and the
-rows' terms). Its reads as `RULES.md`,
+rows' terms); for the daily check, the account lines alone. Its reads as `RULES.md`,
 "Claude in Chrome" says. Between two pages and two postings it waits 8 to 20 seconds with one page script:
 `await new Promise(r => setTimeout(r, 8000 + Math.random() * 12000))`.
-- A search line: open the address; read the place beside the result count ("99+ results · Rome, Lazio, Italy").
-  Another place than the line's: type the line's place into that dropdown, take the first suggestion that names the
-  same city or country, read the place again; still another: `no place: <row id> <the place shown>`, nothing read.
-  Then the address's `geoId=`, and the cards' ids, by one `javascript_tool` script that returns them only, from each
-  card's `componentkey="job-card-component-ref-<id>"`; the cards by `get_page_text` (a card's first line is its
-  title); then each posting at `https://www.linkedin.com/jobs/view/<id>/` by `get_page_text`, until the brief's
-  texts are read. Hand back this alone: `{"row": 12, "place": "Rome, Lazio, Italy", "geo": "103350119", "postings":
-  [{"id": "4123456789", "title": "Backend Engineer", "company": "Acme", "place": "Rome, Lazio, Italy (Remote)",
-  "date": "2026-11-26", "text": "<the extract>", "fit": true}]}`: the date from "1 day ago" counted back from today,
-  `"text": ""` past the cap.
+- A search line: open the address; read the place beside the result count ("99+ results · Italy"). Another place
+  than the line's: `no place: <row id> <the place shown>`, nothing read, never typed (the reader has no keyboard
+  tool). Then the address's `geoId=` and the cards, by this one `javascript_tool` script, each card's id and its
+  lines from the same element (0.99.0; seen 14 Dec 2026: ids matched to titles by list order gave wrong pairs):
+  `[...document.querySelectorAll('[componentkey^="job-card-component-ref-"]')].map(c => ({id:
+  c.getAttribute('componentkey').split('-').pop(), lines: c.innerText.split('\n').map(s => s.trim()).filter(Boolean)
+  .slice(0, 6)}))`. A card's first line is its title, then company, place and age. Then each posting at
+  `https://www.linkedin.com/jobs/view/<id>/` by `get_page_text`, until the brief's texts are read. Write this alone
+  to the line's file: `{"row": 12, "place": "Italy", "geo": "103350119", "postings": [{"id": "4123456789", "title":
+  "Backend Engineer", "company": "Acme", "place": "Rome, Lazio, Italy (Remote)", "date": "2026-11-26", "text": "<the
+  extract>", "fit": true}]}`: the date from "1 day ago" counted back from today, `"text": ""` past the cap. A card
+  with no id or no title is left out, never paired with another's.
 - The extract (0.97.0; seen 13 Dec 2026: a reader withheld the whole text, citing copyright): the posting's facts in
   these lines, in the reader's own words, every number, language, tool and degree kept:
   `Title:`, `Employer:`, `Location:` (the place, and remote, hybrid or office with its office days), `Pay:` (as
@@ -47,11 +50,16 @@ rows' terms). Its reads as `RULES.md`,
   it names), `Deadline:` (a date, else `none stated`).
 - `"fit": true` only when the text's duties are one of the brief's roles, whatever the title says; otherwise no
   `fit` key. Example: a "Solutions Architect" text whose duties are Java backend design, for the role "java".
-- A `needs geo` line: LinkedIn's job search, the line's place typed into its location box, the first suggestion
-  that names it; the id from the address's `geoId=`: `geo: <row id> <id>`. A place it cannot settle: `no geo: <row
-  id>`, never a guess.
-- A `chrome` line of `fetch_jd.py --missing` (`chrome | <job id> | <link> | <file>`): open the link and hand back its
-  extract (above) from `get_page_text`, or `no text: <job id> <why>`.
+- A `needs geo` line: open its lookup address (`/jobs/search/?location=<place>`); LinkedIn puts the place's id in
+  the address it lands on. One script returns `location.href` and the place shown; the id from `geoId=`: `geo: <row
+  id> <id>`. No `geoId=`, or a place shown of another city or country: `no geo: <row id>`, never a guess, never
+  typed. Example: location=Italy lands on geoId=103350119.
+- A `chrome` line of `fetch_jd.py --missing` (`chrome | <job id> | <link> | <file>`): open the link, write its
+  extract (above) from `get_page_text` to the line's file, and return `wrote: <file>`; or `no text: <job id> <why>`.
+- An `account` line of the daily sign-in check (`logins.py daily`: `<site id> | <link>`, 0.99.0): open the link
+  once, `get_page_text`, nothing else: no click, no form, no second try. Return `<site id> in` (the person's account
+  shows: their name, a profile or account menu), `<site id> out` (a sign-in form, or "Sign in" offered where the
+  account would be) or `<site id> blocked` (a bot check or "too many requests"). Between two sites the wait above.
 
 ## Blocked
 

@@ -122,10 +122,17 @@ python -I searches.py refine [--apply]                                          
 python -I searches.py list                                                       one line per search (a LinkedIn row's
                                                                                  place id: "| geo <id>"; a held title:
                                                                                  | held: "<title>" since <date>)
-python -I searches.py set <id> geo=<digits>                                      a LinkedIn row's place id, as its
+python -I searches.py set <id> geo=<digits>|geo=                                 a LinkedIn row's place id, as its
                                                                                  search address takes it (geoId=,
                                                                                  0.88.0); digits only, else one line,
-                                                                                 exit 1
+                                                                                 exit 1; geo= clears it (needs geo at
+                                                                                 the next plan, 0.99.0)
+python -I searches.py mail-done <YYYY-MM-DD> [<message id> ...]                  a completed mail check (0.99.0): the
+                                                                                 day it started, the next query's
+                                                                                 floor, and the mails it left
+                                                                                 pending (the set replaced); an
+                                                                                 earlier day or a bad id: one line,
+                                                                                 nothing written
 python -I searches.py due [--json] [--all]                                       the searches due today; with none
                                                                                  saved, one line that says so; --json:
                                                                                  the due rows as one JSON list. A
@@ -227,7 +234,11 @@ python -I searches.py seen <url> [<url> ...]                                    
 python -I searches.py seen --file <links file>                                   the same, one link per line in a file
 python -I searches.py mail-query                                                 the run's one Gmail query (0.98.0):
                                                                                  -from:me, the three labels left out,
-                                                                                 after:<GMAIL_SINCE> when set, then any
+                                                                                 after: the later of GMAIL_SINCE and
+                                                                                 the last mail-done day (0.99.0);
+                                                                                 then "pending: <id> ...", the mails
+                                                                                 an earlier check left, read by id.
+                                                                                 The query takes any
                                                                                  of the keywords, the alert subjects
                                                                                  (MAIL_SUBJECTS), each alert row's
                                                                                  from: sender and each LOGINS site's
@@ -287,7 +298,7 @@ if "--today" in args:
 ASK_AFTER = 20  # screened postings with no real fit before the person is asked about the search
 if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "fail", "import", "rates", "every",
                                "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe", "set",
-                               "no-page", "terms", "refine", "mail-query"):
+                               "no-page", "terms", "refine", "mail-query", "mail-done"):
     sys.exit(cli.usage(__doc__, __file__))
 for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
     if hasattr(stream, "reconfigure"):
@@ -580,19 +591,46 @@ def mail_domain(link):
     return ".".join(parts[-keep:])
 
 
+MAIL_ID = re.compile(r"[A-Za-z0-9_-]{6,64}")  # a Gmail message id, as the connector gives it
+
+
+def mail_state():
+    """0.99.0: the mail step's own state in the searches file, {"last": "YYYY-MM-DD", "pending": [message ids]}:
+    the day the last completed mail check started, and the mails it matched and left unhandled (searches.py
+    mail-done). Another shape reads as none. Example: {"last": "2026-12-14", "pending": ["18c2f0a1b2c3d4e5"]}."""
+    state = data.get("mail") if isinstance(data.get("mail"), dict) else {}
+    last = str(state.get("last") or "")
+    try:
+        datetime.date.fromisoformat(last)
+    except ValueError:
+        last = ""
+    pending = [str(i) for i in state.get("pending") or [] if MAIL_ID.fullmatch(str(i))] \
+        if isinstance(state.get("pending"), list) else []
+    return last, pending
+
+
 def mail_query():
-    """The run's one Gmail query: -from:me, the three labels left out, after:<GMAIL_SINCE> when set, and any of the
-    keywords, the alert subjects, each saved alert row's from: sender and each LOGINS site's mail domain, each once.
-    No sender is written into the plugin: they come from the person's own rows."""
+    """The run's one Gmail query: -from:me, the three labels left out, after: the later of GMAIL_SINCE and the last
+    completed mail check's day (0.99.0, Cenk 15 Dec 2026: each check starts where the last one ended, never before
+    GMAIL_SINCE), and any of the keywords, the alert subjects, each saved alert row's from: sender and each LOGINS
+    site's mail domain, each once. The mails an earlier check left pending, whatever their date, follow on a second
+    line, "pending: <id> ...", each read by its id. No sender is written into the plugin: they come from the person's
+    own rows."""
     labels = [env.get(k) or d for k, d in (("GMAIL_DONE_LABEL", "cenk-jobs/Done"),
                                            ("GMAIL_WAITING_LABEL", "cenk-jobs/Waiting"),
                                            ("GMAIL_READ_LABEL", "cenk-jobs/Read"))]
     head = ["-from:me"] + [f'-label:"{x}"' for x in labels]
-    since = (env.get("GMAIL_SINCE") or "").strip()
-    try:
-        head.append("after:" + datetime.date.fromisoformat(since).strftime("%Y/%m/%d"))
-    except ValueError:
-        pass  # empty, or no date (check_setup names it): every mail
+    floors = []
+    for value in ((env.get("GMAIL_SINCE") or "").strip(), mail_state()[0]):
+        try:
+            floors.append(datetime.date.fromisoformat(value))
+        except ValueError:
+            pass  # empty, or no date (check_setup names GMAIL_SINCE)
+    if floors:
+        head.append("after:" + max(floors).strftime("%Y/%m/%d"))
+    else:  # 0.99.0: said on stderr
+        print("mail-query: no date floor: GMAIL_SINCE is not a date in job-search.env and no mail check is recorded: "
+              "every matching mail, of any age", file=sys.stderr)
     anyof = list(MAIL_KEYWORDS) + [f'subject:"{s}"' for s in MAIL_SUBJECTS]
     for r in rows:
         if r.get("alert") and not (r.get("off") or r.get("gone")):
@@ -916,13 +954,17 @@ elif cmd == "set":
     key, _, value = args[2].partition("=")
     if key != "geo":
         sys.exit(f"set takes geo=<digits>: got {args[2]!r}")
-    if not re.fullmatch(r"[0-9]+", value):
-        sys.exit(f"geo is LinkedIn's id of a place, digits only: got {value!r}")
+    if value and not re.fullmatch(r"[0-9]+", value):
+        sys.exit(f"geo is LinkedIn's id of a place, digits only, or empty to clear it: got {value!r}")
     if hit[0].get("source") != "linkedin":
         sys.exit(f"search {hit[0]['id']} {hit[0]['site']} is no LinkedIn search: geo is LinkedIn's place id")
-    hit[0]["geo"] = value
+    # 0.99.0: geo= clears it (a page that showed another place): the next plan looks the place up again (needs geo).
+    if value:
+        hit[0]["geo"] = value
+    else:
+        hit[0].pop("geo", None)
     save(data)
-    print(f"{hit[0]['id']} {hit[0]['site']}: geo {value}")
+    print(f"{hit[0]['id']} {hit[0]['site']}: geo {value or 'cleared: needs geo at the next plan'}")
 elif cmd == "query":
     # query <id> "<terms>": the row's terms, replaced (comma-separated; a script row needs at least one, or ROLE_TERMS).
     # 0.89.0: through the terms' state (searchterms.replace): left out is removed by the person; by=auto (suggest's
@@ -1326,3 +1368,26 @@ elif cmd == "seen":
         print("known" if key_of(url) in known else "new", url)
 elif cmd == "mail-query":
     print(mail_query())
+    if mail_state()[1]:
+        print("pending: " + " ".join(mail_state()[1]))
+elif cmd == "mail-done":
+    # 0.99.0: a completed mail check: the day it started and the ids it left pending (the set replaced). An earlier
+    # day than the one recorded, or an id that is no Gmail id: one line, nothing written.
+    if len(args) < 2:
+        sys.exit("mail-done <YYYY-MM-DD> [<message id> ...]: the day the completed check started, then the mails "
+                 "it left pending")
+    try:
+        day = datetime.date.fromisoformat(args[1]).isoformat()
+    except ValueError:
+        sys.exit(f"mail-done takes the day the check started, YYYY-MM-DD: got {args[1]!r}: nothing written")
+    bad_ids = [i for i in args[2:] if not MAIL_ID.fullmatch(i)]
+    if bad_ids:
+        sys.exit(f"mail-done: {bad_ids[0][:40]!r} is no Gmail message id: nothing written")
+    if day > datetime.date.today().isoformat():  # a future floor would find no mail and refuse every true day
+        sys.exit(f"mail-done: {day} is after today: the day the check started: nothing written")
+    last, _ = mail_state()
+    if last and day < last:
+        sys.exit(f"mail-done: {day} is before the last check recorded, {last}: nothing written")
+    data["mail"] = {"last": day, "pending": list(dict.fromkeys(args[2:]))}
+    save(data)
+    print(f"mail check: {day} recorded; {len(data['mail']['pending'])} pending")

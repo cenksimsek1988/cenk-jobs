@@ -77,6 +77,9 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:
   behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
   Example: `pages: behind (dashboard page: behind the records; Questions page: 2 file(s))`.
+- The dashboard's Refresh button sends the coordinator one message; it renders with a fresh calendar read and
+  `--refresh`, so the "Last refreshed" time moves even with no record changed (/cenk-jobs:coordinate). Example:
+  `pages.py render C:/t/out --calendar C:/t/events.json --refresh`.
 - Refresh: `logins.py sync`, `build_app_folders.py`, `pages.py render <out dir>` (the sessions record is synced once
   a run, at the handoff check: /cenk-jobs:coordinate), then publish each page it names and `pages.py published`.
   Once per turn that changed a record, never per record. A publish that failed is left out of `published`, and the
@@ -145,6 +148,10 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - A row's state is what the last check found, with its time. A "connected" or "signed in" from before this run
   started reads "not checked since <time>" and is not counted as working: look again before a job needs it, and
   record what the page shows (`logins.py set`). Example: Greenhouse, signed in, last checked 6 Nov 08:10, on 13 Nov.
+- The daily sign-in check (0.99.0): once a day Search opens each site row `logins.py daily` lists (signed-in,
+  expired or needs-sign-in, with a link), one page each, read only: no click, form or retry. `logins.py daily-done`
+  records it: in signed-in; out expired (was signed in or expired) or needs-sign-in; blocked. An expired site is in Do now
+  whether or not a job waits on it. Example: "Sign in again to LinkedIn".
 - A row's status alone is its state; its note is free text, never read for it (0.97.0). Example: `signed-in` with
   the note "Signed in by a login link (9 Dec)".
 - A site no job waits on keeps its last state, with the reason in its note: signed in, or not signed in. Never

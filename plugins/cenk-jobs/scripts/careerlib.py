@@ -679,7 +679,10 @@ def learning_fault(fact):
     if FIRST_PERSON.search(fact) or QUOTES.search(fact):
         return "a first-person word or a quote: write it as a fact (example: Led the move to Kafka at Acme, 2021)"
     if PAY_WORDS.search(fact) or PAY_AMOUNT.search(fact):
-        return "a pay figure or word: pay stays out of the master record's learnings"
+        return ("a pay figure or word: pay stays out of the master record's learnings; a pay fact is a key "
+                "(career_view.py set preferences.pay.target ..., or preferences.pay.last_salary ... --new-key the "
+                "first time), a pay choice a setting "
+                "(pay_on_profiles, current_salary); any other pay decision: a plugin lesson naming it")
     return ""
 
 

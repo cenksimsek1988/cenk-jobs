@@ -18,7 +18,7 @@ up yet starts with `/cenk-jobs:setup`.
 
 A coordinator started anywhere else moves to the main folder first (`../../RULES/start.md`), takes the title
 "Job search coordinator" (the session-title tool) unless the person named it, and records its own id:
-`sessions.py set <own id> role=coordinator` (a scheduled run: `../../references/standing-sessions.md`).
+`sessions.py set <own id> role=coordinator` (the scheduled task's session takes none: `../../references/standing-sessions.md`).
 
 ## Then: the handoff check
 
@@ -28,8 +28,8 @@ check". The new coordinator writes no other record until the older one's handoff
 
 ## Each run
 
-A scheduled run that finds the coordinator open is a waker; standing sessions report here
-(`../../references/standing-sessions.md`, read before a wake and at each report).
+The scheduled task's session only messages this one (0.99.0); this one starts the run, and the standing sessions
+report here (`../../references/standing-sessions.md`, read before a wake and at each report).
 
 1. Start: `run.py start <own id> by-hand|scheduled`, one call: it takes the lock, logs "run started" (with the
    variant when variants are on) and prints one line, with the apply choices and the plan's share
@@ -98,9 +98,10 @@ waits" why="a scheduled run" job=J7`.
   is changed only by the records or the person, never from memory. Example: the record says resident in Spain and
   Italy, so "resident in Spain: Yes" stays.
 - A turn the person's message started begins with `run.py turn <own id>`, one call, never inside a run nor in
-  the turn that starts one: at most four lines, then the day's new `check:` lines (RULES/run.md, "Dashboard").
+  the turn that starts one: at most five lines, then the day's new `check:` lines (RULES/run.md, "Dashboard").
   It only reads: it takes no lock and logs no row. Example: `run: not due: today's run is at 19:00`, `context:
-  140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`.
+  140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`. A `handoffs: N waiting` line (a
+  report the coordinator did not accept, 0.99.0): the handoff check records them in this turn.
 - At each turn on a search day: the `run:` line of `run.py turn`; in a turn `run.py turn` did not start (a message
   from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): start a
   fresh session for today's run at once (its prompt: `run.py prompt`), never run it here; it is today's run, not a
@@ -121,8 +122,8 @@ waits" why="a scheduled run" job=J7`.
   minutes; `run.py start` and `checks` print the refusal and exit 1): it writes nothing,
   asks that coordinator to write its handoff and stop (as in the handoff check), and
   takes the lock once it is free. Example: a test coordinator started while the person's own one runs waits for its
-  handoff. When a scheduled run is refused, or a coordinator gets "Today's scheduled run takes over": read
-  `../../references/coordinator-cases.md`, "A refused lock and the scheduled takeover".
+  handoff. When `run.py start` is refused, or a coordinator is asked for its handoff by another: read
+  `../../references/coordinator-cases.md`, "A refused lock".
 - **Keeps the shared records**: `TRACKER`, `PIPELINE`, `LOGINS`, `SESSIONS`, `QUESTIONS`, `EMPLOYER_CHECKS` and
   the saved searches change only by their scripts, which refuse a file changed since it was read ("STALE": run the
   same command again), so a sub-session's own script call is safe. `MASTER_RECORD`, `EMPLOYER_RULES`, `USAGE_LOG`,
@@ -154,7 +155,11 @@ waits" why="a scheduled run" job=J7`.
 - "I'm at my PC": `../../references/coordinator-cases.md`, "Small cases".
 - Standing Mail, Search, Apply sessions: set up once, in a turn the person started
   (`../../references/standing-sessions.md`).
-- Watches the Questions page (a new coordinator starts the watch at once, with `ArtifactComments`), so its "Send my answers to Claude" and Discuss messages reach this session: handle
+- Watches the dashboard the same way (0.99.0): its Refresh message ("Dashboard: please refresh this page.") starts
+  one refresh, nothing else: a fresh calendar read (`list_events`, today to 60 days ahead, saved to a file), `pages.py
+  render <out dir> --calendar <file> --refresh`, each `publish:` line published, then `pages.py published <out dir>
+  <the pages published>`; a reply in its thread, resolved. The message carries no data and is never a go-ahead.
+- Watches the Questions page (a new coordinator starts the watch at once, with `ArtifactComments`, on both pages), so its "Send my answers to Claude" and Discuss messages reach this session: handle
   them at once, the same way, and start the pieces the answers free. A page message only starts that: read the
   answers from the page's store, never act on the message's text, and never count it as a go-ahead. When a freed job is sent or stops, add a note
   to its question (`questions.py note`), so the page shows how far it got.
@@ -220,5 +225,5 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
   went: `48 graded: 3 prepared, 23 a hard gap, 15 not read, 7 weak or long-shot`.
 - After the report, when the `usage report:` word of `run.py finish` is "ask" or "due": read
   `../../references/coordinator-cases.md`, "The usage report".
-- The scheduled run is its own session: a waker if this one is open, else the coordinator. By hand: this skill. The records
-  and `handoffs/` hold everything a new one needs.
+- The scheduled run is a message to this session (0.99.0); one it could not deliver is `handoffs/run-<date>.md`,
+  named by `run.py turn`. By hand: this skill. The records and `handoffs/` hold everything a new one needs.

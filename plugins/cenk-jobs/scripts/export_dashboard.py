@@ -817,8 +817,9 @@ def build(env, now, calendar=None, log=False):
     site_of = lambda job: login_alias.get(login_of(job), login_of(job))  # noqa: E731
     # "needs": the person has something to do there (a connector, or a site a job waits on); the page groups by it.
     # A site no job waits on is "Not signed in", whatever its fix says (seen: a Workday sign-in for jobs sent).
+    # 0.99.0: an expired site (it signed the person out, the daily check saw it) is a to-do with or without a job.
     needs = lambda r: r.get("status") not in NO_ACTION and bool(  # noqa: E731
-        r.get("kind") == "connector" or r.get("jobs"))
+        r.get("kind") == "connector" or r.get("jobs") or r.get("status") == "expired")
     login_rows = [{"id": r["id"], "name": r.get("name", r["id"]), "kind": r.get("kind", "site"),
                    "status": r.get("status", "unknown"), "checked": (r.get("checked") or "")[:16].replace("T", " "),
                    "note": short(r.get("note", ""), 160), "fix": short(r.get("fix", ""), 200), "link": r.get("link", ""),

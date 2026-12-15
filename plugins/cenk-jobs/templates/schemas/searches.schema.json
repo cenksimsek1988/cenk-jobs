@@ -6,7 +6,9 @@
   "properties": {
     "_about": {"type": "string"},
     "version": {"enum": [1], "description": "migrate_records.py (0.80.0) puts it at the top; every reader takes the file with or without it"},
-    "searches": {"type": "array", "items": {"$ref": "#/$defs/search"}}
+    "searches": {"type": "array", "items": {"$ref": "#/$defs/search"}},
+    "mail": {"type": "object", "description": "0.99.0: the mail step's state (searches.py mail-done): last, the day the last completed mail check started (YYYY-MM-DD), the floor of the next query with GMAIL_SINCE; pending, the message ids it matched and left unhandled, read by id at the next check",
+             "properties": {"last": {"type": "string"}, "pending": {"type": "array", "items": {"type": "string"}}}}
   },
   "$defs": {
     "search": {

@@ -16,8 +16,10 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    session opens no record for them.
 2. First LinkedIn in Chrome, by reader agents (`cenk-jobs:reader`), one at a time: `linkedin.py plan --dir
    <outDir>/linkedin` into a file, each line handed to one as `../../references/sites/linkedin-search.md` says (at
-   most 10 pages and 60 texts, counted from their hand-backs; this session opens no LinkedIn page and saves each
-   hand-back, `linkedin.py save`). Then
+   most 10 pages and 60 texts, counted from their hand-backs; this session opens no LinkedIn page, and runs
+   `linkedin.py save` on each file a reader wrote, never reading it). Before them, once a day, the sign-in check:
+   `logins.py daily`, its lines to one reader as account lines, its `<id> in|out|blocked` lines recorded with one
+   `logins.py daily-done <id>=in ...` (0.99.0). Then
    `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last
    finished run; the search file holds every posting that passes the stages a, b and c, RULES.md "The fit check",
    and the full check takes at most `MAX_NEW_PER_RUN` of them, the rest wait for the next run; a repost of a role

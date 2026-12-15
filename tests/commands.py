@@ -180,6 +180,8 @@ ROWS = [
     R("logins.py", ["set", "Workday", "signed-in", "account made"], (L, CL), w=True, d=2),  # no note: ends 0
     R("logins.py", ["seen", "gmail"], (L, CL), w=True),
     R("logins.py", ["show"], (L,)),
+    R("logins.py", ["daily"], (L,)),  # 0.99.0: the daily sign-in check's rows; writes nothing
+    R("logins.py", ["daily-done", "Workday=in"], (L, CL), w=True),  # 0.99.0
     R("logins.py", ["remove", "Workday"], (T, L, CL), w=True),
     # --- sessions.py ---
     R("sessions.py", ["sync", "{H}/in/sessions.json"], (SE, CL, "in/sessions.json"), w=True, f=1,
@@ -234,6 +236,7 @@ ROWS = [
     R("searches.py", ["suggest", "--from", "{H}/in/src"], (SR, T, MR), f=2, v=1, bare=False),
     R("searches.py", ["rules"], ("apply/search-rules.json",)),
     R("searches.py", ["mail-query"], (SR, L), bare=False),  # 0.98.0: LOGINS not read is one stderr line, exit 0
+    R("searches.py", ["mail-done", "2026-12-14"], (SR, CL), w=True, n=1),  # 0.99.0: the last check's day
     R("searches.py", ["done", "1", "found=2"], (SR, CL), w=True),  # no found=: refused (0.88.0)
     R("searches.py", ["owe", "1", f"{SOON}T10:00"], (SR, CL), w=True, n=2),
     R("searches.py", ["set", "1", "geo=103350119"], (SR,), x=1,  # 0.88.0
@@ -278,6 +281,7 @@ ROWS = [
     R("run.py", ["finish", "local_r1", "ok"], (UL, T), w=True, pre=[START]),  # 0.88.0: a first step's check to-dos
     R("run.py", ["problem", "local_r1", "search", "a board did not answer"], (UL,), w=True, pre=[START]),
     R("run.py", ["prompt"], ()),
+    R("run.py", ["wake", "local_t1", "local_r1", "delivered"], (UL,), w=True),  # 0.99.0: the scheduled task's call
     # 0.88.0: another prompt at a run's start, and an action a run holds back
     # no argument: the line itself (the row above); a prompt file that cannot be read is the start's problem row,
     # exit 0 (the run goes on): no missing-path case (f)

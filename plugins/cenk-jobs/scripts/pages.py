@@ -1,6 +1,6 @@
 """The person's two pages, rendered from the records only (0.96.0): no model writes or edits their content.
 
-python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>] [--env <job-search.env>]
+python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>] [--refresh] [--env <job-search.env>]
     writes <out dir>/dashboard/index.html and <out dir>/questions/index.html: each page's template with its data
     inlined as one JSON block (keys sorted), so the same records, calendar and time always give the same bytes. The
     dashboard's data is export_dashboard.py's seven files and the calendar snapshot; the Questions page's is
@@ -17,6 +17,8 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     file): its job-search events (the calendar colour, the prefix or a "[job-search: <id>]" tag) are kept beside the
     tracker as dashboard-calendar.json and shown on the Calendar tab; a render without it shows the kept ones.
     --now: the time the page is worked out for (default: now). Example: --now 2026-12-12T19:00.
+    --refresh (0.99.0, the dashboard's Refresh button): the dashboard is a "publish:" line even when only its time
+    differs, so the page's "Last refreshed" stamp moves; the digest still leaves the time out.
 python -I pages.py published <out dir> <page> ... [url=<link>]
     records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, in
     pages.json beside the tracker; url= (the dashboard alone): the new page's link. A page the render did not write
@@ -198,7 +200,7 @@ def questions_data(env):
     return {"questions": qs, "status": status}, lines
 
 
-def render(env, out_dir, now, given_calendar):
+def render(env, out_dir, now, given_calendar, refresh=False):
     import export_dashboard as ed
     events, cal_line = calendar_events(env, given_calendar)
     files, checks, summary = ed.build(env, now, given_calendar if given_calendar is not None else events, log=True)
@@ -239,7 +241,7 @@ def render(env, out_dir, now, given_calendar):
             print(f'publish: dashboard -> a new page: publish_files with no slug, title "{TITLE}", icon chart, '
                   f"as=index.html path={path}; then DASHBOARD_URL=<its link> in job-search.env and pages.py published "
                   f"{out_dir} dashboard url=<its link>; give the person the link; the old page is theirs to delete")
-        elif record["pages"].get(page) != written[page]:
+        elif record["pages"].get(page) != written[page] or (refresh and page == "dashboard"):
             slug = url if page == "dashboard" else (env.get("QUESTIONS_PAGE") or "<QUESTIONS_PAGE>")
             print(f"publish: {page} -> publish_files slug={slug} as=index.html path={path}")
         else:
@@ -309,7 +311,10 @@ def main():
             del args[i:i + 2]
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
-    if not args or args[0] not in ("render", "published"):
+    refresh = "--refresh" in args
+    if refresh:
+        args.remove("--refresh")
+    if not args or args[0] not in ("render", "published") or (refresh and args[0] != "render"):
         sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(env_arg, __file__)
     if args[0] == "render":
@@ -327,7 +332,7 @@ def main():
                     given = ed.calendar_file(fh.read())
             except (OSError, ValueError) as e:
                 sys.exit(f"--calendar: {opts['--calendar']} is not readable ({e})")
-        render(env, args[1], now.replace(tzinfo=None, microsecond=0), given)
+        render(env, args[1], now.replace(tzinfo=None, microsecond=0), given, refresh)
         return
     url = next((a[4:] for a in args[2:] if a.startswith("url=")), "")
     names = [a for a in args[2:] if not a.startswith("url=")]

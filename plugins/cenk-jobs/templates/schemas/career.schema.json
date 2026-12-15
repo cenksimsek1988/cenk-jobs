@@ -44,7 +44,19 @@
                 "gross": {"type": "boolean"}
               }
             },
-            "floor_pct": {"type": "number"}
+            "floor_pct": {"type": "number"},
+            "last_salary": {
+              "type": "object",
+              "description": "0.99.0: the last salary in the role that ended, for a form's current-salary field when the setting current_salary is last_salary (career_view.py set preferences.pay.last_salary ... --new-key)",
+              "required": ["amount", "currency", "per"],
+              "properties": {
+                "amount": {"type": "number"},
+                "currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "a three-letter currency code"},
+                "per": {"enum": ["year", "month", "day", "hour"]},
+                "gross": {"type": "boolean"},
+                "until": {"type": "string", "description": "YYYY-MM, the month the role ended"}
+              }
+            }
           }
         }
       }

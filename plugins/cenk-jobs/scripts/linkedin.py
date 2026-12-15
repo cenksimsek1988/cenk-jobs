@@ -1,7 +1,7 @@
 """LinkedIn searches, read in the person's signed-in Chrome (0.50.3): no script reads LinkedIn. A reader agent
 (agents/reader.md, 0.88.0) opens each address this prints, checks the place and the geoId the page shows, reads the
-cards and each posting's text and hands back what it read; the session writes that hand-back to a file and saves it
-with linkedin.py save as <dir>/<row id>.json; collect_postings.py --linkedin <dir> then takes them in
+cards and each posting's text and writes what it read to the line's file (0.99.0); the session saves it with
+linkedin.py save as <dir>/<row id>.json; collect_postings.py --linkedin <dir> then takes them in
 (references/sites/linkedin-search.md).
 
 python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n>]
@@ -14,15 +14,17 @@ python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n
     first, since 2 hours (MARGIN) before the row's last read (a row never read: the window's start it still owes,
     else the start of the last finished run, else 7 days back; --since as collect_postings.py). No place name and no
     remote filter: that page takes neither, so the place is the reader's to check on the page, and each card's place
-    decides a remote row's postings, as for the other sources. A row with no geo: <row id> | needs geo | <place>, no
-    address (the reader finds the id; it counts as a page). A held LinkedIn (searches.py hold) prints its cause and
-    no address.
+    decides a remote row's postings, as for the other sources. The file is <dir>/<row id>.hand.json: the reader
+    writes its hand-back there (0.99.0). A row with no geo: <row id> | needs geo | <lookup address> | <place>, the
+    address /jobs/search/?location=<place>, whose landing address holds the geoId (0.99.0: no typing; the reader
+    finds the id; it counts as a page). A held LinkedIn (searches.py hold) prints its cause and no address.
 python -I linkedin.py save <hand-back file> --dir <dir>
-    the reader's hand-back of one search line, written to a file by the session: {"row": <row id>, "place": <the
+    the reader's hand-back of one search line, written by the reader to the line's file: {"row": <row id>, "place": <the
     place the page showed>, "geo": <its geoId, or "">, "postings": [{id, title, company, place, date, text, fit?}]},
     checked and saved as <dir>/<row id>.json, each posting's keys only (fit: true alone, the reader's word that the
     text is one of the person's roles: the title rules pass it, 0.97.0); prints "saved: 12 25 cards 9 texts -> <file>".
-    Another shape, a row of no LinkedIn search, an id or a geo that is no number: one line, exit 1, nothing written.
+    Another shape, a row of no LinkedIn search, an id or a geo that is no number, a posting with no title or an id
+    twice (0.99.0: each card's id and title from the same card): one line, exit 1, nothing written.
 python -I linkedin.py wait
     waits a random GAP_MIN to GAP_MAX seconds (8 to 20) and prints it: the session's gap between two readers (a
     reader waits between its own pages and postings with a page script), and between two LinkedIn conversations.
@@ -68,6 +70,9 @@ GAP_MIN, GAP_MAX = 8.0, 20.0  # seconds between two reads, random: a signed-in a
 # The signed-in search page (30 Nov 2026): it takes no location= (another country's results came) and drops f_WT;
 # geoId= names the place. Its place is also picked on the page (lesson of 2 Dec), which the reader checks.
 SEARCH = "https://www.linkedin.com/jobs/search-results/?{query}"
+# A place's id with no typing (0.99.0; seen 14 Dec 2026: the reader has no keyboard tool): this page takes a place
+# name, and the address it lands on holds its geoId=. Example: location=Italy -> geoId=103350119.
+LOOKUP = "https://www.linkedin.com/jobs/search/?{query}"
 
 
 def address(row, start, words):
@@ -154,7 +159,7 @@ CARD_KEYS = ("title", "company", "place", "date", "text")  # a posting's keys be
 
 def save(env, path, folder):
     """linkedin.py save: the reader's hand-back (the docstring's shape) as the row's page, after every check; one line
-    for a fault, nothing written. Example: {"row": 12, "place": "Rome, Lazio, Italy", "geo": "103350119", "postings":
+    for a fault, nothing written. Example: {"row": 12, "place": "Italy", "geo": "103350119", "postings":
     [{"id": "4123456789", "title": "Backend Engineer", "company": "Acme", ...}]} -> <dir>/12.json."""
     import recordlib
     try:
@@ -178,6 +183,13 @@ def save(env, path, folder):
         card = str(p.get("id") or "") if isinstance(p, dict) else ""
         if not re.fullmatch(r"[0-9]{6,}", card):
             sys.exit(f"save: a posting's id is LinkedIn's number of the job: got {card or p!r}: nothing written")
+        # 0.99.0: an id and its title come from one card (seen 14 Dec 2026: ids matched to titles by list order).
+        if not str(p.get("title") or "").strip():
+            sys.exit(f"save: posting {card} has no title: each card's id and title come from the same card: "
+                     "nothing written")
+        if any(q["id"] == card for q in postings):
+            sys.exit(f"save: posting {card} is there twice: each card's id and title come from the same card: "
+                     "nothing written")
         postings.append({"id": card, **{k: str(p.get(k) if p.get(k) is not None else "") for k in CARD_KEYS},
                          **({"fit": True} if p.get("fit") is True else {})})
     page = {"place": str(hand.get("place") or ""), "geo": geo, "postings": postings}
@@ -256,14 +268,15 @@ def main():
         place = " ".join(str(row.get("place") or "").split())  # one line, whatever the row holds
         if not row.get("geo"):
             needs += 1  # the reader opens LinkedIn's search page to find the place's id: a page too
-            print(f"{row['id']} | needs geo | {place}")
+            print(f"{row['id']} | needs geo | {LOOKUP.format(query=urllib.parse.urlencode({'location': place}))}"
+                  f" | {place}")
             continue
         last = row.get("last_checked") or ""
         start = cp.owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start)
         if opts.get("--since") and (last[:10] or row.get("since")) and start > run_start:
             start = run_start
         planned += 1
-        target = os.path.join(folder, f"{row['id']}.json").replace(os.sep, "/")
+        target = os.path.join(folder, f"{row['id']}.hand.json").replace(os.sep, "/")  # the reader writes it
         print(f"{row['id']} | {row['site']} | {address(row, start, words)} | {target} | {place}")
     if planned:
         os.makedirs(folder, exist_ok=True)

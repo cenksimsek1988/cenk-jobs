@@ -23,6 +23,13 @@
       "meaning": "On a job platform's own profile (Indeed, MyGreenhouse, freelancermap and the like), Claude keeps or fills the person's pay expectation in every field that asks for it. CVs, letters and shared documents never carry it.",
       "read_by": ["cenk-jobs"],
       "permission": "full"
+    },
+    "current_salary": {
+      "type": "choice",
+      "allowed": ["pay_rule", "last_salary"],
+      "default": "pay_rule",
+      "meaning": "What a form's current-salary field gets: pay_rule, the pay rule's figure; last_salary, the master record's last salary in the role that ended, converted to the field's currency and period. Never on CVs, letters or shared documents.",
+      "read_by": ["cenk-jobs"]
     }
   }
 }

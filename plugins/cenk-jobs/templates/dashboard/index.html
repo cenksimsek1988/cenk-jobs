@@ -40,6 +40,8 @@
 @media (max-width: 600px) { #dash-root .ja-pill { white-space: normal; } }
 #dash-root td.ja-empty { color: var(--color-fg-muted); font-style: italic; }
 #dash-root .ja-head { min-width: 0; }
+#dash-root .ja-refresh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); margin-top: var(--cds-gap-xs); }
+#dash-root .ja-hint { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 #dash-root .ja-counts { margin-top: var(--cds-gap-md); }
 #dash-root .ja-count.zero { background: none; }
 #dash-root .ja-count.zero .ja-num { color: var(--color-fg-muted); }
@@ -80,7 +82,8 @@
       <div class="ja-tile ja-count"><div class="ja-label">Waiting on an employer</div><div class="ja-num" data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</div></div>
       <div class="ja-tile ja-count"><div class="ja-label">Claude's next</div><div class="ja-num" data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</div></div>
     </section>
-    <p>Built from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
+    <p>Last refreshed from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
+    <div class="ja-refresh"><button type="button" class="ja-chip" id="ja-refresh" disabled>Refresh</button><span class="ja-hint" id="ja-refresh-hint" aria-live="polite"></span></div>
     <div class="ja-run" data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</div>
     <p data-draw="h-questions" data-source="index" data-field="label" data-where="key=meta:questions"></p>
   </header>
@@ -850,4 +853,42 @@ document.querySelectorAll('#dash-root .ja-search:not(.ja-excl-search)').forEach(
   window.jaState.q = input.value;
   dash.draw('app-rows');
 }));
+
+// Refresh (0.99.0): one message to the Claude sessions watching this page, as the Questions page's "Send my answers
+// to Claude"; the coordinator renders and publishes the page again. The message carries no record's text.
+(async () => {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const btn = document.getElementById('ja-refresh');
+  const hint = document.getElementById('ja-refresh-hint');
+  if (!btn || !hint) return;
+  let comments = null;
+  let state = 'off';
+  try { comments = typeof window !== 'undefined' && window.claude && (await window.claude.use('comments')); } catch (e) { comments = null; }
+  const check = async () => {
+    if (!comments) state = 'off';
+    else { try { state = await comments.canSendToClaude(); } catch (e) { state = 'off'; } }
+    btn.disabled = state !== 'available';
+    hint.textContent = state === 'available' ? ''
+      : state === 'no_session' ? 'No Claude session is watching this page: open your job-search coordinator, or it refreshes at the daily run.'
+      : 'Refresh is off in this view: the page refreshes at the daily run, or ask your job-search coordinator.';
+  };
+  btn.addEventListener('click', async () => {
+    if (state !== 'available') return;
+    btn.disabled = true;
+    hint.textContent = 'Sending…';
+    try {
+      const anchor = await comments.anchorFor(btn);
+      await comments.sendToClaude({ anchor, text: 'Dashboard: please refresh this page.' });
+      hint.textContent = 'Sent: your job-search coordinator refreshes this page; reload it in a minute.';
+      setTimeout(check, 60000);  // the button back after a minute, for the next refresh
+    } catch (e) {
+      hint.textContent = 'Not sent: ask your job-search coordinator to refresh the dashboard.';
+      btn.disabled = false;
+    }
+  });
+  await check();
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }
+})().catch(() => {});
 </script>

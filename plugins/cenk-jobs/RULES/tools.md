@@ -50,7 +50,8 @@ folder>/job-search.env"`.
   `answer-keys.json` (`--new-key` adds one); `answer` writes `answers.<key>`, `typed=` to `career-log.jsonl`.
   Example: `questions.py add fact "Shift work?" key=shift_work --new-key`.
 - `logins.py`: login state: set, seen (the connectors that answered, in one write), sync, show (`--open`: the rows
-  that need the person), remove (a wrong row; refused while a job waits on it).
+  that need the person), remove (a wrong row; refused while a job waits on it), daily (the site rows to open in
+  today's sign-in check: `<id> | <link>`), daily-done (`<id>=in|out|blocked ...`, in one write).
 - `sessions.py`: the open sessions and the order to answer them: add (after a start), drop (after an archive),
   sync (the app's list as JSON or as lines, a line's fifth field the last activity; `-`: lines from stdin;
   `--partial`: a list of some sessions), stale-handoffs (the sessions to ask for a hand-off; a row with no name
@@ -66,7 +67,8 @@ folder>/job-search.env"`.
   the tracker; `due --all`: every line, and `due --all` and `due --json` write nothing), done, fail, sites
   (`--add`), seen, rates, import, every, discover, scope-ok, query, suggest, rules (the title rules, checked;
   `--write` puts the default in place once), hold and release (a blocked source, until the person fixes it or says
-  skip), set (`set <id> geo=<digits>`: a LinkedIn row's place id, listed as `| geo <id>`), no-page (a Remote
+  skip), set (`set <id> geo=<digits>`: a LinkedIn row's place id, listed as `| geo <id>`; `geo=` clears it, looked
+  up again), mail-query and mail-done (the mail step's floor and pending mails, 0.99.0), no-page (a Remote
   Rocketship title with no page, counted a run; two runs in a row hold it: not fetched, asked once; `release <id>
   "<title>"` fetches it again). done needs `found=` and seen a link (else a usage line). Terms (0.89.0): `terms
   <id>` lists each term's state (on, retired by auto, removed by the person), `terms <id> add|remove "<term>"` is
@@ -91,7 +93,8 @@ folder>/job-search.env"`.
   every line to act on; `--list`: a line per posting too. Example: `left out 14: 9 title rule, 3 seen before, 2
   other language`.
 - `linkedin.py`: plan (the due LinkedIn searches' addresses for the reader agent: the signed-in search page with
-  the row's `geoId` and its place as text; a row with no geo: `<id> | needs geo | <place>`; `--done <n>`: the
+  the row's `geoId` and its place as text; a row with no geo: `<id> | needs geo | <lookup address> | <place>`;
+  the file the reader writes, `<row id>.hand.json`; `--done <n>`: the
   pages read in this run so far, off the run's 10), save (a reader's hand-back as the row's page: `saved: 12 25
   cards 9 texts -> ...`), wait (8 to 20 s, random: between two readers), messages (`<id>=<time> ...`: `new <id>`
   for a conversation newer than its last handled message), handled (`<id> <time>`, kept in `linkedin-messages.json`
@@ -161,8 +164,9 @@ folder>/job-search.env"`.
   (`references/migrate.md`): the dry run writes `map.tsv`, `files.tsv`, `links.tsv` in `<records>/move-folders/` and
   prints counts, never a name; `--apply` only on the person's yes. Example: `folders: moved 15, merged 1, in place 0;
   files 58 before, 58 after; folder keys 16 (2 archived)`.
-- `pages.py render <out dir> [--calendar <file>]`: both pages from the records, one `publish:` or `unchanged:`
-  line each; `pages.py published <out dir> <page>... [url=<link>]` after a publish (RULES/run.md, "Dashboard").
+- `pages.py render <out dir> [--calendar <file>] [--refresh]`: both pages from the records, one `publish:` or
+  `unchanged:` line each (`--refresh`, the dashboard's Refresh button: the dashboard published for its new
+  time); `pages.py published <out dir> <page>... [url=<link>]` after a publish (RULES/run.md, "Dashboard").
 - `export_dashboard.py`: the dashboard's data files and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
   line every time; `--check --all`: every one; `--calendar <file>`: the calendar tool's answer as
@@ -189,7 +193,9 @@ folder>/job-search.env"`.
   problem of the run, logged at once), prompt (the scheduled task's text; with its file: the same or another;
   `--session <id>`: another is a problem row naming what it holds back, and the question), held (an action the run
   holds back: a problem row and a Do now to-do or a Questions page item; `run.py held local_ab12 booking "send the
-  slots" why="your yes first" job=J7`). A script that fails, or takes over 300 seconds: `FAILED <script> <step>:
+  slots" why="your yes first" job=J7`), wake (0.99.0, the scheduled task's session, its own id and the
+  coordinator's: `delivered`, one row; `refused "<what the app said>"`, `handoffs/run-<date>.md`, a Questions page
+  item and the permission-mode fix). A script that fails, or takes over 300 seconds: `FAILED <script> <step>:
   <line>`, and the others still run. A problem is one row a cause with every id; lines the last run logged
   unchanged are one standing row ("5 standing warnings: ..."); every row has its fix.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what

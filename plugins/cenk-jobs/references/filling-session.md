@@ -32,6 +32,12 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   year or longer, the day rate x the working days of a year / 12 for a month; about six months, the day rate x the
   working days of a month; no length, or only some hours a day, the hourly rate x the posting's hours. Always
   round up. Example: 500 a day, 220 working days, 12 months: 500 x 220 / 12 = 9,167 a month, typed 9,500.
+- A current-salary field (present or last pay; 0.99.0): `profilelib.py get cenk-jobs current_salary`.
+  `pay_rule` (default): the pay rule's figure. `last_salary`: the master record's `preferences.pay.last_salary`, in
+  the field's period first (a year is 12 months, a month 21 working days, a day 8 hours), then `fx.py <amount>
+  <from> <to> --per <period> --on <until> --step 100`: the rate of the month the role ended, rounded up to a
+  multiple of 100 (Cenk, 15 Dec 2026). No `until`, or no rate for it: today's rate, said in the answer's note. No
+  such figure: a question to the person. Never on a CV, letter or shared document.
 - Every pay figure typed into a form, current pay included, is rounded up until its significant part ends in 0 or 5:
   the figure counted in its currency's salary unit (thousands a year, hundreds a month, tens a day, ones an hour;
   others where that currency counts otherwise, `paylib.py`: TRY thousands a month too, JPY ten thousands), rounded up

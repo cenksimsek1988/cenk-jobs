@@ -14,8 +14,9 @@ steps first; a far-off step's prep waits.
 0. The standing Mail session does this step's reading and its mechanical writes, and passes a judgement on as a
    `draft` task; the coordinator does the rest (`../../references/standing-sessions.md`, "Mail"). No Mail session:
    the session that runs this step does all of it.
-1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL`, whatever
-   its age, by the one query `searches.py mail-query` prints (0.98.0; an old one is handled as a new one; example:
+1. Gmail, every job-search message without `GMAIL_DONE_LABEL`, `GMAIL_WAITING_LABEL` or `GMAIL_READ_LABEL` since the
+   last completed check, and the ones it left pending (its `pending:` line, each by id), by the one query
+   `searches.py mail-query` prints (0.98.0; ended with `searches.py mail-done`, RULES/hiring-steps.md; example:
    `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR ...)`):
    interview invitations, availability requests, booking links, tests and forms, rejections and closed posts,
    confirmations, and replies to the person's own mails. A matched mail that is no job-search mail:

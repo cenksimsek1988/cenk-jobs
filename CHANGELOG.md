@@ -6,6 +6,74 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.99.0] - 2026-12-15
+
+A run's report reaches the coordinator even when it does not accept the run's message. LinkedIn's place ids are
+found with no typing, and the reader writes its own files. A missing mail date floor is said. A daily read-only
+check finds the sites that signed the person out.
+
+### Added
+
+- `logins.py daily`: the site rows to open in today's sign-in check (signed-in, expired or needs-sign-in, with a
+  link, not checked today), `<id> | <link>`, and a count line naming the rows with no link.
+- `logins.py daily-done <id>=in|out|blocked ...`: one write, note "daily check". `in` gives signed-in. `out` gives
+  expired when the row was signed in or expired, else needs-sign-in. `blocked` gives blocked. A wrong pair writes nothing.
+- Search's daily run starts with the check: one reader opens each site once with `get_page_text`, with no click,
+  form or retry, 8 to 20 s apart.
+- `fx.py --on <YYYY-MM>`: the ECB rate of that month's last listed day (its history file); `--step 100`: the typed
+  figure rounded up to a multiple of 100 instead of paylib's rule.
+- `searches.py mail-done <day> [<message id> ...]` (Cenk, 15 Dec 2026): a completed mail check, stored in the
+  searches file's `mail` (`last`, `pending`). `mail-query`'s `after:` is the later of `GMAIL_SINCE` and that day.
+  The mails a check left pending, whatever their date, follow on a `pending: <id> ...` line and are read by id.
+  An earlier day or an id that is no Gmail id writes nothing.
+- The setting `current_salary` (choice, default `pay_rule`; Cenk, 15 Dec 2026): `last_salary` gives a form's
+  current-salary field the master record's `preferences.pay.last_salary` (amount, currency, per, gross, until),
+  converted to the field's period, then by `fx.py --on <until> --step 100` to its currency at the rate of the
+  month the role ended, rounded up to a multiple of 100; `pay_rule` keeps the pay rule's figure. The funnel gets it as
+  `currentSalary`; a missing figure under `last_salary` puts the field into needs. Never on CVs, letters or shared
+  documents.
+- A pay decision has a structured route: a setting key or a master-record pay key. `records.py learn` still refuses
+  pay, and its line now names that route.
+- The dashboard has a Refresh button (Cenk, 15 Dec 2026). It sends one message to the Claude sessions watching the
+  page, as the Questions page's "Send my answers to Claude" does. The coordinator watches the dashboard too: it
+  reads the calendar, runs `pages.py render <out dir> --calendar <file> --refresh`, publishes what render lists and
+  runs `pages.py published`. The header says "Last refreshed from your job-search folder on <time>": the render's
+  time, left out of the page's digest as before, so the same records still give the same digest. `--refresh` lists
+  the dashboard to publish even when only that time differs.
+- `run.py turn` names the handoffs waiting in the main folder: `handoffs: 2 waiting (run-2026-12-14, ...)`. With
+  none waiting there is no line.
+
+### Changed
+
+- The scheduled task's session does no job-search work (Cenk, 15 Dec 2026): it messages the person's coordinator,
+  which starts the run and wakes Mail, Search and Apply, and records it with `run.py wake <own id> <coordinator id>
+  delivered`. `run.py start --coordinator` (the waker, 0.94.0) and the scheduled takeover of a held lock are gone.
+- `run.py wake ... refused "<what the app said>"`: a coordinator not found, or a message not delivered, held or
+  refused, writes `handoffs/run-<date>.md` and one Questions page item ("open your job-search coordinator"), and
+  prints the fix. A held or refused message is a session in another permission mode: /cenk-jobs:schedule says the
+  task runs in the mode of the person's job-search sessions, set by the person.
+- The scheduled task's prompt (`run.py prompt`) asks for the wake's three actions only: one message to the
+  coordinator, the usage log and one Questions page item, a hand-off file. A task with the older line gets the
+  Questions page's "replace it?" at the coordinator's next run (`run.py prompt <file> --session`). A refused wake
+  logs a `wake failed` row; with neither the hand-off nor the Questions item written it exits 1.
+- A digest or report the coordinator does not accept from Mail or Search is written as `handoffs/mail-<date>.md` or
+  `search-<date>.md`.
+- `linkedin.py plan`: a row with no geo gets a lookup address, `/jobs/search/?location=<place>`, whose landing
+  address holds the geoId. The reader no longer types a place: a page showing another place is `no place`.
+- `searches.py set <id> geo=` clears the geo, so the next plan looks the place up again.
+- The reader agent has Write. It writes its hand-back to `<row id>.hand.json` (the plan line's file) and a posting's
+  extract to the chrome line's file, and returns one line. The run saves the file without reading it.
+- The reader takes each card's id and lines from the same card element, in one page script.
+- `linkedin.py save` refuses a posting with no title, or one id twice: one line, nothing written.
+- An empty `GMAIL_SINCE` is a WARN of the setup check. With no mail check recorded either, `searches.py
+  mail-query` says on stderr that it has no date floor. /cenk-jobs:setup asks for the date.
+- An expired site is a Do now row whether or not a job waits on it ("Sign in again to <site>"), and in `logins.py
+  show --open`.
+
+### Fixed
+
+- The reader's examples gave geoId 103350119 as Rome; it is Italy.
+
 ## [0.98.0] - 2026-12-14
 
 The export reads no folder's overview.md, a step is done only by its `done`, and a session's transcript is found by

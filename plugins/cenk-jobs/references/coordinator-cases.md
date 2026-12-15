@@ -3,18 +3,14 @@
 Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading here; each case starts there.
 `RULES.md` and the shared coordinator rules win over this file.
 
-## A refused lock and the scheduled takeover
+## A refused lock
 
-- A scheduled run that found the person's coordinator open is a waker and takes no lock (0.94.0;
-  `standing-sessions.md`). One that found none, then was refused the lock (`run.py start <own id> scheduled` exits
-  1 with the holder's line), takes over:
-  it sends the holder one message ("Today's scheduled run takes over: write your handoff, unlock, reply 'handoff
-  written' to <its id>, then stop."), starts `sessions.py lock <its id> --wait 45` in the background, ends its turn,
-  and runs as the day's coordinator once it holds the lock: on the reply, or when the wait takes the freed lock (the
-  holder's unlock, or its beat 30 minutes old), so a lost or held reply skips no day. Example: a coordinator active
-  4 minutes before 19:00 hands off and the 19:00 session runs.
-- The wait over (exit 1): one notification to the person (RULES/urgent.md's tool), "Today's scheduled run did not
-  start: the open Job search coordinator kept the lock; tell it 'run my job search now'.", and the run ends.
+- The scheduled task's session takes no lock (0.99.0): it messages the coordinator, which starts the run itself.
+  A coordinator whose `run.py start` is refused the lock (another holds it, exit 1 with the holder's line) sends
+  that holder one message ("write your handoff, unlock, reply 'handoff written' to <its id>, then stop"), starts
+  `sessions.py lock <its id> --wait 45` in the background, and starts the run once it holds the lock.
+- The wait over (exit 1): one notification to the person (RULES/urgent.md's tool), "Today's run did not start:
+  another Job search coordinator kept the lock.", and the turn ends.
 - The holder that gets this message does just that, never a card.
 
 ## Small cases

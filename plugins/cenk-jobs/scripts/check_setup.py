@@ -312,14 +312,17 @@ missing_keys = [k for k in REQUIRED_KEYS if not env.get(k)]
 report("FAIL" if missing_keys else "OK", "job-search.env has every required value",
        ", ".join(missing_keys) + " empty or missing: set each in job-search.env (templates/job-search.env.template)"
        if missing_keys else "")
-# 0.97.0: GMAIL_SINCE, optional: the Gmail step's start date (after:). Not set: every job-search mail is read.
+# 0.97.0: GMAIL_SINCE, the Gmail step's start date (after:). Not set: every job-search mail is read, a WARN since
+# 0.99.0 (seen 14 Dec 2026: an env with none matched about 195 old mails back to August).
 gmail_since = (env.get("GMAIL_SINCE") or "").strip()
 if gmail_since and not re.fullmatch(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", gmail_since):
     report("WARN", "GMAIL_SINCE", f"{gmail_since!r} is no date: YYYY-MM-DD, or empty for every mail "
            "(job-search.env)")
+elif not gmail_since:
+    report("WARN", "GMAIL_SINCE", "not set: the first mail check reads every job-search mail since the account "
+           "began, later ones from the last completed check: set GMAIL_SINCE=<YYYY-MM-DD> in job-search.env")
 else:
-    report("OK", "GMAIL_SINCE", f"mail from {gmail_since} on" if gmail_since
-           else "not set: every job-search mail is read")
+    report("OK", "GMAIL_SINCE", f"mail from {gmail_since} on")
 if not os.path.isdir(env.home):
     report("FAIL", "Main folder (JOB_SEARCH_HOME)", "missing: bring it back (Google Drive for desktop running), or "
            f"correct the env file's place: {env.home}")

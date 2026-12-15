@@ -62,6 +62,9 @@
 //                 none, the first, which is the default
 //   draftAnswers  true when the person's setting draft_answers is true: the writer drafts open free-text answers for
 //                 their approval; otherwise each goes into needs.
+//   currentSalary null: a current-salary field gets the pay rule's figure; {amount, currency, per, gross, until}: the
+//                 person's last salary (setting current_salary last_salary, 0.99.0); "missing": that setting with no
+//                 figure in the record, so the field goes into needs.
 //   apply, applyFits, letters, writerModel, fitModel, employerCheck, askFirst  the person's cost choices
 //                 (`choices.py workflow`): apply "list" stops after the fit check (no employer check, no form);
 //                 applyFits "high" keeps only fits with no soft gap kind;
@@ -172,6 +175,13 @@ const NEVER_INVENT = `Never invent experience, numbers, skills or answers. Anyth
 const factsOf = (record, part) => `${WHO.toUpperCase()}'S FACTS: read ${record || FACTS_RECORD} (JSON): ${PART_HOLDS[record ? part : 'facts'].map(k => HELD[k]).join(', ')}, and every list of things never to claim (such as never_claim) or claims marked "pending" (never used).
 ${NEVER_INVENT}`
 const FORM_FACTS = factsOf(A.formRecord, 'form')
+const LAST = A.currentSalary
+// A function: FX is defined further down, and the form prompt calls it when it is built.
+const currentSalary = () => LAST === 'missing'
+  ? `A current-salary field (present or last pay): into needs as "current salary: no last salary in the record".`
+  : LAST && typeof LAST === 'object'
+    ? `A current-salary field (present or last pay): the last salary, ${LAST.amount} ${LAST.currency} ${LAST.per === 'hour' ? 'an' : 'a'} ${LAST.per}${LAST.gross === false ? ' net' : LAST.gross ? ' gross' : ''}, never the pay rule's: in the field's period first (a year is 12 months, a month 21 working days, a day 8 hours), then by ${FX} <amount> <currency> <field currency> --per <field period>${LAST.until ? ` --on ${LAST.until}` : ''} --step 100, the figure after "typed:" (rounded up to a multiple of 100${LAST.until ? ', at the rate of the month the role ended' : ''}). ${LAST.until ? `fx finds no rate for ${LAST.until}: run it without --on and add "fx: today's rate, none for ${LAST.until}" to notes.` : `No month the role ended in the record: today's rate, "fx: today's rate" in notes.`}`
+    : `A current-salary field (present or last pay): the pay rule's figure, as for an expected pay.`
 const REVIEW_FACTS = factsOf(A.reviewRecord, 'review')
 // With draftAnswers the write step also drafts free-text answers, which need form_answers: only the review part has it.
 const WRITE_FACTS = A.draftAnswers ? REVIEW_FACTS : factsOf(A.letterRecord, 'letter')
@@ -563,6 +573,7 @@ const formPrompt = (c, fit) => `Prepare the easy form answers of ${WHO}'s applic
 THE JOBS TO APPLY TO (from the fit check; its skipped jobs and its own fields stay in its result): ${JSON.stringify(((fit || {}).jobs || []).filter(j => j.action === 'apply').map(j => ({ id: j.id, title: j.title, apply_url: j.apply_url, platform: j.platform, variant: j.variant, salary: j.salary, letter_field: j.letter_field, questions: j.questions || [] })))}
 CV versions: ${(A.cvs || []).map(v => v.variant + ' = ' + v.file).join('; ')}.
 ${FORM_FACTS}
+${currentSalary()}
 FOR EACH OF THESE JOBS:
 1. setup: the city and mode, with the assumptions the pay rule needs. Keep its id, title, apply_url, platform and variant exactly as given: never change a CV file, and cv_pdf is the file the CV versions give for that variant. A salary of 0 (the form asks no pay) stays 0, with no ${FX}. A job with pay_typed (beside its field pay in ${c.jobs_file || A.searchFile}: its pay figure rounded up until its significant part ends in 0 or 5) whose salary from the fit check is that pay figure's amount and whose form asks pay in that pay figure's currency, or names none: its salary is pay_typed, with no ${FX}. Any other salary (it is not the pay figure's amount, the form's currency differs, or the job has no pay_typed) keeps its value from the fit check and becomes the figure the form gets: run ${FX} <salary> <its currency> <the form's currency> --per <year|month|day|hour> and keep the number after "typed:" (rounded up the same way; example: 87920 USD a year, typed 90000). Its currency and period are those of the job's pay figure (field pay; example: "75000 EUR gross a year" is EUR, year), else the pay rule's in the record. If ${FX} fails, keep the salary and add "fx: <its error>" to needs.
 2. Answers: every question of kind fact or select, and every other field the form shows (CV upload, years of experience, language levels, notice period, work authorisation and the like), answered from the record; years of experience (in total or of a skill) only from form_answers.years_of_experience, the record's one line for them (example: "Java 9, Spring 7, total 12"), never counted again from the dates: a skill it does not name goes into needs as "years: <skill>"; a select only with one of its own options; a pay figure in an answer (current or expected pay) is the one ${FX} prints after "typed:" (an expected pay in the salary's own currency and period is the salary itself, with no ${FX}). Anything the record does not answer truthfully goes into needs (never invent). A pledge is never answered: it goes into needs as "pledge: <the statement>". Each answer that is the value of form_answers.<key> word for word names that key as its key (example: {"question": "Notice period", "answer": "1 month", "key": "notice_period"}), and every other answer (from another part of the record, reworded, a part of a value, a select's option in other words) has no key.

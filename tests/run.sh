@@ -4888,7 +4888,7 @@ check "sessions lock --wait 0.49.2: a wait that is no number is refused, the loc
 check "0.49.2 rules: the task's prompt is one line, read each run; the takeover waits; a hand-off's Draft line is checked" sh -c '
     grep -q "^- The prompt is that one line, nothing else" "$1/skills/schedule/SKILL.md" &&
     grep -q "Each run also reads the task.s prompt" "$1/skills/schedule/SKILL.md" &&
-    grep -q "sessions.py lock <id> --wait 45" "$1/skills/schedule/SKILL.md" &&
+    grep -q "takes no lock" "$1/skills/schedule/SKILL.md" &&
     grep -q "sessions.py lock <its id> --wait 45" "$1/references/coordinator-cases.md" &&
     grep -q "one .Draft:. line per email draft" "$1/references/coordinator-cases.md" &&
     grep -q "in:sent to:<recipient> after:<the draft.s date>" "$1/references/coordinator-cases.md" &&
@@ -4973,7 +4973,7 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12; do searches set "$n" geo=103350119 >/dev/nu
 "$PY" -I "$S/linkedin.py" plan --dir "$T/l53-li" --env "$ENVF" >"$T/l53-plan.out" 2>&1
 check "linkedin plan 0.50.3: at most 10 addresses a run, city rows first; the rest named and left due" sh -c '
     [ "$(grep -c " | https://www.linkedin.com/jobs/search-results/?keywords=engineer&geoId=103350119&f_TPR=r[0-9]*&sortBy=DD | " "$1")" -eq 10 ] &&
-    grep -q "^1 | LinkedIn 1 | .* | .*/l53-li/1.json | Rome$" "$1" &&
+    grep -q "^1 | LinkedIn 1 | .* | .*/l53-li/1.hand.json | Rome$" "$1" &&
     grep -q "^11 | LinkedIn 11: stays due (10 LinkedIn pages a run)$" "$1" &&
     grep -q "^12 | LinkedIn remote: stays due" "$1" && grep -q "^10 LinkedIn pages to read in Chrome; at most 60 " "$1" &&
     test -d "$2"' _ "$T/l53-plan.out" "$T/l53-li"
@@ -7550,9 +7550,9 @@ elif part == "finish":
     assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
-    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held",  # held: 0.88.0
-             "start-local_a1": "usage: run.py start <session id> by-hand|scheduled [--coordinator <its session id>]",
-             "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled [--coordinator <its session id>]",
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held, wake",  # held: 0.88.0
+             "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
+             "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
              "turn": "usage: run.py turn <session id>", "checks-local_a1-more": "usage: run.py checks <session id>"}
     for name, line in usage.items():
@@ -7616,7 +7616,7 @@ elif part == "words":
     assert run.call_cost(weights) == (30250, 12000) and run.call_cost([]) is None, run.call_cost(weights)
     assert cost.coordinator(env) is None  # no transcript with the title
 elif part == "text":
-    for word, head in (("start", "<session id> by-hand|scheduled [--coordinator <its session id>]"), ("checks", "<session id>"),
+    for word, head in (("start", "<session id> by-hand|scheduled"), ("checks", "<session id>"),
                        ("turn", "<session id>"), ("finish", "<session id> ok|failed|stopped")):
         helped = open(f"{tmp}/n60-help-{word}.out", encoding="utf-8", errors="replace").read()
         assert helped.startswith(f"python -I run.py {word} {head}\n") and len(helped.splitlines()) > 3, helped[:200]
@@ -14602,7 +14602,7 @@ elif part == "pointers":
          ("RULES/employers.md", "RULES/employers-judging.md", ("Withdrawal",)),
          ("RULES/employers-judging.md", "RULES/employers.md", ()),
          ("skills/coordinate/SKILL.md", "references/coordinator-cases.md",
-          ("A refused lock and the scheduled takeover", "A fresh coordinator", "The lesson route",
+          ("A refused lock", "A fresh coordinator", "The lesson route",
            "A forwarded go-ahead", "A hand-off's printed lines", "The usage report")),
          ("skills/coordinate/SKILL.md", "references/chrome.md", ("Tabs",)),
          ("references/pieces.md", "references/drafts.md", ("A posting that closes",)),  # 0.97.0: Pieces moved
@@ -22511,7 +22511,8 @@ def f13():
         f.write(b"\xef\xbb\xbf" + good)
     code, out, err = run(h, "linkedin.py", "plan", "--dir", os.path.join(ROOT, "f13-li"))
     # 0.88.0: a row with no geo is planned as needs geo, its place as text
-    assert no_trace(code, out, err, "linkedin BOM") == 0 and f"{rid} | needs geo | Rome" in out, out + err
+    assert no_trace(code, out, err, "linkedin BOM") == 0 \
+        and f"{rid} | needs geo | https://www.linkedin.com/jobs/search/?location=Rome | Rome" in out, out + err
     os.makedirs(os.path.join(ROOT, "f13-src"), exist_ok=True)  # 0.83.0: a --from that is no folder is refused
     code, out, err = collect(h, "--from", os.path.join(ROOT, "f13-src"), "--out", os.path.join(ROOT, "f13-out.json"))
     assert no_trace(code, out, err, "collect BOM") == 0, err
@@ -30085,13 +30086,12 @@ def prompt(base, root):
     bad = []
     code, line, err = run(base, "run.py", "prompt")
     line = line.strip()
-    if code or not line.startswith("Run /cenk-jobs:coordinate for today's run. This task asks for each action") \
-            or "sending a message to this main folder's job-search sessions, and archiving them" not in line \
-            or "calendar events" not in line or not line.endswith("the run's report with its problems.") \
-            or "deleting a calendar event after the person's yes" not in line \
-            or "replacing this task's prompt with the plugin's line after their yes" not in line \
-            or "plugin-lessons.md" not in line or "SEARCH_DAYS in job-search.env" not in line \
-            or "hand-off files" not in line:
+    # 0.99.0: the task's session only wakes the coordinator; its line asks for those three actions alone.
+    if code or not line.startswith("Run /cenk-jobs:schedule for today's wake: the job-search coordinator runs") \
+            or "sending one message to this main folder's job-search coordinator" not in line \
+            or "one Questions page item through the plugin's scripts" not in line \
+            or not line.endswith("writing a hand-off file when the coordinator does not take the message.") \
+            or "calendar" in line or "applications" in line:
         bad.append(f"run.py prompt: {line!r}")
     task = os.path.join(root, "c820-task")
     words = line.split(" ")
@@ -36210,8 +36210,7 @@ def prompt_session(base, root):
     code, out, err = run(home, "run.py", "prompt", os.path.join(task, "old.md"), "--session", "local_p1")
     said = out.splitlines()
     held = [r for r in mine(home) if r.get("key") == "start: prompt"]
-    want = ("the scheduled task's text is not the plugin's line; it holds back: records, hand-offs, lessons, schedule "
-            "keys, title, messages, calendar, prompt, drafts, urgent notices, applications, report")
+    want = "the scheduled task's text is not the plugin's line; it holds back: messages, records, hand-offs"
     if code or said[:1] != ["prompt: another prompt"] or not said[1].startswith(
             "asked: questions.py add general \"The scheduled run's prompt is not the plugin's line; replace it?\"") \
             or "-> Questions page: q-" not in said[1]:
@@ -37326,7 +37325,7 @@ def key_list(base, root):
         return [f"cenk-base does not load it: {short(err)}"]
     keys = json.loads(out)
     bad = []
-    if set(keys) != {"draft_answers", "form_facts", "pay_on_profiles"}:  # 0.98.0: pay_on_profiles
+    if set(keys) != {"draft_answers", "form_facts", "pay_on_profiles", "current_salary"}:  # 0.98.0, 0.99.0
         bad.append(f"keys: {sorted(keys)}")
     d, f = keys.get("draft_answers") or {}, keys.get("form_facts") or {}
     if (d.get("type"), d.get("default"), d.get("permission")) != ("bool", False, "full"):
@@ -38172,8 +38171,9 @@ def geo(base, root):
         bad.append(f"list: {short(out + err)!r}")
     with open(path, "rb") as f:
         before = f.read()
-    for argv, want in ((["set", "1", "geo=12a"], "geo is LinkedIn's id of a place, digits only: got '12a'"),
-                       (["set", "1", "geo="], "geo is LinkedIn's id of a place, digits only: got ''"),
+    # 0.99.0: geo= clears the geo (the 0.99.0 section), no longer a refusal
+    for argv, want in ((["set", "1", "geo=12a"], "geo is LinkedIn's id of a place, digits only, or empty to clear it: "
+                                                 "got '12a'"),
                        (["set", "1", "geo=" + chr(0x661) + chr(0x662)], "digits only"),
                        (["set", "1", "place=Rome"], "set takes geo=<digits>: got 'place=Rome'"),
                        (["set", "9", "geo=1"], "searches.py set <id> geo=<digits>; see searches.py list"),
@@ -38186,7 +38186,7 @@ def geo(base, root):
     with open(path, "rb") as f:
         if f.read() != before:
             bad.append("a refused set wrote the searches file")
-    print(f"    set geo: written, listed; {7} refusals one line each, nothing written")
+    print(f"    set geo: written, listed; {6} refusals one line each, nothing written")
     return bad
 
 
@@ -38203,16 +38203,18 @@ def plan(base, root):
     one = next((ln for ln in lines if ln.startswith("1 | ")), "")
     parts = one.split(" | ")
     if code or len(parts) != 5 or parts[1] != "LinkedIn Rome" or parts[4] != "Rome" \
-            or not parts[3].endswith("/p880-li/1.json") \
+            or not parts[3].endswith("/p880-li/1.hand.json") \
             or not re.fullmatch(r"https://www\.linkedin\.com/jobs/search-results/\?keywords=engineer&geoId=103350119"
                                 r"&f_TPR=r[0-9]+&sortBy=DD", parts[2]):
         bad.append(f"row 1: {one!r}; exit {code}, {short(err)!r}")
     remote = next((ln for ln in lines if ln.startswith("2 | ")), "")
     if not remote.endswith(" | Italy") or "geoId=103350119" not in remote:
         bad.append(f"the remote row: {remote!r}")
-    if "3 | needs geo | Berlin" not in lines or any(ln.startswith("3 | ") and "http" in ln for ln in lines):
+    # 0.99.0: its lookup address, the place by name, read for the geoId the page lands on
+    if "3 | needs geo | https://www.linkedin.com/jobs/search/?location=Berlin | Berlin" not in lines \
+            or any(ln.startswith("3 | ") and "search-results" in ln for ln in lines):
         bad.append(f"the row with no geo: {[ln for ln in lines if ln.startswith('3 ')]}")
-    if "location=" in out or "f_WT" in out:
+    if any("search-results" in ln and ("location=" in ln or "f_WT" in ln) for ln in lines):
         bad.append("an address holds location= or f_WT")
     if not any(ln.startswith("3 LinkedIn pages to read in Chrome; at most 60 ") for ln in lines) \
             or not any(ln.startswith("1 LinkedIn rows need their place id first (needs geo)") for ln in lines):
@@ -38537,8 +38539,8 @@ def prepare_unread(base, root):
 
 
 def reader_save(base, root):
-    """The reader agent has no Bash and no Write: it hands back what it read in one fixed shape, which the session
-    saves with linkedin.py save: the row's page in the collector's shape (place, geo, postings), each posting's
+    """The reader agent has no Bash (0.99.0: Write, for the files its lines name): its hand-back in one fixed shape,
+    which the session saves with linkedin.py save: the row's page in the collector's shape (place, geo, postings), each posting's
     keys only; a hand-back of another shape: one line, exit 1, nothing written."""
     bad = []
     home = linkedin_home(base, root, "s880")
@@ -38571,7 +38573,8 @@ def reader_save(base, root):
             bad.append(f"save, {name}: exit {code}, {short(out + err)!r}")
     agent = source(os.path.join(PLUGIN, "agents", "reader.md"))
     tools = next((ln for ln in agent.splitlines() if ln.startswith("tools: ")), "")
-    if tools != ("tools: Read, ToolSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__navigate, "
+    if tools != ("tools: Read, Write, ToolSearch, mcp__claude-in-chrome__tabs_context_mcp, "
+                 "mcp__claude-in-chrome__navigate, "
                  "mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, "
                  "mcp__claude-in-chrome__javascript_tool"):
         bad.append(f"the reader's tools: {tools}")
@@ -41145,22 +41148,9 @@ def main(home):
     code, out, _ = run(env, "questions.py", "close", send_id, "sent")
     if code or "mail 18c2b: cenk-jobs/Done on, cenk-jobs/Waiting off" not in out             or run(env, "questions.py", "list", "task", "kind=send", "--approved")[1].strip()             or run(env, "questions.py", "close", send_id, "sent")[0] == 0:
         bad.append(f"close sent: {code} {out!r}")
-    # run.py start --coordinator: a waker; no lock, its row, the open-run check; its own id refused.
-    code, out, err = run(env, "run.py", "start", "local_w1", "scheduled", "--coordinator", "local_c1")
-    lock = os.path.join(home, ".coordinator.lock")
-    rows = [json.loads(ln) for ln in open(os.path.join(home, "apply", "usage-log.jsonl"), encoding="utf-8")
-            if ln.strip()]
-    started = [r for r in rows if r.get("step") == "run" and r.get("result") == "started"]
-    if code or "(scheduled, waker of local_c1)" not in out or os.path.exists(lock) \
-            or not started or started[-1].get("note") != "scheduled; waker local_w1"             or started[-1].get("session") != "local_c1":
-        bad.append(f"waker start: {code} {out!r} {err[-300:]} lock={os.path.exists(lock)} {started[-1:]}")
-    code, out, _ = run(env, "run.py", "start", "local_w2", "scheduled", "--coordinator", "local_c1")
-    if code != 2:
-        bad.append(f"a second waker under an open run: {code} {out!r}")
-    for args in (("local_w3", "scheduled", "--coordinator", "local_w3"), ("local_w3", "by-hand", "--coordinator",
-                                                                          "local_c1")):
-        if run(env, "run.py", "start", *args)[0] == 0:
-            bad.append(f"run.py start {' '.join(args)} was not refused")
+    # 0.99.0: no waker start: run.py start takes no --coordinator (the scheduled task's session runs run.py wake).
+    if run(env, "run.py", "start", "local_w1", "scheduled", "--coordinator", "local_c1")[0] != 1:
+        bad.append("run.py start --coordinator was not refused")
     # cost.py: size alone; an old transcript under the limit is kept; the standing titles.
     import cost
     import jsenv
@@ -41173,7 +41163,7 @@ def main(home):
             or cost.STANDING["apply"].match("Job search · Search"):
         bad.append("cost.STANDING titles")
     print("    roles: one a row, never done or dropped, no hand-off ask, gone named; draft and send tasks: refused "
-          "shapes, list, sha, close, the send line; page and dashboard leave a draft out; waker start; cost by size")
+          "shapes, list, sha, close, the send line; page and dashboard leave a draft out; no waker start; cost by size")
     return bad
 
 
@@ -41183,12 +41173,12 @@ sys.exit(1 if found else 0)
 PYEOF
 mkhome "$T/h94" old
 use "$T/h94"
-check "0.94.0 standing sessions: roles, the waker start, draft and send tasks, the context by size" \
+check "0.94.0 standing sessions: roles, no waker start (0.99.0), draft and send tasks, the context by size" \
     "$PY" -I "$T/r94.py" "$T/h94"
 grep '^    ' "$T/last.out" | sed 's/^/ /'
 check "0.94.0 text: standing sessions, three labels, one per mail, the send rule, the waker" sh -c '
     r="$1/references/standing-sessions.md" &&
-    grep -q "^## The daily run$" "$r" && grep -q "scheduled --coordinator <its id>" "$r" &&
+    grep -q "^## The daily run$" "$r" && grep -q "run.py wake <own id> <its id> delivered" "$r" &&
     grep -q "^## Sending" "$r" && grep -q "only when a fresh .get_draft. gives the same hash" "$r" &&
     grep -q "kind=send --approved" "$r" && grep -q "Attachments:" "$r" &&
     grep -q "kind=draft" "$r" && grep -q "role=mail" "$r" &&
@@ -41324,7 +41314,7 @@ grep '^    ' "$T/last.out" | sed 's/^/ /'
 check "0.94.1 text: the coordinator records its id; the run, schedule and rules look it up by id" sh -c '
     grep -q "sessions.py set <own id> role=coordinator" "$1/skills/coordinate/SKILL.md" &&
     grep -q "sessions.py role coordinator" "$1/references/standing-sessions.md" &&
-    grep -q "never over the person.s open" "$1/references/standing-sessions.md" &&
+    grep -q "takes no lock, no title and no role" "$1/references/standing-sessions.md" &&
     grep -q "sessions.py role coordinator" "$1/skills/schedule/SKILL.md" &&
     grep -q "sessions.py role coordinator" "$1/RULES.md"' _ "$S/.."
 # --- 0.95.0: career learnings; the logins read retried; a hybrid job by its office city; one rule for a due second
@@ -42538,6 +42528,432 @@ check "0.98.0 text: pay_on_profiles, platform profiles and their pointers, the u
 check "0.98.0 run.sh: a crashed interpreter is said apart and counted apart; an assertion is not" sh -c '
     [ "$(grep -c "CRASH (exit 139): the interpreter, not an assertion" "$1")" = 1 ] && grep -q "^counted: 2 failed, 1 crash$" "$1"' \
     _ "$T/crash980.out"
+# 0.99.0: needs geo by a lookup address, geo= clears, save refuses a card's id twice or with no title; GMAIL_SINCE
+# empty is a WARN and a stderr line; the daily sign-in check; an expired site is a to-do; run.py turn's handoffs line.
+cat >"$T/r990.py" <<'PYEOF'
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+TODAY = datetime.date.today().isoformat()
+YESTERDAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat() + "T09:00:00"
+
+
+def run(env, *args):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout, r.stderr
+
+
+def load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def linkedin(home, env):
+    """A row with no geo: its lookup address; the reader's file <row id>.hand.json; geo= clears it; save refuses a
+    posting id twice or a posting with no title, nothing written."""
+    bad = []
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("ROLE_TERMS=engineer\nPLACES=Rome\nREMOTE_REGIONS=Italy\nLOCATION_CHECKS=0\n")
+    run(env, "searches.py", "add", "LinkedIn Italy", "engineer", "source=linkedin", "place=Italy", "mode=remote")
+    folder = os.path.join(home, "li990")
+    code, out, err = run(env, "linkedin.py", "plan", "--dir", folder)
+    if "1 | needs geo | https://www.linkedin.com/jobs/search/?location=Italy | Italy" not in out.splitlines():
+        bad.append(f"needs geo: {code} {out!r} {err[-200:]!r}")
+    run(env, "searches.py", "set", "1", "geo=103350119")
+    code, out, err = run(env, "linkedin.py", "plan", "--dir", folder)
+    line = next((ln for ln in out.splitlines() if ln.startswith("1 | ")), "")
+    if not line.split(" | ")[3:4] == [folder.replace(os.sep, "/") + "/1.hand.json"] or "geoId=103350119" not in line:
+        bad.append(f"the search line: {line!r} {err[-200:]!r}")
+    code, out, err = run(env, "searches.py", "set", "1", "geo=")
+    row = next(r for r in load(os.path.join(home, "apply", "searches.json"))["searches"] if r["id"] == 1)
+    if code or "geo" in row or out.strip() != "1 LinkedIn Italy: geo cleared: needs geo at the next plan":
+        bad.append(f"geo= clears: {code} {out!r} {row}")
+    code, out, err = run(env, "linkedin.py", "plan", "--dir", folder)
+    if not any(ln.startswith("1 | needs geo | ") for ln in out.splitlines()):
+        bad.append(f"after the clear, needs geo again: {out!r}")
+    card = {"id": "4700000501", "title": "Backend Engineer", "company": "Acme", "place": "Italy", "date": TODAY,
+            "text": ""}
+    for name, postings, words in (("an id twice", [card, dict(card, title="Platform Engineer")], "is there twice"),
+                                  ("no title", [dict(card, title=" ")], "has no title")):
+        write(os.path.join(home, "hand990.json"), {"row": 1, "place": "Italy", "geo": "103350119",
+                                                   "postings": postings})
+        code, out, err = run(env, "linkedin.py", "save", os.path.join(home, "hand990.json"), "--dir", folder)
+        lines = (out + err).strip().splitlines()
+        if code != 1 or len(lines) != 1 or words not in lines[0] or os.path.exists(os.path.join(folder, "1.json")):
+            bad.append(f"save, {name}: {code} {out + err!r}")
+    return bad
+
+
+def mail(home, env):
+    """GMAIL_SINCE empty: a WARN of check_setup and one stderr line of mail-query; a date: OK and no stderr line."""
+    bad = []
+    code, out, err = run(env, "check_setup.py")
+    if not any(ln.startswith("WARN  GMAIL_SINCE - not set: the first mail check reads every job-search mail since")
+               for ln in out.splitlines()):
+        bad.append(f"empty: no WARN: {[ln for ln in out.splitlines() if 'GMAIL' in ln]}")
+    code, out, err = run(env, "searches.py", "mail-query")
+    if code or "after:" in out or "mail-query: no date floor: GMAIL_SINCE is not a date" not in err:
+        bad.append(f"empty: mail-query {code} {out[:80]!r} {err!r}")
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("GMAIL_SINCE=2026-10-01\n")
+    code, out, err = run(env, "check_setup.py")
+    if any("GMAIL" in ln for ln in out.splitlines()):
+        bad.append(f"a date: a GMAIL line: {[ln for ln in out.splitlines() if 'GMAIL' in ln]}")
+    code, out, err = run(env, "searches.py", "mail-query")
+    if code or " after:2026/10/01 (" not in out or "no date floor" in err or "pending:" in out:
+        bad.append(f"a date: mail-query {code} {out[:120]!r} {err!r}")
+    # mail-done: the later of GMAIL_SINCE and the last check is the floor; the pending ids on their own line
+    path = os.path.join(home, "apply", "searches.json")
+    code, out, err = run(env, "searches.py", "mail-done", "2026-12-14", "18c2f0a1b2c3d4e5", "18c2f0a1b2c3d4e6")
+    stored = load(path).get("mail")
+    if code or out.strip() != "mail check: 2026-12-14 recorded; 2 pending" \
+            or stored != {"last": "2026-12-14", "pending": ["18c2f0a1b2c3d4e5", "18c2f0a1b2c3d4e6"]}:
+        bad.append(f"mail-done: {code} {out!r} {stored} {err[-200:]!r}")
+    code, out, err = run(env, "searches.py", "mail-query")
+    lines = out.splitlines()
+    if code or len(lines) != 2 or " after:2026/12/14 (" not in lines[0] \
+            or lines[1] != "pending: 18c2f0a1b2c3d4e5 18c2f0a1b2c3d4e6":
+        bad.append(f"after mail-done: {lines}")
+    with open(path, "rb") as fh:
+        before = fh.read()
+    for argv, words in ((["mail-done", "2026-12-13"], "is before the last check recorded, 2026-12-14"),
+                        (["mail-done", "yesterday"], "takes the day the check started"),
+                        (["mail-done", "2026-12-15", "a b"], "is no Gmail message id"),
+                        (["mail-done", "2999-01-01"], "is after today"),
+                        (["mail-done"], "mail-done <YYYY-MM-DD>")):
+        code, out, err = run(env, "searches.py", *argv)
+        with open(path, "rb") as fh:
+            same = fh.read() == before
+        if code != 1 or words not in err or not same:
+            bad.append(f"{argv}: {code} {out + err!r} written: {not same}")
+    code, out, err = run(env, "searches.py", "mail-done", "2026-12-15")
+    if code:
+        bad.append(f"mail-done 2026-12-15 with no ids: {code} {out + err!r}")
+    code, out, err = run(env, "searches.py", "mail-query")
+    if out.splitlines()[1:] or " after:2026/12/15 (" not in out or load(path)["mail"] != {"last": "2026-12-15", "pending": []}:
+        bad.append(f"the set replaced: {out!r}")
+    # GMAIL_SINCE later than the last check: GMAIL_SINCE
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("GMAIL_SINCE=2026-12-20\n")
+    code, out, err = run(env, "searches.py", "mail-query")
+    if " after:2026/12/20 (" not in out:
+        bad.append(f"GMAIL_SINCE later: {out!r}")
+    return bad
+
+
+def logins(home, env):
+    """logins.py daily: the site rows to open today; daily-done: one write, in/out/blocked; a wrong pair: nothing
+    written. An expired site with no job: a Do now row of the export."""
+    bad = []
+    path = os.path.join(home, "apply", "logins.json")
+    write(path, {"logins": [
+        {"id": "Acme Jobs", "kind": "site", "status": "signed-in", "checked": YESTERDAY, "link": "https://jobs.acme.example/account"},
+        {"id": "Beta Careers", "kind": "site", "status": "expired", "checked": YESTERDAY, "link": "https://beta.example/me"},
+        {"id": "Gamma Hire", "kind": "site", "status": "needs-sign-in", "checked": YESTERDAY},
+        {"id": "Delta Portal", "kind": "site", "status": "needs-sign-up", "checked": YESTERDAY, "link": "https://delta.example"},
+        {"id": "Echo Site", "kind": "site", "status": "excluded", "checked": YESTERDAY, "link": "https://echo.example"},
+        {"id": "Zeta Board", "kind": "site", "status": "signed-in", "checked": TODAY + "T08:00:00", "link": "https://zeta.example"},
+        {"id": "gmail", "kind": "connector", "status": "connected", "checked": YESTERDAY, "link": "https://mail.google.com"}]})
+    code, out, err = run(env, "logins.py", "daily")
+    want = ["Acme Jobs | https://jobs.acme.example/account", "Beta Careers | https://beta.example/me",
+            "2 sites to check today; no link, not checked: Gamma Hire"]
+    if code or out.splitlines() != want:
+        bad.append(f"daily: {code} {out.splitlines()} {err[-200:]!r}")
+    with open(path, "rb") as fh:
+        before = fh.read()
+    for pairs in (["Nobody=in"], ["Acme Jobs=maybe"], ["gmail=in"], ["Acme Jobs=out", "Acme Jobs"]):
+        code, out, err = run(env, "logins.py", "daily-done", *pairs)
+        with open(path, "rb") as fh:
+            same = fh.read() == before
+        if code != 1 or "daily-done takes <site id>=in|out|blocked" not in err or not same:
+            bad.append(f"daily-done {pairs}: {code} {out + err!r} written: {not same}")
+    code, out, err = run(env, "logins.py", "daily-done", "Acme Jobs=out", "Beta Careers=in", "Gamma Hire=out",
+                         "Delta Portal=blocked")
+    rows = {r["id"]: r for r in load(path)["logins"]}
+    got = {k: (rows[k].get("status"), rows[k].get("note"), rows[k].get("checked", "")[:10])
+           for k in ("Acme Jobs", "Beta Careers", "Gamma Hire", "Delta Portal")}
+    want = {"Acme Jobs": ("expired", "daily check", TODAY), "Beta Careers": ("signed-in", "daily check", TODAY),
+            "Gamma Hire": ("needs-sign-in", "daily check", TODAY), "Delta Portal": ("blocked", "daily check", TODAY)}
+    if code or got != want or (rows["Acme Jobs"].get("history") or [{}])[-1].get("status") != "signed-in":
+        bad.append(f"daily-done: {code} {got} {err[-200:]!r}")
+    code, out, err = run(env, "logins.py", "daily")
+    if out.splitlines() != ["0 sites to check today"]:
+        bad.append(f"daily, after: {out.splitlines()}")
+    code, out, err = run(env, "logins.py", "show", "--open")
+    if not any(ln.startswith("Acme Jobs ") for ln in out.splitlines()):
+        bad.append(f"show --open: no expired row: {out!r}")
+    code, out, err = run(env, "export_dashboard.py", os.path.join(home, "out990"))
+    actions = load(os.path.join(home, "out990", "actions.json")) if not code else []
+    texts = [a["text"] for a in actions if a.get("login")]
+    if code or "Sign in again to Acme Jobs" not in texts or any("Gamma Hire" in t for t in texts):
+        bad.append(f"the export's login rows: {code} {texts} {err[-200:]!r}")
+    return bad
+
+
+def handoffs(home, env):
+    """run.py turn names the handoffs waiting (never a *.answer.md or a subfolder); none waiting: no line."""
+    bad = []
+    sys.path.insert(0, SCRIPTS)
+    import jsenv
+    import run as r
+    e = jsenv.load(env)
+    if r.handoffs_line(e) != "":
+        bad.append(f"no folder: {r.handoffs_line(e)!r}")
+    folder = os.path.join(home, "handoffs")
+    write(os.path.join(folder, "search-2026-12-14.md"), "x")
+    write(os.path.join(folder, "run-2026-12-14.md"), "x")
+    write(os.path.join(folder, "write-acme.answer.md"), "x")
+    write(os.path.join(folder, "job-search-coordinator.md"), "x")  # the coordinator's own state: never waiting
+    os.makedirs(os.path.join(folder, "old.md"), exist_ok=True)
+    want = ("handoffs: 2 waiting (run-2026-12-14, search-2026-12-14): the handoff check records them "
+            "(references/handoff.md)")
+    if r.handoffs_line(e) != want:
+        bad.append(f"two waiting: {r.handoffs_line(e)!r}")
+    return bad
+
+
+def wake(home, env):
+    """run.py wake: delivered is one usage row and nothing else; refused writes handoffs/run-<day>.md (kept on a
+    second call), one Questions page item and the fix line, with no lock and no run row; a wrong call: usage, exit 1."""
+    bad = []
+    log = os.path.join(home, "apply", "usage-log.jsonl")
+
+    def rows():
+        if not os.path.exists(log):
+            return []
+        return [json.loads(ln) for ln in open(log, encoding="utf-8") if ln.strip()]
+    code, out, err = run(env, "run.py", "wake", "local_t1", "local_c1", "delivered")
+    woke = [r for r in rows() if r.get("step") == "wake"]
+    if code or not out.startswith("woke local_c1: it starts today's run") or len(woke) != 1 \
+            or (woke[0].get("result"), woke[0].get("session")) != ("ok", "local_t1") \
+            or any(r.get("step") == "run" for r in rows()) or os.path.exists(os.path.join(home, "handoffs")):
+        bad.append(f"delivered: {code} {out!r} {err[-200:]!r} {woke}")
+    code, out, err = run(env, "run.py", "wake", "local_t1", "local_c1", "refused", 'held: "another mode"')
+    hand = os.path.join(home, "handoffs", f"run-{TODAY}.md")
+    text = open(hand, encoding="utf-8").read() if os.path.exists(hand) else ""
+    asked = run(env, "questions.py", "list")[1]
+    failed = [r for r in rows() if r.get("step") == "wake" and r.get("result") == "failed"]
+    if code or not text.startswith('log wake failed "the scheduled run\'s message was not taken by the coordinator '
+                                   '(local_c1: held: \'another mode\'): start today') or len(failed) != 1 \
+            or not text.endswith("\ndone\n") or "was not taken by your job-search coordinator" not in asked \
+            or "not woken: local_c1" not in out or "fix: the scheduled task in the permission mode" not in out \
+            or os.path.exists(os.path.join(home, ".coordinator.lock")) or any(r.get("step") == "run" for r in rows()):
+        bad.append(f"refused: {code} {out!r} {err[-200:]!r} {text!r}")
+    run(env, "run.py", "wake", "local_t1", "none", "refused")
+    if open(hand, encoding="utf-8").read() != text:
+        bad.append("a second refusal the same day replaced the first handoff")
+    for argv in (("local_t1", "local_t1", "delivered"), ("local_t1", "none", "delivered"),
+                 ("local_t1", "local_c1", "sent"), ("local_t1", "local_c1")):
+        code, out, _ = run(env, "run.py", "wake", *argv)
+        if code != 1 or "usage: run.py wake" not in out + _:
+            bad.append(f"wake {' '.join(argv)}: {code} {(out + _)[:120]!r}")
+    code, out, err = run(env, "run.py", "start", "local_t2", "scheduled", "--coordinator", "local_c1")
+    if code != 1:
+        bad.append(f"start --coordinator is gone: {code} {out[:120]!r}")
+    return bad
+
+
+def refresh(home, env):
+    """pages.py render --refresh: the dashboard is a publish line though only its time differs; without it, unchanged;
+    the page has the Refresh button and the "Last refreshed" stamp; --refresh with published: usage, exit 1."""
+    bad = []
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("\nDASHBOARD_URL=https://example.com/dash\n")
+    outs = [os.path.join(home, f"r990-{n}") for n in (1, 2, 3)]
+    run(env, "pages.py", "render", outs[0], "--now", "2026-12-15T10:00")
+    code, out, err = run(env, "pages.py", "published", outs[0], "dashboard", "questions", "url=https://example.com/dash")
+    if code:
+        bad.append(f"published: {code} {out + err!r}")
+    code, out, err = run(env, "pages.py", "render", outs[1], "--now", "2026-12-15T11:00")
+    if code or "unchanged: dashboard" not in out:
+        bad.append(f"an hour later, no --refresh: {code} {out[-300:]!r} {err[-200:]!r}")
+    code, out, err = run(env, "pages.py", "render", outs[2], "--now", "2026-12-15T12:00", "--refresh")
+    if code or "publish: dashboard -> publish_files slug=https://example.com/dash as=index.html" not in out \
+            or "unchanged: questions" not in out:
+        bad.append(f"--refresh: {code} {out[-300:]!r} {err[-200:]!r}")
+    html = open(os.path.join(outs[2], "dashboard", "index.html"), encoding="utf-8").read()
+    if 'id="ja-refresh"' not in html or "Last refreshed from your job-search folder on" not in html \
+            or "'Dashboard: please refresh this page.'" not in html \
+            or not re.search(r'"label":\s*"2026-12-15 12:00"', html):
+        bad.append("the page: no Refresh button, stamp or message")
+    code, out, err = run(env, "pages.py", "published", outs[2], "dashboard", "--refresh")
+    if code != 1:
+        bad.append(f"published --refresh: {code} {out + err!r}")
+    return bad
+
+
+def salary(home, env):
+    """The setting current_salary: pay_rule (default) gives None, last_salary with no figure "missing", with the
+    record's preferences.pay.last_salary that figure; the key's shape; learn's pay line names the route."""
+    bad = []
+    with open(os.path.join(PLUGIN, "setting-keys", "cenk-jobs.json"), encoding="utf-8") as fh:
+        key = json.load(fh)["keys"].get("current_salary") or {}
+    if (key.get("type"), key.get("allowed"), key.get("default"), key.get("read_by")) != (
+            "choice", ["pay_rule", "last_salary"], "pay_rule", ["cenk-jobs"]):
+        bad.append(f"the key: {key}")
+    sys.path.insert(0, SCRIPTS)
+    import jsenv
+    import workflow_args as wa
+    e = jsenv.load(env)
+    if wa.current_salary(e) is not None:
+        bad.append(f"default: {wa.current_salary(e)!r}")
+    code, out, err = run(env, "profilelib.py", "set", "settings.cenk-jobs.current_salary", "last_salary", "--common", "--yes")
+    if code or wa.current_salary(e) != "missing":
+        bad.append(f"last_salary, no figure: {code} {wa.current_salary(e)!r} {err[-200:]!r}")
+    figure = {"amount": 5000, "currency": "EUR", "per": "month", "gross": True, "until": "2026-09"}
+    code, out, err = run(env, "career_view.py", "set", "preferences.pay.last_salary", json.dumps(figure), "--new-key")
+    got = wa.current_salary(e)
+    if code or got != {"amount": 5000, "currency": "EUR", "per": "month", "gross": True, "until": "2026-09"}:
+        bad.append(f"last_salary with a figure: {code} {got!r} {err[-200:]!r}")
+    run(env, "career_view.py", "set", "preferences.pay.last_salary", json.dumps(dict(figure, per="week")))
+    if wa.current_salary(e) != "missing":
+        bad.append(f"a period no form takes: {wa.current_salary(e)!r}")
+    code, out, err = run(env, "profilelib.py", "set", "settings.cenk-jobs.current_salary", "pay_rule", "--old",
+                         "last_salary", "--common", "--yes")  # a stored value is replaced only with --old
+    if wa.current_salary(e) is not None:
+        bad.append(f"pay_rule again: {code} {wa.current_salary(e)!r} {out[-200:]!r} {err[-300:]!r}")
+    import careerlib
+    if "preferences.pay.last_salary ... --new-key" not in careerlib.learning_fault("Last salary was 5000 EUR"):
+        bad.append(f"learn's pay line: {careerlib.learning_fault('Last salary was 5000 EUR')!r}")
+    with open(os.path.join(PLUGIN, "workflows", "screen-and-prepare.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    if "${currentSalary()}" not in js or "A.currentSalary" not in js:
+        bad.append("the funnel's form prompt has no current-salary line")
+    return bad
+
+
+HIST = """<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+<Cube>
+<Cube time="2026-10-01"><Cube currency="USD" rate="1.2000"/><Cube currency="TRY" rate="50.0000"/></Cube>
+<Cube time="2026-09-30"><Cube currency="USD" rate="1.1000"/><Cube currency="TRY" rate="48.6000"/></Cube>
+<Cube time="2026-09-29"><Cube currency="USD" rate="1.0500"/><Cube currency="TRY" rate="40.0000"/></Cube>
+</Cube>
+</gesmes:Envelope>
+"""
+
+
+def fx(home, env):
+    """fx.py --on <YYYY-MM>: the rate of the month's last listed day; --step 100: rounded up to a multiple of 100;
+    a month with no rate, a bad month or step: one line, exit 1; without them, paylib's rule as before."""
+    bad = []
+    rates = os.path.join(home, "hist990.xml")
+    write(rates, HIST)
+    f = os.path.join(SCRIPTS, "fx.py")
+
+    def fx_run(*a):
+        r = subprocess.run([sys.executable, "-I", f, *a], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace")
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    for argv, want in (
+            (["150000", "TRY", "EUR", "--per", "month", "--on", "2026-09", "--step", "100", "--rates", rates],
+             "150000 TRY a month = 3087 EUR; typed: 3100 EUR (ECB 0.0206, 2026-09-30)"),
+            (["150000", "TRY", "USD", "--per", "month", "--on", "2026-09", "--step", "100", "--rates", rates],
+             "150000 TRY a month = 3396 USD; typed: 3400 USD (ECB 0.0226, 2026-09-30)"),
+            (["150000", "TRY", "EUR", "--per", "month", "--on", "2026-10", "--step", "100", "--rates", rates],
+             "150000 TRY a month = 3000 EUR; typed: 3000 EUR (ECB 0.0200, 2026-10-01)"),
+            (["4321", "EUR", "EUR", "--per", "month", "--step", "100"], "4321 EUR a month; typed: 4400 EUR"),
+            (["4321", "EUR", "EUR", "--per", "month"], "4321 EUR a month; typed: 4500 EUR")):
+        code, out, err = fx_run(*argv)
+        if code or out != want:
+            bad.append(f"{' '.join(argv[:8])}: {code} {out!r} {err!r}")
+    for argv, words in ((["150000", "TRY", "EUR", "--per", "month", "--on", "2026-08", "--rates", rates],
+                         "fx: no ECB rate in 2026-08: run it without --on"),
+                        (["1", "TRY", "EUR", "--per", "month", "--on", "Sept"], "--on takes a month, YYYY-MM"),
+                        (["1", "TRY", "EUR", "--per", "month", "--step", "50"], "--step takes 100")):
+        code, out, err = fx_run(*argv)
+        if code != 1 or words not in err or out:
+            bad.append(f"{' '.join(argv[:7])}: {code} {out!r} {err!r}")
+    return bad
+
+
+def text(home, env):
+    """The reader writes its files and types nothing; the card script; the daily check; the fallback handoff; the
+    permission mode; GMAIL_SINCE at setup."""
+    bad = []
+    for rel, words in (("agents/reader.md", ("tools: Read, Write, ToolSearch", "Write only the files your lines name")),
+                       ("references/sites/linkedin-search.md", ("job-card-component-ref-", "c.innerText.split(",
+                                                                 "never typed", "geoId=103350119", "An `account` line",
+                                                                 "geo=` (cleared")),
+                       ("skills/search/SKILL.md", ("logins.py daily", "daily-done")),
+                       ("references/standing-sessions.md", ("does no job-search work", "run.py wake <own id> <its id> delivered",
+                                                            "did not accept", "handoffs/run-<YYYY-MM-DD>.md",
+                                                            "daily sign-in check")),
+                       ("skills/schedule/SKILL.md", ("permission mode", "the same mode is the only route",
+                                                     "does no job-search work")),
+                       ("skills/coordinate/SKILL.md", ("only messages this one", "--calendar <file> --refresh")),
+                       ("RULES/run.md", ("Refresh button",)),
+                       ("references/coordinator-cases.md", ("takes no lock (0.99.0)",)),
+                       ("skills/setup/SKILL.md", ("GMAIL_SINCE=<YYYY-MM-DD>",)),
+                       ("RULES/hiring-steps.md", ("searches.py mail-done", "pending: <id> ...")),
+                       ("skills/prepare/SKILL.md", ("searches.py mail-done",)),
+                       ("skills/setup/SKILL.md", ("current_salary", "preferences.pay.last_salary")),
+                       ("references/filling-session.md", ("get cenk-jobs current_salary", "--on <until> --step 100")),
+                       ("RULES.md", ("current_salary", "never a learning or prose")),
+                       ("skills/coordinate/SKILL.md", ("handoffs: N waiting",)),
+                       ("RULES/run.md", ("daily sign-in check", "logins.py daily-done")),
+                       ("RULES/tools.md", ("daily-done", "<lookup address>"))):
+        with open(os.path.join(PLUGIN, *rel.split("/")), encoding="utf-8") as fh:
+            body = fh.read()
+        bad += [f"{rel}: no {w!r}" for w in words if w not in body]
+    with open(os.path.join(PLUGIN, "references", "sites", "linkedin-search.md"), encoding="utf-8") as fh:
+        body = fh.read()
+    if "typed into" in body or "type the line" in body:
+        bad.append("linkedin-search.md still types a place")
+    return bad
+
+
+if __name__ == "__main__":
+    part, home = sys.argv[1], sys.argv[2]
+    env = os.path.join(home, "job-search.env")
+    bad = {"linkedin": linkedin, "mail": mail, "logins": logins, "handoffs": handoffs, "salary": salary, "fx": fx,
+           "wake": wake, "refresh": refresh, "text": text}[part](home, env)
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+PYEOF
+r990() { SCRIPTS="$S" "$PY" -I -B "$T/r990.py" "$@"; }
+mkhome "$T/h990l" old
+use "$T/h990l"
+check "0.99.0 linkedin: needs geo by a lookup address; the reader's .hand.json; geo= clears; save refuses an id twice or no title" \
+    r990 linkedin "$T/h990l"
+mkhome "$T/h990m" old
+use "$T/h990m"
+check "0.99.0 mail: GMAIL_SINCE empty a WARN and a stderr line; after: the later of it and mail-done's day; pending ids; refusals" \
+    r990 mail "$T/h990m"
+mkhome "$T/h990g" old
+use "$T/h990g"
+check "0.99.0 logins daily: today's site rows; daily-done in/out/blocked in one write, a wrong pair writes nothing; expired is a to-do" \
+    r990 logins "$T/h990g"
+check "0.99.0 run.py turn: the handoffs waiting, never an answer file or a folder; none: no line" r990 handoffs "$T/h990g"
+mkhome "$T/h990w" old
+use "$T/h990w"
+check "0.99.0 run.py wake: the scheduled task only messages the coordinator; refused: a handoff, a Questions item, the mode fix" \
+    r990 wake "$T/h990w"
+mkhome "$T/h990r" old
+use "$T/h990r"
+check "0.99.0 dashboard Refresh: render --refresh publishes the dashboard for its new time; the button and the stamp" \
+    r990 refresh "$T/h990r"
+mkhome "$T/h990p" old
+use "$T/h990p"
+check "0.99.0 current_salary: pay_rule none, last_salary the record's figure or missing; the key; learn names the pay route" \
+    r990 salary "$T/h990p"
+check "0.99.0 fx.py: --on a past month's rate, --step 100 rounds up to a multiple of 100; a month with no rate: one line" \
+    r990 fx "$T/h990p"
+check "0.99.0 text: the reader writes and types nothing, the card script, the daily check, the fallback handoff, the mode" \
+    r990 text "$T/h990g"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

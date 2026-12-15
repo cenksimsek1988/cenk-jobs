@@ -13,10 +13,20 @@ python -I logins.py seen <id> [<id> ...]                   the connectors that a
                                                            state in its history). An id that is no connector
                                                            row: nothing is written, and it is named
 python -I logins.py show [--open]                          one line per login; --open: only the rows that need the
-                                                           person (not connected or signed in, with a job waiting
-                                                           or a connector)
+                                                           person (not connected or signed in, with a job waiting,
+                                                           a connector, or expired: 0.99.0)
 python -I logins.py remove <id>                            remove a row and its history (a wrong or duplicate row);
                                                            refused while a job waits on it
+python -I logins.py daily                                  the daily sign-in check (0.99.0): one line per site row
+                                                           to open today, "<id> | <link>": kind site, signed-in,
+                                                           expired or needs-sign-in, with a link, not checked
+                                                           today; then a count line naming the rows with no link.
+                                                           Writes nothing
+python -I logins.py daily-done <id>=in|out|blocked [...]   what each page showed, in one write, note "daily check":
+                                                           in signed-in; out expired when the row was signed in or
+                                                           expired, else needs-sign-in; blocked (a bot check)
+                                                           blocked. An id that is no site row, or another word:
+                                                           nothing written
 Statuses: connected (a connector that answered), signed-in (a site the person is signed in to), needs-sign-up (no
 account yet: the person creates it), expired (the person was signed in and the session ended: a sign-in page where
 a form was), needs-sign-in, needs-reconnect (a connector that did not answer: there is no "down"; `set <id>
@@ -63,6 +73,7 @@ for stream in (sys.stdout, sys.stderr):
 
 STATUSES = recordlib.vocabulary("logins", "status")
 OK = ("connected", "signed-in")
+DAILY = ("signed-in", "expired", "needs-sign-in")  # the site rows the daily check opens (0.99.0)
 SET_KEYS = ("name", "kind", "fix", "link", "account", "origin")  # the keys set takes (0.68.0): the ones read
 args = sys.argv[1:]
 env_arg = None
@@ -114,8 +125,9 @@ def ref(name, same_site=False):
     return row["id"] if row else name
 
 
-if not args or args[0] not in ("sync", "set", "seen", "show", "remove") or (args[0] == "remove" and len(args) != 2) \
-        or (args[0] == "seen" and len(args) < 2) or (args[0] == "set" and len(args) < 3):
+if not args or args[0] not in ("sync", "set", "seen", "show", "remove", "daily", "daily-done") \
+        or (args[0] == "remove" and len(args) != 2) or (args[0] == "daily" and len(args) != 1) \
+        or (args[0] in ("seen", "daily-done") and len(args) < 2) or (args[0] == "set" and len(args) < 3):
     sys.exit(cli.usage(__doc__, __file__))
 # The tracker and PIPELINE through the store, each read once, at its first use, as each command read them before:
 # sync: an unset or missing TRACKER ends in one line, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
@@ -247,6 +259,35 @@ elif args[0] == "set":
     save(data)
     print(login_id, "->", status)
     print(PAGES_BEHIND)
+elif args[0] == "daily":
+    # 0.99.0: once a day each site the person has or needs a sign-in on, one page each, read only (no click, form or
+    # retry: a bot check must not trip). Seen 14 Dec 2026: a site that signed the person out was found only at a form.
+    due, no_link = [], []
+    for r in data["logins"]:
+        if r.get("kind", "site") != "site" or r.get("status") not in DAILY \
+                or str(r.get("checked") or "")[:10] == now[:10]:
+            continue
+        (due if r.get("link") else no_link).append(r)
+    for r in due:
+        print(f"{r['id']} | {r['link']}")
+    print(f"{len(due)} sites to check today" + (f"; no link, not checked: {', '.join(r['id'] for r in no_link)}"
+                                                 if no_link else ""))
+elif args[0] == "daily-done":
+    seen = []
+    for pair in args[1:]:
+        login_id, eq, word = pair.rpartition("=")
+        row = rows.get(ref(login_id)) if eq else None
+        if word not in ("in", "out", "blocked") or not row or row.get("kind", "site") != "site":
+            sys.exit(f"daily-done takes <site id>=in|out|blocked: got {pair!r}: nothing written")
+        seen.append((login_id, row, word))
+    for login_id, row, word in seen:
+        status = {"in": "signed-in", "blocked": "blocked"}.get(word) or (
+            "expired" if row.get("status") in ("signed-in", "expired") else "needs-sign-in")
+        set_login(rows, row["id"], status, "daily check", [], now)
+        print(login_id, "->", status)
+    data["logins"] = sorted(rows.values(), key=lambda r: (r.get("kind") != "connector", r["id"]))
+    save(data)
+    print(PAGES_BEHIND)
 elif args[0] == "seen":
     ids = list(dict.fromkeys(args[1:]))
     other = [i for i in ids if rows.get(ref(i), {}).get("kind") != "connector"]
@@ -267,8 +308,8 @@ elif args[0] == "seen":
     print(PAGES_BEHIND)
 else:
     for r in data["logins"]:
-        if "--open" in args and (r.get("status") in OK + ("excluded",)
-                                 or not (r.get("kind") == "connector" or r.get("jobs"))):
+        if "--open" in args and (r.get("status") in OK + ("excluded",) or not (
+                r.get("kind") == "connector" or r.get("jobs") or r.get("status") == "expired")):
             continue
         print(f"{r['id']:32} {r.get('kind') or '':9} {r.get('status') or '-':15} {len(r.get('jobs') or [])} jobs  "
               f"{str(r.get('note') or '')[:60]}")

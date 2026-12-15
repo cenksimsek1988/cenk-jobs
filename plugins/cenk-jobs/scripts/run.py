@@ -3,13 +3,8 @@ finish take or refresh that session's lock (sessions.py lock); turn only reads a
 plugin's scripts as they are, as subprocesses on the same env file, and prints only the lines that need action. It
 writes no record itself: every write is the called script's.
 
-python -I run.py start <session id> by-hand|scheduled [--coordinator <its session id>]
-    a run's start. 0.94.0, --coordinator (scheduled only): the run is a waker. The person's coordinator session is
-    open (the app lists it, not archived, and the run's message to it was delivered), so the run takes no lock and
-    becomes no coordinator: after the open-run check it logs "run started" as the coordinator's ("scheduled; waker
-    <its own id>") and prints "run
-    started 19:02 (scheduled, waker of local_cd34)" and the wake line (below); it then wakes the standing sessions
-    and ends; that coordinator runs checks and finish when Search's report comes. Its own id given: refused, exit 1. A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
+python -I run.py start <session id> by-hand|scheduled
+    a run's start, in the coordinator's session (0.99.0: never in the scheduled task's: run.py wake). A main folder that does not exist (a Drive drop) is looked for every 5 s, 120 s at most
     (RUN_PY_WAIT=<seconds> replaces the limit), with one line when the wait begins ("the main folder is not there
     (~/jobs): looking every 5 s, 120 s at most"): back, the run starts and logs the problem ("the main folder was not
     there for 55 s"); still gone, "the main folder is not there (~/jobs) after 120 s: no run started", exit 1. A
@@ -30,7 +25,7 @@ python -I run.py start <session id> by-hand|scheduled [--coordinator <its sessio
     APPLY, and for auto APPLY_FITS ("high fits", or "high and normal fits") and "sent alone" ("sent after your yes"
     when ASK_FIRST holds send). A part no script gives is left out (no status line file: no "plan used"). An open run
     of 6 hours or more is logged "run stopped" first, and the line ends with "; the run of 2026-11-28 19:02 had no end
-    row: logged stopped". Every start, a waker's too, then prints the wake line (0.97.0, sessions.py role): "wake:
+    row: logged stopped". Every start then prints the wake line (0.97.0, sessions.py role): "wake:
     mail local_ab12; search none: report to <the coordinator> (...)": one message to each id, a role none done here.
 python -I run.py checks <session id>
     first (0.86.0) track.py no-answer --apply, logged as the step "no answer" ("2 moved"): each line of a job it moved
@@ -61,7 +56,8 @@ python -I run.py checks <session id>
     step up in the calendar by its link and record its event's id (track.py step J7 set 1 event=<event id>), else
     create the event'. A row whose step has its event since, or is closed, is cleared at the next checks.
 python -I run.py turn <session id>
-    the start of a turn the person started: at most four lines, then the check lines. It only reads: no lock is
+    the start of a turn the person started: at most five lines (handoffs: only when one waits, 0.99.0), then the
+    check lines. It only reads: no lock is
     taken or refreshed (the id is not used), no row is logged.
     "run: <the line of usage.py run-due>". Example: "run: not due: today's run is at 19:00".
     "context: 140k since 2026-11-29: keep", from one read of the coordinator's transcript (cost.py's own finder,
@@ -105,7 +101,7 @@ python -I run.py prompt [<file>] [--session <session id>]
     the scheduled task's one line (/cenk-jobs:schedule); with the task's prompt file: "prompt: the plugin's line",
     or "prompt: another prompt" (its front matter aside). With --session (0.88.0), the run's start: another prompt
     is one problem row (step start) naming the write actions the plugin's line names that its text lacks ("the
-    scheduled task's text is not the plugin's line; it holds back: title, messages, ..."), its fix the Questions
+    scheduled task's text is not the plugin's line; it holds back: messages, records, ..."), its fix the Questions
     page's answer or a paste of this line, and the question on the Questions page (run.py held's way), its command
     printed: "asked: questions.py add general ... -> Questions page: q-...". The plugin's line clears that row. A
     file that cannot be read: "prompt: task.md is not readable (FileNotFoundError)", exit 1; with --session that row
@@ -127,6 +123,14 @@ python -I run.py held <session id> <kind> "<the action held>" why="<cause>" [job
     120, question 200) is refused before any write, exit 1; a place that cannot be written is a FAILED line and the
     row's do says so (exit 0, as run.py's other FAILED lines). Example: run.py held local_ab12 "shared list" "ask
     about Acme's defence finding" why="a scheduled run" employer=Acme question="Allow Acme, or exclude?".
+python -I run.py wake <session id> <coordinator id|none> delivered|refused ["<what the app said>"]
+    0.99.0 (Cenk, 15 Dec 2026: the scheduled job does no job-search work; it only messages the coordinator, which
+    starts today's run and its sessions): what the scheduled task's session did. delivered: one usage row, step wake
+    ok, "message to <id>: it starts today's run", and "woke <id>: ..."; nothing else runs here. refused (no
+    coordinator found, or the app did not deliver or accept the message): the fallback the coordinator sees unasked:
+    handoffs/run-<YYYY-MM-DD>.md (a "log wake failed" line and done; the handoff check records it), one Questions
+    page item for the person ("open your job-search coordinator"), and the fix: the scheduled task in the permission
+    mode of the job-search sessions (a session in another mode holds or refuses a message). No lock, no run row.
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -172,24 +176,16 @@ RESULTS = ("ok", "failed", "stopped")
 WORDS = {"start": 3, "checks": 2, "turn": 2, "finish": 3}  # a command: how many words its call holds
 WAIT, LOOK = 120, 5  # seconds run.py start waits for a main folder that is not there, and between two looks
 # The scheduled task's prompt (0.82.0): the app lets a scheduled run take a write action only when the task's text
-# asks for it, so the line names each one the coordinate skill and its rules take. Kept here only.
+# asks for it, so the line names each one its session takes: since 0.99.0 the wake alone (the coordinator, a session
+# of the person's, does the run). Kept here only.
 # Each write action, (its short name in a problem row, its words in the line): one list for the line and for what
 # another prompt holds back (0.88.0, run.py prompt --session).
-ACTIONS = (("records", "writing the job-search records, the dashboard and the Questions page through the plugin's "
-                       "scripts"),
-           ("hand-offs, lessons", "writing and removing the hand-off files, and the lesson lines in plugin-lessons.md"),
-           ("schedule keys", "correcting SEARCH_TIME and SEARCH_DAYS in job-search.env to the task's schedule"),
-           ("title", "naming this session"),
-           ("messages", "sending a message to this main folder's job-search sessions, and archiving them"),
-           ("calendar", "creating and changing calendar events for hiring steps, and deleting a calendar event after "
-                        "the person's yes"),
-           ("prompt", "replacing this task's prompt with the plugin's line after their yes"),
-           ("drafts", "drafting emails for the person to send"),
-           ("urgent notices", "notifying the person of urgent steps"),
-           ("applications", "sending applications through its applier agents as the apply choices say"),
-           ("report", "the run's report with its problems"))
-PROMPT = ("Run /cenk-jobs:coordinate for today's run. This task asks for each action that skill and its rules name, "
-          "as they say it: " + "; ".join(words for _, words in ACTIONS[:-1]) + f"; and {ACTIONS[-1][1]}.")
+ACTIONS = (("messages", "sending one message to this main folder's job-search coordinator"),
+           ("records", "writing the usage log and one Questions page item through the plugin's scripts"),
+           ("hand-offs", "writing a hand-off file when the coordinator does not take the message"))
+PROMPT = ("Run /cenk-jobs:schedule for today's wake: the job-search coordinator runs the day's search, this session "
+          "only messages it. This task asks for each action that skill names, as it says it: "
+          + "; ".join(words for _, words in ACTIONS[:-1]) + f"; and {ACTIONS[-1][1]}.")
 PROMPT_KEY = "start: prompt"  # the problem row of another prompt; the plugin's line clears it
 # The step a FAILED line's problem is logged under; force: after the end row; held: the lines met before a start's
 # own row (None outside start); lock: what lock() saw ("held", "refused" by another coordinator, "failed").
@@ -400,32 +396,44 @@ def home_env(env_arg):
         time.sleep(min(LOOK, limit - waited))
 
 
-def wake(env, sid, coordinator, waited=0):
-    """0.94.0: the scheduled run as a waker (start --coordinator): no lock, no coordinator role. The open-run check
-    and the start row under the usage log's OS lock, as start's; nothing else runs (the coordinator's checks do).
-    The start row is the coordinator's (its session), the waker named in the note: the problems the coordinator and
-    the standing sessions log are its run's."""
-    with recordlib.locked(env, variants.usage_log(env)):
-        try:
-            again = last_run(env)
-        except (OSError, ValueError) as problem:
-            print(unreadable(problem) + ": no run started")
+def wake(env, sid, coordinator, outcome, said=""):
+    """run.py wake (0.99.0): the scheduled task's whole work. delivered: its row. refused: the handoff file, the
+    Questions page item and the fix, so the coordinator and the person see it without being asked (seen 14 Dec 2026:
+    a run in auto mode reached no session, and its report reached the coordinator only when the person asked)."""
+    if outcome == "delivered":
+        if not logged(env, sid, "wake", "ok", f"message to {coordinator}: it starts today's run"):
             return 1
-        began = moment(again.get("time")) if again and again.get("result") == "started" else None
-        if began and datetime.datetime.now() - began < datetime.timedelta(hours=RUN_HOURS):
-            print(f"a run started {began:%Y-%m-%d %H:%M} has no end row (under {RUN_HOURS} hours ago): no new run "
-                  "started")
-            return 2
-        closed = bool(began) and logged(env, sid, "run", "stopped", "no end row: closed by the next start")
-        if not logged(env, coordinator, "run", "started", f"{HOW['scheduled']}; waker {sid}"):
-            return 1
-    if waited:  # as start's: the Drive drop came back
-        note_problem(env, "run", f"the main folder was not there for {max(waited, 1):.0f} s",
-                     "keep Google Drive for desktop running and signed in while a run is due")
-    print(f"run started {datetime.datetime.now():%H:%M} (scheduled, waker of {coordinator})"
-          + ("; the last run had no end row: logged stopped" if closed else ""))
-    print(wake_line(env, coordinator))
-    return 0
+        print(f"woke {coordinator}: it starts today's run and its sessions; this session does nothing else")
+        return 0
+    day = datetime.date.today().isoformat()
+    why = " ".join(str(said).replace('"', "'").split())[:160] or ("no coordinator found" if coordinator == "none"
+                                                                  else "not delivered")
+    logged(env, sid, "wake", "failed", f"{coordinator}: {why}")  # its FAILED line when the log cannot be written
+    what = ("the scheduled run found no coordinator" if coordinator == "none"
+            else f"the scheduled run's message was not taken by the coordinator ({coordinator}: {why})")
+    folder = os.path.join(env.home, "handoffs")
+    path = os.path.join(folder, f"run-{day}.md")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        if not os.path.exists(path):  # a second wake the same day keeps the first file
+            recordlib.write_file(path, f'log wake failed "{what}: start today\'s run"\ndone\n')
+        wrote = recordlib.shown(env, path)
+    except OSError as fault:
+        wrote = ""
+        print(f"FAILED handoff: not written ({type(fault).__name__}: {fault}): {recordlib.shown(env, path)}")
+    question = ("Today's scheduled run " + ("found no job-search coordinator" if coordinator == "none" else
+                "was not taken by your job-search coordinator") + ": open it and say: run my job search now.")
+    detail = (f"{why}. A message the session did not accept: give the scheduled task the permission mode of your "
+              "job-search sessions (the app's Scheduled tasks).")
+    where, fault = place(env, "", "", question, detail, "done:Done|skip:Skip today")
+    print(f"not woken: {coordinator} ({why}): " + "; ".join(x for x in (
+        wrote and f"handoff {wrote}", where or f"not asked ({fault})") if x))
+    print(f"fix: {WAKE_FIX}")
+    return 0 if wrote or where else 1  # neither place written: nobody sees the lost day
+
+
+WAKE_FIX = ("the scheduled task in the permission mode of the job-search sessions (the person sets it in the app's "
+            "Scheduled tasks; the plugin cannot)")
 
 
 def wake_line(env, report_to):
@@ -440,12 +448,10 @@ def wake_line(env, report_to):
             "do that step in this session)")
 
 
-def start(env, sid, how, waited=0, coordinator=""):
+def start(env, sid, how, waited=0):
     # The usage log first, before any lock: a log nobody can read (a folder), or a run that is still going, starts
     # nothing. It is read without its unreadable lines; they are moved out below, under the lock. Then the lock, one
     # step (sessions.py: of the starts of two sessions in the same moment one goes on, the other is refused).
-    if coordinator:
-        return wake(env, sid, coordinator, waited)
     NOW["held"] = []  # the FAILED lines met before this start's own row
     try:
         last = last_run(env)
@@ -699,6 +705,30 @@ def context_line(env):
             + (f" ({round(spent[0] / 1000)}k W a call; fresh {round(spent[1] / 1000)}k)" if spent else ""))
 
 
+OWN_STATE = "job-search-coordinator.md"  # records.py state --write's file: the coordinator's own
+
+
+def handoffs_line(env):
+    """0.99.0: the handoffs waiting in the main folder (handoffs/*.md, never a *.answer.md or a subfolder), so the
+    coordinator's next turn records a report it did not accept (seen 14 Dec 2026: a scheduled run's report reached it
+    only when the person asked). Example: "handoffs: 2 waiting (run-2026-12-14, search-2026-12-14): the handoff
+    check records them (references/handoff.md)"; none waiting: "" (no line). The coordinator's own state file
+    (records.py state --write: job-search-coordinator.md, written at every finish) is for a new coordinator, never
+    waiting."""
+    folder = os.path.join(env.home, "handoffs")
+    try:
+        names = sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".md") and not n.endswith(".answer.md")
+                       and n != OWN_STATE and os.path.isfile(os.path.join(folder, n)))
+    except FileNotFoundError:  # no folder yet: none waits
+        names = []
+    except OSError as problem:  # a folder nobody can read (Drive offline) may hold one: said, never "none"
+        return f"handoffs: unreadable ({type(problem).__name__}): {folder.replace(os.sep, '/')}"
+    if not names:
+        return ""
+    return (f"handoffs: {len(names)} waiting ({', '.join(names)}): the handoff check records them "
+            "(references/handoff.md)")
+
+
 def turn(env):
     res = call(env, "usage.py", "run-due")
     if res.returncode or not lines_of(res):
@@ -709,6 +739,9 @@ def turn(env):
         print(context_line(env))
     except Exception as problem:  # noqa: BLE001  (a transcript nobody can read: the turn's other lines still come)
         print(f"FAILED cost.py context: {type(problem).__name__}")
+    waiting = handoffs_line(env)
+    if waiting:
+        print(waiting)
     res = call(env, "export_dashboard.py", "--check")
     out = lines_of(res)
     count = COUNT.fullmatch(out[-1]) if out else None
@@ -1082,23 +1115,17 @@ def main():
         if begun and begun.get("session") and begun["session"] != args[1]:
             print(f"the open run is {begun['session']}'s, not {args[1]}'s: logged in it all the same, by {args[1]}")
         sys.exit(0)
-    coordinator = ""
-    if args[:1] == ["start"] and "--coordinator" in args:  # 0.94.0: the run as a waker
-        i = args.index("--coordinator")
-        coordinator = args[i + 1] if i + 1 < len(args) else ""
-        del args[i:i + 2]
-        if not coordinator or coordinator.startswith("-") or args[2:3] != ["scheduled"]:
-            sys.exit(cli.usage(__doc__, __file__))
-        if coordinator == args[1]:
-            sys.exit("--coordinator names another session: the run's own id makes it the coordinator (no "
-                     "--coordinator)")
+    if args[:1] == ["wake"] and len(args) in (4, 5) and all(a and not a.startswith("-") for a in args[1:3]) \
+            and args[3] in ("delivered", "refused") and args[1] != args[2] \
+            and not (args[2] == "none" and args[3] == "delivered"):
+        sys.exit(wake(jsenv.load(env_arg, __file__), args[1], args[2], args[3], args[4] if len(args) == 5 else ""))
     if not args or WORDS.get(args[0]) != len(args) or not args[1] or args[1].startswith("-") \
             or (args[0] == "start" and args[2] not in HOW) or (args[0] == "finish" and args[2] not in RESULTS):
         sys.exit(cli.usage(__doc__, __file__))
     cmd, sid = args[0], args[1]
     if cmd == "start":
         env, waited = home_env(env_arg)
-        sys.exit(start(env, sid, args[2], waited, coordinator))
+        sys.exit(start(env, sid, args[2], waited))
     env = jsenv.load(env_arg, __file__)
     if cmd == "checks":
         sys.exit(checks(env, sid))

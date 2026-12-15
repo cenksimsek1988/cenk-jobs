@@ -35,6 +35,9 @@ by step. Read each page in Chrome with `find` or `read_page` (`max_chars` 5000; 
   - Ask how they want to be referred to, and save it: `set person.pronouns`.
 - The main folder: ask where it should be, suggesting `<cenk folder>/jobs/` (the cenk folder: `profilelib.py home`),
   then `init_career_folder.py "<main folder>"`. Say where it was created. An existing main folder stays where it is.
+- Ask from which date the mail step reads job-search mail, and set `GMAIL_SINCE=<YYYY-MM-DD>` in `job-search.env`
+  (0.99.0): empty, the first check reads every matching mail of any age, later ones from the last completed check;
+  a WARN of the setup check. Example: the day the person last cleared their job mail.
 - Fill `LETTER_TITLE`, the accounts and `PHOTO` in `job-search.env` with the person. The name and contact line on
   letters come from the profile (`person.name`, `location`, `phone`, `email`, `links.linkedin`): set the missing ones;
   `CONTACT_LINE` in `job-search.env` only when the person wants another wording.
@@ -56,6 +59,11 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   place. ID numbers never.
 - Your pay expectation on a job site's own profile (Indeed, MyGreenhouse): only with `pay_on_profiles` on. Example:
   `profilelib.py set settings.cenk-jobs.pay_on_profiles true --common --yes`, after your yes.
+- A form's current-salary field (0.99.0): `current_salary`, `pay_rule` (default: the pay rule's figure) or
+  `last_salary` (your last salary in the role that ended, converted to the field's currency and period). With
+  `last_salary`, the figure goes into the master record: `career_view.py set preferences.pay.last_salary
+  '{"amount": 5000, "currency": "EUR", "per": "month", "gross": true, "until": "2026-09"}' --new-key`, after your
+  yes. Example: `profilelib.py set settings.cenk-jobs.current_salary last_salary --common --yes`.
 - Forms reach you by email and phone (`contact.allowed_channels`, `contact.preferred_channel`); an address for this
   job search only (a work mail, WhatsApp) goes into its own folder's settings with `--here`.
 - Your permissions in one go: `profilelib.py full --common` lists them (drafting essays, guarded items, the
@@ -73,7 +81,7 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   Questions page; `cenk-jobs/Read` (`GMAIL_READ_LABEL`) when it needs nothing. Create all three labels once the
   defaults are accepted. A mail with none was never read by Claude: say the Gmail search that lists them,
   `searches.py mail-query` (0.98.0: the three labels, the keywords, alert subjects, each saved alert row's sender
-  and each login site's domain). Example: `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR
+  and each login site's domain), without its `after:` (0.99.0: the run's query starts at the last completed check). Example: `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR
   ... OR from:jobalerts-noreply@linkedin.com)`; without `-from:me` it lists your own sent mails and drafts too.
 - Your two private pages, "cenk-jobs · Job applications" (the dashboard) and "cenk-jobs · Questions for you", are
   pinned to your claude.ai sidebar, so each is one click away.

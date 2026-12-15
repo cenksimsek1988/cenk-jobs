@@ -51,7 +51,7 @@ python -I sessions.py lock <session id> [--wait <min>]  before a coordinator wri
                                                         is taken over and named.
                                                         --wait: one try a minute until it is taken (exit 0) or the
                                                         minutes are over (exit 1), the refusal printed once; a
-                                                        scheduled run's takeover runs it in the background
+                                                        a coordinator refused the lock runs it in the background
 python -I sessions.py unlock <session id>               at the end of the run: frees its own lock
 Two coordinators in one main folder write the same records (seen: two of them wrote the tracker for two and a half
 hours). Example: `sessions.py lock local_ab12` prints "lock: local_ab12" or "another coordinator holds the lock:

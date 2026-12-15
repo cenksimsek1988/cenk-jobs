@@ -1,6 +1,6 @@
 # Standing sessions: Mail, Search and Apply
 
-Read by the coordinator (/cenk-jobs:coordinate) at their set-up and at each report, by the scheduled run
+Read by the coordinator (/cenk-jobs:coordinate) at their set-up and at each report, by the scheduled task's session
 (/cenk-jobs:schedule) at its start, and by each standing session at each turn. `RULES.md` wins over this file.
 Since 0.94.0.
 
@@ -19,33 +19,43 @@ Since 0.94.0.
 
 ## The daily run
 
+The scheduled task's session does no job-search work: no mail, no search, no form (Cenk, 15 Dec 2026). It only
+messages the coordinator, which starts the run and wakes Mail, Search and Apply, as when the person asks.
+
 1. `sessions.py role coordinator`: the person's coordinator, by id, any title (0.94.1). `list_sessions` (archived
    included): that id, not archived, not itself; none recorded: the session titled "Job search coordinator", not
-   archived, not itself. Found: one message to it, "Today's run: waking Mail and Search; their reports come to you."
-2. That message delivered: `run.py start <own id> scheduled --coordinator <its id>`: no lock, no coordinator role.
-   Not found or not delivered: `run.py start <own id> scheduled` (no `--coordinator`), and the run is the day's
-   coordinator as before 0.94.0 (/cenk-jobs:coordinate); it wakes the standing sessions the same way, itself as
-   the report address. It takes the title "Job search coordinator" and records its own id (`sessions.py set <own
-   id> role=coordinator`) only when none is recorded or the list shows the recorded one archived; else (a message
-   not delivered) it keeps the task's title ("Job search: weekday run"), never a row: never over the person's open
-   coordinator.
-3. `sessions.py role mail`, `search`, `apply`: each id, or `none`. Then one message each to Mail ("Today's mail
-   step; your digest to <coordinator id>") and Search ("Today's run: search, screen, plan; report to <coordinator
-   id>"). Apply is woken by the coordinator after Search's report.
-4. A standing session gone (role `none`, archived in the list, or the message not delivered): the run does that
-   step itself (the mail step, or the search, screen and plan), sends its digest or report to the coordinator, and
-   puts a card for the person in Do now: `run.py held <own id> session "recreate the Search session"
-   why="standing session gone"`. Never an apply: the run fills no form.
-5. `cost.py context`: the coordinator's and each standing session's context. A line over the limit ("hand off",
+   archived, not itself. Found: one message to it, "Today's scheduled run: start it (run.py start <your id>
+   scheduled) and wake Mail and Search."
+2. Delivered, or queued behind that session's own work (not held for its person):
+   `run.py wake <own id> <its id> delivered`, and the session ends. Example: `woke local_cd34: it starts today's
+   run and its sessions; this session does nothing else`.
+3. Not found, not delivered, held or refused: `run.py wake <own id> <its id|none> refused "<what the app said>"`.
+   It writes `handoffs/run-<YYYY-MM-DD>.md`, which the coordinator's next `run.py turn` names (`handoffs: 1 waiting
+   (run-2026-12-15)`) and its handoff check records, and one Questions page item, "open your job-search
+   coordinator", so the person sees it unasked; then the session ends. It takes no lock, no title and no role.
+   A held or refused message is a session in another permission mode (the app holds such a message for that
+   session's person, or refuses it): the fix, `run.py wake`'s `fix:` line, is the task's permission mode equal to
+   the job-search sessions', set by the person in the app's Scheduled tasks; the plugin never sets it.
+4. The coordinator, on that message: `run.py start <own id> scheduled`, then its `wake:` line: one message to Mail
+   ("Today's mail step; your digest to <coordinator id>") and one to Search ("Today's run: search, screen, plan;
+   report to <coordinator id>"). Search starts with the daily sign-in check (/cenk-jobs:search, step 2). Apply is
+   woken after Search's report.
+5. A standing session gone (role `none`, archived in the list, or the message not delivered): the coordinator does
+   that step itself (the mail step, or the search, screen and plan), and puts a card for the person in Do now:
+   `run.py held <own id> session "recreate the Search session" why="standing session gone"` (a turn a message
+   started starts no session). A message a standing session did not accept: one problem row, `run.py problem <own
+   id> wake "search did not accept the run's message" do="give the job-search sessions one permission mode"`.
+   A digest or report the coordinator did not accept: Mail or Search writes it as a handoff,
+   `handoffs/mail-<YYYY-MM-DD>.md` or `search-<YYYY-MM-DD>.md` (references/handoff.md's lines); the coordinator's
+   next `run.py turn` names it.
+6. `cost.py context`: the coordinator's and each standing session's context. A line over the limit ("hand off",
    "over"): one problem row, `run.py problem <own id> context "search context 260k: over" do="say /compact in
    that session, or recreate it"`. Never blocks, never asks the person to type anything.
-6. The waker ends there, with no `run.py finish`: the coordinator runs `run.py checks` and `run.py finish` with its
-   own id (below), so the run's problems are logged in this run.
 
 ## The coordinator's turns
 
-- A run the coordinator starts itself (the person's word, or a message, with no waker today): `run.py start <own
-  id> by-hand` first, then the messages of step 3 above to the ids its `wake:` line names (Mail and Search),
+- A run the coordinator starts itself (the person's word, or the scheduled task's message): `run.py start <own
+  id> by-hand|scheduled` first, then the messages of step 4 above to the ids its `wake:` line names (Mail and Search),
   itself as the report address (0.95.0; seen 11 Dec: with no
   start row a held action logged no problem). Example: `run started 10:14 (by hand); ...`, then "Today's run:
   search, screen, plan; report to <own id>".
@@ -82,6 +92,8 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 - The digest: one message per run to the coordinator: one line per `draft` task (id, company, kind), then the
   counts of what Mail recorded itself. Example: `t-acme-asks-for-slots | Acme | slots`, `recorded: 2 receipts, 1
   rejection, 3 read`.
+- Mail's check: `searches.py mail-query` (its `pending:` ids read by id), and at its end `searches.py mail-done
+  <the day it started> <the ids left unlabelled>` (0.99.0).
 - Mail reads LinkedIn messages in Chrome: its tabs follow `chrome.md`, "Tabs".
 - Apply's two reads stay Apply's (a code within 15 minutes of its Submit; the confirmation search before a refill);
   Search's alert rows stay Search's.

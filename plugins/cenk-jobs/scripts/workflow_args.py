@@ -169,6 +169,36 @@ def draft_answers(env):
         return False
 
 
+def current_salary(env):
+    """0.99.0 (Cenk, 15 Dec 2026: the latest figure before the role ended is the most recent one an employer can
+    have): what a form's current-salary field gets, by the setting current_salary. None: pay_rule (the pay rule's
+    figure, as before), also when the setting cannot be read (said on stderr). The record's
+    preferences.pay.last_salary {amount, currency, per, gross, until}: last_salary. "missing": last_salary with no such
+    figure, so the field goes into needs; until (YYYY-MM) when the record holds one: fx.py --on takes that month's
+    rate. Example: {"amount": 5000, "currency": "EUR", "per": "month", "gross": true, "until": "2026-09"}."""
+    try:
+        import profilelib as pl
+        if pl.setting(pl.load(env), "cenk-jobs", "current_salary") != "last_salary":
+            return None
+    except Exception as problem:  # noqa: BLE001 - no readable profile or setting: the pay rule, said on stderr
+        print(f"current_salary not read ({problem}): the pay rule's figure for this run", file=sys.stderr)
+        return None
+    import careerlib
+    try:
+        last = ((careerlib.record(env).get("preferences") or {}).get("pay") or {}).get("last_salary")
+    except Exception as problem:  # noqa: BLE001 - a record that cannot be read: no figure, said on stderr
+        print(f"current_salary: the master record not read ({type(problem).__name__}): the field goes into needs",
+              file=sys.stderr)
+        last = None
+    amount = last.get("amount") if isinstance(last, dict) else None
+    if not (isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0
+            and re.fullmatch(r"[A-Z]{3}", str(last.get("currency") or "")) and last.get("per") in paylib.PERIODS):
+        return "missing"
+    until = str(last.get("until") or "")
+    return {k: last[k] for k in ("amount", "currency", "per", "gross") if k in last} | (
+        {"until": until} if re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", until) else {})
+
+
 def cascade_args(env, found, passed, fit):
     """The model stages' args (0.89.0, A.cascade): each posting of an employer the run passes (not screen_only) as
     {id, company, title, date, location (its label and its text's location lines), place "unclear" (the collector's
@@ -413,7 +443,8 @@ def main():
         "rulesFile": slash(rules_file), "employerRules": compact, "known": known,
         "cvs": cvs, "order": (run(env, "variants.py", "order").split() or ["employer-first"])[0],
         "models": json.loads(run(env, "variants.py", "models") or "{}"),
-        "draftAnswers": draft_answers(env), **choices.workflow_args(env), "companies": passed,
+        "draftAnswers": draft_answers(env), "currentSalary": current_salary(env), **choices.workflow_args(env),
+        "companies": passed,
     }
     clues = env.path("FIT_CLUES") if env.get("FIT_CLUES") else os.path.join(env.home, "apply", "fit-clues.md")
     if os.path.isfile(clues):
