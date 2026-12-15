@@ -57,7 +57,7 @@ python -I run.py checks <session id>
     create the event'. A row whose step has its event since, or is closed, is cleared at the next checks.
 python -I run.py turn <session id>
     the start of a turn the person started: at most five lines (handoffs: only when one waits, 0.99.0), then the
-    check lines. It only reads: no lock is
+    check lines, then a requests line with DASHBOARD_URL (0.100.0). It only reads: no lock is
     taken or refreshed (the id is not used), no row is logged.
     "run: <the line of usage.py run-due>". Example: "run: not due: today's run is at 19:00".
     "context: 140k since 2026-11-29: keep", from one read of the coordinator's transcript (cost.py's own finder,
@@ -65,6 +65,9 @@ python -I run.py turn <session id>
     14k)": the median W of that transcript's last 10 requests and of its first 10 (W as token_report.py counts
     it), left out when it holds no request. No transcript with the coordinator's title: "context: no coordinator
     transcript".
+    "requests: read_comments slug=<DASHBOARD_URL>: the open "Dashboard: please refresh this page." threads together
+    are one refresh, each replied to and resolved" (0.100.0: a page wakes no local session, so its Refresh request
+    waits there).
     "pages: current", or "pages: behind (dashboard page: behind the records; Questions page: 2 file(s))" (a
     Questions page never built: "Questions page: no build record"; 0.96.0, a dashboard not rendered by pages.py yet:
     "dashboard page: not a 0.96.0 page yet"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
@@ -706,6 +709,7 @@ def context_line(env):
 
 
 OWN_STATE = "job-search-coordinator.md"  # records.py state --write's file: the coordinator's own
+REFRESH_ASK = "Dashboard: please refresh this page."  # the dashboard's Refresh request (templates/dashboard)
 
 
 def handoffs_line(env):
@@ -763,6 +767,9 @@ def turn(env):
     for ln in out[:-1]:
         if not ln.startswith(skipped):
             print(no_pay(ln))
+    if env.get("DASHBOARD_URL"):  # 0.100.0: a page wakes no local session; its Refresh request waits as a comment
+        print(f"requests: read_comments slug={env.get('DASHBOARD_URL')}: the open \"{REFRESH_ASK}\" threads together "
+              "are one refresh, each replied to and resolved")
     return 0
 
 

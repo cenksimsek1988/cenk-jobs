@@ -166,7 +166,8 @@ folder>/job-search.env"`.
   files 58 before, 58 after; folder keys 16 (2 archived)`.
 - `pages.py render <out dir> [--calendar <file>] [--refresh]`: both pages from the records, one `publish:` or
   `unchanged:` line each (`--refresh`, the dashboard's Refresh button: the dashboard published for its new
-  time); `pages.py published <out dir> <page>... [url=<link>]` after a publish (RULES/run.md, "Dashboard").
+  time), and a `declare:` line for a page whose capabilities are not yet declared (0.100.0); `pages.py published
+  <out dir> <page>... [url=<link>]` after a publish and its declare (RULES/run.md, "Dashboard").
 - `export_dashboard.py`: the dashboard's data files and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
   line every time; `--check --all`: every one; `--calendar <file>`: the calendar tool's answer as

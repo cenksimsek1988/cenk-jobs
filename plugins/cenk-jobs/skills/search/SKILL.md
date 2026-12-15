@@ -125,7 +125,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    `skipped` with its reason, each model-stage drop the result names too, a waiting job keeps its answers, an apply
    `pending`; its `script check` lines are reported only and change no job: the review agent reviewed each one;
    many single changes by hand go in one `track.py set --file`; it logs the run's funnel row and prints the counts
-   per grade and this run's jobs only, `--all` every pending job), `variants.py funnel <the workflow's result>` (after
+   per grade and this run's jobs only, `--all` every pending job; each `ask:` line it prints, a skill's years the
+   record lacks, is run as printed, so the person answers before the application, 0.100.0),
+   `variants.py funnel <the workflow's result>` (after
    that row it writes nothing: never a second row; it logs the model stages' rows, `cascade rows logged: b-model,
    c-model, d, e`; a `cascade` problem names a stage a to d that dropped over 80% for one reason: check that stage's
    rule on its examples), and `employer.py recheck-running` (RULES/employers.md, "Running applications").

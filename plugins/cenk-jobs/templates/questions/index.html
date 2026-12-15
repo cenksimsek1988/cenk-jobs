@@ -172,7 +172,7 @@ textarea { min-height: 7rem; resize: vertical; }
     $('send-hint').textContent = message || (
       sendState === 'available' ? (n ? 'Your main session writes them into your records now; a note appears under each.'
         : 'No new answers since Claude last handled this page.')
-      : sendState === 'no_session' ? 'No Claude session is watching this page right now. Open your main job-search session, or Claude handles your answers at the daily run.'
+      : sendState === 'no_session' ? 'No Claude session is listening right now: say "read my answers" in your main job-search session, or Claude handles them at the daily run.'
       : 'Sending is off in this view: Claude handles your answers at the daily run, or tell Claude in your main session.');
   }
 

@@ -51,11 +51,18 @@ python -I records.py apply <file|-> [--session <id>] [--check]
                                                                      is printed
     fact <key>=<value>                                               career_view.py set, when the master record
                                                                      holds the key; else printed: "fact <key>=
-                                                                     <value>: no such key -> career_view.py set
-                                                                     <key> ... --new-key". A profile key (person.,
-                                                                     private., contacts.) takes no value and is
-                                                                     only printed: "fact person.phone: the profile
+                                                                     <value>: no such key -> new-fact <key>=..."
+                                                                     for a form_answers.<key>, "-> career_view.py
+                                                                     set <key> ... --new-key" for any other. The
+                                                                     value is the rest of the line, spaces kept
+                                                                     (0.100.0). A profile key (person., private.,
+                                                                     contacts.) takes no value and is only
+                                                                     printed: "fact person.phone: the profile
                                                                      holds it"
+    new-fact form_answers.<key>=<value>                              career_view.py set ... --new-key (0.100.0): a
+                                                                     new answer key, the coordinator's; a key
+                                                                     held is refused (a fact line changes it), and
+                                                                     so is <skill>_years: years are years_<skill>
     learn "<fact>" [source=<name>]                                   career_view.py learn (0.95.0): a career fact
                                                                      with no key of its own, to the master record's
                                                                      learnings; its source the hand-off's name, else
@@ -644,6 +651,7 @@ FORMS = {  # an action and its line, as a refusal shows it
     "log": 'log <step> <result> ["<note>"] [variant=<name>] [session=<id>]',
     "question": 'question fact|job|decision|general "<text>" [key=value ...]',
     "fact": "fact <key>=<value>",
+    "new-fact": "new-fact form_answers.<key>=<value>",
     "learn": 'learn "<fact>" [source=<name>]',
     "held": 'held <job id> "<tab title>" <link> draft=yes|no',
     "draft": "draft <job id> thread=<thread id> reply|withdrawal|application",
@@ -736,11 +744,20 @@ def line_fault(words, known):
         return next((job(i[4:]) for i in a[2:] if i.startswith("job=") and job(i[4:])), "")
     if action == "fact":
         key, eq, value = (a[0] if len(a) == 1 else "").partition("=")
-        if not key or "" in key.split("."):
+        if not key or "" in key.split(".") or any(c.isspace() for c in key):  # a key never holds a space (0.100.0)
             return form
         if key.split(".")[0] in PROFILE_KEYS:  # never echoed with its value
             return f"fact {key}: a profile key takes no value here (profilelib.py set writes it)" if eq else ""
         return "" if value.strip() else form
+    if action == "new-fact":  # 0.100.0: a new answer key, the only new key a line makes
+        key, eq, value = (a[0] if len(a) == 1 else "").partition("=")
+        names = key.split(".")
+        if not (eq and value.strip() and len(names) == 2 and names[0] == "form_answers"
+                and re.fullmatch(r"[a-z][a-z0-9_]*", names[1])):
+            return form
+        if names[1].endswith("_years"):
+            return f"years are years_<skill>: form_answers.years_{names[1][:-len('_years')]}"
+        return ""
     if action == "learn":  # 0.95.0: a career fact with no key of its own
         if not a or not a[0].strip() or len(a) > 2 or len(a) == 2 and not re.fullmatch(r"source=\S.*", a[1]):
             return form
@@ -853,7 +870,8 @@ class Batch:
         return next((s for s in rows if self.name and s.get("name") == self.name), None) \
             or next((s for s in rows if self.session and s["id"] == self.session), None)
 
-    def fact(self, n, line, pair):
+    def fact(self, n, line, pair, new=False):
+        """A fact line, or with new a new-fact line (0.100.0): a form_answers key the record does not hold yet."""
         key, _, value = pair.partition("=")
         self.printed = True  # until the line reaches its command
         if key.split(".")[0] in PROFILE_KEYS:
@@ -879,16 +897,27 @@ class Batch:
         except SystemExit as shape:
             print(f"line {n}: refused: {shape}")
             return "refused"
+        held = True
         for part in key.split("."):
             if not isinstance(holder, dict) or part not in holder:
-                shown = f"fact {key}=<line {n}>" if PAY_KEY.search(key) else echoed(line, n)
-                print(f"{shown}: no such key -> career_view.py set {key} ... --new-key")
-                return "applied"
+                held = False
+                break
             holder = holder[part]
+        answer = len(key.split(".")) == 2 and key.startswith("form_answers.")
+        if new and held:
+            print(f"line {n}: refused: {key} is held: a fact line changes it")
+            return "refused"
+        if not held and not new:
+            shown = f"fact {key}=<line {n}>" if PAY_KEY.search(key) else echoed(line, n)
+            route = f"new-fact {key}=..." if answer else f"career_view.py set {key} ... --new-key"
+            print(f"{shown}: no such key -> {route}")
+            return "applied"
         if not self.session:
             print(f"line {n}: refused: {COORDINATORS.format(what='the master record')}")
             return "refused"
         self.printed = False
+        if new:
+            return self.command(n, "career_view.py", ["set", key, value, "--new-key"], ("career",))
         result = self.command(n, "career_view.py", ["set", key, value], ("career",))
         # 0.97.0: said only when an old text was there and differs (seen 13 Dec 2026: a pending entry with no value,
         # and an unchanged one, were reported as replaced).
@@ -964,8 +993,8 @@ class Batch:
             if result != "refused" and self.out.strip():
                 print("question:", self.out.strip().splitlines()[0])
             return result
-        if action == "fact":
-            return self.fact(n, line, a[0])
+        if action in ("fact", "new-fact"):
+            return self.fact(n, line, a[0], new=action == "new-fact")
         if action == "learn":
             if not self.session:
                 print(f"line {n}: refused: {COORDINATORS.format(what='the master record')}")
@@ -1029,6 +1058,20 @@ def applied_at(ledger, sha, mtime_ns):
     return ""
 
 
+def fact_words(line):
+    """A fact or new-fact line's words (0.100.0): its value is the rest of the line as written, spaces and brackets
+    kept, or the one quoted word it is. [] for any other line. Example: 'fact form_answers.years_cpp=0 (a course)'
+    -> ["fact", "form_answers.years_cpp=0 (a course)"] (seen 15 Dec 2026: refused as a bare form)."""
+    head, _, rest = line.partition(" ")
+    if head not in ("fact", "new-fact") or not rest.strip():
+        return []
+    try:
+        one = shlex.split(rest)
+    except ValueError:  # an apostrophe in the value
+        one = []
+    return [head, one[0] if len(one) == 1 else rest.strip()]
+
+
 def apply_lines(env, source, session="", check_only=False):
     """records.py apply (see the module doc); returns the exit code."""
     try:
@@ -1050,7 +1093,7 @@ def apply_lines(env, source, session="", check_only=False):
     accepted, faults = [], []  # faults: (line number, what is wrong, True when the line fits no action)
     for n, line in lines:
         try:
-            words = shlex.split(line)
+            words = fact_words(line) or shlex.split(line)
         except ValueError as problem:  # a quote that never closes
             faults.append((n, f"unreadable: {problem}", True))
             continue

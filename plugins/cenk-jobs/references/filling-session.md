@@ -97,6 +97,9 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - A form held for the person's step (a code, a CAPTCHA, a sign-in) is also a task item with its link (`run.py held
   ... task=<kind> link=<the form>`; RULES/run.md, "Problems and what a run holds back"), saying "do it tonight, or it
   is filled again": held tabs do not survive the night (seen 2 Dec 2026: the tab group gone the next morning).
+- A held form outside the group (`tabs_context_mcp` misses it, the tab list still has it): the person's task to put
+  it back, and the anchor tab that keeps the group (`chrome.md`, "Tabs", 0.100.0); never filled again while that task
+  is open.
 - A held form whose tab is gone, before filling it again: search Gmail for the employer's or its hiring system's
   confirmation since the form was held. Found: `track.py set <id> submitted "<the confirmation>"`, no refill. Not
   found: the next run fills it again from the records, with no question (its answers are recorded already), and

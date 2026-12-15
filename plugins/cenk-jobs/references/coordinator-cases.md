@@ -73,7 +73,8 @@ After `records.py apply <file> --session <its own id>`, by printed line:
 
 - `fact <key>: replaced a value`: say so to the person in one line, with both values (`career_view.py get <key>`,
   the old one in `career-history.jsonl`); never a pay value.
-- `fact <key>=<value>: no such key`: `career_view.py set <key> <value> --new-key` when the master record should
+- `fact <key>=<value>: no such key -> new-fact ...`: a `new-fact form_answers.<key>=<value>` line applied with
+  `--session` (0.100.0); `-> career_view.py set ...`: that command with `--new-key` when the master record should
   hold it. `fact person.<key>`: nothing, the profile holds it.
 - `ask`: the printed `questions.py add` line, its text and its key or options filled in; then `build` and the
   page (RULES/questions.md).

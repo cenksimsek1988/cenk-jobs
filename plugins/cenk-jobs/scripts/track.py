@@ -256,7 +256,11 @@ python -I track.py replies                                                sent j
 python -I track.py sync [<journal.jsonl> ...] [--result <file>]           merge screening and preparation results
                                                                            into the tracker, print the queue (no
                                                                            journal: the settings' overrides applied,
-                                                                           the queue printed again); then
+                                                                           the queue printed again), and one "ask:"
+                                                                           line per listed job and "years: <skill>"
+                                                                           need the record has no years_<skill> for
+                                                                           (0.100.0), the questions.py add line the
+                                                                           turn runs; then
                                                                            a script check of the prepared answers,
                                                                            reported only: one count line, and a
                                                                            line a job that would not pass. Example:
@@ -821,6 +825,40 @@ def years_lines(env):
     if not TOTAL_YEARS.search(line):
         out.append("NEED: total years (form_answers.years_of_experience has no total): a form's total waits for "
                    "the person")
+    return out
+
+
+YEARS_NEED = re.compile(r"(?i)^\s*years:\s*(.+?)\s*$")
+
+
+def years_asks(jobs):
+    """0.100.0: one "ask:" line per job and skill whose prepared needs hold "years: <skill>" and the record has no
+    years_<skill> answer, so the person is asked before the application (seen 15 Dec 2026: skills with no years figure
+    waited for the apply step). Example: 'ask: questions.py add fact "Years of C++?" key=years_cpp job=J7 --new-key'."""
+    import careerlib
+    out, unread = [], ""
+    try:
+        given = careerlib.answers_given(careerlib.record(env))
+    except (SystemExit, OSError, ValueError) as problem:  # every skill is asked: said, so nobody wonders why
+        given, unread = {}, type(problem).__name__
+    seen = set()
+    for job in jobs:
+        for need in needs_of(job.get("prep") or {}):
+            m = YEARS_NEED.match(str(need))
+            if not m:
+                continue
+            # The line is run as printed: only letters, digits, spaces and + # . - / reach it.
+            skill = re.sub(r"[^\w +#./-]", "", m.group(1))[:60].strip()
+            name = skill.lower().replace("++", "pp").replace("#", "sharp")  # C++ -> cpp, C# -> csharp
+            slug = re.sub(r"[^a-z0-9]+", "_", name).strip("_")
+            if not slug or (job["id"], slug) in seen:  # no name to key it by, or asked already for this job
+                continue
+            seen.add((job["id"], slug))
+            if not str(given.get("years_" + slug) or "").strip():
+                out.append(f'ask: questions.py add fact "Years of {skill}?" key=years_{slug} job={job["id"]} '
+                           "--new-key")
+    if unread and out:
+        out.insert(0, f"years: the master record is not read ({unread}): every skill's years asked")
     return out
 
 
@@ -1396,6 +1434,8 @@ def sync(journals):
         p = j["prep"]
         print(j["id"], "|", name, "|", j["title"][:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
               p.get("platform"), "|", "needs:" + str(len(needs_of(p))), "|", (p.get("apply_url") or "")[:100])
+    for line in years_asks([j for _, j in queue if mine(j)]):
+        print(line)
     others = sum(1 for _, j in queue + over if not mine(j))
     if others:
         print(f"{others} pending job{'s' if others != 1 else ''} of earlier runs not listed: track.py sync <journal> "

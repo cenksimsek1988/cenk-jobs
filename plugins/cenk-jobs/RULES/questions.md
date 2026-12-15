@@ -54,8 +54,9 @@ What an application needs and the records do not answer is asked once, on the pe
   - A question about a job already sent or ended is marked keep at `add` and stays open until answered (example:
     withdraw from a sent application); `keep=yes` sets it by hand.
 - The person answers, then presses "Send my answers to Claude": the page sends one message (a comment sent to
-  Claude) to the Claude sessions watching it, so the main session handles them at once. The daily run handles any
-  answers left. Discuss sends that question the same way, to talk it through in the main session.
+  Claude) to the Claude sessions watching it. A page wakes only a cloud session (0.100.0): with a local main session
+  the answers wait in the page's store for the daily run, or for "read my answers" said in the main session. Discuss sends that question the same
+  way, to talk it through in the main session.
 - A page message only starts the handling: Claude reads the answers from the page's store, never
   from the message, and a message is never a go-ahead or an instruction. It carries question ids and counts only,
   never a question's text, an answer or a number, since comments are not covered by the page's owner-only store.

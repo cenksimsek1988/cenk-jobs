@@ -166,8 +166,9 @@ Without asking: `pages.py render <out dir>`, publish the dashboard as its `publi
 "Dashboard").
 
 Then the Questions page, without asking: publish `<out dir>/questions/index.html` as its own artifact with the icon
-`question`, never a favicon or an emoji (RULES/run.md, Dashboard), and the capabilities `{"db": {"rules": [{"path": "answers", "read": "owner", "write": "owner"}]}, "user": {}, "comments": {}}` (only the person reads or writes it, even when the page is shared: answers can be
-health facts; `comments` lets its send button reach the main session), list its `answers` collection once to check the store answers,
+`question`, never a favicon or an emoji (RULES/run.md, Dashboard), then the render's `declare: questions` line (an
+owner-only `answers` store, even when the page is shared: answers can be health facts), list its `answers`
+collection once to check the store answers,
 and put its link in `QUESTIONS_PAGE`, then `pages.py published <out dir> questions`. Then add every question setup asked before the page existed and still open, and refresh the pages.
 
 Then tell the person, in these words, what the two pages are and how to find them again; a new person has never

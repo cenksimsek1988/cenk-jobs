@@ -6,6 +6,44 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.100.0] - 2026-12-15
+
+The dashboard's Refresh button works with a local coordinator. Each page declares what it uses, once. A fact with
+spaces and a new answer key go through a hand-off line. A skill's years are asked before the application. A held
+form survives a site that takes Claude's tab group.
+
+### Added
+
+- `pages.py render`: a `declare: <page> -> read_declaration slug=<slug>, then declare_capabilities with <JSON> added
+  to what it holds` line for each page whose capabilities `pages.json` does not note: before an existing page's
+  publish line, after a new page's. `pages.py published` notes it. The declarations live in one map in `pages.py`
+  (the dashboard: `comments`; the Questions page: its owner-only `db`, `user` and `comments`). Example: the dashboard
+  published in 0.99.0 had `comments` undeclared.
+- `records.py apply`: `new-fact form_answers.<key>=<value>` makes an answer key the record does not hold
+  (`career_view.py set ... --new-key`), the coordinator's only. A held key is refused (a fact line changes it), and
+  so is a `<skill>_years` key (years are `years_<skill>`).
+- `track.py sync`: one `ask: questions.py add fact "Years of <skill>?" key=years_<skill> job=<id> --new-key` line per
+  listed job and `years: <skill>` need the record has no answer for; the search skill runs it. Example: `C++` gives
+  `years_cpp`.
+- `run.py turn`: with `DASHBOARD_URL`, a last line `requests: read_comments slug=<DASHBOARD_URL>: ...`: the open
+  Refresh requests together are one refresh, each replied to and resolved.
+- The anchor tab (`references/chrome.md`): from the first held form to the end step, one blank tab of the session
+  keeps its group. A held tab outside the group is the person's task (Chrome's tab search, then Add tab to group),
+  since no tool moves a tab into a group. An applier names a site whose Apply opened its own tabs
+  (`opens own tabs: <site>`), and the session fills it last.
+
+### Changed
+
+- The dashboard's Refresh button: a page wakes only a cloud session, so with no session listening it posts the
+  request as a plain comment, which the coordinator reads at its next turn. It still sends to Claude when a session
+  listens. Each state and refused call has its own hint, with the call's code. Example: `(code: consent_required)`.
+- `records.py apply`: a `fact` line's value is the rest of the line, spaces and brackets kept. Example:
+  `fact form_answers.years_cpp=0 (a university course only)` was refused as a bare form. A missing answer key now
+  names `new-fact` as its route.
+- The prepare step reads the record's `years_<skill>` answers beside the `years_of_experience` line.
+- The setup skill and the coordinate skill name the render's `declare:` line and the turn's `requests:` line in
+  place of the page watch.
+
 ## [0.99.0] - 2026-12-15
 
 A run's report reaches the coordinator even when it does not accept the run's message. LinkedIn's place ids are

@@ -854,35 +854,63 @@ document.querySelectorAll('#dash-root .ja-search:not(.ja-excl-search)').forEach(
   dash.draw('app-rows');
 }));
 
-// Refresh (0.99.0): one message to the Claude sessions watching this page, as the Questions page's "Send my answers
-// to Claude"; the coordinator renders and publishes the page again. The message carries no record's text.
+// Refresh (0.99.0, 0.100.0): a request to refresh this page, which the job-search coordinator handles. A page can
+// wake only a cloud session, and the coordinator is a local one (seen 15 Dec 2026: the button stayed off and nothing
+// arrived), so with no session listening the button leaves the request as a plain comment, which the coordinator
+// reads at its next turn. The request carries no record's text. refresh-block-start
 (async () => {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const btn = document.getElementById('ja-refresh');
   const hint = document.getElementById('ja-refresh-hint');
   if (!btn || !hint) return;
+  const REQUEST = 'Dashboard: please refresh this page.';
+  const CHAT = "say 'refresh the dashboard' in your job-search coordinator's chat";
+  const FAILED = {
+    consent_required: 'Not sent: allow this page to comment for you, then press Refresh again',
+    rate_limited: 'Not sent: too many requests just now; try again in a while, or ' + CHAT,
+    thread_limit: 'Not sent: this page holds too many comment threads; ' + CHAT,
+    forbidden: 'Not sent: this view cannot comment; ' + CHAT,
+  };
   let comments = null;
   let state = 'off';
   try { comments = typeof window !== 'undefined' && window.claude && (await window.claude.use('comments')); } catch (e) { comments = null; }
+  const canComment = () => !!(comments && typeof comments.create === 'function');
   const check = async () => {
-    if (!comments) state = 'off';
-    else { try { state = await comments.canSendToClaude(); } catch (e) { state = 'off'; } }
-    btn.disabled = state !== 'available';
+    if (!comments) state = 'none';
+    else { try { state = await comments.canSendToClaude(); } catch (e) { state = 'unknown'; } }
+    btn.disabled = !(state === 'available' || canComment());
     hint.textContent = state === 'available' ? ''
-      : state === 'no_session' ? 'No Claude session is watching this page: open your job-search coordinator, or it refreshes at the daily run.'
-      : 'Refresh is off in this view: the page refreshes at the daily run, or ask your job-search coordinator.';
+      : canComment() ? (state === 'writers_only' ? 'Only an editor of this page can send it to Claude: '
+        : state === 'no_session' ? 'No Claude session is listening right now: '
+        : 'Claude cannot be reached from this view: ') + 'Refresh leaves a request your job-search coordinator handles at its next turn.'
+      : 'Refresh is off in this view: ' + CHAT + '.';
+  };
+  const failed = (e) => {
+    const code = (e && typeof e.code === 'string' && e.code) || 'upstream_error';
+    return (FAILED[code] || 'Not sent: ' + CHAT) + ' (code: ' + code + ').';
   };
   btn.addEventListener('click', async () => {
-    if (state !== 'available') return;
+    if (btn.disabled) return;
     btn.disabled = true;
     hint.textContent = 'Sending…';
+    let anchor = null;
     try {
-      const anchor = await comments.anchorFor(btn);
-      await comments.sendToClaude({ anchor, text: 'Dashboard: please refresh this page.' });
-      hint.textContent = 'Sent: your job-search coordinator refreshes this page; reload it in a minute.';
-      setTimeout(check, 60000);  // the button back after a minute, for the next refresh
+      anchor = await comments.anchorFor(btn);
+      if (state === 'available') {
+        try {
+          await comments.sendToClaude({ anchor, text: REQUEST });
+          hint.textContent = 'Sent: your job-search coordinator refreshes this page; reload it in a minute.';
+          setTimeout(check, 60000);  // the button back after a minute, for the next refresh
+          return;
+        } catch (e) {
+          if (!(e && e.code === 'claude_unavailable' && canComment())) throw e;  // nothing posted: a plain comment
+        }
+      }
+      await comments.create({ anchor, text: REQUEST });
+      hint.textContent = 'Asked: your job-search coordinator refreshes this page at its next turn, or ' + CHAT + '.';
+      setTimeout(check, 60000);
     } catch (e) {
-      hint.textContent = 'Not sent: ask your job-search coordinator to refresh the dashboard.';
+      hint.textContent = failed(e);
       btn.disabled = false;
     }
   });
@@ -891,4 +919,5 @@ document.querySelectorAll('#dash-root .ja-search:not(.ja-excl-search)').forEach(
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   }
 })().catch(() => {});
+// refresh-block-end
 </script>

@@ -6163,7 +6163,7 @@ elif part == "handoff":
     assert said == [
         "question: job-b3-why-acme -> B3",
         "fact form_answers.notice_period: replaced a value (the old one: career-history.jsonl)",
-        "fact form_answers.smoker=no: no such key -> career_view.py set form_answers.smoker ... --new-key",
+        "fact form_answers.smoker=no: no such key -> new-fact form_answers.smoker=...",  # 0.100.0
         "fact person.phone: the profile holds it",
         'ask B7 essay "Why Zeta?" -> questions.py add job "..." job=B7',
         "open B1 to-apply: the tracker says submitted",
@@ -6252,7 +6252,7 @@ elif part == "guard":
     assert lines("nosession") == [
         f"line 1: refused: the master record: {theirs}",
         f"line 2: refused: the study notes: {theirs}",
-        "fact form_answers.smoker=no: no such key -> career_view.py set form_answers.smoker ... --new-key",
+        "fact form_answers.smoker=no: no such key -> new-fact form_answers.smoker=...",  # 0.100.0
         "note: kept", "applied 2, refused 2", "exit=0"], out("nosession")
     assert lines("nosession2") == lines("nosession")  # only printed: never in the ledger, so it prints again
     assert load(b, "career-records/career.json")["form_answers"]["notice_period"] == "2 months"
@@ -42954,6 +42954,276 @@ check "0.99.0 fx.py: --on a past month's rate, --step 100 rounds up to a multipl
     r990 fx "$T/h990p"
 check "0.99.0 text: the reader writes and types nothing, the card script, the daily check, the fallback handoff, the mode" \
     r990 text "$T/h990g"
+# 0.100.0: each page's capabilities declared once (pages.py render's declare: line); a fact value with spaces, the
+# new-fact action; a skill's years asked at sync (ask: lines); the dashboard's Refresh fallback to a plain comment.
+cat >"$T/r1000.py" <<'PYEOF'
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPTS = os.environ["SCRIPTS"]
+PLUGIN = os.path.dirname(SCRIPTS)
+
+
+def run(env, *args, stdin=None):
+    r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:], "--env", env],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin)
+    return r.returncode, r.stdout, r.stderr
+
+
+def load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+
+
+def declare(home, env):
+    """A page published before 0.100.0 gets its declare: line before its publish line; published notes it, and the
+    next render prints none; a changed declaration prints it again; a new dashboard: publish, then declare."""
+    bad = []
+    out_dir = os.path.join(home, "r1000-new")
+    code, out, err = run(env, "pages.py", "render", out_dir, "--now", "2026-12-16T10:00")
+    lines = out.splitlines()
+    new = [i for i, ln in enumerate(lines) if ln.startswith("publish: dashboard -> a new page")]
+    dash = [i for i, ln in enumerate(lines) if ln.startswith("declare: dashboard -> read_declaration slug=<its link>")]
+    if code or not new or not dash or dash[0] != new[0] + 1 or '{"comments": {}}' not in lines[dash[0]]:
+        bad.append(f"new dashboard: {code} {out[-500:]!r} {err[-200:]!r}")
+    newq = [i for i, ln in enumerate(lines) if ln.startswith("publish: questions -> a new page: publish_files with no slug")]
+    decq = [i for i, ln in enumerate(lines) if ln.startswith("declare: questions -> read_declaration slug=<its link>")]
+    if not newq or not decq or decq[0] != newq[0] + 1:  # never published, no QUESTIONS_PAGE: published, then declared
+        bad.append(f"new Questions page: {out[-500:]!r}")
+    with open(env, "a", encoding="utf-8") as fh:
+        fh.write("\nDASHBOARD_URL=https://example.com/d1\nQUESTIONS_PAGE=https://example.com/q1\n")
+    pages = os.path.join(home, "apply", "pages.json")
+    record = load(pages) if os.path.isfile(pages) else {"pages": {}}
+    record["dashboard_url"] = "https://example.com/d1"
+    write(pages, record)
+    out_dir = os.path.join(home, "r1000-old")
+    code, out, err = run(env, "pages.py", "render", out_dir, "--now", "2026-12-16T10:00")
+    lines = out.splitlines()
+    for page, slug, words in (("dashboard", "https://example.com/d1", '{"comments": {}}'),
+                              ("questions", "https://example.com/q1", '"db": {"rules"')):
+        at = [i for i, ln in enumerate(lines) if ln.startswith(f"declare: {page} -> read_declaration slug={slug}")]
+        pub = [i for i, ln in enumerate(lines) if ln.startswith(f"publish: {page} -> publish_files slug={slug}")]
+        if not at or words not in lines[at[0]] or not pub or pub[0] != at[0] + 1:
+            bad.append(f"{page}: no declare line before its publish: {out[-600:]!r}")
+    code, out, err = run(env, "pages.py", "published", out_dir, "dashboard", "questions")
+    if code:
+        bad.append(f"published: {code} {out + err!r}")
+    noted = load(pages).get("declared", {})
+    if sorted(noted) != ["dashboard", "questions"] or json.loads(noted["dashboard"]) != {"comments": {}}:
+        bad.append(f"pages.json declared: {noted}")
+    code, out, err = run(env, "pages.py", "render", os.path.join(home, "r1000-again"), "--now", "2026-12-16T10:00")
+    if code or "declare:" in out:
+        bad.append(f"declared, rendered again: {code} {out[-400:]!r}")
+    record = load(pages)
+    record["declared"]["dashboard"] = "{}"  # an older declaration: the map changed since
+    write(pages, record)
+    code, out, err = run(env, "pages.py", "render", os.path.join(home, "r1000-map"), "--now", "2026-12-16T10:00")
+    if code or "declare: dashboard -> " not in out or "declare: questions" in out \
+            or "(still: pages.py published" not in out:
+        bad.append(f"a changed declaration: {code} {out[-400:]!r}")
+    return bad
+
+
+def records(home, env):
+    """fact takes the rest of the line as its value; new-fact makes a form_answers key once, refuses a held one, a
+    <skill>_years key and any other part; fact on a missing answer key names new-fact; without --session: refused."""
+    bad = []
+    lines = ("fact form_answers.notice_period=2 months (from the signing date)\n"
+             "new-fact form_answers.years_cpp=0 (a university course only)\n"
+             "fact form_answers.smoker=no\n")
+    src = os.path.join(home, "r1000-a.md")
+    with open(src, "w", encoding="utf-8") as fh:
+        fh.write(lines)
+    code, out, err = run(env, "records.py", "apply", src, "--session", "local_c1")
+    record = load(os.path.join(home, "career-records", "career.json"))
+    answers = record.get("form_answers") or {}
+    if code or answers.get("notice_period") != "2 months (from the signing date)" \
+            or answers.get("years_cpp") != "0 (a university course only)":
+        bad.append(f"apply: {code} {answers} {out[-400:]!r} {err[-200:]!r}")
+    if "fact form_answers.smoker=no: no such key -> new-fact form_answers.smoker=..." not in out:
+        bad.append(f"the missing key's route: {out[-400:]!r}")
+    for line, want in (("new-fact form_answers.years_cpp=3", "is held: a fact line changes it"),
+                       ("new-fact form_answers.cpp_years=1", "years are years_<skill>: form_answers.years_cpp"),
+                       ("new-fact preferences.colour=blue", "new-fact form_answers.<key>=<value>"),
+                       ("fact form answers.x=1", "fact <key>=<value>")):
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+        code, out, err = run(env, "records.py", "apply", src, "--session", "local_c1")
+        if code not in (1, 2) or want not in out + err:  # 2: a file whose only line fits no form
+            bad.append(f"{line}: {code} {(out + err)[-300:]!r}")
+    with open(src, "w", encoding="utf-8") as fh:
+        fh.write("new-fact form_answers.years_go=2\n")
+    code, out, err = run(env, "records.py", "apply", src)
+    if code != 1 or "the coordinator's" not in out or "years_go" in json.dumps(load(
+            os.path.join(home, "career-records", "career.json"))):
+        bad.append(f"new-fact without --session: {code} {out[-300:]!r}")
+    return bad
+
+
+def years(home, env):
+    """track.py sync: one ask: line per listed job and "years: <skill>" need the record has no years_<skill> for."""
+    bad = []
+    tracker = os.path.join(home, "apply", "targets.json")
+    data = load(tracker)
+    job = data["companies"][0]["jobs"][0]
+    job["prep"].pop("needs_jane", None)
+    job["prep"]["needs"] = ["years: C++", "Phone number", "years: Kotlin", "years: c++", "years: $`;"]
+    write(tracker, data)
+    code, out, err = run(env, "track.py", "sync", "--all")
+    want = ['ask: questions.py add fact "Years of C++?" key=years_cpp job=J1 --new-key',
+            'ask: questions.py add fact "Years of Kotlin?" key=years_kotlin job=J1 --new-key']
+    if code or [ln for ln in out.splitlines() if ln.startswith("ask: ")] != want:
+        bad.append(f"ask lines: {code} {out[-600:]!r} {err[-200:]!r}")
+    master = os.path.join(home, "career-records", "career.json")
+    record = load(master)
+    record["form_answers"]["years_kotlin"] = "4"
+    write(master, record)
+    code, out, err = run(env, "track.py", "sync", "--all")
+    if [ln for ln in out.splitlines() if ln.startswith("ask: ")] != want[:1]:
+        bad.append(f"an answered skill still asked: {out[-400:]!r}")
+    return bad
+
+
+HARNESS = r"""
+const fs = require('fs')
+const html = fs.readFileSync(process.argv[2], 'utf8')
+const start = html.indexOf('refresh-block-start')
+const block = html.slice(html.indexOf('\n', start) + 1, html.indexOf('// refresh-block-end'))
+const realTimeout = setTimeout
+const tick = () => new Promise((resolve) => realTimeout(resolve, 5))
+async function trial(state, opts) {
+  const calls = []
+  const timers = []
+  const el = () => ({ disabled: true, textContent: '', addEventListener(type, f) { this.onclick = f } })
+  const btn = el(); const hint = el()
+  global.document = { hidden: false, getElementById: (id) => (id === 'ja-refresh' ? btn : id === 'ja-refresh-hint' ? hint : null),
+    addEventListener: () => {} }
+  global.setTimeout = (f, ms) => (ms >= 60000 ? timers.push(ms) : realTimeout(f, ms))
+  let comments = null
+  if (state) {
+    comments = { canSendToClaude: async () => { if (state === 'throws') throw new Error('down'); return state }, anchorFor: async () => ({ path: 'p', x: 0, y: 0 }),
+      sendToClaude: async (m) => { calls.push('send:' + m.text); if (opts.send) throw opts.send } }
+    if (!opts.noCreate) comments.create = async (m) => { calls.push('create:' + m.text); if (opts.create) throw opts.create }
+  }
+  global.window = { claude: { use: async () => comments } }
+  new Function(block)()
+  await tick()
+  const before = { disabled: btn.disabled, hint: hint.textContent }
+  if (!btn.disabled && btn.onclick) { await btn.onclick(); await tick() }
+  global.setTimeout = realTimeout
+  return { before, calls, after: { disabled: btn.disabled, hint: hint.textContent }, timers }
+}
+(async () => {
+  const out = {}
+  out.available = await trial('available', {})
+  out.no_session = await trial('no_session', {})
+  out.writers_only = await trial('writers_only', {})
+  out.none = await trial(null, {})
+  out.unavailable = await trial('available', { send: { code: 'claude_unavailable' } })
+  out.consent = await trial('no_session', { create: { code: 'consent_required' } })
+  out.composer = await trial('off', { noCreate: true })
+  out.off = await trial('off', {})
+  out.unknown = await trial('throws', {})
+  console.log(JSON.stringify(out))
+})()
+"""
+
+
+def button(home, env):
+    """The Refresh block with a stub comments: available sends to Claude; no session, writers only and Claude
+    unavailable post a plain comment; no capability, or no create, leaves it off; a refused call names its code."""
+    node = shutil.which("node")
+    if not node:
+        print("node not found: the Refresh block not run")
+        return []
+    script = os.path.join(home, "r1000-harness.js")
+    with open(script, "w", encoding="utf-8") as fh:
+        fh.write(HARNESS)
+    page = os.path.join(PLUGIN, "templates", "dashboard", "index.html")
+    r = subprocess.run([node, script, page], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return [f"harness: {r.returncode} {r.stdout[-300:]!r} {r.stderr[-300:]!r}"]
+    ask = "Dashboard: please refresh this page."
+    bad = []
+    want = {
+        "available": (False, ["send:" + ask], "Sent:", [60000]),
+        "no_session": (False, ["create:" + ask], "Asked:", [60000]),
+        "writers_only": (False, ["create:" + ask], "Asked:", [60000]),
+        "none": (True, [], "Refresh is off in this view", []),
+        "unavailable": (False, ["send:" + ask, "create:" + ask], "Asked:", [60000]),
+        "consent": (False, ["create:" + ask], "(code: consent_required)", []),
+        "composer": (True, [], "Refresh is off in this view", []),
+        "off": (False, ["create:" + ask], "Asked:", [60000]),
+        "unknown": (False, ["create:" + ask], "Asked:", [60000]),
+    }
+    for name, (off, calls, hint, timers) in want.items():
+        g = got.get(name) or {}
+        if g.get("before", {}).get("disabled") != off or g.get("calls") != calls \
+                or hint not in (g.get("after") or {}).get("hint", "") or g.get("timers") != timers:
+            bad.append(f"{name}: {g}")
+    if "Claude cannot be reached from this view" not in got["unknown"]["before"]["hint"]:
+        bad.append(f"canSendToClaude threw: {got['unknown']['before']}")
+    if "No Claude session is listening" not in got["no_session"]["before"]["hint"] \
+            or "Only an editor" not in got["writers_only"]["before"]["hint"]:
+        bad.append(f"hints before a click: {got['no_session']['before']} {got['writers_only']['before']}")
+    if got["consent"]["after"]["disabled"]:
+        bad.append("a refused comment leaves the button off")
+    return bad
+
+
+def text(home, env):
+    """The docs that carry 0.100.0."""
+    bad = []
+    for rel, words in (("references/chrome.md", ("The anchor tab (0.100.0)", "No tool moves a tab into a group",
+                                                 "Add tab to group", "opens own tabs")),
+                       ("agents/applier.md", ("opens own tabs: <site>",)),
+                       ("references/filling-session.md", ("A held form outside the group",)),
+                       ("RULES/run.md", ("declare_capabilities", "a page wakes only a cloud session")),
+                       ("skills/coordinate/SKILL.md", ("a page wakes only a cloud session", "`requests:` line")),
+                       ("skills/search/SKILL.md", ("`ask:` line",)),
+                       ("references/handoff.md", ("new-fact form_answers.<key>=<value>",)),
+                       ("skills/setup/SKILL.md", ("`declare: questions`",))):
+        with open(os.path.join(PLUGIN, *rel.split("/")), encoding="utf-8") as fh:
+            body = fh.read()
+        bad += [f"{rel}: no {w!r}" for w in words if w not in body]
+    return bad
+
+
+if __name__ == "__main__":
+    part, home = sys.argv[1], sys.argv[2]
+    env = os.path.join(home, "job-search.env")
+    bad = {"declare": declare, "records": records, "years": years, "button": button, "text": text}[part](home, env)
+    print("\n".join(bad))
+    sys.exit(1 if bad else 0)
+PYEOF
+r1000() { SCRIPTS="$S" "$PY" -I -B "$T/r1000.py" "$@"; }
+mkhome "$T/h100d" old
+use "$T/h100d"
+check "0.100.0 pages: a declare: line before an old page's publish, after a new one's; noted by published; again when it changes" \
+    r1000 declare "$T/h100d"
+mkhome "$T/h100r" old
+use "$T/h100r"
+check "0.100.0 records: a fact's value is the rest of the line; new-fact makes an answer key once; years_<skill>; --session" \
+    r1000 records "$T/h100r"
+mkhome "$T/h100y" old
+use "$T/h100y"
+check "0.100.0 sync: one ask: line per job and skill whose years the record lacks; an answered skill is not asked" \
+    r1000 years "$T/h100y"
+check "0.100.0 dashboard Refresh: sends when a session listens, else a plain comment; off without comments; a refused call's code" \
+    r1000 button "$T/h100y"
+check "0.100.0 text: the anchor tab and the person's re-group task, opens own tabs, declare, requests, ask:, new-fact" \
+    r1000 text "$T/h100y"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

@@ -62,6 +62,11 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   page: `publish: <page> -> publish_files ...` (that page's file, as `index.html`) or `unchanged: <page>`. After
   each publish: `pages.py published <out dir> <page>...` records it. Example: `publish: dashboard -> publish_files
   slug=<DASHBOARD_URL> as=index.html path=<file>`, then `pages.py published <out dir> dashboard`.
+- A `declare: <page> -> read_declaration ..., then declare_capabilities with <JSON> added to what it holds` line
+  (0.100.0) comes once per page, in the order printed (before an existing page's publish, after a new page's):
+  `read_declaration`, then `declare_capabilities` with what it holds plus the JSON, then `pages.py published` for
+  that page, which notes it. A page that sends messages works only declared. Example: `declare: dashboard ->
+  read_declaration slug=<DASHBOARD_URL>, then declare_capabilities with {"comments": {}} added to what it holds`.
 - The dashboard is a plain artifact (0.96.0). The first render after the update, or with no `DASHBOARD_URL`, prints
   `publish: dashboard -> a new page: publish_files with no slug, title "cenk-jobs · Job applications", icon chart`:
   publish it, put its link in `DASHBOARD_URL` in `job-search.env`, run `pages.py published <out dir> dashboard
@@ -77,9 +82,10 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:
   behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
   Example: `pages: behind (dashboard page: behind the records; Questions page: 2 file(s))`.
-- The dashboard's Refresh button sends the coordinator one message; it renders with a fresh calendar read and
-  `--refresh`, so the "Last refreshed" time moves even with no record changed (/cenk-jobs:coordinate). Example:
-  `pages.py render C:/t/out --calendar C:/t/events.json --refresh`.
+- The dashboard's Refresh button sends the coordinator one request: a message when a session is woken, else a
+  plain comment it reads at its next turn (0.100.0; a page wakes only a cloud session); it renders with a fresh
+  calendar read and `--refresh`, so the "Last refreshed" time moves even with no record changed
+  (/cenk-jobs:coordinate). Example: `pages.py render C:/t/out --calendar C:/t/events.json --refresh`.
 - Refresh: `logins.py sync`, `build_app_folders.py`, `pages.py render <out dir>` (the sessions record is synced once
   a run, at the handoff check: /cenk-jobs:coordinate), then publish each page it names and `pages.py published`.
   Once per turn that changed a record, never per record. A publish that failed is left out of `published`, and the

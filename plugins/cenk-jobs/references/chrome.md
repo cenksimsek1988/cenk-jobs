@@ -79,3 +79,15 @@ connector is down. Their sign-ins are there, and a second browser loses them.
 - A broken group (`tabs_context_mcp` names no group, or none of the listed tabs still open): close nothing,
   never repair it with `createIfEmpty` (a new window and group strand more tabs), and name every listed tab not
   closed as a stray.
+- The anchor tab (0.100.0): from the first held `>>>` tab until the end step, the session keeps one blank tab of its
+  own in its group (`tabs_create_mcp`, never navigated, line `<id> | anchor | blank` in the tab list), so a site that
+  closes or moves its own tabs cannot empty the group. The end step closes it only when no held tab is left. Example:
+  seen 15 Dec 2026: an Apply that opened its own tabs took the group, and a held form with a typed CAPTCHA with it.
+- No tool moves a tab into a group: `tabs_context_mcp`, `tabs_create_mcp` and `tabs_close_mcp` see or make only the
+  group's own tabs. A held tab outside the group is recovered by the person: one task item (`run.py held ...
+  task=other link=<the form>`), "Find the tab `>>> <first name>: <company> <action> <<<` with Chrome's tab search
+  (Ctrl+Shift+A), then right-click it, Add tab to group, Claude's group; or do its step there." While such a tab is
+  held, the session makes no new group. After the person's Done, `tabs_context_mcp` lists the tab again.
+- A site whose Apply opened its own tab or window (the applier's `opens own tabs` line): the session fills it last,
+  after every held form is settled, and a site seen doing so twice gets the line `Opens own tabs: yes` in its site
+  note (`references/sites/`).

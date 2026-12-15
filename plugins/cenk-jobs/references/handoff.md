@@ -33,7 +33,9 @@ main folder (shared rules), named like the session. `RULES.md` wins over this fi
   Questions page yet. Example: `ask J7 essay "Why do you want to work at Acme?"`.
 - `fact <key>=<value>`: a new fact the person stated, by its master-record key; a fact about the person themselves
   is in the profile already (`profilelib.py set`) and is named with no value.
-  Example: `fact form_answers.notice_period="2 months"`.
+  Example: `fact form_answers.notice_period=2 months` (the value is the rest of the line, 0.100.0).
+- `new-fact form_answers.<key>=<value>`: an answer key the record does not hold yet (0.100.0); years of a skill are
+  `years_<skill>`. Example: `new-fact form_answers.years_cpp=0 (a university course only)`.
 - `learn "<fact>" [source=<name>]`: a career fact with no key of its own, one line, at most 200 characters, no
   first person, no pay (0.95.0). Sent to the coordinator by message the moment it is learned, then kept in the
   hand-off too: the coordinator's second apply finds it unchanged. Example: `learn "Led the move to Kafka at Acme,

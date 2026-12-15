@@ -13,6 +13,10 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     Job applications", icon chart, as=index.html path=<file>; then DASHBOARD_URL=<its link> in job-search.env and
     pages.py published <out dir> dashboard url=<its link>; give the person the link; the old page is theirs to
     delete". Example: the first render after 0.96.0.
+    A page whose declaration pages.json does not note (0.100.0: every page published before it, a new page, a
+    changed CAPABILITIES) also gets "declare: <page> -> read_declaration slug=<slug>, then declare_capabilities with
+    <its JSON> added to what it holds": before its publish line (a page gaining a capability is declared first), after
+    it for a new page (published first), and beside "unchanged:", which then still needs pages.py published.
     --calendar: Google Calendar's list_events answer for today to 60 days ahead (export_dashboard.py reads the same
     file): its job-search events (the calendar colour, the prefix or a "[job-search: <id>]" tag) are kept beside the
     tracker as dashboard-calendar.json and shown on the Calendar tab; a render without it shows the kept ones.
@@ -20,8 +24,8 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     --refresh (0.99.0, the dashboard's Refresh button): the dashboard is a "publish:" line even when only its time
     differs, so the page's "Last refreshed" stamp moves; the digest still leaves the time out.
 python -I pages.py published <out dir> <page> ... [url=<link>]
-    records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, in
-    pages.json beside the tracker; url= (the dashboard alone): the new page's link. A page the render did not write
+    records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, and
+    their declarations as made (0.100.0), in pages.json beside the tracker; url= (the dashboard alone): the new page's link. A page the render did not write
     is refused, nothing recorded. Example: pages.py published C:/t/out dashboard questions.
 Every write of a record the pages show prints "pages behind: refresh both"; the turn then renders once and publishes
 each "publish:" line (RULES/run.md, "Dashboard"). A page's content is never written by hand.
@@ -51,7 +55,17 @@ FRAME = os.path.join(TEMPLATES, "pages", "frame.html")
 DASHBOARD = os.path.join(TEMPLATES, "dashboard", "index.html")
 QUESTIONS = os.path.join(TEMPLATES, "questions", "index.html")
 PAGES = ("dashboard", "questions")
+# What each page must declare (0.100.0), the one source: the dashboard's Refresh button and the Questions page's send
+# use comments; the Questions page keeps its answers in an owner-only db and reads the viewer (user). A declaration
+# carries over republishes: render names it until pages.py published notes it (seen 15 Dec 2026: the dashboard's
+# Refresh button published with comments undeclared).
+CAPABILITIES = {
+    "dashboard": {"comments": {}},
+    "questions": {"db": {"rules": [{"path": "answers", "read": "owner", "write": "owner"}]}, "user": {},
+                  "comments": {}},
+}
 TITLE = "cenk-jobs · Job applications"
+QUESTIONS_TITLE = "cenk-jobs · Questions for you"
 TAG = "[job-search:"
 
 
@@ -103,7 +117,8 @@ def store_dir(env):
 
 
 def pages_path(env):
-    """Beside the tracker: {"pages": {page: digest}, "dashboard_url": link, "at": time} of what is published."""
+    """Beside the tracker: {"pages": {page: digest}, "declared": {page: its declaration's JSON}, "dashboard_url": link,
+    "at": time} of what is published."""
     return os.path.join(store_dir(env), "pages.json")
 
 
@@ -235,17 +250,43 @@ def render(env, out_dir, now, given_calendar, refresh=False):
         print("check:", line)
     print(f"check: {len(checks) + bool(problem)} mismatches")
     url = env.get("DASHBOARD_URL") or ""
+    declared = record.get("declared") if isinstance(record.get("declared"), dict) else {}
     for page in PAGES:
         path = os.path.abspath(os.path.join(out_dir, page, "index.html"))
+        slug = url if page == "dashboard" else (env.get("QUESTIONS_PAGE") or "<QUESTIONS_PAGE>")
+        declare = declared.get(page) != declaration(page)
         if page == "dashboard" and (not url or record.get("dashboard_url") != url):
+            # A new page: published first, then declared (the artifact docs' order).
             print(f'publish: dashboard -> a new page: publish_files with no slug, title "{TITLE}", icon chart, '
                   f"as=index.html path={path}; then DASHBOARD_URL=<its link> in job-search.env and pages.py published "
                   f"{out_dir} dashboard url=<its link>; give the person the link; the old page is theirs to delete")
-        elif record["pages"].get(page) != written[page] or (refresh and page == "dashboard"):
-            slug = url if page == "dashboard" else (env.get("QUESTIONS_PAGE") or "<QUESTIONS_PAGE>")
+            print(declare_line(page, "<its link>"))
+            continue
+        if page == "questions" and not env.get("QUESTIONS_PAGE") and not record["pages"].get(page):
+            # Never published (setup): the same order as a new dashboard.
+            print(f'publish: questions -> a new page: publish_files with no slug, title "{QUESTIONS_TITLE}", icon '
+                  f"question, as=index.html path={path}; then QUESTIONS_PAGE=<its link> in job-search.env and pages.py "
+                  f"published {out_dir} questions")
+            print(declare_line(page, "<its link>"))
+            continue
+        if declare:  # a page gaining a capability: declared before the code that uses it is published
+            print(declare_line(page, slug))
+        if record["pages"].get(page) != written[page] or (refresh and page == "dashboard"):
             print(f"publish: {page} -> publish_files slug={slug} as=index.html path={path}")
         else:
-            print(f"unchanged: {page}")
+            print(f"unchanged: {page}" + (f" (still: pages.py published {out_dir} {page} after the declare)"
+                                          if declare else ""))
+
+
+def declaration(page):
+    """A page's declaration as pages.json notes it: its JSON, keys sorted."""
+    return json.dumps(CAPABILITIES[page], sort_keys=True)
+
+
+def declare_line(page, slug):
+    """The line that has the turn declare a page's capabilities: what it already holds is kept."""
+    return (f"declare: {page} -> read_declaration slug={slug}, then declare_capabilities with "
+            f"{declaration(page)} added to what it holds")
 
 
 def published(env, out_dir, names, url):
@@ -261,8 +302,11 @@ def published(env, out_dir, names, url):
     if url and "dashboard" not in names:
         sys.exit("url= is the dashboard's link: name dashboard with it. Nothing recorded.")
     record, _ = read_pages(env)
+    declared = record.get("declared") if isinstance(record.get("declared"), dict) else {}
     for n in names:
         record["pages"][n] = rendered[n]
+        declared[n] = declaration(n)  # 0.100.0: the turn ran the render's declare: line before this
+    record["declared"] = declared
     if url:
         record["dashboard_url"] = url
     record["at"] = datetime.datetime.now().replace(microsecond=0).isoformat()
