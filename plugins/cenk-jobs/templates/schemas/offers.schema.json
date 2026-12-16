@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OFFERS: which jobs are one job offer, by job id (0.102.0)",
+  "description": "offers.json beside TRACKER, written by offers.py, collect_postings.py and track.py through recordlib.py. No file, or a job missing from it, says nothing: the records are compared.",
+  "type": "object",
+  "properties": {
+    "_about": {"type": "string"},
+    "version": {"enum": [1]},
+    "jobs": {"type": "object", "additionalProperties": {"$ref": "#/$defs/offer"}}
+  },
+  "$defs": {
+    "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offer": {"type": "string", "description": "the id of the offer's first job; one id on two jobs: one offer"},
+        "numbers": {"type": "array", "items": {"type": "string"}, "description": "its job numbers, '<system>:<id>'. Example: greenhouse:4567890, greenhouse-job:12 (the job's internal number), req:r-7 (the employer's requisition number), page:<a posting page's link key>"},
+        "team": {"type": "string", "description": "the team or department the board names"},
+        "first": {"$ref": "#/$defs/day", "description": "the first day its ad was seen listed by a search"},
+        "last": {"$ref": "#/$defs/day", "description": "the last day its ad was seen listed"},
+        "another": {"type": "array", "items": {"type": "string"}, "description": "the person's word: another job than these"},
+        "same": {"type": "array", "items": {"type": "string"}, "description": "the person's word: the same job as these"},
+        "again": {"type": "array", "items": {"type": "string"}, "description": "the person's word: the same job as these, applied to again; this job alone goes on"},
+        "brief": {"$ref": "#/$defs/day", "description": "the day track.py brief last wrote its brief"},
+        "fetched": {"$ref": "#/$defs/day", "description": "the day its missing text was looked for, once"}
+      }
+    }
+  }
+}

@@ -608,7 +608,7 @@ def reason_from_note(status, note):
         fit-cut-apply-fits, APPLY_FITS.
       any other note: other. Example: "a duplicate" -> other.
     ("", "") for none: a status that is not ended, an excluded row with another note. Every reader of a code (else
-    the words) reads the same then: reposts.Index (is_fit_note, 0.80.0), choices.setting_cut, track.py reopen."""
+    the words) reads the same then: reposts.fit_skip (is_fit_note, 0.80.0), choices.setting_cut, track.py reopen."""
     text = str(note or "").strip()
     if status == "excluded":
         return ("employer-excluded", "") if text.lower().startswith("employer excluded") else ("", "")

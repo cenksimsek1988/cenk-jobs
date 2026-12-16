@@ -7,7 +7,8 @@ Kinds, their job-search.env key and the path when the key is unset:
   searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER;
   career MASTER_RECORD: the master record (a write names the top-level keys it changed; at schema 2, meta.schema 2,
   the parts it changed are checked against career.schema.json; at schema 1 nothing is);
-  jobs JOBS: jobs.json beside TRACKER, the new layout's rows (0.74.0, newlayout.py; no env template line).
+  jobs JOBS: jobs.json beside TRACKER, the new layout's rows (0.74.0, newlayout.py; no env template line);
+  offers OFFERS: offers.json beside TRACKER (0.102.0, offers.py).
 These are the paths each script used before recordlib, so an install with a key unset keeps its files. Each kind's shape and vocabularies are in templates/schemas/<kind>.schema.json, a JSON Schema read by the small
 check below (no jsonschema package); a vocabulary is listed there once, and a new value is added there first.
 
@@ -68,12 +69,14 @@ KINDS = {
     "changes": ("CHANGES_LOG", "@tracker/changes.jsonl"),
     "career": ("MASTER_RECORD", None),
     "jobs": ("JOBS", "@tracker/jobs.json"),
+    "offers": ("OFFERS", "@tracker/offers.json"),
 }
 # Where a kind keeps its rows: (key, the row's id key; None = an object keyed by id), and the row's schema.
 ROWS = {"logins": ("logins", "id"), "sessions": ("sessions", "id"), "searches": ("searches", "id"),
-        "questions": ("questions", None), "employer-checks": ("employers", None), "jobs": ("jobs", None)}
+        "questions": ("questions", None), "employer-checks": ("employers", None), "jobs": ("jobs", None),
+        "offers": ("jobs", None)}
 ROW_DEF = {"tracker": "job", "pipeline": "entry", "logins": "login", "questions": "question", "sessions": "session",
-           "searches": "search", "employer-checks": "employer", "jobs": "job"}
+           "searches": "search", "employer-checks": "employer", "jobs": "job", "offers": "offer"}
 STALE_EXIT = 3
 LOGGED_IDS = 50
 _MISSING = object()

@@ -16,6 +16,9 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - The brief is a file: `track.py brief <id> ... --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole,
   the letter's text file, the contact values a form asks for); the applier gets its path. It never holds a guarded
   or private value.
+- An exit 1 with `no brief: <id> ...`: that job is not sent (`apply`, "Before filling").
+- An applier returns `applied before: <number>`: close the tab; `track.py end <id> repost <the job in brackets after
+  the number in the brief>`; with only the site's words, ask the person which job it was.
 - Every answer comes from the master record, and the person's own facts from their profile (`profilelib.py get
   <key>`): a health, family or identity answer only from `private.<key>`, read by the session that fills the form,
   never handed to a screen-and-prepare agent; to its own applier only in the message for the field that asks.
@@ -63,7 +66,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - A bot check: `logins.py set "<site>" blocked "<what it shows>"`, asked in the sign-in round; once the person
   passes it in the same Chrome profile, try again there.
 - A pay band only the form shows, more than 10% under the pay rule's figure, is a hard pay gap: `track.py end <id>
-  pay-band "<range>"`, so a repost of the job is not screened again within `FIT_CACHE_DAYS` (30).
+  pay-band "<range>"`, so the same offer, posted again, is not screened again until it asks for
+  something else.
 - A pick above the evidence, or a hypothetical question: say so to the person in plain words before an option is
   proposed. Example: "How comfortable would you be doing that tomorrow?" asks how ready the person is, not for a
   meeting tomorrow.

@@ -6,6 +6,56 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.102.0] - 2026-12-16
+
+No offer is applied to twice. A posting is the same offer by its job number, else by the employer, the title and its
+level, the team, the place and the text of the role together; before, by the link's number, else the employer and the
+title alone, which left out other jobs and missed reposts. Doubt about a job applied to is a question, never a silent
+send.
+
+### Added
+
+- `offers.py`: `show <id>` (what a job repeats, and why), `answer <id> same|another|again <earlier id>` (the person's
+  word beats every comparison; `again`: apply to the same offer once more, recorded as `repeat_of` when sent),
+  `build` (`--apply`: the offer id and job numbers of every job in the records), `check` (counts of what is kept to
+  compare with). Example: `J9 repeats R1 (applied 2026-10-03): the same job number`.
+- New record `OFFERS` (default `offers.json` beside the tracker): per job its offer id, job numbers, team, the days its
+  ad was seen, the person's word and the day its brief was written. No job row changes. Without the file the records
+  themselves are compared.
+- `track.py sync`: each job of the run's queue is compared with the jobs applied to and the others to send. A proven
+  repeat ends (`repost` or `duplicate`); one that may repeat a job applied to waits on one question. A missing text is
+  read once from the ad's page.
+- `track.py brief` writes no brief for a job applied to, for the same offer as one applied to or one whose brief is out,
+  nor for one that may be; exit 1 after the other briefs. The number is read from the job's link, its apply link and
+  its prepared link; a hiring system's number stops the job whatever its title or the employer's spelling. A brief
+  lists the employer's job numbers applied to before, and an applier that meets one, or "you have already applied",
+  stops. A brief with no `--out` is only looked at: it is not "out".
+- `questions.py add job same_as=<id>`: "is this the job you applied to?"; "The same job, leave it out" ends it as a
+  repost, "Another job" and "The same job, apply again" let it go on, and each is kept.
+- `track.py set <id> <status> apply_url=<link>` names the job applied to when the new link shows its number.
+- The search keeps the text, job numbers (with Greenhouse's internal job id and the requisition number) and team of
+  every new posting, and the text of one left out as a repeat.
+
+### Changed
+
+- The search compares offers after the place and the title. Two teams with one title both go on, and an ad in an
+  excluded place no longer hides the same role in a wanted one.
+- A fit skip has no 30-day end: the same offer stays out until its requirements or the person's rules change. Other
+  jobs of that title are no longer left out with it.
+- "Applied twice" on the dashboard and in `records.py check` reads the offer id where both jobs have one.
+
+### Removed
+
+- `reposts.py` as a command (its list by employer and title); it stays a module.
+
+### Not proven
+
+- The two limits (80% and 60% of the role's text alike) were set on made-up ads; `offers.py check` counts real ones.
+- Two teams of one employer, place and title whose ads differ by one line, with no team name and no job number, are
+  taken for one offer.
+- A job applied to with no text kept, posted again under a translated title ("Product Manager", "Responsabile di
+  prodotto") and another link, is taken for another job: only its job number would tell.
+
 ## [0.101.0] - 2026-12-16
 
 Both pages are refreshed after every mail check, and the Refresh button is gone. Every script was read whole: its

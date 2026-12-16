@@ -71,6 +71,12 @@ question on AI.
   asks for); add the CV and letter copies and the site's note, and give the applier the file's path. The file
   never holds a guarded or private value: the session types those in the held tab, or sends one to its applier
   for the field that asks.
+- An exit 1 with `no brief: <id> ...`: that job is not sent.
+  - `is the same offer as R1 (applied ...)`: `track.py end <id> repost R1`. The person's yes in the chat: `offers.py
+    answer <id> again R1` (apply to it again: recorded as `repeat_of` when sent) or `another R1` (it is another job);
+    then brief again. One ended already goes back first: `track.py set <id> pending`.
+  - `may be the same offer as R1 (applied ...)`: it waits on its question.
+  - `... as J4, whose brief is out`: send or end J4 first, then brief again.
 - An applier writes no record: this session records each block as it returns, one at a time ("After each
   submission"). Several forms on one site (example: Easy Apply): one applier for the batch, resumed with the next
   posting's brief (`SendMessage` to its id) once its block is recorded.

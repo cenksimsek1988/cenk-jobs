@@ -561,10 +561,14 @@ def merge_logins(rows):
     return out, alias, checks
 
 
-def repeat_flags(jobs, pipeline):
-    """{job id: "re-application of <id>"}: the same employer and role sent twice (reposts.repeat_pairs). Both are
-    facts: flagged, never hidden; records.py check (dupes) names a pair whose later job has no repeat_of."""
-    return {j["id"]: f"re-application of {first}" for first, j in repeat_pairs(jobs, pipeline)}
+def repeat_flags(jobs, pipeline, env=None):
+    """{job id: "re-application of <id>"}: one offer sent twice (reposts.repeat_pairs, with OFFERS' offer ids). Both
+    are facts: flagged, never hidden; records.py check (dupes) names a pair whose later job has no repeat_of."""
+    try:
+        held = recordlib.rows("offers", recordlib.load(env, "offers", {})[0]) if env else {}
+    except (OSError, ValueError):  # a broken OFFERS: records.py check names it; the employer and title rule
+        held = {}
+    return {j["id"]: f"re-application of {first}" for first, j in repeat_pairs(jobs, pipeline, held)}
 
 
 def idle_checks(apps, steps, today):
@@ -797,7 +801,7 @@ def build(env, now, calendar=None, log=False):
         view_failed = False
         checks += index_checks(root, chosen, index) if index is not None else []
     known = {c[0] for c in chosen}
-    again = repeat_flags(jobs, pipeline)
+    again = repeat_flags(jobs, pipeline, env)
     try:  # check: <id>: lines; a fault of the check itself is one line, never the export's end
         checks += records.check(env, today, {"tracker": tracker, "pipeline": stored})
     except (SystemExit, Exception) as e:  # noqa: BLE001 (its kind, and a SystemExit's own line, masked)

@@ -26,6 +26,8 @@ result and logs it.
   `needs-person` with the field.
 - A guarded or private value the session sends you for a field (in a message, never in your brief's file): type it
   into that field and nowhere else; never write it to a file, a tab title or what you return.
+- The site says you already applied, or the form's page or link shows a number of the brief's `applied before` line:
+  fill nothing, return `needs-person` "applied before: <number>".
 - A cover-letter field your brief has no letter for: return `needs-person` "letter" with the tab held; the session
   writes one.
 - A Submit click the browser tool refuses: return `needs-person` "Submit refused" and keep the tab, titled for the

@@ -410,7 +410,7 @@ def current(conf, rows):
 
 def with_history(st, job):
     """(the job with its history, read): a split tracker's summary row holds none, its detail file does (as
-    reposts.Index reads it). A detail file that cannot be read: the row as it is, and False."""
+    reposts.fit_skip reads it). A detail file that cannot be read: the row as it is, and False."""
     if job.get("history") or not job.get(DETAILS):
         return job, True
     try:

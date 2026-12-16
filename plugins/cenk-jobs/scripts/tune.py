@@ -299,9 +299,9 @@ class Context:
             name = job.get("company") or company.get("name", "")
             for u in job_urls(job):
                 self.by_link.setdefault(link_key(u), job)
-            # The job's own title and its prepared one, as reposts and collect_postings key it (0.81.1: the own one
+            # The job's own title and its prepared one, as the offer check keys it (0.81.1: the own one
             # alone, a third rule).
-            for tk in reposts.Index.title_keys(job, self.st.full, self.st.title if self.st.layout == "new" else None):
+            for tk in reposts.title_keys(job, self.st.full, self.st.title if self.st.layout == "new" else None):
                 for k in self.employer_keys(name, "stored"):
                     self.by_job.setdefault((k, tk), job)
         self.rule_set = el.rules(env)

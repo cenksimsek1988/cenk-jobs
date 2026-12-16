@@ -107,9 +107,11 @@ folder>/job-search.env"`.
   beside the tracker). Example: `handled 2-AbC 2026-12-01T09:30`.
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
-- `reposts.py`: postings that repeat a role already applied to or declined: the same employer and title, or the same
-  vacancy id of Greenhouse, Lever, Workable or Ashby in the link. The 30-day fit-skip cache is applied only by
-  `collect_postings.py --out`.
+- `offers.py`: which postings are the same job offer, by job number, employer, title, team, place and text, so none is
+  applied to twice: checked in the search, after the fit check (`track.py sync`) and right before sending (`track.py
+  brief`). Doubt about a job applied to is a question on the Questions page. `show <id>`;
+  `answer <id> same|another|again <earlier id>` (the person's word in the chat; `again`: apply to the same offer once
+  more); `build` (`--apply`); `check` (counts). Example: `answer J9 another R1`.
 - `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
   `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome (a file

@@ -6,8 +6,8 @@ python -I track.py add <id> "<company>" "<title>" <url> [key=value ...]   add a 
                                                                            another id ignoring case ends with one line.
                                                                            found_by=person (0.89.0): a link the person
                                                                            sent; the next run skips its place, title
-                                                                           and requirements stages, the repost check,
-                                                                           the 30-day fit-skip cache and the
+                                                                           and requirements stages, the search's offer
+                                                                           check and the
                                                                            employer's application limit; an employer
                                                                            the records exclude still keeps it out,
                                                                            with one line in the run's report
@@ -234,7 +234,15 @@ python -I track.py brief [<id> ...] [--out <dir>]                         the fi
                                                                            text file, the name, email and phone a form
                                                                            asks for (never a guarded or private
                                                                            value); prints each file's path; an id
-                                                                           no row holds: one line, exit 1
+                                                                           no row holds: one line, exit 1. 0.102.0: no
+                                                                           brief for a job applied to, for one that is
+                                                                           the same offer as a job applied to or as one
+                                                                           whose brief is out, or for one that may be
+                                                                           (asked on the Questions page, unless the other
+                                                                           one is not sent yet): offers.gate,
+                                                                           "no brief: J9 is the same offer as R1
+                                                                           (applied 2026-10-03): the same job number",
+                                                                           exit 1 after the other briefs
 python -I track.py reopen [--weak] [--apply [--per-day N]]               the fits skipped only by a setting's cut the
                                                                            person's settings no longer make (APPLY_FITS
                                                                            =high, LONG_SHOTS_PER_DAY or WEAK_PER_DAY
@@ -310,7 +318,12 @@ python -I track.py sync [<journal.jsonl> ...] [--result <file>]           merge 
                                                                            each found job that waits keeps the stages'
                                                                            answers (stage_answers), reused by the next
                                                                            run; without it, a journal of the model
-                                                                           stages records no drop, in one line
+                                                                           stages records no drop, in one line.
+                                                                           0.102.0: each job of this run's queue is
+                                                                           compared with the jobs applied to and the
+                                                                           others to send (offers.settle): "same offer,
+                                                                           left out: J9 | ... | repost of R1: ..." is
+                                                                           ended; "held: J9 | ..." waits on a question
 python -I track.py split [--apply]                                       split the tracker: one summary row per job
                                                                            and company, the rest in details/jobs/<id>.json
                                                                            and details/companies/<name>.json beside it.
@@ -1470,6 +1483,27 @@ def sync(journals):
     queue.sort(key=lambda q: any(g.get("kind") == "scope" for g in q[1]["prep"].get("gaps") or []
                                  if isinstance(g, dict)))
     queue.sort(key=lambda q: {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}.get(q[1]["prep"].get("grade"), 4))
+    # 0.102.0: each job of this run against the jobs applied to, and the others to send (offers.py): now its own form
+    # link and whole text are known. A proven repeat ends; one that may be a repeat waits on one question.
+    checked = [str(j["id"]) for _, j in queue if mine(j)]
+    if checked:
+        import offers
+        ends, waits = offers.settle(env, checked, [str(j["id"]) for _, j in entries(data)
+                                                   if j.get("id") and is_to_send(j.get("status"))])
+        here = os.path.abspath(__file__)
+        for job_id, (code, old_id, why) in ends.items():
+            res = subprocess.run(cli.child(here, "end", job_id, code, old_id, shorten(f"{code} of {old_id}: {why}",
+                                                                                     CAPS["note"]), "--env", env.file),
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if res.returncode:  # brief refuses it all the same
+                print(f"not ended: {job_id}: {((res.stderr or '').strip().splitlines() or ['no output'])[-1]}")
+        for name, j in queue:
+            if str(j["id"]) in ends:
+                code, old_id, why = ends[str(j["id"])]
+                print(f"same offer, left out: {j['id']} | {name} | {title_of(j)[:55]} | {code} of {old_id}: {why}")
+            elif str(j["id"]) in waits:
+                print(f"held: {j['id']} | {name} | {waits[str(j['id'])]}")
+        queue = [q for q in queue if str(q[1]["id"]) not in ends and str(q[1]["id"]) not in waits]
     # Long-shots at most LONG_SHOTS_PER_DAY a day, weak fits at most WEAK_PER_DAY (0.51.0), each counting today's
     # submitted ones; the rest wait for a later day.
     for g, key in (("long-shot", "LONG_SHOTS_PER_DAY"), ("weak", "WEAK_PER_DAY")):
@@ -1615,7 +1649,7 @@ def with_keys(prep):
 def cascade_skips(data, done, part):
     """The model stages' drops and answers (0.89.0), from the workflow's result (--result, its cascade part), exactly
     as it returns them (cascade.dropped_of): each dropped job still found and not prepared is skipped as a fit skip is,
-    its note "fit: a hard gap: ..." and its reason code fit-hard, so the fit cache (reposts.py) and the term results
+    its note "fit: a hard gap: ..." and its reason code fit-hard, so the offer check (reposts.fit_skip) and the term results
     read it; each job that waits keeps its answers (stage_answers: {date, gaps?, must_haves?}, cascade.answers_of),
     which the next run reuses. Prints one line of the count. Example: "cheap fit stages: 3 jobs skipped (a place, a
     title or a requirement)". Without --result, a journal of the model stages records none: one line says so."""
@@ -2232,6 +2266,11 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     job["status"] = status
     if status == "submitted" and old_status != "submitted" and not job.get("applied"):
         job["applied"] = today
+    if status == "submitted" and old_status != "submitted" and not job.get("repeat_of"):
+        import offers
+        again = offers.again_of(env, job_id)  # 0.102.0: the person's yes to a second application, on the record
+        if again:
+            job["repeat_of"] = again
     note = note or given.get(NOTE, "")  # note= given with no text: the note and its history row's (before: lost)
     job[NOTE] = note or old
     change = dict({"date": today, "status": status, NOTE: note}, **(mark or {}))
@@ -2478,6 +2517,11 @@ elif cmd == "set":
     st.ready()
     set_one(data, args[1], args[2], note, args[4 if has_note else 3:])
     st.save([args[1]])
+    if not is_over(args[2]) and any(a.startswith(("apply_url=", "url=")) for a in args[3:]):
+        import offers  # 0.102.0: an open job's new link can show a number sent before
+        said = offers.linked(env, args[1])
+        if said:
+            print(said)
     print(PAGES_BEHIND)
 elif cmd == "sent":
     # An application sent (0.68.0): what set <id> submitted does, under a shorter name; cv= writes cv_variant
@@ -2837,6 +2881,18 @@ elif cmd == "brief":
         del args[i:i + 2]
         os.makedirs(out_dir, exist_ok=True)
     wanted = args[1:]
+    # 0.102.0: no brief for a job applied to, one whose offer was, or one that may be (offers.gate): the last check
+    # before sending. Every earlier brief goes first, so no applier reads one of a refused job.
+    refused, sent_numbers = {}, {}
+    if wanted:
+        import offers
+        known = {j.get("id") for j in st.jobs("live")}
+        stuck = [i for i in wanted if out_dir and i in known
+                 and not recordlib.retried_remove(os.path.join(out_dir, i + ".txt"))]
+        if stuck:
+            sys.exit(f"brief: an earlier brief is held open: {', '.join(stuck)} in {out_dir}: no brief written; close it "
+                     "and run the same command again")
+        refused, sent_numbers = offers.gate(env, wanted, bool(out_dir))
     # The settings that change how a form is filled, once, so every applier's brief carries them.
     # The first name titles a tab that waits on the person: ">>> Jane: Acme type the code <<<".
     filling = ("filling: " + " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES",
@@ -2877,6 +2933,8 @@ elif cmd == "brief":
         if job.get("id") not in wanted:
             continue
         briefed.add(job["id"])
+        if job["id"] in refused:
+            continue
         job = st.full(job)
         p = job.get("prep") or job
         cv = job.get("cv") or p.get("cv_pdf") or ""
@@ -2893,6 +2951,9 @@ elif cmd == "brief":
         lines += [f"   Q: {cut(a.get('question', ''), 95)} => {cut(a.get('answer', ''), 150)}"
                   for a in p.get("answers") or [] if isinstance(a, dict)]
         lines += [f"   NEED: {cut(n, 230)}" for n in needs_of(p)]
+        if sent_numbers.get(job["id"]):
+            lines.append(f"   applied before, job numbers: {', '.join(sent_numbers[job['id']])} (the form's page or "
+                         "link shows one: stop)")
         lines.append(f"   reason: {cut(p.get('reason') or job.get(NOTE) or '', 260)}")
         if out_dir:
             target = os.path.join(out_dir, job["id"] + ".txt")
@@ -2901,8 +2962,11 @@ elif cmd == "brief":
         else:
             print("\n".join(lines))
     missing = [i for i in dict.fromkeys(wanted) if i not in briefed]
+    said = [f"no brief: {line}" for line in refused.values()]
     if missing:  # a typo in an id wrote no file: the applier would look for <dir>/<id>.txt
-        sys.exit(f"brief: no job {', '.join(missing)} in the records: no brief for it")
+        said.append(f"brief: no job {', '.join(missing)} in the records: no brief for it")
+    if said:
+        sys.exit("\n".join(said))
 elif cmd == "reopen":
     # A fit skipped only by a setting's cut the person's settings no longer make (APPLY_FITS=high on a normal fit,
     # LONG_SHOTS_PER_DAY=0 on a long-shot, WEAK_PER_DAY=0 on a weak one), never sent: back to found with the old fit

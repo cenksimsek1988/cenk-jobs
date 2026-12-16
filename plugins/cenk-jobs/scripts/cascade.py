@@ -12,7 +12,7 @@ e        the full fit check (FIT_MODEL, cenk-jobs:fitter), at most MAX_NEW_PER_R
          then newest); the rest wait for the next run, with their b-model, c-model and d answers (track.py sync
          stores them on the job, stage_answers; the next run asks neither again for FIT_CACHE_DAYS days)
 a, b and c run in collect_postings.py, the model stages in workflows/screen-and-prepare.js. A link the person sent
-(found_by person, PERSON) skips b, c, b-model, c-model and d, the repost check, the fit-skip cache and the employer's
+(found_by person, PERSON) skips b, c, b-model, c-model and d, the search's offer check and the employer's
 application limit; an employer the records exclude (a) still keeps it out, with one line. A LinkedIn reader's fit
 (collect_postings.READER_FIT, 0.97.0) skips only c and c-model: its answers carry reader_fit while it waits. A library:
 collect_postings.py, workflow_args.py, track.py, variants.py and run.py read it.

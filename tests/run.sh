@@ -44,6 +44,8 @@ T=$(win "$T")
 S=$(win "$(cd "$S" && pwd)")
 cd "$T" || exit 2
 CLAUDE_CONFIG_DIR="$T/claude-config"
+SENT_BEFORE=$(win "$HERE/sent_before.py")  # 0.102.0: the offer check on a search file
+export SENT_BEFORE
 CENK_BASE=$(win "$(cd "$BASE_SRC" && pwd)")
 CENK_HOME="$T/no-cenk-home"
 export CLAUDE_CONFIG_DIR CENK_BASE CENK_HOME
@@ -2089,9 +2091,9 @@ cat >"$T/r1-search.json" <<'EOF'
 {"companies": [{"name": "Acme", "jobs": [{"id": "P1", "title": "Software Engineer - Senior"},
                                           {"id": "P2", "title": "Staff Software Engineer"}]}]}
 EOF
-"$PY" -I "$S/reposts.py" "$T/r1-search.json" --env "$ENVF" >"$T/r1-reposts.out" 2>&1
-check "reposts: the same employer (a bracketed name) and the same title words are a repost; another title is not" sh -c '
-    grep -q "^P1 | Acme | Software Engineer - Senior | repost of A0$" "$1" && ! grep -q "^P2" "$1"' _ "$T/r1-reposts.out"
+"$PY" -I "$SENT_BEFORE" "$S" "$ENVF" "$T/r1-search.json" >"$T/r1-reposts.out" 2>&1
+check "offers: the same employer (a bracketed name) and title words, no text, may be the job applied to; another title is not" sh -c '
+    grep -q "^P1 | Acme | Software Engineer - Senior | unsure A0$" "$1" && ! grep -q "^P2" "$1"' _ "$T/r1-reposts.out"
 # Sync: the plugin's labels count even when the person's settings list only older ones; a fit's decision is a status.
 echo "TRACKER_SETTINGS=apply/tracker-settings.json" >>"$ENVF"
 echo '{"sync": {"labels": {"prep": ["prep-old:"], "exclusion": ["excl-old:"]}}}' >"$H/apply/tracker-settings.json"
@@ -2265,17 +2267,20 @@ w = lambda name, data: open(os.path.join(src, name), "w", encoding="utf-8").writ
     data if isinstance(data, str) else json.dumps(data))
 gh = lambda n, title, place: {"title": title, "location": {"name": place},  # noqa: E731
                               "absolute_url": f"https://boards.example.com/acme/jobs/{n}", "first_published": "2026-11-16T08:00:00Z"}
-w("greenhouse-acme.json", {"jobs": [gh(1, "Staff Engineer", "Remote"), gh(2, "Junior Engineer", "Remote"),
-                                    gh(3, "Sales Engineer Lead", "Remote")]})
+ad = ("You design payment services in Java, keep them fast under load and explain each choice to the four people of "
+      "your team. You write tests first, review changes daily, carry the pager one week in six and help two product "
+      "managers cut large wishes into small steps that ship every Tuesday. Nobody here works on weekends.")
+w("greenhouse-acme.json", {"jobs": [dict(gh(1, "Staff Engineer", "Remote"), content=ad),
+                                    gh(2, "Junior Engineer", "Remote"), gh(3, "Sales Engineer Lead", "Remote")]})
 w("remoteok-feed.json", [{"legal": "made up"},
     {"position": "Principal Engineer", "company": "Beta Ltd", "location": "Europe", "date": "2026-11-16T09:00:00Z",
      "url": "https://feeds.example.com/beta/1"},
     {"position": "Staff Engineer", "company": "Gamma Inc", "location": "USA only", "date": "2026-11-16T09:00:00Z",
      "url": "https://feeds.example.com/gamma/1"},
     {"position": "Staff Engineer", "company": "Acme", "location": "Worldwide", "date": "2026-11-16T09:00:00Z",
-     "url": "https://feeds.example.com/acme/1"},
+     "url": "https://feeds.example.com/acme/1", "description": ad},
     {"position": "Staff Engineer", "company": "Delta GmbH", "location": "Worldwide", "date": "2026-11-16T09:00:00Z",
-     "url": "https://feeds.example.com/delta/1"}])
+     "url": "https://feeds.example.com/delta/1", "description": ad}])
 card = lambda n, title, company, text: {"title": title, "company": company, "place": "Milan, Lombardy, Italy",  # noqa: E731
                                         "date": "2026-11-16", "url": f"https://www.linkedin.com/jobs/view/{n}/", "text": text}
 w("linkedin-search.json", {"postings": [card(5550000001, "Staff Engineer Java", "Zeta Works", "A fully remote role in Italy. " * 12),
@@ -2293,6 +2298,10 @@ tracker["jobs"].append({"id": "S1", "company": "Delta GmbH", "title": "Staff Eng
 json.dump(tracker, open(os.path.join(home, "apply", "targets.json"), "w", encoding="utf-8"))
 PYEOF
 "$PY" -I "$T/mk38.py" "$H" "$T/s38-src"
+# The same ad's text on both sides: with no text to compare, one title at one employer is no proof (0.102.0).
+"$PY" -I -c 'import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["jobs"][0]["content"])' "$T/s38-src/greenhouse-acme.json" >"$T/ad.txt"
+"$PY" -I "$S/fetch_jd.py" S1 --posting --text "$T/ad.txt" --env "$ENVF" >/dev/null 2>&1
 echo "ROLE_TERMS=engineer, architect" >>"$ENVF"
 searches add "Acme" "" source=greenhouse board=acme employer=Acme >/dev/null 2>&1
 searches add remoteok "engineer, architect" source=remoteok mode=remote >/dev/null 2>&1
@@ -2473,7 +2482,8 @@ json.dump(data, open(sys.argv[1], "w", encoding="utf-8"))
 PYEOF2
 mkdir -p "$H/apply/postings"
 echo "# Job description: Lambda Co - Lead Java Engineer 4" >"$H/apply/postings/L4.md"
-track add X41 "Omicron" "Principal Engineer" "https://old.example.com/x41" >/dev/null 2>&1
+track add X41 "Omicron" "Team Lead Java Engineer" "https://old.example.com/x41" >/dev/null 2>&1
+"$PY" -I "$S/fetch_jd.py" X41 --posting --text "$T/ad.txt" --env "$ENVF" >/dev/null 2>&1
 cat >"$T/mk41.py" <<'PYEOF'
 import datetime, hashlib, json, os, sys
 src = sys.argv[1]
@@ -2490,14 +2500,15 @@ rr = lambda i, title, company, url, **more: dict(id=i, roleTitle=title, company=
 jobs = [rr(1, "Staff Java Engineer", "Acme", f"https://jobs.ashbyhq.com/acmeco/{uuid}"),
         rr(2, "Principal Engineer", "Kappa", "https://boards.greenhouse.io/kappa/jobs/777"),
         rr(3, "Lead Java Engineer", "Lambda Two", "https://jobs.example.com/l3"),
-        rr(4, "Junior Java Engineer", "Junio", "https://jobs.example.com/j4", isEntryLevel=True),
-        rr(5, "Principal Engineer", "Omicron", "https://new.example.com/o")]
+        rr(4, "Junior Java Engineer", "Junio", "https://jobs.example.com/j4", isEntryLevel=True)]
 w("remoterocketship-italy.json", '<html><script id="__NEXT_DATA__" type="application/json">'
   + json.dumps({"props": {"pageProps": {"initialJobOpenings": jobs}}}) + "</script></html>")
 w("ashby-acmeco.json", {"jobs": [{"id": uuid, "location": "Germany", "isRemote": True,
                                   "secondaryLocations": [{"location": "Italy"}], "descriptionPlain": "Build things."}]})
 w("greenhouse-job-777.json", {"location": {"name": "Poland"}, "content": "Office in Warsaw."})
 w(f"page-{pid('https://jobs.example.com/l3')}.html", "<p>Candidates must be based in the United States.</p>")
+with open(sys.argv[2], encoding="utf-8") as fh:
+    ad = fh.read()  # X41's text
 w("workable-search-feed.json", {"jobs": [
     {"title": "Team Lead, Customer Success", "workplace": "remote", "locations": ["Italy"], "company": {"title": "Xi"},
      "created": iso, "url": "https://apply.workable.com/xi/j/A1"},
@@ -2506,13 +2517,15 @@ w("workable-search-feed.json", {"jobs": [
     {"title": "Team Lead Platform Engineer", "workplace": "hybrid", "locations": ["Italy"], "company": {"title": "Pi"},
      "created": iso, "url": "https://apply.workable.com/pi/j/C3"},
     {"title": "Team Lead Java Engineer", "workplace": "remote", "locations": ["Spain"], "company": {"title": "Rho"},
-     "created": iso, "url": "https://apply.workable.com/rho/j/D4"}]})
+     "created": iso, "url": "https://apply.workable.com/rho/j/D4"},
+    {"title": "Team Lead Java Engineer", "workplace": "remote", "locations": ["Italy"], "company": {"title": "Omicron"},
+     "description": ad, "created": iso, "url": "https://apply.workable.com/omicron/j/E5"}]})
 w("himalayas-search-Italy.json", {"jobs": [{"title": "Staff Java Engineer", "companyName": "Nu",
     "locationRestrictions": ["Italy", "Spain"], "pubDate": epoch, "applicationLink": "https://himalayas.app/companies/nu/jobs/x"}]})
 w("jobicy-feed.status", "429 429 200")
 w("jobicy-feed.json", {"jobs": []})
 PYEOF
-"$PY" -I "$T/mk41.py" "$T/s41-src"
+"$PY" -I "$T/mk41.py" "$T/s41-src" "$T/ad.txt"
 searches add "Remote Rocketship Italy" "java engineer, principal engineer" source=remoterocketship board=italy >/dev/null 2>&1
 searches add "Workable search" "team lead" source=workable-search >/dev/null 2>&1
 searches add "Himalayas Italy" "java engineer" source=himalayas-search board=Italy >/dev/null 2>&1
@@ -2524,8 +2537,8 @@ check "Remote Rocketship: postings from __NEXT_DATA__, entry-level left out; the
     grep -q "| Lambda Two | Lead Java Engineer | hires only in United States$" "$1" &&
     "$2" -I "$3/dq.py" "$4" "any(j[\"title\"] == \"Staff Java Engineer\" for c in R[\"companies\"] if c[\"name\"] == \"Acme\" for j in c[\"jobs\"])"' \
     _ "$T/s41.out" "$PY" "$T" "$T/s41-search.json"
-check "collect: a posting whose employer and title are in the tracker under another link is left out" \
-    grep -q "| Omicron | Principal Engineer | the same job as X41 (already in the tracker)$" "$T/s41.out"
+check "collect: a posting whose employer, title and text are in the tracker under another link is left out" \
+    grep -q "| Omicron | Team Lead Java Engineer | the same job as X41 (already in the tracker)$" "$T/s41.out"
 check "Workable search: remote only, with a place or region of the person; a team lead needs an engineering word" sh -c '
     grep -q "a team lead without an engineering word" "$1" && grep -q "^Mu | Team Lead Software Engineer |" "$1" &&
     ! grep -q "^Rho |" "$1" && ! grep -q "^Pi |" "$1"' _ "$T/s41.out"
@@ -3627,16 +3640,18 @@ check "track reopen 0.46.0: lists only a fit skipped by a setting's cut no longe
     grep -q "^1 left skipped: outside the person.s places now$" "$1" &&
     grep -q "^1 to reopen; dry run" "$1" &&
     "$2" -I "$3/dq.py" "$4" "[j[\"status\"] for j in R[\"jobs\"]][0] == \"skipped\""' _ "$T/r46-dry.out" "$PY" "$T" "$H/apply/targets.json"
-check "collect 0.46.0: a title skipped by a setting's cut no longer made, or closed, blocks no new posting; a hard gap still does" "$PY" -I -c '
-import json, sys
+check "collect 0.46.0: an offer skipped by a setting's cut no longer made, or closed, blocks no new posting; a hard gap still does" "$PY" -I -c '
+import sys
 sys.path.insert(0, sys.argv[1])
-import collect_postings as c, jsenv, reposts
-c.ENV = jsenv.load(sys.argv[2])
-keys = c.tracked_keys()
-ids = set(keys.values())
-assert not {"K1", "K5", "K6", "K9"} & ids and {"K2", "K3", "K4", "K7", "K8"} <= ids, ids
-index = reposts.Index(c.ENV, json.load(open(c.ENV.path("TRACKER"), encoding="utf-8")))
-assert index.fit_skip_of("Kappa", "Engineering Manager") == "" and index.fit_skip_of("Kappa", "Staff Engineer") == "K2"
+import jsenv, offers
+book = offers.Offers(jsenv.load(sys.argv[2]))
+for post in book.posts.values():
+    post.numbers = {"req:" + post.id}  # each row one proven offer: only its status and reason decide
+left = {i: book.repeat_of(offers.Post("N", p.company, p.title, held={"numbers": list(p.numbers)}))
+        for i, p in list(book.posts.items())}
+ids = {i for i, why in left.items() if why}
+assert not {"K1", "K5", "K6", "K9"} & ids and {"K2", "K3", "K4", "K7", "K8"} <= ids, left
+assert left["K2"] == "the same job as K2, skipped for fit", left
 ' "$S" "$ENVF"
 check "choices 0.46.1: a setting cut is the fit check's own message, with or without fit: before it; the person's note is none" "$PY" -I -c '
 import sys
@@ -5223,7 +5238,7 @@ json.dump({"employers": 5, "fit_ran": 4, "failed": [], "grades": {}}, open(f"{tm
 open(f"{tmp}/text52.txt", "w", encoding="utf-8").write("We build payment systems in Java. " * 12)
 open(f"{tmp}/text52-short.txt", "w", encoding="utf-8").write("Engineer")
 PYEOF
-"$PY" -I "$S/reposts.py" "$T/r52-search.json" --env "$ENVF" >"$T/r52.out" 2>&1
+"$PY" -I "$SENT_BEFORE" "$S" "$ENVF" "$T/r52-search.json" >"$T/r52.out" 2>&1
 cat >"$T/t52a.py" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -5238,7 +5253,7 @@ assert reposts.vacancy_id("https://apply.workable.com/acme/j/1A2B3C4D5E/") == "w
 assert reposts.vacancy_id("https://example.com/jobs/12") == "" and reposts.vacancy_id(None) == ""
 PYEOF
 check "reposts 0.52.0: the same vacancy id is a repost under another employer spelling and title; another id is not" sh -c '
-    grep -q "^P9 | Acme | Engineer, Platform (Staff) | repost of V1$" "$1" && ! grep -q "^P8" "$1" &&
+    grep -q "^P9 | Acme | Engineer, Platform (Staff) | same V1$" "$1" && ! grep -q "^P8" "$1" &&
     "$2" -I "$3/t52a.py" "$4"' _ "$T/r52.out" "$PY" "$T" "$S"
 "$PY" -I - "$S" "$T/grade52.json" >"$T/grade52-py.out" <<'PYEOF'
 import json
@@ -12156,7 +12171,7 @@ def readers(env_file):
     own = dict(prep, reason="not a high fit (APPLY_FITS=high): x")
     assert choices.regraded(own)["action"] == "apply" and choices.regraded(own, code="fit-skip")["action"] == "skip"
     assert choices.regraded(own, code="newer-code")["action"] == "apply"  # unknown: the words
-    # reposts.Index: a recent skip counts as a fit skip by its code, else by "fit:" in its last history note.
+    # reposts.fit_skip: a skip counts as a fit skip by its code, else by "fit:" in its last history note.
     day = __import__("datetime").date.today().isoformat()
 
     def row(i, title, note, **more):
@@ -12169,10 +12184,8 @@ def readers(env_file):
         dict(row("R4", "Newer Engineer", "fit: a hard gap: Go", reason="fit-newer-code"), company="Acme"),
         dict(row("R5", "Band Engineer", "by hand", reason="pay-band", reason_detail="EUR 50-60k"), company="Acme"),
         dict(row("R6", "Cut Engineer", "x", reason="fit-cut-apply-fits"), company="Acme")]}
-    index = reposts.Index(env, tracker)
-    got = {i: bool(index.fit_skip_of("Acme", t)) for i, t in (
-        ("R1", "Words Engineer"), ("R2", "Code Engineer"), ("R3", "Disagree Engineer"), ("R4", "Newer Engineer"),
-        ("R5", "Band Engineer"), ("R6", "Cut Engineer"))}
+    got = {j["id"]: bool(reposts.fit_skip(j, "note") and not choices.setting_cut("x", env, j))
+           for j in tracker["jobs"]}
     assert got == {"R1": True, "R2": True, "R3": False, "R4": True, "R5": True, "R6": False}, got
     assert tl.reason_code({"reason": "fit-newer-code", "status": "skipped"}) == ""
     assert tl.reason_code({"reason": "repost", "status": "skipped"}) == "repost"
@@ -12365,7 +12378,7 @@ def main(mode, *more):
                                     "absolute_url": f"https://boards.greenhouse.io/acme/jobs/{n}",
                                     "first_published": "2026-11-27T08:00:00Z", "content": "&lt;p&gt;x&lt;/p&gt;"}
         write(f"{more[0]}/greenhouse-acme.json", {"jobs": [posting(201, "Backend Engineer"),
-                                                           posting(203, "Platform Engineer")]})
+                                                           posting(4000203, "Platform Engineer")]})
     elif mode == "question":  # f67.py question <home>: one question at done, one open decision with its job
         home = more[0]
         write(f"{home}/apply/questions.json", {"questions": {
@@ -12498,7 +12511,7 @@ check "0.67.0 employer.py --record: X2 excluded with its note and employer-exclu
 # collect_postings.py --add: a posting of a job tracked under another link is skipped with duplicate and its id.
 use "$T/h67c"
 searches add "Acme jobs" "engineer" source=greenhouse board=acme >/dev/null 2>&1
-track add S1 "Acme" "Platform Engineer" "https://example.com/s1" >/dev/null 2>&1
+track add S1 "Acme" "Platform Engineer" "https://acme.example/careers?gh_jid=4000203" >/dev/null 2>&1  # the same job number
 f67 board "$T/r67-src"
 "$PY" -I "$S/collect_postings.py" --since 2026-11-01 --from "$T/r67-src" --out "$T/r67/c-search.json" --add \
     --env "$ENVF" >"$T/r67/collect.out" 2>&1
@@ -13770,6 +13783,7 @@ ALLOWED = {
     "employer.py": "import-tracker: a company's detail file through expand_company (S6)",
     "views.py": "Records.job: the tracker's path in a message, no read",
     "migrate_records.py": "the migration (0.80.0): it copies, fingerprints and renames the tracker itself",
+    "offers.py": "whether the PIPELINE file is there, no read (0.102.0)",
 }
 DIRECT = re.compile(r"""[.]path[(]\s*["'](TRACKER|PIPELINE)["']""")
 
@@ -13899,7 +13913,7 @@ OPENS = {
     "career_view.py": [RECORD],
     "cheat_sheet.py": ["env"],
     "check_setup.py": ["env"] * 3,  # 0.96.0: the Records 2 warn
-    "collect_postings.py": ["ENV"] * 5,  # 0.101.0: the ids taken, before a new posting gets its own
+    "collect_postings.py": ["ENV"] * 3,  # 0.102.0: the repeats are found in offers.py
     # 0.85.0: one-verdict's writer (the second from the end)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
                     RECORD, 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
@@ -13909,11 +13923,11 @@ OPENS = {
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
+    "offers.py": ["env"] * 2,  # 0.102.0: the postings compared; the ids an answer names
     "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
     "pages.py": ["env"],  # 0.101.0: the events a job's step records, for the Calendar tab
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
-    "reposts.py": ["env"],
     "run.py": ["env"] * 3,  # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check
     "searches.py": ["env"] * 7,  # 0.89.0: rates --terms, refine
     "sessions.py": ["env"] * 2,
@@ -17665,10 +17679,11 @@ def files_of(home):
 # the sorted lines).
 AS_SETS = ("track list", "track list submitted", "track list --employer", "records q employer")
 # The month files each command opens on the swept twin (w78.py): 0 for the index alone and for the live jobs; 3 (every
-# month) for the readers of full rows. records show reads A5's, D5's and G1's rows only: live.
+# month) for the readers of full rows, brief among them (0.102.0: it compares with every job applied to). records show
+# reads A5's, D5's and G1's rows only: live.
 MONTHS = {"track list": 0, "track list submitted": 0, "track list --open": 0, "track list --count": 0,
           "track list --employer": 0, "track summary": 3, "track get": 0, "track get sent": 0, "track get grade": 0,
-          "track queue": 0, "track brief": 0, "track replies": 3, "track regrade": 3, "track reopen": 3,
+          "track queue": 0, "track brief": 3, "track replies": 3, "track regrade": 3, "track reopen": 3,
           "track show": 0, "track show --full": 0, "track show sent": 0, "records show": 0, "records q waiting": 0,
           "records q steps": 0, "records q outcomes": 0, "records q employer": 0, "records q logins": 0,
           "records q stale": 0, "records state": 0, "records check": 3, "logins show": 0, "sessions show": 0,
@@ -19544,6 +19559,8 @@ def same_bytes(old, root, scripts, r490):
     for one, two in pairs:
         a, b = ({k: v for k, v in timeless(h).items() if not k.endswith(("changes.jsonl", "usage-log.jsonl", ".lock"))
                  and "/tune/" not in "/" + k} for h in (one, two))
+        for side in (a, b):  # 0.102.0: the offers file, which the earlier release never writes
+            side.pop("apply/offers.json", None)
         # 0.83.0: a recorded answer stays on its question ("answer"), which the earlier release kept on a general one
         # alone: today's questions.json is compared without it.
         # Only that key comes out of today's text, which is written again as recordlib writes it (its own indent, key
@@ -19560,7 +19577,9 @@ def same_bytes(old, root, scripts, r490):
     logs = []
     for h in homes:
         with open(os.path.join(apply_dir(h), "changes.jsonl"), encoding="utf-8") as f:
-            logs.append(TIME.sub('"at": ""', f.read()))
+            # 0.102.0: without the offers file's lines, which move the later lines' numbers
+            logs.append("".join(re.sub('"rev": [0-9]+', '"rev": 0', ln) for ln in
+                                TIME.sub('"at": ""', f.read()).splitlines(True) if "offers.json" not in ln))
     for (a, b), label in zip(trees, ("the journal home", "the tune home")):
         print(f"today's layout, {label}: {len(a)} files {'equal' if a == b else 'DIFFER'}")
         bad += [] if a == b else [f"{label}: {moved(a, b)}"]
@@ -20370,10 +20389,10 @@ def codes():
 
 def readers(old, new, twin=""):
     """The three readers of a reason code (else the note's words) answer the same on both layouts for every skipped
-    job, each tracker as it is stored (a split one too): reposts.Index's fit_skipped and fit_skipped_vacancy (with the
-    store's full, as its callers pass it), choices.setting_cut under APPLY_FITS high and normal, LONG_SHOTS_PER_DAY
-    and WEAK_PER_DAY 0 and 1 (track.py reopen --weak: bigrun). twin: the unsplit home of a split one: its Index is the
-    split one's (0.80.0: a split tracker's summary rows hold no history, so it had no fit cache)."""
+    job, each tracker as it is stored (a split one too): reposts.fit_skip (with the store's full, as its callers pass
+    it), choices.setting_cut under APPLY_FITS high and normal, LONG_SHOTS_PER_DAY
+    and WEAK_PER_DAY 0 and 1 (track.py reopen --weak: bigrun). twin: the unsplit home of a split one: its fit skips are
+    the split one's (0.80.0: a split tracker's summary rows hold no history, so it had no fit cache)."""
     import choices
     import copy
     import reposts
@@ -20382,15 +20401,19 @@ def readers(old, new, twin=""):
     env1, env2 = jsenv.load(env_file(old)), jsenv.load(env_file(new))
     one, two = jobstore.open(env1, layout="old"), jobstore.open(env2)
     plain = one.tracker(scope="all")
-    i1, i2 = reposts.Index(env1, plain, one.full), reposts.Index(env2, two.tracker(scope="all"), two.full)
-    if (i1.fit_skipped, i1.fit_skipped_vacancy) != (i2.fit_skipped, i2.fit_skipped_vacancy) or not i1.fit_skipped:
-        bad.append(f"reposts.Index: {len(i1.fit_skipped)} fit skips | {len(i2.fit_skipped)}")
+
+    def fits(tracker, full):
+        return {j["id"]: got for _, j in tl.companies(tracker) if j.get("id")
+                for got in [reposts.fit_skip(j, tl.note_key(tracker), full)] if got}
+    i1, i2 = fits(plain, one.full), fits(two.tracker(scope="all"), two.full)
+    if i1 != i2 or not i1:
+        bad.append(f"reposts.fit_skip: {len(i1)} fit skips | {len(i2)}")
     if twin:
         env3 = jsenv.load(env_file(twin))
         three = jobstore.open(env3, layout="old")
-        i3 = reposts.Index(env3, three.tracker(scope="all"), three.full)
-        if (i3.fit_skipped, i3.fit_skipped_vacancy) != (i1.fit_skipped, i1.fit_skipped_vacancy):
-            bad.append(f"reposts.Index: split {len(i1.fit_skipped)} fit skips | unsplit {len(i3.fit_skipped)}")
+        i3 = fits(three.tracker(scope="all"), three.full)
+        if i3 != i1:
+            bad.append(f"reposts.fit_skip: split {len(i1)} fit skips | unsplit {len(i3)}")
     rows1 = {r["id"]: r for _, r in tl.companies(plain)}
     rows2 = {r["id"]: r for _, r in tl.companies(two.tracker(scope="all"))}
     skipped = [i for i, r in rows1.items() if r.get("status") == "skipped"]
@@ -20407,7 +20430,7 @@ def readers(old, new, twin=""):
                     b = choices.setting_cut(rows2[i].get(two.note_key), e2, rows2[i])
                     cuts += bool(a)
                     bad += [] if a == b else [f"setting_cut {i} ({fits}, {long_shots}, {weak}): {a!r} | {b!r}"]
-    print(f"readers: {len(skipped)} skipped jobs, {len(i1.fit_skipped)} fit skips in the index on both; setting_cut "
+    print(f"readers: {len(skipped)} skipped jobs, {len(i1)} fit skips on both; setting_cut "
           f"equal under {runs} settings ({cuts} cuts)")
     return bad[:8]
 
@@ -24980,9 +25003,8 @@ def console(old, root):
     home = copy(old, root, "c804a")
     edit(home, lambda d: job_of(d, "J1").update(title="Full" + chr(0x2011) + "Stack Engineer"))
     for kind, h in (("companies", home), ("new", to_new(home, root, "c804an"))):
-        for args in (("todo", "J1", "add", "task", "ask Ay" + chr(0x131) + "e"), ("list",), ("show", "J1"),
-                     ("sent", "J1", "cv=none", "letter=none", "sent on Acme " + chr(0x2192) + " Jobs"),
-                     ("brief", "J1")):
+        for args in (("todo", "J1", "add", "task", "ask Ay" + chr(0x131) + "e"), ("list",), ("show", "J1"), ("brief", "J1"),
+                     ("sent", "J1", "cv=none", "letter=none", "sent on Acme " + chr(0x2192) + " Jobs")):
             p = subprocess.run([sys.executable, "-I", driver, TRACK, *args, "--env", env_file(h)],
                                capture_output=True, cwd=root, env=child_env(h))
             err = p.stderr.decode("cp1252", "replace")
@@ -27212,9 +27234,16 @@ def kappa(old, root, name):
     return home
 
 
+def sent_before(home, search):
+    """tests/sent_before.py on a home: (exit code, stdout, stderr)."""
+    p = subprocess.run([sys.executable, "-I", "-B", os.environ["SENT_BEFORE"], SCRIPTS, env_file(home), search],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=home)
+    return p.returncode, p.stdout, p.stderr
+
+
 def reposts_check(old, root):
-    """F8, F14, F18: a posting under the job's own or its prepared title is a repost on every layout; Greek titles
-    have their own keys; the search file guarded; a repost with no id or title printed; --env with no path."""
+    """F8, F14: a posting under the job's own or its prepared title may be the job applied to on every layout; Greek
+    titles have their own keys; the same job number with no id or title is the same one (offers.py)."""
     bad = []
     unsplit = kappa(old, root, "c803u")
     split = kappa(old, root, "c803s")
@@ -27229,28 +27258,15 @@ def reposts_check(old, root):
         {"id": "P3", "title": GREEK_B, "url": "https://example.com/p3"},
         {"id": "P4", "title": GREEK_A, "url": "https://example.com/p4"},
         {"id": None, "title": None, "url": "https://boards.greenhouse.io/kappa/jobs/123456"}]}]}, bom=True)
-    want = ["P1 | Kappa Co | Engineer - Berlin | repost of K7", "P2 | Kappa Co | Senior Engineer | repost of K7",
-            "P4 | Kappa Co | ", " | Kappa Co |  | repost of K7"]
+    want = ["P1 | Kappa Co | Engineer - Berlin | unsure K7", "P2 | Kappa Co | Senior Engineer | unsure K7",
+            "P4 | Kappa Co | ", " | Kappa Co |  | same K7"]
     for kind, home in homes.items():
-        code, out, err = run(home, "reposts.py", search)
+        code, out, err = sent_before(home, search)
         lines = out.splitlines()
-        print(f"    {kind}: exit {code}; {len(lines)} repost(s): {', '.join(ln.split(' | ')[0] or '-' for ln in lines)}")
+        print(f"    {kind}: exit {code}; {len(lines)} repeat(s): {', '.join(ln.split(' | ')[0] or '-' for ln in lines)}")
         if code or len(lines) != 4 or not all(ln.startswith(w) for ln, w in zip(lines, want)) \
-                or not lines[2].endswith("repost of K8"):
+                or not lines[2].endswith("unsure K8"):
             bad.append(f"{kind}: exit {code}, {lines}, {err.strip()[-160:]!r}")
-    for name, text in (("a list", "[1, 2]"), ("no JSON", "{not json"), ("companies a text", '{"companies": "x"}')):
-        with open(search, "w", encoding="utf-8") as f:
-            f.write(text)
-        code, out, err = run(unsplit, "reposts.py", search)
-        if code != 1 or "Traceback" in err or len((out + err).strip().splitlines()) != 1:
-            bad.append(f"{name}: exit {code}, {(out + err).strip()[-160:]!r}")
-    code, out, err = run(unsplit, "reposts.py", os.path.join(root, "none803.json"))
-    if code != 1 or "Traceback" in err or "(FileNotFoundError)" not in err:
-        bad.append(f"a missing search file: exit {code}, {err.strip()[-160:]!r}")
-    p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "reposts.py"), search, "--env"],
-                       capture_output=True, text=True, cwd=root)
-    if p.returncode != 1 or not p.stderr.startswith("usage: reposts.py"):
-        bad.append(f"--env with no path: exit {p.returncode}, {p.stderr.strip()[-120:]!r}")
     return bad
 
 
@@ -27410,7 +27426,7 @@ check "0.81.0 store store F5 F6 F19: REDACT_FILE with a BOM; a rule no regular e
     s803 redact "$T/h803o" "$T/k803"
 check "0.81.0 store store F7: an env file missing, in cp1252 or a folder: one line or found; a BOM before the first key" \
     s803 envs "$T/h803o" "$T/k803"
-check "0.81.0 store store F8 F14 F18: a repost under the own or the prepared title on every layout; Greek titles; guards" \
+check "0.81.0 store store F8 F14: an offer under its own or its prepared title on every layout; Greek titles; a number alone" \
     s803 reposts "$T/h803o" "$T/k803"
 grep '^    ' "$T/last.out" | sed 's/^/ /'
 check "0.81.0 store store F9: jobs.json with a shape slip names the part; neither version nor jobs: move it away" \
@@ -28595,6 +28611,13 @@ def agency_home(old, root, name, layout):
     return to_new(home) if layout == "new" else home
 
 
+def sent_before(home, search):
+    """tests/sent_before.py on a home: (exit code, stdout, stderr)."""
+    p = subprocess.run([sys.executable, "-I", "-B", os.environ["SENT_BEFORE"], SCRIPTS, env_file(home), search],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=home)
+    return p.returncode, p.stdout, p.stderr
+
+
 def brackets(old, root):
     bad = []
     for layout in ("old", "new"):
@@ -28614,9 +28637,9 @@ def brackets(old, root):
                                                                  "url": "https://example.com/n1"}]},
                                      {"name": "Acme Recruiting", "jobs": [{"id": "N2", "title": "Platform Engineer",
                                                                           "url": "https://example.com/n2"}]}]})
-        code, out, err = run(home, "reposts.py", search)
-        if code or "N1" in out or "N2 | Acme Recruiting | Platform Engineer | repost of X3" not in out:
-            bad.append(f"{layout}: reposts.py: exit {code}, {short(out + err)!r}")
+        code, out, err = sent_before(home, search)
+        if code or "N1" in out or "N2 | Acme Recruiting | Platform Engineer | unsure X3" not in out:
+            bad.append(f"{layout}: sent before: exit {code}, {short(out + err)!r}")
     import reposts
     jobs = [{"id": "Y1", "company": "Zeta Hiring (acme)", "title": "Engineer", "status": "submitted",
              "applied": "2026-11-01"},
@@ -29056,7 +29079,6 @@ def globex_home(old, root, name, layout):
 
 
 def one_rule(old, root):
-    import collect_postings as cp
     import employerlib as el
     import reposts
     import tune
@@ -29069,19 +29091,10 @@ def one_rule(old, root):
         search = os.path.join(home, "search.json")
         write(search, {"companies": [{"name": c, "jobs": [{"id": i, "title": t, "url": f"https://example.com/{i}"}]}
                                      for i, c, t in postings]})
-        code, out, err = run(home, "reposts.py", search)
+        code, out, err = sent_before(home, search)
         said = {x.split(" | ")[0]: x.split(" | ")[-1] for x in out.splitlines() if " | " in x}
-        if code or said != {"N1": "repost of G1", "N2": "repost of G1"}:
-            bad.append(f"{layout}: reposts.py: exit {code}, {said}, {short(err)!r}")
-        cp.ENV = env
-        tracked = cp.tracked_keys()
-        try:
-            twins = {i: next((tracked[(k, reposts.title_key(t))] for k in reposts.employer_keys(env, c, {}, "lookup")
-                              if (k, reposts.title_key(t)) in tracked), "") for i, c, t in postings}
-        except TypeError as problem:  # employer_keys of round 1 takes no side
-            twins = {"error": str(problem)}
-        if twins != {"N1": "G1", "N2": "G1", "N3": "", "N4": ""}:
-            bad.append(f"{layout}: collect_postings' tracked twins: {twins}")
+        if code or said != {"N1": "unsure G1", "N2": "unsure G1"}:
+            bad.append(f"{layout}: sent before: exit {code}, {said}, {short(err)!r}")
         try:
             ctx = tune.Context(env, FakeRun(os.path.join(root, "c811o-run")))
             known = {i: ctx.known({"id": i, "url": f"https://example.com/{i}", "title": t, "company": c})
@@ -29359,8 +29372,6 @@ def no_id(old, root):
                                       "url": "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/1"},
                                      {"status": "excluded"}]
     write(path, data)
-    search = os.path.join(home, "s.json")
-    write(search, {"companies": [{"name": "Acme Corp", "jobs": [{"id": "N1", "title": "Engineer"}]}]})
     posting = os.path.join(home, "posting.md")  # 0.83.0: --text takes a posting's text, never a search file
     with open(posting, "w", encoding="utf-8") as f:
         f.write("# Engineer at Acme Corp\n\n" + "We build tools in Java for banks. " * 20)
@@ -29370,7 +29381,7 @@ def no_id(old, root):
     for argv, said in ((("questions.py", "build", os.path.join(home, "qout")), "open and"),
                        (("build_app_folders.py",), "1 applications: {'pending': 1"),
                        (("usage.py", "report"), "Report file: "),
-                       (("reposts.py", search), "N1 | Acme Corp | Engineer | repost of J1"),
+                       (("offers.py", "build"), "nothing written"),
                        (("fetch_jd.py", "J1", "--text", posting), "J1 "),
                        (("export_dashboard.py", "--check"), no_id),
                        (("logins.py", "sync"), "1 sites"),
@@ -39618,7 +39629,7 @@ check "0.89.0 docs: RULES.md's fit check; the skills name the cascade line and r
         grep -q "is a gap of kind domain, never a long shot" "$1/agents/fitter.md" &&
         grep -q "For a software profile (RULES.md, The fit check)" "$1/agents/fitter.md" &&
         grep -q "^  software profile: the fit settings name work languages, or the master record" "$1/RULES.md" &&
-        grep -q "a stage a to d dropped over 80%" "$1/RULES.md" && grep -q "repost check, the 30-day fit-skip cache" "$1/RULES.md" &&
+        grep -q "a stage a to d dropped over 80%" "$1/RULES.md" && grep -q "the search.s offer check and the employer" "$1/RULES.md" &&
         grep -q "Why .tools: Read." "$1/agents/sifter.md" && grep -q "Why .tools: Read." "$1/agents/requirements.md" &&
         grep -q "found_by=person (0.89.0): a link the person" "$1/scripts/track.py" &&
         grep -q "sync <journal>. with .--result <the workflow" "$1/skills/search/SKILL.md" &&
@@ -43583,11 +43594,11 @@ elif CASE == "tracked":
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"jobs": [{"id": "F9", "company": "Acme Corp", "title": "Engineer", "url": "https://example.com/f9",
                              "status": "ready", "note": "", "prep": {"title": "Senior Engineer"}}]}, f)
-    c.ENV = jsenv.load(ENVF)
-    keys = c.tracked_keys()
-    import reposts
-    titles = {tk for (_, tk) in keys}
-    assert reposts.title_key("Engineer") in titles and reposts.title_key("Senior Engineer") in titles, titles
+    import offers
+    book = offers.Offers(jsenv.load(ENVF))
+    for title in ("Engineer", "Senior Engineer"):  # its own title and its prepared one
+        assert book.compare(book.posts["F9"], offers.Post("N", "Acme Corp", title))[0] == "unsure", title
+    assert book.compare(book.posts["F9"], offers.Post("N", "Acme Corp", "Head Chef"))[0] == "new"
 elif CASE == "zones":
     import collect_postings as c
     c.PLACES, c.NOT_PLACES = ["rome"], []
@@ -43636,7 +43647,7 @@ elif CASE == "utf8":
                          capture_output=True, encoding="utf-8")
     shown = bytes.fromhex(res.stdout.strip()).decode("utf-8")
     assert "J\u0142 NOT IN TRACKER" in shown, (shown, res.stderr[-300:])
-    for name in ("collect_postings.py", "reposts.py"):
+    for name in ("collect_postings.py", "offers.py"):
         with open(os.path.join(S, name), encoding="utf-8") as f:
             assert 'reconfigure(encoding="utf-8", errors="replace")' in f.read(), name
 elif CASE == "charset":
@@ -45934,7 +45945,7 @@ check "0.101.0 answers G2 F5: a stored finding with no level is a lead in every 
     "$PY" -I -B "$T/g2b-lead.py" "$ENVF"
 check "0.101.0 answers G2 F16: RULES/tools.md says when to run repair-clear and import-tracker" sh -c '
     grep -q "^  - .repair-clear.: run it once" "$1" && grep -q "^  - .import-tracker.: run it once" "$1"' _ "$S/../RULES/tools.md"
-# 0.101.0 answers G3: a fit skip older than FIT_CACHE_DAYS keeps its title out no more (every other tracked reason
+# 0.102.0 (0.101.0 answers G3: for 30 days): a fit skip of any age keeps its offer out (every other tracked reason
 # does); variants.py funnel --session counts that session's agents alone, and without it every session's.
 for layout in flat old; do
     rm -rf "$T/g3b-$layout"
@@ -45963,9 +45974,8 @@ def write(path, value):
 
 
 if CASE in ("flat", "old"):
-    import collect_postings as c
     import jsenv
-    import reposts
+    import offers
     key = "note" if CASE == "flat" else "outcome"
     # id, status, note, code, days since its last history row (None: no date)
     cases = (("OLD", "skipped", "fit: a hard gap: Go", "", 60), ("NEW", "skipped", "fit: a hard gap: Go", "", 5),
@@ -45983,12 +45993,15 @@ if CASE in ("flat", "old"):
                          **({"reason": code} if code else {})))
     path = os.path.join(HOME, "apply", "targets.json")
     write(path, {"jobs": jobs} if CASE == "flat" else {"companies": [{"name": "Acme Corp", "jobs": jobs}]})
-    c.ENV = jsenv.load(ENVF)
-    ids = set(c.tracked_keys().values())
-    assert ids == {"NEW", "EDGE", "NODATE", "PLACE", "SENT", "FOUND", "DUP"}, ids
-    with open(path, encoding="utf-8") as f:
-        index = reposts.Index(c.ENV, json.load(f))
-    assert {i for i, *_ in cases if index.fit_skip_of("Acme Corp", f"Engineer {i}")} == {"NEW", "EDGE"}
+    book = offers.Offers(jsenv.load(ENVF))
+    for post in book.posts.values():
+        post.numbers = {"req:" + post.id}  # each row one proven offer: only its status and reason decide
+    left = {i: book.repeat_of(offers.Post("N", "Acme Corp", p.title, held={"numbers": list(p.numbers)}))
+            for i, p in list(book.posts.items())}
+    fit = {i for i, why in left.items() if why.endswith("skipped for fit")}
+    assert fit == {"OLD", "NEW", "CODE", "EDGE", "NODATE"} and left["SENT"] == "repost of SENT", left
+    assert left["FOUND"] == "the same job as FOUND (already in the tracker)" and not left["PLACE"], left
+    assert not left["DUP"], left  # a duplicate names another row, which decides
 elif CASE == "session":
     mine, other = "11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555"
     log = os.path.join(HOME, "apply", "usage-log.jsonl")
@@ -46029,7 +46042,7 @@ elif CASE == "session":
 PYEOF
 for layout in flat old; do
     use "$T/g3b-$layout"
-    check "0.101.0 answers G3 F3: a fit skip over 30 days old frees its title, nothing else does ($layout)" \
+    check "0.101.0 answers G3 F3 (0.102.0): a fit skip keeps its offer out at any age; a place skip does not ($layout)" \
         "$PY" -I -B "$T/g3b.py" "$S" "$T/g3b-$layout" "$layout"
 done
 use "$T/g3b-flat"
@@ -46854,6 +46867,38 @@ for c in mask order links problems waits; do
     mkhome "$T/r101v-$c" old
     use "$T/r101v-$c"
     check "0.101.0 review: $c" env SCRIPTS="$S" "$PY" -I -B "$T/r101v.py" "$c" "$T/r101v-$c"
+done
+# 0.102.0 offers: one offer is applied to once (tests/offer_cases.py, made-up postings and homes) ------------------------
+OFFER_CASES=$(win "$HERE/offer_cases.py")
+offers() { mkdir -p "$T/r1020-$1-$2"; "$PY" -I -B "$OFFER_CASES" "$S" "$T/r1020-$1-$2" "$1" "$2"; }
+check "0.102.0 offers parts: the numbers of links and boards, places, teams" offers parts old
+check "0.102.0 offers pairs: 27 kinds of pair, 16 each: no repeat is new; one line apart is asked with a team or a number" \
+    offers pairs old
+check "0.102.0 offers writers: two answers written at once, neither lost" offers writers old
+for l1020 in old new; do
+    check "0.102.0 offers ($l1020) shapes: one ad in three cities, a country alone, few technologies, no job's number" \
+        offers shapes "$l1020"
+    check "0.102.0 offers ($l1020) sent_twice: the number of the apply link stops a repeat whatever title or spelling" \
+        offers sent_twice "$l1020"
+    check "0.102.0 offers ($l1020) again: the person's yes to apply again, once, recorded as repeat_of" \
+        offers again "$l1020"
+    check "0.102.0 offers ($l1020) broken: an unreadable record stops the brief; a text not fetched is tried again" \
+        offers broken "$l1020"
+    check "0.102.0 offers ($l1020) alike: repeated sentences, the limits, one fit check an offer, what lifts a fit skip" \
+        offers alike "$l1020"
+    check "0.102.0 offers ($l1020) fetched: a missing text is read once and decides" \
+        offers fetched "$l1020"
+    check "0.102.0 offers ($l1020) first_seen: the earlier of the first history row and the sent day" \
+        offers first_seen "$l1020"
+    check "0.102.0 offers ($l1020) no_text: a sent job with no text: the same title is asked, another title is not" \
+        offers no_text "$l1020"
+    check "0.102.0 offers ($l1020) before_sending: no offers.json: a job number sent before is refused, doubt asked once" \
+        offers before_sending "$l1020"
+    check "0.102.0 offers ($l1020) brief_out: one brief an offer, until its job ends" offers brief_out "$l1020"
+    check "0.102.0 offers ($l1020) after_fit: sync ends a repeat, holds a doubt, keeps the rest" offers after_fit "$l1020"
+    check "0.102.0 offers ($l1020) search: the place first; two teams go on; a repeat named, its text kept; a fit skip" \
+        offers search "$l1020"
+    check "0.102.0 offers ($l1020) commands: build, show, answer, check; a broken file one line" offers commands "$l1020"
 done
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac

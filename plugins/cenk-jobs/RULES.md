@@ -263,7 +263,8 @@ A found posting passes these stages, cheapest first (`scripts/cascade.py`); a st
 - A posting a LinkedIn reader hands back with `"fit": true` (its duties are one of the person's roles) skips c and
   the sift's title question only (0.97.0).
 - A link the person sends (`track.py add <id> "<employer>" "<title>" <link> found_by=person`) skips the place, title
-  and requirements stages, the repost check, the 30-day fit-skip cache and the employer's application limit; an
+  and requirements stages, the search's offer check and the employer's application limit (the checks
+  against jobs applied to, after the fit check and before sending, still apply); an
   excluded employer still keeps it out, with one line in the run's report.
 - One usage-log row a stage; `run.py finish` prints `cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6
   (2 high)`. A `cascade` problem: a stage a to d dropped over 80% of over 50 postings for one reason; check that

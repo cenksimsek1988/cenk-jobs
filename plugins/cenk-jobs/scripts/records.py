@@ -412,7 +412,9 @@ def dupes(jobs, records):
     again = sorted(str(i) for i, n in logins.items() if n > 1)
     if again:
         out.append(f"dupes: one id on two LOGINS rows: {listed(again)} -> keep one with the latest check")
-    pairs = [(first, job) for first, job in repeat_pairs(jobs, records["pipeline"]) if job.get("repeat_of") != first]
+    pairs = [(first, job) for first, job in repeat_pairs(jobs, records["pipeline"],
+                                                         rl.rows("offers", records.get("offers") or {}))
+             if job.get("repeat_of") != first]
     for first, job in pairs[:SHOWN]:
         out.append(f"dupes: the same employer and role twice: {first} and {job['id']} {job.get('company') or ''} "
                    f"\"{(job.get('title') or '')[:60]}\" -> track.py set {job['id']} {job.get('status') or 'submitted'} "

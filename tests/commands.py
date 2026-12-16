@@ -80,6 +80,7 @@ def R(s, a=(), r=(), w=False, p=True, n=None, f=None, v=None, d="last", x=0, pre
 T, P, L, Q, SE, EC, SR, CL, MR, UL = ("TRACKER", "PIPELINE", "LOGINS", "QUESTIONS", "SESSIONS", "EMPLOYER_CHECKS",
                                       "SEARCHES", "CHANGES_LOG", "MASTER_RECORD", "apply/usage-log.jsonl")
 IX = "job-applications/index.json"
+OF = "OFFERS"  # 0.102.0: the offer check's file
 REC = (T, P)
 START = ("run.py", "start", "local_r1", "by-hand")
 RR_ROW = ("searches.py", "add", "RR Italy", "java engineer, principal engineer", "source=remoterocketship",
@@ -111,8 +112,8 @@ ROWS = [
     # check, searches.py done and seen are refused without it; sent with no letter= is a problem row.
     R("track.py", ["set", "J3", "closed", "posting gone"], (T, CL), w=True, d=2),  # no note: ends 0, writes
     R("track.py", ["set", "--file", "{H}/in/set.tsv"], (T, CL, "in/set.tsv"), w=True, f=2),
-    R("track.py", ["sent", "J1", "cv=Backend", "letter=none"], (T, CL), w=True, d=1),
-    R("track.py", ["sent", "J1", "cv=Backend"], (T, CL, UL), w=True, d=1),  # no letter=: sent, a problem row or line
+    R("track.py", ["sent", "J1", "cv=Backend", "letter=none"], (T, CL, OF), w=True, d=1),
+    R("track.py", ["sent", "J1", "cv=Backend"], (T, CL, UL, OF), w=True, d=1),  # no letter=: sent, a problem row or line
     R("track.py", ["signed-in", "Workday"], (T, L, CL), w=True),
     R("track.py", ["end", "J3", "repost", "J1"], (T, CL), w=True, d=2),
     R("track.py", ["end", "--file", "{H}/in/end.tsv"], (T, CL, "in/end.tsv"), w=True, f=2),
@@ -138,7 +139,7 @@ ROWS = [
     R("track.py", ["get", "J1", "status"], REC + (L, Q)),
     R("track.py", ["queue"], REC + (L, Q, EC)),
     # no id: the filling settings, ends 0; 0.97.0: the master record's years line
-    R("track.py", ["brief", "J1", "--out", "{W}"], (T, MR), v=2, bare=False),
+    R("track.py", ["brief", "J1", "--out", "{W}"], REC + (MR, EC, OF, CL), w=True, v=2, bare=False),
     R("track.py", ["reopen"], (T, MR)),
     R("track.py", ["regrade"], REC + (MR,)),
     R("track.py", ["list"], (T,), bare=False),
@@ -155,7 +156,7 @@ ROWS = [
     R("records.py", ["state"], REC + (L, Q, SE)),
     R("records.py", ["apply", "{H}/in/apply.txt", "--check"], REC + (L, Q, "in/apply.txt"), f=1, d=1,
       goes_on={"in/apply.txt": "a file with no line holds nothing to apply: checked 0, refused 0"}),
-    R("records.py", ["check"], REC + (L, Q, SE, EC, SR)),
+    R("records.py", ["check"], REC + (L, Q, SE, EC, SR, OF)),
     R("records.py", ["archive"], (T, CL), w=True),
     R("records.py", ["reopen", "J2"], (T,), w=True),
     R("records.py", ["prep", "J3", "keep"], (T,), w=True, x=1,
@@ -372,14 +373,14 @@ ROWS = [
     R("build_app_folders.py", [], REC + (EC, IX, "job-applications/"), w=True),
     R("move_to_profile.py", [], (MR, "apply/", "in/")),  # it looks through every text file of the main folder
     R("collect_postings.py", ["--from", "{H}/in/src", "--out", "{W}/found.json"],
-      REC + (SR, EC, MR, UL, "apply/pay-by-city.json", "apply/search-rules.json", "apply/searches-due.json"),
+      REC + (SR, EC, MR, UL, OF, "apply/pay-by-city.json", "apply/search-rules.json", "apply/searches-due.json"),
       f=1, v=2, bare=False),  # + its searches.py due --json
     R("employer_lookup.py", ["Acme Corp", "--from", "{H}/in/src"], (EC,), f=2),
-    R("export_dashboard.py", ["{W}"], REC + (L, Q, SE, EC, SR, UL, IX)),
-    R("export_dashboard.py", ["--check"], REC + (L, Q, SE, EC, SR, UL, IX, "apply/dashboard-checks.json"),
+    R("export_dashboard.py", ["{W}"], REC + (L, Q, SE, EC, SR, UL, IX, OF)),
+    R("export_dashboard.py", ["--check"], REC + (L, Q, SE, EC, SR, UL, IX, OF, "apply/dashboard-checks.json"),
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
     # pages.py (0.96.0): both pages rendered from the records (+ its questions.py build, a child); published records
-    R("pages.py", ["render", "{W}"], REC + (L, Q, SE, EC, SR, UL, IX), w=True),  # pages.json, dashboard-calendar.json: none yet
+    R("pages.py", ["render", "{W}"], REC + (L, Q, SE, EC, SR, UL, IX, OF), w=True),  # pages.json, dashboard-calendar.json: none yet
     R("pages.py", ["published", "{W}", "dashboard"], (), x=1, d=None,
       why="no render in that folder: one line, nothing recorded"),
     R("fetch_jd.py", ["J1", "--text", "{H}/in/posting.md"], (T, IX, "in/posting.md"), f=2),
@@ -404,7 +405,11 @@ ROWS = [
     R("profilelib.py", ["list"], (), c="list"),
     R("profilelib.py", ["full", "--common"], (), c="full", x=1,
       why="full without --yes lists the permissions and asks first: exit 1, nothing written"),
-    R("reposts.py", ["{H}/in/search.json"], (T, EC, "in/search.json"), f=0),
+    # offers.py (0.102.0): which postings are the same offer
+    R("offers.py", ["show", "J1"], (T, P, EC, OF), f=0),
+    R("offers.py", ["answer", "J1", "another", "J2"], (T, P, EC, OF, CL), w=True, c="answer"),
+    R("offers.py", ["build"], (T, P, EC, OF), c="build"),
+    R("offers.py", ["check"], (T, P, EC, OF), c="check"),
     R("token_report.py", [], (), x=1,
       why="it reads this main folder's transcripts, which no made-up home has (Claude Code writes them)"),
     R("workflow_args.py", ["--search", "{H}/in/search.json", "--list"], (T, EC, MR, UL, Q, "in/search.json"), f=1),
@@ -542,6 +547,7 @@ def seed(scripts, root, home):
              ("practice.py", "set", f"project={os.path.join(home, 'practice')}"),
              ("statusline.py", "--out", os.path.join(home, "apply", "plan-usage.json"), "--log",
               os.path.join(home, "apply", "plan-usage-log.jsonl")),
+             ("offers.py", "build", "--apply"),
              ("build_app_folders.py",),
              ("export_dashboard.py", "--check")]
     for script, *argv in calls:

@@ -3,7 +3,7 @@ page (QUESTIONS_PAGE: an artifact with a small database), and each answer writte
 
 python -I questions.py add fact "<question>" key=<answer key> [job=<id>] [personal=yes] [detail="..."] [placeholder="..."]
     every add (0.68.0): a question over 200 characters, or a key add does not take (key, job, personal, detail,
-    placeholder, source, employer, category, options, keep; a task's link, kind, mail), is refused, nothing written
+    placeholder, source, employer, category, options, keep, same_as; a task's link, kind, mail), is refused, nothing written
     a fact forms ask for; key: the form-answer key it becomes (example: notice_period), or a key in the person's
     profile (person.birth_date, person.phone). personal=yes: a private fact (health, family, identity), kept only in
     the profile's private.<key>. The same key again adds the job to the same question. A master record at schema
@@ -19,6 +19,9 @@ python -I questions.py add job "<question>" job=<id> [job=<id> ...] [detail="...
     unread in two runs, "apply:Prepare it unread|skip:Skip it") skipped; with either, "apply" puts the job under "go on
     with" and writes no form answer. A text and detail with several links and one job=
     is refused: name each posting's job (--one-job: the links all belong to that job)
+    same_as=<job id> (0.102.0, offers.py asks it): is this the job applied to before? "skip": the same one, ended as
+    a repost; "apply": another one, it goes on; "again": the same one, applied to again; each is kept in OFFERS
+    (offers.py answer)
 python -I questions.py add decision "<question>" employer="<name>" category=<category> [job=<id> ...] [detail="..."]
     [source=<url>]
     allow or exclude for an employer the build does not ask about by itself (example: one excluded through its
@@ -305,7 +308,7 @@ def free_id(base, whole, same):
 
 
 ADD_KEYS = ("key", "job", "personal", "detail", "placeholder", "source", "employer", "category", "options", "keep",
-            *TASK_KEYS)
+            "same_as", *TASK_KEYS)
 
 
 def pairs(items):
@@ -622,6 +625,8 @@ if args[0] == "add":
             q["manual"] = True  # asked by hand: the build keeps it until it is answered
         if opts.get("options"):
             q["options"] = parse_options(opts["options"])
+        if kind == "job" and opts.get("same_as"):
+            q["same_as"] = opts["same_as"]
         if kind == "task":  # its link, its kind (q["task"]) and the mail it came from
             q.update(link=opts["link"], task=opts["kind"], **{k: opts[k] for k in ("mail", "draft", "sha")
                                                                if opts.get(k)})
@@ -945,7 +950,7 @@ else:  # record, answer
         return freed
 
     def call(script, *argv):
-        """Run employer.py or track.py, which rewrite the tracker: flush first, then read the tracker back."""
+        """Run employer.py, track.py or offers.py, which write records of their own: flush first, then read the tracker back."""
         global tracker, jobs, TST
         flush()
         try:
@@ -1113,13 +1118,17 @@ else:  # record, answer
                         + [answered(given, dict(entry, answer=label, question=q["text"]))]
                     TST.put(row, job)  # the base checked before a split row's detail file is written
                     changed["tracker"] = True
+            if q.get("same_as"):  # 0.102.0: the person's word on the pair, before the job ends or goes on
+                for job_id in q.get("jobs", []):
+                    call("offers.py", "answer", job_id, {"skip": "same", "again": "again"}.get(answer, "another"), q["same_as"])
             for job_id in q.get("jobs", []):
                 if answer == "decline" and not is_over((jobs.get(job_id) or {}).get("status")):
                     call("track.py", "end", job_id, "person-declined", "",
                          shorten(f"your answer ({source}): {q['text']} - no, {today}", CAPS["note"]))
                 elif answer == "skip" and not is_over((jobs.get(job_id) or {}).get("status")):
-                    call("track.py", "end", job_id, "other", "",
-                         shorten(f"your answer ({source}): skip it, {today}", CAPS["note"]))
+                    call("track.py", "end", job_id, *(("repost", q["same_as"]) if q.get("same_as") else ("other", "")),
+                         shorten(f"your answer ({source}): {'the same job' if q.get('same_as') else 'skip it'}, {today}",
+                                 CAPS["note"]))
                 elif answer not in ("decline", "skip"):
                     go_on.append(job_id)
         else:

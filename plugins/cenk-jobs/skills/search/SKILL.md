@@ -22,9 +22,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    `logins.py daily-done <id>=in ...` (0.99.0). Then
    `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last
    finished run; the search file holds every posting that passes the stages a, b and c, RULES.md "The fit check",
-   and the full check takes at most `MAX_NEW_PER_RUN` of them, the rest wait for the next run; a repost of a role
-   already applied to or declined is left out and recorded `skipped`, `reposts.py`; it prints counts by source and
-   by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
+   and the full check takes at most `MAX_NEW_PER_RUN` of them, the rest wait for the next run; a proven repeat
+   of an offer applied to, declined or skipped for fit is left out and recorded `skipped`, `offers.py`; it prints
+   counts by source and by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
    read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
    without a model, in the order and with the filters its docstring gives; it adds the new postings to the tracker
    with `found_by` and the row's `search` id. It is started in the background (with over a hundred searches it

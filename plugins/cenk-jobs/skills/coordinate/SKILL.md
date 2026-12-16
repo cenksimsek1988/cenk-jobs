@@ -125,7 +125,7 @@ waits" why="a scheduled run" job=J7`.
   takes the lock once it is free. Example: a test coordinator started while the person's own one runs waits for its
   handoff. When `run.py start` is refused, or a coordinator is asked for its handoff by another: read
   `../../references/coordinator-cases.md`, "A refused lock".
-- **Keeps the shared records**: `TRACKER`, `PIPELINE`, `LOGINS`, `SESSIONS`, `QUESTIONS`, `EMPLOYER_CHECKS` and
+- **Keeps the shared records**: `TRACKER`, `PIPELINE`, `LOGINS`, `SESSIONS`, `QUESTIONS`, `EMPLOYER_CHECKS`, `OFFERS` and
   the saved searches change only by their scripts, which refuse a file changed since it was read ("STALE": run the
   same command again), so a sub-session's own script call is safe. `MASTER_RECORD`, `EMPLOYER_RULES`, `USAGE_LOG`,
   the study notes (`INTERVIEW_LESSONS_DIR`), the application folders (through `build_app_folders.py`), the calendar

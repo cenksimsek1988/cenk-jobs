@@ -50,6 +50,9 @@ applier never needs it.
   shows (a salary field's range, a select of bands) more than 10% under the brief's figure: stop and return the
   band; up to 10% under: fill the form at the brief's figure. Example: a band of EUR 1,200-1,700 a month against
   EUR 4,500.
+- The job applied to before (0.102.0): the site says so ("you have already applied"), or the form's page or link shows
+  a number of the brief's `applied before, job numbers:` line: fill nothing and return `needs-person` "applied before:
+  <number or the site's words>".
 - You fill one form in one tab and return: no script, no record, no notification, no second tab.
 
 ## A page

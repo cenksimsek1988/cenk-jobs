@@ -22,6 +22,7 @@
         "text": {"type": "string"},
         "jobs": {"type": "array", "items": {"type": "string"}},
         "task": {"$ref": "#/$defs/task"},
+        "same_as": {"type": "string", "description": "0.102.0: a job question of offers.py: the job applied to before that this one may repeat; skip: the same job, again: the same one, applied to again, apply: another one"},
         "link": {"type": "string", "pattern": "^https?://", "description": "a task item's page"},
         "mail": {"type": "string", "description": "the Gmail message a task item came from"}, "draft": {"type": "string", "description": "0.94.0: a send task's Gmail draft id"}, "sha": {"type": "string", "pattern": "^[0-9a-f]{12}$", "description": "0.94.0: questions.py sha of the draft read back"}, "yes": {"type": "object", "description": "0.94.0: a send task's yes (answer, date, source), kept until it is sent"}, "sent": {"type": "string", "description": "0.94.0: the day the Mail session sent a send task's draft"}
       }

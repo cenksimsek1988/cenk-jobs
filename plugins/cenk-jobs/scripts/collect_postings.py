@@ -22,7 +22,7 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     add --file). a: an employer the records exclude is left out (employer-excluded); b: every posting's place, its
     text when saved, then its labels (place "unclear": the model stage reads it); c: the title rules, and for a
     software profile a non-software engineering discipline. A job of found_by person (a link the person sent) skips
-    the place, title and requirements stages, the repost check, the fit cache and the employer's application limit;
+    the place, title and requirements stages, the offer check and the employer's application limit;
     an employer the records exclude still keeps it out, with one line ("your link stays out: <id> | ..."). answers:
     a found job's stage_answers of a run it waited in (track.py sync --result), dated within FIT_CACHE_DAYS days: the
     model stages do not ask again. The full fit check takes at most MAX_NEW_PER_RUN (default 30) of them a run
@@ -79,6 +79,10 @@ is passed, and one that cannot be read writes no file. Example: "2 posting forms
 A row's own place narrows the person's places, never widens them: a posting that is not remote must also be in one
 of PLACES (or the scope's any_mode_places). Example: a LinkedIn row "Berlin" with PLACES=Rome, Italy passes nothing
 from a Berlin office.
+The offer check (0.102.0, offers.py) runs after the place and the title: a posting proven the same offer as one applied
+to, declined, skipped for fit or already in the tracker is left out ("applied to before: P1 | ... | repost of R1"); one
+that only may be goes on, and is compared again after the fit check (track.py sync) and before sending (track.py brief).
+With --add, OFFERS gets each new posting's job numbers, team and offer, and a repeat's text is saved too.
 Feeds, 3 s apart per source; a 429 is tried once more after 20 s; 2 refusals (429) in a row hold the source
 (searches.py hold): a "HELD" line, for the session to tell the person at once in the chat and on the Questions page;
 its searches wait until release. A search read in part (a later page not read) keeps the pages read and stays due:
@@ -97,9 +101,7 @@ in another country, or works US hours is left out ("some overlap with US hours" 
 counts whole: "Remote - India / Europe" passes with Europe; "Turin, Italy" is one place; a word the check cannot name
 as a place, such as "Remote-First" or "located in CET", says nothing). A found job in the tracker that no
 script found (added by hand, from a file, by an agent) is never left out by its place label: the fit check reads
-where the posting itself hires. A posting whose
-employer and title are already in the tracker under another link is left out, unless that job closed or was skipped
-only by a setting's cut the person's settings no longer make (track.py reopen). A "team lead" title needs an
+where the posting itself hires. A "team lead" title needs an
 engineering word. A job the last fit check could not read ("unread" in the tracker) gets its text saved (fetch_jd.py
 --posting) and passed as text_file; one whose text could not be saved (a page drawn by script) is named in a "no text
 saved" line, for the session to save from Chrome. A job track.py reopen set back to found joins the funnel too, from
@@ -122,8 +124,9 @@ scope in its own location field: "Remote, Europe" passes with the region Europe,
 LinkedIn remote search's posting goes on only when its own text (from Chrome) speaks of remote work (seen: 73 of
 82 were hybrid in one city; one with no saved text is named in a "no text saved" line), unless it is placed in the row's country itself, no
 city ("Italy" for a row place Italy). The location check, seen 19 Nov: 32 of 40 "Europe"
-postings were single-country elsewhere. A repost of a role already applied to or declined, or skipped for fit in
-the last 30 days, is left out (reposts.py). So is a title that names only main programming languages or platforms
+postings were single-country elsewhere. A repeat of a job applied to, declined, or skipped for fit with
+its requirements and the person's rules unchanged, is left out: only one proven the same offer (offers.py, 0.102.0;
+before, the same employer and title, for 30 days after a fit skip). So is a title that names only main programming languages or platforms
 outside the fit settings' work_languages (an other-language role, choices.py other_language), recorded skipped with
 no fit check. Example: "Staff Golang Engineer" or "Senior Android Engineer" for work_languages Java.
 Inside a run (0.82.0), each of these is also a problem of the run (run.py problem): a HELD line, a "no Remote
@@ -164,11 +167,12 @@ import choices  # noqa: E402
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import offers  # noqa: E402
 import reposts  # noqa: E402
 import searchterms  # noqa: E402
 from searchterms import rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
 from trackerlib import flat_jobs, mode_key, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
-from trackerlib import CAPS, held_titles, note_key, shorten  # noqa: E402
+from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, decoded, greenhouse_form, save_form, to_text  # noqa: E402
 import recordlib  # noqa: E402
 import variants  # noqa: E402
@@ -406,6 +410,7 @@ def parse(source, board, text):
     name = board
     if source == "greenhouse":
         for j in data.get("jobs", []):
+            keep_numbers(source, j.get("absolute_url"), j)
             keep_text(j.get("absolute_url", ""), html.unescape(j.get("content") or ""))
             # An office's location, never its name: a name groups offices ("EMEA", "Remote").
             keep_places(j.get("absolute_url", ""), [o.get("location") for o in j.get("offices") or []
@@ -417,6 +422,7 @@ def parse(source, board, text):
         for j in data:
             lists = "".join(f"<h3>{x.get('text')}</h3><ul>{x.get('content') or ''}</ul>" for x in j.get("lists") or [])
             keep_text(j.get("hostedUrl", ""), (j.get("description") or "") + lists + (j.get("additional") or ""))
+            keep_numbers(source, j.get("hostedUrl"), j)
             cat, remote = j.get("categories") or {}, str(j.get("workplaceType", "")).lower() == "remote"
             keep_places(j.get("hostedUrl", ""), [remote_flagged(x, remote) for x in cat.get("allLocations") or [] if x],
                         remote_flagged(cat.get("location", ""), remote))
@@ -426,6 +432,7 @@ def parse(source, board, text):
     if source == "ashby":
         listed = [j for j in data.get("jobs", []) if j.get("isListed", True)]
         for j in listed:
+            keep_numbers(source, j.get("jobUrl"), j)
             keep_text(j.get("jobUrl", ""), j.get("descriptionHtml") or j.get("descriptionPlain") or "")
             remote = bool(j.get("isRemote")) or str(j.get("workplaceType", "")).lower() == "remote"
             keep_places(j.get("jobUrl", ""), [remote_flagged(x.get("location", ""), remote)
@@ -435,6 +442,8 @@ def parse(source, board, text):
                                                           or str(j.get("workplaceType", "")).lower() == "remote"),
                  day(j.get("publishedAt")), j.get("jobUrl", "")) for j in listed]
     if source == "smartrecruiters":
+        for j in data.get("content", []):
+            keep_numbers(source, f"https://jobs.smartrecruiters.com/{board}/{j.get('id', '')}", j)
         return [(j.get("name", ""), (j.get("company") or {}).get("name", name),
                  remote_flagged(", ".join(x for x in ((j.get("location") or {}).get("city"),
                                                      (j.get("location") or {}).get("country")) if x),
@@ -456,6 +465,13 @@ def remote_flagged(place, remote):
     if not remote or "remote" in (place or "").lower():
         return place or ("Remote" if remote else "")
     return f"Remote - {place}" if place else "Remote"
+
+
+def keep_numbers(source, url, job):
+    """What a board's answer says of a posting beside its link, by link (NUMBERS, 0.102.0): its job numbers and team
+    (offers.board_numbers), for the offer check."""
+    if url:
+        NUMBERS[url] = offers.board_numbers(source, job)
 
 
 def keep_text(url, markup):
@@ -735,6 +751,9 @@ ENDS = {}
 # The postings a cheap stage dropped before any is new (0.89.0, the funnel rows): (stage, reason, job id, title), for
 # the row's terms and places (wanted), the title rules and the links seen before.
 DROPS = []
+NUMBERS = {}  # link -> (job numbers, team) a board's answer gave (keep_numbers)
+LISTED = set()  # the link keys of every posting a source's answer listed, in the window or not (offers.py: both ads
+# listed at once)
 FOUND_LINKS = set()  # every posting's link found in the window: stage a's in, with the carried ones
 
 
@@ -783,6 +802,7 @@ LEFT_CODES = {"repost": "repost", "skipped for fit before": "duplicate", "seen b
               "found twice": "duplicate", "other language": "fit-hard", "employer's limit": "employer-limit",
               "employer excluded": "employer-excluded", "title rule": "fit-hard", "location": "location",
               "other": "other"}
+OFFER_KINDS = ("repost", "skipped for fit before", "seen before", "found twice")  # an offer found again
 # The stage of each kind (the funnel rows, 0.89.0): a, the free checks and the employer verdict; b, the place; c, the
 # title. The row's terms and places (wanted) are c's and b's.
 STAGE_OF = {"location": "b", "outside the row's places": "b", "title rule": "c", "other language": "c",
@@ -1472,30 +1492,6 @@ def run(script, *more, none_written_ok=False):
     return res.stdout
 
 
-def tracked_keys():
-    """(employer key, title key) -> job id for every job in the tracker, except a closed one (a new posting is a new
-    opening), one the fit check skipped only by a setting's cut the person's settings no longer make
-    (choices.setting_cut; before 0.46.0 such a cut kept the title out for good) and one it skipped more than
-    FIT_CACHE_DAYS days ago (0.101.0, the fit cache's end; a fit skip with no date still counts). The new posting
-    then comes in, and track.py reopen leaves the old row skipped."""
-    st = jobstore.open(ENV)
-    title = st.title if st.layout == "new" else None  # the job's own title with no prep file read
-    jobs = st.jobs("all")  # an archived job too (0.78.0): its note says a setting's cut
-    own_note, since = note_key(st.tracker(scope="all")), reposts.fit_cache_start()
-    out = {}
-    for j in jobs:
-        cut = reposts.fit_skip(j, own_note, st.full)
-        if cut and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cut[1]) and cut[1] < since:
-            continue
-        note = str(j.get("note") or j.get("outcome") or "")
-        if j.get("status") == "closed" or (j.get("status") == "skipped" and choices.setting_cut(note, ENV, j)):
-            continue
-        for k in reposts.employer_keys(ENV, j.get("company", ""), {}, "stored"):
-            for tk in reposts.Index.title_keys(j, st.full, title):  # its row's, prep's and own title (0.101.0)
-                out.setdefault((k, tk), j.get("id", ""))
-    return out
-
-
 def save_text(path, p, text):
     """A posting's text from a board's list, in fetch_jd.py --posting's form."""
     d = datetime.date.today()
@@ -1605,6 +1601,30 @@ def stored_answers(job):
         return None
     since = (datetime.date.today() - datetime.timedelta(days=reposts.FIT_CACHE_DAYS)).isoformat()
     return got if got["date"][:10] >= since else None
+
+
+def today_iso():
+    return datetime.date.today().isoformat()
+
+
+def note_offers(book, new, left):
+    """What this run learned for the offer check (offers.note): each new posting's job numbers, team and offer, its
+    text kept also when it is left out as a repeat (the only ads a limit can be checked on), and the day each open or
+    applied-to job's ad was last seen listed."""
+    today, rows = today_iso(), {}
+    folder = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
+    for p in new:
+        post, why = book.posts[p["id"]], left.get(p["id"], "")
+        repeat = left_code(why) if left_kind(why) in OFFER_KINDS else ("", "")
+        first = book.posts.get(repeat[1])
+        rows[p["id"]] = {"numbers": sorted(post.numbers), "team": post.team, "first": today, "last": today,
+                         "offer": (first or post).offer}
+        file = os.path.join(folder, p["id"] + ".md")
+        if first and p["url"] in TEXTS and not os.path.isfile(file):
+            save_text(file, p, TEXTS[p["url"]])
+    rows.update({i: {"first": post.first, "last": today} for i, post in book.posts.items()
+                 if post.row and post.last == today})
+    offers.note(ENV, rows)
 
 
 def cheap_rows(found, new_urls, new, backlog, left, unread=0):
@@ -1789,6 +1809,8 @@ def collect():
         kept, dropped = [], {}
         for (t, c, p, d, u), page_term in postings:
             t, c, p, u = (str(x or "") for x in (t, c, p, u))  # a null title or place ("name": null) is ""
+            if u:
+                LISTED.add(link_key(u))
             if not u or (d and since and d < since):
                 continue
             FOUND_LINKS.add(u)  # stage a's in: every posting found in the window (0.89.0)
@@ -1866,19 +1888,14 @@ def collect():
     for p in new if listing else []:
         print(" | ".join((p["company"], p["title"], p["location"], p["date"] or "-", p["url"], p["found_by"])))
     left = {}  # posting id -> why it is left out of the funnel; recorded "skipped" with --add
-    # The same job from two sources in one run (the same employer and title): one screen, not two.
-    # The same employer by employerlib.same ("Acme" and "Acme GmbH"; "Globex" and "Acme (Globex)"), as for reposts; a
-    # posting with no employer name is never taken for another one.
-    first = {}
+    # Every offer check (0.102.0, offers.py) reads the records and this run's postings from one index.
+    book = offers.Offers(ENV) if new or opts.get("--out") else None
+    if book:
+        book.listed(LISTED, today_iso())
     for p in new:
-        tk = reposts.title_key(p["title"])
-        keys = [(k, tk) for k in reposts.employer_keys(ENV, p["company"], {}, "lookup")]
-        twin = next((first[k] for k in keys if k in first), "")
-        if twin:
-            left[p["id"]] = f"the same job as {twin} (found twice this run)"
-        else:
-            for k in reposts.employer_keys(ENV, p["company"], {}, "stored"):
-                first.setdefault((k, tk), p["id"])  # the first posting keeps a key (0.81.1)
+        numbers, team = NUMBERS.get(p["url"], ([], ""))
+        book.add(offers.Post(p["id"], p["company"], p["title"], p["location"], [p["url"]], text=TEXTS.get(p["url"], ""),
+                             held={"numbers": numbers, "team": team, "first": today_iso(), "last": today_iso()}))
     if opts.get("--out"):
         raw = (ENV.get("MAX_NEW_PER_RUN") or "30").strip().lower()
         if raw != "unlimited" and not raw.isdecimal():
@@ -1904,34 +1921,13 @@ def collect():
             p["gate"] = bool(row and remote_gate(row, p.get("location", "")))
             # A remote search's posting passes the row's places as when it was new (wanted); its text decides.
             p["places"] = terms(row.get("place")) or PLACES if row and row.get("mode") == "remote" else None
-            # A link the person sent (0.89.0): no stage but a (an excluded employer), no repost check, no fit cache,
+            # A link the person sent (0.89.0): no stage but a (an excluded employer), no offer check,
             # no employer limit: straight to the full fit check.
             p["person"] = p["found_by"] == cascade.PERSON
         all_backlog = list(backlog)  # the funnel rows' in counts every carried posting
         for p in new:
             p["wanted"] = True  # its labels passed its row's places (wanted): stage b reads its text only
         postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
-        # A role applied to before, posted again (a new link, the same employer and title), never goes in again;
-        # nor one the funnel skipped for fit in the last FIT_CACHE_DAYS days (the fit cache); neither check takes the
-        # person's own link.
-        store = jobstore.open(ENV)
-        index = reposts.Index(ENV, store.tracker(scope="all"), store.full,
-                              store.title if store.layout == "new" else None)
-        repeated = {p["id"]: index.repost_of(p["company"], p["title"], p["url"]) for p in new + backlog
-                    if not p.get("person")}  # the person's own link: no repost check (0.89.0)
-        left.update({k: "repost of " + v for k, v in repeated.items() if v and k not in left})
-        skipped = {p["id"]: index.fit_skip_of(p["company"], p["title"], p["url"]) for p in new + backlog
-                   if p["id"] not in left and not p.get("person")}
-        left.update({k: f"the same job as {v}, skipped for fit" for k, v in skipped.items() if v})
-        # The same employer and title already in the tracker under another link (another source): never new again.
-        tracked = tracked_keys()
-        for p in new:
-            if p["id"] not in left:
-                tk = reposts.title_key(p["title"])
-                twin = next((tracked[(k, tk)] for k in reposts.employer_keys(ENV, p["company"], {}, "lookup")
-                             if (k, tk) in tracked), "")
-                if twin and twin != p["id"]:
-                    left[p["id"]] = f"the same job as {twin} (already in the tracker)"
         cheap = lambda: [p for p in new + backlog if p["id"] not in left and not p.get("person")]  # noqa: E731
         # Stage a (0.89.0): an employer the records exclude, before the run's limit; read only, as employer.py check
         # reads it (employerlib.check_view): employer.py check --file --record goes on for the rest.
@@ -1964,6 +1960,16 @@ def collect():
             left.update(language_left(cheap(), fit))
         except SystemExit as problem:  # a broken fit settings file stops this filter only, never the search
             print(f"the other-language filter is off this run: {problem}")
+        # The offer check, after the place and the title (0.102.0: before them, an ad for a place outside the person's
+        # blocked the same role in a place they take): only an offer proven the same as one applied to, declined,
+        # skipped for fit or already in the records is left out; the person's own link never is.
+        out = {i for i in left if i in carried}  # a carried posting this run leaves out blocks nothing
+        for p in cheap():
+            why = book.repeat_of(book.posts[p["id"]], carried=p["id"] in carried, skip=out)
+            if why:
+                left[p["id"]] = why
+                if why.startswith("repost of "):  # named in the run's report, whatever --list says
+                    print(f"applied to before: {p['id']} | {p['company']} | {p['title']} | {why}")
         # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0). flat_jobs of
         # the store's tracker is st.jobs(); a 0.51.0 check reads this line.
         reached = el.at_limit(ENV, flat_jobs(jobstore.open(ENV).tracker(scope="all"))) if ENV.get("EMPLOYER_CHECKS") \
@@ -2016,6 +2022,18 @@ def collect():
                         print(f"left out: {p['id']} | {p['company']} | {p['title']} | {why}")
                     continue
             chosen.append(p)
+        # The same offer found twice: one fit check, not two. After every place check, so the one that stays passed.
+        kept, twins = set(), []
+        for p in chosen:
+            twin = "" if p.get("person") else book.twin_of(book.posts[p["id"]], kept)
+            if twin:
+                left[p["id"]] = f"the same job as {twin} (found twice this run)"
+                twins.append(p["id"])
+                if listing:
+                    print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")
+            else:
+                kept.add(p["id"])
+        chosen = [p for p in chosen if p["id"] not in twins]
         if unread:
             print(f"{unread} LinkedIn remote postings wait for the next run: no text saved from Chrome")
         companies = {}
@@ -2091,6 +2109,14 @@ def collect():
         said = cheap_rows(found, new_urls, new, all_backlog, left, unread)
         if said:
             print(said)
+    elif new:  # no places are read without --out: the twins alone
+        kept = set()
+        for p in new:
+            twin = book.twin_of(book.posts[p["id"]], kept)
+            if twin:
+                left[p["id"]] = f"the same job as {twin} (found twice this run)"
+            else:
+                kept.add(p["id"])
     if add:
         for p in new:
             ends = p.get("ends") or ENDS.get(p["url"]) or cascade.text_ends(TEXTS.get(p["url"], "")) or ""
@@ -2117,6 +2143,8 @@ def collect():
                     print(line)
         finally:
             os.remove(batch)
+    if add and book:  # last: a fault here leaves no repeat recorded as found
+        note_offers(book, new, left)
     # A row left due without a read keeps the window's start it owes, so a later run's window does not skip it.
     for rid, owed_from in owed.items():
         run("searches.py", "owe", str(rid), owed_from)
