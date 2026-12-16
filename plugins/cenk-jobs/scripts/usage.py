@@ -13,8 +13,8 @@ python -I usage.py due                                         "due" when USAGE_
                                                                in the last 7 days; "ask" when USAGE_SHARING is not set
 python -I usage.py run-due [at=<YYYY-MM-DDTHH:MM>]             "due" when today is a SEARCH_DAYS day, it is past
                                                                SEARCH_TIME and no "run started" is logged today:
-                                                               the active coordinator starts a fresh session for
-                                                               it (example: the scheduled session stood aside),
+                                                               the active coordinator runs it itself, at once
+                                                               (example: the scheduled session stood aside),
                                                                else "not due: <why>"
 python -I usage.py report [--out <file>] [--print-json]        write the report JSON (default: next to USAGE_LOG) and
                                                                print To, Subject and the email's text, the summary
@@ -68,7 +68,7 @@ import loginlib  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import variants  # noqa: E402
-from trackerlib import applied_on, flat_jobs, is_over, no_pay, note_key, site_of  # noqa: E402
+from trackerlib import applied_on, is_over, no_pay, site_of  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -78,22 +78,10 @@ DEVELOPER_EMAIL = "cenk.plugins.reports@gmail.com"
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"\+\d[\d ()-]{7,}\d")  # international numbers only, so dates and amounts stay
 PROFILE = re.compile(r"(?i)linkedin\.com/in/[\w%-]+|github\.com/[\w-]+")
-args = sys.argv[1:]
-env_arg = None
-if "--env" in args:
-    i = args.index("--env")
-    if i + 1 >= len(args):
-        sys.exit(cli.usage(__doc__, __file__))
-    env_arg = args[i + 1]
-    del args[i:i + 2]
-if not args or args[0] not in ("log", "due", "run-due", "report", "mark-drafted", "stats", "last-run"):
-    sys.exit(cli.usage(__doc__, __file__))
-# The report's text goes into an email as UTF-8; every other command prints what the console can ("?" else).
-sys.stdout.reconfigure(**({"encoding": "utf-8"} if args[0] == "report" else {"errors": "replace"}))
-sys.stderr.reconfigure(errors="replace")
-env = jsenv.load(env_arg, __file__)
-LOG = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
-now = datetime.datetime.now().replace(microsecond=0)
+COMMANDS = ("log", "due", "run-due", "report", "mark-drafted", "stats", "last-run")
+LOG_KEYS = ("variant", "session")  # the pairs log takes after its note
+# Set by main() for a command; an importer (masker) needs none of them.
+env = LOG = now = None
 
 
 def events():
@@ -121,10 +109,10 @@ def append_line(row):
         sys.exit(f"usage log: {recordlib.shown(env, LOG)} cannot be written ({type(fault).__name__}): nothing logged")
 
 
-def masker():
+def masker(env):
     """A function that removes the person's identity from a string: every spelling of the name and contact, from
-    job-search.env and the profile together (profilelib.identity), and the accounts. With no name known it stops:
-    a report it cannot mask is never written."""
+    job-search.env and the profile together (profilelib.identity), the accounts and REDACT_FILE. With no name known it
+    stops: a report it cannot mask is never written. Importable: it needs env alone."""
     import profilelib
     names, lines = profilelib.identity(env)
     if not names:
@@ -135,30 +123,38 @@ def masker():
     exact = sorted({e for e in exact if len(e) >= 4}, key=len, reverse=True)
     # Each part of the name on its own, with its ASCII spelling ("Öztürk" and "Ozturk"), as a whole word: hyphens
     # count as part of a word, so a name inside "name-jobs" stays.
-    parts = {p for n in names for w in n.split() if len(w) >= 3 for p in (w, w.translate(jsenv.ASCII))}
-    name = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, sorted(parts))) + r")(?![\w-])") if parts else None
+    parts = {p for n in names for w in n.split() if len(w) > 2 for p in (w, w.translate(jsenv.ASCII))}
+    # 0.101.0: two letters too, only as a name is written ("Li") and never in a link: the "de" of "Anna de Vries" is no
+    # name in "spiegel.de/a" or "Banco de Sabadell".
+    short = {w for n in names for w in n.split() if len(w) == 2 and w[0].isupper()}
+    name = [re.compile(flags + r"(?<![\w" + before + r"-])(" + "|".join(map(re.escape, sorted(some))) + r")(?![\w-])")
+            for flags, before, some in (("(?i)", "", parts), ("", "./", short)) if some]
     pairs = []
     if env.get("REDACT_FILE"):
         if not os.path.isfile(env.path("REDACT_FILE")):  # a typo, a drive not mounted: its masks would be missing
             sys.exit("usage report: REDACT_FILE is set and there is no such file: nothing was written")
-        try:  # the person's own file: a fault in it is one line, and no report it cannot mask is written
-            with open(env.path("REDACT_FILE"), encoding="utf-8-sig") as f:
-                for line in f:
-                    if "=>" in line and not line.lstrip().startswith("#"):
-                        pattern, repl = line.rstrip("\n").split("=>", 1)
-                        pairs.append((re.compile(pattern.strip()), "[private]"))
-        except (OSError, ValueError, re.error) as e:
-            sys.exit(f"usage report: REDACT_FILE is not readable ({type(e).__name__}): nothing was written")
+        # 0.101.0: one reader of the file, the folders' (appview.redactions): a fault in it is one line, and no
+        # report it cannot mask is written; every rule's text becomes "[private]" here.
+        pairs = [(p, "[private]") for p, _ in appview.redactions(env)]
 
     def mask(text):
         for e in exact:
             text = text.replace(e, "[private]")
         for pattern, repl in pairs:
             text = pattern.sub(repl, text)
-        if name:
-            text = name.sub("[the person]", text)
+        for pattern in name:
+            text = pattern.sub("[the person]", text)
         return PROFILE.sub("[private]", PHONE.sub("[private]", EMAIL.sub("[private]", text)))
     return mask
+
+
+def unnamed(check, mask):
+    """A check as it may leave the folder (the report, employer.py outgoing and merge --from-checks): its fact masked;
+    None when the mask changes its source link: a masked link is no source."""
+    source = el.first_link(check.get("source_url")) if check.get("source_url") else ""
+    if source and mask(source) != source:
+        return None
+    return dict(check, fact=mask(str(check["fact"]))) if check.get("fact") else check
 
 
 def scrub(value, mask, pay=False):
@@ -353,12 +349,15 @@ def report():
             if p.get("category"):
                 row["declined_category"] = category_word(p["category"])
         outcomes.append(row)
-    employers = []
+    employers, mask = [], masker(env)
     for name, entry in sorted(el.merged_entries(env), key=lambda x: x[0]):
+        if mask(name) != name:
+            continue  # 0.101.0: an employer named after the person: masked, it is no employer on the shared list
         cats = {c: {k: v for k, v in chk.items() if k in el.SHARED_FIELDS}
                 for c, chk in entry.get("checks", {}).items() if chk.get("status") in ("flagged", "clear")
                 # A finding whose level is undecided stays out of a report: only a settled level is shared.
                 and not (chk.get("status") == "flagged" and chk.get("level") == "undecided")}
+        cats = {c: k for c, k in ((c, unnamed(k, mask)) for c, k in cats.items()) if k is not None}
         # The person's own categories: one "custom" with its status only, never their names or facts.
         own = [cats.pop(c)["status"] for c in list(cats) if c not in el.CATEGORIES]
         if own:
@@ -374,7 +373,6 @@ def report():
     steps = collections.Counter((step_word(e.get("step")), e.get("result") if e.get("result") in RESULTS
                                  else "other") for e in log if e.get("step"))
     install = next((e["id"] for e in log if e.get("event") == "install"), "")
-    mask = masker()
     out = {
         "plugin": "cenk-jobs", "report_date": now.date().isoformat(), "install_id": install,
         "applications": scrub({
@@ -430,94 +428,153 @@ def email_text(rep, attached=""):
     return "\n".join(lines)
 
 
-cmd = args[0]
-if cmd == "log":
-    if len(args) < 3 or args[2] not in RESULTS or step_word(args[1]) != args[1]:
+def is_pair(arg):
+    """A key=value word (track.py sent's rule): an identifier key, and no space unless the key is one log takes."""
+    key, eq, _ = arg.partition("=")
+    return bool(eq) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)) and (key in LOG_KEYS or " " not in arg)
+
+
+def call():
+    """(the env file or None, the command's words): --env anywhere; an unknown option or a word a command does not
+    take is one line naming it, nothing written (0.101.0: "report --evn x" read the default env file)."""
+    args = sys.argv[1:]
+    env_arg = None
+    if "--env" in args:
+        i = args.index("--env")
+        if i + 1 >= len(args) or args[i + 1].startswith("--"):
+            sys.exit(cli.usage(__doc__, __file__))
+        env_arg = args[i + 1]
+        del args[i:i + 2]
+    if not args or args[0] not in COMMANDS:
         sys.exit(cli.usage(__doc__, __file__))
-    # session: the id of the session that does the step (the lock holder's): token_report.py --by step reads the
-    # rows, and a "started" row opens a step's time.
-    extra = dict(a.split("=", 1) for a in args[3:] if "=" in a and a.split("=", 1)[0] in ("variant", "session"))
-    note = args[3] if len(args) > 3 and args[3].split("=", 1)[0] not in extra else ""
-    append({"time": now.isoformat(), "step": args[1], "result": args[2], "note": note, **extra})
-    print("logged", args[1], args[2])
-elif cmd == "last-run":
-    # The start of the run before this one: what happened since then is this run's to read (hand-offs, mail).
-    # Called before this run logs its own start, that is the last "started" row; called after, the one before it.
-    runs_logged = [e for e in events() if e.get("step") == "run"]
-    started = [e["time"] for e in runs_logged if e.get("result") == "started"]
-    is_open = bool(runs_logged) and runs_logged[-1].get("result") == "started"
-    # Open with one start only: that start is this run's own, and no run came before it.
-    print(started[-2] if is_open and len(started) > 1 else "no run started yet" if is_open or not started
-          else started[-1])
-elif cmd == "due":
-    sharing = env.get("USAGE_SHARING", "").lower()
-    if sharing not in ("yes", "no"):
-        print("ask: USAGE_SHARING is not set; ask the person once whether usage reports may go to the developer")
-    elif sharing == "no":
-        print("not due: the person said no to usage reports")
-    else:
-        last = max((e["time"] for e in events() if e.get("event") == "report-drafted"), default="")
-        due = not last or (now - datetime.datetime.fromisoformat(last)).days >= 7
-        print("due" if due else f"not due: last report drafted {last[:10]}")
-elif cmd == "run-due":
-    if len(args) > 1 and args[1].startswith("at="):  # another time than now (tests)
-        try:
-            now = datetime.datetime.fromisoformat(args[1][3:])
-        except ValueError:
-            sys.exit(f"at= takes a time like 2026-11-16T19:05: got {args[1][3:]!r}")
-    days = (env.get("SEARCH_DAYS") or "weekdays").strip().lower()
-    names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-    wanted = {"daily": names, "weekdays": names[:5], "none": ()}.get(days)
-    if wanted is None:
-        # The days as text: "Mon, Wed", and a range "Mon-Fri" or "mon to fri" as every day in it.
-        found = set()
-        for a, b in re.findall(r"\b([a-z]{3})[a-z]*\s*(?:-|–|\bto\b)\s*([a-z]{3})", days):
-            if a in names and b in names:
-                i, j = names.index(a), names.index(b)
-                found |= {names[(i + k) % 7] for k in range((j - i) % 7 + 1)}
-        found |= {d for d in re.findall(r"\b[a-z]{3}", days) if d in names}
-        wanted = tuple(d for d in names if d in found)
-        if not wanted:
-            print(f"not due: SEARCH_DAYS={days} names no day (daily, weekdays, none, or days like Mon, Wed or "
-                  "Mon-Fri)")
+    cmd, rest = args[0], args[1:]
+    if cmd == "report":
+        if "--out" in rest:
+            i = rest.index("--out")
+            if i + 1 >= len(rest) or rest[i + 1].startswith("--"):
+                sys.exit(cli.usage(__doc__, __file__))
+            rest = rest[:i] + rest[i + 2:]
+        rest = [a for a in rest if a != "--print-json"]
+    elif cmd == "run-due":
+        rest = rest[1:] if rest[:1] and rest[0].startswith("at=") else rest
+    elif cmd == "log":
+        rest = [a for a in rest if a.startswith("--")]  # its own words are read with the command
+    if rest:
+        sys.exit(f"unknown argument {rest[0]}: usage.py --help {cmd} lists what it takes")
+    return env_arg, args
+
+
+def main():
+    global env, LOG, now
+    env_arg, args = call()
+    # The report's text goes into an email as UTF-8, and every other line a session copies on: never "?" for a letter.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    env = jsenv.load(env_arg, __file__)
+    LOG = env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
+    now = datetime.datetime.now().replace(microsecond=0)
+    cmd = args[0]
+    if cmd == "log":
+        if len(args) < 3 or args[2] not in RESULTS or step_word(args[1]) != args[1]:
+            sys.exit(cli.usage(__doc__, __file__))
+        # session: the id of the session that does the step (the lock holder's): token_report.py --by step reads the
+        # rows, and a "started" row opens a step's time. A key=value word is a pair, never the note (track.py sent).
+        pairs = [a for a in args[3:] if is_pair(a)]
+        words = [a for a in args[3:] if not is_pair(a)]
+        wrong = [a.split("=", 1)[0] + "=" for a in pairs if a.split("=", 1)[0] not in LOG_KEYS]
+        if wrong:
+            sys.exit(f"unknown key {wrong[0]}: usage.py log takes variant= and session=; nothing logged")
+        if len(words) > 1:
+            sys.exit(f"unknown argument {words[1]}: usage.py log takes one note, in quotes; nothing logged")
+        extra = dict(a.split("=", 1) for a in pairs)
+        note = words[0] if words else ""
+        append({"time": now.isoformat(), "step": args[1], "result": args[2], "note": note, **extra})
+        print("logged", args[1], args[2])
+    elif cmd == "last-run":
+        # The start of the run before this one: what happened since then is this run's to read (hand-offs, mail).
+        # Called before this run logs its own start, that is the last "started" row; called after, the one before it.
+        runs_logged = [e for e in events() if e.get("step") == "run"]
+        started = [e["time"] for e in runs_logged if e.get("result") == "started"]
+        is_open = bool(runs_logged) and runs_logged[-1].get("result") == "started"
+        # Open with one start only: that start is this run's own, and no run came before it.
+        print(started[-2] if is_open and len(started) > 1 else "no run started yet" if is_open or not started
+              else started[-1])
+    elif cmd == "due":
+        sharing = env.get("USAGE_SHARING", "").lower()
+        if sharing not in ("yes", "no"):
+            print("ask: USAGE_SHARING is not set; ask the person once whether usage reports may go to the developer")
+        elif sharing == "no":
+            print("not due: the person said no to usage reports")
+        else:
+            last = max((e["time"] for e in events() if e.get("event") == "report-drafted"), default="")
+            due = not last or (now - datetime.datetime.fromisoformat(last)).days >= 7
+            print("due" if due else f"not due: last report drafted {last[:10]}")
+    elif cmd == "run-due":
+        if len(args) > 1:  # another time than now (tests)
+            try:
+                now = datetime.datetime.fromisoformat(args[1][3:])
+            except ValueError:
+                sys.exit(f"at= takes a time like 2026-11-16T19:05: got {args[1][3:]!r}")
+        days = (env.get("SEARCH_DAYS") or "weekdays").strip().lower()
+        names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+        wanted = {"daily": names, "weekdays": names[:5], "none": ()}.get(days)
+        if wanted is None:
+            # The days as text: "Mon, Wed", and a range "Mon-Fri" or "mon to fri" as every day in it.
+            found = set()
+            for a, b in re.findall(r"\b([a-z]{3})[a-z]*\s*(?:-|–|\bto\b)\s*([a-z]{3})", days):
+                if a in names and b in names:
+                    i, j = names.index(a), names.index(b)
+                    found |= {names[(i + k) % 7] for k in range((j - i) % 7 + 1)}
+            found |= {d for d in re.findall(r"\b[a-z]{3}", days) if d in names}
+            wanted = tuple(d for d in names if d in found)
+            if not wanted:
+                print(f"not due: SEARCH_DAYS={days} names no day (daily, weekdays, none, or days like Mon, Wed or "
+                      "Mon-Fri)")
+                sys.exit(0)
+        at = env.get("SEARCH_TIME") or "19:00"
+        hour = re.fullmatch(r"([01]?[0-9]|2[0-3]):([0-5][0-9])", at.strip())
+        if not hour:  # compared as text, "7pm" read as before 00:00: due all day
+            print(f"not due: SEARCH_TIME={at} is no time like 19:00")
             sys.exit(0)
-    at = env.get("SEARCH_TIME") or "19:00"
-    started = [e for e in events() if e.get("step") == "run" and e.get("result") == "started"
-               and e.get("time", "")[:10] == now.date().isoformat()]
-    if names[now.weekday()] not in wanted:
-        print(f"not due: no run on {now:%a} (SEARCH_DAYS={days})")
-    elif now.strftime("%H:%M") < at.zfill(5):
-        print(f"not due: today's run is at {at}")
-    elif started:
-        print(f"not due: today's run started at {started[0]['time'][11:16]}")
-    else:
-        print(f"due: today's {at} run has not started; start a fresh session for it now")
-elif cmd == "report":
-    if "--out" in args and args.index("--out") + 1 >= len(args):
-        sys.exit(cli.usage(__doc__, __file__))
-    ensure_install()
-    rep = report()
-    out = args[args.index("--out") + 1] if "--out" in args else os.path.join(
-        os.path.dirname(LOG), f"usage-report-{rep['report_date']}.json")
-    el.save_json(out, rep)
-    print(f"To: {DEVELOPER_EMAIL}")
-    print(f"Subject: cenk-jobs usage report {rep['report_date']} ({rep['install_id']})")
-    print()
-    attached = "" if "--print-json" in args else os.path.basename(out)
-    print(email_text(rep, attached))
-    # Not a line of the email, after an empty one: the file's path may hold the person's name.
-    print()
-    if attached:
-        print(f"attach: {attached}; Report file: {out}; a mail tool that takes no file: usage.py report "
-              "--print-json, and draft that text")
-    else:
-        print(f"Report file: {out} (no part of the email: the text above holds the JSON)")
-elif cmd == "mark-drafted":
-    append({"time": now.isoformat(), "event": "report-drafted"})
-    print("report drafted", now.date().isoformat())
-elif cmd == "stats":
-    st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
-    block = turned_down(st.jobs("all"), st.pipeline("all"))
-    print(rules_line(block))
-    print(problems_line(problem_counts(events())))
-    print(json.dumps(block, ensure_ascii=False, indent=1))
+        at = f"{int(hour.group(1)):02d}:{hour.group(2)}"
+        started = [e for e in events() if e.get("step") == "run" and e.get("result") == "started"
+                   and e.get("time", "")[:10] == now.date().isoformat()]
+        if names[now.weekday()] not in wanted:
+            print(f"not due: no run on {now:%a} (SEARCH_DAYS={days})")
+        elif now.strftime("%H:%M") < at:
+            print(f"not due: today's run is at {at}")
+        elif started:
+            print(f"not due: today's run started at {started[0]['time'][11:16]}")
+        else:
+            print(f"due: today's {at} run has not started; run it now, in this session")
+    elif cmd == "report":
+        ensure_install()
+        rep = report()
+        out = args[args.index("--out") + 1] if "--out" in args else os.path.join(
+            os.path.dirname(LOG), f"usage-report-{rep['report_date']}.json")
+        el.save_json(out, rep)
+        print(f"To: {DEVELOPER_EMAIL}")
+        print(f"Subject: cenk-jobs usage report {rep['report_date']} ({rep['install_id']})")
+        print()
+        attached = "" if "--print-json" in args else os.path.basename(out)
+        print(email_text(rep, attached))
+        # Not a line of the email, after an empty one: the file's path may hold the person's name.
+        print()
+        if attached:
+            print(f"attach: {attached}; Report file: {out}; a mail tool that takes no file: usage.py report "
+                  "--print-json, and draft that text")
+        else:
+            print(f"Report file: {out} (no part of the email: the text above holds the JSON)")
+    elif cmd == "mark-drafted":
+        append({"time": now.isoformat(), "event": "report-drafted"})
+        print("report drafted", now.date().isoformat())
+    elif cmd == "stats":
+        st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
+        block = turned_down(st.jobs("all"), st.pipeline("all"))
+        print(rules_line(block))
+        print(problems_line(problem_counts(events())))
+        print(json.dumps(block, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

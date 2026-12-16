@@ -79,7 +79,9 @@ week: not known yet."
     `statusline.py install` copies the script into the main folder and prints the `statusLine` setting; add it to
     the person's Claude Code settings after their yes to that change. An existing status line stays, with `--then`.
     It also logs each change of the 7-day share (`PLAN_USAGE_LOG`); after a week, `cost.py calibrate <plan>` gives
-    W per 1% of the week, the figure the shares come from.
+    W per 1% of the week. It changes no share here: the shares come from the plugin's own `data/plan-costs.json`;
+    the figure goes to the developer, when the person wants to send it. Example: `cost.py table pro` says "share
+    unknown" before and after.
 11. Sub-sessions: Sonnet (0.6 of the Opus cost per turn; measured: apply, search and prep sessions cost about 130M
     W in 12 days on Opus) or Opus. An essays round always takes the main session's model.
     `SESSION_MODEL=sonnet|opus|haiku`, default sonnet (empty counts as sonnet).

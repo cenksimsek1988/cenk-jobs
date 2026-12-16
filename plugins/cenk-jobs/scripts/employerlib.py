@@ -37,7 +37,7 @@ to a detail file per scope: checks.json (each category's check without history),
 review finding), history.json ({category: earlier checks}). An entry with no "details" keeps everything inline
 (a file not split yet, another install). A reader opens only the files of the one employer and scope it needs.
   expand_entry(env, entry, scopes)   the entry with its scopes merged back (the entry as before the split)
-  split_entry(entry) / write_entry   the summary entry and its detail files; the one writer
+  split_entry(entry) / save_entries  the summary entry and its detail files; the one writer, under the summary's lock
   own_match(env, name)               (entry name, entry, how, possible): how is exact | group | possible | none
 
 One verdict (0.85.0): on a folder employer.py one-verdict merged (jobs.json's top "one_verdict", and the summary's
@@ -190,26 +190,6 @@ def same(a, b):
     return _one(name_keys(a or ""), name_keys(b or ""))
 
 
-def named_in(text, company, others=(), shortest=4):
-    """Whether a text (a calendar event's or a session's title) names an employer: a whole key of its name, or a part
-    in brackets of its name that no other employer among others holds as a key, of at least shortest characters, as
-    whole words of the text, read as keys are read (accents folded, lower case). others: the other employers that
-    could be meant (the company's own name among them is passed over). Examples: "Globex interview" names "Acme
-    (Globex)"; "agency call" names "Acme Recruiting (agency)" only when no other "(agency)" employer is among others;
-    "Alphabeta lunch" names no "Beta"; "Eta dinner" names "Eta" only with shortest=1 (0.81.1)."""
-    words = " " + _words(text or "") + " "
-    whole, parts = name_keys(company or "")
-    if any(len(k) >= shortest and f" {k} " in words for k in whole):
-        return True
-    if not parts:
-        return False
-    held = set()
-    for other in others:  # another employer: the same one under another name is none (0.81.1)
-        if other and not same(other, company):
-            held |= name_keys(other)[0] | name_keys(other)[1]
-    return any(len(k) >= shortest and k not in held and f" {k} " in words for k in parts)
-
-
 def stored_keys(name):
     """The keys a name is filed under in an index of employers: ("w", k) for each whole key, ("p", k) for each part in
     brackets. With lookup_keys, the two halves of _one as key sets: same(a, b) is exactly
@@ -311,9 +291,19 @@ def categories(env):
 
 
 def level_of(check):
-    """The level that counts for the person: the second check's own_level when there is one, else the level as found."""
+    """The level that counts for the person: the second check's own_level when there is one, else the level as found;
+    "" for none (0.101.0: a missing level is never direct)."""
     own = check.get("own_level")
-    return own if own in OWN_LEVELS else (check.get("level") or "direct")
+    return own if own in OWN_LEVELS else (check.get("level") or "")
+
+
+def as_read(check):
+    """A stored check as every reader takes it: a flagged one with no level is a lead, "unknown" with its fact and
+    source (0.101.0: it read as direct and could exclude an employer on a level nobody judged); any other as it is.
+    The file keeps what it holds. Example: {status: flagged, fact: "makes arms"} -> {status: unknown, ...}."""
+    if isinstance(check, dict) and check.get("status") == "flagged" and not check.get("level"):
+        return dict(check, status="unknown")
+    return check
 
 
 def first_link(source):
@@ -327,9 +317,9 @@ def first_link(source):
 def counts(check):
     """Whether a check is a finding that counts: flagged, with a source link and a level as found. The one test of
     record (which keeps any other flagged check as unknown), decide and excluding; a flagged check with no source
-    written before 0.81.0 counts for nothing either. A missing level reads as direct, as level_of reads it."""
+    written before 0.81.0 counts for nothing either, nor does one with no level (a lead: as_read)."""
     return isinstance(check, dict) and check.get("status") == "flagged" \
-        and bool(first_link(check.get("source_url"))) and (check.get("level") or "direct") in FOUND_LEVELS
+        and bool(first_link(check.get("source_url"))) and check.get("level") in FOUND_LEVELS
 
 
 def act_for(setting, level):
@@ -426,7 +416,7 @@ def files_once(env, shared=None, own=None):
         blacklist, checks_file = saved
 
 
-_WRITES = [0]  # entry writes in this process (write_entry, save_names): a cached view of the records is dropped
+_WRITES = [0]  # entry writes in this process (save_entries, save_names): a cached view of the records is dropped
 
 
 def records_signature(env):
@@ -700,10 +690,11 @@ def covered_by(name, names):
 
 
 def status_text(check):
-    """A check's line in the summary's status map: 'flagged direct' | 'flagged indirect' | 'clear' | 'unknown'."""
-    status = check.get("status") if isinstance(check, dict) else None
+    """A check's line in the summary's status map: 'flagged direct' | 'flagged indirect' | 'clear' | 'unknown' (a
+    flagged one with no level too: as_read)."""
+    status = as_read(check).get("status") if isinstance(check, dict) else None
     if status == "flagged":
-        return "flagged " + str(check.get("level") or "direct")
+        return "flagged " + str(check["level"])
     return status if status in ("clear", "unknown") else "unknown"
 
 
@@ -789,7 +780,11 @@ def entry_environment(env, entry):
 def merged_entries(env, scopes=("checks", "environment")):
     """[(name, merged entry)] of every entry, for a command that needs all of them (the usage report, merge). Opens the
     detail files of every entry: nothing else should."""
-    return [(n, expand_entry(env, e, scopes)) for n, e in checks_file(env).get("employers", {}).items()]
+    out = [(n, expand_entry(env, e, scopes)) for n, e in checks_file(env).get("employers", {}).items()]
+    for _, entry in out:
+        if isinstance(entry.get("checks"), dict):
+            entry["checks"] = {c: as_read(k) for c, k in entry["checks"].items()}
+    return out
 
 
 def _folder_of(entry):
@@ -808,16 +803,15 @@ def split_mode(data):
     return any(isinstance(e, dict) and e.get("details") for e in data.get("employers", {}).values())
 
 
-def write_entry(env, data, name, entry):
-    """Store a merged entry in data["employers"][name] (the caller saves the summary file afterwards). In a split file
-    the entry is split: its detail files are written first (only the ones that changed), and names.json gets the
-    entry's keys. Otherwise it stays inline."""
+def _stage_entry(env, data, name, entry, files):
+    """Put a merged entry in data["employers"][name], writing nothing. In a split file the entry is split and files
+    ({path: detail, or None for a detail file to remove}) gets its detail files; otherwise it stays inline. Returns
+    whether it was split."""
     employers = data["employers"]
     old = employers.get(name) or {}
-    _WRITES[0] += 1  # every entry write of this process: the cached views of the records are read again
     if not (old.get("details") or split_mode(data)):
         employers[name] = entry
-        return
+        return False
     summary, parts = split_entry(entry)
     folder = _folder_of(old) or "employers/" + file_name(name, _folders_used(employers))
     links = {}
@@ -825,19 +819,51 @@ def write_entry(env, data, name, entry):
         rel = f"{folder}/{scope}.json"
         path = detail_path(env, rel, scope)
         if scope in parts:
-            write_detail(path, parts[scope])
-            _FILES.pop(path, None)
+            files[path] = parts[scope]
             links[scope] = rel
-        elif (old.get("details") or {}).get(scope) and os.path.exists(path):
-            os.remove(path)
-            _FILES.pop(path, None)
+        elif (old.get("details") or {}).get(scope):
+            files[path] = None
     if links:
         summary["details"] = links
     employers[name] = summary
-    names, not_same = load_names(env)
-    wanted = {k: name for k in entry_keys(name, summary) if k not in names}
-    if wanted or not os.path.exists(names_path(env)):
-        save_names(env, dict(names, **wanted), not_same)
+    return True
+
+
+def save_entries(env, data, base, entries, ids, first=None):
+    """The one writer of merged entries (0.101.0): one save of EMPLOYER_CHECKS with the employer files it changes, under
+    the summary's lock. Each entry ({name: merged entry}, in order) is staged into data; the base and the change are
+    checked (recordlib.checked: STALE, exit 3; REFUSED, exit 1) before any file; then first() (a backup), each changed
+    detail file, names.json (the split entries' keys) and the summary last. A refused save leaves every file as it
+    was. Returns the summary's new fingerprint. Example: save_entries(env, data, base, {"Acme": entry}, ["Acme"])."""
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):
+        files, split = {}, []
+        for name, entry in entries.items():
+            if _stage_entry(env, data, name, entry, files):
+                split.append(name)
+        plans = recordlib.checked(env, [("employer-checks", data, base, list(ids))], indent=1)
+        if first:
+            first()
+        done = []
+        _WRITES[0] += 1  # every entry write of this process: the cached views of the records are read again
+        for path, detail in files.items():
+            if detail is not None:
+                write_detail(path, detail)
+                done.append(path)
+            elif os.path.exists(path):
+                if not recordlib.retried_remove(path):
+                    raise SystemExit(f"{path} cannot be removed: the summary is unchanged")
+                done.append(path)
+            _FILES.pop(path, None)
+        if split:
+            names, not_same = load_names(env)
+            merged = dict(names)
+            for name in split:
+                for k in entry_keys(name, data["employers"][name]):
+                    merged.setdefault(k, name)
+            if merged != names or not os.path.exists(names_path(env)):
+                save_names(env, merged, not_same)
+                done.append(names_path(env))
+        return recordlib.written(env, plans, recordlib.caller(), before=done)[0]
 
 
 def plan_split(env, data):
@@ -892,36 +918,41 @@ def backup_checks(path, kind):
     return backup
 
 
-def apply_split(env, path, data, plan, base):
-    """Write a plan_split plan: a backup first, the detail files, the proof read back from disk, and only then names.json
-    and the summary. On a mismatch SystemExit names the entry and the summary is left as it was. Returns the backup.
-    base: the summary's fingerprint as read (recordlib); a summary changed since stops it before any write (STALE)."""
-    summaries, files, names, pairs, _ = plan
-    recordlib.check_base(env, "employer-checks", base)
-    backup = backup_checks(path, "split")
-    for rel, detail in files.items():
-        write_detail(detail_path(env, rel, rel.rsplit("/", 1)[1][:-5]), detail)
-    _FILES.clear()
-    bad = split_proof(env, data["employers"], summaries["employers"])
-    if bad is not None:
-        raise SystemExit(f"the merged view of {bad!r} differs from the original: the summary and names.json are "
-                         f"unchanged (detail files were written beside it; the backup is {backup})")
-    save_names(env, names, pairs)
-    recordlib.save(env, "employer-checks", summaries, base, recordlib.caller(), indent=1)
+def apply_split(env, path, data, base):
+    """Split the summary as plan_split plans it, under the summary's lock (0.101.0: names.json read again there): the
+    base and the change checked first (STALE, REFUSED: nothing written), then a backup, the detail files, the proof
+    read back from disk, and only then names.json and the summary. On a mismatch SystemExit names the entry and the
+    summary is left as it was. Returns the backup. base: the summary's fingerprint as read (recordlib)."""
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):
+        summaries, files, names, pairs, _ = plan_split(env, data)
+        plans = recordlib.checked(env, [("employer-checks", summaries, base, ())], indent=1)
+        backup = backup_checks(path, "split")
+        done = []
+        for rel, detail in files.items():
+            done.append(detail_path(env, rel, rel.rsplit("/", 1)[1][:-5]))
+            write_detail(done[-1], detail)
+        _FILES.clear()
+        bad = split_proof(env, data["employers"], summaries["employers"])
+        if bad is not None:
+            raise SystemExit(f"the merged view of {bad!r} differs from the original: the summary and names.json are "
+                             f"unchanged (detail files were written beside it; the backup is {backup})")
+        save_names(env, names, pairs)
+        recordlib.written(env, plans, recordlib.caller(), before=done + [names_path(env)])
     return backup
 
 
 def apply_repair(env, path, data, changed, base):
-    """Write repair-clear's changed merged entries ({name: entry}): the summary backed up, and each split employer's
-    checks.json beside itself, then the entries and the summary. base: as in apply_split."""
-    recordlib.check_base(env, "employer-checks", base)
-    backup_checks(path, "repair")  # numbered: a second run on one day keeps the first run's copy
-    for name, entry in changed.items():
-        old = data["employers"][name]
-        if (old.get("details") or {}).get("checks"):
-            backup_checks(detail_path(env, old["details"]["checks"], "checks"), "repair")
-        write_entry(env, data, name, entry)
-    recordlib.save(env, "employer-checks", data, base, recordlib.caller(), list(changed), indent=1)
+    """Write repair-clear's changed merged entries ({name: entry}) in one save_entries: after its checks, the summary
+    backed up, and each split employer's checks.json beside itself, then the entries and the summary. base: as in
+    apply_split."""
+    olds = [detail_path(env, data["employers"][name]["details"]["checks"], "checks") for name in changed
+            if (data["employers"][name].get("details") or {}).get("checks")]
+
+    def backups():
+        backup_checks(path, "repair")  # numbered: a second run on one day keeps the first run's copy
+        for old in olds:
+            backup_checks(old, "repair")
+    save_entries(env, data, base, changed, list(changed), first=backups)
 
 
 def _decision_lists(env, name):
@@ -1113,15 +1144,16 @@ def lookup(env, name, facts=True, history=False, employers=None):
     _, shared = find_entry(blacklist().get("employers", []), name)
     for cat, check in ((shared or {}).get("checks") or {}).items():
         if isinstance(check, dict):  # a check that is no object is none (0.81.1)
-            out[cat] = dict(check, origin="shared")
+            out[cat] = dict(as_read(check), origin="shared")
     employers = checks_file(env).get("employers", {}) if employers is None else employers
     entry_name, own, how, _ = own_match(env, name, employers)
-    mine = {c: k for c, k in entry_checks(env, own or {}, facts, history).items() if isinstance(k, dict)}
+    mine = {c: as_read(k) for c, k in entry_checks(env, own or {}, facts, history).items() if isinstance(k, dict)}
     if how == "exact" and not (own or {}).get("group"):
         _, group = group_cover(env, name, employers, entry_name)
         for cat, check in entry_checks(env, group or {}, facts, history).items():
             if not isinstance(check, dict):
                 continue
+            check = as_read(check)
             if cat not in mine or (mine[cat].get("status") == "unknown" and check.get("status") != "unknown"):
                 mine[cat] = check
     for cat, check in mine.items():  # a check that is no object is none (0.81.1: a ValueError in every reader)
@@ -1233,7 +1265,6 @@ def set_own(env, name, cat, own_level, why=""):
     if not found or found.get("status") != "flagged":
         raise SystemExit(f"{name} has no finding in {cat}: a second check judges a finding")
     check = {k: v for k, v in found.items() if k not in ("origin", "history")}
-    check.setdefault("level", level_of({"level": found.get("level")}))  # a shared check with no level reads as direct
     check.update(own_fields(rules(env), cat, own_level, why))
     record(env, name, {cat: check})
     return check
@@ -1379,16 +1410,13 @@ def valid_shared(cat, check):
     flagged or clear; a flagged one with a known level and its source link."""
     if cat not in CATEGORIES or not isinstance(check, dict) or check.get("status") not in ("flagged", "clear"):
         return False
-    return check["status"] == "clear" or (check.get("level", "direct") in LEVELS
+    return check["status"] == "clear" or (check.get("level") in LEVELS
                                           and bool(first_link(check.get("source_url"))))  # as counts() reads it
 
 
 def shared_check(now):
     """A shared-list check as the person's record takes it: its fields as found, dated."""
-    update = dict(_found(now), checked=now.get("checked") or today())
-    if update["status"] == "flagged":
-        update.setdefault("level", "direct")  # valid_shared reads a shared check with no level as direct
-    return update
+    return dict(_found(now), checked=now.get("checked") or today())
 
 
 def still_excluded(env, name, changes, rule_set):
@@ -1520,44 +1548,47 @@ def whole_keys(name):
 def alias(env, saved, other):
     """Add another name's lookup keys to names.json for a saved entry, so that name finds it. Returns the entry name
     and the keys added. SystemExit with a message when the saved name is not an entry or a key belongs to another."""
-    employers = checks_file(env).get("employers", {})
-    index = own_index(env, employers)
-    name, how, _ = index.match(saved)
-    if how != "exact":
-        raise SystemExit(f"{saved!r} is not a saved employer name (match: {how}); alias needs the saved name")
-    wanted = whole_keys(other)
-    if not wanted:
-        raise SystemExit(f"{other!r} has no lookup key")
-    for k in sorted(wanted):
-        owner = index.key_to.get(k)
-        if owner and owner != name:
-            raise SystemExit(f"the key {k!r} of {other!r} already points to {owner!r}, not {name!r}: nothing changed")
-        near = [p["name"] for p in index._possible({k}) if p["name"] != name]
-        if near:
-            raise SystemExit(f"the key {k!r} of {other!r} is a possible match of {near[0]!r}: settle {near[0]!r} first "
-                             f"(alias or alias --not): nothing changed")
-    names, not_same = load_names(env)
-    added = sorted(k for k in wanted | entry_keys(name, employers[name]) if names.get(k) != name)
-    save_names(env, dict(names, **{k: name for k in added}), not_same, fresh=wanted)  # today's form from now on
-    return name, sorted(wanted)
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):  # names.json read and written as one
+        employers = checks_file(env).get("employers", {})
+        index = own_index(env, employers)
+        name, how, _ = index.match(saved)
+        if how != "exact":
+            raise SystemExit(f"{saved!r} is not a saved employer name (match: {how}); alias needs the saved name")
+        wanted = whole_keys(other)
+        if not wanted:
+            raise SystemExit(f"{other!r} has no lookup key")
+        for k in sorted(wanted):
+            owner = index.key_to.get(k)
+            if owner and owner != name:
+                raise SystemExit(f"the key {k!r} of {other!r} already points to {owner!r}, not {name!r}: nothing "
+                                 "changed")
+            near = [p["name"] for p in index._possible({k}) if p["name"] != name]
+            if near:
+                raise SystemExit(f"the key {k!r} of {other!r} is a possible match of {near[0]!r}: settle "
+                                 f"{near[0]!r} first (alias or alias --not): nothing changed")
+        names, not_same = load_names(env)
+        added = sorted(k for k in wanted | entry_keys(name, employers[name]) if names.get(k) != name)
+        save_names(env, dict(names, **{k: name for k in added}), not_same, fresh=wanted)  # today's form from now on
+        return name, sorted(wanted)
 
 
 def not_same(env, a, b):
     """Record that two names are different employers, so neither is offered as a possible match of the other. Returns
     the key pairs added."""
-    employers = checks_file(env).get("employers", {})
-    index = own_index(env, employers)
-    ka, kb = whole_keys(a), whole_keys(b)
-    if not ka or not kb:
-        raise SystemExit("both names need a lookup key")
-    ma, mb = index.match(a), index.match(b)
-    if ma[1] == mb[1] == "exact" and ma[0] == mb[0]:
-        raise SystemExit(f"{a!r} and {b!r} are the same saved employer: nothing changed")
-    names, pairs = load_names(env)
-    asked = {frozenset((x, y)) for x in ka for y in kb if x != y}
-    new = asked - pairs
-    save_names(env, names, pairs | new, fresh_pairs=asked)
-    return len(new)
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):  # names.json read and written as one
+        employers = checks_file(env).get("employers", {})
+        index = own_index(env, employers)
+        ka, kb = whole_keys(a), whole_keys(b)
+        if not ka or not kb:
+            raise SystemExit("both names need a lookup key")
+        ma, mb = index.match(a), index.match(b)
+        if ma[1] == mb[1] == "exact" and ma[0] == mb[0]:
+            raise SystemExit(f"{a!r} and {b!r} are the same saved employer: nothing changed")
+        names, pairs = load_names(env)
+        asked = {frozenset((x, y)) for x in ka for y in kb if x != y}
+        new = asked - pairs
+        save_names(env, names, pairs | new, fresh_pairs=asked)
+        return len(new)
 
 
 def environment_finding(reviews, rating=None, scale=5, complaints="", source_url=""):
@@ -1812,7 +1843,7 @@ def decide(env, name, checks, rule_set=None, held=True):
             continue
         setting = r["categories"][cat]
         label = setting.get("label", cat)
-        level, found = level_of(check), check.get("level") or "direct"
+        level, found = level_of(check), check["level"]  # counts: a level as found is there
         if level == "none":
             reasons.append(f"not counted: {label}: not a tie by your rules: {check.get('own_why', '')[:160]}")
             continue
@@ -1849,10 +1880,20 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     environment: an environment_finding(), which replaces the saved one (reviews 0 never replaces a rating) and gets
     today's date. A check that replaces a different one keeps the old as a history item with "until". In a split file
     the checks go to the employer's checks.json, the history to history.json, the environment to environment.json and
-    the status map to the summary (write_entry). Returns the merged entry."""
+    the status map to the summary (save_entries). With decided=True the stored verdict is decide's with the decision
+    in force (0.101.0: "allow climate" under a defence exclusion keeps "exclude"). The whole read, merge and write is
+    one step under the summary's lock (0.101.0): a second writer waits and reads what the first wrote, so a detail
+    file is never written from an older read. Returns the merged entry."""
     path = env_path(env, "EMPLOYER_CHECKS")
     if not path:
         raise SystemExit("EMPLOYER_CHECKS is not set in job-search.env")
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):
+        return _record(env, name, checks, verdict, decided, category, group, environment, person, limit, limit_days,
+                       held)
+
+
+def _record(env, name, checks, verdict, decided, category, group, environment, person, limit, limit_days, held):
+    """record's read, merge and write, under the summary's lock."""
     data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
     employers_of(data, {}).setdefault("employers", {})
     found, summary, how, _ = own_match(env, name, data["employers"])
@@ -1866,15 +1907,16 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
     for cat, check in (checks or {}).items():
         if cat not in known:
             raise SystemExit(f"unknown category {cat!r}: one of {', '.join(known)}")
-        check = {k: v for k, v in check.items() if k != "origin" and v not in (None, "")}
+        check = {k: v for k, v in check.items() if k != "origin" and v not in (None, "")
+                 and (k != "level" or check.get("status") == "flagged")}  # a level belongs to a finding (0.101.0)
         if check.get("status") == "flagged" and check.get("source_url"):
             check["source_url"] = first_link(check["source_url"])  # a list or a trailing space: its first link
             if not check["source_url"]:
                 del check["source_url"]
         if check.get("status") == "flagged" and not counts(check):
             # A flagged check always has its source link and a level: without them it is a lead, kept as unknown
-            # with its fact, and never counts.
-            check = {k: v for k, v in check.items() if k in ("fact", "basis", "quick", "checked")}
+            # with its fact (and its source link when it has one), and never counts.
+            check = {k: v for k, v in check.items() if k in ("fact", "source_url", "basis", "quick", "checked")}
             check["status"] = "unknown"
         check.setdefault("checked", today())
         if person:
@@ -1925,9 +1967,17 @@ def record(env, name, checks=None, verdict=None, decided=False, category=None, g
             decision["category"] = category
         entry.setdefault("decisions", []).append(decision)
         entry["opinion"] = today()  # a shared-list update asks before it changes anything here (shared_update)
-    recordlib.check_base(env, "employer-checks", base)  # before the employer's own files are written
-    write_entry(env, data, found or name, entry)
-    recordlib.save(env, "employer-checks", data, base, recordlib.caller(), [found or name], indent=1)
+    key = found or name
+    if decided:
+        rules(env)  # a rules file that cannot be read ends here, before the decision is written (a retry added it twice)
+    base = save_entries(env, data, base, {key: entry}, [key])
+    if decided:
+        # The decision is in the records now: the cached verdict is what decide gives with it (a category allow
+        # beside another category's exclusion, or a standing held under a whole allow, keeps exclude or discuss).
+        now = decide(env, key, lookup(env, key))[0]
+        if now != entry.get("verdict"):
+            entry["verdict"] = now
+            save_entries(env, data, base, {key: entry}, [key])
     return entry
 
 

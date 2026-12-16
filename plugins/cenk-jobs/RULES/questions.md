@@ -69,7 +69,8 @@ What an application needs and the records do not answer is asked once, on the pe
 - A job that waits on a question's answer names it: `track.py wait <id> needs-person "<what>" question=<question
   id>`. `record` ends that wait with the answer (allow, exclude, discuss too), in the same save: the to-do out, the
   job back to the status it waited from, its id under "go on with". Example: J7 "go on, or exclude?", allow: J7
-  goes on, Do now holds no stale ask.
+  goes on, Do now holds no stale ask. A sent job stays submitted while it waits and after, never under "go on with":
+  `record` prints "J8: still submitted, its wait on <question id> is over".
 - Pressing Send marks each sent answer (`sent` on its answer): the page shows it at once under Done, greyed and
   without buttons, until the build marks it done. An answer Claude deletes unrecorded (a remark it replied to)
   opens its question again.

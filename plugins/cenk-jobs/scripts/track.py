@@ -44,7 +44,13 @@ python -I track.py set <id> <status> ["<note>"] [key=value ...]           record
                                                                            found_by, date, search, applied,
                                                                            pay_posted, found_term, ends (0.89.0); add
                                                                            takes the same. The note is
-                                                                           optional: none keeps the saved one
+                                                                           optional: none keeps the saved one; a
+                                                                           key=value pair in its place is a pair,
+                                                                           told as sent tells them. A sent job takes
+                                                                           no ended status (closed, declined, ...):
+                                                                           its outcome is track.py outcome's, exit
+                                                                           1, nothing written; nor a waiting one (its
+                                                                           wait is track.py wait's)
 python -I track.py sent <id> cv=<variant> letter=<path|none> ["<what was sent>"]
                                                                            an application sent (0.68.0): what set <id>
                                                                            submitted "<what>" cv= letter= writes, the
@@ -65,7 +71,9 @@ python -I track.py signed-in "<site>"                                     the pe
                                                                            status it waited from, its to-dos naming
                                                                            the site removed (one naming no site
                                                                            stays, counted); each file's base checked,
-                                                                           then both written. Example: "signed-in
+                                                                           then both written; a sent job's wait on it
+                                                                           ends too, the job still submitted
+                                                                           (0.101.0). Example: "signed-in
                                                                            Acme Careers: 2 jobs back: J7 pending, J9
                                                                            found, 2 to-dos removed"; a site whose row
                                                                            is signed-in that no job waits on:
@@ -83,7 +91,8 @@ python -I track.py end <id> <reason> [<detail>] ["<note>"]                end a 
                                                                            employer-limit, other; excluded:
                                                                            employer-excluded; closed: posting-closed;
                                                                            declined: person-declined; failed: failed.
-                                                                           An unknown code is refused with the list.
+                                                                           An unknown code is refused with the list,
+                                                                           a sent job with track.py outcome's line.
                                                                            A detail over 60 characters is taken as
                                                                            the note, the detail left empty (0.68.0;
                                                                            before: refused). Example: end J8 repost J7
@@ -117,7 +126,11 @@ python -I track.py wait <id> needs-person|needs-captcha|account-needed "<what>" 
                                                                            login="Workday · Acme". question= (0.88.0):
                                                                            the Questions page's question it waits on,
                                                                            on waits_on and the to-do: questions.py
-                                                                           record takes both out with the answer
+                                                                           record takes both out with the answer. A
+                                                                           sent job stays submitted, its note kept
+                                                                           (0.101.0): waits_on and the to-do alone,
+                                                                           never in the queue; the answer, signed-in
+                                                                           or todo <id> done ends the wait
 python -I track.py step <id> add name="<step>" date=<YYYY-MM-DD> [time=<HH:MM[-HH:MM]>] [due=<date>] [with=<who>]
                      [how=<how>] [link=<url>] [mail=<message id>] [proposed=yes] [event=<calendar event id>]
                      [kind=call|interview|task|test|ai-interview|offer|other]
@@ -252,7 +265,8 @@ python -I track.py list --open | --count | --employer "<name>"            --open
                                                                            --employer: that employer's rows
 python -I track.py summary                                                counts by status (and screening verdict)
 python -I track.py replies                                                sent jobs per fit grade: invited (a hiring
-                                                                           step), rejected, closed, no reply
+                                                                           step), rejected, closed, no reply, declined
+                                                                           (the person's own no, no employer's answer)
 python -I track.py sync [<journal.jsonl> ...] [--result <file>]           merge screening and preparation results
                                                                            into the tracker, print the queue (no
                                                                            journal: the settings' overrides applied,
@@ -332,7 +346,8 @@ same_as=<id> writes into that entry. step add makes a pending entry approved, an
 outcome kept in the entry's history; an outcome replaces an earlier one the same way.
 A waiting status (account-needed, needs-person, needs-captcha) gets waits_on {kind, since}, with the site's login when
 the records name it; a job no longer waiting (sent, ended, or set back to found, pending or to-apply) keeps it only
-in that history row, like a sent job's to-dos.
+in that history row, like a sent job's to-dos. A sent job never takes a waiting status (0.101.0: set refuses it): a wait
+after the sending is waits_on and its to-do beside submitted. Example: `wait J7 needs-person "add your top skills"`.
 'submitted' also sets applied=<today> when the job was not submitted before. A note about to be replaced is saved in
 the job's history first and every change is appended there with its date, so the tracker says what happened and
 when. A change of status into submitted, excluded, closed, declined, skipped or failed drops the job's to-dos: they
@@ -402,10 +417,10 @@ from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, 
                         answered, applied_on, as_result, companies, employer_link, entries, expand, expand_company,
                         job_urls, last_word, login_of, no_answer, process_jobs,
                         workday_host, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
-                        note_key, parse_value, pipeline_entry, result_file, route_key, split_tracker,
-                        waits_on_person, write_json)
+                        note_key, parse_value, pipeline_entry, result_file, split_tracker, link_key,
+                        waits_on_account, waits_on_person, write_json)
 from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS,  # noqa: E402
-                        cv_variant, cv_variants, fit_reason, is_open, is_sent, is_to_send, is_waiting, mode_key,
+                        cv_variant, cv_variants, fit_reason, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
 from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
 from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, screened_on, todo_text, waited_from  # noqa: E402
@@ -418,11 +433,12 @@ import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
-    # Every command prints names, titles and notes: a console that lacks a character (cp1252) shows "?", and a sent
-    # job is still recorded (before, set_one's line ended in a traceback before the save). stderr keeps its own
-    # backslashreplace, which never raises.
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    # Every command prints names, titles and notes: UTF-8 on both streams, so a letter outside the console's code page
+    # (cp1252) is printed as itself, never "?", and a sent job is still recorded (before, set_one's line ended in a
+    # traceback before the save).
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 args = sys.argv[1:]
 env_arg = None
@@ -463,19 +479,6 @@ def title_of(job):
     return job.get("title") or (job.get("prep") or {}).get("title", "")
 
 
-def link_key(url):
-    """A link as one job's key however it was copied: no scheme, www, fragment or trailing slash, lower case; a
-    LinkedIn job link (/jobs/view/<number>) also without its query, which holds tracking only. Every other query
-    stays: it may name the job (?gh_jid=, LinkedIn's ?currentJobId=). A fragment that is a route (#/jobs/101,
-    #!/jobs/101) names the job of a hash-routed page and stays, cut at its "?"; "#/" alone is no route
-    (trackerlib.route_key, the rule searches.py key_of has too)."""
-    u, _, fragment = str(url or "").partition("#")
-    u = u.strip().rstrip("/") + route_key(fragment.strip())
-    if re.search(r"(?i)^https?://([a-z0-9-]+\.)*linkedin\.com/jobs/view/", u):
-        u = u.split("?")[0]
-    return re.sub(r"^https?://(www\.)?", "", u.rstrip("/").lower())
-
-
 # The keys set, sent and add take (0.68.0): a job row's keys the scripts read. Another key is refused on a wish
 # (add, set to a status that is no event) and left out, named, on an event (sent, set to submitted or an ending).
 # Left out, as the commands own them: id and status (the arguments), history, prep, todo, waits_on (written by
@@ -489,6 +492,13 @@ SET_KEYS = ("cv", "letter", "apply_url", "url", "title", "location", "work_mode"
 # Keys whose value is a day (YYYY-MM-DD, a day of the calendar): another value is refused on a wish, left out on an
 # event.
 DATE_KEYS = ("applied",)
+
+
+def is_pair(arg):
+    """True when an argument is a key=value pair, not a note: its key is one of SET_KEYS, or it holds no space (set
+    and sent alike). Example: "letter=none" -> True; "ref=AB12 confirmed" -> False."""
+    key, eq, _ = arg.partition("=")
+    return bool(eq) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)) and (key in SET_KEYS or " " not in arg)
 
 
 def real_date(value):
@@ -647,6 +657,30 @@ def results(journals):
                  if r.get("type") == "result"]
         REPLIES.extend(r.get("result") for r in rows if r.get("type") == "result")
     return done
+
+
+def usable(done, verdict_kinds):
+    """The journals' results the employer loop can read: a checks value that is no list is left out of its result, a
+    check that is no object out of its checks, and a result of verdict_kinds (the screen and refute labels) with no
+    verdict counts as none (None in its place: REPLIES keeps the same order), each with one line, before anything is
+    written. Example: "sync: screen:Acme Corp: no verdict: the result left out"."""
+    out = []
+    for label, value in done:
+        if isinstance(value, dict) and "checks" in value:
+            checks = value["checks"]
+            if not isinstance(checks, list):
+                print(f"sync: {label}: its checks are no list: left out")
+                value = {k: v for k, v in value.items() if k != "checks"}
+            elif not all(isinstance(k, dict) for k in checks):
+                print(f"sync: {label}: {sum(not isinstance(k, dict) for k in checks)} check(s) that are no object: "
+                      "left out")
+                value = dict(value, checks=[k for k in checks if isinstance(k, dict)])
+        if isinstance(value, dict) and any(p and label.startswith(p) for p in verdict_kinds) \
+                and not isinstance(value.get("verdict"), str):
+            print(f"sync: {label}: no verdict: the result left out")
+            value = None
+        out.append((label, value))
+    return out
 
 
 # --- sync: the script check of a prepared job (0.63.0), reported only ---------------------------------------------
@@ -1000,9 +1034,20 @@ def merge_found(data, files, archived=(), fault=None):
                 if held is None and fault and fault(j["id"], added):
                     print(f"sync: {j['id']!r} in {shown} {no_id}")
                     continue
+                if held is None and not j.get("status") and not (str(title_of(j)).strip()
+                                                                 and str(j.get("url") or "").strip()):
+                    print(f"sync: {j['id']} in {shown} has no title or link: not added")  # as add --file leaves it out
+                    continue
                 if held is None:
                     added.append(j["id"])
                     owners[j["id"]] = [c["name"]]
+                    if not j.get("status"):
+                        # A search file's row ({id, title, url}, as add --file takes it) joins as add --file writes
+                        # it: found, never sent, its finder and a history row; an earlier tracker's row keeps its own.
+                        j.update(status="found", applied=j.get("applied") or "")
+                        j.setdefault("found_by", "file:" + os.path.basename(path))
+                        j.setdefault("history", []).append(
+                            {"date": today, "status": "found", NOTE: f"added from {os.path.basename(path)}"})
                 jobs.append(j)
             if c["name"] not in known:
                 if c.get("jobs") and not jobs:  # every found job of a new company refused: no company with no job of it
@@ -1179,7 +1224,7 @@ def sync(journals):
     # A merged company an override names unlike the person's decision (one this run added too) takes it as before the
     # merge: its tracker word again, one line.
     forced = overridden(data, overrides, exclude_overrides) if one else {}
-    done = results(journals)
+    done = usable(results(journals), screens + refuters)
     names = {c["name"] for c in data["companies"]}
     categories = list(el.rules(env).get("categories") or {}) or list(el.CATEGORIES)
     attached = set()  # the employers whose prepared jobs this run attached
@@ -1244,6 +1289,9 @@ def sync(journals):
             return
         attached.add(company["name"])
         attach_prep(company, prep_of(done, names, company["name"], preps))
+    # The tracker's base before the first employer record is written (el.record, el.set_own): a tracker another
+    # session wrote since this sync read it ends STALE here with nothing written, never after the employer records.
+    st.ready()
     for company in data["companies"]:
         name = company["name"]
         if "override" in company:
@@ -1404,9 +1452,10 @@ def sync(journals):
         unread_problem(UNREAD, journals, unread_asked(UNREAD))
     for line in PREPARED_UNREAD:  # for the run's report: the person asked for these, their postings unread
         print(f"prepared unread (your answer): {line}")
-    mine = lambda j: every or str(j.get("id")) in counts["ids"]  # noqa: E731 - this sync's journals' jobs only
+    # This sync's journals' jobs only; no journal: the whole queue again (the settings' overrides applied).
+    mine = lambda j: every or not journals or str(j.get("id")) in counts["ids"]  # noqa: E731
     queue = [(c["name"], j) for c in data["companies"] if word(c, "") in OPEN_VERDICTS + ("",)
-             for j in c["jobs"] if "prep" in j and j["status"] in PLANNED]  # to-apply: queue --plan's (0.68.0)
+             for j in c["jobs"] if "prep" in j and j.get("status") in PLANNED]  # to-apply: queue --plan's (0.68.0)
     # An employer whose stated application limit its sent jobs reach (employer.py limit): its roles wait, never sent.
     reached = el.at_limit(env, flat_jobs(data) + archived) if env.get("EMPLOYER_CHECKS") else {}
     over = [q for q in queue if el.limit_hit(q[0], reached)]
@@ -1432,7 +1481,7 @@ def sync(journals):
         if not mine(j):
             continue
         p = j["prep"]
-        print(j["id"], "|", name, "|", j["title"][:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
+        print(j["id"], "|", name, "|", title_of(j)[:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
               p.get("platform"), "|", "needs:" + str(len(needs_of(p))), "|", (p.get("apply_url") or "")[:100])
     for line in years_asks([j for _, j in queue if mine(j)]):
         print(line)
@@ -2105,6 +2154,45 @@ def end_note(code, detail):
     return code + (f": {detail}" if detail else "")
 
 
+def sent_end(job_id, status):
+    """The line refusing an ended status on a sent job: its outcome is its PIPELINE stage, never its status.
+    Example: "J7 was sent: its outcome is its PIPELINE stage: track.py outcome J7 closed <date>: nothing written"."""
+    kind = status if status in ("closed", "declined") else "rejected|closed|declined"
+    return f"{job_id} was sent: its outcome is its PIPELINE stage: track.py outcome {job_id} {kind} <date>: nothing written"
+
+
+def sent_wait(job_id, status):
+    """The line refusing a waiting status on a sent job: it stays submitted, its wait is track.py wait's. Example:
+    "J7 was sent: it stays submitted: track.py wait J7 needs-person <what>: nothing written"."""
+    return f"{job_id} was sent: it stays submitted: track.py wait {job_id} {status} <what>: nothing written"
+
+
+def end_sent_wait(row, before):
+    """A sent job's wait ends with its to-do (todo done): its status never said it waits, so the to-do alone does.
+    before: the to-dos before the command. The wait's to-do is the one naming its question, else a sign-in's click
+    on its site, else the person's plain to-do; while one is left the wait stays. waits_on goes into a history row."""
+    held = row.get("waits_on")
+    if row.get("status") != "submitted" or not isinstance(held, dict):
+        return
+
+    def its(item):
+        if not isinstance(item, dict):
+            return False
+        if held.get("question"):
+            return item.get("question") == held["question"]
+        kind = item.get("kind") or "todo"
+        if held.get("kind") == "account":
+            return kind == "click" and item.get("login") in (None, "", held.get("login"))
+        return kind == "todo" and item.get("owner") != "claude"
+    left = row.get("todo") or []
+    if any(its(t) for t in left) or not any(its(t) for t in before):
+        return
+    job = st.full(row)
+    job.setdefault("history", []).append({"date": today, "status": "submitted", NOTE: "the wait is over",
+                                          "waits_on": job.pop("waits_on")})
+    st.put(row, job)
+
+
 def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, command="track.py set", say=True,
             unwait=False):
     """One job's new status and note, kept in its history; the caller saves. reason (0.67.0): the ended job's code
@@ -2116,6 +2204,10 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     if status not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
     company, row = st.find(job_id)
+    if row.get("status") == "submitted" and status in ENDED_STATUS:
+        sys.exit(sent_end(job_id, status))
+    if row.get("status") == "submitted" and is_waiting(status):
+        sys.exit(sent_wait(job_id, status))
     job = st.full(row)  # a split row: its detail merged in; written back below
     history = job.setdefault("history", [])
     old, old_status = job.get(NOTE, ""), job.get("status", "")
@@ -2157,8 +2249,9 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     if dropped:
         change["todo_dropped"] = dropped
     # A job no longer waiting (sent, ended, signed in, or set back to found, pending or to-apply) keeps its wait only
-    # in this history row: queue and the logins read waits_on whatever the status.
-    if (over or unwait or not is_waiting(status)) and job.get("waits_on"):
+    # in this history row: queue and the logins read waits_on whatever the status. A sent job set submitted again (its
+    # letter corrected) keeps the wait it has since it was sent, as it keeps its to-dos.
+    if (over or unwait or not is_waiting(status) and not old_status == status == "submitted") and job.get("waits_on"):
         change["waits_on"] = job.pop("waits_on")
     history.append(change)
     st.put(row, job)
@@ -2313,14 +2406,21 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
     # written (0.46.7; seen 21 Nov: one unknown id stopped every line of a catch-up's file).
     # An archived job's id too (0.78.0: the index, asked only for a line whose id is not live): set takes it back.
     rows_of = collections.Counter(job.get("id") for _, job in companies(data))
+    status_of = {job.get("id"): job.get("status") for _, job in companies(data)}
     if any(ln[0] not in rows_of for ln in lines):
-        rows_of.update(j["id"] for j in st.archived())
+        archived = st.archived()
+        rows_of.update(j["id"] for j in archived)
+        status_of.update((j["id"], j.get("status")) for j in archived if j["id"] not in status_of)
 
     def line_fault(ln):
         if coded and ln[3] not in REASONS:
             return f"no reason code {no_pay(ln[3])[:40]!r}"  # a note typed in its place may hold pay
         if ln[1] not in STATUSES:
             return f"no status {ln[1]!r}"
+        if ln[1] in ENDED_STATUS and status_of.get(ln[0]) == "submitted":  # a sent job's outcome is its stage
+            return f"it was sent: track.py outcome {ln[0]} closed|declined|rejected <date>"
+        if is_waiting(ln[1]) and status_of.get(ln[0]) == "submitted":
+            return f"it was sent, it stays submitted: track.py wait {ln[0]} {ln[1]} <what>"
         # A plan's note over its cap refuses its line alone; an event's is cut when it is written (0.68.0).
         note = ln[2] if len(ln) > 2 else ""
         if not is_over(ln[1]) and len(note) > CAPS["note"]:
@@ -2372,9 +2472,11 @@ elif cmd == "set":
     if args[2] not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)} (templates/schemas/tracker.schema.json)")
     # An event (submitted or an ending) is never refused for its note's length: it is cut; a plan is (0.68.0).
-    note = capped("note", args[3] if len(args) > 3 else "", is_over(args[2]))
+    # The note is optional: a key=value pair in its place is a pair (is_pair, as sent tells them), never the note.
+    has_note = len(args) > 3 and not is_pair(args[3])
+    note = capped("note", args[3] if has_note else "", is_over(args[2]))
     st.ready()
-    set_one(data, args[1], args[2], note, args[4:])
+    set_one(data, args[1], args[2], note, args[4 if has_note else 3:])
     st.save([args[1]])
     print(PAGES_BEHIND)
 elif cmd == "sent":
@@ -2384,10 +2486,6 @@ elif cmd == "sent":
     # Example: sent J7 cv=Backend "ref=AB12 confirmed" keeps the note "ref=AB12 confirmed".
     if len(args) < 2:
         sys.exit(SENT_USAGE)
-
-    def is_pair(arg):
-        key, eq, _ = arg.partition("=")
-        return bool(eq) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) and (key in SET_KEYS or " " not in arg)
     pairs = [a for a in args[2:] if is_pair(a)]
     words = [a for a in args[2:] if not is_pair(a)]
     if not any(p.startswith("cv=") for p in pairs):
@@ -2430,7 +2528,8 @@ elif cmd == "signed-in":
     # set writes it), each job waiting on that sign-in (account-needed, its site this row's) goes back to the status
     # it waited from, as set <id> <that status> writes it, with its waits_on into that history row, and its sign-in
     # to-dos (click, naming this site) are removed into the same row; a click to-do naming no site stays and is
-    # counted. Another wait stays as it is. Each file's base is checked, then both are written.
+    # counted. Another wait stays as it is. A sent job's sign-in wait ends the same way, its status and note kept.
+    # Each file's base is checked, then both are written.
     if len(args) != 2 or not args[1].strip():
         sys.exit('signed-in "<site>"')
     site = args[1].strip()
@@ -2446,9 +2545,10 @@ elif cmd == "signed-in":
     key, host = site_key(login), workday_host(login["id"], login.get("link") or "")
 
     def waits_here(company, job):
-        """True when the job waits on this row's sign-in: account-needed, and its site is the row's (by name, the
-        site key or the Workday host); a job naming no site, when the row lists it."""
-        if job.get("status") != "account-needed" or not job.get("id"):  # a row with no id cannot be written
+        """True when the job waits on this row's sign-in: account-needed, or sent with a wait of kind account, and
+        its site is the row's (by name, the site key or the Workday host); a job naming no site, when the row lists
+        it."""
+        if not waits_on_account(job) or not job.get("id"):  # a row with no id cannot be written
             return False
         named = site_of_job(company, job)
         if not named:
@@ -2466,7 +2566,7 @@ elif cmd == "signed-in":
     for company, row in companies(data):
         if not waits_here(company, row):
             continue
-        back = waited_from(st.full(row))
+        back = "submitted" if row.get("status") == "submitted" else waited_from(st.full(row))
         unnamed += sum(1 for t in row.get("todo") or [] if isinstance(t, dict)
                        and (t.get("kind") or "todo") == "click" and not t.get("login"))
         gone = [t for t in row.get("todo") or [] if isinstance(t, dict) and sign_in_todo(t)]
@@ -2487,7 +2587,19 @@ elif cmd == "signed-in":
         st.ready()
         recordlib.check_base(env, "logins", logins_base)  # a stale logins file: STALE before any detail file
         for job_id, back, gone in freed:
-            set_one(data, job_id, back, shorten(f"signed in to {login['id']}", CAPS["note"]), [],
+            over = shorten(f"signed in to {login['id']}", CAPS["note"])
+            if back == "submitted":  # sent: the wait changed neither status nor note, and neither does its end
+                row = st.find(job_id)[1]
+                job = st.full(row)
+                job["status"] = back  # one left account-needed after its sending, before 0.101.0, too
+                if not job.get("applied") and trackerlib.sent_day(job, NOTE):
+                    job["applied"] = trackerlib.sent_day(job, NOTE)  # a sent job needs its day (recordlib.rules)
+                job.setdefault("history", []).append(dict(
+                    {"date": today, "status": back, NOTE: over, **{k: job.pop(k) for k in ("waits_on",) if k in job}},
+                    **({"todo_dropped": gone} if gone else {})))
+                st.put(row, job)
+                continue
+            set_one(data, job_id, back, over, [],
                     mark={"todo_dropped": gone} if gone else None, say=False, unwait=True)
     if not signed:
         now = datetime.datetime.now().replace(microsecond=0).isoformat()
@@ -2525,7 +2637,8 @@ elif cmd == "end":
     print(PAGES_BEHIND)
 elif cmd == "wait":
     # A wait known only in a chat or a hand-off note is invisible on the dashboard: the status and the to-do go
-    # together. Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days.
+    # together. Seen: 16 jobs waiting on sign-ins and answers stayed "found" with no to-do for two days. A sent job
+    # stays submitted, its note and history as they are (a waiting status means to send): waits_on and the to-do alone.
     if len(args) < 4 or args[2] not in WAIT_KIND or not args[3].strip():
         sys.exit('wait <id> needs-person|needs-captcha|account-needed "<what it waits on>" [link=<url>] [login=<site>] '
                  '[question=<question id>]')
@@ -2538,18 +2651,20 @@ elif cmd == "wait":
         extra[key] = value.strip()
     company, row = st.find(job_id)
     job = st.full(row)
+    sent = job.get("status") == "submitted"
     named = extra.get("login", "")
     if status == "account-needed" and not (named or site_of_job(company, job)):
         # A job board that only forwards to the employer's site is never the login (trackerlib.login_of).
         sys.exit(f'account-needed needs login=<site>: which site wants the account? Example: login="Workday · '
                  f'{company.get("name", "") or "Acme"}" or login="company site · {company.get("name", "") or "Acme"}"')
-    history = job.setdefault("history", [])
-    old = job.get(NOTE, "")
-    if old and not any(h.get(NOTE) == old for h in history):
-        history.append({"until": today, "status": job.get("status", ""), NOTE: old})
-    history.append({"date": today, "status": status, NOTE: what})
-    job.update(status=status, **{NOTE: what})
-    set_reason(job, "")  # a waiting job is open: no reason code (0.67.0)
+    if not sent:
+        history = job.setdefault("history", [])
+        old = job.get(NOTE, "")
+        if old and not any(h.get(NOTE) == old for h in history):
+            history.append({"until": today, "status": job.get("status", ""), NOTE: old})
+        history.append({"date": today, "status": status, NOTE: what})
+        job.update(status=status, **{NOTE: what})
+        set_reason(job, "")  # a waiting job is open: no reason code (0.67.0)
     login, host = named or site_of_job(company, job), workday_host(*job_urls(job))
     if host and env.get("LOGINS") and os.path.isfile(env.path("LOGINS")):
         # A Workday site's row is found by its tenant host, as logins.py sync does: one name per site.
@@ -2562,7 +2677,7 @@ elif cmd == "wait":
             listed = []
         listed = listed if isinstance(listed, list) else []
         login = next((r["id"] for r in listed
-                      if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind") == "site"
+                      if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind", "site") == "site"
                       and r["id"].lower() != host and workday_host(r["id"], r.get("link") or "") == host), login)
     link = extra.get("link") or employer_link(job, login) or job.get("apply_url", "")
     # waits_on holds the site from now on (logins.py sync files the job under it); an older row's own login goes.
@@ -2586,13 +2701,17 @@ elif cmd == "wait":
                                   *([f"login={login}"] if status == "account-needed" and login else [])])
         row["todo"][-1].update(asked)
     st.save([job_id])
-    print(job_id, company.get("name", ""), title_of(job)[:60], "->", status)
+    print(job_id, company.get("name", ""), title_of(job)[:60], "->",
+          f"submitted, waits on the person ({status})" if sent else status)
     print(PAGES_BEHIND)
 elif cmd == "todo":
     if len(args) < 3:
         sys.exit("todo <id> add|done|list")
     company, row = st.find(args[1])
+    before = list(row.get("todo") or [])
     if todo_command(row, args[2], args[3:]):
+        if args[2] == "done":
+            end_sent_wait(row, before)
         st.save([args[1]])
         print(PAGES_BEHIND)
     elif args[2] == "done":
@@ -2777,8 +2896,7 @@ elif cmd == "brief":
         lines.append(f"   reason: {cut(p.get('reason') or job.get(NOTE) or '', 260)}")
         if out_dir:
             target = os.path.join(out_dir, job["id"] + ".txt")
-            with open(target, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write("\n".join(head + lines) + "\n")
+            recordlib.write_file(target, "\n".join(head + lines) + "\n")  # a tmp and a replace: never half a brief
             print(job["id"], "->", target.replace(chr(92), "/"))
         else:
             print("\n".join(lines))
@@ -2997,7 +3115,8 @@ elif cmd == "role":
     print(PAGES_BEHIND)
 elif cmd == "replies":
     # What sent applications brought, per fit grade (0.51.0): invited (a hiring step in PIPELINE), rejected or
-    # closed without a step, no reply yet. Counts only: which grades earn answers.
+    # closed without a step, no reply yet, and declined: the person's own no (withdrawn) without a step, which is no
+    # employer's answer (before 0.101.0 counted closed). Counts only: which grades earn answers.
     pipeline = st.pipeline("all")  # unset or missing: {}; the archived jobs' too (0.78.0)
     table = collections.defaultdict(collections.Counter)
     for _, row in companies(data):
@@ -3008,10 +3127,11 @@ elif cmd == "replies":
         entry = pipeline_entry(pipeline, row.get("id"))
         kind = ("no reply" if not answered(entry) else  # trackerlib.answered: a receipt or No answer is none
                 "invited" if entry.get("steps") or entry.get("stage") == "approved" else
-                "rejected" if entry.get("stage") == "rejected" else "closed")
+                "rejected" if entry.get("stage") == "rejected" else
+                "declined" if entry.get("stage") == "declined" else "closed")
         table[g]["sent"] += 1
         table[g][kind] += 1
-    cols = ("sent", "invited", "rejected", "closed", "no reply")
+    cols = ("sent", "invited", "rejected", "closed", "no reply", "declined")
     print(f"{'grade':10} " + " ".join(f"{c:>8}" for c in cols))
     order = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
     for g in sorted(table, key=lambda k: (order.get(k, 4), k)):

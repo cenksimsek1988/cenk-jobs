@@ -4,8 +4,8 @@ build_app_folders.py writes each job's overview.md from Records below and APPLIC
 a build: {"version": 1, "built": <time>, "jobs": {<job id>: {"folder": <stage>/<folder>, "fingerprint": <sha256>}}}.
 Example: {"J1": {"folder": "pending/2026-11-20 Acme - Engineer", "fingerprint": "9f86d0..."}}.
 export_dashboard.py, cheat_sheet.py and fetch_jd.py read a job's stage and steps from the tracker and PIPELINE and
-its folder from the index, never from an overview.md; with no index (a tree an older version built) they read the
-folders as before. An index that cannot be read (half written, another shape) counts as none, and a line says so.
+its folder from the index, never from an overview.md; with no index (a tree an older version built) cheat_sheet.py
+and fetch_jd.py read the folders as before, and export_dashboard.py gives the rows with no folder (0.98.0). An index that cannot be read (half written, another shape) counts as none, and a line says so.
 
 One fixed folder a job (0.87.0): on the new layout a row's "folder" key, the bare name of a folder directly under
 APPLICATIONS_DIR ("J7 Acme - Engineer": fixed_name, the id first), is that job's folder at every stage: made once,
@@ -246,19 +246,29 @@ def listing(path):
 
 
 def redactions(env):
-    """[(regex, replacement)] from REDACT_FILE: private text replaced in every file the folders hold."""
+    """[(regex, replacement)] from REDACT_FILE: private text replaced in every file the folders hold. A rule is a
+    line "<regex> => <replacement>", the spaces around "=>" optional, as usage.py reads it (seen: "Via Roma 1=>[address]"
+    masked in the usage report, kept in every overview). A file that cannot be read is one line naming its fault; so is
+    a line that is neither empty, a "#" comment nor a rule (0.101.0: skipped before, and its text stayed in every
+    file). Example: "REDACT_FILE line 2 has no =>: write <regex> => <replacement>. Nothing was written."."""
     found = []
     if env.get("REDACT_FILE"):
         redact_file = env.path("REDACT_FILE")
         if not os.path.isfile(redact_file):
             sys.exit(f"REDACT_FILE names {redact_file}, which does not exist. Nothing was written.")
         # utf-8-sig (0.81.0): a BOM kept on line 1 made its rule match nothing, so the text stayed in every file.
-        with open(redact_file, encoding="utf-8-sig") as fh:
-            for n, raw in enumerate(fh, 1):
-                raw = raw.rstrip("\r\n")
-                if raw.strip() and not raw.lstrip().startswith("#") and " => " in raw:
-                    pattern, replacement = raw.split(" => ", 1)
-                    found.append((pattern_of(pattern.strip(), f"REDACT_FILE line {n}"), replacement.strip()))
+        try:
+            with open(redact_file, encoding="utf-8-sig") as fh:
+                lines = fh.read().splitlines()
+        except (OSError, ValueError) as problem:  # ValueError: not UTF-8 (a file saved in cp1252)
+            sys.exit(f"REDACT_FILE is not readable ({type(problem).__name__}). Nothing was written.")
+        for n, raw in enumerate(lines, 1):
+            if raw.strip() and not raw.lstrip().startswith("#"):
+                pattern, arrow, replacement = raw.partition("=>")
+                if not arrow or not pattern.strip():  # the line itself is private: only its number
+                    sys.exit(f"REDACT_FILE line {n} has no {'text before ' if arrow else ''}=>: write <regex> => "
+                             "<replacement>. Nothing was written.")
+                found.append((pattern_of(pattern.strip(), f"REDACT_FILE line {n}"), replacement.strip()))
     return found
 
 
@@ -317,6 +327,12 @@ class Records:
     def prep_of(self, job):
         """The older tracker keeps what was prepared in "prep"; a flat job row holds those fields itself."""
         return job.get("prep") or ({} if self.company_shape else job)
+
+    def names(self, company, job):
+        """(employer, title) as the overview's title line gives them, apart: "Acme - Payments" stays one employer."""
+        company, job = self.full(company, job)
+        return (self.clean(company.get("name", "")),
+                self.clean(job.get("title") or self.prep_of(job).get("title") or ""))
 
     def clean(self, text):
         text = "" if text is None else str(text)

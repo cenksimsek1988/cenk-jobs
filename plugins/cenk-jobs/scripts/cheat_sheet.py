@@ -11,8 +11,10 @@ python -I cheat_sheet.py <job id> [step=<n>] [spot=top|bottom|left|right|corner]
     CALL_MONITOR. With --open on Windows, the page opens on another monitor (the next one), placed and sized to the
     spot; with one monitor, or elsewhere, on the call's screen.
     --open: opens the page in its own Chrome app window (CHROME in job-search.env, else the usual install paths),
-    with a separate Chrome profile in the main folder (.cheat-sheet-chrome), so the window takes its place even
-    while Chrome runs.
+    with a separate Chrome profile, so the window takes its place even while Chrome runs: cenk-jobs/cheat-sheet-chrome
+    in the user's cache folder of this computer (Windows %LOCALAPPDATA%, macOS ~/Library/Caches, Linux
+    $XDG_CACHE_HOME or ~/.cache), never in the main folder, which may sync. An older .cheat-sheet-chrome in the main
+    folder is left as it is and named in one line.
 python -I cheat_sheet.py --monitors
     the monitors, one line each: number, size, position, main.
 keywords.md: a heading line ("# ", "## ") starts a block; every other line is a keyword line ("- " and "* " are
@@ -27,6 +29,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -193,7 +196,23 @@ def page_monitor(screens, call):
     return screens[call % len(screens)]  # call=1 of 2 -> monitor 2; call=2 of 2 -> monitor 1
 
 
+def chrome_profile():
+    """The folder of the page's own Chrome profile, in the user's cache folder of this computer (no sync there)."""
+    if os.name == "nt":
+        cache = os.environ.get("LOCALAPPDATA")
+    elif sys.platform == "darwin":
+        cache = os.path.expanduser("~/Library/Caches")
+    else:
+        cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    if not cache or not os.path.isabs(cache):
+        cache = tempfile.gettempdir()
+    return os.path.join(cache, "cenk-jobs", "cheat-sheet-chrome")
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a path or a company is read by the caller as it is, never "?"
+        if hasattr(stream, "reconfigure"):  # a caller that captures it gives no file stream
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     env_arg = None
     if "--env" in args:
@@ -211,6 +230,9 @@ def main():
         return
     show = "--open" in args
     args = [a for a in args if a != "--open"]
+    unknown = [a for a in args if a.startswith("--")]
+    if unknown:
+        sys.exit(f"unknown option {unknown[0]}: cheat_sheet.py --help lists them")
     if not args or "=" in args[0]:
         sys.exit(cli.usage(__doc__, __file__))
     job_id, pairs = args[0], dict(a.split("=", 1) for a in args[1:] if "=" in a)
@@ -284,10 +306,8 @@ def main():
     if keys:
         set_env_keys(env, keys)
     out = os.path.join(where, "cheat-sheet-wide.html")
-    with open(out, "w", encoding="utf-8", newline="\n") as f:
-        f.write(page)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")  # the path is read by the caller: as it is, never "?"
+    import recordlib
+    recordlib.write_file(out, page)  # a tmp and a replace: a page open in Chrome is never left half written
     print(out)
     print(f"step {n}: {step.get('name', 'Step')}" + (f", {when}" if when else "") + f" | spot {spot}, "
           f"{SPOTS[spot]} column{'' if SPOTS[spot] == 1 else 's'} | {len(blocks)} blocks, "
@@ -297,7 +317,7 @@ def main():
         if not chrome:
             sys.exit("Chrome not found: set CHROME in job-search.env, or open the file in Chrome by hand")
         screen = page_monitor(screens, int(call) if call else 0)
-        cmd = [chrome, "--user-data-dir=" + os.path.join(env.home, ".cheat-sheet-chrome"), "--no-first-run",
+        cmd = [chrome, "--user-data-dir=" + chrome_profile(), "--no-first-run",
                "--app=" + pathlib.Path(out).resolve().as_uri()]
         if screen:
             x, y, w, h = place(screen, spot)
@@ -305,6 +325,9 @@ def main():
         subprocess.Popen(cmd)
         print(f"opened at {spot} of the monitor at {screen[0]},{screen[1]}" if screen
               else "opened in a Chrome window: move it to the spot")
+        old = os.path.join(env.home, ".cheat-sheet-chrome")
+        if os.path.isdir(old):
+            print(f"older Chrome profile left as it is, no longer used: {old}")
 
 
 if __name__ == "__main__":

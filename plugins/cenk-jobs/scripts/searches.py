@@ -40,7 +40,9 @@ python -I searches.py import <profile.json>                                     
                                                                                  [{location, remote, queries}],
                                                                                  "boards": [{source, board, site} or a
                                                                                  file of them], "feeds": [names]}; a
-                                                                                 row already saved is kept
+                                                                                 row already saved is kept; a new row
+                                                                                 with no query while ROLE_TERMS is
+                                                                                 unset: one line, nothing written
 python -I searches.py rates                                                      per row: found, screened by the
                                                                                  funnel, real fits (high or normal)
                                                                                  and the rate; then the rows with 20+
@@ -62,7 +64,10 @@ python -I searches.py terms <id>                                                
 python -I searches.py terms <id> add "<term>" [by=auto reason="<why>"]           a term on: the person's (his add brings
                                                                                  back a term he removed); by=auto: the
                                                                                  plugin's, refused for a term he removed
-                                                                                 or one it retired in the last 90 days
+                                                                                 or one it retired in the last 90 days.
+                                                                                 A row with no terms of its own takes
+                                                                                 ROLE_TERMS as its own first (less the
+                                                                                 terms he removed), so it keeps them
 python -I searches.py terms <id> remove "<term>"                                 the person's removal: never generated or
                                                                                  added by the plugin again; refused for
                                                                                  the row's last term on (searches.py
@@ -128,11 +133,14 @@ python -I searches.py set <id> geo=<digits>|geo=                                
                                                                                  exit 1; geo= clears it (needs geo at
                                                                                  the next plan, 0.99.0)
 python -I searches.py mail-done <YYYY-MM-DD> [<message id> ...]                  a completed mail check (0.99.0): the
-                                                                                 day it started, the next query's
-                                                                                 floor, and the mails it left
+                                                                                 day it started (the next query
+                                                                                 starts the day before it), and the
+                                                                                 mails it left
                                                                                  pending (the set replaced); an
                                                                                  earlier day or a bad id: one line,
-                                                                                 nothing written
+                                                                                 nothing written. Its time is kept
+                                                                                 too, for the dashboard, and "pages
+                                                                                 behind" printed (0.101.0)
 python -I searches.py due [--json] [--all]                                       the searches due today; with none
                                                                                  saved, one line that says so; --json:
                                                                                  the due rows as one JSON list. A
@@ -146,7 +154,12 @@ python -I searches.py due [--json] [--all]                                      
                                                                                  --all" (kept in searches-due.json
                                                                                  beside the tracker); --all: every
                                                                                  line, nothing kept. A held title of a
-                                                                                 due row: its "held:" line too
+                                                                                 due row: its "held:" line too.
+                                                                                 --json --since <YYYY-MM-DD[THH:MM]>:
+                                                                                 a script row read since then is due
+                                                                                 too (collect_postings.py and
+                                                                                 linkedin.py pass a window given by
+                                                                                 hand)
 python -I searches.py scope-ok <id>                                              keep a row outside the scope: the
                                                                                  person said so
 python -I searches.py query <id> "<terms>" [by=auto reason="<why>"]               a row's terms, replaced; example: a
@@ -235,7 +248,10 @@ python -I searches.py seen --file <links file>                                  
 python -I searches.py mail-query                                                 the run's one Gmail query (0.98.0):
                                                                                  -from:me, the three labels left out,
                                                                                  after: the later of GMAIL_SINCE and
-                                                                                 the last mail-done day (0.99.0);
+                                                                                 the day before the last mail-done
+                                                                                 day (0.99.0; the day before:
+                                                                                 0.101.0, Gmail's date is Pacific
+                                                                                 time);
                                                                                  then "pending: <id> ...", the mails
                                                                                  an earlier check left, read by id.
                                                                                  The query takes any
@@ -272,7 +288,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import searchterms as stt  # noqa: E402
-from trackerlib import flat_jobs, held_titles, route_key, scope_of, terms, title_has  # noqa: E402
+from trackerlib import PAGES_BEHIND, held_titles, link_key, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -300,9 +316,9 @@ if not args or args[0] not in ("add", "list", "due", "done", "seen", "sites", "f
                                "discover", "scope-ok", "query", "suggest", "rules", "hold", "release", "owe", "set",
                                "no-page", "terms", "refine", "mail-query", "mail-done"):
     sys.exit(cli.usage(__doc__, __file__))
-for stream in (sys.stdout, sys.stderr):  # a row's site or place a code page lacks: "?", never a fault
+for stream in (sys.stdout, sys.stderr):  # a row's site or place in any letter, on any code page
     if hasattr(stream, "reconfigure"):
-        stream.reconfigure(errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 class Usage(argparse.ArgumentParser):
@@ -333,23 +349,21 @@ if args[0] == "rules" and args[1:2] == ["remove"]:
     # rules remove "<word>" (0.89.0): a learned title rule out of "no", kept as removed: never learned again.
     word = parsed(args[2:], ("word", None)).word
     try:
-        raw, rules_at = stt.read_rules(env)
+        raw, rules_at, rules_base = stt.read_rules(env)
     except stt.Fault as problem:
         sys.exit(str(problem))
     if raw is None:
         sys.exit(f"no title rules at {recordlib.shown(env, rules_at)}: no learned rule to remove")
     if not stt.unlearn(raw, stt.key(word), today.isoformat(), "person"):
         sys.exit(f'no learned title rule "{stt.key(word)}" (searches.py rules lists them)')
-    recordlib.write_file(rules_at, stt.rules_text(raw))
+    stt.save_rules(env, rules_at, raw, rules_base)
     print(f'removed: the learned title rule "{stt.key(word)}": out of "no", never learned again')
     sys.exit(0)
 if args[0] == "rules":
     # The person's title rules (0.48.0), checked as collect_postings.py reads them; --write puts the default in place
     # once (seen 23 Nov: no rules file existed, so no title rule ran and every row's terms filtered its titles).
-    import shutil
     import collect_postings as cp
-    rules_path = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply",
-                                                                                       "search-rules.json")
+    rules_path = stt.rules_path(env)
     seen = recordlib.shown(env, rules_path)
     if "--write" in args[1:]:
         template = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates",
@@ -359,8 +373,8 @@ if args[0] == "rules":
         elif not os.path.isfile(template):
             sys.exit(f"the default title rules are missing from the plugin ({template}): reinstall it")
         else:
-            os.makedirs(os.path.dirname(rules_path), exist_ok=True)
-            shutil.copyfile(template, rules_path)
+            with open(template, encoding="utf-8-sig") as fh:
+                recordlib.write_file(rules_path, fh.read())
             print(f"wrote {seen}: the default title rules (templates/search-rules-example.json)")
     if not os.path.isfile(rules_path):
         sys.exit(f"no title rules at {seen}: every row's terms filter its titles (searches.py rules --write)")
@@ -422,28 +436,7 @@ SOURCES = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "linke
 # Read weekly by default (19 Nov: 0 new fits from 1,091 board postings; Workable search 0 fits): a new row's every.
 WEEKLY = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workable-search")
 MODES = ("remote", "any")
-TRACKING = re.compile(r"(?i)^(utm_\w+|trk\w*|tracking\w*|ref|refid|referrer|src|source|gh_src|mc_\w+|fbclid|gclid|lever-\w+)$")
-
-
-def key_of(url):
-    """One job, one key: a board's links differ per email, the job's number does not. Elsewhere the query stays, without
-    what only tracks the click: a false "new" costs a screen, a false "known" loses the job."""
-    url = url.strip()
-    parts = urllib.parse.urlparse(url)
-    host = parts.netloc.lower().removeprefix("www.")
-    query = urllib.parse.parse_qs(parts.query)
-    if "linkedin." in host:
-        view = parts.path.partition("/view/")[2].split("/")[0] if "/view/" in parts.path else parts.path
-        found = re.findall(r"\d{6,}", view) or query.get("currentJobId")
-        if found:
-            return "linkedin:" + found[-1]
-    if "indeed." in host:
-        found = query.get("jk") or query.get("vjk")
-        if found:
-            return "indeed:" + found[0]
-    kept = sorted((k, v) for k, v in urllib.parse.parse_qsl(parts.query) if not TRACKING.match(k))
-    return host + parts.path.rstrip("/").lower() + ("?" + urllib.parse.urlencode(kept) if kept else "") + \
-        route_key(parts.fragment)
+key_of = link_key  # 0.101.0: one job, one key, trackerlib's rule (track.py and tune.py the same)
 
 
 BOARDS = (("greenhouse", r"(?:job-)?boards(?:\.eu)?\.greenhouse\.io/(?:embed/job_app\?for=)?([\w-]+)"),
@@ -610,9 +603,9 @@ def mail_state():
 
 
 def mail_query():
-    """The run's one Gmail query: -from:me, the three labels left out, after: the later of GMAIL_SINCE and the last
-    completed mail check's day (0.99.0, Cenk 15 Dec 2026: each check starts where the last one ended, never before
-    GMAIL_SINCE), and any of the keywords, the alert subjects, each saved alert row's from: sender and each LOGINS
+    """The run's one Gmail query: -from:me, the three labels left out, after: the later of GMAIL_SINCE and the day
+    before the last completed mail check's day (0.99.0, Cenk 15 Dec 2026: each check starts where the last one
+    ended, never before GMAIL_SINCE; the day before: 0.101.0, Gmail reads a date as Pacific time), and any of the keywords, the alert subjects, each saved alert row's from: sender and each LOGINS
     site's mail domain, each once. The mails an earlier check left pending, whatever their date, follow on a second
     line, "pending: <id> ...", each read by its id. No sender is written into the plugin: they come from the person's
     own rows."""
@@ -621,9 +614,11 @@ def mail_query():
                                            ("GMAIL_READ_LABEL", "cenk-jobs/Read"))]
     head = ["-from:me"] + [f'-label:"{x}"' for x in labels]
     floors = []
-    for value in ((env.get("GMAIL_SINCE") or "").strip(), mail_state()[0]):
+    # The last check's day less one: Gmail reads a date-only after: as midnight Pacific time, so a check begun that
+    # morning east of it would miss the mails between its start and that midnight; the labels leave handled ones out.
+    for value, back in (((env.get("GMAIL_SINCE") or "").strip(), 0), (mail_state()[0], 1)):
         try:
-            floors.append(datetime.date.fromisoformat(value))
+            floors.append(datetime.date.fromisoformat(value) - datetime.timedelta(days=back))
         except ValueError:
             pass  # empty, or no date (check_setup names GMAIL_SINCE)
     if floors:
@@ -812,6 +807,12 @@ elif cmd == "import":
     for feed in profile.get("feeds", []):
         if feed in FEEDS:
             row_of(feed, "", source=feed, mode="remote")
+    # As add: a script row needs terms or ROLE_TERMS (one with neither is skipped by every run, and stays due).
+    bare = [f"{r['id']} {r['site']}" for r in rows[len(rows) - len(added):] if not terms(r.get("query"))] \
+        if added and not terms(env.get("ROLE_TERMS")) else []
+    if bare:
+        sys.exit(f"import: {', '.join(bare)}: a script search needs terms (a query in the profile), or ROLE_TERMS in "
+                 "job-search.env: nothing written")
     save(data)
     print("\n".join(added + [f"{len(added)} searches added"]))
 elif cmd == "rates" and "--terms" in args:
@@ -976,7 +977,8 @@ elif cmd == "query":
     if len(how) != len(args[3:]) or (how and (set(how) != {"by", "reason"} or how["by"] != "auto"
                                                or not how["reason"].strip())):
         wrong()  # 0.89.0: before, any word after the terms was refused in one line, exit 1
-    if hit[0].get("method") == "script" and not terms(args[2]) and not env.get("ROLE_TERMS"):
+    if hit[0].get("method") == "script" and not terms(args[2]) and not env.get("ROLE_TERMS") \
+            and not stt.live(hit[0]):  # a row with terms: searchterms.last names why (it keeps one)
         sys.exit("a script search needs terms (a title must hold one), or ROLE_TERMS in job-search.env")
     try:
         stt.replace(hit[0], [t for t in args[2].split(",") if t.strip()], "auto" if how else "person",
@@ -1011,10 +1013,9 @@ elif cmd == "suggest":
         return " ".join(re.sub(r"[^a-z0-9 &+.#-]", " ", str(text).lower()).split())
 
     def title_words(title):
-        """A posting title as a search term: the part before a dash, bar, comma or bracket, without seniority and
-        work-mode words. Example: "Senior Engineering Manager, Payments (Remote)" -> "engineering manager"."""
-        core = re.split(r"\s[-–|/]\s|,|\(|\[", str(title))[0]
-        return safe(re.sub(r"(?i)\b(senior|sr|junior|jr|remote|hybrid|i{1,3}|iv)\b\.?", " ", core))
+        """A posting title as a search term (searchterms.role_of), as a printed command holds it. Example: "Senior
+        Engineering Manager, Payments (Remote)" -> "engineering manager"."""
+        return safe(stt.role_of(title))
 
     pages = {}
 
@@ -1058,11 +1059,9 @@ elif cmd == "suggest":
     since = (today - datetime.timedelta(days=days)).isoformat()
     st = jobstore.open(env)
     jobs = st.jobs("all")
-    first = lambda j: min((str(h.get("date", ""))[:10] for h in j.get("history") or []  # noqa: E731
-                           if isinstance(h, dict)), default=str(j.get("date") or ""))
     # A summary row's prep is in its detail or prep file (0.74.0: st.held_prep; an unsplit row's own as before).
-    # The date first: a detail file is opened only for a job inside the window.
-    fits = [j for j in jobs if first(j) >= since and st.held_prep(j, True).get("grade") in ("high", "normal")]
+    # The found day first (searchterms.found_day): a detail file is opened only for a job inside the window.
+    fits = [j for j in jobs if stt.found_day(j) >= since and st.held_prep(j, True).get("grade") in ("high", "normal")]
     known, words = {}, {}  # a title's page -> the rows that search it, and the title as a row spells it
     for r in rr:
         for t in terms(r.get("query")):
@@ -1169,7 +1168,10 @@ elif cmd == "terms":
     state = {"add": "on", "remove": "removed", "retire": "retired"}[opts.action]
     by = "auto" if opts.action == "retire" or more.get("by") == "auto" else "person"
     try:
-        done = stt.change(row, opts.term, state, by, more.get("reason", "").strip(), today.isoformat())
+        was = copy.deepcopy(row)
+        if state == "on":  # a row with no terms of its own searches ROLE_TERMS: its own first, as --generate
+            stt.seeded(row, terms(env.get("ROLE_TERMS")), today.isoformat(), stt.removed_terms(rows, row.get("source")))
+        done = stt.change(row, opts.term, state, by, more.get("reason", "").strip(), today.isoformat()) or row != was
     except stt.Fault as problem:
         sys.exit(f"search {row['id']}: {problem}: nothing written")
     if done:
@@ -1219,7 +1221,7 @@ elif cmd == "refine":
                         + (f'"{nxt[0][0]}" added' if nxt else "no untried term to add"))
     learnt = False
     try:
-        raw, rules_at = stt.read_rules(env)
+        raw, rules_at, rules_base = stt.read_rules(env)
         if raw is None:
             said.append(f"title rules: none at {recordlib.shown(env, rules_at)}: none learned (searches.py rules "
                         "--write)")
@@ -1234,11 +1236,15 @@ elif cmd == "refine":
             learnt = bool(new or gone)
     except stt.Fault as problem:
         said.append(f"title rules: {problem}: none learned")
-    if opts.apply:
-        if moved:
-            save(data)
-        if learnt:
-            recordlib.write_file(rules_at, stt.rules_text(raw))
+    if opts.apply and (moved or learnt):
+        # One write: both files' checks first, under both locks; a refused one (STALE, exit 3) leaves neither written.
+        with recordlib.locked(env, PATH, *([rules_at] if learnt else [])):
+            if learnt:
+                stt.rules_unmoved(env, rules_at, rules_base)
+            if moved:
+                save(data)
+            if learnt:
+                recordlib.write_file(rules_at, stt.rules_text(raw))
     print("\n".join(said or ["refine: no change"]))
     if not opts.apply and (moved or learnt):
         print("dry run: nothing written (searches.py refine --apply)")
@@ -1388,6 +1394,9 @@ elif cmd == "mail-done":
     last, _ = mail_state()
     if last and day < last:
         sys.exit(f"mail-done: {day} is before the last check recorded, {last}: nothing written")
-    data["mail"] = {"last": day, "pending": list(dict.fromkeys(args[2:]))}
+    # 0.101.0: and the time it ended ("at"), which the dashboard shows: every check puts the pages behind.
+    data["mail"] = {"last": day, "at": datetime.datetime.now().isoformat(timespec="seconds"),
+                    "pending": list(dict.fromkeys(args[2:]))}
     save(data)
     print(f"mail check: {day} recorded; {len(data['mail']['pending'])} pending")
+    print(PAGES_BEHIND)

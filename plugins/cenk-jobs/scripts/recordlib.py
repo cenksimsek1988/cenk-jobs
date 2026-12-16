@@ -542,11 +542,14 @@ def written(env, plans, script, before=()):
 
 def _log(env, script, file, every):
     """The change-log line of a file just written, tried for about a second (changes.jsonl held open); then one line,
-    and the write goes on: the file is written, only its log line is missing."""
+    and the write goes on: the file is written, only its log line is missing. The same for an env that names no log
+    (SystemExit: no CHANGES_LOG and no TRACKER)."""
     for n in range(REPLACE_TRIES):
         try:
             log_change(env, script, shown(env, file), every)
             return
+        except SystemExit:
+            break
         except OSError:
             if n + 1 < REPLACE_TRIES:
                 time.sleep(0.05)

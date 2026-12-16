@@ -24,7 +24,8 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
 - **An undecided level:** when a detailed search leaves a finding open between direct and indirect, record it as
   `level=undecided` with what is missing in its fact, never as direct. It excludes nothing and holds nothing up: the
   Questions page asks the person "Allow, or exclude?", and the search and the applications go on meanwhile.
-  `employer.py record ... flagged` without `level=` is refused. Example: `employer.py record "Acme" defence flagged
+  `employer.py record ... flagged` without `level=` is refused; a stored finding with no level is a lead: it reads as
+  "unknown" and never counts. Example: `employer.py record "Acme" defence flagged
   level=undecided fact="a reseller lists an army as a customer; Acme's own pages name none" source=<url>`.
 
 ## The person's rules
@@ -101,12 +102,13 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   keeps every sourced finding, so each person's own rules decide. Findings reach it
   through the weekly usage report, with the person's yes. `employer.py outgoing [--since <date>]` writes them alone as
   a file the developer merges (`employer.py merge <file>`): every flagged, sourced finding with a settled level, quick
-  ones included, the person's name masked. Example: `outgoing --since 2026-11-01` -> `12 employers, 15 findings
-  (defence 6, israel 9), 6 from a quick check`.
+  ones included, masked as the usage report is (one whose source link holds private text, or of
+  an employer named after the person, stays home). Example: `outgoing --since 2026-11-01` -> `12 employers, 15
+  findings (defence 6, israel 9), 6 from a quick check`.
 - A finding of the quick check alone (`excl-quick:`, at most 2 searches) is saved with `"quick": true` (`track.py
   sync`; by hand `employer.py record ... --quick`) and shown as "from a quick check" on the shared list. In the
   records a full screen's check of that category replaces it (the same finding keeps its second check); on the shared
-  list a full finding of the same level, or a direct one, replaces it, and a quick one never replaces a full one.
+  list any full check replaces it, and a quick one never replaces a full one, whichever report comes first.
 
 ## Withdrawal
 

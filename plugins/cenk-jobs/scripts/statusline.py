@@ -47,15 +47,24 @@ def when(value):
     return t.strftime("%H:%M") if t.date() == datetime.date.today() else t.strftime("%a %H:%M")
 
 
+def share(window):
+    """A window's used_percentage as a number, or None: missing, null or not a number (a status line call never
+    ends on it)."""
+    value = window.get("used_percentage") if isinstance(window, dict) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def log_week(path, week):
     """One row in the calibration log when the 7-day share or its reset changed since the last row."""
-    row = {"seven_day": week.get("used_percentage"), "resets_at": week.get("resets_at")}
+    row = {"seven_day": share(week), "resets_at": week.get("resets_at")}
     if row["seven_day"] is None:
         return
-    last = {}
+    last, cut = {}, False
     try:
         with open(path, encoding="utf-8-sig") as fh:
-            lines = [ln for ln in fh.read().split("\n") if ln.strip()]  # JSON lines end at "\n" only
+            text = fh.read()
+        cut = bool(text) and not text.endswith("\n")  # a last line cut while written: ended first, never glued on
+        lines = [ln for ln in text.split("\n") if ln.strip()]  # JSON lines end at "\n" only
         last = json.loads(lines[-1]) if lines else {}
     except (OSError, ValueError):
         pass
@@ -65,7 +74,8 @@ def log_week(path, week):
         return
     try:
         with open(path, "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"), **row}) + "\n")
+            fh.write("\n" * cut + json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"), **row})
+                     + "\n")
     except OSError as e:
         print(f"statusline: cannot write {path}: {e.strerror}", file=sys.stderr)
 
@@ -74,9 +84,11 @@ def status(opts):
     # UTF-8 in and out whatever the console's code page: a folder "C:/Users/Jane Łoś" or a prompt sign is no cp1252.
     raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     try:
-        limits = (json.loads(raw) or {}).get("rate_limits") or {}
+        given = json.loads(raw)
     except ValueError:
-        limits = {}
+        given = None
+    limits = given.get("rate_limits") if isinstance(given, dict) else None
+    limits = limits if isinstance(limits, dict) else {}
     found = {k: limits[k] for k, _, _ in WINDOWS if isinstance(limits.get(k), dict)}
     if found and opts.get("--out"):
         tmp = opts["--out"] + ".tmp"
@@ -93,8 +105,8 @@ def status(opts):
                              shell=True)
         write(out.stdout or "")
         return
-    write(" · ".join(f"{short} {round(found[k].get('used_percentage', 0))}%" for k, _, short in WINDOWS if k in found)
-          + "\n")
+    write(" · ".join(f"{short} {round(share(found[k]))}%" for k, _, short in WINDOWS
+                     if k in found and share(found[k]) is not None) + "\n")
 
 
 def write(text):
@@ -104,7 +116,8 @@ def write(text):
 
 
 def main():
-    sys.stdout.reconfigure(errors="replace")  # the middle dot on a cp1252 console
+    for stream in (sys.stdout, sys.stderr):  # the middle dot on a cp1252 console
+        stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     opts = {}
     for flag in ("--out", "--log", "--then", "--env"):
@@ -153,10 +166,10 @@ def main():
             return
         parts = []
         for key, name, _ in WINDOWS:
-            w = data.get(key) or {}
-            if "used_percentage" in w:
+            w = data.get(key)
+            if share(w) is not None:
                 reset = when(w.get("resets_at"))
-                parts.append(f"{name} {round(w['used_percentage'])}%" + (f" (resets {reset})" if reset else ""))
+                parts.append(f"{name} {round(share(w))}%" + (f" (resets {reset})" if reset else ""))
         if parts:
             print("Plan used: " + ", ".join(parts))
     else:

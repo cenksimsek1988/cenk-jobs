@@ -1,9 +1,11 @@
 """PreToolUse guard: no screenshot and no zoom in any browser or on the desktop in a job-search session (RULES.md,
 "Claude in Chrome"). Matched (hooks.json) on every MCP tool named `computer`, `browser_batch`, `computer_batch`,
-`screenshot` or `zoom`, whatever its server: Claude in Chrome (`mcp__claude-in-chrome__*`, as agents/applier.md
-lists them), the app's built-in browser (`mcp__Claude_Browser__*`), a linked computer's browser
-(`mcp__remote-devices__Claude_Browser__*`) and the desktop (`mcp__computer-use__screenshot`, `__zoom`, and a
-`computer_batch` whose actions hold one). A tool named screenshot or zoom is one, whatever its input; another tool
+`app_batch`, `screenshot` or `zoom` (the last two also after `app_` or `computer_`), whatever its server: Claude in
+Chrome (`mcp__claude-in-chrome__*`, as agents/applier.md lists them), the app's built-in browser
+(`mcp__Claude_Browser__*`), a linked computer's browser (`mcp__remote-devices__Claude_Browser__*`) and the desktop
+(`mcp__computer-use__screenshot`, `__zoom`, `__app_screenshot`, `__app_zoom`, a linked computer's
+`mcp__remote-devices__computer_screenshot` and `computer_zoom`, and a `computer_batch` or `app_batch` whose actions
+hold one). A tool named screenshot or zoom is one, whatever its input; another tool
 is one when an "action" anywhere in its input is.
 
 A job-search session works in the main folder, which holds job-search.env: the session's folder (cwd) or its
@@ -43,8 +45,16 @@ def asks_image(node):
 
 
 def is_image_tool(name):
-    """A tool that is a screenshot or a zoom by its name (the desktop's mcp__computer-use__screenshot)."""
-    return str(name or "").rsplit("__", 1)[-1].lower() in BLOCKED
+    """A tool that is a screenshot or a zoom by its name, with or without an "app_" or "computer_" before it (the
+    desktop's mcp__computer-use__screenshot and __app_screenshot, a linked computer's
+    mcp__remote-devices__computer_zoom) (0.101.0: app_screenshot and app_zoom passed)."""
+    return re.sub(r"^(app|computer)_", "", str(name or "").rsplit("__", 1)[-1].lower()) in BLOCKED
+
+
+def is_desktop(tool):
+    """A tool of the desktop, which has no page to read: computer-use's, or a linked computer's computer_* tool."""
+    tool = str(tool or "")
+    return tool.startswith("mcp__computer-use__") or tool.startswith("mcp__remote-devices__computer_")
 
 
 def holds_env(start):
@@ -84,7 +94,7 @@ def readable_folder(raw):
 
 def reason_for(tool):
     """The deny text, after the plugin's own prefix (JOB): the desktop's tools have no page to read."""
-    if str(tool or "").startswith("mcp__computer-use__"):
+    if is_desktop(tool):
         return (JOB + "no screenshot or zoom of the desktop in a job-search session: read the app's text with its own "
                 "tool or files, or ask the person (RULES.md, \"Claude in Chrome\").")
     return JOB + "no screenshot or zoom in a job-search session: " + READ_INSTEAD

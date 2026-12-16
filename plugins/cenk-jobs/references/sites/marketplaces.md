@@ -15,7 +15,8 @@ like), by the plan session for its row, and by a session that applies to one.
   steps on that row (`track.py step`); a second row needs no second sign-up.
 - A sign-up's top-skills field: its "Add" button stays disabled when the browser tool types the skill. The skills
   are the person's step: `track.py wait <id> needs-person "add your top skills on <site>"`. Example: "Java" typed,
-  "Add" stays grey.
+  "Add" stays grey. A row already sent stays submitted; the wait ends with its last plain to-do (`track.py
+  todo <id> done <n>`).
 - micro1: an application has a "Your details" step (resume, profile rate) before the screening questions. Its
   hourly-rate field comes prefilled, so typing appends: select all, type the rate, read the value back. Example: a
   prefilled `40` and a typed `55` read back as `4055`.

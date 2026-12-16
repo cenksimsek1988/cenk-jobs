@@ -14,8 +14,8 @@ as found jobs; nothing is prepared or sent. Its script: `tune.py` (its docstring
    default 35M). Read how the search works today: `searches.py list`, `searches.py rules`, the collector's docstring.
 2. Write `round-<n>.json` in the run's folder: candidates, each `{"name", "rows": [saved-search rows], "rules":
    title rules or null for the person's own, "row_terms": "filter" or "search", optional}`. A row has the saved
-   form (`site`, `query`, `source`, `board`, `place`, `mode`, `tech`, `tag`, `employer`). Round 1 holds today's rows
-   as they are, as candidate "today", beside the new ones.
+   form (`site`, `query`, `source`, `board`, `place`, `mode`, `tech`, `tag`, `region`, `employer`). Round 1 holds
+   today's rows as they are, as candidate "today", beside the new ones.
 3. `tune.py round <n>`: every row read once (cached), every candidate run over the same postings. Past records grade
    what they know.
 4. `tune.py fit <n>`, then the Workflow tool with the script it names (`scriptPath`); then `tune.py score <n>
@@ -27,8 +27,8 @@ as found jobs; nothing is prepared or sent. Its script: `tune.py` (its docstring
    the budget.
 6. `tune.py winner <round> <candidate>`, a dry run, then `--apply`: the best candidate's rows replace the saved
    searches, its rules the title rules, and its high fits no tracker job holds go in with their fit results, each a
-   pending high fit for the next apply run. The person is not asked first (decided 23 Nov 2026); the report names
-   every change.
+   pending high fit for the next apply run. Saved LinkedIn rows stay as they are, and a row the person turned off
+   stays off ("stays off: ..."). The person is not asked first (decided 23 Nov 2026); the report names every change.
 7. Report: the rounds' tables, why the searches differ, the winner and what it changed, the tokens spent. `tune.py
    winner --apply` deletes the cache; after a run without a winner, `tune.py clean`.
 

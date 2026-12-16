@@ -16,7 +16,8 @@ nobody asked for.
 
 1. The job and the question: `track.py show <id> --full`, the question's exact words and its limit. Example: "Acme,
    Backend Engineer: 'Why Acme?' (at most 1,000 characters)". The posting still open (`fetch_jd.py <id> --force`:
-   the job's id, never a link; `--force` reads the live page where its folder keeps a copy); closed: say so and stop.
+   the job's id, never a link; `--force` reads the live page where its folder keeps a copy); closed (`<id> CLOSED:
+   ...`, the kept copy untouched): say so and stop.
 2. The employer's AI rule, in one line, before anything else: read the posting, the form and the employer's own page
    on AI in hiring (its careers site), and quote what they allow, or "none found". Claude does only that
    (`../../references/drafts.md`, "An employer's AI rule").

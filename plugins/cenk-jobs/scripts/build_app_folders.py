@@ -27,8 +27,8 @@ viewer) leaves both folders and prints one line. The run prints "<n> application
 A step folder gets a feedback.md form once; Claude writes prep.md and cheat-sheet.md there before the step, and the
 overview links them once they exist. A sent job's CV and letter are copied into its folder once, so the folder keeps
 what was really sent. When a not-applied job is sent or dropped, the files the person or Claude wrote in its folder
-(job-description.md, notes.md, ...) move to its new folder, and the old folder is removed only when nothing is left
-but files this script wrote; otherwise it stays and the run names it. Nothing else is ever deleted, and a
+(job-description.md, notes.md, ...) move to its new folder, and the old folder is removed only when its overview.md
+names a job and nothing is left but files this script wrote; otherwise it stays and the run names it. Nothing else is ever deleted, and a
 folder is moved only onto a name that does not exist yet.
 One fixed folder a job (0.87.0, appview.py): on the new layout a job whose row holds a valid "folder" is built in
 APPLICATIONS_DIR/<folder> ("J7 Acme - Engineer") at every stage: never moved, renamed or claimed, made again when
@@ -84,11 +84,19 @@ from trackerlib import DETAILS, applied_on, no_pay, step_closed  # noqa: E402
 cli.helped(__doc__, __file__)
 # Folder names are record text: a cp1252 console would end the run in a traceback after every write.
 if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 args = sys.argv[1:]
-if "--env" in args and args.index("--env") + 1 >= len(args):
-    sys.exit(cli.usage(__doc__, __file__))
-env = jsenv.load(args[args.index("--env") + 1] if "--env" in args else None, __file__)
+env_file = None
+if "--env" in args:
+    _i = args.index("--env")
+    if _i + 1 >= len(args) or args[_i + 1].startswith("--"):
+        sys.exit(cli.usage(__doc__, __file__))
+    env_file = args[_i + 1]
+    del args[_i:_i + 2]
+if args:  # a mistyped flag ("--evn") would build the default env's folders: refused, nothing written
+    sys.exit(f"unknown argument {args[0]}: build_app_folders.py --help lists the options")
+env = jsenv.load(env_file, __file__)
 out = env.path("APPLICATIONS_DIR")
 # Every job, ended ones too: a sent job keeps its folder after it ended. PIPELINE unset stops the run, as before.
 ST = jobstore.open(env, unset={"pipeline": jobstore.RAISE})
@@ -220,9 +228,8 @@ def write(path, text):
                 return
     except (OSError, UnicodeDecodeError):
         pass
-    try:
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+    try:  # a temporary file, then a replace: a kill leaves the old file whole, never a cut overview.md
+        recordlib.write_file(path, text)
     except OSError as exc:
         refused(path, exc)
 
@@ -615,16 +622,16 @@ def code_print():
 
 
 def printed_prefix():
-    """The CV prefix the settings print holds: the older form (each word capitalize()d, before 0.83.0) while a CV file
-    of that form is there, so a name with an inner capital builds no folder again for the new form alone; else the
-    new one."""
-    older = REC.cv_prefixes[-1]
-    for folder in (LIVE_CVS, SENT_CVS):
-        try:
-            if len(REC.cv_prefixes) > 1 and any(n.startswith(older) for n in os.listdir(folder)):
-                return older
-        except OSError:
-            pass
+    """The CV prefix the settings print holds: an older form (jsenv.file_prefixes), the oldest first, while a CV file of
+    that form is there, so a name with an inner capital or a sharp s builds no folder again for the new form alone;
+    else the new one."""
+    for older in reversed(REC.cv_prefixes[1:]):
+        for folder in (LIVE_CVS, SENT_CVS):
+            try:
+                if any(n.startswith(older) for n in os.listdir(folder)):
+                    return older
+            except OSError:
+                pass
     return CV_PREFIX
 
 
@@ -885,6 +892,9 @@ for gone in sorted(n for n in before if os.path.normcase(n) not in live):
             continue
         if named in FIXED:  # 0.87.0: another folder of a job that has its fixed one: left as it is (named above)
             continue
+        if not named:  # no overview.md names a job: a folder the person or a session made, never this script's
+            kept_stale.append(f"{gone} (no job id in it)")
+            continue
         sent_to = folders.get(named)
         not_moved = []
         if sent_to:
@@ -901,10 +911,16 @@ for gone in sorted(n for n in before if os.path.normcase(n) not in live):
         if not all(regenerable(stale, name) for name in left):
             kept_stale.append(gone + (f" ({'; '.join(not_moved)})" if not_moved else ""))
             continue
-        for name in left:
+        with open(os.path.join(stale, "overview.md"), encoding="utf-8-sig", errors="replace") as f:
+            overview = f.read()
+        for name in sorted(left, key=lambda n: n == "overview.md"):  # last: it names the job for the next try
             os.chmod(os.path.join(stale, name), stat.S_IWRITE)  # a read-only desktop.ini refuses os.remove
             os.remove(os.path.join(stale, name))
-        os.rmdir(stale)
+        try:
+            os.rmdir(stale)
+        except OSError:  # its job's line goes back, so the next build finishes the removal
+            write(os.path.join(stale, "overview.md"), overview)
+            raise
         removed_stale += 1
     except OSError as exc:  # a synced drive may refuse for a moment: keep what is there and go on
         kept_stale.append(f"{gone} ({exc.strerror or exc})")

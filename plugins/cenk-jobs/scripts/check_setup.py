@@ -52,8 +52,8 @@ if len(given) > 1 or any(a.startswith("--") for a in given) or not after_env or 
     sys.exit(cli.usage(__doc__, __file__))
 if hasattr(sys.stdout, "reconfigure"):
     # A name in handoffs/, or a company in a --needs line, may hold a character the console cannot print.
-    sys.stdout.reconfigure(errors="replace")
-    sys.stderr.reconfigure(errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 env = jsenv.load(given[0] if given else None, __file__)
 
 
@@ -488,7 +488,11 @@ for name in versions:
     elif os.path.getmtime(pdf) < os.path.getmtime(os.path.join(vdir, name)):
         report("WARN", f"PDF older than {name}", "the version changed since: rebuild it with build_cv.py")
 
-NEW_LAYOUT = jobstore.layout_of(env) == "new"  # 0.74.0: jobs.json holds the tracker's and PIPELINE's rows
+try:
+    NEW_LAYOUT = jobstore.layout_of(env) == "new"  # 0.74.0: jobs.json holds the tracker's and PIPELINE's rows
+except SystemExit as fault:  # a JOBS key naming the tracker itself: one FAIL line, the rest read as the old layout
+    report("FAIL", "Records layout", str(fault.code))
+    NEW_LAYOUT = False
 tracker = load_json(jobstore.jobs_path(env) if NEW_LAYOUT else env.path("TRACKER"), "Tracker") \
     if env.get("TRACKER") else None
 # One file of several megabytes is rewritten whole at every change: the split keeps one small row per job.

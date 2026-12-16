@@ -4,12 +4,13 @@ day, rounded up, and in every case rounded up until its significant part ends in
     fx.py <amount> <from> <to> --per year|month|day|hour [--on <YYYY-MM>] [--step 100] [--rates <file>]
 
 Prints one line, which the answer record keeps as the answer's note; the figure after "typed:" is the one the form
-gets. Examples:
-    fx.py 60000 EUR USD --per year  ->  60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)
-    fx.py 87920 USD USD --per year  ->  87920 USD a year; typed: 90000 USD
+gets. Examples (the arguments -> the line):
+    60000 EUR USD --per year  ->  60000 EUR a year = 64872 USD; typed: 65000 USD (ECB 1.0812, 2026-11-19)
+    87920 USD USD --per year  ->  87920 USD a year; typed: 90000 USD
 The same currency twice needs no rate and no network. The rates are the ECB's daily reference rates against the euro
 (eurofxref-daily.xml); a pair without the euro goes through it. --rates <file>: that XML saved before (tests, or no
-network). A currency the ECB does not list exits 1.
+network); without --on, the newest day it lists. A currency the ECB does not list, or rates not read (no network, no
+such file, no XML): one line, exit 1.
 --on <YYYY-MM> (0.99.0): the rate of that month's last day the ECB's history lists (eurofxref-hist.xml, or --rates
 in its shape), for a past salary: a TRY salary loses value fast. A month it does not list: exit 1. --step 100
 (Cenk, 15 Dec 2026): the typed figure rounded up to a multiple of 100 instead of paylib's rule, for a last salary.
@@ -39,32 +40,22 @@ ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
 ECB_HISTORY = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml"  # every day since 1999, the same shape
 
 
-def rates_in(xml_text, month):
-    """({currency: units per euro}, date) of the month's last day an ECB history XML lists; ({}, "") when it lists
-    none. Example: month "2026-09" -> the rates of 2026-09-30, EUR 1."""
+def rates_in(xml_text, month=""):
+    """({currency: units per euro}, date) of the last day an ECB XML lists, within the month when one is given;
+    ({}, "") when it lists none. The daily XML lists one day, the history every day, newest first. Example: month
+    "2026-09" -> the rates of 2026-09-30, EUR 1; no month -> the newest day's (0.101.0: a history file without --on
+    gave the oldest day's rate)."""
     root = ET.fromstring(xml_text)
     best, day = None, ""
     for el in root.iter():
         when = el.get("time") if el.tag.endswith("Cube") else None
-        if when and when[:7] == month and when > day:
+        if when and (not month or when[:7] == month) and when > day:
             best, day = el, when
     if best is None:
         return {}, ""
     rates = {"EUR": 1.0}
     for el in best:
         if el.get("currency") and el.get("rate"):
-            rates[el.get("currency").upper()] = float(el.get("rate"))
-    return rates, day
-
-
-def rates_from(xml_text):
-    """({currency: units per euro}, date) from the ECB's daily XML; EUR is 1."""
-    root = ET.fromstring(xml_text)
-    rates, day = {"EUR": 1.0}, ""
-    for el in root.iter():
-        if el.tag.endswith("Cube") and el.get("time"):
-            day = el.get("time")
-        if el.tag.endswith("Cube") and el.get("currency") and el.get("rate"):
             rates[el.get("currency").upper()] = float(el.get("rate"))
     return rates, day
 
@@ -100,9 +91,9 @@ def amount_of(text):
 
 
 def main():
-    for stream in (sys.stdout, sys.stderr):  # a cp1252 console: "?" for a sign it lacks, never a fault
+    for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     path, per = option(args, "--rates"), option(args, "--per").lower()
     month, step = option(args, "--on"), option(args, "--step")
@@ -122,7 +113,8 @@ def main():
     if amount is None:
         sys.exit(cli.usage(__doc__, __file__))
     if per not in paylib.PERIODS:
-        sys.exit(f"--per {'|'.join(paylib.PERIODS)}: the typed figure's rounding depends on it (0.46.5)\n" + __doc__)
+        sys.exit(f"--per {'|'.join(paylib.PERIODS)}: the typed figure's rounding depends on it (0.46.5)\n"
+                 + cli.usage(__doc__, __file__))
     src, dst = args[1].upper(), args[2].upper()
     if src == dst:
         print(f"{args[0]} {src} a {per}; typed: {typed(amount, dst)} {dst}")
@@ -135,11 +127,11 @@ def main():
             req = urllib.request.Request(ECB_HISTORY if month else ECB, headers={"User-Agent": "cenk-jobs fx"})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 text = resp.read().decode("utf-8")
-        rates, day = rates_in(text, month) if month else rates_from(text)
+        rates, day = rates_in(text, month)
     except (OSError, ET.ParseError, ValueError) as e:  # URLError and TLS failures are OSErrors; a sign-in page no XML
         print(f"fx: ECB rates not read from {path or (ECB_HISTORY if month else ECB)}: {type(e).__name__}: {e} -> "
               "save it with curl, then pass --rates <file>", file=sys.stderr)
-        sys.exit(2)
+        sys.exit(1)
     if month and not day:
         print(f"fx: no ECB rate in {month}: run it without --on for today's rate, and say so", file=sys.stderr)
         sys.exit(1)

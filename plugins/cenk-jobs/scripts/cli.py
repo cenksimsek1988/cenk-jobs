@@ -2,8 +2,8 @@
 
     import cli
     cli.helped(__doc__, __file__)            "--help" as the first argument prints the docstring, "--help
-                                             <command>" that command's lines only, and the script ends (exit 0);
-                                             any other call goes on
+                                             <command>" or "<command> --help" that command's lines only, and the
+                                             script ends (exit 0); any other call goes on
     sys.exit(cli.usage(__doc__, __file__))   a wrong call: that command's usage line(s), then where the rest is
     cli.child(<script>, *args)               the command of a child Python (-I -B -X utf8), in every script
 
@@ -85,18 +85,22 @@ def usage(doc, script):
 
 def helped(doc, script):
     """Answer a call whose first argument is --help (an --env <file> before it aside) and end the script: the whole
-    docstring, or with a command after it only that command's lines. Any other call returns: a note or a name that
-    reads "--help" further on is data."""
+    docstring, or with a command after it only that command's lines; "<command> --help" is that command's lines too
+    (0.101.0: it ran the command, "feedback.py clues --help" wrote the clues file). Any other call returns: a note or
+    a name that reads "--help" further on is data."""
     args = sys.argv[1:]
     if args[:1] == ["--env"]:
         args = args[2:]
-    if args[:1] != ["--help"]:
-        return
-    after = args[1:]
     found = entries(doc, script)
+    if args[:1] == ["--help"]:
+        after = args[1:]
+    elif args[1:2] == ["--help"] and args[0] in {c for c, _, _ in found if c}:
+        after = args[:1]
+    else:
+        return
     lines = [ln for c, _, block in found if after and c == after[0] for ln in block]
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print("\n".join(lines) if lines else (doc or "").strip())
     sys.exit(0)
 

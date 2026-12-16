@@ -37,11 +37,12 @@
 //   rulesFile     the person's full employer rules (workflow_args.py writes it): the agents read each category's
 //                 what, state, lists and levels there; employerRules then holds only what the script decides with
 //                 (label, action, indirect, custom, notes). workflow_args.py builds every arg of this list.
-//   companies     [{name, screen?, screen_only?, known?, verdict?, ties?, applied_jobs?, recheck?, own?}] - screen: true
+//   companies     [{name, screen?, screen_only?, known?, verdict?, applied_jobs?, own?}] - screen: true
 //                 runs the employer check after the fit check (workflow_args.py sets it for a due second check, and
 //                 --screen for an employer whose application reached a hiring step); without it the employer is not
-//                 screened here. screen_only: no new posting, only the screen runs. known + verdict "allow" skips the
-//                 screen; recheck: one extra question for this employer; own: the categories whose second check is due
+//                 screened here. A hiring step's check and a due second check (own) run also when the model stages
+//                 chose none of its postings (0.101.0). screen_only: no new posting, only the screen runs.
+//                 known + verdict "allow" skips the screen; own: the categories whose second check is due
 //                 (`employer.py check` recheck): known + own runs that check only. An excluded employer is never
 //                 passed in.
 //   order         "employer-first" or "fit-first" (`variants.py order`, from the person's own numbers): which of the
@@ -498,7 +499,7 @@ const label = (kind, name) => kind + ':' + name
 
 const screenPrompt = c => `Exclusion check for the employer "${c.name}", for ${WHO}'s job applications.
 ${RULES}
-${c.recheck ? 'SPECIAL CASE: ' + c.name + ' was cleared earlier (ties noted: ' + (c.ties || []).join('; ') + '). Re-check ONLY this: ' + c.recheck + '\n' : ''}${(A.known || {})[c.name] ? 'ALREADY KNOWN (shared blacklist and earlier checks; confirm, update or add to it): ' + JSON.stringify((A.known || {})[c.name]).slice(0, 3000) + '\n' : ''}${TOOLS} At most 1 WebSearch query (the limit is shared by many agents); WebFetch freely for the lists the rules name and the company's own pages. Identify the corporate group and the majority owner first. A staffing agency's or consultancy's unnamed client cannot be screened: screen the agency itself and say so in ties.
+${(A.known || {})[c.name] ? 'ALREADY KNOWN (shared blacklist and earlier checks; confirm, update or add to it): ' + JSON.stringify((A.known || {})[c.name]).slice(0, 3000) + '\n' : ''}${TOOLS} At most 1 WebSearch query (the limit is shared by many agents); WebFetch freely for the lists the rules name and the company's own pages. Identify the corporate group and the majority owner first. A staffing agency's or consultancy's unnamed client cannot be screened: screen the agency itself and say so in ties.
 RETURN the schema: verdict exclude only with an exclude-level hit and its source; every weaker tie as one line in ties.`
 
 const ownPrompt = (c, due) => `Second check of the employer "${c.name}" under ${WHO}'s OWN rules, for these findings only. Each was judged by the plugin's general levels; judge the level it has under ${WHO}'s rules for its category.
@@ -776,23 +777,26 @@ const results = await pipeline(
   async r => {
     const c = r.c
     if (r.route === 'quick-excluded') return r
-    // 0.89.0: an employer whose postings all wait: no screen, no verify, no failure; its check comes with them.
-    if (r.cascaded) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'all its postings wait for a later run' } }
+    // 0.89.0: an employer none of whose postings the model stages chose: no check, no failure. One at a hiring step, or
+    // whose second check is due, gets its check all the same: it never waits on the postings (0.101.0). On a list run
+    // only the one at a hiring step does: no employer check runs there.
+    const checkDue = c.screen && (c.hiring_step || (A.apply !== 'list' && (c.own || []).length > 0))
+    if (r.cascaded && !checkDue) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: [], checks: [], notes: 'all its postings wait for a later run' } }
     // hiring_step (workflow_args.py --screen with --search): the full check runs as for a screen-only entry, whatever
     // the postings' fit and on a list run; stage 3 still prepares nothing without a fit.
-    const screenAnyway = r.screenOnly || c.hiring_step
-    if (!screenAnyway && (!r.fit || !r.fits)) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'no fitting posting' }, route: r.fit ? 'no-fit' : r.route }
+    const screenAnyway = r.screenOnly || c.hiring_step || r.cascaded
+    if (!screenAnyway && (!r.fit || !r.fits)) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: [], checks: [], notes: 'no fitting posting' }, route: r.fit ? 'no-fit' : r.route }
     // APPLY=list: the fitting jobs are the result; no employer check runs (a screen-only entry still does).
-    if (A.apply === 'list' && !screenAnyway) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'list run: no employer check' }, route: 'listed' }
-    if (r.quick && r.quick.failed && !c.screen) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: 'cheap check failed' }, route: 'quick-failed' }
+    if (A.apply === 'list' && !screenAnyway) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: [], checks: [], notes: 'list run: no employer check' }, route: 'listed' }
+    if (r.quick && r.quick.failed && !c.screen) return { ...r, final: { verdict: c.verdict || '', hits: [], ties: [], checks: [], notes: 'cheap check failed' }, route: 'quick-failed' }
     if (r.quick && !c.screen) return { ...r, final: r.quick, route: 'quick-checked' }
-    if (c.known && (c.own || []).length && !c.recheck) {
+    if (c.known && (c.own || []).length) {
       // Screened earlier; only the second check is due, on the findings already known.
       const known = Object.entries(((A.known || {})[c.name] || {}).checks || {}).map(([category, k]) => ({ ...k, category }))
-      return { ...r, final: await withOwn(c, decide(c.name, { verdict: 'allow', hits: [], ties: c.ties || [], checks: known, notes: 'screened earlier; second check only' })), route: 'own' }
+      return { ...r, final: await withOwn(c, decide(c.name, { verdict: 'allow', hits: [], ties: [], checks: known, notes: 'screened earlier; second check only' })), route: 'own' }
     }
-    if (!c.screen || (c.known && c.verdict === 'allow' && !c.recheck)) {
-      return { ...r, final: { verdict: c.verdict || '', hits: [], ties: c.ties || [], checks: [], notes: c.screen ? 'screened earlier' : 'not screened: no recorded finding, no hiring step' }, route: c.screen ? 'known' : 'not-screened' }
+    if (!c.screen || (c.known && c.verdict === 'allow')) {
+      return { ...r, final: { verdict: c.verdict || '', hits: [], ties: [], checks: [], notes: c.screen ? 'screened earlier' : 'not screened: no recorded finding, no hiring step' }, route: c.screen ? 'known' : 'not-screened' }
     }
     const first = await agent(screenPrompt(c), opts('screen', 'excl-screen', c.name, 'Screen', { schema: EXCL_SCHEMA, agentType: 'cenk-jobs:screener' }))
     if (!first) return { ...r, final: null, route: 'screen-failed' }
@@ -881,8 +885,8 @@ const COUNTS = (() => {
     quick_ran: results.filter(r => r && r.c.quick && (r.quick || r.route === 'quick-excluded')).length,
     quick_stops: results.filter(r => r && r.route === 'quick-excluded').length,
     // A hiring step's employer whose full check settled nothing (final null) is failed, whatever its fit. One the model
-    // stages left no posting of (route cascade) is none.
-    failed: A.companies.filter((c, i) => !(results[i] && (results[i].fit || results[i].route === 'quick-excluded' || (results[i].screenOnly && results[i].final) || results[i].cascaded)) || (c.hiring_step && !(results[i] && results[i].final))).map(c => c.name), grades,
+    // stages left no posting of is none, unless its due check settled nothing.
+    failed: A.companies.filter((c, i) => !(results[i] && (results[i].fit || results[i].route === 'quick-excluded' || (results[i].screenOnly && results[i].final) || (results[i].cascaded && results[i].final))) || (c.hiring_step && !(results[i] && results[i].final))).map(c => c.name), grades,
     ...(CASCADE ? { cascade: cascadeCounts() } : {}) }
 })()
 if (A.countsOnly) return COUNTS

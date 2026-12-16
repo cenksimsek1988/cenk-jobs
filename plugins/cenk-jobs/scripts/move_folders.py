@@ -51,7 +51,7 @@ Never touched: a step folder's content, _cv-versions/, README.md, index.json, th
 with no job id or of an id the records lack (counted), a link to an old path in the person's files (listed in
 links.tsv with its file and line number, counted, never rewritten).
 
-The files, in <records>/move-folders/ (tab-separated, a header line):
+The files, in <records>/move-folders/ (tab-separated, a header line; decisions.tsv has none):
   map.tsv        id, kind, first, second, to, files, bytes, longest path. Example: "J7  merge  pending/2026-11-20
                  Acme - Engineer  not-applied/Acme - Engineer  J7 Acme - Engineer  14  4210  77".
   files.tsv      per merge, a unit a line: id, path, in (first | second | both), bytes (same | other | rule | -), size
@@ -734,7 +734,7 @@ def run_apply(env, sid):
         first_time = not os.path.isfile(done_marker)
         take_lock(env, sid)  # before the first write; a fault before it changed nothing
         if not os.path.isfile(pending):
-            nl.write(pending, marker_data(folder))
+            recordlib.write_file(pending, nl.text(marker_data(folder)))
         finish(env, pending, done_marker)
         print(NOTHING.format(scan.counts["have"]))
         if first_time:
@@ -756,7 +756,8 @@ def run_apply(env, sid):
                         "nothing moved")
     for row in movable:
         if row["id"] in scan.taken:
-            raise Fault(f"{row['id']}: {row['to']} is there and is not this job's folder: move it away; nothing moved")
+            raise Fault(f"{row['id']}: its new folder's name is taken by a folder that is not this job's (map.tsv "
+                        "names it): move it away; nothing moved")
     names = {}
     for row in movable:
         if row["to"].lower() in names:
@@ -778,7 +779,7 @@ def run_apply(env, sid):
     plans.sort(key=lambda p: p[0])
     take_lock(env, sid)  # every check passed: the coordinator's lock before the first write
     if not os.path.isfile(pending):
-        nl.write(pending, marker_data(folder))
+        recordlib.write_file(pending, nl.text(marker_data(folder)))
     moved = {"move": 0, "merge": 0, "in place": 0}
     before = after = 0
     for n, (job_id, line) in enumerate(plans, 1):
@@ -889,7 +890,7 @@ def run_steps(out, job_id, steps, stop_after_first):
         if done[i]:
             later.add(os.path.normcase(dst))
     made = 0
-    for i, (src, dst, s, d, rest) in enumerate(full):
+    for i, (src, dst, _, _, rest) in enumerate(full):
         if done[i]:
             continue
         if any(done[i + 1:]):
@@ -898,20 +899,40 @@ def run_steps(out, job_id, steps, stop_after_first):
             os.rmdir(src)  # what is left of the second is nothing: an empty folder, removed (no file in it)
             continue
         if os.path.lexists(dst):
-            raise Fault(f"{job_id}: {d} is there: no rename onto it; nothing more moved")
+            raise Fault(f"{job_id}: the target of its rename {i + 1} is there (journal.jsonl names it): no rename "
+                        "onto it; nothing more moved")
         if not os.path.lexists(src):
-            raise Fault(f"{job_id}: {s} is not there: nothing more moved")
+            raise Fault(f"{job_id}: the source of its rename {i + 1} is not there (journal.jsonl names it): nothing "
+                        "more moved")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         try:
             os.rename(src, dst)
         except PermissionError:
-            raise Fault(f"{job_id}: {s} not moved (PermissionError): close what holds it, then run again")
+            raise Fault(f"{job_id}: its rename {i + 1} not made (PermissionError): close what holds it, then run "
+                        "again")
         except OSError as problem:
-            raise Fault(f"{job_id}: {s} not moved ({type(problem).__name__}): run again")
+            raise Fault(f"{job_id}: its rename {i + 1} not made ({type(problem).__name__}): run again")
         made += 1
         if stop_after_first and made == 1:
             raise Fault(f"stopped after the first rename of {job_id} (CENK_JOBS_FOLDERS_STOP)")
     return made
+
+
+def safe_path(env, path):
+    """A path for a fault line: recordlib.shown(); one inside APPLICATIONS_DIR as "APPLICATIONS_DIR/ (a file or
+    folder)": its name may hold an employer, a title or a posted pay."""
+    try:
+        out = env.path("APPLICATIONS_DIR")
+    except (SystemExit, KeyError, TypeError, ValueError):
+        out = ""
+    if out:
+        try:
+            rel = os.path.relpath(os.path.abspath(path), os.path.abspath(out))
+        except ValueError:  # another drive
+            rel = ".."
+        if rel != "." and not rel.startswith(".."):
+            return "APPLICATIONS_DIR/ (a file or folder)"
+    return recordlib.shown(env, path)
 
 
 def main():
@@ -951,7 +972,7 @@ def main():
             sys.exit(apply(env, values["--session"]))
         sys.exit(show_cases(env) if "--cases" in rest else dry_run(env))
     except OSError as problem:
-        where = recordlib.shown(env, problem.filename) if isinstance(problem.filename, str) else "a file"
+        where = safe_path(env, problem.filename) if isinstance(problem.filename, str) else "a file"
         sys.exit(f"move_folders: {where} could not be read or written ({type(problem).__name__}): nothing is lost; "
                  "close what holds it, then run the same command again")
 

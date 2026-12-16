@@ -38,7 +38,9 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   <from> <to> --per <period> --on <until> --step 100`: the rate of the month the role ended, rounded up to a
   multiple of 100 (Cenk, 15 Dec 2026). No `until`, or no rate for it: today's rate, said in the answer's note. No
   such figure: a question to the person. Never on a CV, letter or shared document.
-- Every pay figure typed into a form, current pay included, is rounded up until its significant part ends in 0 or 5:
+- Every pay figure typed into a form, current pay included, is rounded up until its significant part ends in 0 or 5
+  (the one exception: a `last_salary` figure, a multiple of 100 by `--step 100`, above. Example: 4321 EUR a month ->
+  4400, not 4500):
   the figure counted in its currency's salary unit (thousands a year, hundreds a month, tens a day, ones an hour;
   others where that currency counts otherwise, `paylib.py`: TRY thousands a month too, JPY ten thousands), rounded up
   to a whole number, then up to the next one ending in 0 or 5.

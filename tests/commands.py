@@ -61,19 +61,20 @@ QID = "q-which-city-first"  # the seeded question's id (questions.py: "q-" and i
 
 
 def R(s, a=(), r=(), w=False, p=True, n=None, f=None, v=None, d="last", x=0, pre=(), old=False, stdin="", skip="",
-      c=None, e=True, bare=True, owner="", goes_on=None, why=""):
+      c=None, e=True, bare=True, owner="", goes_on=None, why="", late=None):
     """A row (see the module doc). e: the script takes --env (fx.py takes none); bare: the command with no argument is
     a wrong call (False: its arguments are all optional, or the owner keeps what it does with none); owner: a wrong
     call the script takes, kept for the owner to decide (its case is avoided: d or bare), in one line; goes_on:
     {read token: why the command ends 0 on that file broken and says nothing of it, by design}; why: why its own call ends other than 0 on
-    the made-up home. pre: script calls, or ("@write", <path under the home>, <text>) for a file a call needs."""
+    the made-up home; late: {read token: why the command writes, names the fault in a FAILED line and ends 1 on that
+    file missing or broken, by design}. pre: script calls, or ("@write", <path under the home>, <text>) for a file a call needs."""
     a = list(a)
     word = c if c is not None else (a[0] if a and re.fullmatch(r"[a-z][a-z0-9-]*", a[0]) else "")
     if d == "last":
         d = len(a) - 1 if len(a) > (1 if word else 0) else None
     return {"s": s, "c": word, "a": a, "r": list(r), "w": w, "p": p, "n": n, "f": f, "v": v, "d": d, "x": x,
             "pre": [list(p) for p in pre], "old": old, "stdin": stdin, "skip": skip, "e": e, "bare": bare,
-            "owner": owner, "goes_on": goes_on or {}, "why": why}
+            "owner": owner, "goes_on": goes_on or {}, "why": why, "late": late or {}}
 
 
 T, P, L, Q, SE, EC, SR, CL, MR, UL = ("TRACKER", "PIPELINE", "LOGINS", "QUESTIONS", "SESSIONS", "EMPLOYER_CHECKS",
@@ -278,7 +279,8 @@ ROWS = [
     R("run.py", ["checks", "local_r1"], (UL,) + REC, w=True, pre=[START]),  # 0.88.0: the steps, for the calendar
     R("run.py", ["turn", "local_r1"], (UL, SE, "apply/dashboard-checks.json"), pre=[START],  # 0.94.1: the coordinator
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),
-    R("run.py", ["finish", "local_r1", "ok"], (UL, T), w=True, pre=[START]),  # 0.88.0: a first step's check to-dos
+    R("run.py", ["finish", "local_r1", "ok"], (UL, T), w=True, pre=[START],  # 0.88.0: a first step's check to-dos
+      late={T: "0.101.0: the dashboard cannot be compared with its records: a FAILED line and exit 1, with the run ended, the hand-off written and the lock freed"}),
     R("run.py", ["problem", "local_r1", "search", "a board did not answer"], (UL,), w=True, pre=[START]),
     R("run.py", ["prompt"], ()),
     R("run.py", ["wake", "local_t1", "local_r1", "delivered"], (UL,), w=True),  # 0.99.0: the scheduled task's call
@@ -1056,6 +1058,10 @@ def file_case(scripts, work, base, row, layout, token, name, plain):
             # leaves a broken line out (0.81.1), and the command then ends for its own reason, in a line. One that
             # did as its own call did needed no such file.
             same = (code, norm(out, case.home)) == plain.get((layout, id(row)))
+            if token in row["late"] and name != "BOM":
+                if code == 1 and any(ln.startswith("FAILED ") for ln in out.splitlines()) and "lock freed" in out:
+                    return []
+                return [f"{label(row)} | {what} | exit {code}, no FAILED line or the lock kept: {line[:140]}"]
             said = line if code != exit_of(row, layout) else out + "\n" + err
             lenient = name == "missing" or path.endswith(".jsonl")
             if code != 0 and not same and not (lenient and line) and not names_it(said, path, token):
@@ -1519,17 +1525,14 @@ REPLACES = [  # os.replace( outside recordlib: a whole file is written through r
 UTF8 = [  # open(..., encoding="utf-8") of a file read: none since 0.88.0 (every read is utf-8-sig, a BOM or not)
 ]
 DECODES = [  # bytes decoded as utf-8 by hand: a web answer, the plugin's own file, or a BOM read away before
-    ("collect_postings.py", 'return r.read().decode("utf-8", errors="replace")', "a web answer"),
-    ("fetch_jd.py", 'return r.read().decode("utf-8", errors="replace")', "a web answer"),
+    ("fetch_jd.py", 'return raw.decode("utf-8", errors="replace")', "a web answer whose charset Python does not know"),
+    ("tune.py", 'recordlib.write_file(backup, before.decode("utf-8"))', "a backup byte for byte: it keeps the BOM"),
     ("fx.py", 'text = resp.read().decode("utf-8")', "the ECB's web answer"),
     ("migrate_records.py", 'text = raw.decode("utf-8", "replace")', "a child script's output"),
-    ("newlayout.py", 'text_line = part.decode("utf-8")', "the archive's month file, the store's own"),
     ("newlayout.py", 'raw = read_bytes(index_path(records)).decode("utf-8")', "the archive's index, the store's own"),
     ("recordlib.py", 'tail = f.read().decode("utf-8", errors="replace").strip().splitlines()',
      "the change log's last 8 KB: never its first byte"),
     ("statusline.py", 'raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")', "Claude Code's input"),
-    ("variants.py", 'return path, [json.loads(line.decode("utf-8")) for line in lines]',
-     "a usage log line: usage_rows reads the file's BOM away before it splits the lines"),
     ("variants.py", 'row = json.loads(line.decode("utf-8"))', "a usage log line: the BOM read away before"),
     ("variants.py", 'return not isinstance(json.loads(line.decode("utf-8")), dict)',
      "a usage log line: the BOM read away before"),
@@ -1565,8 +1568,6 @@ JSON_LOADS = [  # json.load or json.loads with no try around it that catches Val
     ("pages.py", "qs.append(dict(json.load(fh), id=name[:-5]))", "questions.py build's own files, just written"),
     ("pages.py", "status = json.load(fh)", "questions.py build's own file, just written"),
     ("employer_lookup.py", "saved = json.load(fh)", "a saved web answer of --from: main names a fault of a name"),
-    ("variants.py", "return path, [json.loads(line.decode(\"utf-8\")) for line in lines]",
-     "usage_rows strict: raises by its contract (run.py start names it)"),
 ]
 
 

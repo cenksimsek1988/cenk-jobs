@@ -40,8 +40,6 @@
 @media (max-width: 600px) { #dash-root .ja-pill { white-space: normal; } }
 #dash-root td.ja-empty { color: var(--color-fg-muted); font-style: italic; }
 #dash-root .ja-head { min-width: 0; }
-#dash-root .ja-refresh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); margin-top: var(--cds-gap-xs); }
-#dash-root .ja-hint { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 #dash-root .ja-counts { margin-top: var(--cds-gap-md); }
 #dash-root .ja-count.zero { background: none; }
 #dash-root .ja-count.zero .ja-num { color: var(--color-fg-muted); }
@@ -82,8 +80,7 @@
       <div class="ja-tile ja-count"><div class="ja-label">Waiting on an employer</div><div class="ja-num" data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</div></div>
       <div class="ja-tile ja-count"><div class="ja-label">Claude's next</div><div class="ja-num" data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</div></div>
     </section>
-    <p>Last refreshed from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>; what is due or late is worked out for today.</p>
-    <div class="ja-refresh"><button type="button" class="ja-chip" id="ja-refresh" disabled>Refresh</button><span class="ja-hint" id="ja-refresh-hint" aria-live="polite"></span></div>
+    <p>Last refreshed from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>. Mail checked: <b data-draw="h-mail" data-source="index" data-field="label" data-where="key=meta:mail">—</b>. What is due or late is worked out for today.</p>
     <div class="ja-run" data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</div>
     <p data-draw="h-questions" data-source="index" data-field="label" data-where="key=meta:questions"></p>
   </header>
@@ -442,6 +439,7 @@ const kindCount = (kind) => (el) => {
  ['t-rejected', 'stage:Rejected'], ['t-closed', 'stage:Closed'], ['t-declined', 'stage:Declined'],
  ['h-waiting', 'actions:waiting'], ['t-logins', 'logins:action']].forEach(([name, key]) => dash.draw(name, indexValue(key, 'n')));
 dash.draw('h-generated', indexValue('meta:generated', 'label'));
+dash.draw('h-mail', indexValue('meta:mail', 'label'));
 // The last run's problems (index rows of group "problem"), oldest first, in one group a step in the order the steps
 // first come: [{step, lines: [{what, fix}]}]. A row of an export before 0.86.0 has its label alone ("<step>: <what>
 // -> <do>"): it is one line, whole, under "other".
@@ -853,71 +851,4 @@ document.querySelectorAll('#dash-root .ja-search:not(.ja-excl-search)').forEach(
   window.jaState.q = input.value;
   dash.draw('app-rows');
 }));
-
-// Refresh (0.99.0, 0.100.0): a request to refresh this page, which the job-search coordinator handles. A page can
-// wake only a cloud session, and the coordinator is a local one (seen 15 Dec 2026: the button stayed off and nothing
-// arrived), so with no session listening the button leaves the request as a plain comment, which the coordinator
-// reads at its next turn. The request carries no record's text. refresh-block-start
-(async () => {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-  const btn = document.getElementById('ja-refresh');
-  const hint = document.getElementById('ja-refresh-hint');
-  if (!btn || !hint) return;
-  const REQUEST = 'Dashboard: please refresh this page.';
-  const CHAT = "say 'refresh the dashboard' in your job-search coordinator's chat";
-  const FAILED = {
-    consent_required: 'Not sent: allow this page to comment for you, then press Refresh again',
-    rate_limited: 'Not sent: too many requests just now; try again in a while, or ' + CHAT,
-    thread_limit: 'Not sent: this page holds too many comment threads; ' + CHAT,
-    forbidden: 'Not sent: this view cannot comment; ' + CHAT,
-  };
-  let comments = null;
-  let state = 'off';
-  try { comments = typeof window !== 'undefined' && window.claude && (await window.claude.use('comments')); } catch (e) { comments = null; }
-  const canComment = () => !!(comments && typeof comments.create === 'function');
-  const check = async () => {
-    if (!comments) state = 'none';
-    else { try { state = await comments.canSendToClaude(); } catch (e) { state = 'unknown'; } }
-    btn.disabled = !(state === 'available' || canComment());
-    hint.textContent = state === 'available' ? ''
-      : canComment() ? (state === 'writers_only' ? 'Only an editor of this page can send it to Claude: '
-        : state === 'no_session' ? 'No Claude session is listening right now: '
-        : 'Claude cannot be reached from this view: ') + 'Refresh leaves a request your job-search coordinator handles at its next turn.'
-      : 'Refresh is off in this view: ' + CHAT + '.';
-  };
-  const failed = (e) => {
-    const code = (e && typeof e.code === 'string' && e.code) || 'upstream_error';
-    return (FAILED[code] || 'Not sent: ' + CHAT) + ' (code: ' + code + ').';
-  };
-  btn.addEventListener('click', async () => {
-    if (btn.disabled) return;
-    btn.disabled = true;
-    hint.textContent = 'Sending…';
-    let anchor = null;
-    try {
-      anchor = await comments.anchorFor(btn);
-      if (state === 'available') {
-        try {
-          await comments.sendToClaude({ anchor, text: REQUEST });
-          hint.textContent = 'Sent: your job-search coordinator refreshes this page; reload it in a minute.';
-          setTimeout(check, 60000);  // the button back after a minute, for the next refresh
-          return;
-        } catch (e) {
-          if (!(e && e.code === 'claude_unavailable' && canComment())) throw e;  // nothing posted: a plain comment
-        }
-      }
-      await comments.create({ anchor, text: REQUEST });
-      hint.textContent = 'Asked: your job-search coordinator refreshes this page at its next turn, or ' + CHAT + '.';
-      setTimeout(check, 60000);
-    } catch (e) {
-      hint.textContent = failed(e);
-      btn.disabled = false;
-    }
-  });
-  await check();
-  if (typeof document.addEventListener === 'function') {
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-  }
-})().catch(() => {});
-// refresh-block-end
 </script>

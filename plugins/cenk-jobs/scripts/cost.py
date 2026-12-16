@@ -9,7 +9,7 @@ python -I cost.py calibrate [<plan>]
     W per 1% of the 7-day limit, from the status line's log (PLAN_USAGE_LOG, written by statusline.py --log) and the
     W of every transcript on this computer in between; then the plan's week and Pro's week in W. Needs a rise of 5
     points or more within one reset period.
-python -I cost.py context [--log]
+python -I cost.py context
     the main folder's coordinator session (0.98.0: its transcript by the id sessions.py stored on its record, the
     standing sessions' on their rows; without one, or with that file gone, 0.94.1: titled as the coordinator recorded
     by id, sessions.py set <id> role=coordinator; none recorded: "Job search coordinator"; the newest): its context
@@ -19,8 +19,6 @@ python -I cost.py context [--log]
     session (titled "Job search · Mail", "Job search · Search", "Job search · Apply", a state prefix aside), "over"
     or "keep" by the same limit; a role with no transcript has no line. Example: "coordinator context 340k, started
     2026-11-06: hand off", "search context 120k, started 2026-12-10: keep".
-    --log: also appends {"at", "session", "context"} to context-log.jsonl beside the usage log: the context after
-    each piece of a run, by the transcript's own session id.
 Add --env <job-search.env> anywhere to pick the env file. Exit 0; 1 when nothing can be read.
 """
 import datetime
@@ -34,7 +32,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from token_report import local, messages, projects_dir, weight  # noqa: E402
-from variants import usage_rows  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -250,11 +247,11 @@ def verdict(env, first, last):
     return ctx, "hand off" if ctx > limit else "keep"
 
 
-def context(env, log=False):
+def context(env):
     found = coordinator(env)
     if found is None:
         sys.exit(f"no session titled {coordinator_title(env)!r} in {projects_dir(env)}")
-    path, first, last, _ = found
+    _, first, last, _ = found
     ctx, word = verdict(env, first, last)
     print(f"coordinator context {ctx // 1000}k, started {first.date() if first else 'unknown'}: {word}")
     for role, titled in STANDING.items():  # 0.94.0: the standing sessions, by the same limit
@@ -265,19 +262,11 @@ def context(env, log=False):
         size, said = verdict(env, first_, last_)
         print(f"{role} context {size // 1000}k, started {first_.date() if first_ else 'unknown'}: "
               f"{'over' if said == 'hand off' else 'keep'}")
-    if log:
-        row = {"at": datetime.datetime.now().replace(microsecond=0).isoformat(),
-               "session": os.path.basename(path)[:-6], "context": ctx}
-        kept = os.path.join(os.path.dirname(usage_rows(env)[0]), "context-log.jsonl")
-        try:
-            with open(kept, "a", encoding="utf-8", newline="\n") as fh:
-                fh.write(json.dumps(row) + "\n")
-        except OSError as problem:  # the line above is the answer; the log is only kept beside it
-            print(f"context-log: cannot append to {kept}: {problem}; context not kept", file=sys.stderr)
 
 
 def main():
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     explicit = None
     if "--env" in args:
@@ -286,9 +275,7 @@ def main():
             sys.exit("--env takes a value")
         explicit = args[i + 1]
         del args[i:i + 2]
-    log = "--log" in args
-    args = [a for a in args if a != "--log"]
-    if not args or args[0] not in ("table", "calibrate", "context") or len(args) > 2 or (log and args[0] != "context"):
+    if not args or args[0] not in ("table", "calibrate", "context") or len(args) > (1 if args[0] == "context" else 2):
         sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(explicit, __file__)
     plan = args[1] if len(args) > 1 else (env.get("PLAN") or "")
@@ -297,7 +284,7 @@ def main():
     elif args[0] == "calibrate":
         calibrate(env, plan)
     else:
-        context(env, log)
+        context(env)
 
 
 if __name__ == "__main__":

@@ -66,9 +66,10 @@ python -I questions.py build <out dir>
     (with its note), and <out dir>/status/run.json (at and summary: when an answer was last recorded, and what;
     checked: the time of this build; open: how many questions wait). First adds the
     "Allow, or exclude?" questions from the person's employer rules: an employer whose finding is "discuss" or
-    undecided, asked only once it answers (a sent job of it has a PIPELINE entry that has not ended); until then its
-    jobs go on and nothing is asked. Then it ends each job question whose jobs all ended: closed, with a note saying when, if one was
-    sent; dropped, with a note naming what happened, if none was (excluded, declined, skipped, closed, failed); one
+    undecided, asked only once it answers (a job of it that has not ended has a PIPELINE entry with a hiring step or
+    a stage other than pending and No answer: a receipt mail is no answer); until then its jobs go on and nothing is
+    asked. Then it ends each job question whose jobs all ended: closed, with a note saying when, if one was sent;
+    dropped, with a note naming what happened, if none was (excluded, declined, skipped, closed, failed); one
     marked keep, or one the person chose to discuss, stays open (a discussed one with that note, "still needed?").
     A dropped question shows under Done for 7 days, like a closed one. 0.89.0: a sign-in or sign-up task item ends so
     too; an open one of a job whose posting ends (the job's ends) is first, the soonest end first, its text naming
@@ -135,7 +136,7 @@ from trackerlib import ENDED_STAGE, flat_jobs  # noqa: E402
 from trackerlib import answered as employer_answered  # noqa: E402  (this script's answered() records an answer)
 from trackerlib import capped, is_ended, is_over, known_pairs, shorten, CAPS  # noqa: E402
 from trackerlib import PAGES_BEHIND, pipeline_entry  # noqa: E402
-from trackerlib import is_waiting, note_key, waited_from  # noqa: E402  (0.88.0: an answer ends the wait it names)
+from trackerlib import is_waiting, note_key, sent_day, waited_from  # noqa: E402  (0.88.0: an answer ends the wait it names)
 from trackerlib import SIGN_IN_TASKS, ends_at, ends_kind, ends_text  # noqa: E402  (0.89.0: the posting's end)
 import cli  # noqa: E402
 
@@ -143,7 +144,7 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
-        stream.reconfigure(errors="replace")  # a name the console cannot print: "?", never a traceback
+        stream.reconfigure(encoding="utf-8", errors="replace")  # "Łódź" whole on a cp1252 console
 
 KINDS = ("fact", "job", "decision", "general", "task")
 # A task item's kinds (0.88.0): what the person does with its link. The Questions page lists them first, as their
@@ -219,8 +220,8 @@ def record_answers(key):
 
 def vocabulary_check(held, key, new_key):
     """add fact on a record at schema 2: a key outside the answer keys is refused, an alias named by its key; with
-    --new-key, returns a function that adds it to the person's answer-keys.json, called once every refusal of add
-    has passed (right before the question is saved)."""
+    --new-key, returns a function that writes the person's answer-keys.json with it and returns the file's path,
+    called by save_questions under the lock of QUESTIONS after its base check, so a refused save adds no key."""
     try:
         keys = careerlib.answer_keys(env)
     except careerlib.PartsError as fault:
@@ -235,13 +236,15 @@ def vocabulary_check(held, key, new_key):
     if key in keys:
         return None
 
+    own = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), careerlib.KEYS_OWN)
+    held_keys = load(own, None) or {"_about": "The person's own answer keys (questions.py add fact --new-key), read "
+                                              "after templates/answer-keys.json.", "version": 1, "keys": {}}
+    held_keys.setdefault("keys", {})[key] = {"type": "text", "unit": None, "aliases": []}  # a dict: answer_keys
+    text = json.dumps(held_keys, ensure_ascii=False, indent=1) + "\n"
+
     def add_key():
-        own = os.path.join(os.path.dirname(env.path("MASTER_RECORD")), careerlib.KEYS_OWN)
-        data = load(own, None) or {"_about": "The person's own answer keys (questions.py add fact --new-key), read "
-                                             "after templates/answer-keys.json.", "version": 1, "keys": {}}
-        data.setdefault("keys", {})[key] = {"type": "text", "unit": None, "aliases": []}
-        recordlib.write_file(own, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
-        print(f"answer key {key} added to {own}")
+        recordlib.write_file(own, text)
+        return own
     return add_key
 
 
@@ -265,14 +268,29 @@ def load(path, default):
         sys.exit(f"{path} is not readable JSON ({type(problem).__name__}): nothing written")
 
 
-def save_questions():
-    """QUESTIONS through recordlib: refused (STALE, exit 3) when another command changed it since it was read."""
+def save_questions(first=None):
+    """QUESTIONS through recordlib: refused (STALE, exit 3) when another command changed it since it was read.
+    first: a function that writes another file and returns its path (add fact --new-key's answer key), called under
+    the lock of QUESTIONS once its base and change are checked, so a refused save writes neither."""
     global QBASE
-    QBASE = recordlib.save(env, "questions", data, QBASE, "questions.py")
+    if first is None:
+        QBASE = recordlib.save(env, "questions", data, QBASE, "questions.py")
+        return
+    with recordlib.locked(env, recordlib.path(env, "questions")):
+        plans = recordlib.checked(env, [("questions", data, QBASE, ())])
+        before = [first()]
+        QBASE = recordlib.written(env, plans, "questions.py", before)[0]
 
 
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "q"
+
+
+def seen_ask(q):
+    """A warned booking's question (track.py warned_booking: options Seen and Exclude), never build's "Allow <employer>,
+    or exclude?": each has its own id (seen-<employer>, ask-<employer>), so neither takes the other's text or
+    options."""
+    return SEEN in (q.get("options") or [])
 
 
 def free_id(base, whole, same):
@@ -518,9 +536,11 @@ if not isinstance(qs, dict):
 for qid_, q in qs.items():  # a question a session wrote by hand: each field the commands read, named when missing
     if not isinstance(q, dict):
         sys.exit(f"{QUESTIONS}: question {qid_} is no object: nothing read")
-    for field in ("status", "kind", "asked"):
+    for field in ("status", "kind", "asked", "text"):
         if not isinstance(q.get(field), str) or not q[field]:
             sys.exit(f"{QUESTIONS}: question {qid_} has no {field}: nothing read")
+    if "jobs" in q and not (isinstance(q["jobs"], list) and all(isinstance(j, str) for j in q["jobs"])):
+        sys.exit(f"{QUESTIONS}: question {qid_}'s jobs is no list of job ids: nothing read")
 for q in qs.values():  # "done" is read as answered; a save writes answered (0.67.0)
     if q.get("status") == "done":
         q["status"] = "answered"
@@ -572,14 +592,15 @@ if args[0] == "add":
             if c not in el.categories(env):
                 sys.exit(f"category must be one of {', '.join(el.categories(env))} (several: category=a,b)")
         opts["category"] = cats[0]
+    is_seen = kind == "decision" and seen_ask({"options": parse_options(opts.get("options") or "")})
     qid = {"fact": lambda: f"fact-{slug(opts['key'])}",
            "job": lambda: f"job-{slug(opts['job'])}-{slug(text)[:30].rstrip('-')}",
-           "decision": lambda: f"ask-{slug(opts['employer'])}",
+           "decision": lambda: f"{'seen' if is_seen else 'ask'}-{slug(opts['employer'])}",
            "general": lambda: f"q-{slug(text)[:40].rstrip('-')}",
            "task": lambda: f"t-{slug(text)[:40].rstrip('-')}"}[kind]()
     # The same id for another open question (two texts of one start, two employers of one slug): its own id.
     if kind == "decision":
-        qid = free_id(qid, opts["employer"], lambda o: o.get("employer") == opts["employer"])
+        qid = free_id(qid, opts["employer"], lambda o: o.get("employer") == opts["employer"] and seen_ask(o) == is_seen)
     elif kind in ("job", "general", "task"):
         qid = free_id(qid, text, lambda o: o.get("text") == text)
     q = qs.get(qid)
@@ -587,7 +608,7 @@ if args[0] == "add":
         sys.exit(f"key={opts['key']} is answered already: a new fact takes its own key (example: years_kotlin, "
                  "with --new-key), or --replace asks this one again: nothing written")
     if q and q["status"] == "open":
-        q["jobs"] += [j for j in job_ids if j not in q["jobs"]]
+        q["jobs"] = q.get("jobs", []) + [j for j in job_ids if j not in q.get("jobs", [])]
     else:
         q = asked_again(qid, {"kind": kind, "text": text, "status": "open", "asked": today, "jobs": list(job_ids)})
         for k in ("key", "detail", "placeholder", "source", "employer", "category"):
@@ -615,10 +636,10 @@ if args[0] == "add":
     if opts.get("keep") in ("yes", "true", "1") or \
             set(q.get("jobs", [])) & ended_jobs(ST.tracker(scope="all"), pipeline)[1]:
         q["keep"] = True
-    if add_key:  # every refusal of add has passed: the new answer key, then the question
-        add_key()
-    save_questions()
-    print(qid, "->", ", ".join(q["jobs"]) or "no job")
+    save_questions(add_key)  # the new answer key, if any, under the same lock after the base check
+    if add_key:
+        print(f"answer key {opts['key']} added")
+    print(qid, "->", ", ".join(q.get("jobs", [])) or "no job")
     print(PAGES_BEHIND)
 
 elif args[0] == "list":
@@ -695,7 +716,8 @@ elif args[0] == "build":
     asked = asks(tracker, pipeline)
     for company, a in asked.items():
         # Two employers of one slug ("Müller", "Möller"): each its own question, never one pooling both's jobs.
-        qid = free_id(f"ask-{slug(company)}", company, lambda o: o.get("employer") == company)
+        # A warned booking's open Seen question of the same employer keeps its own (seen_ask).
+        qid = free_id(f"ask-{slug(company)}", company, lambda o: o.get("employer") == company and not seen_ask(o))
         more = "".join(f" Also: {m['label']} ({m['level']}): {m['fact']}" for m in a["more"])
         q = qs.get(qid)
         if not q or q["status"] != "open":
@@ -782,16 +804,20 @@ elif args[0] == "build":
             print(f"the Questions page is behind the records: {len(behind)} file(s) -> pages.py render <out dir>, "
                   "then publish it" if behind else "the Questions page is up to date")
         sys.exit(0)
+    # The page's files first, then the build record: a file that cannot be written leaves the record as it was, so
+    # build --check still says the page is behind.
+    try:
+        for qid, doc in docs.items():
+            recordlib.write_file(os.path.join(out_dir, "questions", qid + ".json"),
+                                 json.dumps(doc, ensure_ascii=False, indent=1))
+        # checked: this build, so a page nobody answered for two runs still says when Claude last looked.
+        recordlib.write_file(os.path.join(out_dir, "status", "run.json"),
+                             json.dumps(dict(status_doc, checked=now), ensure_ascii=False, indent=1))
+    except OSError as fault:
+        sys.exit(f"build: the page's files not written in {out_dir} ({fault.strerror or fault}): "
+                 f"{QUESTIONS} not changed")
     data["page"] = {"built": now, "docs": digests}
     save_questions()
-    os.makedirs(os.path.join(out_dir, "questions"), exist_ok=True)
-    os.makedirs(os.path.join(out_dir, "status"), exist_ok=True)
-    for qid, doc in docs.items():
-        with open(os.path.join(out_dir, "questions", qid + ".json"), "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
-    with open(os.path.join(out_dir, "status", "run.json"), "w", encoding="utf-8") as f:
-        # checked: this build, so a page nobody answered for two runs still says when Claude last looked.
-        json.dump(dict(status_doc, checked=now), f, ensure_ascii=False, indent=1)
     shown = list(docs)
     print(f"{len(open_ids)} open and {len(shown) - len(open_ids)} done questions -> {os.path.join(out_dir, 'questions')}")
     print("on the page:", " ".join(shown))
@@ -882,15 +908,16 @@ else:  # record, answer
     def end_waits(qid):
         """The waits this question's answer ends (0.88.0): every job's to-dos that name it (track.py wait ...
         question=<id>) taken out, and a wait on it (waits_on.question) over: the job back to the status it waited from
-        (trackerlib.waited_from), both kept in a history row, as track.py signed-in ends a sign-in's wait. Written with
+        (trackerlib.waited_from), a job in no waiting status (sent: 0.101.0) keeping its own, both kept in a history
+        row, as track.py signed-in ends a sign-in's wait. Written with
         the answer, in the same save. The waits are found by the question's id on the jobs, never by its jobs list: a
         question added with no job=, or a task item's Done, ends a wait on it too. Returns the jobs freed. Example: J7
-        needs-person "go on, or exclude?" -> submitted, its to-do gone."""
+        needs-person "go on, or exclude?" -> pending, its to-do gone; J8, sent: still submitted, its to-do gone."""
         freed = []
         for job_id, row in list(jobs.items()):
             gone = [t for t in row.get("todo") or [] if isinstance(t, dict) and t.get("question") == qid]
             held = row.get("waits_on") if isinstance(row.get("waits_on"), dict) else {}
-            waits = held.get("question") == qid and is_waiting(row.get("status"))
+            waits = held.get("question") == qid  # whatever the status: a sent job waits and stays submitted
             if not gone and not waits:
                 continue
             job = TST.full(row)
@@ -902,7 +929,12 @@ else:  # record, answer
             change = {"date": today, "status": job.get("status", ""),
                       note_key(tracker): f"answered on the Questions page: {qid}"}  # the older shape's: outcome
             if waits:
-                change["status"] = job["status"] = waited_from(job)
+                if is_waiting(job.get("status")):
+                    change["status"] = job["status"] = waited_from(job)
+                    if job["status"] == "submitted" and not job.get("applied") and sent_day(job, note_key(tracker)):
+                        job["applied"] = sent_day(job, note_key(tracker))  # a sent job needs its day (recordlib.rules)
+                else:  # never under "go on with", the jobs still to send
+                    print(f"{job_id}: still {job.get('status')}, its wait on {qid} is over")
                 change["waits_on"] = job.pop("waits_on")
             if gone:
                 change["todo_dropped"] = gone

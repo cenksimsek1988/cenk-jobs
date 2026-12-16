@@ -8,6 +8,7 @@ python -I feedback.py add <job id> invitation|rejection|silence [not_fit="<what 
     (not_fit at most 120 characters, the one key: else refused, 0.68.0)
 python -I feedback.py silent [--days 14] [--add]
     submitted jobs with no reply line after that many days since the application; --add writes a silence line each.
+    Another word: one line naming it, nothing written (0.101.0).
 python -I feedback.py clues
     writes FIT_CLUES (default apply/fit-clues.md): replies by role type and by CV variant, and the recent
     rejections' not-fit lines. The fit check reads it as clues, never as a reason to skip a job.
@@ -20,6 +21,7 @@ Add --env <job-search.env> anywhere to pick the env file. Exit 1 on bad argument
 import collections
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -30,7 +32,7 @@ import choices  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import answered, capped, companies, expand_row, known_pairs, pipeline_entry  # noqa: E402
+from trackerlib import answered, capped, known_pairs, pipeline_entry  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -52,7 +54,7 @@ ROLE_TYPES = (
 
 def role_type(title):
     for name, pattern in ROLE_TYPES:
-        if re.search(pattern, title or "", re.I):
+        if re.search(pattern, str(title or ""), re.I):
             return name
     return "senior-ic"
 
@@ -62,12 +64,13 @@ def log_path(env):
                                                                                  "reply-feedback.jsonl")
 
 
-_READ = {}  # the log's fingerprint and the lines it could not read, as read_log found them (write_log keeps both)
+_READ = {}  # the log's fingerprint, the lines it could not read and a byte that is no UTF-8, as read_log found them
 
 
 def read_log(env):
-    """{job id: line}, the newest line per job. A line that is no JSON, or no job's line, is kept as it is for the
-    next write, never dropped."""
+    """{job id: line}, the newest line per job. A line that is no JSON, or no job's line (no job id or no known
+    outcome), is kept as it is for the next write, never dropped. A byte that is no UTF-8 is read as U+FFFD for the
+    counts, and write_log then refuses (0.101.0: the rewrite kept the U+FFFD for good)."""
     out, odd = {}, []
     path = log_path(env)
     try:
@@ -77,6 +80,11 @@ def read_log(env):
         raw = None
     except OSError as e:
         sys.exit(f"{path} is not readable ({type(e).__name__})")
+    try:
+        (raw or b"").decode("utf-8-sig")
+        bad_byte = None
+    except UnicodeDecodeError as problem:
+        bad_byte = problem.start
     # Lines end at "\n" only: a company name may hold U+2028 or \x1c, which json.dumps writes as they are.
     for line in (raw or b"").decode("utf-8-sig", errors="replace").split("\n"):
         line = line.removesuffix("\r")
@@ -84,11 +92,12 @@ def read_log(env):
             row = json.loads(line)
         except ValueError:
             row = None
-        if isinstance(row, dict) and row.get("job"):
+        if isinstance(row, dict) and isinstance(row.get("job"), str) and row["job"] \
+                and row.get("outcome") in OUTCOMES:
             out[row["job"]] = row
         elif line.strip():
             odd.append(line)
-    _READ[path] = (recordlib._sha(raw), odd)  # the bytes read above: a line appended after them moves it
+    _READ[path] = (recordlib._sha(raw), odd, bad_byte)  # the bytes read above: a line appended after them moves it
     return out
 
 
@@ -96,14 +105,17 @@ def write_log(env, rows):
     """The log written whole through a tmp file and one replace; refused (STALE, exit 3) when it changed since
     read_log read it: another session's line is never lost."""
     path = log_path(env)
-    base, odd = _READ.get(path, ("", []))
+    base, odd, bad_byte = _READ.get(path, ("", [], None))
+    if bad_byte is not None:
+        sys.exit(f"{recordlib.shown(env, path)}: byte {bad_byte} is no UTF-8: save the file as UTF-8, then run it "
+                 "again: nothing written")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with recordlib.locked(env, path):  # one writer from the check to the replace
         if recordlib.fingerprint(path) != base:
             recordlib.stale(env, path)
         recordlib.write_file(path, "".join(line + "\n" for line in odd) + "".join(
             json.dumps(row, ensure_ascii=False) + "\n"
-            for row in sorted(rows.values(), key=lambda r: (r.get("date", ""), r["job"]))))
+            for row in sorted(rows.values(), key=lambda r: (str(r.get("date") or ""), r["job"]))))
 
 
 def tracker_rows(env):
@@ -139,11 +151,16 @@ def add(env, rest):
 
 def silent(env, rest):
     days = 14
+    rest = list(rest)
     if "--days" in rest:
         i = rest.index("--days")
         if i + 1 >= len(rest) or not rest[i + 1].isdigit():
             sys.exit("--days takes a number")
         days = int(rest[i + 1])
+        del rest[i:i + 2]
+    unknown = [a for a in rest if a != "--add"]
+    if unknown:  # 0.101.0: "--day 30 --add" wrote silence lines past 14 days
+        sys.exit(f"silent: unknown argument {unknown[0]}: feedback.py --help silent: nothing written")
     cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
     rows = read_log(env)
     st, jobs = tracker_rows(env)
@@ -169,7 +186,8 @@ def silent(env, rest):
 def counts(rows, key):
     table = collections.defaultdict(collections.Counter)
     for r in rows:
-        table[r.get(key) or "-"][r["outcome"]] += 1
+        name = r.get(key)
+        table[name if isinstance(name, str) and name else "-"][r["outcome"]] += 1
     return table
 
 
@@ -182,13 +200,12 @@ def clues(env):
         for name, c in sorted(counts(rows, key).items(), key=lambda kv: -sum(kv[1].values())):
             out.append(f"- {name}: {c['invitation']} / {c['rejection']} / {c['silence']}")
         out.append("")
-    recent = [r for r in sorted(rows, key=lambda r: r.get("date", ""), reverse=True)
+    recent = [r for r in sorted(rows, key=lambda r: str(r.get("date") or ""), reverse=True)
               if r["outcome"] == "rejection" and r.get("not_fit")][:20]
     out.append("## Recent rejections: what did not fit")
-    out += [f"- {r['role_type']}, {r.get('variant') or 'no variant'}: {r['not_fit']}" for r in recent] or ["- none yet"]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("\n".join(out) + "\n")
+    out += [f"- {r.get('role_type') or role_type(r.get('title'))}, {r.get('variant') or 'no variant'}: {r['not_fit']}"
+            for r in recent] or ["- none yet"]
+    recordlib.write_file(path, "\n".join(out) + "\n")  # a tmp file and one replace: a kill leaves the old file
     print(f"{path}: {len(rows)} replies, {len(recent)} not-fit lines")
 
 
@@ -198,7 +215,8 @@ def rate(c):
 
 
 def analyse(env):
-    rows = [r for r in read_log(env).values() if isinstance(r.get("score"), (int, float))]
+    rows = [r for r in read_log(env).values() if isinstance(r.get("score"), (int, float))
+            and not isinstance(r["score"], bool) and math.isfinite(r["score"])]
     bands = choices.fit_settings(env)["grades"]
     by_band = collections.defaultdict(collections.Counter)
     for r in rows:
@@ -229,7 +247,9 @@ def analyse(env):
 
 
 def main():
-    sys.stdout.reconfigure(errors="replace")
+    for stream in (sys.stdout, sys.stderr):  # a company outside cp1252 is printed as it is, never as "?"
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     explicit = None
     if "--env" in args:

@@ -18,8 +18,9 @@ person. A letter with no name known stops (exit 1). The date is today's: build t
 The headline under the name: --title, else the title of the CV version named by --variant (match the CV sent with the
 letter: "Backend Lead", "2 Backend Lead.json" or "<First>-<Last>-CV-Backend-Lead.pdf"), else LETTER_TITLE.
 A relative --out-dir or --body is taken from the main folder (JOB_SEARCH_HOME), like every path in job-search.env.
-Chrome writes the PDF into a temporary folder first; it is then copied over the target and checked there, and the
-script fails (exit 1) when the target was not rewritten, so an older file with the same name never passes as new.
+Chrome writes the PDF into a temporary folder first; it is then written over the target (tried again for about a
+second while another program holds it open) and checked there, and the script fails (exit 1) when the target was not
+rewritten, so an older file with the same name never passes as new.
 """
 import argparse
 import datetime
@@ -28,7 +29,6 @@ import html
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 
@@ -36,11 +36,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli  # noqa: E402
 import jsenv  # noqa: E402  (jsenv.py sits next to this script)
 import profilelib  # noqa: E402
-from build_cv import file_words, print_pdf, why  # noqa: E402  (one Chrome lookup and one file-name rule with the CVs)
+from build_cv import file_words, print_pdf, put_pdf, why  # noqa: E402  (one Chrome lookup and one file-name rule with the CVs)
 
 cli.helped(__doc__, __file__)
-if hasattr(sys.stdout, 'reconfigure'):  # the PDF's path is read by the caller: as it is, never a traceback
-    sys.stdout.reconfigure(encoding='utf-8')
+for _stream in (sys.stdout, sys.stderr):  # the PDF's path is read by the caller: as it is, never a traceback
+    if hasattr(_stream, 'reconfigure'):  # a caller that captures it gives no file stream
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 _ARGS = sys.argv[1:]
 if '--env' in _ARGS and _ARGS.index('--env') + 1 >= len(_ARGS):
     sys.exit(cli.usage(__doc__, __file__))
@@ -206,7 +207,8 @@ def main():
     if any(c.isalnum() and not c.isascii() for c in jsenv.fold(a.company)):
         slug += '-' + hashlib.sha256(a.company.encode('utf-8')).hexdigest()[:8]
     out = os.path.join(out_dir, letter_name(out_dir, slug))
-    with tempfile.TemporaryDirectory() as tmp:
+    # A file Chrome still holds in its temp profile never fails the letter after its PDF is written.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         src = os.path.join(tmp, 'letter.html')
         made = os.path.join(tmp, 'letter.pdf')
         with open(src, 'w', encoding='utf-8') as f:
@@ -218,7 +220,7 @@ def main():
             printed = f.read()
         if printed[:4] != b'%PDF':
             raise SystemExit('Chrome did not print the letter; nothing was written to ' + out)
-        shutil.copyfile(made, out)
+        put_pdf(printed, out)  # a tmp and a replace, tried again while a viewer holds the PDF open
     with open(out, 'rb') as f:
         if hashlib.sha256(f.read()).digest() != hashlib.sha256(printed).digest():
             raise SystemExit('The PDF was not written to ' + out + ' (the file there is not the one just printed)')

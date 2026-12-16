@@ -65,9 +65,11 @@ python -I employer.py record "<name>" <category> <flagged|clear|unknown> [level=
                                                         full screen: saved as "quick": true, shared as such
 python -I employer.py outgoing [--since <YYYY-MM-DD>] [--out <file>]
                                                         the person's findings for the shared list: every flagged,
-                                                        sourced check with a settled level (quick ones marked), the
-                                                        person's name masked, never a decision, verdict or second
-                                                        check; --since: checks dated that day or later. Writes a
+                                                        sourced check with a stated, settled level and a date, as
+                                                        merge takes it (quick ones marked), masked as the usage
+                                                        report is (one whose source link holds private text,
+                                                        or of an employer named after the person, stays home),
+                                                        never a decision, verdict or second check; --since: checks dated that day or later. Writes a
                                                         report file that employer.py merge reads (default:
                                                         EMPLOYERS_DIR/outgoing-<today>.json) and prints counts per
                                                         category and how many are quick
@@ -140,7 +142,8 @@ if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
-        stream.reconfigure(errors="replace")  # an employer's name the console cannot print: "?", never a traceback
+        # UTF-8 (0.101.0): a name printed as "?" was copied on by the session and saved under the wrong name
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
 args = sys.argv[1:]
 env_arg = None
@@ -183,6 +186,24 @@ if not args or args[0] not in ("check", "record", "environment", "decide", "repa
                                "limit", "one-verdict"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
+# 0.101.0: an unknown option, or a word a command takes none of, is refused in one line, nothing written (seen:
+# "check Acme --fulll" also checked an employer named "--fulll"; "decide Acme allow defence --grop" dropped it).
+VALUE_FLAGS = ("--since", "--out", "--into", "--from")
+OPTIONS = VALUE_FLAGS + ("--from-checks", "--only-excluded", "--only-flagged", "--only-hits")
+words, skip = [], False
+for a in args[1:]:
+    if skip:
+        skip = False
+    elif a in VALUE_FLAGS:
+        skip = True
+    elif a.startswith("--") and a not in OPTIONS:
+        sys.exit(f"unknown option {a}: employer.py --help lists them")
+    elif not a.startswith("--"):
+        words.append(a)
+MOST_WORDS = {"rules": 0, "recheck-running": 0, "split": 0, "one-verdict": 0, "repair-clear": 0, "import-tracker": 0,
+              "outgoing": 0, "shared-update": 0, "decide": 3, "alias": 2}
+if len(words) > MOST_WORDS.get(cmd, len(words)):
+    sys.exit(f"unknown argument {words[MOST_WORDS[cmd]]!r}: employer.py --help lists what {cmd} takes")
 
 
 def pairs(items):
@@ -215,14 +236,10 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
             if only_excluded and emp.get("verdict") != "exclude":
                 continue
             given = emp.get("checks") if isinstance(emp.get("checks"), dict) else {}
+            # shareable: the rules valid_shared applies when the list is taken in (a later "undecided" one would
+            # replace a direct finding for everybody), the level stated, never assumed direct.
             checks = {c: dict(k, fact=str(k["fact"])[:MAX_FACT]) if k.get("fact") else k for c, k in given.items()
-                      if isinstance(k, dict)
-                      # The rules valid_shared applies when the list is taken in: a flagged check with its source
-                      # link and a settled level (an "undecided" one is one person's open question, and a later one
-                      # would replace a direct finding for everybody), stated, never assumed direct.
-                      and el.valid_shared(c, k) and (k["status"] == "clear" or "level" in k)
-                      and isinstance(k.get("checked"), str) and el.DATE.fullmatch(k["checked"])
-                      and k["checked"] <= el.today()
+                      if shareable(c, k)
                       and (not only_flagged or k.get("status") == "flagged")
                       and (not only_hits or k.get("basis", "hit") == "hit")}
             # A filter on the checks asks for those checks only, so it leaves the employee reviews out too.
@@ -241,21 +258,20 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
                 added += 1
             entry["reports"] = entry.get("reports", 0) + 1
             for cat, new in checks.items():
-                new = {k: new[k] for k in el.SHARED_FIELDS if new.get(k)}
+                new = shared_fields(new)
                 old = entry["checks"].get(cat)
                 if not old:
                     entry["checks"][cat] = new
+                elif new.get("quick") and not old.get("quick"):
+                    continue  # a quick check never replaces a full screen's result, whatever its level or date
+                elif old.get("quick") and not new.get("quick"):
+                    entry["checks"][cat] = new  # and the mirror: one result for one set of reports, in any order
                 elif new["status"] == "flagged" and old["status"] == "clear":
                     entry["checks"][cat] = new
                 elif new["status"] == "flagged" and old.get("level") != "direct" and new.get("level") == "direct":
                     # A direct finding wins whatever its date, with the later date of the two: one result for one
                     # set of reports, in any order.
                     entry["checks"][cat] = dict(new, checked=max(new.get("checked", ""), old.get("checked", "")))
-                elif new["status"] == old["status"] == "flagged" and old.get("quick") and not new.get("quick") \
-                        and new.get("level") == old.get("level"):
-                    entry["checks"][cat] = new  # a full screen's finding replaces a quick check's of the same level
-                elif new.get("quick") and not old.get("quick"):
-                    continue  # a quick check never replaces a full screen's result, however new
                 elif new["status"] == old["status"] and new.get("checked", "") > old.get("checked", ""):
                     # A newer finding replaces the older one, but never a direct one by one that is not: the date
                     # alone is refreshed, as for a clear one.
@@ -276,20 +292,30 @@ def merge(reports, into, only_excluded, only_flagged, only_hits):
     print(f"{into}: {len(data['employers'])} employers ({added} new), {changed} category checks added or changed")
 
 
-def masker(person_env, what):
-    """A function that replaces every part of the person's name in a fact with "the person" (seen: a fact naming the
-    developer, 6 Nov 2026). SystemExit when no name is known: nothing may leave unmasked."""
-    import profilelib  # every spelling of the person's name: job-search.env's lines and the profile's
-    names = profilelib.identity(person_env)[0]
-    if not names:
-        sys.exit(f"{what}: no name to mask (person.name in the profile, or PERSON_NAME in job-search.env): nothing "
-                 "was written")
-    parts = {p for n in names for w in n.split() if len(w) >= 3 for p in (w, w.translate(jsenv.ASCII))}
-    person = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, sorted(parts))) + r")(?![\w-])") if parts else None
+def masker(person_env):
+    """(the usage report's mask, a function that takes a check through it: usage.unnamed) for what leaves the folder
+    (outgoing, merge --from-checks): the name, contact lines, accounts, REDACT_FILE, emails, phones, profile links;
+    seen: a fact naming the developer, 6 Nov 2026. SystemExit when no name is known: nothing may leave unmasked."""
+    import usage
+    mask = usage.masker(person_env)
+    return mask, lambda check: usage.unnamed(check, mask)
 
-    def unnamed(check):
-        return dict(check, fact=person.sub("the person", check.get("fact", ""))) if person else check
-    return unnamed
+
+def shareable(cat, check):
+    """Whether a check may go to the shared list, the one test of merge and outgoing (0.101.0: outgoing counted
+    checks merge then dropped): a shared category, flagged with its source link and a stated, settled level (never
+    assumed direct; an "undecided" one is one person's open question), or clear; a "checked" date, not in the
+    future."""
+    return isinstance(check, dict) and el.valid_shared(cat, check) \
+        and (check["status"] == "clear" or check.get("level") in el.LEVELS) \
+        and isinstance(check.get("checked"), str) and bool(el.DATE.fullmatch(check["checked"])) \
+        and check["checked"] <= el.today()
+
+
+def shared_fields(check):
+    """A check's fields that go to the shared list: SHARED_FIELDS that hold a value, a level only on a flagged one
+    (0.101.0: a clear check with "level" was a new finding to every reader)."""
+    return {k: check[k] for k in el.SHARED_FIELDS if check.get(k) and (k != "level" or check["status"] == "flagged")}
 
 
 def brief(views):
@@ -383,11 +409,17 @@ if cmd == "merge":
     if "--from-checks" in args:
         # The developer's own checks, shaped like a usage report: the checks only, never their decisions.
         dev_env = jsenv.load(env_arg, __file__)
-        unnamed = masker(dev_env, "merge --from-checks")
+        mask, unnamed = masker(dev_env)
+        import usage
+        own = [(name, entry, {c: unnamed(k) for c, k in (entry.get("checks") or {}).items() if isinstance(k, dict)})
+               for name, entry in el.merged_entries(dev_env) if mask(name) == name]
+        private = sum(1 for _, _, checks in own for k in checks.values() if k is None)
+        if private:
+            print(f"{private} checks left out: the source link holds private text")
         rest.append({"employers": [{"name": name, "verdict": el.shared_verdict(dev_env, name, entry),
-                                    "checks": {c: unnamed(k) for c, k in entry.get("checks", {}).items()},
-                                    "environment": entry.get("environment")}
-                                   for name, entry in el.merged_entries(dev_env)]})
+                                    "checks": {c: k for c, k in checks.items() if k is not None},
+                                    "environment": usage.scrub(entry.get("environment"), mask)}
+                                   for name, entry, checks in own]})
     if not rest:
         sys.exit("merge needs at least one report file, or --from-checks")
     merge(rest, into, "--only-excluded" in args, "--only-flagged" in args, "--only-hits" in args)
@@ -452,7 +484,7 @@ elif cmd == "own":
     if args[2] not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
     check = el.set_own(env, args[1], args[2], args[3], pairs(args[4:]).get("why", ""))
-    print(args[1], args[2], "found", check.get("level", "direct"), "-> for the person", check["own_level"])
+    print(args[1], args[2], "found", check["level"], "-> for the person", check["own_level"])
 elif cmd == "recheck-running":
     st = jobstore.open(env, missing={"tracker": {}}, unset={"tracker": {}})  # unset or missing: {}, as load_json
     rows = el.recheck_running(env, st.jobs(), st.pipeline())
@@ -480,7 +512,7 @@ elif cmd == "split":
     if not apply_flag:
         print("dry run: nothing written; add --apply to split")
         sys.exit(0)
-    backup = el.apply_split(env, path, data, (summaries, files, names, pairs, st), base)
+    backup = el.apply_split(env, path, data, base)
     print(f"split; every entry proved equal to its original; backup {backup}")
 elif cmd == "record":
     if len(args) < 4:
@@ -497,9 +529,10 @@ elif cmd == "record":
         # Never a silent "direct": that would exclude an employer on a level nobody judged.
         sys.exit(f"a flagged check needs level=<{'|'.join(el.FOUND_LEVELS)}>; undecided asks the person and holds "
                  "nothing up")
-    level = extra.get("level", "direct")
-    if level not in el.FOUND_LEVELS:
+    level = extra.get("level", "")
+    if level and level not in el.FOUND_LEVELS:
         sys.exit(f"level must be one of {', '.join(el.FOUND_LEVELS)}")
+    level = level if status == "flagged" else ""  # 0.101.0: a level belongs to a finding; never "direct" on a clear
     entry = el.record(env, name, {cat: {"status": status, "level": level, "fact": extra.get("fact", ""),
                                         "source_url": extra.get("source", ""), "quick": True if quick_flag else None}},
                       person=person_flag)
@@ -507,7 +540,8 @@ elif cmd == "record":
     if held.get("status") != status:  # an unknown never replaces a result found earlier
         print(f"kept: {name} has a {cat} result already ({held.get('status')}): nothing written for it")
         sys.exit(0)
-    print(name, cat, status, level, "(the person's own: a shared-list update asks first)" if person_flag else "",
+    print(name, cat, status, *([level] if level else []),
+          "(the person's own: a shared-list update asks first)" if person_flag else "",
           "(from a quick check)" if quick_flag else "")
 elif cmd == "outgoing":
     since = args[args.index("--since") + 1] if "--since" in args else ""
@@ -517,14 +551,17 @@ elif cmd == "outgoing":
         sys.exit("outgoing: EMPLOYER_CHECKS is not set in job-search.env")
     out_path = os.path.abspath(args[args.index("--out") + 1] if "--out" in args else
                                os.path.join(el.employers_dir(env), f"outgoing-{el.today()}.json"))
-    unnamed = masker(env, "outgoing")
-    report, counts, quick = {"employers": []}, {}, 0
+    mask, unnamed = masker(env)
+    report, counts, quick, named = {"employers": []}, {}, 0, 0
     for name, entry in sorted(el.merged_entries(env, ("checks",)), key=lambda x: x[0].lower()):
-        # Findings only, as merge takes them: flagged, sourced, a settled level; never a decision or a second check.
-        checks = {c: unnamed({f: k[f] for f in el.SHARED_FIELDS if k.get(f)})
-                  for c, k in (entry.get("checks") or {}).items()
-                  if c in el.CATEGORIES and k.get("status") == "flagged" and k.get("source_url")
-                  and k.get("level", "direct") in el.LEVELS and k.get("checked", "") >= since}
+        # Findings only, as merge takes them (shareable): flagged, sourced, a stated level, dated; never a decision
+        # or a second check. One whose source link holds private text, or an employer named after the person, stays home.
+        if mask(name) != name:
+            continue
+        found = {c: unnamed(shared_fields(k)) for c, k in (entry.get("checks") or {}).items()
+                 if shareable(c, k) and k["status"] == "flagged" and k["checked"] >= since}
+        named += sum(1 for k in found.values() if k is None)
+        checks = {c: k for c, k in found.items() if k is not None}
         if not checks:
             continue
         report["employers"].append({"name": name, "checks": checks})
@@ -533,7 +570,8 @@ elif cmd == "outgoing":
             quick += bool(k.get("quick"))
     el.save_json(out_path, report)
     print(f"{out_path}: {len(report['employers'])} employers, {sum(counts.values())} findings ("
-          + ", ".join(f"{c} {n}" for c, n in sorted(counts.items())) + f"), {quick} from a quick check")
+          + ", ".join(f"{c} {n}" for c, n in sorted(counts.items())) + f"), {quick} from a quick check"
+          + (f"; {named} left out: the source link holds private text" if named else ""))
 elif cmd == "environment":
     if len(args) < 3:
         sys.exit(cli.usage(__doc__, __file__))
@@ -679,32 +717,43 @@ elif cmd == "one-verdict":
     if not apply_flag:
         print("dry run: nothing written; add --apply")
         sys.exit(0)
-    recordlib.check_base(env, "employer-checks", base)
-    st.ready()
     path = env.path("EMPLOYER_CHECKS")
-    backups = [el.backup_checks(p, "one-verdict") for p in (path, jobstore.jobs_path(env)) if os.path.isfile(p)]
-    changed, day = [], el.today()
-    for r in writes:
-        for name, verdict in list(r["held"].items()) + list(r["decide"].items()):
-            found, summary, how, _ = el.own_match(env, name, data["employers"])
-            if how != "exact":  # a unit a group covers gets its own entry, as el.record writes one
-                found, summary = None, None
-            entry = el.expand_entry(env, summary, el.SCOPES) if summary else {}
-            if isinstance(verdict, dict):
-                # One written a moment ago for another name of this employer is widened, not
-                # replaced; each kind apart (el.merge_held)
-                held = el.merge_held(entry.get("held") if isinstance(entry.get("held"), dict) else None, verdict)
-                entry.update(held=held, verdict="exclude", verdict_date=day)
-            else:
-                entry.setdefault("decisions", []).append({"date": day, "verdict": verdict})
-                entry.update(opinion=day, verdict=verdict, verdict_date=day)
-            el.write_entry(env, data, found or name, entry)
-            changed.append(found or name)
-    unmarked = not el.one_verdict(env)
-    if unmarked:
-        data["one_verdict"] = day  # EMPLOYER_CHECKS' marker first: jobs.json's comes with the keys it stands for
-    if changed or unmarked:
-        recordlib.save(env, "employer-checks", data, base, recordlib.caller(), changed, indent=1)
+    backups = []
+
+    def backup():
+        backups.extend(el.backup_checks(p, "one-verdict") for p in (path, jobstore.jobs_path(env)) if os.path.isfile(p))
+    # 0.101.0: EMPLOYER_CHECKS' part as one step under its lock: its base checked, each entry read and merged there,
+    # and every employer file written only after the summary's checks passed (el.save_entries).
+    with recordlib.locked(env, recordlib.path(env, "employer-checks")):
+        recordlib.check_base(env, "employer-checks", base)
+        st.ready()
+        staged, changed, day = {}, [], el.today()
+        for r in writes:
+            for name, verdict in list(r["held"].items()) + list(r["decide"].items()):
+                found, summary, how, _ = el.own_match(env, name, data["employers"])
+                if how != "exact":  # a unit a group covers gets its own entry, as el.record writes one
+                    found, summary = None, None
+                key = found or name
+                # Another name of an employer staged a moment ago: that entry, not the one on disk
+                entry = staged.get(key) or (el.expand_entry(env, summary, el.SCOPES) if summary else {})
+                if isinstance(verdict, dict):
+                    # One written a moment ago for another name of this employer is widened, not
+                    # replaced; each kind apart (el.merge_held)
+                    held = el.merge_held(entry.get("held") if isinstance(entry.get("held"), dict) else None, verdict)
+                    entry.update(held=held, verdict="exclude", verdict_date=day)
+                else:
+                    entry.setdefault("decisions", []).append({"date": day, "verdict": verdict})
+                    entry.update(opinion=day, verdict=verdict, verdict_date=day)
+                staged[key] = entry
+                data["employers"].setdefault(key, {})  # a new entry: the next name of it matches it exactly
+                changed.append(key)
+        unmarked = not el.one_verdict(env)
+        if unmarked:
+            data["one_verdict"] = day  # EMPLOYER_CHECKS' marker first: jobs.json's comes with the keys it stands for
+        if staged or unmarked:
+            el.save_entries(env, data, base, staged, changed, first=backup)
+        else:
+            backup()
     # The one helper takes the keys out: it keeps them, with one line, for a company an override touches and
     # where its guard (an excluded company: the person's whole exclude or a standing held) does not let it through.
     why = {n: r.get("why", "") for r in rows for n in r["names"]}

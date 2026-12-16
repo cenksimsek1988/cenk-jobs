@@ -75,7 +75,8 @@ python -I migrate_records.py --env <job-search.env> --records-2 [--apply --sessi
       a to-do of kind "info" or none: todo; a to-do whose text starts "Claude:" (trackerlib.CLAUDE_PREFIX): owner
       claude, the prefix cut; a working to-do: owner claude (0.97.0: on records already at 0.96.0 too);
       a hiring step done only by a word in its how ("phone, done 2026-11-10"; trackerlib.done_in_how): done
-      <that date, else the step's date> (0.98.0: on records already at 0.96.0 too);
+      <that date, else the step's date> (0.98.0: on records already at 0.96.0 too); one with neither is listed by job
+      and step, left as it is (done is a date: track.py step <id> done <n> <date>);
       a hiring step with no kind: its kind from its name (trackerlib.step_kind_of); "other" (no word matched) is
       listed by job and step;
       a sent job recorded rejected whose reason says the role closed or was filled (trackerlib.CLOSED_WORDS): closed.
@@ -207,7 +208,9 @@ def text_chars(path):
 
 
 def write_json(path, data):
-    nl.write(path, data)
+    """A JSON file written whole (recordlib.write_file): no lock of the records is held here, so no other writer's
+    tmp file beside it is touched."""
+    recordlib.write_file(path, nl.text(data))
 
 
 def shown(env, path):
@@ -266,9 +269,8 @@ def copy_records(env, dest, skip=()):
         if key != "details":
             lines.append(f"{key}={rel}")
     env_file = os.path.join(dest, jsenv.ENV_NAME)
-    with open(env_file, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("# A copy of the record files for migrate_records.py; paths relative to this folder.\n")
-        fh.write("\n".join(lines) + "\n")
+    recordlib.write_file(env_file, "# A copy of the record files for migrate_records.py; paths relative to this "
+                                   "folder.\n" + "\n".join(lines) + "\n")
     return env_file
 
 
@@ -1029,7 +1031,7 @@ def step5_files(env):
             path = recordlib.path(env, kind)
         except SystemExit:
             continue
-        raw = read_bytes(path)
+        raw = recordlib.read_raw(path)  # a read during another session's replace waits for it (Drive)
         if raw is None:
             continue
         try:
@@ -1362,9 +1364,10 @@ def finish(records, marker, marker_path):
 
 def records_2_changes(env, st):
     """The --records-2 changes, made on the store's rows and a pipeline it read, nothing saved: (pipeline, jobs
-    changed, steps changed, counts, steps listed as other). check_setup.py counts them."""
+    changed, steps changed, counts, steps listed as other, steps done in their how with no date). check_setup.py
+    counts them."""
     pipeline = st.pipeline()
-    jobs_changed, steps_changed, listed = set(), set(), []
+    jobs_changed, steps_changed, listed, undated = set(), set(), [], []
     counts = collections.Counter()
     for job_id in dict.fromkeys(j["id"] for j in st.jobs() if j.get("id") and j.get("todo")):
         row = st.find(job_id)[1]  # the writer's row: st.save writes what is changed on it (track.py todo's road)
@@ -1376,10 +1379,17 @@ def records_2_changes(env, st):
                 t["kind"] = "todo"
                 jobs_changed.add(row["id"])
             hit = tl.CLAUDE_PREFIX.match(str(t.get("text") or ""))
-            if hit and t.get("owner") != "claude":
-                counts["to-do owner claude"] += 1
-                t.update(owner="claude", text=t["text"][hit.end():].strip() or t["text"])
-                jobs_changed.add(row["id"])
+            if hit:
+                rest = t["text"][hit.end():].strip()  # a text that is the prefix alone keeps it
+                if t.get("owner") != "claude":
+                    counts["to-do owner claude"] += 1
+                    t["owner"] = "claude"
+                    jobs_changed.add(row["id"])
+                elif rest:
+                    counts["to-do prefix cut"] += 1
+                if rest:
+                    t["text"] = rest
+                    jobs_changed.add(row["id"])
             elif t.get("kind") == "working" and t.get("owner") != "claude":
                 # 0.97.0: Claude is on it, so it is Claude's; 0.96.0 left one with no "Claude:" to the person. A
                 # second --records-2 run changes only these.
@@ -1391,7 +1401,9 @@ def records_2_changes(env, st):
             continue
         for n, step in enumerate(entry.get("steps") or [], 1):
             done = tl.done_in_how(step) if isinstance(step, dict) else ""
-            if done:
+            if done and not tl.ISO_DATE.fullmatch(done):
+                undated.append(f"{pid} step {n}")  # done is a date (the schema): the person gives it
+            elif done:
                 # 0.98.0: the word in its how becomes its done (the date after the word, else the step's date); a
                 # second --records-2 run changes only these.
                 step["done"] = done
@@ -1409,7 +1421,7 @@ def records_2_changes(env, st):
             entry["stage"] = "closed"
             counts["rejected to closed"] += 1
             steps_changed.add(pid)
-    return pipeline, jobs_changed, steps_changed, counts, listed
+    return pipeline, jobs_changed, steps_changed, counts, listed, undated
 
 
 # The step --records-2 --apply leaves to the coordinator (0.98.0: printed, so references/migrate.md need not say it).
@@ -1424,18 +1436,23 @@ def records_2(env, apply_it, sid):
         take_lock(env, sid)
     st = jobstore.open(env, write=SCRIPT)
     tracker_paths = st.files(("tracker",))
-    pipeline, jobs_changed, steps_changed, counts, listed = records_2_changes(env, st)
+    pipeline, jobs_changed, steps_changed, counts, listed, undated = records_2_changes(env, st)
     print("records 2: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items()) if v) or "nothing to change"))
     if listed:
         print(f"step kind other (no word of its name matched; set it with track.py step <id> set <n> kind=...): "
               f"{', '.join(listed)}")
+    if undated:
+        print(f"step done in its how with no date (set it with track.py step <id> done <n> <YYYY-MM-DD>): "
+              f"{', '.join(undated)}")
     if not apply_it or not any(counts.values()):
         if not apply_it and any(counts.values()):
             print("dry run: nothing written -> the same with --apply --session <the coordinator's session id>")
         return 0
     baks = []
-    details = [f for job_id in sorted(jobs_changed | steps_changed) for f in st.files(job_id=job_id)]
-    for path in dict.fromkeys(tracker_paths + details + st.files(("pipeline",))):
+    # The files the saves change: the tracker for a to-do, PIPELINE for a step or a stage (one file, jobs.json, on
+    # the new layout); a to-do is a row's key, so no details or prep file changes.
+    changed = (tracker_paths if jobs_changed else []) + (st.files(("pipeline",)) if steps_changed else [])
+    for path in dict.fromkeys(changed):
         if os.path.isfile(path):
             raw, name = read_bytes(path), free_name(path, day)
             with open(name, "xb") as fh:  # a new name: never written over
@@ -1443,10 +1460,14 @@ def records_2(env, apply_it, sid):
             if read_bytes(name) != raw:
                 sys.exit(f"migrate: {shown(env, name)} read back differs from {shown(env, path)}: nothing written")
             baks.append(shown(env, name))
-    if jobs_changed:
-        st.save(sorted(jobs_changed))
-    if steps_changed:
-        st.save_pipeline(pipeline, sorted(steps_changed))
+    if jobs_changed and steps_changed and st.layout == "old":
+        # One write of both files: a refused save leaves neither changed.
+        st.save_with([("pipeline", pipeline, st.base("pipeline"), sorted(steps_changed))], sorted(jobs_changed))
+    else:
+        if jobs_changed:
+            st.save(sorted(jobs_changed))
+        if steps_changed:
+            st.save_pipeline(pipeline, sorted(steps_changed))
     print(f"records 2: written; backups: {', '.join(baks) or 'none'}")
     print(tl.PAGES_BEHIND)
     print(DELETE_LINE)
@@ -1454,6 +1475,9 @@ def records_2(env, apply_it, sid):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console: UTF-8, never "?" for a letter
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     cli.helped(__doc__, __file__)
     args = sys.argv[1:]
     known = ("--env", "--to", "--keep", "--apply", "--session", "--records-2")
@@ -1474,8 +1498,6 @@ def main():
     if not values.get("--env"):
         sys.exit("migrate: --env <job-search.env> is needed: this script never takes JOB_SEARCH_ENV or a file found "
                  "by walking up")
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     path = os.path.abspath(values["--env"])
     if os.path.isdir(path):
         path = os.path.join(path, jsenv.ENV_NAME)

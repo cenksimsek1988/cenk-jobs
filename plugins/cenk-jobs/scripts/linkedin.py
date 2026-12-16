@@ -1,7 +1,7 @@
 """LinkedIn searches, read in the person's signed-in Chrome (0.50.3): no script reads LinkedIn. A reader agent
 (agents/reader.md, 0.88.0) opens each address this prints, checks the place and the geoId the page shows, reads the
-cards and each posting's text and writes what it read to the line's file (0.99.0); the session saves it with
-linkedin.py save as <dir>/<row id>.json; collect_postings.py --linkedin <dir> then takes them in
+cards and each posting's text and writes what it read to the line's file (0.99.0); the session saves it as
+<dir>/<row id>.json with "save" (below); collect_postings.py --linkedin <dir> then takes them in
 (references/sites/linkedin-search.md).
 
 python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n>]
@@ -24,7 +24,8 @@ python -I linkedin.py save <hand-back file> --dir <dir>
     checked and saved as <dir>/<row id>.json, each posting's keys only (fit: true alone, the reader's word that the
     text is one of the person's roles: the title rules pass it, 0.97.0); prints "saved: 12 25 cards 9 texts -> <file>".
     Another shape, a row of no LinkedIn search, an id or a geo that is no number, a posting with no title or an id
-    twice (0.99.0: each card's id and title from the same card): one line, exit 1, nothing written.
+    twice (0.99.0: each card's id and title from the same card), a <row id>.hand.json that holds another row (0.101.0):
+    one line, exit 1, nothing written.
 python -I linkedin.py wait
     waits a random GAP_MIN to GAP_MAX seconds (8 to 20) and prints it: the session's gap between two readers (a
     reader waits between its own pages and postings with a page script), and between two LinkedIn conversations.
@@ -175,6 +176,10 @@ def save(env, path, folder):
         sys.exit(f"save: row is a search id, a number: got {row!r}: nothing written")
     if int(row) not in {r.get("id") for r in cp.saved_searches(env)[0] if r.get("source") == "linkedin"}:
         sys.exit(f"save: no LinkedIn search {int(row)} (searches.py list): nothing written")
+    named = re.fullmatch(r"([0-9]+)\.hand\.json", os.path.basename(path))  # the line's own file: <row id>.hand.json
+    if named and int(named.group(1)) != int(row):
+        sys.exit(f"save: {os.path.basename(path)} is row {int(named.group(1))}'s file but holds row {int(row)}: "
+                 "nothing written")
     geo = hand.get("geo") if hand.get("geo") is not None else ""
     if not (isinstance(geo, str) and (geo == "" or DIGITS.fullmatch(geo))):
         sys.exit(f"save: geo is LinkedIn's id of a place, digits only: got {geo!r}: nothing written")
@@ -201,6 +206,9 @@ def save(env, path, folder):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a place outside cp1252 reaches the plan file as it is, not as "?"
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     opts = {}
     for flag in ("--env", "--dir", "--since", "--done"):
@@ -219,18 +227,12 @@ def main():
         if (args[0] == "messages" and len(args) < 2) or (args[0] == "handled" and len(args) != 3) \
                 or any(opts.get(f) for f in ("--dir", "--since", "--done")):
             sys.exit(cli.usage(__doc__, __file__))
-        for stream in (sys.stdout, sys.stderr):
-            if hasattr(stream, "reconfigure"):
-                stream.reconfigure(errors="replace")
         env = jsenv.load(opts.get("--env"), __file__)
         if args[0] == "messages":
             messages(env, args[1:])
         else:
             handled(env, args[1], args[2])
         return
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
     if len(args) == 2 and args[0] == "save" and opts.get("--dir"):
         return save(jsenv.load(opts.get("--env"), __file__), args[1], os.path.abspath(opts["--dir"]))
     if args != ["plan"] or not opts.get("--dir"):
@@ -256,10 +258,11 @@ def main():
     rows.sort(key=lambda r: (str(r.get("last_checked") or "")[:16], cp.rank(r)))  # 0.97.0: oldest read first
     role_terms = terms(env.get("ROLE_TERMS"))
     folder = os.path.abspath(opts["--dir"])
-    planned = needs = 0
+    planned = needs = skipped = 0
     for row in rows:
         words = terms(row.get("query")) or role_terms
         if not words:
+            skipped += 1
             print(f"{row['id']} | {row['site']}: no terms and no ROLE_TERMS: skipped; it stays due")
             continue
         if planned + needs >= pages:
@@ -287,8 +290,10 @@ def main():
               "it with searches.py set <id> geo=<digits>; then linkedin.py plan --done <the pages read so far>")
     if not pages and rows:
         print(f"every page of this run is read ({PAGES} LinkedIn pages a run): the rest stay due")
-    elif not planned and not needs:
+    elif not planned and not needs and not skipped:
         print("no LinkedIn search due")
+    elif not planned and not needs:  # 0.101.0: "no LinkedIn search due" while rows were due and skipped
+        print(f"no LinkedIn page to read: {skipped} due rows have no terms and ROLE_TERMS is empty")
 
 
 if __name__ == "__main__":

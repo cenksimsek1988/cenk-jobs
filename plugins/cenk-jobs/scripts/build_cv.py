@@ -2,7 +2,9 @@
 
 Each "<n> <Variant>.json" in CV_VERSIONS_DIR is one CV version (all its text; see templates/cv-version-example.json).
 This script turns each one into an HTML page and prints it to PDF with headless Chrome, into CVS_DIR:
-"<First>-<Last>-CV-<Variant>.pdf". Chrome runs with its own temporary profile, so it never touches the user's browser.
+"<First>-<Last>-CV-<Variant>.pdf", named after the version's "name", else the profile's person.name (PERSON_NAME
+first), as career_view.py cvs looks for it. A PDF held open by another program is tried again for about a second,
+then one line, exit 1. Chrome runs with its own temporary profile, so it never touches the user's browser.
 
 Usage: python -I build_cv.py [--env <job-search.env>] [--no-photo] ["<n> <Variant>.json" ...]
       no names -> every version; --no-photo -> copies named "...-no-photo.pdf" for employers that ask for no photo.
@@ -147,6 +149,51 @@ def pdf_name(json_name, person, env=None, folder=None):
     return next((n for n in names if n in listed), names[0])
 
 
+def version_files(folder):
+    """The CV version files of CV_VERSIONS_DIR, sorted: every .json whose name starts with a digit. build_cv.py and
+    career_view.py cvs list these (check_setup.py the same way); a missing folder: none; one that cannot be listed:
+    one line, exit 1."""
+    try:
+        return sorted(n for n in os.listdir(folder) if n.endswith(".json") and n[:1].isdigit())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as problem:
+        sys.exit(f"CV_VERSIONS_DIR cannot be listed ({type(problem).__name__}): {folder}")
+
+
+def cv_person(env, data, person=None):
+    """The name a CV version's PDF takes: the version's own "name", else profilelib.person's (PERSON_NAME, else the
+    profile's person.name); none: file_prefixes's "Candidate". `person`: that name when the caller read it once.
+    build_cv.py and career_view.py cvs name the PDF the same way."""
+    own = data.get("name") if isinstance(data, dict) else None
+    if isinstance(own, str) and own.strip():
+        return own
+    if person is None:
+        import profilelib
+        person = profilelib.person(env)["name"]
+    return person
+
+
+def put_pdf(printed, out):
+    """The printed PDF's bytes over out: a tmp of this process beside it, then the replace, tried again for about a
+    second while another program holds out open (Windows: the PDF open in a viewer, recordlib.retried_replace); then
+    one line, exit 1, the old file whole and no tmp left."""
+    import recordlib
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    tmp = f"{out}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(printed)
+        recordlib.retried_replace(tmp, out)
+    except OSError as problem:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise SystemExit(f"{out}: not written ({problem.strerror or type(problem).__name__}): close it where it is "
+                         "open (a PDF viewer) and run again") from None
+
+
 def _listing(folder):
     try:
         return set(os.listdir(folder)) if folder else set()
@@ -165,10 +212,10 @@ def pdf_names(json_name, person, env=None):
 
 
 def older_pdf(json_name, person, env, folder):
-    """The PDF built before 0.83.0 under the older form of the name when the new form's PDF is there too, else "":
-    the reader names it once (check_setup.py)."""
+    """The PDF under an older form of the name (jsenv.file_prefixes: before 0.83.0, before 0.101.0) when the new form's
+    PDF is there too, else "": the reader names it once (check_setup.py)."""
     names, listed = pdf_names(json_name, person, env), _listing(folder)
-    return names[1] if len(names) > 1 and all(n in listed for n in names) else ""
+    return next((n for n in names[1:] if n in listed), "") if names[0] in listed else ""
 
 
 def chrome_of(env):
@@ -218,7 +265,7 @@ def version(json_path):
 
 def build(env, json_path, with_photo=True):
     data = version(json_path)
-    name = pdf_name(os.path.basename(json_path), data["name"], env, env.path("CVS_DIR"))
+    name = pdf_name(os.path.basename(json_path), cv_person(env, data), env, env.path("CVS_DIR"))
     photo = env.path("PHOTO") if with_photo and env.get("PHOTO") and os.path.exists(env.path("PHOTO")) else None
     footer = env.get("CV_FOOTER", CONSENT)
     out = env.path("CVS_DIR", name if with_photo else name.replace(".pdf", "-no-photo.pdf"))
@@ -232,15 +279,14 @@ def build(env, json_path, with_photo=True):
                              f"({type(e).__name__}: {e})") from None
         with open(page, "w", encoding="utf-8") as f:
             f.write(text)
-        # Chrome prints into the temp folder and the PDF is then copied over the target and checked there, so an
+        # Chrome prints into the temp folder and the PDF is then written over the target and checked there, so an
         # older file with the same name never passes as the new one.
         made = os.path.join(work, "cv.pdf")
         print_pdf(env, page, made)
         printed = open(made, "rb").read() if os.path.isfile(made) else b""
         if printed[:4] != b"%PDF":
             raise SystemExit(f"Chrome did not print {os.path.basename(json_path)}; nothing was written to {out}")
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        shutil.copyfile(made, out)
+        put_pdf(printed, out)
         if open(out, "rb").read() != printed:
             raise SystemExit(f"The PDF was not written to {out} (the file there is not the one just printed)")
     return out
@@ -248,19 +294,23 @@ def build(env, json_path, with_photo=True):
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
-    if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
-        sys.stdout.reconfigure(encoding="utf-8")  # the PDF's path is read by the caller: as it is, never "?"
+    for stream in (sys.stdout, sys.stderr):  # the PDF's path is read by the caller: as it is, never "?"
+        if hasattr(stream, "reconfigure"):  # a caller that captures it gives no file stream
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if "--env" in args and args.index("--env") + 1 >= len(args):
         sys.exit(cli.usage(__doc__, __file__))
     env_arg = args[args.index("--env") + 1] if "--env" in args else None
     names = [a for i, a in enumerate(args) if a not in ("--no-photo", "--env") and (i == 0 or args[i - 1] != "--env")]
+    unknown = [a for a in names if a.startswith("--")]
+    if unknown:
+        sys.exit(f"unknown option {unknown[0]}: build_cv.py --help lists them")
     env = jsenv.load(env_arg, __file__)
     versions = env.path("CV_VERSIONS_DIR")
     if not names and not os.path.isdir(versions):  # 0.83.0: a FileNotFoundError traceback
         sys.exit(f"no CV versions: CV_VERSIONS_DIR ({versions}) is no folder: write one from "
                  "templates/cv-version-example.json")
-    names = names or sorted(n for n in os.listdir(versions) if n.endswith(".json") and n[0].isdigit())
+    names = names or version_files(versions)
     for name in names:
         pdf_name(os.path.basename(name), "", env)  # every name checked before the first build
     for name in names:

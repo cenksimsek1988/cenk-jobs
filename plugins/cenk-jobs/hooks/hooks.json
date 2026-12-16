@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^mcp__.+__(computer|browser_batch|computer_batch|screenshot|zoom)$",
+        "matcher": "^mcp__.+__(computer|browser_batch|computer_batch|app_batch|screenshot|zoom|app_screenshot|app_zoom|computer_screenshot|computer_zoom)$",
         "hooks": [
           {
             "type": "command",

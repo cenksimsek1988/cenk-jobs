@@ -1,6 +1,6 @@
 """The person's two pages, rendered from the records only (0.96.0): no model writes or edits their content.
 
-python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>] [--refresh] [--env <job-search.env>]
+python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>] [--env <job-search.env>]
     writes <out dir>/dashboard/index.html and <out dir>/questions/index.html: each page's template with its data
     inlined as one JSON block (keys sorted), so the same records, calendar and time always give the same bytes. The
     dashboard's data is export_dashboard.py's seven files and the calendar snapshot; the Questions page's is
@@ -12,21 +12,20 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     before 0.96.0) is a new page: "publish: dashboard -> a new page: publish_files with no slug, title "cenk-jobs ·
     Job applications", icon chart, as=index.html path=<file>; then DASHBOARD_URL=<its link> in job-search.env and
     pages.py published <out dir> dashboard url=<its link>; give the person the link; the old page is theirs to
-    delete". Example: the first render after 0.96.0.
+    delete". Example: the first render after 0.96.0. A pages.json that cannot be read makes no new page: DASHBOARD_URL's
+    page is published over, and pages.py published keeps DASHBOARD_URL as its link.
     A page whose declaration pages.json does not note (0.100.0: every page published before it, a new page, a
-    changed CAPABILITIES) also gets "declare: <page> -> read_declaration slug=<slug>, then declare_capabilities with
+    changed CAPABILITIES; never the dashboard, which declares nothing since 0.101.0) also gets "declare: <page> -> read_declaration slug=<slug>, then declare_capabilities with
     <its JSON> added to what it holds": before its publish line (a page gaining a capability is declared first), after
     it for a new page (published first), and beside "unchanged:", which then still needs pages.py published.
     --calendar: Google Calendar's list_events answer for today to 60 days ahead (export_dashboard.py reads the same
-    file): its job-search events (the calendar colour, the prefix or a "[job-search: <id>]" tag) are kept beside the
-    tracker as dashboard-calendar.json and shown on the Calendar tab; a render without it shows the kept ones.
+    file): its job-search events (the calendar colour, the prefix, a "[job-search: <id>]" tag, or an id a job's step
+    records, tagged with that job here: 0.101.0) are kept beside the tracker as dashboard-calendar.json and shown on the Calendar tab; a render without it shows the kept ones.
     --now: the time the page is worked out for (default: now). Example: --now 2026-12-12T19:00.
-    --refresh (0.99.0, the dashboard's Refresh button): the dashboard is a "publish:" line even when only its time
-    differs, so the page's "Last refreshed" stamp moves; the digest still leaves the time out.
 python -I pages.py published <out dir> <page> ... [url=<link>]
     records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, and
-    their declarations as made (0.100.0), in pages.json beside the tracker; url= (the dashboard alone): the new page's link. A page the render did not write
-    is refused, nothing recorded. Example: pages.py published C:/t/out dashboard questions.
+    their declarations as made (0.100.0), in pages.json beside the tracker; with the dashboard, the mail check it
+    shows (0.101.0); url= (the dashboard alone): the new page's link. A page the render did not write is refused, nothing recorded. Example: pages.py published C:/t/out dashboard questions.
 Every write of a record the pages show prints "pages behind: refresh both"; the turn then renders once and publishes
 each "publish:" line (RULES/run.md, "Dashboard"). A page's content is never written by hand.
 """
@@ -55,12 +54,11 @@ FRAME = os.path.join(TEMPLATES, "pages", "frame.html")
 DASHBOARD = os.path.join(TEMPLATES, "dashboard", "index.html")
 QUESTIONS = os.path.join(TEMPLATES, "questions", "index.html")
 PAGES = ("dashboard", "questions")
-# What each page must declare (0.100.0), the one source: the dashboard's Refresh button and the Questions page's send
-# use comments; the Questions page keeps its answers in an owner-only db and reads the viewer (user). A declaration
-# carries over republishes: render names it until pages.py published notes it (seen 15 Dec 2026: the dashboard's
-# Refresh button published with comments undeclared).
+# What each page must declare (0.100.0), the one source: the Questions page's send uses comments, its answers are kept
+# in an owner-only db, and it reads the viewer (user). The dashboard only shows: nothing to declare, no "declare:" line
+# (0.101.0). A declaration carries over republishes: render names it until pages.py published notes it.
 CAPABILITIES = {
-    "dashboard": {"comments": {}},
+    "dashboard": {},
     "questions": {"db": {"rules": [{"path": "answers", "read": "owner", "write": "owner"}]}, "user": {},
                   "comments": {}},
 }
@@ -145,8 +143,12 @@ def calendar_path(env):
 
 def job_events(env, events):
     """The job-search events of a list_events answer, with only the fields the Calendar tab reads: in the calendar
-    colour, titled with the prefix, or tagged "[job-search: <id>]" (the description keeps the tag alone). Sorted by
-    start, then id."""
+    colour, titled with the prefix, tagged "[job-search: <id>]" (the description keeps the tag alone), or recorded by
+    its id on a job's step (0.101.0: it gets that job's tag here, so the page's own filter keeps it; seen: a company's
+    invitation in its own colour, recorded on the step, was not on the tab). Sorted by start, then id."""
+    import export_dashboard as ed
+    st = jobstore.open(env)
+    recorded = ed.recorded_events([j for j in st.jobs("all") if j.get("id")], st.pipeline("all"))
     color = str(env.get("CALENDAR_COLOR") or "3")
     prefix = (env.get("CALENDAR_PREFIX") or "Job search · ").strip()
     out = []
@@ -155,6 +157,8 @@ def job_events(env, events):
             continue
         desc = str(e.get("description") or "")
         tag = desc[desc.find(TAG):].split("]")[0] + "]" if TAG in desc else ""
+        if not tag and str(e.get("id") or "") in recorded:
+            tag = f"{TAG} {recorded[str(e['id'])]}]"
         if str(e.get("colorId") or "") != color and not str(e.get("summary") or "").startswith(prefix) and not tag:
             continue
         keep = {k: e[k] for k in ("id", "summary", "colorId", "start", "end", "location", "hangoutLink", "htmlLink")
@@ -215,27 +219,33 @@ def questions_data(env):
     return {"questions": qs, "status": status}, lines
 
 
-def render(env, out_dir, now, given_calendar, refresh=False):
+def render(env, out_dir, now, given_calendar):
     import export_dashboard as ed
     events, cal_line = calendar_events(env, given_calendar)
-    files, checks, summary = ed.build(env, now, given_calendar if given_calendar is not None else events, log=True)
+    # 0.101.0: the export checks steps against the calendar it was given, never the kept snapshot: an event whose id a
+    # step recorded after it was kept is not in it (false "calendar: no event for ..." lines before).
+    import variants
+    # This render ends finish's "behind" problem; the run may have ended by now (force).
+    variants.note(env, "pages", "", key="pages", force=True)
+    files, checks, summary = ed.build(env, now, given_calendar, log=True)
     dash = {name[:-5]: rows for name, rows in files}
     dash["calendar"] = {"events": events}
     qdata, qlines = questions_data(env)
     if isinstance(qdata.get("status"), dict):  # the render's time, not the build's clock: the same bytes for --now
         qdata["status"]["checked"] = now.isoformat(timespec="seconds")
+    import recordlib
     record, problem = read_pages(env)
     written = {}
-    for page, data, html in (("dashboard", dash, dashboard_html(dash)), ("questions", qdata, questions_html(qdata))):
-        folder = os.path.join(out_dir, page)
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "index.html"), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(html)
-        written[page] = digest(page, data)
-    with open(os.path.join(out_dir, "pages.json"), "w", encoding="utf-8", newline="\n") as fh:
-        json.dump({"pages": written}, fh, indent=1, sort_keys=True)
+    try:
+        for page, data, html in (("dashboard", dash, dashboard_html(dash)),
+                                 ("questions", qdata, questions_html(qdata))):
+            recordlib.write_file(os.path.join(out_dir, page, "index.html"), html)
+            written[page] = digest(page, data)
+        recordlib.write_file(os.path.join(out_dir, "pages.json"),
+                             json.dumps({"pages": written, "mail": ed.mail_checked(env)}, indent=1, sort_keys=True))
+    except OSError as e:
+        sys.exit(f"{out_dir}: the render was not written ({type(e).__name__}): nothing to publish")
     if not problem and record.get("rendered") != written:  # --check tells a render nobody published
-        import recordlib
         try:
             recordlib.write_file(pages_path(env), json.dumps(dict(record, rendered=written), indent=1, sort_keys=True))
         except OSError as e:
@@ -254,13 +264,15 @@ def render(env, out_dir, now, given_calendar, refresh=False):
     for page in PAGES:
         path = os.path.abspath(os.path.join(out_dir, page, "index.html"))
         slug = url if page == "dashboard" else (env.get("QUESTIONS_PAGE") or "<QUESTIONS_PAGE>")
-        declare = declared.get(page) != declaration(page)
-        if page == "dashboard" and (not url or record.get("dashboard_url") != url):
+        declare = bool(CAPABILITIES[page]) and declared.get(page) != declaration(page)
+        # An unreadable pages.json does not make DASHBOARD_URL's page a new one: it is published over, not replaced.
+        if page == "dashboard" and (not url or (not problem and record.get("dashboard_url") != url)):
             # A new page: published first, then declared (the artifact docs' order).
             print(f'publish: dashboard -> a new page: publish_files with no slug, title "{TITLE}", icon chart, '
                   f"as=index.html path={path}; then DASHBOARD_URL=<its link> in job-search.env and pages.py published "
                   f"{out_dir} dashboard url=<its link>; give the person the link; the old page is theirs to delete")
-            print(declare_line(page, "<its link>"))
+            if CAPABILITIES[page]:
+                print(declare_line(page, "<its link>"))
             continue
         if page == "questions" and not env.get("QUESTIONS_PAGE") and not record["pages"].get(page):
             # Never published (setup): the same order as a new dashboard.
@@ -271,7 +283,7 @@ def render(env, out_dir, now, given_calendar, refresh=False):
             continue
         if declare:  # a page gaining a capability: declared before the code that uses it is published
             print(declare_line(page, slug))
-        if record["pages"].get(page) != written[page] or (refresh and page == "dashboard"):
+        if record["pages"].get(page) != written[page]:
             print(f"publish: {page} -> publish_files slug={slug} as=index.html path={path}")
         else:
             print(f"unchanged: {page}" + (f" (still: pages.py published {out_dir} {page} after the declare)"
@@ -293,7 +305,8 @@ def published(env, out_dir, names, url):
     import recordlib
     try:
         with open(os.path.join(out_dir, "pages.json"), encoding="utf-8-sig") as fh:
-            rendered = json.load(fh)["pages"]
+            made = json.load(fh)
+            rendered = made["pages"]
     except (OSError, ValueError, KeyError, TypeError) as e:
         sys.exit(f"{out_dir} holds no render ({type(e).__name__}): pages.py render first. Nothing recorded.")
     unknown = [n for n in names if n not in PAGES or n not in rendered]
@@ -301,12 +314,16 @@ def published(env, out_dir, names, url):
         sys.exit(f"not a page of that render: {', '.join(unknown)}. Nothing recorded.")
     if url and "dashboard" not in names:
         sys.exit("url= is the dashboard's link: name dashboard with it. Nothing recorded.")
-    record, _ = read_pages(env)
+    record, problem = read_pages(env)
+    if problem and env.get("DASHBOARD_URL"):  # rebuilt from empty: the render published over DASHBOARD_URL's page
+        record["dashboard_url"] = env.get("DASHBOARD_URL")
     declared = record.get("declared") if isinstance(record.get("declared"), dict) else {}
     for n in names:
         record["pages"][n] = rendered[n]
         declared[n] = declaration(n)  # 0.100.0: the turn ran the render's declare: line before this
     record["declared"] = declared
+    if "dashboard" in names:
+        record["mail"] = str(made.get("mail") or "")  # the mail check on the page (behind names a later one)
     if url:
         record["dashboard_url"] = url
     record["at"] = datetime.datetime.now().replace(microsecond=0).isoformat()
@@ -332,6 +349,12 @@ def behind(env, files):
     data = {name[:-5]: rows for name, rows in files}
     data["calendar"] = {"events": calendar_events(env, None)[0]}
     if record["pages"].get("dashboard") != digest("dashboard", data):
+        import export_dashboard as ed
+        mail = ed.mail_checked(env)
+        if mail and mail != record.get("mail"):  # 0.101.0: what every mail check leaves behind, by its time
+            at = mail[11:] if mail[:10] == datetime.date.today().isoformat() else mail
+            return (f"the dashboard page is behind the records: mail check {at} not on the page -> pages.py render "
+                    "<out dir>, then publish it")
         return "the dashboard page is behind the records -> pages.py render <out dir>, then publish it"
     return ""
 
@@ -353,12 +376,10 @@ def main():
                 sys.exit(cli.usage(__doc__, __file__))
             opts[opt] = args[i + 1]
             del args[i:i + 2]
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
-    refresh = "--refresh" in args
-    if refresh:
-        args.remove("--refresh")
-    if not args or args[0] not in ("render", "published") or (refresh and args[0] != "render"):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    if not args or args[0] not in ("render", "published"):
         sys.exit(cli.usage(__doc__, __file__))
     env = jsenv.load(env_arg, __file__)
     if args[0] == "render":
@@ -376,7 +397,7 @@ def main():
                     given = ed.calendar_file(fh.read())
             except (OSError, ValueError) as e:
                 sys.exit(f"--calendar: {opts['--calendar']} is not readable ({e})")
-        render(env, args[1], now.replace(tzinfo=None, microsecond=0), given, refresh)
+        render(env, args[1], now.replace(tzinfo=None, microsecond=0), given)
         return
     url = next((a[4:] for a in args[2:] if a.startswith("url=")), "")
     names = [a for a in args[2:] if not a.startswith("url=")]

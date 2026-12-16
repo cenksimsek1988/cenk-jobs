@@ -4,7 +4,8 @@ a        the employer verdict: an employer the records exclude (employerlib.chec
 b        the place: the source's places first, then the posting's own text (its location lines, its remote mode)
 c        the title: the person's title rules (SEARCH_RULES), then the plugin's own rule: a non-software engineering
          discipline is a no for a software profile (discipline_out, software_profile)
-b-model  b's unclear places, and c-model every title: one Haiku call per SIFT_BATCH postings (cenk-jobs:sifter)
+b-model  b's unclear places, and c-model every title: one Haiku call per SIFT_BATCH postings (cenk-jobs:sifter;
+         SIFT_BATCH and REQ_BATCH are workflows/screen-and-prepare.js's)
 d        the requirements: the posting's requirement lines (requirement_lines), REQ_BATCH a call, Sonnet at low
          effort (cenk-jobs:requirements), against a short form of the fit record (fit_short)
 e        the full fit check (FIT_MODEL, cenk-jobs:fitter), at most MAX_NEW_PER_RUN a run, the best by d first (no gap,
@@ -38,7 +39,7 @@ STAGES = ("a", "b", "c", "b-model", "c-model", "d", "e")
 # The agent kind whose transcripts give a model stage's tokens (token_report.py reads them by kind).
 KINDS = {"b-model": "cenk-jobs:sifter", "d": "cenk-jobs:requirements", "e": "cenk-jobs:fitter"}
 PERSON = "person"  # found_by of a link the person sent (track.py add ... found_by=person)
-SIFT_BATCH, REQ_BATCH, REQ_CHARS = 50, 10, 1500
+REQ_CHARS = 1500
 SHARE, MANY = 0.8, 50
 PROBLEM_STAGES = STAGES[:-1]  # a to d: e drops by grade, where most skipped is an ordinary run
 EXAMPLES = 3
@@ -176,13 +177,26 @@ def ends_value(raw):
     return when.isoformat(timespec="seconds")
 
 
-def ld_ends(page):
-    """The end date of a page's JSON-LD (validThrough of its JobPosting), or None."""
+def ld_data(page):
+    """Each JSON-LD block of a page, parsed: the raw block, else its HTML-unescaped form; a raw line break or tab in a
+    string (a hand-built template) is read (strict=False); a block neither form reads is left out. The one reader of
+    JSON-LD: ld_ends and fetch_jd.job_posting_ld. Example: '{"description": "line1<LF>line2"}' -> one dict."""
+    out = []
     for m in LD_JSON.finditer(page or ""):
-        try:
-            todo = [json.loads(m.group(1).strip())]
-        except ValueError:
-            continue
+        block = m.group(1).strip()
+        for raw in (block, html.unescape(block)):
+            try:
+                out.append(json.loads(raw, strict=False))
+                break
+            except ValueError:
+                continue
+    return out
+
+
+def ld_ends(page):
+    """The end date of a page's JSON-LD (validThrough of its JobPosting, ld_data), or None."""
+    for data in ld_data(page):
+        todo = [data]
         while todo:
             item = todo.pop(0)
             if isinstance(item, dict):
@@ -402,9 +416,11 @@ def run_line(env, run_start):
     return line(stage_rows(variants.usage_rows(env)[1], run_start))
 
 
-def tokens_since(env, since):
+def tokens_since(env, since, session=""):
     """{stage: W} of the model stages' agents (KINDS) whose messages are from since on (a run's start, local time),
-    as token_report.py weighs them; {} when the transcripts folder is not there."""
+    as token_report.py weighs them; {} when the transcripts folder is not there. session: the run's session id (its
+    transcript's name), whose agents alone count (0.101.0: another session's fitters were counted too); without it
+    every session's. Example: <projects_dir>/<session>/subagents/agent-1.meta.json."""
     import token_report as tr
     folder = tr.projects_dir(env)
     of_kind = {kind: stage for stage, kind in KINDS.items()}
@@ -415,6 +431,8 @@ def tokens_since(env, since):
     out = {}
     for meta in glob.glob(os.path.join(folder, "*", "subagents", "**", "agent-*.meta.json"), recursive=True) \
             if os.path.isdir(folder) else []:
+        if session and os.path.relpath(meta, folder).split(os.sep)[0] != session:
+            continue
         try:
             with open(meta, encoding="utf-8-sig") as fh:
                 stage = of_kind.get(json.load(fh).get("agentType"))
@@ -428,15 +446,15 @@ def tokens_since(env, since):
     return {k: round(v) for k, v in out.items()}
 
 
-def log_workflow(env, stages):
+def log_workflow(env, stages, session=""):
     """The model stages' rows (b-model, c-model, d, e) of a workflow's counts (its cascade part: {stage: {in, dropped:
     {reason: n}, examples: {reason: [[id, title], ...]}, high, waiting}}), with each stage's tokens since the run's
-    start. Returns the stages logged."""
+    start (session: that session's agents alone, tokens_since). Returns the stages logged."""
     import variants
     start = variants.open_run(variants.usage_rows(env)[1])
     if start is None or not isinstance(stages, dict):
         return []
-    tokens = tokens_since(env, start.get("time"))
+    tokens = tokens_since(env, start.get("time"), session)
     done = []
     for stage in STAGES[3:]:
         part = stages.get(stage)

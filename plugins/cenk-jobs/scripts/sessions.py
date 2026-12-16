@@ -110,7 +110,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import ISO_DATE, capped, ended, flat_jobs, pipeline_entry, step_closed  # noqa: E402
+from trackerlib import ISO_DATE, capped, ended, pipeline_entry, step_closed  # noqa: E402
 from trackerlib import TASK_STEPS  # noqa: E402  (0.96.0: a step's kind)
 import cli  # noqa: E402
 
@@ -184,6 +184,18 @@ def title_for(session):
     return f"{PREFIX[state_of(session)]} · {split_title(session.get('title', ''))[1]}"
 
 
+def kind_by_due(kind, due, today):
+    """A to-do's kind in Do now (export_dashboard.py), by its due date: one that passed is "late", never Urgent: the
+    person says whether it was done. A task due today or tomorrow is Urgent (RULES.md, "Urgent steps"), whether a
+    hiring step or a job's own to-do. Example: ("todo", <tomorrow>) -> "urgent"; ("urgent", <yesterday>) -> "late"."""
+    if due and due < today and kind != "working":
+        return "late"
+    if due and kind == "todo":
+        kind = "task"  # a to-do with a due date is a task on a deadline (seen: three dated to-dos counted as none)
+    tomorrow = (datetime.date.fromisoformat(today) + datetime.timedelta(days=1)).isoformat()
+    return "urgent" if kind == "task" and due and due <= tomorrow else kind
+
+
 def facts(session, by_id, pipeline, today):
     """(urgent, date, sends) of a session, from its jobs: an Urgent to-do or a task due today or tomorrow; its own
     due, else the earliest coming to-do or step date; how many of its jobs are not sent yet."""
@@ -193,11 +205,11 @@ def facts(session, by_id, pipeline, today):
     urgent, coming = False, []
     for job in open_jobs:
         for t in job.get("todo") or []:
+            if not isinstance(t, dict):
+                continue
             due = t.get("due") or ""
-            # Do now's rule (export_dashboard.kind_by_due): a dated to-do is a task, and a task due today or
-            # tomorrow is urgent.
-            kind = t.get("kind") or "todo"
-            urgent = urgent or kind == "urgent" or (kind in ("task", "todo", "info") and today <= due <= tomorrow)
+            # Do now's own rule (kind_by_due): a to-do Urgent there ranks its session urgent; a late one does not.
+            urgent = urgent or kind_by_due(t.get("kind") or "todo", due, today) == "urgent"
             coming += [due] if due >= today else []
         for step in pipeline_entry(pipeline, job["id"]).get("steps") or []:
             if not step_closed(step):
@@ -724,7 +736,8 @@ def main():
                                    "role"):
         sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # a title may hold a character the console cannot print
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a title may hold a letter outside cp1252
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(env_arg, __file__)
     if args[0] in ("lock", "unlock"):
         wait = None
@@ -775,8 +788,11 @@ def main():
         if len(args) < 3:
             sys.exit("sessions.py set <id|name> key=value ...")
         set_fields(env, data, args[1], args[2:], today)
+    elif not args[1:]:  # no argument: the order as it is, printed; nothing written
+        print("order:", ", ".join(data.get("order") or []) or "auto (the rule alone)")
+        return
     else:
-        data["order"] = [] if args[1:] in ([], ["auto"]) else [find(data, word)["id"] for word in args[1:]]
+        data["order"] = [] if args[1:] == ["auto"] else [find(data, word)["id"] for word in args[1:]]
         print("order:", ", ".join(data["order"]) or "auto (the rule alone)")
     own_transcript(data)
     save(env, data)

@@ -3,8 +3,9 @@
 Every job-search script finds its folders and files through this module, so the scripts are generic and only the
 env file holds one person's names and paths.
 
-Format: KEY=value lines; '#' starts a comment line; values are not quoted. JOB_SEARCH_HOME is the main folder;
-every *_DIR / file value is relative to it unless it is absolute.
+Format: KEY=value lines; '#' starts a comment line; values are not quoted. JOB_SEARCH_HOME is the main folder (empty:
+the env file's folder; relative: from the env file's folder); every *_DIR / file value is relative to it unless it is
+absolute.
 Lookup order: an explicit path, then $JOB_SEARCH_ENV, then the first job-search.env found walking up from the
 current folder, then walking up from the calling script's folder.
 
@@ -13,6 +14,7 @@ current folder, then walking up from the calling script's folder.
     master = env.path("MASTER_RECORD")
 """
 import os
+import re
 import unicodedata
 
 ENV_NAME = "job-search.env"
@@ -62,8 +64,11 @@ class Env(dict):
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
                 self[key.strip()] = value.strip()
-        # The main folder defaults to the env file's own folder, so a moved folder keeps working.
-        self.home = os.path.abspath(self.get("JOB_SEARCH_HOME") or os.path.dirname(file))
+        # The main folder defaults to the env file's own folder, and a relative one is taken from it, never from the
+        # current folder (0.101.0: JOB_SEARCH_HOME=. run from another folder put every path there); an empty or
+        # relative key keeps a moved folder working.
+        here = os.path.dirname(os.path.abspath(file))
+        self.home = os.path.normpath(os.path.join(here, self.get("JOB_SEARCH_HOME") or "."))
 
     def path(self, key, *more):
         """The absolute path for a key (relative values are taken from JOB_SEARCH_HOME)."""
@@ -81,16 +86,23 @@ class Env(dict):
         return self.file_prefixes(name)[0]
 
     def file_prefixes(self, name=None):
-        """[the prefix a new file takes, the one a file built before 0.83.0 took (each word capitalize()d)], once each:
-        a reader finds a file under either, the new first. Example: ["Jane-McDoe", "Jane-Mcdoe"]; ["Jane-Doe"]."""
-        name = name or self.get("PERSON_NAME") or "Candidate"
-        # fold, then what is still not ASCII dropped (0.81.0: a letter outside ASCII's table stayed: "Jiri-Doe" had
-        # an r with a caron).
-        words = fold(name).encode("ascii", "ignore").decode("ascii").split()
-        # A word of mixed case keeps its inner capitals; one in capitals alone is written as before (JANE: Jane).
-        new = "-".join(w.capitalize() if w.isupper() else w[:1].upper() + w[1:] for w in words) or "Candidate"
-        old = "-".join(w.capitalize() for w in words) or "Candidate"
-        return [new] if new == old else [new, old]
+        """[the prefix a new file takes, then each one an older file may have], once each: a reader finds a file under
+        any, the new first. Older: the sharp s as one "s" (before 0.101.0), and each word capitalize()d (before
+        0.83.0). Example: ["Jane-McDoe", "Jane-Mcdoe"]; ["Jane-Doe"]; "Jane Groß" gives ["Jane-Gross", "Jane-Gros"]."""
+        name = str(name or self.get("PERSON_NAME") or "Candidate")
+        # Only here, never in fold: the stored employer keys are made with fold, one "s". In a word of capitals "SS",
+        # so it stays one: "GROß" gives "Gross".
+        sharp = " ".join(re.sub("[ßẞ]", "SS" if re.sub("[ßẞ]", "", w).isupper() else "ss", w) for w in name.split())
+
+        def words(text):
+            # fold, then what is still not ASCII dropped (0.81.0: a letter outside ASCII's table stayed: "Jiri-Doe"
+            # had an r with a caron).
+            return fold(text).encode("ascii", "ignore").decode("ascii").split()
+
+        def own(text):  # a word of mixed case keeps its inner capitals; one in capitals alone: JANE gives Jane
+            return "-".join(w.capitalize() if w.isupper() else w[:1].upper() + w[1:] for w in words(text))
+        forms = (own(sharp), own(name), "-".join(w.capitalize() for w in words(name)))
+        return list(dict.fromkeys(f or "Candidate" for f in forms))
 
 
 ASCII = str.maketrans("ŞşİıĞğÜüÖöÇçÀàÁáÂâÈèÉéÊêÌìÍíÎîÒòÓóÔôÙùÚúÛûÑñÄäËëÏïßÅåØøÆæŁłŃńŚśŹźŻżĆćĘęĄą",

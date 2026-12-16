@@ -45,7 +45,7 @@ python -I records.py apply <file|-> [--session <id>] [--check]
     todo <id> done <n>|all|kind=<kind>|session=<id>                  track.py todo
     step <id> add|done|cancel|set ...                                track.py step
     outcome <id> <kind> <date> [key=value ...]                       track.py outcome
-    login <site> <status> "<note>" [key=value ...]                   logins.py set
+    login <site> <status> ["<note>"] [key=value ...]                 logins.py set
     log <step> <result> ["<note>"] [variant=<name>] [session=<id>]   usage.py log
     question <kind> "<text>" [key=value ...]                         questions.py add; its "<id> -> <jobs>" line
                                                                      is printed
@@ -237,7 +237,16 @@ def load_all(env, loaded=None, st=None, scope="all", faults=None):
             out[kind] = {}
             faults.append(f"{kind}: {said.split(': put it right')[0]}")
         if kind == "logins":  # either version of the file (loginlib): a version 2 file's rows in today's shape
-            out[kind] = loginlib.content(env, out[kind], lambda: live_jobs(st))
+            try:
+                out[kind] = loginlib.content(env, out[kind], lambda: live_jobs(st))
+            except SystemExit as problem:
+                # loginlib's one line (an unknown version, a row that is no object or has no id, one stored id
+                # twice): check names it as any other unreadable record file and goes on.
+                said = problem.code if isinstance(problem.code, str) else ""
+                if faults is None or not said:
+                    raise
+                out[kind] = {}
+                faults.append(f"{kind}: {said.removesuffix(': nothing read')}")
     return out
 
 
@@ -647,7 +656,7 @@ FORMS = {  # an action and its line, as a refusal shows it
     "step": 'step <id> add name="<step>" date=<date> [key=value ...] | step <id> done|cancel|not-held <n> [<date>] | '
             "step <id> answered <n> mail|link|form|portal [<date>] | step <id> set <n> key=value ...",
     "outcome": "outcome <id> rejected|closed|declined|withdrawn <date> [key=value ...]",
-    "login": 'login <site> <status> "<note>" [key=value ...]',
+    "login": 'login <site> <status> ["<note>"] [key=value ...]',
     "log": 'log <step> <result> ["<note>"] [variant=<name>] [session=<id>]',
     "question": 'question fact|job|decision|general "<text>" [key=value ...]',
     "fact": "fact <key>=<value>",
@@ -675,6 +684,7 @@ ASK_ADD = {  # an ask line's kind: the questions.py add line the coordinator run
 DRAFT_KINDS = ("reply", "withdrawal", "application")
 WEAK_FILES = {"technical": "technical.md", "behavioural": "screening.md", "roadmap": "roadmap.md"}
 DONE_KEYS = ("sent", "held", "asked", "open")
+JOB_ID = re.compile(r"[A-Z][0-9A-Za-z]*\d[0-9A-Za-z]*")  # a job id's shape: J3, P1a2b3c4d
 COORDINATORS = "{what}: the coordinator's, a hand-off line applied with --session"
 
 
@@ -683,8 +693,14 @@ def line_fault(words, known):
     row), each status. known: {job id: its tracker rows}. What only the command can judge (a step's number, a key
     it does not take) is that command's own refusal when the line runs."""
     action, a = words[0], words[1:]
+    pay_line = bool(PAY.search(" ".join(words)))
+
+    def shown(word):
+        # A word the fault names: a figure of a line that holds pay is masked, as any pay figure (never its text).
+        return "[private]" if pay_line and re.search(r"\d", word) else repr(no_pay(word)[:30])
+
     if action not in FORMS:
-        return f"no action {action!r}"
+        return f"no action {shown(action)}"
     if "--env" in a:
         return "--env is no argument of a line"
     form = FORMS[action]
@@ -695,7 +711,7 @@ def line_fault(words, known):
             f"no job {job_id} in the tracker"
 
     def status(word):
-        return "" if word in STATUSES else f"no status {word!r}"
+        return "" if word in STATUSES else f"no status {shown(word)}"
 
     def pairs(items, keys=None):
         return all(key and eq and (keys is None or key in keys) for key, eq, _ in (i.partition("=") for i in items))
@@ -706,18 +722,20 @@ def line_fault(words, known):
         if len(a) >= 2 and a[1] in STATUSES and is_over(a[1]) and not job(a[0]):
             return ""
         return form if len(a) < 2 or not pairs(a[3:]) else job(a[0]) or status(a[1])
-    if action == "sent":  # a sent line: its first word after sent is a job of the tracker; the rest is the command's
-        return form if not a or not known.get(a[0]) else job(a[0])
+    if action == "sent":  # a sent line: its first word after sent is a job id; the rest is the command's
+        # 0.101.0: an id the tracker lacks is refused by name ("no job J99 in the tracker") and the file's other lines
+        # run; any other word is prose ("sent yesterday"), as before.
+        return job(a[0]) if a and (known.get(a[0]) or JOB_ID.fullmatch(a[0])) else form
     if action == "signed-in":
         return "" if len(a) == 1 and a[0].strip() else form
     if action == "wait":
         if len(a) < 3 or not a[2].strip() or not pairs(a[3:], ("link", "login", "question")):
             return form
-        return job(a[0]) or ("" if a[1] in rl.WAITING else f"no waiting status {a[1]!r}")
+        return job(a[0]) or ("" if a[1] in rl.WAITING else f"no waiting status {shown(a[1])}")
     if action == "todo":
         if not (len(a) >= 4 and a[1] == "add" and a[3].strip() and pairs(a[4:]) or len(a) == 3 and a[1] == "done"):
             return form
-        return job(a[0]) or ("" if a[1] == "done" or a[2] in TODO_KINDS else f"no to-do kind {a[2]!r}")
+        return job(a[0]) or ("" if a[1] == "done" or a[2] in TODO_KINDS else f"no to-do kind {shown(a[2])}")
     if action == "step":
         right = (len(a) >= 3 and a[1] == "add" and pairs(a[2:])
                  or len(a) in (3, 4) and a[1] in ("done", "cancel", "not-held") and a[2].isdigit()
@@ -729,18 +747,18 @@ def line_fault(words, known):
     if action == "outcome":
         if len(a) < 3 or not ISO_DATE.fullmatch(a[2]) or not pairs(a[3:]):
             return form
-        return job(a[0]) or ("" if a[1] in ENDED_STAGE + ("withdrawn",) else f"no outcome {a[1]!r}")
+        return job(a[0]) or ("" if a[1] in ENDED_STAGE + ("withdrawn",) else f"no outcome {shown(a[1])}")
     if action == "login":
         if len(a) < 2 or not pairs(a[3:]):
             return form
-        return "" if a[1] in rl.vocabulary("logins", "status") else f"no login status {a[1]!r}"
+        return "" if a[1] in rl.vocabulary("logins", "status") else f"no login status {shown(a[1])}"
     if action == "log":
         return "" if len(a) >= 2 else form
     if action == "question":
         if len(a) < 2 or not a[1].strip():
             return form
         if a[0] not in rl.vocabulary("questions", "kind"):
-            return f"no question kind {a[0]!r}"
+            return f"no question kind {shown(a[0])}"
         return next((job(i[4:]) for i in a[2:] if i.startswith("job=") and job(i[4:])), "")
     if action == "fact":
         key, eq, value = (a[0] if len(a) == 1 else "").partition("=")
@@ -960,7 +978,7 @@ class Batch:
             os.makedirs(folder, exist_ok=True)
             for name in WEAK_FILES.values():  # a study session reads all three: a missing one is made empty
                 if not os.path.exists(os.path.join(folder, name)):
-                    open(os.path.join(folder, name), "w", encoding="utf-8").close()
+                    rl.write_file(os.path.join(folder, name), "")
             file = os.path.join(folder, WEAK_FILES[which])
             with open(file, encoding="utf-8-sig", newline="") as fh:
                 had = fh.read()
@@ -1184,9 +1202,11 @@ def main(argv):
         text = views.state(views.Records(env))
         if args[1:]:
             target = os.path.join(env.home, "handoffs", "job-search-coordinator.md")
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text + "\n")
+            try:  # tmp + replace: a cut write leaves the last hand-off whole
+                rl.write_file(target, text + "\n")
+            except OSError as problem:
+                sys.exit(f"state: {target.replace(chr(92), '/')} cannot be written ({type(problem).__name__}): "
+                         "nothing written")
             print(f"ok state -> {target.replace(chr(92), '/')} ({len(text)} characters)")
         else:
             print(text)
@@ -1224,5 +1244,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="replace")  # a cp1252 console and a site named "Workday · Acme"
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console and a site named "Workday · Acme": in full
+        stream.reconfigure(encoding="utf-8", errors="replace")
     main(sys.argv)

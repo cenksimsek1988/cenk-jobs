@@ -89,11 +89,13 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
   page shows it as "with the coordinator"; the dashboard leaves it out.
 - The coordinator finds them with `questions.py list task kind=draft` and ends each with `questions.py close <id>
   done|read|send`, the mail's label changed in the same step (the printed line).
-- The digest: one message per run to the coordinator: one line per `draft` task (id, company, kind), then the
-  counts of what Mail recorded itself. Example: `t-acme-asks-for-slots | Acme | slots`, `recorded: 2 receipts, 1
+- The digest: one message to the coordinator after every mail check, also one that recorded nothing (0.101.0): the
+  line `searches.py mail-done` printed (`mail check: 2026-12-15 recorded; 0 pending`), then one line
+  per `draft` task (id, company, kind), then the counts of what Mail recorded itself. Example: `t-acme-asks-for-slots | Acme | slots`, `recorded: 2 receipts, 1
   rejection, 3 read`.
 - Mail's check: `searches.py mail-query` (its `pending:` ids read by id), and at its end `searches.py mail-done
-  <the day it started> <the ids left unlabelled>` (0.99.0).
+  <the day it started> <the ids left unlabelled>` (0.99.0). Mail renders and publishes no page: the coordinator does,
+  at the digest.
 - Mail reads LinkedIn messages in Chrome: its tabs follow `chrome.md`, "Tabs".
 - Apply's two reads stay Apply's (a code within 15 minutes of its Submit; the confirmation search before a refill);
   Search's alert rows stay Search's.

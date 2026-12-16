@@ -11,13 +11,17 @@ python -I practice.py where [<job>]
 python -I practice.py set project=<folder> [package=<base package>]
     keep them in job-search.env. The folder must exist (the plugin never creates the project); the package is
     lower-case names joined by dots, the person's own (example: io.github.janedoe.practice).
-A job's name becomes the last part of its package: lower-case letters and digits of the name, "j" before a digit
-or a Java keyword. Example: "Acme Corp" -> "acmecorp"; "1st Co" -> "j1stco"; "Final" -> "jfinal".
+A job's name becomes the last part of its package: lower-case letters and digits of the name, accents folded,
+"j" before a digit or a Java keyword; a name with none (another script) is "j" and 8 hex digits of the name, its own
+for each name. Example: "Acme Corp" -> "acmecorp"; "M\u00fcller" -> "muller"; "1st Co" -> "j1stco";
+"Final" -> "jfinal".
 Add --env <job-search.env> anywhere to pick the env file. It writes no record and reads none.
 """
+import hashlib
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
@@ -38,15 +42,28 @@ KEYWORDS = frozenset(
 
 
 def segment(job):
-    """A job's name as the last part of a package: "j" before a digit or a Java keyword. Example: "Acme Corp" ->
-    "acmecorp"; "1st Co" -> "j1stco"; "Final" -> "jfinal"."""
+    """A job's name as the last part of a package: accents folded (jsenv.fold), "j" before a digit or a Java keyword;
+    no letter or digit left: "j" and 8 hex digits of the name (0.101.0: "M\u00fcller" gave "mller", and every name
+    in another script "job", one folder for two employers). Example: "Acme Corp" -> "acmecorp"; "1st Co" -> "j1stco";
+    "Final" -> "jfinal"."""
+    name = re.sub(r"[^a-z0-9]", "", jsenv.fold(job).lower())
+    if not name:
+        key = unicodedata.normalize("NFKC", str(job)).casefold().strip()
+        return "j" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:8] if key else "job"
+    return "j" + name if name[:1].isdigit() or name in KEYWORDS else name
+
+
+def older_segment(job):
+    """The part segment gave before 0.101.0: other letters dropped, not folded; "job" for every name in another
+    script. Example: "M\u00fcller" -> "mller"."""
     name = re.sub(r"[^a-z0-9]", "", str(job).lower())
-    return ("j" + name if name[:1].isdigit() or name in KEYWORDS else name) or "job"
+    return "j" + name if name[:1].isdigit() or name in KEYWORDS else name or "job"
 
 
 def main():
-    if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
-        sys.stdout.reconfigure(encoding="utf-8")  # a folder path is read by the caller: as it is, never a traceback
+    for stream in (sys.stdout, sys.stderr):  # a caller that captures stdout gives no file stream
+        if hasattr(stream, "reconfigure"):  # a folder path is read by the caller: as it is, never a traceback
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     explicit = None
     if "--env" in args:
@@ -72,7 +89,7 @@ def main():
         keys = {"project": "PRACTICE_PROJECT", "package": "PRACTICE_PACKAGE"}
         if "project" in pairs:
             pairs["project"] = os.path.abspath(pairs["project"]).replace("\\", "/")
-        choices.write(env, [(keys[k], v) for k, v in pairs.items()])
+        choices.write(env, [(keys[k], v) for k, v in pairs.items()], who="practice.py set")
         for k, v in pairs.items():
             print(f"{keys[k]}={v}")
         if "project" in pairs and not os.path.isfile(os.path.join(pairs["project"], "pom.xml")):
@@ -92,9 +109,16 @@ def main():
     if not package:
         sys.exit("PRACTICE_PACKAGE is not set: ask the person for the base package (example: "
                  "io.github.janedoe.practice), then: practice.py set package=<base package>")
-    full = f"{package}.{segment(args[1])}"
+    full, older = f"{package}.{segment(args[1])}", f"{package}.{older_segment(args[1])}"
+    under = f"{project}/src/test/java/"
+    if older != full and os.path.isdir(under + older.replace(".", "/")) \
+            and not os.path.isdir(under + full.replace(".", "/")):
+        if older.endswith(".job"):  # several employers shared it: whose tasks they are, the person knows
+            print(f"older tasks, perhaps this employer's: {under}{older.replace('.', '/')}")
+        else:
+            full = older  # the employer's tasks are there already: one folder, never two
     print(f"package: {full}")
-    print(f"folder: {project}/src/test/java/{full.replace('.', '/')}")
+    print(f"folder: {under}{full.replace('.', '/')}")
     print(f"test: {TEST}")
 
 

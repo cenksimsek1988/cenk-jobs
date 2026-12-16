@@ -16,7 +16,7 @@
     },
     "status_open": {"description": "Not sent and not ended (trackerlib.is_open).",
                     "enum": ["found", "pending", "to-apply", "account-needed", "needs-person", "needs-captcha"]},
-    "status_waiting": {"description": "Waits on the person; such a job has waits_on (trackerlib.is_waiting).",
+    "status_waiting": {"description": "Not sent, waits on the person; such a job has waits_on (trackerlib.is_waiting). A sent job that waits stays submitted, with waits_on and its to-do.",
                        "enum": ["account-needed", "needs-person", "needs-captcha"]},
     "status_to_send": {"description": "A fit not sent yet (trackerlib.is_to_send).",
                        "enum": ["pending", "to-apply", "account-needed", "needs-person", "needs-captcha"]},

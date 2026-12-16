@@ -30,6 +30,10 @@ job-description.md in the job's folder: the one APPLICATIONS_DIR/index.json name
 not name) the folder whose overview.md names that job id (run build_app_folders.py first). An existing
 job-description.md is kept unless --force is given. A text under 300 characters is not the posting (a page drawn by
 script gives only its title): it is not saved, so the next run tries again; read it in the browser instead.
+A page that is no longer the posting (a redirect on the same site to an address without the link's own id, or a text
+such as "this job is no longer available") with no JobPosting JSON-LD of 300 characters or more is never saved, with
+--force neither: "<job id> CLOSED: <link> (<why>): nothing saved (the existing job-description.md kept)". --missing
+sends it to no reader: it counts it and names its id. Each file is written to a temp file and replaced.
 A 429 (too many requests) waits 60 s once.
 --start / --end cut a page's text to the posting itself (for pages that carry site menus or sign-in prompts); use
 them with one job id at a time.
@@ -51,7 +55,10 @@ from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview as av  # noqa: E402
+import cascade  # noqa: E402
 import jobstore  # noqa: E402
+import recordlib  # noqa: E402
+import trackerlib  # noqa: E402
 import jsenv  # noqa: E402
 import cli  # noqa: E402
 
@@ -112,17 +119,20 @@ def missing(env, path):
     untracked = [i for i in lacking if i not in tracked and st.job(i) is None]
     readable = [i for i in lacking if i not in untracked and i not in tried
                 and any(not chrome_only(u) and not linkedin(u) for u in lacking[i])]
+    said = io.StringIO()
     if readable:
-        with contextlib.redirect_stdout(io.StringIO()):  # its lines name pages: the run gets ids and counts
+        with contextlib.redirect_stdout(said):  # its lines name pages: the run gets ids and counts
             main(readable + ["--posting", "--env", env.file])
     saved = [i for i in readable if os.path.isfile(posting_file(env, i))]
-    chrome = [i for i in lacking if i not in saved and i not in untracked]
+    closed = [i for i in readable if any(ln.startswith(f"{i} CLOSED: ") for ln in said.getvalue().splitlines())]
+    chrome = [i for i in lacking if i not in saved and i not in untracked and i not in closed]
     texts = os.path.join(os.path.dirname(os.path.abspath(path)), "texts")  # the reader writes each file there
     for job_id in chrome:
         links = lacking[job_id]
         link = next((u for u in links if linkedin(u) or chrome_only(u)), links[0] if links else "no link")
         print(f"chrome | {job_id} | {link} | {os.path.join(texts, job_id + '.txt').replace(os.sep, '/')}")
     print(f"missing: {len(lacking)} postings without a full text: {len(saved)} saved now, {len(chrome)} for Chrome"
+          + (f", {len(closed)} closed ({', '.join(closed)})" if closed else "")
           + (f", {len(untracked)} not in the tracker ({', '.join(untracked)})" if untracked else ""))
 
 
@@ -172,24 +182,72 @@ def get(url, final=None):
             with urllib.request.urlopen(req, timeout=30) as r:
                 if final is not None:
                     final.append(r.geturl())
-                return r.read().decode("utf-8", errors="replace")
+                return decoded(r)
         except urllib.error.HTTPError as problem:
             if problem.code != 429 or attempt == 2:
                 raise
             time.sleep(60)
 
 
+def decoded(answer):
+    """An HTTP answer's text in the charset its Content-Type declares, else UTF-8 (a charset Python does not know:
+    UTF-8). collect_postings.py's get reads through it too. Example: "text/html; charset=iso-8859-1" with the
+    byte 0xFC -> the letter u with its umlaut, never U+FFFD."""
+    raw = answer.read()
+    headers = getattr(answer, "headers", None)
+    charset = headers.get_content_charset() if headers is not None else None
+    try:
+        return raw.decode(charset or "utf-8", errors="replace")
+    except LookupError:
+        return raw.decode("utf-8", errors="replace")
+
+
+# A page that says its posting is gone (F1, 0.101.0): never saved as the posting, never over a kept copy.
+CLOSED_WORDS = re.compile(r"(?i)\b(?:no longer (?:available|accepting|open|active|online)|"
+                          r"(?:position|job|vacancy|role|posting) (?:has been|is|was) (?:filled|closed|removed)|"
+                          r"(?:job|position|posting|page) (?:was )?not found|"
+                          r"(?:this|the) (?:job|position|posting|vacancy|role) (?:is|has) (?:closed|expired)|"
+                          r"(?:posting|job|vacancy) (?:has )?expired)\b")
+# The same words in an open posting: "reviewed until the position is filled", "if the role has been filled we keep your
+# CV", "no longer accepting applications from agencies".
+CONDITION = re.compile(r"(?i)\b(?:until|once|if|when|whenever|after|unless|in case|as soon as)\b[^.!?\n]*$")
+EXCEPT = re.compile(r"(?i)\s*(?:applications|candidates|cvs|resumes)?\s*(?:from|via|by|through)\b")
+NOTICE_PAGE, NOTICE_HEAD = 3000, 1500  # characters: a closed notice fills a short page, or heads a long one
+
+
+def closed_words(text):
+    """The words by which a page says its posting is gone, or "": read on a short page, or in a long one's first lines,
+    never in a condition of an open posting."""
+    for said in CLOSED_WORDS.finditer(text if len(text) <= NOTICE_PAGE else text[:NOTICE_HEAD]):
+        if not CONDITION.search(text[max(0, said.start() - 120):said.start()]) and not EXCEPT.match(text, said.end()):
+            return said.group(0)
+    return ""
+
+
+class Closed(ValueError):
+    """A posting link whose page is no longer the posting: a redirect to another page, or a page that says so."""
+
+
+def moved_away(url, final):
+    """True when the address after redirects, on the same site, no longer names the posting: none of the numbers (3
+    digits or more) of the link's path and query is in it; a link with no number: its last path part is not. What only
+    tracks the click (trackerlib.tracks) names nothing. Example: ".../careers/jobs/4567" -> ".../careers" is moved away;
+    http -> https, a locale, ".../4567/apply" -> ".../4567", a new slug or a job board's link to the employer's own
+    page is not."""
+    if not final or final == url or trackerlib.site_of(url) != trackerlib.site_of(final):
+        return False
+    u = urllib.parse.urlparse(url)
+    path = [urllib.parse.unquote(p).lower() for p in u.path.split("/") if p]
+    query = [v.lower() for k, v in urllib.parse.parse_qsl(u.query) if not trackerlib.tracks(k, v)]
+    names = re.findall(r"\d{3,}", " ".join(path + query)) or [n for n in path[-1:] + query if len(n) >= 2]
+    landed = urllib.parse.unquote(final).lower()
+    return bool(names) and not any(n in landed for n in names)
+
+
 def job_posting_ld(markup):
     """(header, text) from a page's JSON-LD JobPosting, which many career sites carry for search engines (Workday's
-    public pages among them), or None."""
-    for block in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", markup or "", re.S | re.I):
-        data = None
-        for raw in (block.strip(), html.unescape(block.strip())):
-            try:
-                data = json.loads(raw)
-                break
-            except ValueError:
-                continue
+    public pages among them), or None. The blocks as cascade.ld_data reads them (one reader of JSON-LD)."""
+    for data in cascade.ld_data(markup):
         items = data if isinstance(data, list) else (data.get("@graph") or [data]) if isinstance(data, dict) else []
         for item in items:
             if isinstance(item, dict) and "JobPosting" in str(item.get("@type")):
@@ -293,11 +351,18 @@ def fetch(url):
     if "linkedin.com" in host:
         # No logged-out read of LinkedIn (0.50.3; seen 27 Nov: its guest pages answered 429 after ~46 calls).
         raise ValueError("a LinkedIn job: read its text in Chrome (references/sites/linkedin-search.md)")
-    page = page if page is not None else get(url)
+    final = []
+    page = page if page is not None else get(url, final)
     found = job_posting_ld(page)
     if found and len(found[1].strip()) >= MIN_TEXT:
         return found
-    return url, to_text(page)
+    if moved_away(url, final[0] if final else ""):
+        raise Closed(f"the link now leads to {final[0][:80]}")
+    text = to_text(page)
+    said = closed_words(text)
+    if said:
+        raise Closed(f"the page says \"{said}\"")
+    return url, text
 
 
 # A Greenhouse form field's type -> the kind the fit check gives a question (0.62.0). A type not listed is a fact.
@@ -375,8 +440,7 @@ def save_form(folder, job_id, found):
     rows = ",\n".join(" " + dump(q) for q in (asked if isinstance(asked, list) else []))
     parts = [f"{dump(str(k))}: {dump(v)}" for k, v in found.items() if k != "questions"]
     parts.append('"questions": [\n' + rows + "\n]")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("{" + ", ".join(parts) + "}\n")
+    recordlib.write_file(path, "{" + ", ".join(parts) + "}\n")
     return path
 
 
@@ -424,9 +488,9 @@ def main(argv):
     ids = [a for a in args if a not in ("--force", "--posting")]
     if not ids and not options.get("--missing") or ids and options.get("--missing"):
         sys.exit(cli.usage(__doc__, __file__))
-    for stream in (sys.stdout, sys.stderr):  # a link or an id a code page lacks: "?", never a fault
+    for stream in (sys.stdout, sys.stderr):  # UTF-8 on any code page: a company's letter is never "?" or a fault
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if options.get("--missing"):
         return missing(jsenv.load(options.get("--env"), __file__), options["--missing"])
     read_text = None  # --text: the posting as the session read it in Chrome
@@ -496,9 +560,13 @@ def main(argv):
             # No script reads these pages: no call is made, the session reads them in Chrome.
             print(job_id, f"chrome | {links[0]} | {hint}")
             continue
+        closed = []  # the links whose page is no longer the posting (Closed)
         for url in dict.fromkeys(u for u in links if not chrome_only(u)):
             try:
                 got_head, got_body = fetch(url)
+            except Closed as exc:
+                closed.append(f"{url[:80]} ({exc})")
+                continue
             except Exception as exc:  # noqa: BLE001 (any network or format error: try the next link)
                 print(job_id, "could not read", url[:80], "-", type(exc).__name__, str(exc)[:80])
                 continue
@@ -506,6 +574,11 @@ def main(argv):
                 head, body, source = got_head, got_body, url
             if len(body.strip()) >= MIN_TEXT:  # a page built by scripts gives only its title: then the next link
                 break
+        if closed and len(body.strip()) < MIN_TEXT:
+            # The posting is gone: no Chrome line (its page is no posting either), and a kept copy stays as it is.
+            kept = " (the existing " + os.path.basename(target) + " kept)" if os.path.exists(target) else ""
+            print(job_id, f"CLOSED: {'; '.join(closed)}: nothing saved{kept}")
+            continue
         if not body.strip():
             print(job_id, "FAILED: no link gave the posting text")
         elif len(body.strip()) < MIN_TEXT:
@@ -523,8 +596,7 @@ def main(argv):
                 f"- **Source:** {source}\n- **Fetched:** {fetched} ({fetched_how})\n"
                 + (f"- **Posting data:** {head}\n" if head and not head.startswith("http") else "")
                 + f"\n{body}\n")
-        with open(target, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        recordlib.write_file(target, text)  # a temp file and a replace: a kill leaves the old file whole
         print(job_id, "saved", len(body), "chars ->", os.path.basename(folder))
         if posting:
             # The posting's form beside its text (0.62.0): the fit check copies it in place of fetching the board's

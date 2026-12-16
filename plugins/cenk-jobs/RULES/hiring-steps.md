@@ -105,17 +105,19 @@ and is the person's to review:
   gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
 - Search for work with the one query `searches.py mail-query` prints (0.98.0): the three labels left out, `after:`
-  the later of `GMAIL_SINCE` and the day the last completed check started (0.99.0), and any of the keywords, the
+  the later of `GMAIL_SINCE` and the day before the last completed check started (0.99.0; the day before: Gmail
+  reads the date as Pacific time, 0.101.0), and any of the keywords, the
   alert subjects ("job matches", "new vacancies", "new offers", "job alert", "jobs for you"), each saved alert row's
   sender and each login site's domain. Its `pending: <id> ...` line: the mails an earlier check left, whatever their
   date, each read by its id (`get_message`). Every job-search mail without a label since then is handled; a
   Waiting message is followed by its item, and a new reply in its thread comes unlabelled. Example:
   `-from:me -label:"cenk-jobs/Done" -label:"cenk-jobs/Waiting" -label:"cenk-jobs/Read" (interview OR ... OR
-  "job alert" OR from:jobalerts-noreply@linkedin.com OR from:greenhouse.io)`. Seen 1 Dec 2026: two rejections a week
-  old stayed unlabelled; 14 Dec 2026: alerts from senders with no row stayed unread.
+  subject:"job alert" OR from:jobalerts-noreply@linkedin.com OR from:greenhouse.io)`. Seen 1 Dec 2026: two rejections
+  a week old stayed unlabelled; 14 Dec 2026: alerts from senders with no row stayed unread.
 - A completed check: `searches.py mail-done <the day it started> <the ids it left unlabelled>` (0.99.0; Cenk, 15
   Dec 2026: each check starts where the last one ended; the pending set is replaced). Stored in the searches file's
-  `mail` (`last`, `pending`). A check that stopped records nothing: the next one starts from the same day.
+  `mail` (`last`, `at`, `pending`). It prints `pages behind`: both pages are refreshed after every check, also one
+  that recorded nothing (0.101.0; RULES/run.md, "Dashboard"). A check that stopped records nothing: the next one starts from the same day.
 - A job-alert mail from a sender no saved row names: left unread for Search, which adds its row (`searches.py add
   <site> "<query>" alert=yes gmail="from:<sender>"`) and screens its leads in the same run.
 - Gmail's list shows a thread with the label when any of its messages has it; a new reply shows there as unread.

@@ -13,12 +13,13 @@ python -I employer_lookup.py <name> [<name> ...] [--file <search file>] [--recor
     --file: the employers of a search file (collect_postings.py --out). --record: write each finding with its source
     into EMPLOYER_CHECKS (employer.py record) and every lookup into the cache, EMPLOYERS_DIR/public-lookup.json, so no
     employer is looked up twice. --out: the verdicts as JSON for the workflow. --from <dir>: Wikidata's answers from
-    <dir>/<name>.json ({search, entity, labels}) instead of the web, for tests.
+    <dir>/<name>.json ({id, label, description, facts, exact}: facts_of's answer) instead of the web, for tests.
 Wikidata throttled one request a second (three 429s in 30 requests, 15 Nov 2026): the script waits 2 seconds between
 requests and 30 seconds after a 429 and tries again; a second 429 puts the employer at the end of the queue after a
 pause of 60 seconds (--wait <seconds>), at most 5 pauses a run; only then is the rest "undecided: not looked up"
-(seen: one 429 left 29 of 55 employers unlooked). A name holding " | " is printed with " / ". About 3 requests per employer: about
-6 seconds, so about 3 minutes for a run of 30 postings; run it during the search, before the funnel.
+(seen: one 429 left 29 of 55 employers unlooked). Any other HTTP error (403, 503) leaves that employer "undecided: not
+looked up" at once, with no pause. A name holding " | " is printed with " / ". About 3 requests per employer: about 6
+seconds, so about 3 minutes for a run of 30 postings; run it during the search, before the funnel.
 What it reads: the item's industry (P452), country (P17), country of origin (P495), parent (P749) and owner (P127).
 What it finds: defence by the industry or the item's description (arms, defence, military, weapons, munitions),
 a direct tie; a state category's state as the item's country (where it is headquartered) or country of origin
@@ -80,7 +81,9 @@ def ask(params):
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
                 return json.load(r)
         except urllib.error.HTTPError as problem:
-            if problem.code != 429 or attempt == 2:
+            if problem.code != 429:  # a refusal or a fault (403, 503): this employer is not looked up, no pause
+                raise OSError(f"HTTP {problem.code}") from problem
+            if attempt == 2:
                 raise Throttled(f"HTTP {problem.code}") from problem
             time.sleep(30)
         except http.client.HTTPException as problem:  # a cut answer or a bad link: no OSError of its own
@@ -109,7 +112,10 @@ def facts_of(name, from_dir):
             return None
         with open(path, encoding="utf-8-sig") as fh:
             saved = json.load(fh)
-        return saved["id"], saved["label"], saved.get("description", ""), saved.get("facts", {}), saved.get("exact", True)
+        if not (isinstance(saved, dict) and saved.get("id") and "label" in saved):
+            raise ValueError(f"{os.path.basename(path)} holds no id and label")
+        return saved["id"], saved["label"], saved.get("description", ""), saved.get("facts", {}), \
+            saved.get("exact", True)
     base = plain(name)
     hits = ask({"action": "query", "list": "search", "srsearch": f"{base} haswbstatement:P452", "srlimit": 5})
     ids = [h["title"] for h in hits.get("query", {}).get("search", [])]
@@ -119,7 +125,8 @@ def facts_of(name, from_dir):
                  "languages": "en"}).get("entities", {})
     label = lambda e: (e.get("labels", {}).get("en") or {}).get("value", "")  # noqa: E731
     exact = [i for i in ids if plain(label(items.get(i, {}))) == base]
-    starts = [i for i in ids if re.match(re.escape(base) + r"\b", label(items.get(i, {})).lower())]
+    # Read as the base is (accents folded: "Müller" is "muller"), so a prefix match is one by the same rule
+    starts = [i for i in ids if re.match(re.escape(base) + r"\b", el._words(label(items.get(i, {}))))]
     if len(exact) > 1:
         raise Shared(f"{len(exact)} items share the name")
     pick = exact or (starts if len(starts) == 1 else [])
@@ -248,14 +255,18 @@ def main():
     if opts.get("--file"):
         try:
             with open(opts["--file"], encoding="utf-8-sig") as fh:
-                names += [str(c["name"]) for c in json.load(fh).get("companies", []) if c.get("name")]
-        except (OSError, ValueError, AttributeError, TypeError) as problem:
+                companies = json.load(fh).get("companies", [])
+        except (OSError, ValueError, AttributeError) as problem:
             sys.exit(f"--file {opts['--file']}: not a search file ({fault(problem)})")
+        if not isinstance(companies, list):
+            sys.exit(f"--file {opts['--file']}: not a search file (companies is no list)")
+        # A row that is no object is skipped, as employer.py check --file skips it
+        names += [str(c["name"]) for c in companies if isinstance(c, dict) and c.get("name")]
     if not names:
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")  # a name printed as "?" is copied on wrongly
     cache_path = os.path.join(el.employers_dir(env), "public-lookup.json") if el.employers_dir(env) else ""
     cache = {}
     if cache_path and os.path.isfile(cache_path):
@@ -324,12 +335,11 @@ def main():
         out[name]["seconds"] = round(time.monotonic() - start, 1)
         print(" | ".join(str(x).replace(" | ", " / ") for x in (name, out[name]["verdict"], out[name]["why"],
                                                                  out[name].get("item", ""), f"{out[name]['seconds']} s")))
+    import recordlib
     if record and cache_path:
-        import recordlib
         recordlib.write_file(cache_path, json.dumps(cache, ensure_ascii=False, indent=1))
-    if opts.get("--out"):
-        with open(opts["--out"], "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=1)
+    if opts.get("--out"):  # a tmp and a replace: a cut run never leaves half a file the workflow reads
+        recordlib.write_file(opts["--out"], json.dumps(out, ensure_ascii=False, indent=1))
     counts = {}
     for v in out.values():
         counts[v["verdict"]] = counts.get(v["verdict"], 0) + 1

@@ -28,7 +28,8 @@ python -I tune.py score <n> <journal> [<journal> ...] [--recheck]
     until then.
 python -I tune.py winner <n> <candidate> [--apply]
     what the candidate changes: its rows as the saved searches (a saved script row with the same search keeps its id
-    and history; one the candidate lacks is turned off; 0.89.0: a new row's terms are on by auto, and a term the
+    and history; one the candidate lacks is turned off; 0.101.0: a saved LinkedIn row stays as it is, since no round
+    reads LinkedIn, and a row the person turned off stays off, named in one line; 0.89.0: a new row's terms are on by auto, and a term the
     person removed from a row of its source is left out, named in one line), its title rules as SEARCH_RULES (the old
     file kept beside it as .before-tune-<date>.json, once a day; its learned rules carried over, searches.py refine),
     the high fits no tracker job holds, added (track.py add --file) with
@@ -40,8 +41,9 @@ python -I tune.py clean
     itself is left as it is, named in one line.
 Calls: a network call waits 3 s after the last one to its host; a run makes at most 650 Himalayas calls (seen 23 Nov
 2026: refused after about 700), and a refusal stops that source for the round. LinkedIn is never read by a script
-(0.50.3): a candidate's LinkedIn rows are named "not read", and a LinkedIn remote posting counts as unread. Tokens: a fit run's estimate is its employers times the model's cost of one fit check (Sonnet 38k, measured 23
-Nov; Opus 100k; Opus at max effort 225k). The counted model is FIT_MODEL: the screen (Sonnet) checks every job, the
+(0.50.3): a candidate's LinkedIn rows are named "not read", and a LinkedIn remote posting counts as unread. Tokens: a fit run's
+estimate is its employers times the model's cost of one fit check (Sonnet about 60k, choices.py FIT_TOKENS; Opus
+100k; Opus at max effort 225k). The counted model is FIT_MODEL: the screen (Sonnet) checks every job, the
 counted model re-checks the screen's highs (seen 23 Nov: Sonnet graded 44 high, Opus kept 10). A job is one
 employer and title, however many links it has; a posting found by several rows counts for each candidate that holds
 one of them. Add --env <job-search.env> anywhere to pick the env file.
@@ -70,19 +72,18 @@ import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import reposts  # noqa: E402
 import searchterms as stt  # noqa: E402
-from trackerlib import (as_result, companies, expand_row, is_company_shape, job_urls, pay_for, pay_table,  # noqa: E402
-                        terms)
+from trackerlib import as_result, job_urls, link_key, pay_for, pay_table, terms  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 
-FIT_COST = {"sonnet": 38000, "opus": 100000, "opus-max": 225000}
+FIT_COST = {"sonnet": choices.FIT_TOKENS, "opus": 100000, "opus-max": 225000}
 LIMITS = {"himalayas": 650}  # network calls a run, by source
 PACE = {}  # seconds between two calls to one host; others GAP
 GAP = 3.0
 SCREEN = "sonnet"
-KEY_FIELDS = ("source", "board", "query", "place", "mode", "tech", "tag")
+KEY_FIELDS = ("source", "board", "query", "place", "mode", "tech", "tag", "region")
 GRADES = ("high", "normal", "long-shot", "weak")
 WEEKLY = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workable-search")  # as searches.py add
 TABLE = ("candidate", "postings", "jobs", "excluded", "other-language title", "known", "checked", "to check",
@@ -90,18 +91,14 @@ TABLE = ("candidate", "postings", "jobs", "excluded", "other-language title", "k
 
 
 def row_key(row):
-    """One search, however it was saved: its source and what it asks. Example: a LinkedIn row's source, query, place
-    and mode."""
-    return json.dumps({k: str(row.get(k) or "").strip() for k in KEY_FIELDS}, sort_keys=True)
-
-
-def link_key(url):
-    """One job's link however it was copied (as track.py add --file): no scheme, www, fragment or trailing slash,
-    lower case; a LinkedIn job link also without its query."""
-    u = str(url or "").split("#")[0].strip()
-    if re.search(r"(?i)^https?://([a-z0-9-]+\.)*linkedin\.com/jobs/view/", u):
-        u = u.split("?")[0]
-    return re.sub(r"^https?://(www\.)?", "", u.rstrip("/").lower())
+    """One search, however it was saved: its source and what it asks, case and spacing aside, its terms in any order.
+    Example: a LinkedIn row's source, query, place and mode; "Rust Engineer,go developer" is "go developer, rust
+    engineer"."""
+    def norm(k):
+        if k == "query":
+            return ", ".join(sorted({stt.key(t) for t in terms(row.get(k))}))
+        return " ".join(str(row.get(k) or "").split()).casefold()
+    return json.dumps({k: norm(k) for k in KEY_FIELDS}, sort_keys=True)
 
 
 def family(url):
@@ -488,7 +485,8 @@ def read_round(run, ctx, cands, offline):
 def compile_rules(raw):
     """A candidate's title rules as collect_postings.py reads a SEARCH_RULES file."""
     try:
-        return {k: re.compile(cp.rule_text(raw[k]), re.I) for k in cp.RULE_KEYS if raw.get(k) and cp.rule_text(raw[k])}
+        return {k: re.compile(stt.rule_text(raw[k]), re.I) for k in cp.RULE_KEYS
+                if raw.get(k) and stt.rule_text(raw[k])}
     except (TypeError, AttributeError, re.error) as problem:
         sys.exit(f"a candidate's rules: not readable as title rules: {problem}")
 
@@ -596,9 +594,8 @@ def round_cmd(env, n, offline):
         sys.exit("every candidate needs its own name")
     ctx = Context(env, run)
     pool = read_round(run, ctx, spec["candidates"], offline)
-    with open(run.file(f"pool-{n}.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
-        for p in pool.values():
-            fh.write(json.dumps(p, ensure_ascii=False) + "\n")
+    recordlib.write_file(run.file(f"pool-{n}.jsonl"), "".join(json.dumps(p, ensure_ascii=False) + "\n"
+                                                              for p in pool.values()))
     found = {c["name"]: run_candidate(c, pool, ctx) for c in spec["candidates"]}
     print(f"round {n}: {len(pool)} postings in the window from {run.data['window_start']}; calls so far "
           + (", ".join(f"{k} {v}" for k, v in sorted(run.data["calls"].items())) or "none"))
@@ -771,6 +768,12 @@ def score_cmd(env, n, journals, recheck):
     print(f"re-check due: tune.py fit {n} --recheck" if due and not stuck else best_line(run))
 
 
+def tuned_off(row):
+    """True when winner turned the row off, by the note it writes then (its day the row's "off" day); any other "off"
+    is the person's (searches.py every <id> off)."""
+    return f"off: tune-search {row.get('off')}" in str(row.get("note") or "")
+
+
 def winner_cmd(env, n, name, apply):
     run = Run.latest(env)
     spec = read_json(run.file(f"round-{n}.json")) or {}
@@ -780,6 +783,9 @@ def winner_cmd(env, n, name, apply):
     today = datetime.date.today().isoformat()
     data, base = recordlib.load_or_exit(env, "searches", {
         "_about": "Saved searches: read from alert emails, or checked on a schedule (searches.py).", "searches": []})
+    if not isinstance(data.get("searches"), list) or not all(isinstance(r, dict) for r in data["searches"]):
+        sys.exit(f'{recordlib.shown(env, recordlib.path(env, "searches"))}: not saved searches (a JSON object with a '
+                 '"searches" list of rows)')
     rows = data["searches"]
     saved = collections.defaultdict(list)  # a search saved twice: every copy follows the winner
     for r in rows:
@@ -792,8 +798,19 @@ def winner_cmd(env, n, name, apply):
     for r in kept:
         want[row_key(r)] = r
     add = [k for k in want if k not in saved]
-    off = [r for k, rs in saved.items() if k not in want for r in rs if not r.get("off")]
-    back = [r for k in want for r in saved.get(k, []) if r.get("off")]
+    # No round reads LinkedIn, so a candidate without a LinkedIn row says nothing against it: left as it is.
+    off = [r for k, rs in saved.items() if k not in want for r in rs
+           if not r.get("off") and r.get("source") != "linkedin"]
+    rest = [r for k in want for r in saved.get(k, []) if r.get("off")]
+    back = [r for r in rest if tuned_off(r) and r.get("source") != "linkedin"]
+    for r in rest:
+        if not tuned_off(r):
+            print(f"stays off: search {r.get('id')} {r.get('site') or r['source']}: turned off by the person "
+                  f"{r['off']} (searches.py every {r.get('id')} <days> turns it on)")
+    for r in rows:  # before 0.101.0 a winner turned LinkedIn rows off; no round can say whether they are worth reading
+        if r.get("source") == "linkedin" and r.get("off") and tuned_off(r):
+            print(f"stays off: search {r.get('id')} {r.get('site') or 'linkedin'}: turned off by a tune run "
+                  f"{r['off']}, and no round reads LinkedIn (searches.py every {r.get('id')} <days> turns it on)")
     ctx, pool = Context(env, run), load_pool(run, n)
     ctx.group(pool.values())  # the jobs grouped once, over the whole pool (job_of)
     found = found_sets(run, n)[name][0]
@@ -808,8 +825,7 @@ def winner_cmd(env, n, name, apply):
             # The posting the fit check read holds the result: it goes in, so the result attaches by its id.
             new_highs.append(next((p for p in posts if run.model in ctx.results.get(p["id"], {})),
                                   next((p for p in posts if SCREEN in ctx.results.get(p["id"], {})), posts[0])))
-    rules_path = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply",
-                                                                                       "search-rules.json")
+    rules_path = stt.rules_path(env)
     print(f"winner {name} (round {n}): {len(want)} rows: {len(want) - len(add)} saved already ({len(back)} turned on "
           f"again), {len(add)} new; {len(off)} saved script rows turned off; title rules "
           + ("kept" if cand.get("rules") is None else f"replaced ({rules_path.replace(os.sep, '/')})")
@@ -833,18 +849,31 @@ def winner_cmd(env, n, name, apply):
         r["note"] = "; ".join(x for x in (r.get("note"), f"off: tune-search {today}") if x)
     for r in back:
         r.pop("off", None)
-    recordlib.save(env, "searches", data, base, "tune.py", indent=1)
-    print(f"saved searches: {len(add)} added, {len(off)} turned off, {len(back)} turned on again")
+    rules, backup = None, f"{os.path.splitext(rules_path)[0]}.before-tune-{today}.json"
     if cand.get("rules") is not None:
         compile_rules(cand["rules"])
-        backup = f"{os.path.splitext(rules_path)[0]}.before-tune-{today}.json"
         try:  # 0.89.0: the learned title rules carried over (searchterms.carried); an unreadable file has none
-            old = stt.read_rules(env)[0]
+            old, _, rules_base = stt.read_rules(env)
         except stt.Fault:
-            old = None
-        if os.path.isfile(rules_path) and not os.path.isfile(backup):  # a second --apply keeps the person's own
-            shutil.copyfile(rules_path, backup)
-        write_json(rules_path, stt.carried(old, cand["rules"]))
+            old, rules_base = None, recordlib.fingerprint(rules_path)
+        rules = stt.carried(old, cand["rules"])
+        compile_rules(rules)  # the merged file too, before anything is written
+    # One write: the searches file's check and the title rules' under both locks; a refused one (STALE, exit 3)
+    # leaves neither written.
+    with recordlib.locked(env, recordlib.path(env, "searches"), *([rules_path] if rules is not None else [])):
+        if rules is not None:
+            stt.rules_unmoved(env, rules_path, rules_base)
+        recordlib.save(env, "searches", data, base, "tune.py", indent=1)
+        if rules is not None:
+            before = recordlib.read_raw(rules_path)
+            if before is not None and not os.path.isfile(backup):  # a second --apply keeps the person's own
+                try:  # byte for byte: "utf-8" keeps a BOM as its character
+                    recordlib.write_file(backup, before.decode("utf-8"))
+                except UnicodeDecodeError:  # not UTF-8 (unreadable as rules): its bytes as they are
+                    shutil.copyfile(rules_path, backup)
+            write_json(rules_path, rules)
+    print(f"saved searches: {len(add)} added, {len(off)} turned off, {len(back)} turned on again")
+    if rules is not None:
         print(f"title rules: {rules_path.replace(os.sep, '/')} (the old file beside it, .before-tune-{today}.json)")
     if new_highs:
         path = run.file("new-high-fits.json")
@@ -857,14 +886,14 @@ def winner_cmd(env, n, name, apply):
         # Their own results alone, the counted model's first, as one journal: sync attaches them by job id and
         # touches no other employer (a whole run's journals would re-apply other results and checks).
         journal = run.file("new-high-fits.jsonl")
-        with open(journal, "w", encoding="utf-8", newline="\n") as fh:
-            for i, (employer, posts) in enumerate(by_employer.items()):
-                fits = [ctx.results[p["id"]].get(run.model) or ctx.results[p["id"]][SCREEN] for p in posts]
-                fh.write(json.dumps({"type": "started", "agentId": f"tune{i}", "label": "prep-fit:" + employer})
-                         + "\n")
-                fh.write(json.dumps({"type": "result", "agentId": f"tune{i}", "result": {"company": employer,
-                                                                                         "jobs": fits}},
-                                    ensure_ascii=False) + "\n")
+        lines = []
+        for i, (employer, posts) in enumerate(by_employer.items()):
+            fits = [ctx.results[p["id"]].get(run.model) or ctx.results[p["id"]][SCREEN] for p in posts]
+            lines.append(json.dumps({"type": "started", "agentId": f"tune{i}", "label": "prep-fit:" + employer}))
+            lines.append(json.dumps({"type": "result", "agentId": f"tune{i}", "result": {"company": employer,
+                                                                                     "jobs": fits}},
+                                    ensure_ascii=False))
+        recordlib.write_file(journal, "".join(line + "\n" for line in lines))
         company_shape = jobstore.open(env).company_shape  # a second read of the tracker, as before
         steps = [["add", "--file", path]]
         if company_shape:
@@ -922,12 +951,18 @@ def main():
         del args[i:i + 2]
     if not args or args[0] not in ("start", "round", "fit", "score", "winner", "clean"):
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    for stream in (sys.stdout, sys.stderr):  # a posting's title or employer in any letter, on any code page
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(env_arg, __file__)
     cmd, rest = args[0], args[1:]
     flags = [a for a in rest if a.startswith("--")]
     plain = [a for a in rest if not a.startswith("--")]
+    takes = {"start": ("--days",), "round": ("--offline",), "fit": ("--recheck",), "score": ("--recheck",),
+             "winner": ("--apply",), "clean": ()}[cmd]
+    unknown = [a for a in flags if a not in takes]
+    if unknown:  # a typo never runs another command (--rechek was a screen fit run, its estimate spent)
+        sys.exit(f"unknown option {unknown[0]} for {cmd}: tune.py --help lists them")
     if cmd == "start":
         days = 7
         if "--days" in rest:
@@ -941,6 +976,8 @@ def main():
     if not plain or not plain[0].isdigit():
         sys.exit(f"{cmd} takes the round's number first")
     n = int(plain[0])
+    if len(plain) > {"round": 1, "fit": 1, "winner": 2}.get(cmd, len(plain)):
+        sys.exit(f"unknown argument {plain[{'winner': 2}.get(cmd, 1)]!r} for {cmd}: tune.py --help lists them")
     if cmd == "round":
         round_cmd(env, n, "--offline" in flags)
     elif cmd == "fit":

@@ -33,8 +33,8 @@ Steps, always in this order, each doing nothing when nothing of its kind is left
 An empty list named under log is one line too (its value []), so the record can be rebuilt from the three.
 Before the first write, the planned record is read by every reader careerlib has for schema 2 (answer_entries,
 answers_given, bullets, never_claims, counts, every part): a place one refuses refuses --apply, nothing written.
-Each file is synced before the next step. A STALE stop after the marker removes this run's marker. When
-recordlib.save fails after it replaced the record (its change-log row), the record on disk decides the line.
+Each file is synced before the next step. A STALE stop after the marker removes this run's marker. A record, archive
+file or log line that no file can take (a lone surrogate) refuses --apply before the backup, nothing written.
 
 The migration file: templates/career-migrate.json, then the person's career-migrate.json beside the record (its
 lists added after the template's). Shape: {"version": 1, "log": [], "archive": [], "fact_holders": [],
@@ -660,7 +660,7 @@ def main(env, apply=False, steps_arg=None):
     """career_view.py migrate. Returns the exit code; every line it prints holds counts, key names and paths."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         return run(env, apply, steps_arg)
     except Fault as fault:
@@ -788,6 +788,15 @@ def run(env, apply, steps_arg):
     if wrong:
         raise Fault(f"refused: {len(wrong)} places of the record would not pass career.schema.json at schema 2 "
                     f"({names(wrong)}): nothing written")
+    # Every text this run writes encodes (a lone surrogate, as JSON's escape, in any key): refused before the first.
+    for where, text in [(shown(path), text_after)] + [
+            (f"its archived key {key}", json.dumps(value, ensure_ascii=False)) for key, value in archives] + [
+            (f"its log line of {line['path']}", json.dumps(line, ensure_ascii=False)) for line in lines]:
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as problem:
+            raise Fault(f"refused: {where} holds a text no file can take (UnicodeEncodeError: {problem.reason}): "
+                        "put it right first: nothing written") from None
     written, own_marker = [], False
     backup = None
 
@@ -890,23 +899,20 @@ def run(env, apply, steps_arg):
             written.append(f"{len(todo)} lines in {shown(log)}")
     except (OSError, ValueError) as problem:
         stop("the log", problem)
-    # 5. The record, through recordlib (a moved base is STALE), then the marker goes. What the file on disk holds
-    # decides the line: recordlib.save may fail after it replaced the record (its change-log row).
+    # 5. The record, through recordlib (a moved base is STALE), then the marker goes. recordlib.save never fails
+    # after its replace (a change-log row it cannot write is its own stderr line).
     refuse_if_moved()
-    failed = None
     try:
         recordlib.save(env, "career", new, base, "career_view.py migrate", ["meta"])
-    except (OSError, ValueError, SystemExit) as problem:
-        failed = problem
-        if recordlib.fingerprint(path) != sha(text_after):
-            if isinstance(problem, SystemExit):
-                if recordlib.fingerprint(path) != base:
-                    drop_own_marker()
-                else:
-                    print(f"written: {', '.join(written)}; not written: the record, as it was; the backup: "
-                          f"{shown(backup)}", file=sys.stderr)
-                raise
-            stop("the record", problem)
+    except SystemExit:
+        if recordlib.fingerprint(path) != base:
+            drop_own_marker()
+        else:
+            print(f"written: {', '.join(written)}; not written: the record, as it was; the backup: "
+                  f"{shown(backup)}", file=sys.stderr)
+        raise
+    except (OSError, ValueError) as problem:
+        stop("the record", problem)
     try:
         os.remove(marker_path)
     except OSError:
@@ -918,9 +924,4 @@ def run(env, apply, steps_arg):
     print(check_line)
     print("wrote: " + ", ".join([shown(backup)] + [shown(f) for f in files]
                                 + ([f"{len(lines)} lines in {shown(log)}"] if lines else []) + [shown(path)]))
-    if failed is not None:
-        name = type(failed).__name__ + (f" {failed.strerror}" if getattr(failed, "strerror", None) else "")
-        print(f"the record is migrated; not written: its row in the change log ({name}); marker removed",
-              file=sys.stderr)
-        return 1
     return 0

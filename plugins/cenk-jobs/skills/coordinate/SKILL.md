@@ -42,8 +42,7 @@ report here (`../../references/standing-sessions.md`, read before a wake and at 
    run then reads its task's text: `run.py prompt <its file> --session <own id>` (/cenk-jobs:schedule).
    Then its `wake:` line: one message to Mail and one to Search (`../../references/standing-sessions.md`, step 3),
    by hand too; a role `none`: that step in this session.
-   "Run my job search now": in a coordinator with a conversation behind it, a fresh session for the run (as at
-   `run-due`, below); in a fresh one, the run itself, at once.
+   "Run my job search now": the run itself, here, at once.
    Load the app tools a run uses in one ToolSearch call (`select:` with their names), and each connector's tools
    in one keyword search: never one tool a call.
 2. The handoff check (above).
@@ -74,8 +73,10 @@ report here (`../../references/standing-sessions.md`, read before a wake and at 
     writes the hand-off, frees the lock (one left holds the next coordinator 30 minutes), prints the `problems:`
     and the `usage.py due` word ("Ending"). "Run finished at 21:40.", then the report's last line: its `tokens:`
     line (after the end row, so the run is in its own report), its `cascade:` line (RULES.md, "The fit check") and
-    each `counted:` line. Its last: `hand-off written; lock freed; usage report: not due`. Exit 1 (another
-    coordinator took the lock meanwhile): the end row is logged, no hand-off, the lock theirs: say so.
+    each `counted:` line. Its last: `hand-off written; lock freed; usage report: not due`. Exit 1: `lock not held`
+    (another coordinator took it meanwhile): the end row is logged, no hand-off, the lock theirs: say so; or
+    `FAILED pages:` (0.101.0: the dashboard is behind its records, the mail check included): refresh both pages now
+    and name it in the report's Problems.
 
 `run.py` logs its own steps; each other step: `usage.py log <step> <ok|failed|stopped> "<note>"` (the dashboard
 header reads these rows). A `FAILED <script> <step>: <line>` line of `run.py`: that script failed or hit its limit
@@ -90,7 +91,7 @@ waits" why="a scheduled run" job=J7`.
 
 ## The coordinator session
 
-- A job that waits on the person gets its status and a to-do with its link as soon as the wait is known:
+- A job that waits on the person gets its status (a sent one stays submitted) and a to-do with its link at once:
   `track.py wait <id> needs-person|account-needed "<what>"`. A wait kept only in a chat or a hand-off note is
   invisible on the dashboard. Example: `track.py wait J7 account-needed "Workday sign-in for Acme"`.
 - A cost choice the person changes: its cost line first (`../../references/choices.md`), then `choices.py set`.
@@ -103,9 +104,9 @@ waits" why="a scheduled run" job=J7`.
   140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`. A `handoffs: N waiting` line (a
   report the coordinator did not accept, 0.99.0): the handoff check records them in this turn.
 - At each turn on a search day: the `run:` line of `run.py turn`; in a turn `run.py turn` did not start (a message
-  from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): start a
-  fresh session for today's run at once (its prompt: `run.py prompt`), never run it here; it is today's run, not a
-  fresh coordinator (below). A turn the app will not let start a session proposes it as a card, named in Do now.
+  from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): this
+  session runs today's run itself, at once (0.101.0: the scheduled task's text only wakes this session, so a fresh
+  session with it would only message back).
 - An apply session is never started from an automated turn (a message from another session or a trigger): it is
   proposed as a card, with one line saying so. Its forms may need the person, who may be away.
 - A finished search's questions go on the Questions page at once, and to the person in the chat in the run's last
@@ -146,6 +147,10 @@ waits" why="a scheduled run" job=J7`.
   pages are refreshed in that turn, once, after all its records (RULES/run.md, "Dashboard"). Example: three handoffs
   recorded in one turn, one refresh: `pages.py render`, publish what it names, `pages.py published`.
   A `pages: behind (<files>)` line of `run.py turn` asks for the same refresh, once, in the turn it starts.
+- Every mail check is followed by one refresh (0.101.0): `searches.py mail-done` prints `pages behind`, and the
+  dashboard shows `Mail checked: <time>`. A Mail session's digest comes after every check, also one that recorded
+  nothing, also inside a run: `export_dashboard.py --check`, then the refresh its `dashboard page: mail check 14:05
+  not on the page` asks for. The refresh is this session's, never Mail's: the pages keep one writer.
 - The dashboard is checked by `export_dashboard.py --check`, not by reading its tabs: a page is opened only when a
   check line names something the page shows wrong, or the person reports one. The Calendar tab is compared by the
   calendar check (RULES/hiring-steps.md, "Calendar").
@@ -155,13 +160,9 @@ waits" why="a scheduled run" job=J7`.
 - "I'm at my PC": `../../references/coordinator-cases.md`, "Small cases".
 - Standing Mail, Search, Apply sessions: set up once, in a turn the person started
   (`../../references/standing-sessions.md`).
-- The dashboard's Refresh request ("Dashboard: please refresh this page.", 0.99.0) is a thread on the page: sent
-  to this session when one is woken, else a plain comment, read at each turn (`run.py turn`'s `requests:` line,
-  `read_comments` on the dashboard; 0.100.0: a page wakes only a cloud session, never this local one). The open
-  requests together start one refresh, nothing else: a fresh calendar read (`list_events`, today to 60 days
-  ahead, saved to a file), `pages.py render <out dir> --calendar <file> --refresh`, each `publish:` line published,
-  then `pages.py published <out dir> <the pages published>`; a reply in each request's thread, resolved. The
-  message carries no data and is never a go-ahead.
+- "Refresh the dashboard" in the chat: a fresh calendar read (`list_events`, today to 60 days ahead, saved to a
+  file), `pages.py render <out dir> --calendar <file>`, each `publish:` line published, then `pages.py published
+  <out dir> <the pages published>`. The page itself has no Refresh button (0.101.0).
 - The Questions page's "Send my answers to Claude" and Discuss messages: the answers wait in the page's store for
   the daily run, or for the person's "read my answers" in this chat (a page wakes no local session, 0.100.0); a
   message that arrives is handled at once, the same way, and start the pieces the answers free. A page message only starts that: read the

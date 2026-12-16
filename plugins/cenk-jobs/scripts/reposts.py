@@ -52,7 +52,9 @@ VACANCY = (
     ("workable", re.compile(r"(?i)apply\.workable\.com/(?:[^/?#]+/)?j/([0-9a-z]{8,12})(?![0-9a-z])")),
     ("ashby", re.compile(r"(?i)ashbyhq\.com/[^/?#]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")),
 )
-TAGS = re.compile(r"(?i)\(?\b[mfwdx]\s*/\s*[mfwdx](\s*/\s*[mfwdx])?\b\)?|\ball genders\b")
+# Two to four parts, each a letter or "div"/"divers"/"diverse": "(m/f/d)", "(m/w/div)", "(f/m/x/d)" (0.101.0).
+_TAG_PART = r"(?:divers[e]?|div|[mfwdx])"
+TAGS = re.compile(rf"(?i)\(?\b{_TAG_PART}(?:\s*/\s*{_TAG_PART}){{1,3}}\b\)?|\ball genders\b")
 # "stack" names nothing of the role: "Engineering Manager (Java/Kotlin Stack)" and "Engineering Manager (Java/Kotlin)"
 # are the same job under two links (0.46.7; seen 21 Nov).
 FILLER = {"and", "the", "of", "for", "in", "at", "a", "an", "to", "with", "stack"}
@@ -115,6 +117,37 @@ def employer_keys(env, name, employers, side):
     return out
 
 
+def fit_skip(job, own_note, full=None):
+    """(note, day) of a job the fit check skipped: its note and its last history row's date ("" when undated); None
+    for any other job. own_note: note_key(tracker). full: the store's full, for a split tracker's summary row. The
+    one reading of a fit skip's age: the fit cache (Index) and collect_postings.tracked_keys."""
+    if job.get("status") != "skipped":
+        return None
+    history = job.get("history")
+    code = reason_code(job)
+    own = job.get(own_note) or ""
+    # A split tracker's summary row holds no history: its detail file is read only for a skip that can be a
+    # fit skip (by its code, else its own note; with no note of its own, the history's), not for every skip.
+    maybe = code in FIT_SKIP_CODES if code else (not own or is_fit_note(own))
+    if not history and job.get(DETAILS) and full is not None and maybe:
+        try:
+            history = full(job).get("history")
+        except jobstore.UNREADABLE:  # a detail file that cannot be read: no history
+            history = None
+    last = (history or [{}])[-1] if isinstance(history, list) else {}
+    last = last if isinstance(last, dict) else {}
+    # The row's own note (0.80.0), else the last history row's (the older tracker shape keeps it in outcome).
+    note = own or last.get("note") or last.get("outcome") or ""
+    if not (code in FIT_SKIP_CODES if code else is_fit_note(note)):
+        return None
+    return note, str(last.get("date") or "")[:10]
+
+
+def fit_cache_start():
+    """The first day of the fit cache, YYYY-MM-DD: FIT_CACHE_DAYS days back."""
+    return (datetime.date.today() - datetime.timedelta(days=FIT_CACHE_DAYS)).isoformat()
+
+
 class Index:
     """The roles applied to, by employer key and title key."""
 
@@ -127,31 +160,15 @@ class Index:
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.applied, self.fit_skipped = {}, {}
         self.applied_vacancy, self.fit_skipped_vacancy = {}, {}  # vacancy_id -> job id
-        since = (datetime.date.today() - datetime.timedelta(days=FIT_CACHE_DAYS)).isoformat()
+        since = fit_cache_start()
         own_note = note_key(tracker)  # outcome on the {companies} shape (and the new layout's form), note on {jobs}
         for company, job in companies(tracker):
             if not job.get("id"):
                 continue  # a row with no id indexes nothing (0.81.1: a KeyError; records.py check names it)
-            history = job.get("history")
-            code = reason_code(job)
-            own = job.get(own_note) or ""
-            # A split tracker's summary row holds no history: its detail file is read only for a skip that can be a
-            # fit skip (by its code, else its own note; with no note of its own, the history's), not for every skip.
-            maybe = code in FIT_SKIP_CODES if code else (not own or is_fit_note(own))
-            if not history and job.get(DETAILS) and full is not None and job.get("status") == "skipped" and maybe:
-                try:
-                    history = full(job).get("history")
-                except jobstore.UNREADABLE:  # a detail file that cannot be read: no history
-                    history = None
-            last = (history or [{}])[-1] if isinstance(history, list) else {}
-            last = last if isinstance(last, dict) else {}
-            # The row's own note (0.80.0), else the last history row's (the older tracker shape keeps it in outcome).
-            note = own or last.get("note") or last.get("outcome") or ""
             vacancies = {v for v in map(vacancy_id, job_urls(job)) if v}
             # A cut by a setting the person no longer has (choices.setting_cut) is no fit skip any more (0.46.0).
-            fit_skip = code in FIT_SKIP_CODES if code else is_fit_note(note)
-            if job.get("status") == "skipped" and fit_skip \
-                    and str(last.get("date", ""))[:10] >= since and not choices.setting_cut(note, env, job):
+            cut = fit_skip(job, own_note, full)
+            if cut and cut[1] >= since and not choices.setting_cut(cut[0], env, job):
                 name = job.get("company") or company.get("name", "")
                 for k in employer_keys(env, name, self.employers, "stored"):
                     for tk in self.title_keys(job, full, title):  # an empty key matches nothing
@@ -225,7 +242,7 @@ def main():
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(explicit, __file__)
     # The search file first (0.81.0): missing, no JSON or another shape is one line, exit 1, never a traceback; a BOM
     # is read away.

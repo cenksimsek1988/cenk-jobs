@@ -106,18 +106,18 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()[:12]
 
 
-def write(path, data, where=None):
+def write(path, data, where=None, sweep=False):
     """Write data whole through a tmp file and a replace; a file already holding the same bytes is left as it is. A
     write or a replace that fails leaves no tmp file. where: the file's name in a fault line (default its own name,
-    never the full path)."""
+    never the full path). sweep: write_raw's; off by default (0.101.0): its callers (the migration, move_folders,
+    convert) hold no record lock, so another writer's tmp file there may be in use."""
     raw = utf8(text(data), where or os.path.basename(path))
     try:
-        with open(path, "rb") as fh:
-            if fh.read() == raw:
-                return raw
+        if read_bytes(path) == raw:
+            return raw
     except FileNotFoundError:
         pass
-    return write_raw(path, raw)
+    return write_raw(path, raw, sweep)
 
 
 BARE_TMP_AGE = 60  # seconds: a bare <file>.tmp this old is a killed writer's (before 0.81.0), not a write this moment
@@ -209,10 +209,6 @@ def prep_path(records, job_id):
 
 
 # --- reading ----------------------------------------------------------------------------------------------------------
-def _objects(value):
-    return isinstance(value, dict) and all(isinstance(v, dict) for v in value.values())
-
-
 def jobs_fault(data, shown):
     """The one line for a jobs.json of another shape; "" for this plugin's."""
     other = f"{shown} is not this plugin's jobs file (version {VERSION} with jobs): move it away"
@@ -304,8 +300,11 @@ def rows_fault(data, shown):
                 if not fault and any(not isinstance(s, dict) for s in process.get("steps") or []):
                     fault = f"{what} {job_id} process: a step is no object"
             if fault:
-                return f"{shown}: {fault}: put the row right (records.py check names it)"
+                return f"{shown}: {fault}{ROW_FIX}"
     return ""
+
+
+ROW_FIX = ": put the row right (records.py check names it)"
 
 
 def prep_fault(data, job_id):
@@ -594,7 +593,6 @@ def split_one(job_id, employer, job):
 # --- the added codes (0.80.0, the migration: design 15's 4.1, last paragraph), each beside what it reads --------------
 WEAK_NOTE = trackerlib.WEAK_FIT  # track.py reopen --weak reads such a note's words: it gets no code
 STATUS_CODE = {"closed": "posting-closed", "declined": "person-declined", "failed": "failed"}
-CODE_KEYS = ("reason", "platform_key", "mode_key", "cv_variant")
 # Per code: the value that says "no match" (counted apart in the report).
 NO_MATCH = {"reason": "other", "platform_key": "other", "mode_key": "unknown", "cv_variant": "other"}
 
@@ -876,13 +874,15 @@ def prep_bytes(records, job_id, content):
     """(path, raw bytes to write or None, prep_hash, note) of a job's prep file. A file whose content is this one (its
     canonical text: another indent or key order is the same content) is left as it is, with its bytes' hash, as
     write_detail leaves a detail file; so a row whose prep did not change keeps its hash, and a write cut short is
-    healed by the next. note: one line when the file there is no JSON (it is written anew), else ""."""
+    healed by the next. note: one line when the file there is no JSON (it is written anew), else "". A file that
+    cannot be read (held by another program past read_bytes' second) ends in one line, before any file is written."""
     path = prep_path(records, job_id)
     try:
-        with open(path, "rb") as fh:
-            held = fh.read()
+        held = read_bytes(path)
     except FileNotFoundError:
         held = None
+    except OSError as problem:
+        raise SystemExit(f"{prep_rel(job_id)} cannot be read: {type(problem).__name__}: nothing written")
     note = ""
     if held is not None:
         try:
@@ -1037,6 +1037,14 @@ def cut_line(ids):
                 f"cut command again, or records.py prep {ids[0]} keep (records.py check)")
     return (f"{', '.join(ids)}: their prep files hold a change their rows lack (a write cut short, or a hand edit): "
             "run the cut command again, or records.py prep <id> keep for each (records.py check)")
+
+
+def kept_line(ids):
+    """The refusal of a take-back whose prep file the sweep kept, its content not the archive line's (0.101.0), after
+    "REFUSED: apply/jobs.json: ". Example: "J7: prep/J7.json not the archive line's prep (records.py archive kept the
+    file): move it away to take the job back with its archived prep; nothing written"."""
+    return (f"{', '.join(ids)}: {', '.join(prep_rel(i) for i in ids)} not the archive line's prep (records.py archive "
+            "kept the file): move it away to take the job back with its archived prep; nothing written")
 
 
 # --- the archive (0.78.0): ended jobs out of jobs.json ----------------------------------------------------------------
@@ -1200,7 +1208,7 @@ def read_month_raw(records, month):
     out = []
     for n, part in enumerate(raw.split(b"\n"), 1):
         try:
-            text_line = part.decode("utf-8")
+            text_line = part.decode("utf-8-sig" if n == 1 else "utf-8")  # a BOM an editor added (0.101.0)
         except UnicodeDecodeError:
             raise SystemExit(f"{rel} line {n} is no valid JSON (not UTF-8 text): put it right from its last good copy")
         if not text_line.strip():
@@ -1210,7 +1218,9 @@ def read_month_raw(records, month):
         except ValueError as problem:
             raise SystemExit(f"{rel} line {n} is no valid JSON ({syntax(problem)}): put it right from its last good "
                              "copy")
-        fault = line_fault(line, rel, n)
+        # Its row's parts of another shape (0.101.0: a traceback in to_form or entry_of), as read_jobs checks a row.
+        fault = line_fault(line, rel, n) or rows_fault({"jobs": {line["id"]: line["row"]}}, f"{rel} line {n}") \
+            .replace(ROW_FIX, ": put it right from its last good copy")
         if fault:
             raise SystemExit(fault)
         out.append(line)
@@ -1320,8 +1330,7 @@ def write_index_rows(records, rows, held=False):
     raw = index_bytes(rows)
     path = index_path(records)
     try:
-        with open(path, "rb") as fh:
-            now = fh.read()
+        now = read_bytes(path)
     except FileNotFoundError:
         now = None
     if held is not False and now != held:
@@ -1330,9 +1339,8 @@ def write_index_rows(records, rows, held=False):
     if now == raw:
         return raw
     write_raw(path, raw)
-    with open(path, "rb") as fh:
-        if fh.read() != raw:
-            raise SystemExit(f"{ARCHIVE_DIR}/{INDEX} read back differs from what was written: nothing more written")
+    if read_bytes(path) != raw:
+        raise SystemExit(f"{ARCHIVE_DIR}/{INDEX} read back differs from what was written: nothing more written")
     return raw
 
 
@@ -1348,8 +1356,7 @@ def write_month(records, month, lines, held):
     raw = month_bytes(lines, month)
     path = month_path(records, month)
     try:
-        with open(path, "rb") as fh:
-            now = fh.read()
+        now = read_bytes(path)
     except FileNotFoundError:
         now = None
     if now != held:
@@ -1369,8 +1376,7 @@ def prep_for_line(records, job_id, prep_hash):
     """(the prep file's content, "") when its bytes give prep_hash and are the text write() gives its content (so a
     take-back writes the same bytes); else (None, why)."""
     try:
-        with open(prep_path(records, job_id), "rb") as fh:
-            raw = fh.read()
+        raw = read_bytes(prep_path(records, job_id))
     except OSError as problem:
         return None, f"its prep file cannot be read ({type(problem).__name__})"
     if digest(raw) != prep_hash:
@@ -1380,7 +1386,7 @@ def prep_for_line(records, job_id, prep_hash):
     except ValueError:
         return None, "its prep file is no valid JSON"
     if prep_fault(content, job_id) or text(content).encode("utf-8") != raw:
-        return None, "its prep file is not in the form this plugin writes"
+        return None, f"its prep file is not in the form this plugin writes: records.py prep {job_id} keep writes it so"
     return content, ""
 
 
@@ -1396,8 +1402,7 @@ def removable(records, job_id, line):
     """True when the archive line read back holds the prep file's content and its row the file's hash: the file
     may go."""
     try:
-        with open(prep_path(records, job_id), "rb") as fh:
-            raw = fh.read()
+        raw = read_bytes(prep_path(records, job_id))
         held = recordlib._parse(raw)
     except (OSError, ValueError):
         return False
@@ -1432,8 +1437,7 @@ def twice(by_month):
 def file_gives(records, job_id, prep_hash):
     """True when the job's prep file on disk gives prep_hash."""
     try:
-        with open(prep_path(records, job_id), "rb") as fh:
-            return digest(fh.read()) == prep_hash
+        return digest(read_bytes(prep_path(records, job_id))) == prep_hash
     except OSError:
         return False
 
@@ -1467,8 +1471,8 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
     hash, gets its prep file written again from the line first ("restored"); otherwise neither is changed (conflicts,
     or held_prep: exit 1). A job whose prep file does not match its row is kept live and named. An id on two lines
     keeps both. Returns the report: {"moved": {id: month}, "kept": {id: why}, "dropped", "removed", "held" (prep
-    files of archived jobs kept), "orphans" (prep files no row and no line names), "conflicts", "held_prep",
-    "restored", "twice", "undated": [ids]}."""
+    files of archived jobs kept), "unremoved" (prep files that could not be removed now), "orphans" (prep files no
+    row and no line names), "conflicts", "held_prep", "restored", "twice", "undated": [ids]}."""
     live = data.get("jobs") or {}
     moving = archivable(data, today)
     kept, contents = {}, {}
@@ -1536,22 +1540,36 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
     if moving:
         utf8(text(dict(data, jobs={k: v for k, v in live.items() if k not in moving})),
              recordlib.shown(env, recordlib.path(env, "jobs")))
-    for job_id, raw in restore.items():  # before its line goes: the prep content is then in the prep file again
+    # A file that cannot be written or read back now (0.101.0: a traceback mid-sweep) is one line naming the files
+    # written before it (recordlib.not_written: held open, STALE, exit 3; else exit 1); the sweep run again goes on.
+    done = []
+
+    def step(path, act):
+        try:
+            result = act()
+        except OSError as problem:
+            recordlib.not_written(env, path, problem, done)
+        done.append(path)
+        return result
+
+    def restored(job_id, raw):
         write_raw(prep_path(records, job_id), raw)
-        with open(prep_path(records, job_id), "rb") as fh:
-            if fh.read() != raw:
-                raise SystemExit(f"{prep_rel(job_id)} read back differs from what was written: nothing more written")
+        if read_bytes(prep_path(records, job_id)) != raw:
+            raise SystemExit(f"{prep_rel(job_id)} read back differs from what was written: nothing more written")
+
+    for job_id, raw in restore.items():  # before its line goes: the prep content is then in the prep file again
+        step(prep_path(records, job_id), lambda: restored(job_id, raw))
     for month in sorted(by_month):
         lines, raw = held.get(month, ([], None))
         if by_month[month] != lines or raw is None:
-            write_month(records, month, by_month[month], raw)
+            step(month_path(records, month), lambda: write_month(records, month, by_month[month], raw))
     back = read_months(records)
     if back or os.path.exists(index_path(records)):  # a folder that never archived a job gets no archive folder
-        write_index(records, back)
+        step(index_path(records), lambda: write_index(records, back))
     now = base
     if moving:
         new = dict(data, jobs={k: v for k, v in live.items() if k not in moving})
-        now = recordlib.save(env, "jobs", new, base, script, sorted(moving))
+        now = recordlib.written(env, recordlib.checked(env, [("jobs", new, base, sorted(moving))]), script, done)[0]
     if before_remove:
         before_remove()
     # The live ids as of this second check decide each removal: a take-back written since the first check (another
@@ -1563,21 +1581,25 @@ def archive(env, data, base, records, today, script, before_write=None, before_r
         for line in ls:
             lines.setdefault(line["id"], line)
     named = {i for i, row in current.items() if isinstance(row, dict) and row.get("prep_hash")}
-    removed, kept_files, orphans = [], [], []
+    removed, kept_files, orphans, unremoved = [], [], [], []
     for job_id in prep_files(records):
         if job_id in named:
             continue
         if job_id in lines and job_id not in current:
             if removable(records, job_id, lines[job_id]):
-                os.remove(prep_path(records, job_id))
+                try:
+                    os.remove(prep_path(records, job_id))
+                except OSError:  # held by another program: the next sweep removes it (0.101.0)
+                    unremoved.append(job_id)
+                    continue
                 removed.append(job_id)
             else:
                 kept_files.append(job_id)
         else:
             orphans.append(job_id)
     return {"moved": moved, "kept": kept, "dropped": dropped, "removed": removed, "held": kept_files,
-            "orphans": orphans, "conflicts": conflicts, "held_prep": held_prep, "restored": sorted(restore),
-            "twice": twice(back), "undated": undated(data)}
+            "unremoved": unremoved, "orphans": orphans, "conflicts": conflicts, "held_prep": held_prep,
+            "restored": sorted(restore), "twice": twice(back), "undated": undated(data)}
 
 
 def reindex(records, live):
@@ -1657,8 +1679,7 @@ def release_plan(records, taken, gives=None):
     index = None
     path = index_path(records)
     if gone_ids and os.path.exists(path):
-        with open(path, "rb") as fh:
-            held = fh.read()
+        held = read_bytes(path)
         rows, gone = [], set()
         for row in read_index(records):
             mine = gone_ids.get(row["id"])

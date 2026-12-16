@@ -13,7 +13,8 @@ migration. A version this module does not know is refused in one line.
 The rows a version 2 file gives: "id" the name it is shown by (unique in the file: two rows of one name are shown
 by the id each had before, its first alias, else by their stored id; a row with no name by its stored id), the
 stored keys, "site" its stored id, and "jobs" made at the read: the live account-needed jobs filed on it as logins.py
-sync files them (its Workday tenant host, then the site login_of names, through find), and its listed jobs still
+sync files them (its Workday tenant host, then the site login_of names, through find, then the row whose shown
+name gives that site's key), and its listed jobs still
 waiting with no site named. The caller gives the jobs (a list, or a function called for a version 2 file only;
 it gives UNKNOWN when it cannot read them, and every listed job then counts as waiting). A version 1 file's rows
 are the file's own, unchanged. Both are a Rows list: rows.version says which file they came from.
@@ -34,7 +35,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recordlib  # noqa: E402
-from trackerlib import BOARD_NAME, job_urls, login_of, made_by_sync, site_key, workday_host  # noqa: E402
+from trackerlib import BOARD_NAME, job_urls, login_of, made_by_sync, site_key, waits_on_account  # noqa: E402
+from trackerlib import workday_host  # noqa: E402
 
 VERSIONS = (1, 2)
 RAISE = object()  # absent=RAISE: a file with no "logins" list ends in one line, exit 1 (logins.py)
@@ -245,7 +247,7 @@ def _view(env, stored, jobs):
         if host:
             named.setdefault(host, row)
     for job in live:
-        if not isinstance(job, dict) or job.get("status") != "account-needed" or not job.get("id"):
+        if not isinstance(job, dict) or not waits_on_account(job) or not job.get("id"):
             continue
         host = workday_host(*job_urls(job))
         row = named.get(host) if host else None
@@ -256,6 +258,12 @@ def _view(env, stored, jobs):
                     listing["jobs"].append(job["id"])
             continue
         row = row or find(out, ref)
+        if row is None:
+            # sync's last step too: the plainest site row whose shown name gives the job's site key (a row renamed
+            # with set name=, whose stored id is of its old name).
+            key = site_key({"id": ref})
+            row = next((r for r in _plainest(r for r in out if r.get("kind", "site") == "site")
+                        if site_key(r) == key), None)
         if row is not None:
             row["jobs"].append(job["id"])
     for row in out:
@@ -348,8 +356,8 @@ def _stored(row, sid, convert):
 def _merge(members, sid):
     """One stored row of the rows of one site (members: [(stored row, the id it had)]), as
     export_dashboard.merge_logins shows them today: the name of the plainest row (a row kept from the file first; a
-    row named by its Workday host last), the state (status, checked, note, fix, link, and origin with it) of the
-    latest check among the rows not made by sync (all of them when every one was), never of a row named by its
+    row named by its Workday host last), the state (status, checked, note even when empty, fix, link, and origin
+    with it) of the latest check among the rows not made by sync (all of them when every one was), never of a row named by its
     Workday host beside a named one (sync keeps the named row's); its fix else the first one's. Every other row's
     names go into its aliases, its listed jobs into its listed, and all its other keys into one history item with
     "was": the id it had; the kept row's state it gives up (its origin too) goes into one such item. Nothing is
@@ -370,7 +378,8 @@ def _merge(members, sid):
     if last_i != name_i:
         # The state travels with what made_by_sync reads: origin (absent on the last row: the kept row's goes too, so
         # its note decides, as on the row it came from).
-        over = {k: stored[last_i][k] for k in STATE if stored[last_i].get(k)}
+        # Its note even when empty: an older row's note never stands beside a newer check's status and time.
+        over = {k: stored[last_i][k] for k in STATE if stored[last_i].get(k) or k == "note" and k in stored[last_i]}
         given = {k: keep[k] for k in list(over) + ["origin"] if k in keep and keep[k] != stored[last_i].get(k)}
         if given:
             history.append(dict({"was": members[name_i][1]}, **copy.deepcopy(given)))

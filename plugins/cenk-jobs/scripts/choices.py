@@ -25,7 +25,7 @@ Keys (default first):
                                              normal ones; 0: none, they stay listed for the person
     WEAK_PER_DAY    0 | <n>                  weak fits (three or more kinds of soft gaps) auto-sent a day, after the
                                              long-shots; 0: none, listed for the person
-    FIT_MODEL       sonnet | opus | opus-max the fit check's model: Sonnet (about 60k tokens an employer), Opus at
+    FIT_MODEL       sonnet | opus | opus-max the fit check's model: Sonnet (about {FIT_TOKENS} tokens an employer), Opus at
                                              medium effort (about 100k), which reads the requirements closer, or
                                              Opus at max effort (about 150-300k, estimated)
     LETTERS         asked | always | never   a letter where the form shows a cover-letter field (an optional one
@@ -62,6 +62,9 @@ sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
 from trackerlib import OWN_CODES, REASONS, reason_code, reason_detail, scope_of, terms, title_has  # noqa: E402
 import cli  # noqa: E402
+
+FIT_TOKENS = 60000  # one employer's fit check on Sonnet: the help above and tune.py's estimate read it here
+__doc__ = __doc__.replace("{FIT_TOKENS}", f"{FIT_TOKENS // 1000}k")
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -353,6 +356,7 @@ def gap_count(gaps):
     """The soft gap kinds, counted (the 19 Nov reply analysis' gap groups): each kind 1, however many gaps it holds;
     a domain kind with a gap of no adjacent real fact (closest "none" or empty) 2. Example: Go and Kubernetes
     missing -> 1 (stack); Go missing and a payments domain with no adjacent fact -> 3."""
+    gaps = [g for g in gaps if isinstance(g, dict)]  # grade calls it with objects only; another caller may not
     none = any(g.get("kind") == "domain" and str(g.get("closest") or "").strip().lower() in ("", "none") for g in gaps)
     return len({g.get("kind") for g in gaps}) + (1 if none else 0)
 
@@ -451,12 +455,14 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     ("normal", ""); a domain gap with no adjacent fact -> ("long-shot", "long-shot: 2 soft gap kinds
     (LONG_SHOTS_PER_DAY=0): <what>")."""
     gaps = job.get("gaps")
-    if job.get("action") != "apply" or (gaps is None and job.get("requirements") is None):
+    # As the workflow's gradeOf: gaps and requirements are read only as lists; a gap that is no object (["Go
+    # missing"], hand-edited) is a hard gap, its text the gap's own.
+    if job.get("action") != "apply" or not isinstance(gaps, list) and not isinstance(job.get("requirements"), list):
         return job.get("grade", ""), ""
-    gaps = gaps or []
+    gaps = gaps if isinstance(gaps, list) else []
     soft = (settings or FIT_DEFAULTS).get("soft") or SOFT
-    what = "; ".join(str(g.get("what", "")) for g in gaps)
-    if any(g.get("kind") not in soft for g in gaps):
+    what = "; ".join(str(g.get("what", "")) if isinstance(g, dict) else str(g) for g in gaps)
+    if any(not isinstance(g, dict) or g.get("kind") not in soft for g in gaps):
         return "", "a hard gap: " + what
     other = other_language(job, settings) or hires_elsewhere(job, settings)
     if other:
@@ -581,7 +587,7 @@ def main():
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")  # grade prints a job's reason, the fit check's own text
+            stream.reconfigure(encoding="utf-8", errors="replace")  # grade prints the fit check's own text
     cmd, rest = args[0], args[1:]
     if cmd == "grade":
         if not rest:

@@ -59,10 +59,11 @@ named by the row's "details" key (a path relative to the tracker's folder). Only
 read_detail(path, row)       the detail of a row, {} when the row has no "details" key (an unsplit tracker).
 expand_row(path, row)        a job row with its detail merged back: the row as it was before the split (plus its
                              "details" key). The row itself when it has no detail. expand_company likewise.
-collapse_row(path, row, full, company_shape)
+collapse_row(path, row, full, company_shape, defer=False)
                              write a changed merged job back, in place: the detail file and the summary row. A row
-                             without a "details" key keeps everything inline. collapse_company likewise.
-expand(tracker, path) / collapse(tracker, path)
+                             without a "details" key keeps everything inline. defer: the detail file is staged, and
+                             flush_details() writes it under the tracker's lock after the base check.
+expand(tracker, path) / collapse(tracker, path, defer=False)
                              the same for every row, for a command that works on the whole tracker.
 split_tracker(tracker, names)  the summary tracker and the detail files, for the rows not split yet.
 A job's summary row holds what flat_jobs needs (title, apply_url, platform, needs, resolved with flat_jobs's
@@ -78,6 +79,7 @@ import re
 import sys
 import urllib.parse
 
+import jsenv
 import recordlib
 
 # Pay figures and salary or rate phrases: masked in every file other people may read (dashboard, usage report).
@@ -86,8 +88,12 @@ import recordlib
 # times" is not pay); "euro" and "euros" spelled out. CAD, TL and INR also name other things ("3 CAD models", "a TL
 # role"): they count only beside a figure of four digits or more, or one with k. A figure's thousands may be spaced
 # ("90 000", also a no-break space) or marked with "'" ("120'000"), and end in ",-". After a pay word (pay, paid,
-# offer, ask, band) a figure counts with k, or with four digits or more; "<n>k gross|net|base" counts alone. Seen in
-# the hunt of 30 Nov 2026: "pay 90 [private]" left "90" readable.
+# offer, ask, band, range, expected, wants, comp, TC, OTE, budget, and the Italian, German, Spanish, French and
+# Turkish words: _PAY_WORDS) a figure counts with k, or with four digits or more; "<n>k gross|net|base|brutto|RAL"
+# counts alone; so do a range of two k figures ("90k-110k posted") and a figure an hour ("80 an hour", two digits or
+# more) or a day (three or more). A count stays: "50k-100k employees", "wants 5k users", "3 a day". Seen in the hunt
+# of 30 Nov 2026: "pay 90 [private]" left "90" readable; in the whole read of 15 Dec 2026: "expected 95k", "RAL
+# 45.000", "60.000 brutto", "80 an hour" readable.
 _SEP = r"[' \u00a0\u202f]"  # a thousands mark between groups of three digits
 _CUR = (r"(?:(?<![A-Za-z])(?:EUR|USD|GBP|SEK|CHF|euros?|(?-i:TRY|PLN|NOK|DKK|CZK|HUF|AUD|JPY))(?![A-Za-z])"
         r"|€|\$|£|₺|₹|¥|zł)")
@@ -97,28 +103,45 @@ _BIG = (r"(?:(?:\d{1,3}(?:[.,]|" + _SEP + r")\d{3}(?!\d)(?:(?:[.,]|" + _SEP + r"
         r"(?:,-)?(?:\s?[kK](?![a-z]))?|\d[\d.,]*\s?[kK](?![a-z]))")
 _TO = r"\s?(?:-|–|—|to)\s?"
 _RANGE = _NUM + r"(?:" + _TO + r"(?:" + _CUR + r"\s?)?" + _NUM + r")?"
-_UNIT = r"(?:\s?(?:/|per\s|a\s)\s?(?:h|hr|hour|day|month|year|yr|annum)\b)?"
+_PER = r"(?:/|per\s|an?\s)"  # "/h", "per hour", "a year", "an hour"
+_UNIT = r"(?:\s?" + _PER + r"\s?(?:h|hr|hour|day|month|year|yr|annum)\b)?"
 _TAIL = r"(?:\s?(?:k€|" + _CUR + r"|" + _WEAK + r"))?" + _UNIT  # a currency or unit after a pay word's figure
+# A k figure followed by what it counts is no pay: "90k users", "50k-100k employees", "wants 5k users".
+_COUNT = (r"(?!\s*(?:users?|people|persons?|employees?|staff|customers?|clients?|members?|followers?|subscribers?"
+          r"|downloads?|installs?|requests?|rows?|records?|lines?|stars?|views?|visits?|visitors?|devices?|jobs?"
+          r"|postings?|applicants?|candidates?|words?|items?|orders?|transactions?|events?|messages?|tests?)\b)")
+# Pay words before a figure (case is ignored): English, then Italian, German, Spanish, French, Turkish.
+_PAY_WORDS = (r"pays?|paid|offer(?:s|ed)?|ask(?:s|ed|ing)?|band|range|expect(?:s|ed|ing|ations?)?|wants?|wanted"
+              r"|comp|compensation|TC|OTE|budget"
+              r"|RAL|stipendio|retribuzione|Gehalt|Jahresgehalt|Lohn|salario|sueldo|salaire|rémunération"
+              r"|maaş|ücret")
 # The pay word is PAY's one kind of group: no_pay keeps it ("the posting pays EUR 80,000 a year" -> "the posting pays
 # [private]").
-_WORD = r"(\b(?:pays?|paid|offer(?:s|ed)?|ask(?:s|ed|ing)?|band)\b)[^.;\d]{0,20}?"
+_WORD = r"(\b(?:" + _PAY_WORDS + r")\b)[^.;\d]{0,20}?"
+# After a figure: "85k gross", "60.000 brutto", "45k RAL".
+_AFTER = r"(?:gross|net|base|brutto|netto|lordo|lordi|netti|RAL)\b"
 # A figure after a pay word: one with a thousands mark ("90 000", "95.000", "120'000"), five digits or more ("asked
 # 85000"), or four when k, a currency or a unit follows ("pay 4500 EUR"); never a date or a year ("asked 2026-11-20",
 # "offered 2026", "offer 2026/27": the dashboard shows such notes).
 _PAYBIG = (r"(?:\d{1,3}(?:(?:[.,]|" + _SEP + r")\d{3}(?!\d))+(?:[.,]\d{1,2}(?!\d))?(?:,-)?(?:\s?[kK](?![a-z]))?"
            r"|(?:\d{5,}(?:[.,]\d{1,2}(?!\d))?(?:,-)?(?:\s?[kK](?![a-z]))?"
            r"|\d{4}(?:\s?[kK](?![a-z])|(?=\s?(?:k€|" + _CUR + r"|" + _WEAK
-           + r"|(?:/|per\s|a\s)\s?(?:h|hr|hour|day|month|year|yr|annum)\b))))(?![-/]\d{2}(?!\d)))")
+           + r"|" + _PER + r"\s?(?:h|hr|hour|day|month|year|yr|annum)\b))))(?![-/]\d{2}(?!\d)))")
+_KFIG = r"\d[\d.,]*\s?[kK](?![a-z])"  # "90k", "92.5 k"
 PAY = re.compile(r"(?i)" + _CUR + r"\s?" + _RANGE + r"(?:\s?" + _CUR + r")?" + _UNIT
                  + r"|" + _RANGE + r"\s?(?:k€|" + _CUR + r")" + _UNIT
                  + r"|" + _WEAK + r"\s?" + _BIG + r"(?:" + _TO + _BIG + r")?" + _UNIT
                  + r"|" + _BIG + r"(?:" + _TO + _BIG + r")?\s?" + _WEAK + _UNIT
                  + r"|" + _RANGE + r"\s?/\s?(?:h|hr|hour|day|month|year)\b"
                  # after a pay word: "they pay 90k", "pay 90 to 100k", "base 120k", "pay is 90 000" ("90k users" stays)
-                 + r"|" + _WORD.replace("band)", "band|base)") + r"(?:\d[\d.,]*" + _TO + r")?\d[\d.,]*\s?[kK](?![a-z])"
-                 + _TAIL
+                 + r"|" + _WORD.replace("|band|", "|band|base|") + r"(?:\d[\d.,]*\s?[kK]?" + _TO + r")?" + _KFIG
+                 + _COUNT + _TAIL
                  + r"|" + _WORD + _PAYBIG + r"(?:" + _TO + _PAYBIG + r")?" + _TAIL
-                 + r"|\d[\d.,]*\s?[kK]\s+(?:gross|net|base)\b"
+                 + r"|(?:\d[\d.,]*\s?[kK]?" + _TO + r")?(?:" + _KFIG + r"|" + _PAYBIG + r")\s?" + _AFTER
+                 # a range of two k figures: "90k-110k posted"; a figure an hour or a day: "80 an hour", "650 per day"
+                 + r"|(?<![\w.,])" + _KFIG + _TO + _KFIG + _COUNT + _TAIL
+                 + r"|(?<![\w.,])(?:\d+" + _TO + r")?\d{2,}(?:[.,]\d{1,2})?\s?(?:an|per)\s(?:hour|hr)\b"
+                 + r"|(?<![\w.,])(?:\d+" + _TO + r")?\d{3,}(?:[.,]\d{1,2})?\s?(?:a|per)\s(?:day)\b"
                  + r"|\bsalary\b[^.;]*|\brate\b[^.;]*\d[^.;]*")  # whole words: "Moderate" is not pay
 PER_EMPLOYER = re.compile(r"(?i)workday|successfactors|cornerstone|taleo|icims|oracle|phenom|company site|careers site")
 # Job boards: their posting only forwards to the employer's own site, where the person signs in and applies
@@ -167,8 +190,12 @@ def unread_answers(env):
         _UNREAD_ANSWERS[env.file] = out
     return _UNREAD_ANSWERS[env.file]
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-# A day is never taken out of a longer number ("2026 Nov 3" holds none); a year written after the month is read.
-DAY_MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?(?![a-z])(?:,?\s+((?:19|20)\d\d)(?!\d))?")
+# A day is never taken out of a longer number ("2026 Nov 3" holds none); a year written after the month is read. A
+# month in any case ("3 nov"), each with its own long form: "2 Jane" holds none; May with its capital only ("step 1 may
+# be skipped" holds none).
+DAY_MONTH = re.compile(r"(?i)(?<!\d)(\d{1,2})\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|(?-i:May|MAY)|june?|july?"
+                       r"|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])"
+                       r"(?:,?\s+((?:19|20)\d\d)(?!\d))?")
 
 
 DETAILS = "details"
@@ -376,6 +403,13 @@ def is_over(status):
 
 def waits_on_person(status):
     return is_waiting(status) or (status or "").startswith("needs-")
+
+
+def waits_on_account(job):
+    """Waits on a site's sign-in: account-needed, or sent with a wait of kind account (0.101.0: track.py wait leaves a
+    sent job submitted). The one test of logins.py sync and remove, loginlib's view and track.py signed-in."""
+    held = job.get("waits_on") if isinstance(job.get("waits_on"), dict) else {}
+    return job.get("status") == "account-needed" or is_sent(job.get("status")) and held.get("kind") == "account"
 
 
 # A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now).
@@ -796,11 +830,12 @@ def held_titles(row):
 
 
 def waited_from(job):
-    """The status a waiting job goes back to when its wait is over: the newest open, not waiting status in its
-    history; pending without one (track.py signed-in, questions.py record)."""
+    """The status a waiting job goes back to when its wait is over: the newest open or sent, not waiting status in its
+    history; pending without one (track.py signed-in, questions.py record). Sent (0.101.0): a job made to wait after
+    its sending, before track.py wait kept it submitted, is never queued again."""
     return next((h.get("status") for h in reversed(job.get("history") or [])
-                 if isinstance(h, dict) and is_open(h.get("status")) and not is_waiting(h.get("status"))),
-                "pending")
+                 if isinstance(h, dict) and (is_open(h.get("status")) or is_sent(h.get("status")))
+                 and not is_waiting(h.get("status"))), "pending")
 
 
 def flat_jobs(tracker):
@@ -828,7 +863,7 @@ def date_in(text, today=None):
     m = DAY_MONTH.search(text or "")
     if not m:
         return ""
-    day, month = int(m.group(1)), MONTHS.index(m.group(2).lower()) + 1
+    day, month = int(m.group(1)), MONTHS.index(m.group(2)[:3].lower()) + 1
     today = today or datetime.date.today()
     # A note tells what happened: its day is the newest one not after today (before 30 Nov 2026 the nearest, so
     # "20 May: sent" read in November was next May), or the year the note writes (19xx or 20xx); a written day after
@@ -854,6 +889,12 @@ def applied_on(job, note_field="note"):
     return "" if found and found < str(job.get("date") or "")[:10] else found
 
 
+def sent_day(job, note_field="note"):
+    """A sent job's day when its "applied" is missing: applied_on, else the day of its first "submitted" history row."""
+    return applied_on(job, note_field) or next((str(h.get("date") or "")[:10] for h in job.get("history") or []
+                                                if isinstance(h, dict) and h.get("status") == "submitted"), "")
+
+
 def route_key(fragment):
     """The part of a link's fragment that names a job, for a link's key: the one rule of searches.py key_of and
     track.py link_key. A fragment that starts with "/" or "!/" is a route (a page drawn by script); it is cut at "?",
@@ -865,8 +906,47 @@ def route_key(fragment):
     return "#" + route
 
 
+# A query key that only tracks the click (0.101.0: one list, one link_key for searches.py, track.py and tune.py).
+TRACKING = re.compile(r"(?i)^(utm_\w+|trk\w*|tracking\w*|ref|refid|referrer|src|source|gh_src|mc_\w+|fbclid|gclid|lever-\w+)$")
+
+
+def tracks(key, value):
+    """Whether a query pair only tracks the click: a TRACKING key, but never a ref, src or source that holds a number:
+    some career sites name the job so ("/vacancy?ref=4711")."""
+    return bool(TRACKING.match(key)) and not (key.lower() in ("ref", "src", "source") and re.search(r"\d{3,}", value))
+
+
+def link_key(url):
+    """A link as one job's key however it was copied, a LinkedIn job by its number
+    (/jobs/view/<number> or ?currentJobId=), an Indeed job by its jk; else the host without www, the path lower case
+    without its trailing slash, the query without what only tracks the click (tracks), sorted, and a fragment that
+    is a route (#/jobs/101, #!/jobs/101; trackerlib.route_key); a link no parser reads ("https://[bad/x"): its text.
+    Example: "https://www.boards.example.com/acme/jobs/123/?utm_source=mail" -> "boards.example.com/acme/jobs/123"."""
+    try:
+        parts = urllib.parse.urlparse(str(url or "").strip())
+    except ValueError:
+        return str(url).strip().lower()
+    host = parts.netloc.lower().removeprefix("www.")
+    query = urllib.parse.parse_qs(parts.query)
+    if "linkedin." in host:
+        view = parts.path.partition("/view/")[2].split("/")[0] if "/view/" in parts.path else parts.path
+        found = re.findall(r"\d{6,}", view) or query.get("currentJobId")
+        if found:
+            return "linkedin:" + found[-1]
+    if "indeed." in host:
+        found = query.get("jk") or query.get("vjk")
+        if found:
+            return "indeed:" + found[0]
+    kept = sorted((k, v) for k, v in urllib.parse.parse_qsl(parts.query) if not tracks(k, v))
+    return host + parts.path.rstrip("/").lower() + ("?" + urllib.parse.urlencode(kept) if kept else "") + \
+        route_key(parts.fragment)
+
+
 def site_of(url):
-    host = urllib.parse.urlparse(url or "").netloc.lower()
+    try:
+        host = urllib.parse.urlparse(url or "").netloc.lower()
+    except ValueError:  # a link no parser reads ("https://[bad/x"): no site, never a traceback
+        return ""
     return host[4:] if host.startswith("www.") else host
 
 
@@ -920,10 +1000,11 @@ def pay_table(env):
 
 
 def pay_for(table, location):
-    """The figure of the city the location names (whole words, case aside), or "". Example: "Vienna, Austria"."""
-    low = str(location or "").lower()
+    """The figure of the city the location names (whole words, case and accents aside), or "". Example: "Vienna,
+    Austria"; "Zurich, Switzerland" for a table key "Zürich"."""
+    low = jsenv.fold(location or "").casefold()
     for city, figure in table.items():
-        if re.search(r"(?<![a-z])" + re.escape(city.lower()) + r"(?![a-z])", low):
+        if re.search(r"(?<!\w)" + re.escape(jsenv.fold(city).casefold()) + r"(?!\w)", low):
             return figure
     return ""
 
@@ -1120,13 +1201,42 @@ def detail_file(tracker_path, row):
     return os.path.normpath(os.path.join(os.path.dirname(tracker_path), rel))
 
 
+# Detail files a writer staged (collapse_row or collapse with defer=True): {case-folded path: (path, detail)}.
+# read_detail reads a staged one before the disk; flush_details writes them, called under the tracker's lock after
+# its base check, so a save that ends STALE or REFUSED leaves no detail file changed.
+_STAGED = {}
+
+
+def _put_detail(path, detail, defer):
+    if defer:
+        _STAGED[os.path.normcase(os.path.abspath(path))] = (path, copy.deepcopy(detail))
+    else:
+        write_detail(path, detail)
+
+
+def flush_details():
+    """Write every staged detail file (write_detail: only a changed one), then forget it. The caller holds the
+    tracker's lock and has checked its base (recordlib.checked). Example: jobstore's save of the old layout. Returns
+    the paths, for a fault line of the records' write that follows (recordlib.written's before)."""
+    done = []
+    while _STAGED:
+        key = next(iter(_STAGED))
+        write_detail(*_STAGED[key])
+        done.append(_STAGED.pop(key)[0])
+    return done
+
+
 def read_detail(tracker_path, row):
-    """The detail of a job or company row: {} when the row has no "details" key (unsplit tracker, flat rows)."""
+    """The detail of a job or company row: {} when the row has no "details" key (unsplit tracker, flat rows); a
+    staged one (not yet flushed) before the disk."""
     path = detail_file(tracker_path, row)
     if not path:
         return {}
+    staged = _STAGED.get(os.path.normcase(os.path.abspath(path)))
+    if staged:
+        return copy.deepcopy(staged[1])
     try:
-        detail = recordlib.read_json(path, tracker_path)  # written under the tracker's lock: a read waits (0.90.0)
+        detail = recordlib.read_json(path, tracker_path)  # waits while the tracker's lock is held (0.90.0)
     except FileNotFoundError:
         raise SystemExit(f"the row names {row[DETAILS]}, which does not exist beside {tracker_path}")
     except recordlib.Busy:
@@ -1164,22 +1274,14 @@ def expand_company(tracker_path, company):
     return join_company(company, read_detail(tracker_path, company)) if company.get(DETAILS) else company
 
 
-def collapse_row(tracker_path, row, full, company_shape):
+def collapse_row(tracker_path, row, full, company_shape, defer=False):
     """Write a changed merged job back, in place: its detail file and its summary row. A row without a "details" key
-    keeps everything inline (the caller changed it in place)."""
+    keeps everything inline (the caller changed it in place). defer: the detail file is staged for flush_details,
+    not written."""
     if not row.get(DETAILS):
         return
     new_row, detail = split_job(full, row[DETAILS], company_shape)
-    write_detail(detail_file(tracker_path, row), detail)
-    row.clear()
-    row.update(new_row)
-
-
-def collapse_company(tracker_path, row, full):
-    if not row.get(DETAILS):
-        return
-    new_row, detail = split_company(full, row[DETAILS])
-    write_detail(detail_file(tracker_path, row), detail)
+    _put_detail(detail_file(tracker_path, row), detail, defer)
     row.clear()
     row.update(new_row)
 
@@ -1194,16 +1296,17 @@ def expand(tracker, path):
     return tracker
 
 
-def collapse(tracker, path):
+def collapse(tracker, path, defer=False):
     """The summary tracker of a merged one: rows with a "details" key go back to summary rows, their detail files
-    rewritten where they changed. Returns a new tracker; the argument is left as it was."""
+    rewritten where they changed (defer: staged for flush_details). Returns a new tracker; the argument is left as
+    it was."""
     shape = is_company_shape(tracker)
 
     def job_row(j):
         if not j.get(DETAILS):
             return j
         row, detail = split_job(j, j[DETAILS], shape)
-        write_detail(detail_file(path, j), detail)
+        _put_detail(detail_file(path, j), detail, defer)
         return row
     out = {k: v for k, v in tracker.items() if k not in ("companies", "jobs")}
     if shape:
@@ -1212,7 +1315,7 @@ def collapse(tracker, path):
             row = dict(c, jobs=[job_row(j) for j in c.get("jobs", [])])
             if c.get(DETAILS):
                 row, detail = split_company(row, c[DETAILS])
-                write_detail(detail_file(path, c), detail)
+                _put_detail(detail_file(path, c), detail, defer)
             out["companies"].append(row)
     elif "jobs" in tracker:
         out["jobs"] = [job_row(j) for j in tracker["jobs"]]

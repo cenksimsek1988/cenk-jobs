@@ -35,7 +35,11 @@ python -I career_view.py set <dotted key> <json value> [--old <json value>] [--n
                                                  --new-key; --old: refused (exit 3, both printed) when the stored
                                                  value is another; the replaced value goes to career-history.jsonl
                                                  beside the record ({at, key, old}); prints "ok <key>". Example:
-                                                 set form_answers.notice_period '"2 months"' --old '"1 month"'
+                                                 set form_answers.notice_period '"2 months"' --old '"1 month"'. At
+                                                 schema 1 an answer stored as {answer, date, ...}: --old is compared
+                                                 with its answer too, and a text or number replaces the answer
+                                                 (date today, its "typed" and "source" gone, the other keys kept, a
+                                                 pending answer settled)
 python -I career_view.py learn "<fact>" --source <name>
                                                  a career fact with no key of its own, appended to learnings as
                                                  {date, source, fact} (0.95.0); the same fact again (case and spaces
@@ -134,8 +138,9 @@ from build_cv import why  # noqa: E402  (a JSON fault with its line and column)
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 # A value is typed into a form as printed: never "?" for a letter outside the console's code page, never a traceback.
-if hasattr(sys.stdout, "reconfigure"):  # a caller that captures stdout gives no file stream
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # a lone surrogate in a value: no traceback
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):  # a caller that captures stdout gives no file stream
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")  # a lone surrogate in a value: no traceback
 
 args = sys.argv[1:]
 
@@ -156,6 +161,8 @@ job_arg, limit_arg, steps_arg = option("--job"), option("--limit"), option("--st
 source_arg = option("--source")
 new_key, apply_arg = "--new-key" in args, "--apply" in args
 args = [a for a in args if a not in ("--new-key", "--apply")]
+if any(a.startswith("--") for a in args):  # never read as a key, a part or a value: nothing read or written
+    sys.exit(f"unknown option {next(a for a in args if a.startswith('--'))}: career_view.py --help lists them")
 if args == ["migrate"]:
     # Schema 1 to 2 (0.66.0): a dry run unless --apply; migratelib.py holds the steps and the order of writes.
     import migratelib
@@ -208,10 +215,10 @@ if args and args[0] == "scope":
         given = dict(p.split("=", 1) for p in pairs if "=" in p)
         if len(given) != len(pairs) or set(given) - set(SCOPE_KEYS):
             sys.exit("scope --set takes " + " ".join(k + "=<a,b>" for k in SCOPE_KEYS))
-        if isinstance(prefs.get("locations"), list):
-            # An older record keeps its places as a list: they stay, as locations.places.
+        was_list = isinstance(prefs.get("locations"), list)
+        if was_list:
+            # An older record keeps its places as a list: they stay, as locations.places (said after the save).
             prefs["locations"] = {"places": prefs["locations"]}
-            print("preferences.locations was a list: kept as preferences.locations.places")
         scope = prefs.setdefault("locations", {}).setdefault("search_scope", {})
         for key, value in given.items():
             values = [v.strip() for v in value.split(",") if v.strip()]
@@ -220,6 +227,8 @@ if args and args[0] == "scope":
             else:
                 scope.pop(key, None)
         recordlib.save(env, "career", record, base, "career_view.py", ["preferences"])
+        if was_list:
+            print("preferences.locations was a list: kept as preferences.locations.places")
     locations = prefs.get("locations")
     scope = (locations.get("search_scope") if isinstance(locations, dict) else None) or {}
     fallback = {"remote_regions": "REMOTE_REGIONS", "any_mode_places": "PLACES"}
@@ -228,15 +237,19 @@ if args and args[0] == "scope":
                                                                           "counts)"))
     sys.exit(0)
 if args == ["cvs"]:
-    import glob
-    from build_cv import pdf_name
+    from build_cv import cv_person, pdf_name, version_files
     env = jsenv.load(env_arg, __file__)
     found = []
     person_name = pl.person(env)["name"]  # once: it may read the profile from Drive
-    for path in sorted(glob.glob(os.path.join(env.path("CV_VERSIONS_DIR"), "*.json"))):
-        name = os.path.basename(path)
+    folder = env.path("CV_VERSIONS_DIR")
+    versions = version_files(folder)  # the files build_cv.py builds
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith(".json") and (name not in versions or " " not in os.path.splitext(name)[0]):
+            print(f"{name}: not named \"<number> <Variant>.json\": no CV version; left out", file=sys.stderr)
+    for name in versions:
+        path = os.path.join(folder, name)
         if " " not in os.path.splitext(name)[0]:
-            continue  # not "<n> <Variant>.json"
+            continue
         try:
             with open(path, encoding="utf-8-sig") as f:
                 data = json.load(f)
@@ -245,7 +258,7 @@ if args == ["cvs"]:
         if not isinstance(data, dict):
             print(f"{name}: not readable as a CV version ({why(data)}); left out", file=sys.stderr)
             continue
-        pdf = env.path("CVS_DIR", pdf_name(name, data.get("name") or person_name, env, env.path("CVS_DIR")))
+        pdf = env.path("CVS_DIR", pdf_name(name, cv_person(env, data, person_name), env, env.path("CVS_DIR")))
         if not os.path.isfile(pdf):
             print(f"no PDF for {name}: build it with build_cv.py; left out", file=sys.stderr)
             continue
@@ -253,8 +266,7 @@ if args == ["cvs"]:
                       "use": data.get("use") or data.get("title", "")})
     text = json.dumps(found, ensure_ascii=False, indent=1)
     if out:
-        with open(out, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        recordlib.write_file(os.path.abspath(out), text)
         print(out, len(text.encode("utf-8")), "bytes")
     else:
         print(text)
@@ -273,6 +285,7 @@ if len(args) == 2 and args[0] == "learn":
         sys.exit(f"{env.path('MASTER_RECORD')}: no readable master record: {why(problem)}")
     if not base or not isinstance(record, dict):
         sys.exit(f"{env.path('MASTER_RECORD')}: no master record (MASTER_RECORD in job-search.env)")
+    careerlib.schema_of(record)  # learnings are the same key at 1 and 2; another shape ends here, nothing written
     result = careerlib.add_learning(record, args[1], " ".join(source_arg.split())[:60])
     if result == "ok":
         recordlib.save(env, "career", record, base, "career_view.py", [careerlib.LEARNINGS])
@@ -357,13 +370,24 @@ if len(args) == 3 and args[0] == "set":
         sys.exit(f"no such key: {key}: --new-key makes it")
     value, had = parsed(args[2]), parts[-1] in holder
     stored = holder.get(parts[-1])
+    # A schema-1 answer stored as {answer, date, source, ...} (questions.py's shape): --old may name its answer, and
+    # a text or number replaces the answer, dated today, a pending one settled; the old one's own words and source
+    # ("typed", "source") go with it into the history, and its other keys stay (its question, its options).
+    entry = parts[0] == "form_answers" and len(parts) == 2 and isinstance(stored, dict) and "answer" in stored
     if old_arg is not None and not had:
         print(f"refused: {key} holds no value: --old has nothing to replace", file=sys.stderr)
         sys.exit(3)
-    if old_arg is not None and not same(stored, parsed(old_arg)):
+    if old_arg is not None and not (same(stored, parsed(old_arg))
+                                    or entry and same(stored["answer"], parsed(old_arg))):
         print(f"refused: {key} holds another value than --old\nstored: {json.dumps(stored, ensure_ascii=False)}\n"
               f"--old:  {old_arg}", file=sys.stderr)
         sys.exit(3)
+    if entry and isinstance(value, (str, int, float)) and not isinstance(value, bool):
+        if stored.get("status") != "pending" and same(stored["answer"], value):
+            print(f"unchanged {key}")
+            sys.exit(0)
+        value = {**{k: v for k, v in stored.items() if k not in ("status", "typed", "source")}, "answer": value,
+                 "date": datetime.date.today().isoformat()}
     if had and same(stored, value):
         print(f"unchanged {key}")
         sys.exit(0)
@@ -486,9 +510,7 @@ if note:
     print(note, file=sys.stderr)
 text = careerlib.text_of(view)
 if out:
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(text)
+    recordlib.write_file(os.path.abspath(out), text)  # a tmp and a replace; its folder made
     print(out, len(text.encode()), "bytes")
 else:
     print(text)

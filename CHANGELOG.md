@@ -6,6 +6,85 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.101.0] - 2026-12-16
+
+Both pages are refreshed after every mail check, and the Refresh button is gone. Every script was read whole: its
+faults are fixed with their class, and code proven unused is deleted.
+
+Whole read: 2026-12-15, 55 scripts, 195 findings.
+
+### Added
+
+- `searches.py mail-done`: stores the time the check ended (`mail.at` in the searches file) and prints `pages behind:
+  refresh both`. The dashboard shows `Mail checked: <time>`, so every check, also one that recorded nothing, puts the
+  published page behind its records. Example: `pages: behind (dashboard page: mail check 14:05 not on the page)`.
+- `run.py finish`: with the dashboard behind its records, `FAILED pages: ...`, a problem of the run and exit 1. The
+  hand-off and the unlock still run.
+- The Mail session sends its digest after every check; the coordinator refreshes the pages, never Mail.
+- The Calendar tab keeps an event a job's step records by its id, whatever its colour. Example: a company's own
+  invitation, recorded with `track.py step J7 set 1 event=<id>`.
+- `variants.py funnel --session <id>`: a model stage's tokens are that session's agents' alone; without it, every
+  session's.
+
+### Changed
+
+- `track.py wait` on a sent job: the job stays `submitted`; only its wait and to-do are written. `signed-in`, the
+  question's answer and `todo <id> done` end the wait. `set` refuses a waiting status on a sent job. Example: `wait J7
+  needs-person "add your top skills"` after the sending.
+- `track.py set`, `end` and `set --file` refuse an ended status on a sent job: its outcome goes through `track.py
+  outcome`.
+- The shared employer list: a quick check never replaces a full one. A stored finding with no level is a lead, not a
+  direct finding.
+- A posting skipped for fit keeps its title out for 30 days (`FIT_CACHE_DAYS`), not for good.
+- `tune.py winner` leaves the saved LinkedIn rows and the rows the person turned off as they are, and names the latter.
+- One figure for a Sonnet fit check, 60,000 tokens (`choices.FIT_TOKENS`): `choices.py` and `tune.py` gave two.
+- An employer at a hiring step, or with a second check due, is checked also when all its postings wait in the cascade.
+- `init_career_folder.py` on a folder with an env makes only what the env names.
+- `cheat_sheet.py --open` keeps its Chrome profile in the user's cache folder, outside the (synced) main folder. The old
+  `.cheat-sheet-chrome` folder is named, never deleted.
+- A name's sharp s is `ss` in a new file name; files under the older form are still found. Example: `Jane-Gross-CV.pdf`.
+- `records.py apply`: a `sent` line of a job the tracker lacks is refused alone (`no job J99 in the tracker`); before, the
+  whole file was read as prose and nothing ran.
+- `REDACT_FILE`: a line that is neither a comment nor `<regex> => <replacement>` is refused by its number; before, it
+  was skipped and its text stayed in every file.
+- A `run-due` run is run by the coordinator itself: the scheduled task's text only wakes it.
+- The dashboard's run line during a run: `Run started <time>, still running when this page was made`; `Running now` stayed
+  on the page after the run's end.
+- `fx.py`: rates that cannot be read end with exit 1 (2 stays for a wrong amount).
+- `practice.py`: an employer's accents are folded (`muller`; before, `mller`), and a name in another script has its own
+  folder. A folder under the older form is used as long as it is the only one.
+- `employer.py outgoing`, `merge --from-checks` and the usage report leave out an employer named after the person, and a
+  check whose source link holds private text. A two-letter part of the name is masked only as written, never in a link.
+
+### Removed
+
+- The dashboard's Refresh button and its `comments` declaration, `pages.py render --refresh`, and the `requests:` line of
+  `run.py turn`. "Refresh the dashboard" in the chat stays.
+- Unused: `cost.py context --log`, `workflow_args.py --person`, the workflow's `recheck` and `ties`, and 12 functions,
+  constants and parameters nobody read. Example: `trackerlib.collapse_company`.
+
+### Fixed
+
+- Employer records: two sessions' writes no longer lose one check; `decide` keeps the stored verdict right; `outgoing`
+  masks every part of the person's name and leaves out what `merge` would drop.
+- Fetching: a closed posting's page never replaces the saved text, and no reader is sent to it; a page's declared charset is read; a posting open to
+  Europe and the US is not taken as US only.
+- Saved searches: a learned rule joins a list-shaped `no` or `need`; two sessions' rule writes are told apart (exit 3);
+  `terms add` keeps `ROLE_TERMS`; the mail query starts the day before the last check (Gmail reads a date as Pacific
+  time).
+- `sessions.py order` with no argument prints the order; before, it cleared it.
+- The new layout: a job taken back never loses its prepared file; a file held by another program is waited for, then
+  named; archive lines are checked on reading. A split tracker's detail files are written only when the tracker is.
+- `logins.py sync` no longer fails on a Workday row named by its host; the latest check's note wins, also when empty.
+- The pay mask reads more forms (a range, `gross`, `RAL`, salary words in six languages) and keeps years and counts.
+- The screenshot guard also denies the desktop's `app_*` and a linked computer's screenshot tools.
+- The exported rows keep an employer whose name holds " - " whole; a calendar file with a bad row is one line.
+- `pages.py`: a `pages.json` that cannot be read no longer makes a second dashboard.
+- `build_app_folders.py` keeps a folder whose overview names no job.
+- The class behind many of the findings, in every script: output in UTF-8 on any console; a whole file written through a
+  temporary file and a replace; an unknown option or argument refused by name, nothing written; a file that cannot be
+  read is one line.
+
 ## [0.100.0] - 2026-12-15
 
 The dashboard's Refresh button works with a local coordinator. Each page declares what it uses, once. A fact with

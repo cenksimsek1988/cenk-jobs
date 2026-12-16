@@ -266,12 +266,14 @@ def main():
                 sys.exit(f"{flag} takes a value")
             opts[flag] = args[i + 1]
             del args[i:i + 2]
-    if args or opts.get("--by", "session") not in BY:
+    days = opts.get("--days") or "14"
+    if args or opts.get("--by", "session") not in BY or not (days.isdecimal() and days.isascii()):
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    days = int(days)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)
-    days = int(opts.get("--days") or 14)
     since = datetime.datetime.now() - datetime.timedelta(days=days)
     folder = projects_dir(env)
     if not os.path.isdir(folder):
@@ -405,8 +407,10 @@ def main():
     if older is not None:
         compare(older, out)
     if opts.get("--json"):
-        with open(opts["--json"], "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(out, fh, indent=1)
+        try:
+            recordlib.write_file(opts["--json"], json.dumps(out, indent=1))
+        except OSError as problem:
+            sys.exit(f"--json: {opts['--json']} was not written ({type(problem).__name__})")
 
 
 if __name__ == "__main__":

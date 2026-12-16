@@ -31,9 +31,8 @@ Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading
   cost (the transcript gave none) is asked without it. `context: no coordinator transcript`: no session of this
   folder has the title yet (/cenk-jobs:coordinate, "First: the main folder and the title").
 - Asked once a day; never start one alone. Example: a one-line answer is no reason for a fresh coordinator: the
-  person keeps a coordinator until they open a new one. A session for today's run (`usage.py run-due` says "due")
-  is not a fresh coordinator of the person's choice: it starts at once (/cenk-jobs:coordinate, "The coordinator
-  session").
+  person keeps a coordinator until they open a new one. Today's run (`usage.py run-due` says "due") needs none
+  either: this coordinator runs it (/cenk-jobs:coordinate, "The coordinator session").
 - On the person's yes: `records.py state --write` (the hand-off, from the records), `sessions.py unlock`, start a
   fresh session in the main folder whose brief holds the person's request, so it runs at once ("Run
   /cenk-jobs:coordinate. The person asked: <their request, in a few words>."), tell the person in one line to go on

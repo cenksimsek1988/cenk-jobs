@@ -1,7 +1,6 @@
 """The args of workflows/screen-and-prepare.js, built by script: small enough to pass in the Workflow call.
 
-    workflow_args.py --search <outDir>/search.json [--lookup <file>] [--tag <tag>] [--person "<name>"]
-        [--screen "<employer>" ...]
+    workflow_args.py --search <outDir>/search.json [--lookup <file>] [--tag <tag>] [--screen "<employer>" ...]
     workflow_args.py --screen "<employer>" [--screen "<employer>" ...] --out <dir>
         the full employer check before a first hiring step (RULES/employers.md): each named employer gets screen; one
         with no new posting in the run is screen_only (no fit check). An employer track.py sync has marked screened
@@ -10,7 +9,8 @@
         then "screened on <date>: <name>: second check due: <categories>" and only that check runs (known, own); an
         excluded one is listed as left out. An employer with new postings in the run gets the full check too, never
         only a due second check, whatever its postings' fit and also on a list run (hiring_step), except a fresh
-        screen with a second check due: its new postings' fit, then only that check.
+        screen with a second check due: its new postings' fit, then only that check. Either check runs also when the
+        model stages choose none of its postings (0.101.0).
         writes <outDir>/args.json and prints its size and one line per employer left out. Beside it: rules.json (the
         person's employer rules, read by the agents), and the record parts screen.json, facts.json, fit.json,
         form.json, letter.json, review.json (career_view.py's parts; each is an arg: screenRecord ... reviewRecord),
@@ -44,7 +44,7 @@
         Workflow tool runs <run.js> by scriptPath. args.json is written as before, for a call that passes it.
 
 Per employer of the search file it runs employer.py check's view: "exclude" leaves it out; a second check due passes
-it with screen, known and own (those categories); its verdict and ties go with it. The rest comes from the scripts the
+it with screen, known and own (those categories); its verdict goes with it. The rest comes from the scripts the
 coordinator ran by hand before: choices.py workflow, variants.py order and models, career_view.py cvs, the setting
 draft_answers. The full rules go to the agents as a file; the args keep only what the script itself decides with
 (each category's label, action, indirect, custom flag and notes). Example: 102 employers make about 8 KB, where the
@@ -65,7 +65,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import paylib  # noqa: E402
-from trackerlib import companies as tracker_jobs, unread_answers  # noqa: E402
+from trackerlib import screen_need, screened_on, unread_answers  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -73,7 +73,6 @@ if __name__ == "__main__":
 
 KEEP = ("label", "action", "indirect", "custom", "notes")
 PARTS = ("screen", "facts", "fit", "form", "letter", "review")  # career_view.py's parts, each an args key <part>Record
-from trackerlib import SCREEN_AGE_DAYS, screen_fresh, screen_need, screened_on  # noqa: E402,F401  (track.py step)
 
 
 def with_typed(job, unread):
@@ -122,15 +121,21 @@ PENDING = {}  # path -> (text, line end): the files a run writes, once every che
 FOLDERS = []  # the folders a run makes even with no file in them (jobs/)
 
 
-def write_pending():
+def write_one(path, text):
+    """One file written whole (recordlib.write_file: a temporary file, then a replace); a fault is one line naming
+    the file only (its folder is the person's), exit 1. Example: "args.json: cannot be written (PermissionError)"."""
     import recordlib
+    try:
+        recordlib.write_file(path, text, os.path.basename(path))
+    except OSError as problem:
+        sys.exit(f"{os.path.basename(path)}: cannot be written ({type(problem).__name__})")
+
+
+def write_pending():
     for folder in FOLDERS:
         os.makedirs(folder, exist_ok=True)
     for path, (text, newline) in PENDING.items():
-        try:
-            recordlib.write_file(path, text.replace("\n", newline), os.path.basename(path))
-        except OSError as problem:  # the file's name only: its folder is the person's
-            sys.exit(f"{os.path.basename(path)}: cannot be written ({type(problem).__name__})")
+        write_one(path, text.replace("\n", newline))
 
 
 def run(env, script, *more):
@@ -257,7 +262,7 @@ def main():
             sys.exit("--screen takes an employer's name")
         screens.append(args[i + 1])
         del args[i:i + 2]
-    for flag in ("--env", "--search", "--lookup", "--tag", "--person", "--out", "--fit-model", "--script"):
+    for flag in ("--env", "--search", "--lookup", "--tag", "--out", "--fit-model", "--script"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -271,8 +276,9 @@ def main():
         sys.exit(f"--fit-model is one of {', '.join(choices.KEYS['FIT_MODEL'][0])}: got {opts['--fit-model']!r}")
     if args or not (opts.get("--search") or (screens and opts.get("--out"))):
         sys.exit(cli.usage(__doc__, __file__))
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):  # an employer's name may hold a letter the console's code page lacks
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(opts.get("--env"), __file__)
     slash = lambda p: p.replace(os.sep, "/")  # noqa: E731
     unread_ok = []  # the jobs the person asked to prepare unread (0.88.0)
@@ -434,7 +440,7 @@ def main():
     write_pending()  # every check above passed: rules.json, the record parts and the jobs files
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
-        "person": opts.get("--person") or pl.person(env)["name"],
+        "person": pl.person(env)["name"],
         "masterRecord": slash(env.path("MASTER_RECORD")), "envFile": slash(os.path.abspath(env.file)),
         "scripts": slash(HERE), "python": slash(sys.executable),  # the workflow's PY: -I -B -X utf8 (cli.child)
         "searchFile": slash(search), "outDir": slash(out_dir),
@@ -462,8 +468,7 @@ def main():
     if opts.get("--fit-model"):
         result["fitModel"] = opts["--fit-model"]
     path = os.path.join(out_dir, "args.json")
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(result, fh, ensure_ascii=False, separators=(",", ":"))
+    write_one(path, json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     for line in left:
         print("left out: " + line)
     if no_typed:
@@ -479,8 +484,7 @@ def main():
             sys.exit("workflows/screen-and-prepare.js has no line 'const A = args': no run script written")
         text = funnel.replace(marker, "\nconst A = " + json.dumps(dict(result, countsOnly=True), ensure_ascii=True)
                               + "\n", 1)
-        with open(opts["--script"], "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        write_one(opts["--script"], text)
         print(f"{slash(os.path.abspath(opts['--script']))}: the run script, {len(text)} characters, args written in")
 
 

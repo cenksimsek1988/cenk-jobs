@@ -17,7 +17,8 @@ What moves:
   PERSONAL_RECORD (default career-records/personal.json) facts: an answer -> private.<key> (typed -> words; both
     kept when both are there); a person with an email or phone and no answer -> contacts.<key>
 Listed for a hand move with the person: experience rows (their true start and end belong in employment; experience
-keeps the CV's own wording and dates), a location of another shape, referees without agreed_on, MASTER_RECORD history
+keeps the CV's own wording and dates), a location of another shape, referees without agreed_on, employment rows with
+no end (moved without one: the person says whether it is the current job), MASTER_RECORD history
 entries about moved fields, and every text file in the main folder that repeats a profile value (with a PDF of the same
 name): rebuilding or deleting it is the person's call. Application folders, letters, CVs, the tracker (with its
 details/; in the new layout jobs.json, prep/ and archive/) and REDACT_FILE are never read.
@@ -47,8 +48,8 @@ import cli  # noqa: E402
 
 cli.helped(__doc__, __file__)  # --help: the docstring, exit 0 (0.83.0: exit 2, read as a wrong call)
 if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder or file name outside it (0.81.0)
-    sys.stdout.reconfigure(errors="replace")
-    sys.stderr.reconfigure(errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the letter itself, never "?"
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PERSON_KEYS = ("name", "pronouns", "email", "phone", "address", "birth_date", "work_authorisation")
 LINKS = ("linkedin", "github")
@@ -57,7 +58,7 @@ MAX_SCAN = 2 * 1024 * 1024
 
 
 def usage(message=""):
-    print(message or __doc__, file=sys.stderr)
+    print(message or cli.usage(__doc__, __file__), file=sys.stderr)  # a wrong call: the usage lines, never the docstring
     sys.exit(2)
 
 
@@ -79,7 +80,8 @@ while "--confirm" in args:
 apply, remove_old = "--apply" in args, "--remove-old" in args
 args = [a for a in args if a not in ("--apply", "--remove-old")]
 if args or (apply and remove_old):
-    usage("" if args else "--apply and --remove-old are separate runs: --remove-old comes after the person's OK")
+    usage(f"unknown {'option' if args[0].startswith('-') else 'argument'} {args[0]}: move_to_profile.py --help lists "
+          "them" if args else "--apply and --remove-old are separate runs: --remove-old comes after the person's OK")
 env = jsenv.load(env_arg, __file__)
 master_path = env.path("MASTER_RECORD")
 personal_path = env.path("PERSONAL_RECORD") if env.get("PERSONAL_RECORD") else \
@@ -109,6 +111,7 @@ careerlib.schema_of(master)  # the keys it moves are the same in both shapes; an
 personal, personal_base = read(personal_path)
 moves = []  # {key, value, source: (file label, [path parts]), confirm}
 by_hand = []  # lines
+no_end = []  # the employment entries whose row names no end
 taken = {}
 
 
@@ -204,7 +207,10 @@ for top in ("employment", "employment_timeline"):
             entry = {"employer": row["employer"], "role": row.get("role"), "start": row["start"],
                      "end": row.get("end"), "location": row.get("location")}  # end null: the current job
             entry.update({x: y for x, y in row.items() if x not in entry})
-            entry = {x: y for x, y in entry.items() if y is not None or x == "end"}
+            # An end the row gave as null is the current job; a row with no end key keeps none, and is asked.
+            entry = {x: y for x, y in entry.items() if y is not None or (x == "end" and "end" in row)}
+            if "end" not in row:
+                no_end.append(f"employment.{eid}")
             entry.setdefault("source", f"MASTER_RECORD {top}")
             move(f"employment.{eid}", entry, MR, [top, k])
 if isinstance(master.get("experience"), list) and master["experience"]:
@@ -403,7 +409,8 @@ def needles():
 
 
 def skipped_paths():
-    skip = {os.path.normcase(os.path.abspath(p)) for p in (master_path, personal_path, prof["path"] or "")}
+    # No profile yet: no path (0.101.0: "" was the working folder, never scanned then).
+    skip = {os.path.normcase(os.path.abspath(p)) for p in (master_path, personal_path, prof["path"]) if p}
     for key in ("APPLICATIONS_DIR", "LETTERS_DIR", "LETTER_BODIES_DIR", "CVS_DIR", "CV_VERSIONS_DIR", "SENT_CVS_DIR",
                 "OTHER_FILES_DIR", "REDACT_FILE", "TRACKER"):
         if env.get(key):
@@ -460,6 +467,11 @@ NOTE = {"add": "", "done": "", "different": "  (the profile holds another value:
         "confirm": "  (after the person confirms: --confirm {key})"}
 for m in moves:
     print(f"{m['status']:<11} {m['key']} <- {m['label']} {dotted(m['parts'])}" + NOTE[m["status"]].format(key=m["key"]))
+for key in no_end:  # after the moves: an end the person has set in the profile is asked no more
+    kept_entry = pl.get(key, env) if prof["exists"] else pl.ABSENT
+    if not (isinstance(kept_entry, dict) and "end" in kept_entry):
+        by_hand.append(f"ask         {key}: no end; ask the person whether it is the current job (set end null) or when "
+                       "it ended (set end)")
 for line in by_hand:
     print(line)
 found = repeats()

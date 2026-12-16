@@ -57,18 +57,15 @@ python -I run.py checks <session id>
     create the event'. A row whose step has its event since, or is closed, is cleared at the next checks.
 python -I run.py turn <session id>
     the start of a turn the person started: at most five lines (handoffs: only when one waits, 0.99.0), then the
-    check lines, then a requests line with DASHBOARD_URL (0.100.0). It only reads: no lock is
-    taken or refreshed (the id is not used), no row is logged.
+    check lines. It only reads: no lock is taken or refreshed (the id is not used), no row is logged.
     "run: <the line of usage.py run-due>". Example: "run: not due: today's run is at 19:00".
     "context: 140k since 2026-11-29: keep", from one read of the coordinator's transcript (cost.py's own finder,
     in this process); with "hand off" its cost: "context: 245k since 2026-11-23: hand off (30k W a call; fresh
     14k)": the median W of that transcript's last 10 requests and of its first 10 (W as token_report.py counts
     it), left out when it holds no request. No transcript with the coordinator's title: "context: no coordinator
     transcript".
-    "requests: read_comments slug=<DASHBOARD_URL>: the open "Dashboard: please refresh this page." threads together
-    are one refresh, each replied to and resolved" (0.100.0: a page wakes no local session, so its Refresh request
-    waits there).
-    "pages: current", or "pages: behind (dashboard page: behind the records; Questions page: 2 file(s))" (a
+    "pages: current", or "pages: behind (dashboard page: behind the records; Questions page: 2 file(s))" (after a
+    mail check, 0.101.0: "dashboard page: mail check 14:05 not on the page"; a
     Questions page never built: "Questions page: no build record"; 0.96.0, a dashboard not rendered by pages.py yet:
     "dashboard page: not a 0.96.0 page yet"), and "checks: 2 new, 9 unchanged" (export_dashboard.py
     --check: its own counts, the page lines and the connector line among them), then each check line it printed
@@ -90,7 +87,10 @@ python -I run.py finish <session id> ok|failed|stopped
     the last line the run's problems: "problems: 2",
     then one line each, oldest first, "- <step>: <what happened> -> <what the person can do>" ("->" only with a do);
     "problems: none"; a log that cannot be read: "problems: not readable (IsADirectoryError)". Called twice: the same
-    list. The log is read without its unreadable lines.
+    list. The log is read without its unreadable lines. 0.101.0: before the end row the dashboard is compared with its
+    records (export_dashboard.py --check --all): behind them, "FAILED pages: the dashboard page is behind the records:
+    mail check 14:05 not on the page -> refresh both pages (RULES/run.md, "Dashboard")", one problem of the run, and
+    exit 1; the rest goes on, the hand-off and the unlock too.
 python -I run.py problem <session id> <step> "<what happened>" [do="<what the person can do>"]
     a problem of the open run, logged at once: one usage log row (variants.log_problem), each text one line with pay
     and the home folder masked, cut at 200 characters with "...". "problem logged: 3 in this run"; no run open: "no
@@ -115,7 +115,7 @@ python -I run.py held <session id> <kind> "<the action held>" why="<cause>" [job
     needed), put where the person sees it and logged as one problem (step held, keyed by kind, job or employer, and
     the action: two actions of one kind on one job are two rows):
     with job= and no question=, a Do now row, the job's to-do "<employer>: <action> (<kind> held: <cause>)" (click
-    with link=); else a Questions page item, questions.py add general (question=, else "The run held this: ...
+    with link=; options= refused: a to-do takes no answer); else a Questions page item, questions.py add general (question=, else "The run held this: ...
     Do it now?"; options= else "yes:Yes, do it|no:No, leave it"; its detail the kind, employer and cause). Its do
     names the place. task=sign-in|sign-up|ai-interview|test|message|other with link= (0.88.0): an action that is the
     person's to do is a task item on the Questions page (questions.py add task: its link, a Done button; its text the
@@ -423,7 +423,8 @@ def wake(env, sid, coordinator, outcome, said=""):
         wrote = recordlib.shown(env, path)
     except OSError as fault:
         wrote = ""
-        print(f"FAILED handoff: not written ({type(fault).__name__}: {fault}): {recordlib.shown(env, path)}")
+        print(f"FAILED handoff: not written ({type(fault).__name__}: {hide(env, str(fault))}): "
+              f"{hide(env, recordlib.shown(env, path))}")
     question = ("Today's scheduled run " + ("found no job-search coordinator" if coordinator == "none" else
                 "was not taken by your job-search coordinator") + ": open it and say: run my job search now.")
     detail = (f"{why}. A message the session did not accept: give the scheduled task the permission mode of your "
@@ -709,7 +710,6 @@ def context_line(env):
 
 
 OWN_STATE = "job-search-coordinator.md"  # records.py state --write's file: the coordinator's own
-REFRESH_ASK = "Dashboard: please refresh this page."  # the dashboard's Refresh request (templates/dashboard)
 
 
 def handoffs_line(env):
@@ -726,7 +726,7 @@ def handoffs_line(env):
     except FileNotFoundError:  # no folder yet: none waits
         names = []
     except OSError as problem:  # a folder nobody can read (Drive offline) may hold one: said, never "none"
-        return f"handoffs: unreadable ({type(problem).__name__}): {folder.replace(os.sep, '/')}"
+        return f"handoffs: unreadable ({type(problem).__name__}): {hide(env, folder).replace(os.sep, '/')}"
     if not names:
         return ""
     return (f"handoffs: {len(names)} waiting ({', '.join(names)}): the handoff check records them "
@@ -767,10 +767,25 @@ def turn(env):
     for ln in out[:-1]:
         if not ln.startswith(skipped):
             print(no_pay(ln))
-    if env.get("DASHBOARD_URL"):  # 0.100.0: a page wakes no local session; its Refresh request waits as a comment
-        print(f"requests: read_comments slug={env.get('DASHBOARD_URL')}: the open \"{REFRESH_ASK}\" threads together "
-              "are one refresh, each replied to and resolved")
     return 0
+
+
+def pages_current(env):
+    """finish's check (0.101.0, Cenk 15 Dec 2026: the pages are refreshed after every mail check): True when the
+    dashboard shows the records at the run's end. Else a FAILED line and a problem of the run. --all: the check keeps
+    no line, so the next turn still prints the new ones."""
+    res = call(env, "export_dashboard.py", "--check", "--all")
+    if res.returncode:
+        failed(env, "export_dashboard.py", "--check", res)
+        return False
+    line = next((ln for ln in lines_of(res) if ln.startswith(DASHBOARD_PAGE)), "")
+    if not line:
+        return True
+    what = line.removeprefix("check: ").split(" -> ")[0]
+    fix = 'refresh both pages (RULES/run.md, "Dashboard")'
+    print(f"FAILED pages: {what} -> {fix}")
+    note_problem(env, "pages", what, fix, key="pages")  # pages.py render clears it
+    return False
 
 
 def finish(env, sid, result):
@@ -791,6 +806,9 @@ def finish(env, sid, result):
         note_problem(env, "run", f"lock not held: {why}; no hand-off written",
                      "ask that coordinator to write its hand-off (records.py state --write) and stop"
                      if NOW["lock"] == "refused" else "run sessions.py lock alone and fix what it says")
+    # Before the end row, which itself changes the page's run line. A run with no start, or a lock another coordinator
+    # holds, is not this session's to judge.
+    shown = pages_current(env) if held and began else True
     NOW["force"] = bool(began)  # the run's own lines after its end row are still its problems
     if logged(env, sid, "run", result):
         print(f"run finished {datetime.datetime.now():%H:%M} ({result})"
@@ -878,7 +896,7 @@ def finish(env, sid, result):
         print("- " + variants.problem_line(row))
     if tail:
         print("; ".join(tail))
-    return 0 if held else 1
+    return 0 if held and shown else 1
 
 
 HELD_KEYS = ("why", "job", "employer", "question", "options", "link", "task")
@@ -1091,8 +1109,8 @@ def main():
         env_arg = args[i + 1]
         del args[i:i + 2]
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # a passed-on line may name a site as "Workday · Acme"
-    if args[:1] == ["prompt"] and len(args) <= 2:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a passed-on line may name a site as "Workday · Acme"
+    if args[:1] == ["prompt"] and (len(args) == 1 or len(args) == 2 and not args[1].startswith("-")):
         sys.exit(prompt(args[1] if len(args) == 2 else ""))
     if args[:1] == ["prompt"] and len(args) == 4 and args[2] == "--session" and args[3] \
             and not args[3].startswith("-") and not args[1].startswith("-"):
@@ -1102,6 +1120,7 @@ def main():
         opts = dict(a.split("=", 1) for a in args[4:] if "=" in a)
         if len(opts) != len(args) - 4 or set(opts) - set(HELD_KEYS) or not opts.get("why", "").strip() \
                 or any(not v.strip() for v in opts.values()) \
+                or ("options" in opts and "job" in opts and "question" not in opts) \
                 or ("task" in opts and (opts["task"].strip() not in TASK_KINDS or "options" in opts
                                         or not re.match(r"https?://\S+$", opts.get("link", "").strip()))):
             sys.exit(cli.usage(__doc__, __file__))

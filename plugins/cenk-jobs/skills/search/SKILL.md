@@ -127,7 +127,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    many single changes by hand go in one `track.py set --file`; it logs the run's funnel row and prints the counts
    per grade and this run's jobs only, `--all` every pending job; each `ask:` line it prints, a skill's years the
    record lacks, is run as printed, so the person answers before the application, 0.100.0),
-   `variants.py funnel <the workflow's result>` (after
+   `variants.py funnel <the workflow's result> --session "$CLAUDE_CODE_SESSION_ID"` (in Bash, in the session that
+   ran the workflow: only its agents' tokens count; after
    that row it writes nothing: never a second row; it logs the model stages' rows, `cascade rows logged: b-model,
    c-model, d, e`; a `cascade` problem names a stage a to d that dropped over 80% for one reason: check that stage's
    rule on its examples), and `employer.py recheck-running` (RULES/employers.md, "Running applications").

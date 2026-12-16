@@ -288,8 +288,8 @@ if __name__ == "__main__":
     import cli  # --help: this docstring, as every script's (0.83.0: cenk-base's usage line, exit 2)
     cli.helped(__doc__, __file__)
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
         sys.stdin.reconfigure(encoding="utf-8")
     try:
         main(sys.argv[1:])

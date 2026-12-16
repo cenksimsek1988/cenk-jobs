@@ -17,7 +17,7 @@ Creates in the main folder:
   career-records/employer-rules.json, apply/employer-checks.json   employer rules (defaults) and the person's checks
   career-records/interview-lessons/{technical,screening,roadmap}.md   interview study notes, empty (study only)
 A folder that has its job-search.env gets only what that env names and lacks; on the new layout (jobs.json) no
-tracker or PIPELINE file. Any argument that starts with "-" is the usage, exit 1 (it takes no option).
+tracker or PIPELINE file. Any argument that starts with "-" is one line naming it, exit 1 (it takes no option).
 The scripts stay in the plugin; the main folder holds only the person's own files.
 """
 import json
@@ -32,11 +32,14 @@ import cli  # noqa: E402
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
     if hasattr(sys.stdout, "reconfigure"):  # a cp1252 console and a folder named "Łukasz" (0.81.0)
-        sys.stdout.reconfigure(errors="replace")
-        sys.stderr.reconfigure(errors="replace")
-if len(sys.argv) < 2 or any(a.startswith("-") for a in sys.argv[1:]):  # 0.81.0: "--env" was made as a folder; it
-    # takes no option (0.83.0: a trailing "--env" was read as the person's name and the folder made)
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the letter itself, never "?"
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if len(sys.argv) < 2:
     sys.exit(cli.usage(__doc__, __file__))
+if any(a.startswith("-") for a in sys.argv[1:]):  # 0.81.0: "--env" was made as a folder; it takes no option (0.83.0:
+    # a trailing "--env" was read as the person's name and the folder made)
+    sys.exit(f"unknown option {next(a for a in sys.argv[1:] if a.startswith('-'))}: init_career_folder.py takes "
+             "the main folder only; --help: the usage")
 home = os.path.abspath(sys.argv[1])
 if len(sys.argv) > 2:
     print("The name given is not written here: the profile holds it (profilelib.py set person.name).")
@@ -46,6 +49,7 @@ made = []
 # tracker or PIPELINE file: the migration renamed them away (0.81.0: the default-named files were made again).
 import jsenv  # noqa: E402
 import jobstore  # noqa: E402
+import recordlib  # noqa: E402  (every file written whole: a tmp and a replace)
 import appview  # noqa: E402
 ENV = jsenv.Env(os.path.join(home, "job-search.env")) if os.path.isfile(os.path.join(home, "job-search.env")) else None
 NEW = ENV is not None and jobstore.layout_of(ENV) == "new"
@@ -61,20 +65,28 @@ def moved():
 
 
 def at(key, default):
-    """The path a key of the folder's env names, else the default under the main folder."""
-    return ENV.path(key) if ENV is not None and ENV.get(key) else os.path.join(home, default)
+    """The path a key names: on a first run the default under the main folder; on a second run the env's own, or None
+    for a key it does not name or leaves empty: nothing is made for it (0.101.0: the default was made)."""
+    if ENV is None:
+        return os.path.join(home, default)
+    return ENV.path(key) if ENV.get(key) else None
+
+
+def under(folder, *names):
+    """Each name under a folder at() gave; none when the env names no such folder."""
+    return [os.path.join(folder, n) for n in names] if folder else []
 
 
 LESSONS = os.path.join("career-records", "interview-lessons")  # INTERVIEW_LESSONS_DIR's default
 for path in (at("DOCUMENTS_INBOX_DIR", "documents-inbox"), at("RECORDS_DIR", "career-records"),
-             os.path.join(at("RECORDS_DIR", "career-records"), "previous-documents"),
+             *under(at("RECORDS_DIR", "career-records"), "previous-documents"),
              at("INTERVIEW_LESSONS_DIR", LESSONS), at("CV_VERSIONS_DIR", os.path.join("CVs", "versions")),
              at("CERTIFICATES_DIR", "certificates"), at("DIPLOMAS_DIR", "diplomas"), at("PORTFOLIO_DIR", "portfolio"),
              at("LETTERS_DIR", os.path.join("apply", "letters")),
              at("LETTER_BODIES_DIR", os.path.join("apply", "bodies")),
-             *(os.path.join(at("APPLICATIONS_DIR", "job-applications"), s)
-               for s in (() if moved() else appview.STAGES) + ("not-applied",))):
-    if not os.path.isdir(path):
+             *under(at("APPLICATIONS_DIR", "job-applications"),
+                    *(() if moved() else appview.STAGES), "not-applied")):
+    if path and not os.path.isdir(path):
         os.makedirs(path)
         made.append(path)
 
@@ -125,27 +137,26 @@ FILES = {
 OLD_ONLY = {at("TRACKER", os.path.join("apply", "targets.json")),
             at("PIPELINE", os.path.join("apply", "pipeline.json"))}
 for path, content in FILES.items():
-    if NEW and path in OLD_ONLY:
+    if path is None or (NEW and path in OLD_ONLY):  # None: a key the env does not name
         continue
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(content, f, ensure_ascii=False, indent=2)
+        recordlib.write_file(path, json.dumps(content, ensure_ascii=False, indent=2))
         made.append(path)
 # Empty: a prep session reads them first, so a missing file would fail on the first interview.
-for name_md in ("technical.md", "screening.md", "roadmap.md"):
-    path = os.path.join(at("INTERVIEW_LESSONS_DIR", LESSONS), name_md)
+for path in under(at("INTERVIEW_LESSONS_DIR", LESSONS), "technical.md", "screening.md", "roadmap.md"):
     if not os.path.exists(path):
-        open(path, "w", encoding="utf-8").close()
+        recordlib.write_file(path, "")
         made.append(path)
 
 env_path = os.path.join(home, "job-search.env")
 if not os.path.exists(env_path):
     template = open(os.path.join(HERE, "..", "templates", "job-search.env.template"), encoding="utf-8-sig").read()
-    with open(env_path, "w", encoding="utf-8") as f:
-        f.write(template.replace("{home}", home.replace(os.sep, "/")))
+    recordlib.write_file(env_path, template.replace("{home}", home.replace(os.sep, "/")))
     made.append(env_path)
 
 print("\n".join(["Created:"] + made) if made else "Nothing to create: the folders already exist.")
-print(f"\nNext: put all your documents (CVs, cover letters, diplomas, certificates, references, portfolio) as they are\n"
-      f"in {os.path.join(home, 'documents-inbox')}, or tell Claude where they are; then tell Claude you have finished.")
+inbox = at("DOCUMENTS_INBOX_DIR", "documents-inbox")  # the env's own inbox on a second run; None: it names none
+documents = "your documents (CVs, cover letters, diplomas, certificates, references, portfolio)"
+print(f"\nNext: put all {documents} as they are\nin {inbox}, or tell Claude where they are; then tell Claude you have "
+      "finished." if inbox else f"\nNext: tell Claude where {documents} are.")

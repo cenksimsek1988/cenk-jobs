@@ -16,7 +16,7 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import (ENDED_STAGE, ENDED_STATUS, ISO_DATE, JOB_DETAIL_KEYS, login_of,  # noqa: E402
+from trackerlib import (ENDED_STAGE, ENDED_STATUS, ISO_DATE, JOB_DETAIL_KEYS, is_sent, login_of,  # noqa: E402
                         is_to_send, needs_of, pipeline_entry, site_key, step_closed, waits_on_person)
 
 OK_LOGIN = ("connected", "signed-in")
@@ -405,8 +405,9 @@ def q(rec, name, arg=""):
     rows = []
     if name == "waiting":
         for j in rec.live:
-            if waits_on_person(j.get("status")) and not rec.over(j):
-                waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
+            waits = j.get("waits_on") if isinstance(j.get("waits_on"), dict) else {}
+            # A sent job that waits stays submitted (0.101.0): its waits_on says it.
+            if (waits_on_person(j.get("status")) or waits and is_sent(j.get("status"))) and not rec.over(j):
                 rows.append((j["id"], j.get("status"), waits.get("kind") or "-", login_of(j) or "-",
                              j.get("company"), cut(j.get("title"), 50)))
     elif name == "steps":
@@ -425,6 +426,11 @@ def q(rec, name, arg=""):
                 continue
             listed.add(owner)
             for s in entry.get("steps") or []:
+                # Coming only: a step whose date and due both passed is no next step (it waits on done or not_held).
+                dates = [d for d in (str(s.get(k) or "")[:10] for k in ("date", "due")) if ISO_DATE.fullmatch(d)] \
+                    if isinstance(s, dict) else []
+                if dates and max(dates) < today.isoformat():
+                    continue
                 if isinstance(s, dict) and not step_closed(s):
                     rows.append((str(s.get("date") or s.get("due") or ""), str(s.get("time") or "-"), job_id,
                                  rec.live_by_id[job_id].get("company"), cut(s.get("name"), 50)))

@@ -9,9 +9,10 @@ python -I variants.py models [<name>]    {step: {model, effort}} of that variant
                                          "prompt" (below) goes with them
 python -I variants.py count [--days 7]   for each finished run at least <days> days old and not counted yet: its
                                          good-fit jobs, logged once as a "run-result" row (variant, good_fit); a run
-                                         closed by the next start is not measured
+                                         closed by the next start is measured up to RUN_HOURS (6) after its start
 python -I variants.py show               each variant's runs, good-fit jobs and the runs still to count
-python -I variants.py funnel <result>    log one run's funnel numbers from the workflow's result (JSON): how many
+python -I variants.py funnel <result> [--session <id>]
+                                         log one run's funnel numbers from the workflow's result (JSON): how many
                                          employers each of the fit check and the cheap employer check ran on and
                                          stopped (a "funnel" row in the usage log); the result is the list of
                                          companies, or the counts a --script run returns ({employers, fit_ran,
@@ -21,18 +22,20 @@ python -I variants.py funnel <result>    log one run's funnel numbers from the w
                                          so; anything else appends a full row. 0.89.0: counts with a "cascade"
                                          part (the model stages) also log one row a stage, b-model, c-model, d
                                          and e, while the run is open (cascade.py); example: "cascade rows
-                                         logged: b-model, c-model, d, e"
+                                         logged: b-model, c-model, d, e". --session: the run's session id
+                                         (CLAUDE_CODE_SESSION_ID): a stage's tokens are that session's agents'
+                                         alone; without it, or empty, every session's since the run's start
 python -I variants.py order              "employer-first" or "fit-first" for this person: the check that stops the
                                          most employers per token runs first. Stops from the funnel rows, tokens per
                                          employer from this computer's transcripts (token_report.py); each starts
                                          from the measured defaults (fit 60.4k W, stops 6 in 10; employer check
                                          18.3k W, stops 2 in 10) counted as 10 employers, so a few runs move it
-                                         slowly. Example: "employer-first (employer check 10.9 stops per M W, fit
-                                         9.9)".
+                                         slowly. Example: "employer-first (stops per M W: fit 9.9, employer check
+                                         10.9)".
 The file: VARIANTS in job-search.env, default apply/variants.json:
   {"on": true, "rotation": ["a", "b"], "variants": {"a": {"fit": {"model": "sonnet", "effort": "low"}},
    "b": {"fit": {"model": "haiku", "effort": "low"}}}}
-Steps: fit, screen, verify, judge, form, writer, review, review_plain (screen-and-prepare.js), main (the scheduled
+Steps: fit, quick (the cheap employer check), screen, verify, judge, form, writer, review, review_plain (screen-and-prepare.js), main (the scheduled
 run's own session: `schedule` sets that task's model). A step a variant leaves out uses the default.
 The fit step may also name the fit prompt's version, "prompt": "v1" (the default) or "v2" (the files in one first
 message, a saved form copied, a skip answered short); models passes it on. Another value, or a prompt on another
@@ -55,7 +58,7 @@ import cascade  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import DETAILS, flat_jobs, no_pay  # noqa: E402,F401
+from trackerlib import DETAILS, no_pay  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -91,11 +94,10 @@ def usage_log(env):
     return env.path("USAGE_LOG") if env.get("USAGE_LOG") else os.path.join(env.home, "apply", "usage-log.jsonl")
 
 
-def usage_rows(env, strict=False):
+def usage_rows(env):
     """(path, rows) of the usage log. A line that is no JSON object is left out: a cut last line (a write stopped
     mid-line) silently, any other named once on stderr. A line that is not UTF-8 is such a line (0.81.1: a
-    UnicodeDecodeError ended every reader). strict (run.py start, which cannot tell then whether a run is open): a
-    line that is no JSON, or not UTF-8, raises ValueError, as before."""
+    UnicodeDecodeError ended every reader)."""
     path = usage_log(env)
     if not os.path.isfile(path):
         return path, []
@@ -104,8 +106,6 @@ def usage_rows(env, strict=False):
     if raw.startswith(b"\xef\xbb\xbf"):  # a BOM
         raw = raw[3:]
     lines = [line for line in raw.split(b"\n") if line.strip()]
-    if strict:
-        return path, [json.loads(line.decode("utf-8")) for line in lines]
     rows, broken = [], 0
     for n, line in enumerate(lines, 1):
         try:
@@ -504,9 +504,21 @@ def main():
         if not given or not given[0].isdecimal() or not given[0].isascii():
             sys.exit(cli.usage(__doc__, __file__))
         days = int(given[0])
+    session = ""  # funnel: the run's session, checked before any file is read
+    if args[0] == "funnel":
+        if "--session" in args:
+            i = args.index("--session")
+            if i + 1 >= len(args):
+                sys.exit("variants.py funnel: --session takes the run's session id: nothing written")
+            session = args[i + 1].strip()
+            del args[i:i + 2]
+            if session and not re.fullmatch(r"[0-9A-Za-z_-]+", session):
+                sys.exit(f"variants.py funnel: {session[:60]!r} is no session id: nothing written")
+        if len(args) != 2 or args[1].startswith("--"):
+            sys.exit("variants.py funnel <the workflow's result, a JSON file> [--session <id>]: nothing written")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")  # a variant's name is the person's own text
+            stream.reconfigure(encoding="utf-8", errors="replace")  # a variant's name is the person's own text
     env = jsenv.load(env_arg, __file__)
     # Only current, models and show use the variants file: order and funnel go on without it.
     conf = load_json(variants_file(env), {}) if args[0] in ("current", "models", "show") else {}
@@ -515,10 +527,8 @@ def main():
         sys.exit(f"{variants_file(env)}: rotation is a list of variant names: got {rotation!r}"[:300])
     if named is not None and not isinstance(named, dict):
         sys.exit(f"{variants_file(env)}: variants is an object of variant names")
-    log_path, rows = usage_rows(env)
+    _, rows = usage_rows(env)
     if args[0] == "funnel":
-        if len(args) < 2:
-            sys.exit("variants.py funnel <the workflow's result, a JSON file>")
         try:
             with open(args[1], encoding="utf-8-sig") as fh:
                 result = json.load(fh)
@@ -548,13 +558,12 @@ def main():
         else:
             sys.exit("the workflow's result is a list of companies (or {\"result\": [...]}), or the counts of a "
                      "--script run")
-        logged = cascade.log_workflow(env, stages) if isinstance(stages, dict) else []
+        logged = cascade.log_workflow(env, stages, session) if isinstance(stages, dict) else []
         if logged:
             print(f"cascade rows logged: {', '.join(logged)}")
         if logged_by_sync(rows, row):
             return
-        with open(log_path, "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(row) + "\n")
+        append_row(env, row)
         print(f"logged: fit {row['fit_stops']} of {row['fit_runs']} stopped, employer check {row['quick_stops']} "
               f"of {row['quick_runs']}")
     elif args[0] == "order":
@@ -599,11 +608,9 @@ def main():
             n = good_fit(jobs, start, end)
             new.append({"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "step": "run-result",
                         "result": "ok", "run": start, "variant": variant, "good_fit": n})
-            print(f"run {start[:16]} variant {variant}: {n} good-fit jobs")
-        if new:
-            with open(log_path, "a", encoding="utf-8", newline="\n") as fh:
-                for r in new:
-                    fh.write(json.dumps(r) + "\n")
+        for r in new:  # each row whole on its own line, then its line printed
+            append_row(env, r)
+            print(f"run {r['run'][:16]} variant {r['variant']}: {r['good_fit']} good-fit jobs")
         print(f"{len(new)} run(s) counted")
     else:
         results = [r for r in rows if r.get("step") == "run-result"]

@@ -2,8 +2,9 @@
 
 python -I logins.py sync                                   rebuild the job-site rows from the tracker's open jobs
 python -I logins.py set <id> <status> ["<note>"] [key=value]
-                                                           record a check (the note is optional; keys: name, kind,
-                                                           fix, link, account,
+                                                           record a check (the note is optional: a key=value
+                                                           after the status is a key; keys: name, kind, fix, link,
+                                                           account,
                                                            origin=person when the person said it; claude otherwise;
                                                            another key is refused with these); a note over 120
                                                            characters is refused (0.68.0)
@@ -53,6 +54,7 @@ whose alias it is; `remove "LinkedIn Jobs"` is refused when no row has that name
 """
 import datetime
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,14 +64,14 @@ import loginlib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import JOB_BOARD, PER_EMPLOYER, employer_link, job_urls, login_of, workday_host  # noqa: E402
 from trackerlib import PAGES_BEHIND, SYNC_NOTE, made_by_sync, site_key  # noqa: E402
-from trackerlib import capped, known_pairs, set_login  # noqa: E402
+from trackerlib import capped, known_pairs, set_login, waits_on_account  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
-        stream.reconfigure(errors="replace")  # a site's name the console cannot print: "?", never a traceback
+        stream.reconfigure(encoding="utf-8", errors="replace")  # a site's name in full on any console
 
 STATUSES = recordlib.vocabulary("logins", "status")
 OK = ("connected", "signed-in")
@@ -108,13 +110,20 @@ def save(data):
 
 def live():
     """The live jobs, for a version 2 file's rows. sync and remove read the tracker as before (a fault stops them);
-    the other commands need none: a tracker they cannot read gives loginlib.UNKNOWN (every listed job kept)."""
+    the other commands need none: a tracker they cannot read (missing, no JSON: the store's own line) gives
+    loginlib.UNKNOWN (every listed job kept)."""
     if args[0] in ("sync", "remove"):
         return st.jobs("live")
     try:
         return st.jobs("live") if env.get("TRACKER") else loginlib.UNKNOWN
-    except (OSError, ValueError):
+    except (OSError, ValueError, SystemExit):  # SystemExit: the store's one line for a tracker it cannot read
         return loginlib.UNKNOWN
+
+
+def is_pair(arg):
+    """True when an argument is a key=value pair: a word key, and the key one of SET_KEYS or no space in it."""
+    key, eq, _ = arg.partition("=")
+    return bool(eq) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)) and (key in SET_KEYS or " " not in arg)
 
 
 def ref(name, same_site=False):
@@ -129,6 +138,11 @@ if not args or args[0] not in ("sync", "set", "seen", "show", "remove", "daily",
         or (args[0] == "remove" and len(args) != 2) or (args[0] == "daily" and len(args) != 1) \
         or (args[0] in ("seen", "daily-done") and len(args) < 2) or (args[0] == "set" and len(args) < 3):
     sys.exit(cli.usage(__doc__, __file__))
+# sync takes no argument, show only --open; the others no option.
+unknown = args[1:] if args[0] == "sync" else [a for a in args[1:] if a != "--open"] if args[0] == "show" else \
+    [a for a in args[1:] if a.startswith("--")]
+if unknown:
+    sys.exit(f"unknown option or argument {unknown[0]}: logins.py --help lists them; nothing written")
 # The tracker and PIPELINE through the store, each read once, at its first use, as each command read them before:
 # sync: an unset or missing TRACKER ends in one line, PIPELINE unset or missing {}; the others: an unset TRACKER {}.
 st = jobstore.open(env) if args[0] == "sync" else jobstore.open(env, unset={"tracker": {}})
@@ -141,7 +155,7 @@ if args[0] == "remove":
     if key not in rows:
         sys.exit(f"no login {login_id!r}: `logins.py show` lists them")
     waiting = sorted(set(rows[key].get("jobs") or []) | {
-        j["id"] for j in st.jobs("live") if j.get("id") and j.get("status") == "account-needed" and login_of(j) == key})
+        j["id"] for j in st.jobs("live") if j.get("id") and waits_on_account(j) and login_of(j) == key})
     if waiting:
         sys.exit(f"{login_id} is kept: {len(waiting)} job(s) wait on it ({', '.join(waiting[:5])})")
     del rows[key]
@@ -168,6 +182,8 @@ elif args[0] == "sync":
     for row in [r for r in rows.values() if r.get("kind", "site") == "site" and workday_host(r["id"]) == r["id"].lower()]:
         h = row["id"].lower()
         target = named.get(h) or (on_host.get(h) if on_host.get(h) in rows else "")
+        if target == row["id"]:
+            continue  # the login its jobs give is this row itself (a job with no employer): it stays as it is
         if target:
             # The named row stays; the host row's last state goes into its history.
             del rows[row["id"]]
@@ -188,7 +204,7 @@ elif args[0] == "sync":
                       key=lambda r: (len(str(r.get("name") or r["id"])), r["id"])):
         same_site.setdefault(site_key(row), row["id"])
     for job in st.jobs("live"):
-        if job.get("status") == "account-needed" and job.get("id"):  # a row with no id waits on nothing (0.81.1)
+        if waits_on_account(job) and job.get("id"):  # a row with no id waits on nothing (0.81.1)
             login = named.get(workday_host(*job_urls(job))) or login_of(job)
             if not login:
                 continue  # no site named yet (a job board that only forwards): export_dashboard.py --check names it
@@ -247,11 +263,13 @@ elif args[0] == "sync":
     print(f"{sum(1 for r in data['logins'] if r.get('kind', 'site') == 'site')} sites, "
           f"{sum(1 for r in data['logins'] if r.get('kind') == 'connector')} connectors -> {PATH}")
 elif args[0] == "set":
-    login_id, status, note = args[1], args[2], args[3] if len(args) > 3 else ""
+    login_id, status, more = args[1], args[2], args[3:]
+    # The note is optional: a fourth word that is a key=value pair is a key, never the note (as track.py sent).
+    note = more.pop(0) if more and not is_pair(more[0]) else ""
     if status not in STATUSES:
         sys.exit(f"status must be one of {', '.join(STATUSES)}")
     # A check is a wish to record: a note over its cap or a key no reader knows is refused, nothing written (0.68.0).
-    extra = known_pairs(args[4:], SET_KEYS, False, "logins.py set")
+    extra = known_pairs(more, SET_KEYS, False, "logins.py set")
     # 0.97.0: the status alone is the state; the note is free text, never read for it (0.96.0 refused a signed-in
     # note holding "sign" or "login": seen 13 Dec 2026, "Signed in by a login link" had to be reworded).
     set_login(rows, ref(login_id), status, capped("login note", note, False), extra, now)

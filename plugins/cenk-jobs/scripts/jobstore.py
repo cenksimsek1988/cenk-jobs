@@ -46,11 +46,12 @@ st.ready()                  recordlib.check_base of the tracker: STALE (exit 3) 
                             puts after it check no more, until the next save (track.py's ready)
 st.find(job_id)             (company, row) of the one row with this id; exits on none or on two rows (track.py find)
 st.put(row, job)            check_base (unless ready() checked), then trackerlib.collapse_row: a split row's detail
-                            file and its summary row, in place; an unsplit row is changed in place by the caller
+                            file staged (written by the save, after its base check) and its summary row in place; an
+                            unsplit row is changed in place by the caller
 st.add(company, job)        a job at the end of its company's jobs, or of {jobs} (track.py add_job); an id found_fault
                             refuses ends with its line, nothing changed (0.80.1)
 st.save(ids=(), data=None)  recordlib.save of the tracker (data: another tracker in its place: split's summary)
-st.save_tracker(data, ids=())  save(trackerlib.collapse(data)): an expanded tracker (sync)
+st.save_tracker(data, ids=())  save(trackerlib.collapse(data)), the detail files staged: an expanded tracker (sync)
 st.save_pipeline(pipeline, ids)  recordlib.save of PIPELINE
 st.save_with(others, ids=())  the tracker and others ([(kind, data, base, ids)]) as one recordlib.save_many (0.84.0);
                             returns the others' new fingerprints (questions.py, track.py signed-in)
@@ -120,6 +121,7 @@ import copy
 import errno
 import os
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import newlayout as nl  # noqa: E402
@@ -136,6 +138,12 @@ UNSET = {"tracker": RAISE, "pipeline": {}}
 KNOWN = ("id", "employer", "company", "title", "own_title", "url", "apply_url", "urls", "status", "applied", "grade",
          "reason", "reason_detail", "repeat_of", "search", "end_kind", "end_date", "last", "in_pipeline", "stage",
          "stage_date", "archived")
+
+
+def same_name(one, two):
+    """True when two company names are one: NFKC and casefold (0.101.0: str.lower() made "STRASSE AG" and "Straße AG",
+    or one name in NFC and NFD, two companies)."""
+    return unicodedata.normalize("NFKC", str(one)).casefold() == unicodedata.normalize("NFKC", str(two)).casefold()
 
 
 def records_dir(env):
@@ -208,6 +216,10 @@ def sweep(env, today, script, reindex=False, before_write=None, before_remove=No
     if report["held"]:
         out.append(f"archive: {len(report['held'])} prep file(s) of archived jobs kept, their lines differ: "
                    + ", ".join(report["held"]) + " (records.py check)")
+    if report.get("unremoved"):
+        out.append(f"archive: {len(report['unremoved'])} prep file(s) of archived jobs could not be removed now "
+                   "(another program may hold them): " + ", ".join(report["unremoved"])
+                   + " (the next records.py archive removes them)")
     if report["orphans"]:
         out.append(f"archive: {len(report['orphans'])} prep file(s) no row or archive line names, kept: "
                    + ", ".join(report["orphans"]) + " (records.py check)")
@@ -546,7 +558,9 @@ class Store:
     def put(self, row, job):
         if not self._ready:
             recordlib.check_base(self.env, "tracker", self.base())  # before a split row's detail file is written
-        trackerlib.collapse_row(self.env.path("TRACKER"), row, job, self.company_shape)
+        # 0.101.0: a split row's detail file is staged, written by the save under the tracker's lock after its base
+        # check (_saved), so a save that ends STALE or REFUSED leaves no detail file changed.
+        trackerlib.collapse_row(self.env.path("TRACKER"), row, job, self.company_shape, defer=True)
 
     def add(self, company, job):
         fault = self.found_fault(job.get("id"))  # 0.80.1: the new layout's rule; nothing is changed
@@ -554,9 +568,10 @@ class Store:
             sys.exit(fault)
         data = self._load("tracker")
         if not trackerlib.is_company_shape(data):
-            data["jobs"].append(dict(job, company=company))
+            # A tracker not made yet reads as {} ("record"): the first job makes it flat (0.101.0: a KeyError).
+            data.setdefault("jobs", []).append(dict(job, company=company))
             return
-        home = next((c for c in data["companies"] if c.get("name", "").lower() == company.lower()), None)
+        home = next((c for c in data["companies"] if same_name(c.get("name", ""), company)), None)
         if home is None:
             home = {"name": company, "jobs": []}
             data["companies"].append(home)
@@ -567,11 +582,18 @@ class Store:
         base = self.base()
         if data is not None:
             self._data["tracker"] = data
-        self._base["tracker"] = recordlib.save(self.env, "tracker", self._data["tracker"], base, self.script, ids)
+        self._base["tracker"] = self._saved([("tracker", self._data["tracker"], base, ids)])[0]
         self._ready = False
 
     def save_tracker(self, data, ids=()):
-        self.save(ids, trackerlib.collapse(data, self.env.path("TRACKER")))
+        self.save(ids, trackerlib.collapse(data, self.env.path("TRACKER"), defer=True))
+
+    def _saved(self, writes):
+        """recordlib.save_many with the staged detail files (put, save_tracker) written between the check and the
+        records' write, under the same locks (0.101.0; before, they were written before the base check, unlocked)."""
+        with recordlib.locked(self.env, *(recordlib.path(self.env, kind) for kind, *_ in writes)):
+            plans = recordlib.checked(self.env, writes)
+            return recordlib.written(self.env, plans, self.script, before=trackerlib.flush_details())
 
     def _ids(self):
         """Every row's id and every PIPELINE entry's key but its "_" ones (an entry of no job is a processes item
@@ -604,8 +626,7 @@ class Store:
         """The tracker and other records as one write (0.84.0): recordlib.save_many of the tracker, then others
         ([(kind, data, base, ids)]); returns their new fingerprints, in order."""
         self._writer()
-        done = recordlib.save_many(self.env, [("tracker", self._load("tracker"), self.base(), ids)] + list(others),
-                                   self.script)
+        done = self._saved([("tracker", self._load("tracker"), self.base(), ids)] + list(others))
         self._base["tracker"], self._ready = done[0], False
         return done[1:]
 
@@ -655,7 +676,6 @@ class NewStore(Store):
         self._taken = {}  # job id -> month: archived jobs taken back into the live rows since the last write
         self._keep = set()  # taken jobs written even when unchanged (unarchive)
         self._twice = {}  # job id -> its files: an id on two archive lines (index), never taken back
-        self.opened = []  # the month files this store read, in order (the tests count them)
         self._top = {}  # top keys the next write sets (0.85.0: one_verdict)
 
     def _records(self):
@@ -694,7 +714,6 @@ class NewStore(Store):
                              "back from its last good copy")
         lines = nl.read_month(records, month)
         self._months.add(month)
-        self.opened.append(month)
         live = self._live_ids()
         for line in lines:
             job_id = line["id"]
@@ -1046,7 +1065,7 @@ class NewStore(Store):
 
     def add(self, company, job, exact=False):
         """exact (save_tracker, 0.79.0): the company of exactly that name, which save_tracker made; else the first
-        whose name is that ignoring case, as track.py add finds it."""
+        whose name is that ignoring case and Unicode form (same_name), as track.py add finds it."""
         form = self._load("tracker")
         if job.get("id") in {r["id"] for r in self.index()}:  # an archived job's id (its twin: id_fault's)
             sys.exit(f"job id {job.get('id')} is an archived job's: records.py reopen {job.get('id')} brings it back; "
@@ -1054,7 +1073,7 @@ class NewStore(Store):
         fault = nl.id_fault(job.get("id"), self._ids())  # before the row joins the form: nothing is changed
         if fault:
             sys.exit(fault)
-        same = (lambda name: name == company) if exact else (lambda name: name.lower() == company.lower())
+        same = (lambda name: name == company) if exact else (lambda name: same_name(name, company))
         home = next((c for c in form["companies"] if same(c.get("name", ""))), None)
         if home is None:
             home = {"name": company, "jobs": []}
@@ -1126,6 +1145,14 @@ class NewStore(Store):
             # prep file comes from its archive line (records.py check names a take-back cut short).
             held = {i: r for i, r in (self._data["jobs"].get("jobs") or {}).items() if i not in self._taken}
             away = [i for i, (_, content) in self._staged.items() if content is None]  # its prep taken away
+            # A job taken back whose prep file the sweep kept, its content not the archive line's (0.101.0: replaced
+            # in silence): refused, as cut_short refuses it for a live row.
+            lines = {i: self._arch[i][2] for i in self._taken if i in self._arch}
+            touched = {i: p for i, (p, raw, _) in preps.items() if raw is not None and i in lines}
+            touched.update({i: nl.prep_path(self._records(), i) for i in away if i in lines and i not in touched})
+            differ = nl.cut_short(touched, lines)
+            if differ:
+                raise nl.Refused(nl.kept_line(differ))
             done = nl.save(self.env, self.base(), self._data["jobs"], new, preps, self.script, ids, was, others, held,
                            away)
         except nl.Refused as problem:
@@ -1344,6 +1371,9 @@ class NewStore(Store):
                 if month not in months:
                     months[month] = nl.read_month_raw(records, month)
                 lines, raw = months[month]
+                if raw is None:  # 0.101.0: the job was in no list; as _month(named=True), before any file
+                    raise SystemExit(f"{nl.month_rel(month)}, named by {nl.ARCHIVE_DIR}/{nl.INDEX}, does not exist: "
+                                     "put it back from its last good copy: nothing written")
                 for n, line in enumerate(lines):
                     new = placed(job_id, line["row"]) if line["id"] == job_id else None
                     if new is not None:
@@ -1383,7 +1413,9 @@ class NewStore(Store):
         jobs.json: under jobs.json's lock, its row's prep_hash set to the file's bytes' hash by newlayout.save (the
         base checked, one change-log line naming the id). (exit code, line). Refused, nothing written, exit 1: no live
         row, a row naming no prep file, a file missing, unreadable, no JSON or not a prep file (prep_fault); exit 0,
-        nothing written: the file gives the row's hash."""
+        nothing written: the file gives the row's hash and is in this plugin's text. A file in another text (a BOM,
+        CRLF, another indent) is written in this plugin's first, its content unchanged (0.101.0), so a sweep can move
+        the job."""
         self._writer()
         with recordlib.locked(self.env, jobs_path(self.env)):
             self._load("tracker")
@@ -1407,11 +1439,19 @@ class NewStore(Store):
             if nl.prep_fault(content, job_id):
                 return 1, (f"{job_id}: {rel} is not this plugin's prep file of {job_id} (version {nl.VERSION}, id "
                            f"{job_id}): nothing kept")
-            got = nl.digest(raw)
-            if got == row["prep_hash"]:
+            # A file not in this plugin's text (a BOM, CRLF, another indent) is written in it (0.101.0: the sweep
+            # kept such a job live for good): the same content, the row's prep_hash its new bytes'.
+            path = nl.prep_path(self._records(), job_id)
+            form = nl.utf8(nl.text(content), rel)
+            preps = {} if form == raw else {job_id: (path, form, "")}
+            got = nl.digest(form)
+            if got == row["prep_hash"] and not preps:
                 return 0, f"{job_id}: its prep file gives its row's prep_hash: nothing to keep"
             new = dict(data, jobs={k: dict(v, prep_hash=got) if k == job_id else v for k, v in data["jobs"].items()})
-            self._base["jobs"] = nl.save(self.env, self.base(), data, new, {}, self.script, [job_id])[0]
+            # held={}: this command takes the file as it is, so no cut is looked for
+            self._base["jobs"] = nl.save(self.env, self.base(), data, new, preps, self.script, [job_id], held={})[0]
             self._data["jobs"] = new
+            if nl.digest(raw) == row["prep_hash"]:  # it gave the row's hash: only its form changed
+                return 0, f"{job_id}: prep file written in this plugin's form, its content unchanged"
         return 0, (f"{job_id}: prep file kept: its row's prep_hash is the file's; a row change of the cut command (a "
                    f"status, a note, a history line) is not there: look at the job (records.py show {job_id})")

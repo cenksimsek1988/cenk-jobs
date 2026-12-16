@@ -65,8 +65,9 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - A `declare: <page> -> read_declaration ..., then declare_capabilities with <JSON> added to what it holds` line
   (0.100.0) comes once per page, in the order printed (before an existing page's publish, after a new page's):
   `read_declaration`, then `declare_capabilities` with what it holds plus the JSON, then `pages.py published` for
-  that page, which notes it. A page that sends messages works only declared. Example: `declare: dashboard ->
-  read_declaration slug=<DASHBOARD_URL>, then declare_capabilities with {"comments": {}} added to what it holds`.
+  that page, which notes it. A page that sends messages works only declared; the dashboard, which only shows, has no
+  such line (0.101.0). Example: `declare: questions -> read_declaration slug=<QUESTIONS_PAGE>, then
+  declare_capabilities with {"comments": {}, ...} added to what it holds`.
 - The dashboard is a plain artifact (0.96.0). The first render after the update, or with no `DASHBOARD_URL`, prints
   `publish: dashboard -> a new page: publish_files with no slug, title "cenk-jobs · Job applications", icon chart`:
   publish it, put its link in `DASHBOARD_URL` in `job-search.env`, run `pages.py published <out dir> dashboard
@@ -82,10 +83,11 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   A turn the person started begins with `run.py turn`, which runs the same check: `pages: current`, or `pages:
   behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
   Example: `pages: behind (dashboard page: behind the records; Questions page: 2 file(s))`.
-- The dashboard's Refresh button sends the coordinator one request: a message when a session is woken, else a
-  plain comment it reads at its next turn (0.100.0; a page wakes only a cloud session); it renders with a fresh
-  calendar read and `--refresh`, so the "Last refreshed" time moves even with no record changed
-  (/cenk-jobs:coordinate). Example: `pages.py render C:/t/out --calendar C:/t/events.json --refresh`.
+- Every completed mail check is followed by one refresh of both pages (0.101.0), also one that recorded nothing:
+  `searches.py mail-done` prints `pages behind`, the dashboard shows `Mail checked: <time>`, and `--check` names it
+  (`mail check 14:05 not on the page`) until that page is published. `run.py finish` with the dashboard behind its
+  records: `FAILED pages: ...`, a problem of the run, exit 1. The coordinator refreshes, never Mail. The page has no
+  Refresh button; "refresh the dashboard" in the chat is a render with a fresh calendar read (/cenk-jobs:coordinate).
 - Refresh: `logins.py sync`, `build_app_folders.py`, `pages.py render <out dir>` (the sessions record is synced once
   a run, at the handoff check: /cenk-jobs:coordinate), then publish each page it names and `pages.py published`.
   Once per turn that changed a record, never per record. A publish that failed is left out of `published`, and the
@@ -108,8 +110,8 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - The render builds the Questions page too (`questions.py build`, RULES/questions.md): both pages come from one
   render, so neither is a run behind the other.
 - The calendar: once per run, Google Calendar's `list_events` from today to 60 days ahead, saved as JSON and passed
-  as `--calendar <events.json>`; the render keeps its job-search events (by colour, title prefix or tag) in
-  `dashboard-calendar.json` beside the tracker, and a later render with no `--calendar` shows that snapshot.
+  as `--calendar <events.json>`; the render keeps its job-search events (by colour, title prefix, tag, or an id
+  a step records) in `dashboard-calendar.json` beside the tracker; a later render with no `--calendar` shows those.
   Example: `calendar: 3 kept events shown (no --calendar)`.
 - An event belongs to a job by its tag `[job-search: <id>]` or by the event id recorded on the step (`track.py step
   <id> set <n> event=<event id>`), never by a company named in its title. Example: `calendar: 2026-12-20 "Acme

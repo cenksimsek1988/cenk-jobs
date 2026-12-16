@@ -165,9 +165,12 @@ import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import reposts  # noqa: E402
+import searchterms  # noqa: E402
+from searchterms import rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
 from trackerlib import flat_jobs, mode_key, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
-from trackerlib import CAPS, held_titles, shorten  # noqa: E402
-from fetch_jd import MIN_TEXT, greenhouse_form, save_form, to_text  # noqa: E402
+from trackerlib import CAPS, held_titles, note_key, shorten  # noqa: E402
+from fetch_jd import MIN_TEXT, decoded, greenhouse_form, save_form, to_text  # noqa: E402
+import recordlib  # noqa: E402
 import variants  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
@@ -273,6 +276,12 @@ REMOTE_IN = re.compile(rf"\b(?i:remote)\s*[-–(,]\s*({_REMOTE_PLACE}(?:{_AND}{_
 # Between the zone and its word only spaces: "CONTACT US<line break>Hours of work" is none.
 TIME_ZONES = re.compile(r"\b(?:US|U\.S\.|(?i:North American?|EST|PST|CST|Pacific|Eastern|Central))[ \t]+"
                         r"(?i:time\s*zones?|hours|business hours)\b")
+# Another region joined to the US zone ("European and US time zones", "EU/US hours"), or a non-US zone near it
+# ("you will mostly work CET"): no US working hours (text_out).
+ZONE_JOINED = re.compile(r"(?i)\b(?:europe(?:an)?|eu|emea|uk|british|apac|asia(?:n)?|latam|african?|cet|cest|eet|"
+                         r"eest|wet|gmt|bst)\s*(?:,|/|&|\band\b|\bor\b|\bplus\b)\s*(?:the\s+)?$")
+# Never a zone right after a clock time: "EST hours (15:00-23:00 CET)" only converts them.
+OTHER_ZONE = re.compile(r"(?<!\d)(?<!\d\s)(?<![apAP][mM])(?<![apAP][mM]\s)\b(?:CET|CEST|EET|EEST|WET|GMT|BST)\b")
 # The places the location check can name besides the person's own (PLACES, NOT_PLACES, the remote regions): every
 # country, the world's regions and the US states, lowercase; ABBREVIATIONS in capitals only ("Join Us" names none).
 COUNTRIES = (
@@ -323,16 +332,19 @@ def get(url):
     OSError of its own: raised as one, so every caller's "not read" holds it."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-            return r.read().decode("utf-8", errors="replace")
+            return decoded(r)  # its declared charset, else UTF-8 (fetch_jd.decoded)
     except http.client.HTTPException as problem:
         raise OSError(f"{type(problem).__name__} {problem}"[:200]) from problem
 
 
 def day(value):
-    """A date as YYYY-MM-DD from an ISO text or epoch milliseconds; "" when unknown."""
+    """A date as YYYY-MM-DD from an ISO text or epoch milliseconds; "" when unknown or out of range."""
     if isinstance(value, (int, float)):
         seconds = value if value < 1e11 else value / 1000  # feeds give seconds, boards milliseconds
-        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).date().isoformat()
+        try:
+            return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).date().isoformat()
+        except (OverflowError, OSError, ValueError):  # out of range (negative on Windows, 1e20): unknown, as cascade's
+            return ""
     m = re.match(r"\d{4}-\d{2}-\d{2}", str(value or ""))
     return m.group(0) if m else ""
 
@@ -552,7 +564,8 @@ def known_languages():
         except (OSError, ValueError, AttributeError):
             record = {}
         if isinstance(record, dict):
-            careerlib.schema_of(record)  # the same key in both shapes; another shape ends here, in one line
+            # The same key in both shapes; a record newer than the plugin ends the script (careerlib: every reader).
+            careerlib.schema_of(record)
             items = items + (record.get("languages") if isinstance(record.get("languages"), list) else [])
         for item in items:
             name = item.get("language") or item.get("name") if isinstance(item, dict) else item
@@ -590,7 +603,7 @@ def language_left(postings, fit):
 def feed_postings(source, data, board=""):
     """[(title, company, place, date, url)] from a remote feed's answer; the place reads "Remote, <its region>". A
     posting that names no region never reads as a bare "Remote" (which passes anywhere): often it is US-only."""
-    remote = lambda where: "Remote, " + (where.strip() or "no region given")  # noqa: E731
+    remote = lambda where: "Remote, " + (str(where or "").strip() or "no region given")  # noqa: E731 (null: none)
     # The source's list of postings: "jobs" (or "data" for Arbeitnow, the answer itself for RemoteOK). A list that is
     # null or no list is ValueError: the caller's "not read (...); it stays due" (an outage answers no postings); an
     # item that is no object is passed over (0.82.0; before, the row was "not read" by its TypeError).
@@ -686,7 +699,7 @@ def feed_urls(row, words):
     the first pages."""
     source = row["source"]
     if source == "remotive":
-        return [FEED_API[source].format(term=urllib.parse.quote(w)) for w in words[:8]]
+        return [FEED_API[source].format(term=urllib.parse.quote(w)) for w in words]  # every term (0.101.0: 8)
     if source == "jobicy":
         geos = terms(row.get("place")) or ["europe", "emea", "anywhere"]
         if terms(row.get("tag")):
@@ -1177,7 +1190,11 @@ def text_out(places, text, regions):
     near = text[max(0, zones.start() - 60):zones.end() + 20] if zones else ""
     overlap = re.search(r"(?i)\boverlap", near) and not re.search(r"(?i)\b(full|fully|complete|completely|entire)\s+"
                                                                   r"overlap|\boverlap\s+(fully|completely)\b", near)
-    if zones and not overlap and not place_ok("Remote, US", PLACES, regions):
+    # "across European and US time zones" names US hours beside others; "customers in US time zones; you work CET"
+    # names another working zone near it: neither is US working hours (0.101.0).
+    joined = zones and ZONE_JOINED.search(text[max(0, zones.start() - 40):zones.start()])
+    other = zones and OTHER_ZONE.search(text[max(0, zones.start() - 80):zones.end() + 80])
+    if zones and not overlap and not joined and not other and not place_ok("Remote, US", PLACES, regions):
         return "works " + zones.group(0)
     return ""
 
@@ -1189,21 +1206,11 @@ ENGINEERING = re.compile(r"(?i)\b(engineer\w*|develop\w*|software|backend|back-e
                          r"platform|devops|data|tech\w*|security|java|kotlin|cloud|infrastructure|qa|sre|it)\b")
 
 
-def rule_text(value):
-    """A title rule's regular expression: the value itself, or a list's members joined by "|", each a regular
-    expression or an entry {"pattern": <regex>, "reason": <why>} (a learned rule; 0.89.0). Example: ["sales",
-    {"pattern": "surveyor", "reason": "skipped 6 times"}] -> "(?:sales)|(?:surveyor)"."""
-    if isinstance(value, list):
-        parts = [x.get("pattern") if isinstance(x, dict) else x for x in value]
-        return "|".join(f"(?:{x})" for x in parts if isinstance(x, str) and x)
-    return value
-
-
 def title_rules(env):
     """The person's title rules (SEARCH_RULES, default apply/search-rules.json), compiled; {} when there are none.
     Each value is a regular expression, matched case-insensitively, or a list of them (rule_text). Example: {"no":
     "sales|marketing"}."""
-    path = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply", "search-rules.json")
+    path = searchterms.rules_path(env)
     if not os.path.isfile(path):
         return {}
     try:
@@ -1467,18 +1474,25 @@ def run(script, *more, none_written_ok=False):
 
 def tracked_keys():
     """(employer key, title key) -> job id for every job in the tracker, except a closed one (a new posting is a new
-    opening) and one the fit check skipped only by a setting's cut the person's settings no longer make
-    (choices.setting_cut; before 0.46.0 such a cut kept the title out for good). The new posting then comes in, and
-    track.py reopen leaves the old row skipped."""
-    jobs = jobstore.open(ENV).jobs("all")  # an archived job too (0.78.0): its note says a setting's cut
+    opening), one the fit check skipped only by a setting's cut the person's settings no longer make
+    (choices.setting_cut; before 0.46.0 such a cut kept the title out for good) and one it skipped more than
+    FIT_CACHE_DAYS days ago (0.101.0, the fit cache's end; a fit skip with no date still counts). The new posting
+    then comes in, and track.py reopen leaves the old row skipped."""
+    st = jobstore.open(ENV)
+    title = st.title if st.layout == "new" else None  # the job's own title with no prep file read
+    jobs = st.jobs("all")  # an archived job too (0.78.0): its note says a setting's cut
+    own_note, since = note_key(st.tracker(scope="all")), reposts.fit_cache_start()
     out = {}
     for j in jobs:
+        cut = reposts.fit_skip(j, own_note, st.full)
+        if cut and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cut[1]) and cut[1] < since:
+            continue
         note = str(j.get("note") or j.get("outcome") or "")
         if j.get("status") == "closed" or (j.get("status") == "skipped" and choices.setting_cut(note, ENV, j)):
             continue
-        tk = reposts.title_key(j.get("title", ""))
         for k in reposts.employer_keys(ENV, j.get("company", ""), {}, "stored"):
-            out.setdefault((k, tk), j.get("id", ""))
+            for tk in reposts.Index.title_keys(j, st.full, title):  # its row's, prep's and own title (0.101.0)
+                out.setdefault((k, tk), j.get("id", ""))
     return out
 
 
@@ -1486,9 +1500,8 @@ def save_text(path, p, text):
     """A posting's text from a board's list, in fetch_jd.py --posting's form."""
     d = datetime.date.today()
     body = re.sub(r"\n{3,}", "\n\n", text).strip()
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(f"# Job description: {p['company']} - {p['title']}\n\n- **Source:** {p['url']}\n"
-                 f"- **Fetched:** {d.day} {d:%b %Y} (the posting can change or close later)\n\n{body}\n")
+    recordlib.write_file(path, f"# Job description: {p['company']} - {p['title']}\n\n- **Source:** {p['url']}\n"
+                               f"- **Fetched:** {d.day} {d:%b %Y} (the posting can change or close later)\n\n{body}\n")
 
 
 def formed_ids(printed):
@@ -1549,6 +1562,17 @@ def note_problem(what, do, key=""):
 def job_id(url):
     """A posting's job id from its link: "P" and the first 8 hex of the link's sha1. Example: "P1a2b3c4d"."""
     return "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
+
+
+def new_job_id(url, taken):
+    """job_id, or, when another job already has it (taken: the tracker's ids and this run's), 2 more hex digits
+    until one is free (0.101.0: a clash made track.py add fail and ended the run). Example: "P1a2b3c4d" taken ->
+    "P1a2b3c4d5e"."""
+    digest, n = hashlib.sha1(url.encode("utf-8")).hexdigest(), 8
+    while "P" + digest[:n] in taken and n < len(digest):
+        n += 2
+    taken.add("P" + digest[:n])
+    return "P" + digest[:n]
 
 
 def excluded_employers(postings):
@@ -1648,7 +1672,7 @@ def collect():
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
     # 0.83.0: --from (saved answers in place of every fetch) naming no folder read every source as answering nothing.
     # --linkedin's folder is made by linkedin.py plan only when it planned a page: one not there is none saved yet.
     if opts.get("--from") and not os.path.isdir(opts["--from"]):
@@ -1824,7 +1848,7 @@ def collect():
                 f"row's terms: {', '.join(by_terms.values())}")
         print(said)
         note_problem(said, "save each under a row whose terms its title holds")
-    links = os.path.join(jobstore.records_dir(ENV), ".collect-links.txt")
+    links = os.path.join(jobstore.records_dir(ENV), f".collect-links.{os.getpid()}.txt")  # a run's own (0.101.0)
     with open(links, "w", encoding="utf-8") as fh:
         fh.write("\n".join(p["url"] for p in found))
     try:
@@ -1833,10 +1857,11 @@ def collect():
     finally:
         os.remove(links)
     seen, new = set(), []
+    taken = {str(j.get("id")) for j in jobstore.open(ENV).jobs("all") if j.get("id")} if new_urls else set()
     for p in sorted(found, key=lambda p: p["rank"]):  # of one job found twice, the board's or feed's link is kept
         if p["url"] in new_urls and p["url"] not in seen:
             seen.add(p["url"])
-            p["id"] = job_id(p["url"])
+            p["id"] = new_job_id(p["url"], taken)
             new.append(p)
     for p in new if listing else []:
         print(" | ".join((p["company"], p["title"], p["location"], p["date"] or "-", p["url"], p["found_by"])))
@@ -2052,9 +2077,9 @@ def collect():
                                                              if discovery else {"apply_url": p["url"]}))
         # "cascade": true (0.89.0): the file of a collector that ran the cheap stages; workflow_args.py passes its
         # postings to the model stages, and the full check takes at most MAX_NEW_PER_RUN of them.
-        with open(opts["--out"], "w", encoding="utf-8", newline="\n") as fh:
-            json.dump({"cascade": True, "companies": [{"name": n, "jobs": j} for n, j in companies.items()]}, fh,
-                      ensure_ascii=False, indent=1)
+        recordlib.write_file(opts["--out"], json.dumps({"cascade": True, "companies": [{"name": n, "jobs": j} for n, j
+                                                                                     in companies.items()]},
+                                                      ensure_ascii=False, indent=1))
         # In the tracker, a posting the full check does not take waits for the next run; without --add a new one is
         # not there: past the limit, it is lost (named by its count: the model stages decide which ones).
         past = max(0, len(chosen) - int(raw)) if raw != "unlimited" else 0
@@ -2078,7 +2103,7 @@ def collect():
     if add and left:
         # One tracker write for every posting left out: it is in the tracker, so it is never "new" again. Each is
         # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.
-        batch = os.path.join(jobstore.records_dir(ENV), ".collect-left.tsv")
+        batch = os.path.join(jobstore.records_dir(ENV), f".collect-left.{os.getpid()}.tsv")  # a run's own
         with open(batch, "w", encoding="utf-8", newline="\n") as fh:
             # The sentence is this script's own: shortened to the note's cap (0.68.0), its code from the whole.
             fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{shorten(v, CAPS['note'])}\n"

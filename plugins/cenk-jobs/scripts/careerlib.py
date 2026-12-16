@@ -363,7 +363,11 @@ def put_answer(data, key, value, source=None):
 
 
 # What check counts: a first-person word, a pair of quote marks (straight or curly), a fact kept as one line.
-FIRST_PERSON = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Oo]ur|[Oo]urs|us)\b")
+# A lone "I" in a term or a numeral is no pronoun: I/O, O/I, I-95, Phase I, Tier I, World War I.
+ROMAN_I = "".join(f"(?<!{w} )" for w in ("Phase", "Level", "Tier", "Stage", "Type", "Class", "Part", "Grade",
+                                         "Series", "War", "Chapter", "Section", "Book", "Volume", "Act"))
+FIRST_PERSON = re.compile(r"\b(?:I'm|I've|I'd|I'll|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Oo]ur|[Oo]urs|us)\b|"
+                          r"(?<!/)" + ROMAN_I + r"\bI\b(?!/|-\w)")
 QUOTES = re.compile('"[^"]+"|' + chr(0x201c) + "[^" + chr(0x201d) + "]+" + chr(0x201d))
 FACT_LINE = re.compile(r"^([\w.]+): (.+) \((\d{4}-\d{2}-\d{2})\)$")
 

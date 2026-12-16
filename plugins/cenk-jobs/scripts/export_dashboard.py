@@ -171,15 +171,7 @@ def short(text, n=220):
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
 
-def kind_by_due(kind, due, today):
-    """A due date that passed is "late", never Urgent: the person says whether it was done. A task due today or
-    tomorrow is Urgent (RULES.md, "Urgent steps"), whether a hiring step or a job's own to-do."""
-    if due and due < today and kind != "working":
-        return "late"
-    if due and kind == "todo":
-        kind = "task"  # a to-do with a due date is a task on a deadline (seen: three dated to-dos counted as none)
-    tomorrow = (datetime.date.fromisoformat(today) + datetime.timedelta(days=1)).isoformat()
-    return "urgent" if kind == "task" and due and due <= tomorrow else kind
+kind_by_due = sl.kind_by_due  # one rule for Do now and the session order (sessions.facts)
 
 
 def open_questions(path):
@@ -238,11 +230,26 @@ def last_run_start(env):
         return None
 
 
+NO_MAIL = "not yet"
+
+
+def mail_checked(env):
+    """When the last completed mail check ended, "2026-12-15 14:05", from the searches file's mail.at (searches.py
+    mail-done, 0.101.0); "" without one: none yet, or a file that cannot be read (records.py check names it). It is on
+    the page, so every mail check makes the published page differ from its records."""
+    try:
+        mail = recordlib.load(env, "searches")[0].get("mail")
+        at = mail.get("at") if isinstance(mail, dict) else ""
+        return datetime.datetime.fromisoformat(at).strftime("%Y-%m-%d %H:%M") if isinstance(at, str) and at else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def run_line(env, now=None):
     """Whether a run is going, from the usage log's "run" rows, and the next one. The latest row decides: an end is
     paired only with the start right before it (an end with none reads "no start recorded"; an end on another day
     keeps its date), and a start with no end row for more than RUN_HOURS hours reads "no end recorded", never
-    "Running now". Example: started 16 Nov 22:25, ok 22:57, then an "ok" on 18 Nov 01:34 alone: "Last run ended
+    "still running". The page is read after the run too, so the line says when it was true. Example: started 16 Nov 22:25, ok 22:57, then an "ok" on 18 Nov 01:34 alone: "Last run ended
     2026-11-18 01:34: finished; no start recorded"."""
     rows = run_rows(env)
     # The last run's problems (0.82.0): their count after its state. Example: "finished, 5 problems".
@@ -274,7 +281,7 @@ def run_line(env, now=None):
         began = None
     if began and now and now - began > datetime.timedelta(hours=RUN_HOURS):
         return f"Last run started {when(last)}: no end recorded{more}. " + nxt
-    return f"Running now, since {when(last)}{more}. " + nxt
+    return f"Run started {when(last)}, still running when this page was made{more}. " + nxt
 
 
 def run_problems(env):
@@ -287,25 +294,23 @@ JOB_ID = re.compile(r"[A-Z][0-9A-Za-z]*\d[0-9A-Za-z]*")  # a job id: J3, P1a2b3c
 LEAD = re.compile(r"\d+(?= |$)")  # "folders not in the index: 15 (...)": a count, never a date
 
 
-def check_kinds(lines):
-    """The export's check lines in one text: "check lines: 3: no owner 6, past due 1, records 1" (kinds_of)."""
-    kinds = kinds_of(lines)
-    return f"check lines: {len(lines)}: " + ", ".join(f"{k} {n}" for k, n in
-                                                     sorted(kinds.items(), key=lambda kv: -kv[1]))
-
-
 CHECK_FIX = "export_dashboard.py --check --all: each line with its fix"
 CHECK_STANDING = "check standing"  # the key of the one row of the standing kinds (0.88.0)
 
 
-def log_checks(env, lines):
+def log_checks(env, lines, calendar=True):
     """The export's check lines as problems of the open run (0.88.0, variants.log_lines): one row a kind ("check
     lines: no owner 6", keyed "check: no owner"), each with the fix CHECK_FIX; a kind the last run logged with the
     same text is standing, all of them one row ("check lines: 2 standing kinds: no owner 6; records 1"); a kind gone
-    since an earlier export of this run is cleared. A row that cannot be logged: one stderr line (variants.note)."""
+    since an earlier export of this run is cleared. calendar False: this export read no calendar, so the run's
+    calendar kind stays as it is (0.101.0: a render without --calendar cleared it). A row that cannot be logged: one
+    stderr line (variants.note)."""
     import variants
     kinds = sorted(kinds_of(lines).items(), key=lambda kv: (-kv[1], kv[0]))
     parts = [(f"check: {k}", f"check lines: {k} {n}", CHECK_FIX) for k, n in kinds]
+    held = "" if calendar else calendar_kept(env)
+    if held and "check: calendar" not in [key for key, _, _ in parts]:
+        parts.append(("check: calendar", held, CHECK_FIX))
     variants.log_lines(env, "dashboard", parts, CHECK_STANDING, lambda stand: f"check lines: {len(stand)} standing "
                        "kinds: " + "; ".join(text[len("check lines: "):] for _, text in stand), CHECK_FIX)
     try:
@@ -316,6 +321,20 @@ def log_checks(env, lines):
         print(f"check kinds of this run not read ({type(fault).__name__}): a kind gone stays logged", file=sys.stderr)
     for key in sorted(earlier - {key for key, _, _ in parts}) + ["check lines"]:  # and the one row before 0.88.0
         variants.note(env, "dashboard", "", key=key)
+
+
+def calendar_kept(env):
+    """The text of the open run's calendar check lines, from its own row or the standing one, or ""."""
+    import variants
+    try:
+        rows = variants.run_problems(variants.usage_rows(env)[1])
+    except (OSError, ValueError):
+        return ""  # log_checks says it on stderr
+    for row in reversed(rows):
+        text = row.get("what") if row.get("key") == "check: calendar" else (row.get("lines") or {}).get("check: calendar")
+        if text:
+            return text
+    return ""
 
 
 def kinds_of(lines):
@@ -386,7 +405,10 @@ def records_view(env, st, index):
             # A row's own fixed folder wins (0.87.0, the record); else the index's entry.
             rel = "" if index is None else job["folder"] if st.layout == "new" and av.valid_folder(
                 job["id"], job.get("folder")) else (index.get(job["id"]) or {}).get("folder", "")
-            chosen.append((job["id"], stage_dir, rel, parse_lines(lines)))
+            o = parse_lines(lines)
+            # Employer and title apart (the title line splits at the first " - ", and a name may hold one).
+            o["company"], o["role"] = rec.names(company, job)
+            chosen.append((job["id"], stage_dir, rel, o))
     stage_order = list(STAGES)
     chosen.sort(key=lambda c: (stage_order.index(c[1]), c[2] == "", c[2].rsplit("/", 1)[-1], c[0]))
     return chosen
@@ -525,7 +547,9 @@ def merge_logins(rows):
         name_row = min(same, key=lambda r: len(str(r.get("name") or r["id"])))
         checked = [r for r in same if not made_by_sync(r)] or same
         last = max(checked, key=lambda r: str(r.get("checked") or ""))
-        keep = dict(name_row, **{k: last.get(k) for k in ("status", "checked", "note", "fix", "link") if last.get(k)})
+        # 0.101.0: the latest check's note even when empty, as the stored merge (loginlib._merge) keeps it.
+        keep = dict(name_row, **{k: last.get(k) for k in ("status", "checked", "note", "fix", "link")
+                                 if last.get(k) or (k == "note" and k in last)})
         keep["jobs"] = [j for r in same for j in r.get("jobs", [])]
         keep["fix"] = keep.get("fix") or next((r["fix"] for r in same if r.get("fix")), "")
         out.append(keep)
@@ -554,7 +578,9 @@ def idle_checks(apps, steps, today):
         mine = [s for s in steps if s["app"] == a["id"] or a["id"] in (s.get("also") or [])]
         if any(s["state"] in ("upcoming", "proposed", "waiting") or s.get("awaits") for s in mine):
             continue
-        last = max([s["done"] or s["date"] for s in mine] + [a["applied"][:10]], default="")
+        # Only dates count: an overview's "undated" (sent with no applied date) sorts after every ISO date.
+        dates = [s["done"] or s["date"] for s in mine] + [a["applied"][:10]]
+        last = max((d[:10] for d in dates if ISO_DATE.fullmatch(str(d)[:10])), default="")
         if last and last < limit:
             out.append(f"moving forward, nothing since {last}: {a['id']} {a['company']} -> a waiting to-do "
                        "(track.py todo <id> add waiting ...) or the outcome")
@@ -586,6 +612,14 @@ def events_in(answer, depth=0):
     return empty
 
 
+def start_time(text):
+    """An event's dateTime as a datetime, None when it is no ISO time. Example: "2026-12-01T10:00:00Z"."""
+    try:
+        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def calendar_file(raw):
     """The events of a --calendar file: JSON as events_in reads it, else one line an event,
     id<TAB>summary<TAB>start<TAB>colorId<TAB>tag. A ValueError names what is wrong."""
@@ -593,6 +627,12 @@ def calendar_file(raw):
         events = events_in(json.loads(raw))
         if events is None:
             raise ValueError('no list of events (objects with "start") in it')
+        for n, e in enumerate(events, 1):
+            start = e.get("start") if isinstance(e, dict) else None
+            if not isinstance(e, dict) or (start is not None and not isinstance(start, dict)):
+                raise ValueError(f"item {n} of its list of events is no event (an object with \"start\")")
+            if (start or {}).get("dateTime") and start_time(start["dateTime"]) is None:
+                raise ValueError(f"event {n}'s start is no date or time")
         return events
     events = []
     for n, line in enumerate(raw.splitlines(), 1):
@@ -617,9 +657,13 @@ def event_rows(answer):
     is the local date, at the local HH:MM ("" all day), job the id in "[job-search: <id> ...]" of the description."""
     rows = []
     for e in events_in(answer) or []:
-        start = e.get("start") or {}
+        if not isinstance(e, dict):
+            continue  # a note beside the events (events_in takes a list when one item is an event)
+        start = e.get("start") if isinstance(e.get("start"), dict) else {}
         if start.get("dateTime"):
-            when = datetime.datetime.fromisoformat(start["dateTime"].replace("Z", "+00:00"))
+            when = start_time(start["dateTime"])
+            if when is None:
+                continue  # calendar_file refuses such a file; a caller's own answer: the event is left out
             when = when.astimezone() if when.tzinfo else when
             day, at = when.date().isoformat(), when.strftime("%H:%M")
         else:
@@ -628,6 +672,16 @@ def event_rows(answer):
         rows.append({"id": e.get("id", ""), "title": e.get("summary") or "", "day": day, "at": at,
                      "job": tag.group(1) if tag else "", "colour": str(e.get("colorId") or "")})
     return rows
+
+
+def recorded_events(jobs, pipeline):
+    """{event id: the job whose step records it} (track.py step <id> set <n> event=<event id>)."""
+    found = {}
+    for j in jobs:
+        for step in pipeline_entry(pipeline, j["id"]).get("steps") or []:
+            if isinstance(step, dict) and step.get("event"):
+                found.setdefault(str(step["event"]), j["id"])
+    return found
 
 
 def calendar_checks(env, answer, jobs, pipeline, today, days=60):
@@ -642,11 +696,7 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     by_id = {j["id"]: j for j in jobs}
     ours = lambda e: bool(e["colour"] == colour or e["title"].startswith(prefix.strip()) or e["job"])  # noqa: E731
     rows = event_rows(answer)
-    recorded = {}  # event id -> the job whose step records it
-    for j in jobs:
-        for step in pipeline_entry(pipeline, j["id"]).get("steps") or []:
-            if isinstance(step, dict) and step.get("event"):
-                recorded.setdefault(str(step["event"]), j["id"])
+    recorded = recorded_events(jobs, pipeline)
     events = [e for e in rows if ours(e) or e["id"] in recorded]
 
     def owner(e, among):
@@ -742,8 +792,9 @@ def build(env, now, calendar=None, log=False):
         # A SystemExit's text is the script's own one line (0.81.1: "(SystemExit)" alone said nothing).
         said = own_line(env, e) or type(e).__name__
         checks.append(f"the records' view failed ({said}): no applications or steps on the page")
-        chosen = []
+        chosen, view_failed = [], True
     else:
+        view_failed = False
         checks += index_checks(root, chosen, index) if index is not None else []
     known = {c[0] for c in chosen}
     again = repeat_flags(jobs, pipeline)
@@ -762,8 +813,7 @@ def build(env, now, calendar=None, log=False):
     for job_id, stage_dir, rel, o in chosen:
         f = o["fields"]
         # Titles and folder names can carry a posted rate ("Java Engineer - EUR 400 a day"): mask them too.
-        # A title with no company ("#  - Engineer") splits there too (0.81.1: company "- Engineer", role "").
-        company, _, role = (" " + no_pay(o["title"])).partition(" - ")
+        company, role = no_pay(o["company"]), no_pay(o["role"])
         # The reminder is a date to follow up, and only while the job runs: free text or an ended job's is a check.
         reminder = f.get("reminder", "").strip()
         running = stage_dir in ("approved",) + WAITING_STAGE
@@ -1048,7 +1098,8 @@ def build(env, now, calendar=None, log=False):
             continue
         if job.get("status") == "account-needed":
             site = site_of(job)
-            if job["id"] in known and (login_by_id.get(site) or {}).get("status") in OK_LOGIN:
+            # A records' view that failed knows no job: its own line says so, never "no row" on top of it.
+            if (job["id"] in known or view_failed) and (login_by_id.get(site) or {}).get("status") in OK_LOGIN:
                 ready.setdefault(site, []).append(job["id"])
             elif site not in login_action:
                 rowless.append(job["id"])  # its site's row says nothing waits on it, or is an excluded employer's
@@ -1139,7 +1190,7 @@ def build(env, now, calendar=None, log=False):
     if bare:
         checks.append(f"excluded employers without a source: {', '.join(bare)}")
     if log:
-        log_checks(env, checks)  # a row that cannot be logged: one stderr line, and the export goes on
+        log_checks(env, checks, calendar is not None)  # a row that cannot be logged: one stderr line, and the export goes on
 
     # Urgent first (it expires), then the sessions to answer, in their order, then "working" (Claude or a session is
     # on it: the person waits), then by deadline (a past one on top), then the rows of a session's jobs in the
@@ -1161,6 +1212,7 @@ def build(env, now, calendar=None, log=False):
               {"key": "logins:action", "group": "logins", "label": "need action",
                "n": sum(1 for r in login_rows if r["needs"])},
               {"key": "meta:generated", "group": "meta", "label": now.strftime("%Y-%m-%d %H:%M"), "n": 0},
+              {"key": "meta:mail", "group": "meta", "label": mail_checked(env) or NO_MAIL, "n": 0},
               {"key": "meta:run", "group": "meta", "label": run_line(env, now), "n": 0},
               # The person's own Questions page (QUESTIONS_PAGE), linked from Do now.
               {"key": "meta:questions", "group": "meta", "label": env.get("QUESTIONS_PAGE") or "", "n": 0},
@@ -1272,7 +1324,8 @@ def main():
     if len(rest) != (0 if "--check" in flags else 1):
         sys.exit(cli.usage(__doc__, __file__))
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # a check line may name an employer the console cannot print
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # an employer's letter outside cp1252
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     env = jsenv.load(env_arg, __file__)
     now = datetime.datetime.now()
     quiet = "--check" in flags and not every  # only the new lines
@@ -1288,9 +1341,11 @@ def main():
     if "--check" not in flags:
         out_dir = rest[0]
         os.makedirs(out_dir, exist_ok=True)
-        for name, rows in files:
-            with open(os.path.join(out_dir, name), "w", encoding="utf-8", newline="\n") as fh:
-                json.dump(rows, fh, ensure_ascii=False, indent=1)
+        for name, rows in files:  # each whole or not at all: a temporary file, then a replace
+            try:
+                recordlib.write_file(os.path.join(out_dir, name), json.dumps(rows, ensure_ascii=False, indent=1))
+            except OSError as e:
+                sys.exit(f"export: {name} was not written ({e.strerror or type(e).__name__})")
         print(f"{summary} -> {out_dir}")
     if not quiet:
         for line in checks:

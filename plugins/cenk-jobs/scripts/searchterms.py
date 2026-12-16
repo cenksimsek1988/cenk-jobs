@@ -33,6 +33,7 @@ remove, or its pattern taken out of "no" by hand) stays removed and is never lea
 import collections
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -54,12 +55,11 @@ RULES_A_RUN = 3  # at most this many title rules learned a run, the most skips f
 GRADES = ("high", "normal", "long-shot", "weak")
 GOOD = ("high", "normal")
 # The page budget a row of a source searched by its terms (a page a term): Remote Rocketship a title page a term,
-# Remotive its first 8 terms, Himalayas search up to 3 pages a term, Workable search a page a term.
+# Remotive 8 terms (the budget; collect searches every term), Himalayas search up to 3 pages a term, Workable search a page a term.
 PAGES = {"remoterocketship": 8, "remotive": 8, "himalayas-search": 4, "workable-search": 8}
 LINKEDIN_MAX = 200  # LinkedIn's OR query: its keywords, at most this many characters
 WORDS_MAX = 8  # a board or feed read whole: its terms filter titles
 AGENT_MAX = 5  # an agent row's role terms (Mercor)
-DOT = " " + chr(0xB7) + " "  # a CV version's title parts: "Platform Engineer <dot> Rust <dot> Go"
 # The generic word forms: a role's last word (or two) and another form of it.
 FORMS = (("team lead", "tech lead"), ("tech lead", "team lead"), ("engineer", "developer"), ("developer", "engineer"),
          ("programmer", "developer"), ("lead", "team lead"))
@@ -71,7 +71,8 @@ NOUNS = ("engineer", "developer", "programmer", "architect", "lead", "team lead"
 LEVELS = {"expert": 5, "advanced": 4, "strong": 4, "proficient": 4, "fluent": 4, "intermediate": 3, "good": 3,
           "working": 3, "basic": 2, "beginner": 1, "familiar": 1, "learning": 1}
 LEVEL_MIN = 3  # a skill with a lower level (basic, beginner) gives no term; one with no level does
-SENIORITY = re.compile(r"(?i)(?<!\w)(senior|sr|junior|jr|mid|mid-level|i{1,3}|iv)(?!\w)\.?")
+SENIORITY = re.compile(r"(?i)(?<!\w)(senior|sr|junior|jr|mid-level|mid|i{1,3}|iv)(?!\w)\.?")
+WORK_MODE = re.compile(r"(?i)(?<!\w)(remote|hybrid)(?!\w)")  # no role: "Remote Backend Engineer" -> the role alone
 ROLE_CUT = re.compile(r"\s[-|/" + chr(0x2013) + r"]\s|,|\(|\[|\s@\s|\sat\s")
 WORD = re.compile(r"[^\W\d_][^\W_]*[+#]*")
 STOP = frozenset((
@@ -265,10 +266,11 @@ def blocked(entry, today):
 
 # --- the generator --------------------------------------------------------------------------------------------------
 def role_of(text):
-    """A title or role as a search term: the part before a dash, bar, comma or bracket, without seniority words.
-    Example: "Senior Backend Engineer (Remote)" -> "backend engineer"; "Team Lead, Payments" -> "team lead"."""
+    """A title or role as a search term (also searches.py suggest's): the part before a dash, bar, comma, bracket,
+    " @ " or " at ", without seniority and work-mode words. Example: "Senior Backend Engineer (Remote)" -> "backend
+    engineer"; "Mid-Level Go Developer at Acme" -> "go developer"; "Team Lead, Payments" -> "team lead"."""
     core = ROLE_CUT.split(str(text or ""))[0]
-    core = SENIORITY.sub(" ", core)
+    core = WORK_MODE.sub(" ", SENIORITY.sub(" ", core))
     return " ".join(w for w in core.lower().replace("_", " ").split() if re.search(r"\w", w)).strip(" .-")
 
 
@@ -599,20 +601,60 @@ def rules_path(env):
     return env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply", "search-rules.json")
 
 
+def rule_text(value):
+    """A title rule's regular expression: the value itself, or a list's members joined by "|", each a regular
+    expression or an entry {"pattern": <regex>, "reason": <why>} (a learned rule; 0.89.0). Example: ["sales",
+    {"pattern": "surveyor", "reason": "skipped 6 times"}] -> "(?:sales)|(?:surveyor)"."""
+    if isinstance(value, list):
+        parts = [x.get("pattern") if isinstance(x, dict) else x for x in value]
+        return "|".join(f"(?:{x})" for x in parts if isinstance(x, str) and x)
+    return value
+
+
+def rule_ok(value):
+    """True for a title rule's value as rule_text reads it: none, a text, or a list of texts and {"pattern"} entries."""
+    if isinstance(value, list):
+        return all(isinstance(x, str) or isinstance(x, dict) and isinstance(x.get("pattern", ""), str) for x in value)
+    return value is None or isinstance(value, str)
+
+
+def with_pattern(value, pat):
+    """A rule's value with a learned pattern added, in the value's own shape: a list gets it as a member, a text
+    "|<pattern>". Example: ["junior"] -> ["junior", "(?<!\\w)sales(?!\\w)"]."""
+    if isinstance(value, list):
+        return value + [pat]
+    return f"{value}|{pat}" if value else pat
+
+
 def read_rules(env):
-    """(the rules file as an object, or None when there is none, its path). One that cannot be read: Fault."""
+    """(the rules file as an object, or None when there is none, its path, its fingerprint: "" for none; save_rules
+    takes it). One that cannot be read: Fault. "no" and "need" are a text or a list (rule_text)."""
     path = rules_path(env)
-    if not os.path.exists(path):
-        return None, path
     try:
-        with open(path, encoding="utf-8-sig") as fh:
-            raw = json.load(fh)
+        bytes_read = recordlib.read_raw(path) if os.path.exists(path) else None
+        if bytes_read is None:
+            return None, path, ""
+        raw = json.loads(bytes_read.decode("utf-8-sig"))
     except (OSError, ValueError) as problem:
         raise Fault(f"{recordlib.shown(env, path)}: not readable as title rules ({type(problem).__name__})")
-    if not isinstance(raw, dict) or not isinstance(raw.get("no", ""), str) or not isinstance(raw.get("learned", []),
-                                                                                              list):
+    if not isinstance(raw, dict) or not rule_ok(raw.get("no")) or not rule_ok(raw.get("need")) \
+            or not isinstance(raw.get("learned", []), list):
         raise Fault(f"{recordlib.shown(env, path)}: not readable as title rules (a JSON object of regular expressions)")
-    return raw, path
+    return raw, path, hashlib.sha256(bytes_read).hexdigest()
+
+
+def rules_unmoved(env, path, base):
+    """STALE, exit 3, when the rules file changed since read_rules gave base: to call under recordlib.locked."""
+    if recordlib.fingerprint(path) != base:
+        recordlib.stale(env, path)
+
+
+def save_rules(env, path, raw, base):
+    """The rules file written whole, when unchanged since it was read (base): the check and the replace one step under
+    its lock; another session's change in between ends STALE, exit 3, nothing written."""
+    with recordlib.locked(env, path):
+        rules_unmoved(env, path, base)
+        recordlib.write_file(path, rules_text(raw))
 
 
 def pattern(word):
@@ -629,7 +671,7 @@ def has_pattern(raw, entry):
     """True while the learned word's pattern is in "no" (an entry with no pattern: its word's)."""
     pat = entry.get("pattern") if isinstance(entry.get("pattern"), str) and entry.get("pattern") else \
         pattern(entry["word"])
-    return pat in str(raw.get("no") or "")
+    return pat in (rule_text(raw.get("no")) or "")
 
 
 def unlearn(raw, word, today, how):
@@ -639,12 +681,23 @@ def unlearn(raw, word, today, how):
     if entry is None:
         return False
     pat = entry.get("pattern") or pattern(word)
-    no = str(raw.get("no") or "")
-    for cut in ("|" + pat, pat + "|", pat):
-        if cut in no:
-            no = no.replace(cut, "", 1)
-            break
-    raw["no"] = no
+
+    def without(text):
+        for part in ("|" + pat, pat + "|", pat):
+            if part in text:
+                return text.replace(part, "", 1)
+        return text
+    if isinstance(raw.get("no"), list):  # each member, a text or an entry {"pattern"}; one that held it alone goes
+        members = []
+        for x in raw["no"]:
+            old = x.get("pattern") if isinstance(x, dict) else x
+            new = without(old) if isinstance(old, str) else old
+            if new != old and not new:
+                continue
+            members.append(x if new == old else dict(x, pattern=new) if isinstance(x, dict) else new)
+        raw["no"] = members
+    else:
+        raw["no"] = without(str(raw.get("no") or ""))
     entry.update(removed=today, by=how)
     return True
 
@@ -656,9 +709,9 @@ def learn(raw, rows, jobs, prep_of, today, also=()):
     before the run). A job found before the window gives its row's grade alone (no prep file opened)."""
     since = (today - datetime.timedelta(days=WINDOW)).isoformat()
     try:
-        need = re.compile(raw["need"], re.I) if raw and isinstance(raw.get("need"), str) and raw["need"] else None
-        no = re.compile(raw["no"], re.I) if raw and raw.get("no") else None
-    except re.error as problem:
+        need, no = (re.compile(rule_text(raw[k]), re.I) if raw and raw.get(k) and rule_text(raw[k]) else None
+                    for k in ("need", "no"))
+    except (re.error, TypeError) as problem:
         raise Fault(f"the title rules: need or no is no regular expression ({problem}): searches.py rules names it")
     known = {e["word"] for e in learned(raw)}
     gone = [e["word"] for e in learned(raw) if not e.get("removed") and not has_pattern(raw, e)]
@@ -689,21 +742,22 @@ def learn(raw, rows, jobs, prep_of, today, also=()):
 
 def carried(old, new):
     """The title rules tune.py winner writes (new) with the old file's learned rules: each kept one appended to "no"
-    when new lacks it, each one the person removed kept removed (never learned again)."""
+    when new lacks it, in "no"'s own shape (with_pattern: a list gets a member), each one the person removed kept
+    removed (never learned again)."""
     entries = learned(old)
     out = dict(new)
     if entries:
         out["learned"] = entries
         for e in entries:
             pat = e.get("pattern")
-            if not e.get("removed") and isinstance(pat, str) and pat and pat not in str(out.get("no") or ""):
-                out["no"] = f"{out['no']}|{pat}" if out.get("no") else pat
+            if not e.get("removed") and isinstance(pat, str) and pat and pat not in (rule_text(out.get("no")) or ""):
+                out["no"] = with_pattern(out.get("no"), pat)
     return out
 
 
 def add_rule(raw, word, kind, n, today):
     pat = pattern(word)
-    raw["no"] = f"{raw['no']}|{pat}" if raw.get("no") else pat
+    raw["no"] = with_pattern(raw.get("no"), pat)
     raw.setdefault("learned", []).append({"key": "no", "word": word, "pattern": pat, "reason": kind, "count": n,
                                           "date": today})
 

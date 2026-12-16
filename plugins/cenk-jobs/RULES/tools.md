@@ -38,14 +38,15 @@ folder>/job-search.env"`.
   action a line, each run by its own command: a session's several writes, or a hand-off's lines,
   `references/handoff.md`; `--check`: only the lines' shape; `--session`: the coordinator's lock); prep `<id>` keep
   (0.84.0: a job's prep file taken as it is after a write cut short, its row's prep_hash set to the file's; the cut
-  command's row change is given up: the person's call, never a run's).
+  command's row change is given up: the person's call, never a run's; a file in another text, a BOM or CRLF, is
+  written in the plugin's own first, its content unchanged, so `records.py archive` can move the job).
 - `recordlib.py` (a library): every write of the seven record files: STALE refusal, the changed rows checked,
   `changes.jsonl`.
 - `questions.py`: the Questions page: add, list, note, answer (`--file`), build (`--check`), record (only the
   lists that hold something; none: `no answers`). A question answered before and asked again is open again and keeps
   that answer and its date in `earlier`; the page shows `answered before: <answer>, <date>` under it. An answer
   ends the wait its question put on a job (`track.py wait <id> needs-person "<what>" question=<id>`), in the same
-  save: to-do out, the job back, `go on with: J7` (0.88.0).
+  save: to-do out, the job back, `go on with: J7` (0.88.0); a sent job stays submitted.
 - `questions.py` at schema 2: `add fact` takes an answer key of `templates/answer-keys.json` or the person's
   `answer-keys.json` (`--new-key` adds one); `answer` writes `answers.<key>`, `typed=` to `career-log.jsonl`.
   Example: `questions.py add fact "Shift work?" key=shift_work --new-key`.
@@ -62,6 +63,11 @@ folder>/job-search.env"`.
   decide, alias (`--not`), rules, recheck-running, shared-update (`--apply`), outgoing (`--since`), limit (the
   employer's stated application limit), split, repair-clear, import-tracker, merge, one-verdict (`--apply`: the
   person's one-time step, `references/migrate.md`; example: `merged 9; left 3 (listed above)`).
+  - `repair-clear`: run it once on records `import-tracker` filled before it stopped writing a bare "clear": an israel
+    or defence "clear" with no fact and no source becomes "unknown" (`--apply` writes). Example: `2 employers;
+    defence: 2`.
+  - `import-tracker`: run it once when the person brings an older `{companies: [...]}` tracker and `EMPLOYER_CHECKS`
+    lacks its screening results; it adds, never overwrites. Example: `imported checks for 12 employers into ...`.
 - `searches.py`: saved searches: add, list, due (a `held:` or `outside the scope:` line whole once a day and when
   new, later one counts line; it keeps the day's held and outside-the-scope lines in `searches-due.json` beside
   the tracker; `due --all`: every line, and `due --all` and `due --json` write nothing), done, fail, sites
@@ -101,8 +107,9 @@ folder>/job-search.env"`.
   beside the tracker). Example: `handled 2-AbC 2026-12-01T09:30`.
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
 - `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
-- `reposts.py`: postings that repeat a role already applied to, declined, or skipped for fit in 30 days: the same
-  employer and title, or the same vacancy id of Greenhouse, Lever, Workable or Ashby in the link.
+- `reposts.py`: postings that repeat a role already applied to or declined: the same employer and title, or the same
+  vacancy id of Greenhouse, Lever, Workable or Ashby in the link. The 30-day fit-skip cache is applied only by
+  `collect_postings.py --out`.
 - `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
   `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome (a file
@@ -126,9 +133,10 @@ folder>/job-search.env"`.
   still answer another question. Example: `script check (reported only; the review agent decides): 6 apply jobs, 4
   would pass, 2 would not`.
 - `variants.py`: the run's variant, its models, the good-fit count, the funnel's numbers and the check order;
-  `funnel` writes nothing after the row `track.py sync` logged for the same run: never a second row. A
-  variant's fit step may name the fit prompt's version, `v1` (the default) or `v2`. Example: `"fit": {"model":
-  "sonnet", "prompt": "v2"}`.
+  `show`: each variant's runs, good-fit jobs and the runs still to count, for "which variant is cheaper?";
+  `funnel` writes nothing after the row `track.py sync` logged for the same run: never a second row; its
+  `--session <id>` counts that session's agents alone in the model stages' tokens. A variant's fit step may name the fit
+  prompt's version, `v1` (the default) or `v2`. Example: `"fit": {"model": "sonnet", "prompt": "v2"}`.
 - `choices.py`: the person's cost choices: show, set, workflow, suggest, grade, fit (`--set work_languages=`).
 
 ## Documents and pages
@@ -164,15 +172,14 @@ folder>/job-search.env"`.
   (`references/migrate.md`): the dry run writes `map.tsv`, `files.tsv`, `links.tsv` in `<records>/move-folders/` and
   prints counts, never a name; `--apply` only on the person's yes. Example: `folders: moved 15, merged 1, in place 0;
   files 58 before, 58 after; folder keys 16 (2 archived)`.
-- `pages.py render <out dir> [--calendar <file>] [--refresh]`: both pages from the records, one `publish:` or
-  `unchanged:` line each (`--refresh`, the dashboard's Refresh button: the dashboard published for its new
-  time), and a `declare:` line for a page whose capabilities are not yet declared (0.100.0); `pages.py published
-  <out dir> <page>... [url=<link>]` after a publish and its declare (RULES/run.md, "Dashboard").
+- `pages.py render <out dir> [--calendar <file>]`: both pages from the records, one `publish:` or `unchanged:`
+  line each, and a `declare:` line for a page whose capabilities are not yet declared (0.100.0); `pages.py
+  published <out dir> <page>... [url=<link>]` after a publish and its declare (RULES/run.md, "Dashboard").
 - `export_dashboard.py`: the dashboard's data files and the `check:` lines (`--check`: the ones new
   since the last `--check` of the same day, the first one of a day every line, the connector line and each page
   line every time; `--check --all`: every one; `--calendar <file>`: the calendar tool's answer as
-  it came, or one line an event). It reads the records and the folders' `index.json`; with no index, the
-  folders' `overview.md` as before. Example: a job added since the last build is a row with no folder.
+  it came, or one line an event). It reads the records and the folders' `index.json`, never an `overview.md`;
+  with no index, the rows have no folder. Example: a job added since the last build is a row with no folder.
 - `cheat_sheet.py`: a step's `keywords.md` as one page beside the call; the step's folder by `index.json`, else
   by the `overview.md` that names the job. Example: `cheat_sheet.py J1` after an overview was deleted by hand. A
   job with a `folder` key: its fixed folder only. While a folder move is under way: `cheat_sheet: a folder move is
