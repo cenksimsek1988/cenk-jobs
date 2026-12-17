@@ -629,6 +629,62 @@ def language_left(postings, fit):
     return out
 
 
+# A language an ad's text asks for (0.107.0, evaluate.py ungraded's sample): its name (a German compound such as
+# "Deutschkenntnisse" too) with a level (ASK_STRONG) in its sentence, or a word that makes it needed (ASK_NEED) in its
+# own part of it (a comma parts it), and no word in that part that makes it a plus; each within ASK_NEAR characters.
+# "polish" (a verb too) and "romana" (Italian for "Roman" too) count only with a level in their own part. Example:
+# "Fluent in English, German and French" asks all three; "Fluent German required, English is a plus" asks German;
+# "German is a plus", "Spanish team; fluent English" (Spanish), "React Native or Flutter; English" and "sede romana,
+# inglese indispensabile" ask none.
+ASK_NEAR = 40
+ASK_NAMES = "|".join(sorted(set(CODES.values()) | set(NATIVE_NAMES), key=len, reverse=True))
+LANGUAGE_NAME = re.compile(rf"\b({ASK_NAMES})(?:kenntniss\w*)?\b")
+AMBIGUOUS = ("polish", "romana")
+ASK_SENTENCE, ASK_PART = re.compile(r"[.;:|\n]"), re.compile(r"[.;:|\n,]")
+ASK_STRONG = re.compile(r"\b(?:[abc][12]|fluent\w*|fluency|mother tongue|madrelingua|proficien\w*|verhandlungssicher|"
+                        r"fliessend|courant|fluente)\b"  # "native" only as a language's: never "cloud native"
+                        rf"|\bnative(?:[- ](?:speaker|level|language|proficiency)\b|\s*\)|\s+(?:{ASK_NAMES})\b)")
+ASK_NEED = re.compile(r"\b(?:business[- ]level|required|mandatory|must|essential|excellent|very good|sehr gut\w*|"
+                      r"obligatoire|indispensab\w*|imprescindibile)\b")
+ASK_PLUS = re.compile(r"\b(?:plus|nice[- ]to[- ]have|advantage\w*|bonus|preferred|desirable|ideally|beneficial|asset|"
+                      r"welcome|von vorteil|wunschenswert|un atout|gradit\w*)\b")
+
+
+def cut_around(flat, m, cut):
+    """The text around a match, ASK_NEAR characters a side at most, ended each side at the first cut. Example: in
+    "rome office; fluent german, english a plus" around "german" with ASK_PART -> " fluent german"."""
+    lo, hi = max(0, m.start() - ASK_NEAR), m.end() + ASK_NEAR
+    cuts = [c.end() for c in cut.finditer(flat, lo, m.start())]
+    stop = cut.search(flat, m.end(), hi)
+    return flat[cuts[-1] if cuts else lo:stop.start() if stop else hi]
+
+
+def asked_languages(text):
+    """The languages an ad's text asks for, by their English names (language_words). Example: "Sehr gute
+    Deutschkenntnisse" -> {"german"}; "Fluent English; Spanish is a plus" -> {"english"}; "Native German speaker"
+    -> {"german"}."""
+    flat = jsenv.plain(text or "")
+    out = set()
+    for m in LANGUAGE_NAME.finditer(flat):
+        name, part = m.group(1), cut_around(flat, m, ASK_PART)
+        if ASK_PLUS.search(part):
+            continue
+        if ASK_STRONG.search(part if name in AMBIGUOUS else cut_around(flat, m, ASK_SENTENCE)) \
+                or (name not in AMBIGUOUS and ASK_NEED.search(part)):
+            out |= language_words(name)
+    return out
+
+
+def language_asked_out(text):
+    """Why an ad's text asks a language the records do not list (known_languages), or "": a hard gap the fit check
+    stops on. With no language recorded, "" (language_ok's rule). Example: "Fluent German (C1)" for a record of
+    English and Italian -> "a required language the records do not list: german"."""
+    asked = asked_languages(text)
+    known = known_languages() if asked else set()
+    missing = sorted(x for x in asked if known and x not in known)
+    return "a required language the records do not list: " + ", ".join(missing) if missing else ""
+
+
 def feed_postings(source, data, board=""):
     """[(title, company, place, date, url)] from a remote feed's answer; the place reads "Remote, <its region>". A
     posting that names no region never reads as a bare "Remote" (which passes anywhere): often it is US-only."""

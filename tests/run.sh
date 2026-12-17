@@ -47038,6 +47038,13 @@ check "0.106.0 docs: each mail check reads Spam and Trash in Chrome; Not spam by
     grep -q "no Gmail filter is made" "$1/RULES/hiring-steps.md" && grep -q "Spam and Trash" "$1/skills/prepare/SKILL.md" &&
     grep -q "no_step_days" "$1/skills/prepare/SKILL.md" && grep -q "Spam or Trash" "$1/references/standing-sessions.md" &&
     grep -q "no_step_days" "$1/skills/setup/SKILL.md"' _ "$S/.."
+# 0.107.0: a grading sample holds only jobs a fit check reads in full ----------------------------------------------
+for l1070 in old new; do
+    check "0.107.0 ($l1070) early: ungraded <n> leaves out what a fit check stops on before the ad, counted by stop" \
+        evals early "$l1070"
+done
+check "0.107.0 docs: tools.md names the stops of ungraded <n>" \
+    grep -q "counted by stop: employer, place, place unclear, other language, language" "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

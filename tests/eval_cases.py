@@ -19,6 +19,7 @@ AD = ("Acme builds planning software for hospitals. The backend team writes Java
       "and Kafka, runs them on Kubernetes and owns them in production. You design APIs, review code, mentor two "
       "engineers and work with product on the roadmap. Five years of Java and one of Spring Boot are needed.")
 OLD = {"word": "cobol", "reason": "domain", "count": 6, "date": DAY(40), "by": "auto"}  # learned before 0.105.0
+LEFT = "left out, as a fit check stops on them before the ad: "  # evaluate.py ungraded <n>'s line (0.107.0)
 
 
 def fitted(n, title, grade=None, kind="domain"):
@@ -232,10 +233,10 @@ def ungraded():
     head = "ungraded 6, with a kept text 5, dropped by today's title rules 2 (no 2)"
     assert ok(home, "evaluate.py", "ungraded").splitlines() == [head]
     out = ok(home, "evaluate.py", "ungraded", "3", "--seed", "7").splitlines()
-    assert out[:2] == [head, "sample 3 of 5"] and len(out) == 5, out
-    assert len(set(out[2:])) == 3 and set(out[2:]) < {"U0", "U1", "U2", "S0", "S1"}, out
+    assert out[:3] == [head, LEFT + "0", "sample 3 of 5"] and len(out) == 6, out
+    assert len(set(out[3:])) == 3 and set(out[3:]) < {"U0", "U1", "U2", "S0", "S1"}, out
     assert ok(home, "evaluate.py", "ungraded", "--seed", "7", "3").splitlines() == out, "a seed picked otherwise"
-    assert ok(home, "evaluate.py", "ungraded", "9").splitlines()[1] == "sample 5 of 5"
+    assert ok(home, "evaluate.py", "ungraded", "9").splitlines()[2] == "sample 5 of 5"
     assert tree(home) == before, "evaluate.py ungraded wrote"
     lines = [json.dumps({"id": i, "grade": g, "method": "fit check", "model": "sonnet", "date": DAY(0), "run": 1})
              for i, g in (("U0", "high"), ("U0", "weak"), ("U1", "normal"), ("S0", "high"), ("S1", "weak"),
@@ -252,6 +253,48 @@ def ungraded():
     assert out[0] == head and len(out) == 2 and out[1].startswith("regrades.jsonl: not readable ("), out
     for bad in (("ungraded", "0"), ("ungraded", "x"), ("ungraded", "--month"), ("ungraded", "1", "2")):
         refused(home, "evaluate.py", *bad)
+
+
+def early():
+    """evaluate.py ungraded <n> (0.107.0): never a job a fit check stops on before it reads the ad, each counted by
+    its stop: an excluded employer, a place outside the person's (a city, a hybrid office) or unclear (no place), a
+    title naming only another language, a language the text asks that the records lack; a language that is a plus,
+    one the records list and a title rule's drop stay in. Without <n> the lines are as before; nothing written."""
+    rows = [job("P1", "Backend Developer", "skipped", text=AD, location="Toronto, Canada"),
+            job("P2", "Backend Developer", "skipped", text=AD, location="Dublin, Ireland (Hybrid)"),
+            job("P3", "Backend Developer", "skipped", text=AD + " Fluent German (C1) is a must."),
+            job("P4", "Senior Golang Engineer", "skipped", text=AD),
+            job("P5", "Backend Developer", "skipped", text=AD, location=""),
+            job("K1", "Backend Developer", "skipped", text=AD + " German is a plus; fluent English is required."),
+            job("K2", "Backend Developer", "skipped", text=AD + " Ottima conoscenza dell'italiano, madrelingua."),
+            job("K3", "Sales Manager", "skipped", text=AD)]
+    home = home_of([("Acme", row) for row in rows] + [("Beta Ltd", job("P6", "Backend Developer", "skipped", text=AD))],
+                   extra="PLACES=Rome, Italy\n", rules={"no": searchterms.pattern("sales")})
+    write(home, "apply/fit-settings.json", {"work_languages": ["Java"]})
+    write(home, "career-records/career.json", {"meta": {"name": "Jane Doe"}, "facts": [], "form_answers": {},
+                                                "languages": ["English", "Italiano"]})
+    ok(home, "employer.py", "decide", "Beta Ltd", "exclude")
+    before = tree(home)
+    head = "ungraded 9, with a kept text 9, dropped by today's title rules 1 (no 1)"
+    assert ok(home, "evaluate.py", "ungraded").splitlines() == [head]
+    out = ok(home, "evaluate.py", "ungraded", "9").splitlines()
+    assert out[:3] == [head, LEFT + "6 (employer 1, place 2, place unclear 1, other language 1, language 1)",
+                       "sample 3 of 3"], out
+    assert sorted(out[3:]) == ["K1", "K2", "K3"], out
+    assert tree(home) == before, "evaluate.py ungraded wrote"
+    import collect_postings as cp
+    asked = {"Sehr gute Deutschkenntnisse und Englisch": {"german"},
+             "We build cloud native apps with React Native for Polish banks.": set(),
+             "Spanish is a plus": set(), "French (B2) required": {"french"},
+             "Fluent German required, English is a plus": {"german"},
+             "Fluent English; Spanish is a plus": {"english"},
+             "Fluent in English, German and French": {"english", "german", "french"},
+             "Spanish team; fluent English": {"english"},
+             "Native German speaker": {"german"}, "React Native or Flutter; English": set(),
+             "Sede romana, inglese indispensabile": set(), "Polish the UI; strong Java is required": set(),
+             "Fluent Polish": {"polish"}}
+    got = {text: cp.asked_languages(text) for text in asked}
+    assert got == asked, {t: g for t, g in got.items() if g != asked[t]}
 
 
 DATA = [[1, 2, 3, 3, 2, 1, 4, 1, 2, 0, 0, 0],  # Krippendorff's example (2011): 4 coders, 12 units, 0 for none

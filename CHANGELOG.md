@@ -6,6 +6,25 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.107.0] - 2026-12-17
+
+A grading sample of the jobs no fit check judged holds only jobs a fit check reads in full.
+
+### Fixed
+
+- `evaluate.py ungraded <n>` never picks a job a fit check stops on before it reads the ad, and counts each by its
+  stop: an employer the records exclude, a place outside the person's (a city, a hybrid office, or no place stated:
+  `place unclear`), a title naming only another language, a language the kept text asks that the records do not
+  list. A title rule's drop stays in: the sample judges the title rules. No pay stop: the posted pay is in the ad
+  alone. Example: `left out, as a fit check stops on them before the ad: 70 (place 60, language 10)`, then `sample 5
+  of 50`. Seen 17 Dec 2026: a sample of 5 was skipped for its place, job after job, and measured no fit check.
+  Without `<n>` the counts are as before. A file a stop needs that cannot be read (the employer checks, the master
+  record, the fit settings) turns that stop off, with one line on stderr.
+- `collect_postings.asked_languages` and `language_asked_out`: a language an ad's text asks for: a level in its
+  sentence (`C1`, `fluent`, `native German`), or a word that makes it needed in its own comma part (`required`,
+  `sehr gute`), and no word there that makes it a plus; "polish" and "romana" only with a level. Example: "Fluent
+  German required, English is a plus" asks German; "German is a plus" and "React Native or Flutter" ask none.
+
 ## [0.106.0] - 2026-12-17
 
 A job reply in Gmail Spam is found and handled; a place passes under any of its names; one rule says whether a job

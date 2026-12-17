@@ -276,7 +276,8 @@ ROWS = [
     # no fit check judged ---
     R("evaluate.py", ["grades"], REC + (AF,)),
     R("evaluate.py", ["sample", "3"], (T,), n=1, d=None, bare=False),
-    R("evaluate.py", ["ungraded", "2"], (T, "apply/search-rules.json", AF), n=1, d=None, bare=False),
+    # 0.107.0: the sample leaves out what a fit check stops on before the ad: excluded employers, the search scope
+    R("evaluate.py", ["ungraded", "2"], (T, "apply/search-rules.json", AF, EC, MR), n=1, d=None, bare=False),
     # the repeat test's file is no file of the made-up home: one of the case's own (the default, missing, ends 1)
     R("evaluate.py", ["alpha", "{W}/regrades.jsonl"], (), f=1, d=None, bare=False,
       pre=[("@write", "../w/regrades.jsonl", json.dumps({"id": "J1", "grade": "high", "run": 1}) + "\n")]),
