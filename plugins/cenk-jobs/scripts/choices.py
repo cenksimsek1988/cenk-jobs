@@ -63,7 +63,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
-from trackerlib import OWN_CODES, REASONS, reason_code, reason_detail, scope_of, terms, title_has  # noqa: E402
+from trackerlib import OWN_CODES, REASONS, place_has, place_names, reason_code, reason_detail, scope_of, terms  # noqa: E402
 import cli  # noqa: E402
 
 FIT_TOKENS = 60000  # one employer's fit check on Sonnet: the help above and tune.py's estimate read it here
@@ -278,12 +278,13 @@ def fit_settings(env):
 def place_scope(env):
     """The person's places, for the hires_in rule (hires_elsewhere): the places taken in any work mode and the remote
     regions (the master record's search scope over PLACES and REMOTE_REGIONS in job-search.env, as
-    collect_postings.py reads them), and the places ruled out (NOT_PLACES), each in lower case. Example: {"places":
-    ["rome"], "regions": ["italy", "eu"], "not_places": ["turin"]}."""
+    collect_postings.py reads them), and the places ruled out (NOT_PLACES), each in lower case and with its other
+    names (trackerlib.place_names, 0.106.0: the workflow compares words alone). Example: {"places": ["rome", "roma"],
+    "regions": ["italy", "italia", ..., "eu"], "not_places": ["turin", "torino"]}."""
     regions, places = scope_of(env)
-    return {"places": places if places is not None else terms(env.get("PLACES")),
-            "regions": regions if regions is not None else terms(env.get("REMOTE_REGIONS")),
-            "not_places": terms(env.get("NOT_PLACES"))}
+    return {"places": place_names(places if places is not None else terms(env.get("PLACES"))),
+            "regions": place_names(regions if regions is not None else terms(env.get("REMOTE_REGIONS"))),
+            "not_places": place_names(terms(env.get("NOT_PLACES")))}
 
 
 def match_of(req):
@@ -439,7 +440,7 @@ def hires_elsewhere(job, settings=None):
     if not wanted or not hires:
         return ""
     banned = [str(x) for x in scope.get("not_places") or []]
-    if any(WIDE_PLACE.search(x) or (title_has(x, wanted) and not title_has(x, banned)) for x in hires):
+    if any(WIDE_PLACE.search(x) or (place_has(x, wanted) and not place_has(x, banned)) for x in hires):
         return ""
     return f"hires only in {', '.join(hires)}, outside the person's places"
 

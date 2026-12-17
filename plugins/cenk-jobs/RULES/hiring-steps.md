@@ -122,6 +122,15 @@ and is the person's to review:
   Dec 2026: each check starts where the last one ended; the pending set is replaced). Stored in the searches file's
   `mail` (`last`, `at`, `pending`). It prints `pages behind`: both pages are refreshed after every check, also one
   that recorded nothing (0.101.0; RULES/run.md, "Dashboard"). A check that stopped records nothing: the next one starts from the same day.
+- Spam and Trash (0.106.0; seen 17 Dec 2026: an application reply sat in Spam): the Gmail connector never shows
+  them (`in:spam` finds nothing), so each mail check opens them in the person's signed-in Chrome, main account
+  (`https://mail.google.com/mail/u/0/#spam`, then `#trash`), and reads the senders and subjects since the check's
+  `after:` day. A job reply there (an employer, a recruiter, a hiring system or a job site, about an application,
+  an interview or a test): with the setting `spam_replies` `not_spam` (the default; `profilelib.py get cenk-jobs
+  spam_replies`), "Not spam" on that message alone, then it is handled as any mail by the connector, and the digest
+  names it (`from Spam: 1, Acme`); with `list`, the digest names it and nothing moves. One in Trash is only named in
+  the digest. Every other message there stays; no Gmail filter is made. Chrome not reachable: the digest says
+  `Spam not read: <why>`, and the next check reads it.
 - A job-alert mail from a sender no saved row names: left unread for Search, which adds its row (`searches.py add
   <site> "<query>" alert=yes gmail="from:<sender>"`) and screens its leads in the same run.
 - Gmail's list shows a thread with the label when any of its messages has it; a new reply shows there as unread.

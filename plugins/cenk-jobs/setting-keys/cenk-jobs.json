@@ -30,6 +30,18 @@
       "default": "pay_rule",
       "meaning": "What a form's current-salary field gets: pay_rule, the pay rule's figure; last_salary, the master record's last salary in the role that ended, converted to the field's currency and period. Never on CVs, letters or shared documents.",
       "read_by": ["cenk-jobs"]
+    },
+    "spam_replies": {
+      "type": "choice",
+      "allowed": ["not_spam", "list"],
+      "default": "not_spam",
+      "meaning": "A job reply each mail check finds in Gmail Spam: not_spam marks it Not spam and handles it as any mail; list names it in the digest only. No Gmail filter either way.",
+      "read_by": ["cenk-jobs"]
+    },
+    "no_step_days": {
+      "type": "text",
+      "meaning": "Whole days kept free of hiring steps, as dates YYYY-MM-DD with commas between: no slot is offered or booked on them. Example: 2026-12-21, 2026-12-28.",
+      "read_by": ["cenk-jobs"]
     }
   }
 }

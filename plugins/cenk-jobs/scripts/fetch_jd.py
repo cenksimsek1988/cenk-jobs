@@ -92,6 +92,39 @@ def posting_file(env, job_id):
     return os.path.join(postings_dir(env), f"{job_id}.md")
 
 
+# The lines a saved text starts with ("# Job description: ...", then "- **Source:** ..." and the like): no ad text.
+HEADER = re.compile(r"\A# Job description:[^\n]*\n\s*(?:- \*\*[^\n]*\n)*")
+
+
+def text_files(env, job_id, row=None, layout="new", scanned=None):
+    """The files that may keep a job's ad text, in order: its postings file, then its application folder's
+    job-description.md (folder_for: the fixed folder of its row, the index's, an overview.md's). scanned: one dict
+    for many calls, so the folders are listed once."""
+    out = [posting_file(env, job_id)]
+    if env.get("APPLICATIONS_DIR"):
+        root = env.path("APPLICATIONS_DIR")
+        folder = folder_for(root, job_id, {} if scanned is None else scanned, av.fixed(root, row, layout) if row else "")
+        out += [os.path.join(folder, "job-description.md")] if folder else []
+    return out
+
+
+def body(path):
+    """A saved text without its header lines; "" for a file that cannot be read."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            return HEADER.sub("", fh.read())
+    except OSError:
+        return ""
+
+
+def kept_text(env, job_id, row=None, layout="new", scanned=None):
+    """The file that keeps the job's ad text, or "": the first of text_files whose text, its header left out, holds
+    MIN_TEXT characters or more (0.106.0: every count and eval asks this; recover-ad-texts.py, offers.py and
+    evaluate.py counted three ways: the bytes of either file, 40 words, a postings file of any size). Example: J7 with
+    a saved ad of 2,000 characters -> ".../apply/postings/J7.md"; one with its header alone -> ""."""
+    return next((f for f in text_files(env, job_id, row, layout, scanned) if len(body(f).strip()) >= MIN_TEXT), "")
+
+
 def missing(env, path):
     """--missing: the run's search file's postings with no full text saved, each fetched once by script or named for
     Chrome (the docstring); a job id twice in the file is one posting. Prints ids, links and counts, never a text."""

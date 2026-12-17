@@ -89,7 +89,8 @@ folder>/job-search.env"`.
 - `evaluate.py`: read only. The title rules judged on the fit results: words (each title word's judged jobs, good
   fits and p; clearly worse by Benjamini-Hochberg at 5%), rules <file> (the judged jobs a changed rules file would
   drop or keep). The fit check judged on what came of the applications: grades [--month] (per fit result: sent,
-  accepted by a person, rejected, no answer, waiting; the trend over the grades), sample [<n>] [--seed <n>]
+  accepted by a person, rejected, no answer, waiting; the trend over the grades; --month: by the month and plugin
+  version a grade was made in, its prep's `graded`, 0.106.0), sample [<n>] [--seed <n>]
   (job ids with a kept text for a repeat test, shuffled, no grade shown), alpha [<file>] (Krippendorff's ordinal
   alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>] [--seed <n>]
   (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of them for a fit check; their
@@ -128,7 +129,8 @@ folder>/job-search.env"`.
   applied to twice: checked in the search, after the fit check (`track.py sync`) and right before sending (`track.py
   brief`). Doubt about a job applied to is a question on the Questions page. `show <id>`;
   `answer <id> same|another|again <earlier id>` (the person's word in the chat; `again`: apply to the same offer once
-  more); `build` (`--apply`); `check` (counts). Example: `answer J9 another R1`.
+  more); `build` (`--apply`); `check` (counts; each join of the offers file and each brief it refuses, by the rule
+  that joins them today, 0.106.0). Example: `answer J9 another R1`.
 - `fetch_jd.py`: a posting's full text as `job-description.md` in the job's folder (by `index.json`, else by its
   `overview.md`; a job added since the build: "NO FOLDER"); `--posting`: an unread posting's text for the next
   fit check; a "chrome" line: a page no script reads, saved with `--text <file>` after it is read in Chrome (a file

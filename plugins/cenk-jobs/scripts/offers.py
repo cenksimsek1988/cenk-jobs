@@ -8,7 +8,9 @@
                                                              records, from the saved texts; counts only, written
                                                              with --apply
     offers.py check                                          counts: what is kept to compare with, how alike the
-                                                             texts of repeated jobs are
+                                                             texts of repeated jobs are; each job the offers file
+                                                             joins to an earlier one, by the rule that joins them,
+                                                             and the open jobs a brief refuses that way (0.106.0)
 
 Two postings are compared by the job number, the employer, the title and its level, the team, the place and the text
 of the role (Offers.compare). Four answers:
@@ -25,7 +27,8 @@ the sentences the employer repeats in its other ads. An earlier job with no text
 its fit check kept. HI and LO were set on made-up ads, not on real repeats ("offers.py check" counts those).
 Where it is asked: collect_postings.py (repeat_of: only a proven same is left out), track.py sync (settle: after the
 fit check), track.py brief (gate: right before sending). Doubt about a job already applied to is a question on the
-Questions page (ask), never a silent send.
+Questions page (ask), never a silent send. Against a job applied to, only a rule on the pair itself proves "same"; one
+offer in the offers file alone (joined through another of its jobs) is a question (0.106.0).
 OFFERS (default offers.json beside TRACKER) holds, per job: offer (the id of the offer's first job), numbers, team,
 first and last (the days its ad was seen listed), another, same and again (the person's word), brief (the day its
 brief was written), fetched. No file, or a job missing from it, says nothing: the records themselves are compared. Add
@@ -42,7 +45,6 @@ import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import appview as av  # noqa: E402
 import cascade  # noqa: E402
 import choices  # noqa: E402
 import cli  # noqa: E402
@@ -62,6 +64,7 @@ SAME, PLACE, NEW, UNSURE = "same", "place", "new", "unsure"
 HI, LO = 0.80, 0.60  # alike: from HI one text, under LO another one
 COPY = 0.85  # another employer's name over the same text: a recruiter's copy, maybe
 FULL = 40  # words: a shorter text proves nothing
+ALONE = "one offer in the offers file alone, no rule on the pair itself"  # 0.106.0: asked, never refused
 PAIRS = 20  # word pairs: fewer left without the repeated sentences, and the whole texts are compared
 FACTS = 0.60  # two languages: the share of the technologies and figures both hold
 LEVELS = {"junior": "junior", "jr": "junior", "mid": "mid", "senior": "senior", "sr": "senior", "staff": "staff",
@@ -97,7 +100,7 @@ WORDS = ("another", "same", "again")  # the person's word on a pair
 JOB_KEY = re.compile(r"(?i)(?:^|&)(?:(?:career_)?(?:job|offer|vacancy|posting|position|req|requisition|opening)[a-z_-]*"
                      r"|[a-z]*jobid|id|jid|pid|jk|ref)=[^&]*\d{5,}")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-HEADER = re.compile(r"\A# Job description:[^\n]*\n\s*(?:- \*\*[^\n]*\n)*")
+HEADER = fetch_jd.HEADER
 
 
 def plain_words(text):
@@ -261,6 +264,7 @@ class Offers:
         self.data = recordlib.load_or_exit(env, "offers", {"jobs": {}})[0]
         self.held = shaped(env, self.data)
         self.store = store or jobstore.open(env)
+        self.scanned = {}  # the application folders, listed once (fetch_jd.text_files)
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.keys = {}  # (employer, side) -> its keys
         self.posts, self.by_employer = {}, collections.defaultdict(list)
@@ -338,12 +342,13 @@ class Offers:
         return self.whole(post)._asks
 
     def files(self, post):
-        """The files that may hold the posting's text: the one its fit check read, then its application folder's."""
-        out = [fetch_jd.posting_file(self.env, post.id)]
-        if post.row and self.env.get("APPLICATIONS_DIR"):
-            folder = av.fixed(self.env.path("APPLICATIONS_DIR"), post.row, self.store.layout)
-            out += [os.path.join(folder, "job-description.md")] if folder else []
-        return out
+        """The files that may hold the posting's text (fetch_jd.text_files): the one its fit check read, then its
+        application folder's, on either layout (0.106.0: an old layout's folder was never looked in)."""
+        return fetch_jd.text_files(self.env, post.id, post.row or None, self.store.layout, self.scanned)
+
+    def kept(self, post):
+        """True when the job keeps an ad text (fetch_jd.kept_text): what build counts."""
+        return bool(fetch_jd.kept_text(self.env, post.id, post.row or None, self.store.layout, self.scanned))
 
     def read(self, post):
         """Reads the posting's text once; a file that cannot be read is no text."""
@@ -426,13 +431,14 @@ class Offers:
         return bool(a and b and a != b)
 
     # --- the comparison -----------------------------------------------------------------------------------------------
-    def compare(self, old, new):
-        """(answer, why) for a new posting against an earlier one: the module doc's four answers."""
+    def compare(self, old, new, stored=True):
+        """(answer, why) for a new posting against an earlier one: the module doc's four answers. stored=False leaves
+        the offers file's joins aside: what the rules say today (offers.py check)."""
         self.whole(old), self.whole(new)
         said = self.word_of(old, new)
         if said:
             return said
-        if old.offer == new.offer:
+        if stored and old.offer == new.offer:
             return SAME, "one offer in the records"
         employer, title = self.same_employer(old, new), bool(
             {bare(t, old.place, new.place) for t in old.titles} & {bare(t, old.place, new.place) for t in new.titles})
@@ -480,6 +486,19 @@ class Offers:
         if not title or moved or other_team or self.at_once(old, new) and self.two_ids(old, new):
             return NEW, share
         return UNSURE, f"{share}, the same title and place"
+
+    def joined_by(self, old, post, members):
+        """How a rule makes post one offer with old today, the offers file left aside: by the person's word, one job
+        number, or a text 80% or more alike with the same title; else through another job of their offer (members:
+        its jobs), else none: the file alone joins them. Example: "through another job of its offer"."""
+        answer, why = self.compare(old, post, stored=False)
+        if answer in (SAME, PLACE):
+            return ("the person's word" if why.startswith("the person's word") else
+                    "one job number" if why == "the same job number" else f"{HI:.0%} or more alike with the same title")
+        if any(self.compare(p, post, stored=False)[0] in (SAME, PLACE)
+               for p in members if p.id not in (old.id, post.id)):
+            return "through another job of its offer"
+        return "no rule joins it today"
 
     def word_of(self, old, new):
         """The person's own word on the pair, or on two jobs of the two offers; None without one."""
@@ -594,7 +613,7 @@ class Offers:
                                                   or self.full(post) and self.full(p)]:
             if self.approved(post, old):
                 continue
-            answer, why = self.compare(old, post)
+            answer, why = self.compare(old, post, stored=False)  # the file's joins: sent_offer
             if answer in (SAME, PLACE):
                 return answer, old, why
             if answer == UNSURE and best[0] != UNSURE:
@@ -602,13 +621,14 @@ class Offers:
         return best
 
     def sent_offer(self, post):
-        """against_sent, also through a job not sent that is the same offer as one sent."""
+        """against_sent, also through the offers file: a job applied to that the file alone makes the same offer (joined
+        through another job, or held) is unsure, one question, never a refusal (0.106.0, decided 17 Dec 2026)."""
         found = self.against_sent(post)
         if found[0] != NEW:
             return found
         old = next((p for p in self.posts.values() if p.sent and p.offer == post.offer and p.id != post.id
                     and not self.word_of(p, post) and not self.approved(post, p)), None)
-        return (SAME, old, "one offer in the records") if old else found
+        return (UNSURE, old, ALONE) if old else found
 
     def in_hand(self, post, ids=None):
         """(answer, job, why) of another job not sent yet that may be the same offer: one whose brief is out (ids None),
@@ -864,7 +884,7 @@ def build(env, write):
         done.add(post.id)
         book.whole(post)
         counts["number"] += bool(post.numbers)
-        counts["text"] += book.full(post)
+        counts["text"] += book.kept(post)
         rows[post.id] = {"offer": post.offer, "numbers": sorted(post.numbers)}
     print(f"{len(rows)} jobs, {len({r['offer'] for r in rows.values()})} offers; {counts['repeat']} jobs repeat an "
           f"earlier one; with a job number: {counts['number']}; with a saved text: {counts['text']}; pairs not sure: "
@@ -900,9 +920,34 @@ def check(env):
         for old in book.earlier(post):
             if old.id < post.id and book.whole(old).numbers & book.whole(post).numbers:
                 shared[band(book.alike(old, post))] += 1
-    for what, seen in (("jobs recorded as a repeat, against the job they name", alike),
+    for what, seen in (("jobs the search recorded as a repeat, against the job they name", alike),
                        ("pairs with one job number", shared)):
         print(f"{what}, how alike the texts are: " + (", ".join(f"{k} {n}" for k, n in sorted(seen.items())) or "none"))
+    # 0.106.0: every job the offers file joins to an earlier one falls in one group, by the rule that joins it.
+    members = collections.defaultdict(list)
+    for post in book.posts.values():
+        members[post.offer].append(post)
+    routes, refused, asked, with_sent = collections.Counter(), collections.Counter(), collections.Counter(), 0
+    for post in book.posts.values():
+        group = members[post.offer]
+        if post.offer != post.id:
+            first = book.posts.get(post.offer)
+            routes[book.joined_by(first, post, group) if first else "its offer's first job not in the records"] += 1
+            with_sent += any(p.sent for p in group)
+        if not post.sent and is_open(post.status):
+            answer, old, _ = book.sent_offer(post)
+            sent = next((p for p in group if p.sent and p is not post), None)
+            if answer in (SAME, PLACE):  # a rule on the pair itself (against_sent): no other job is needed
+                refused[book.joined_by(old, post, ())] += 1
+            elif answer == UNSURE and sent:  # joined to a job applied to by the file, with no rule on the pair
+                asked[book.joined_by(sent, post, group)] += 1
+    for what, seen in ((f"jobs the offers file joins to an earlier one: {sum(routes.values())}, in an offer with a job "
+                        f"applied to {with_sent}; by the rule that joins each to its offer's first job", routes),
+                       (f"open jobs not sent that a brief refuses as one offer with a job applied to: "
+                        f"{sum(refused.values())}; by the rule", refused),
+                       (f"open jobs not sent that a brief asks about instead, one offer with a job applied to in the "
+                        f"offers file: {sum(asked.values())}; by the join", asked)):
+        print(f"{what}: " + (", ".join(f"{k} {n}" for k, n in sorted(seen.items())) or "none"))
 
 
 def show(env, job_id):

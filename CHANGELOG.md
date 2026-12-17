@@ -6,6 +6,50 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.106.0] - 2026-12-17
+
+A job reply in Gmail Spam is found and handled; a place passes under any of its names; one rule says whether a job
+keeps its ad text; each new grade keeps when and how it was made; whole days can be kept free of hiring steps;
+`offers.py check` shows how each stored join is made.
+
+### Added
+
+- Each mail check also opens Gmail Spam and Trash in the person's Chrome (the connector never shows them): a job
+  reply in Spam gets "Not spam" on that message alone and is handled as any mail; one in Trash is named in the digest.
+  Nothing else moves and no Gmail filter is made. Setting `spam_replies`: `not_spam` (default) or `list` (named only).
+  Example: `from Spam: 1, Acme`. Seen 17 Dec 2026: an application reply sat in Spam.
+- Setting `no_step_days`: dates kept free of hiring steps, with commas; booking and the slots a reply offers skip
+  them. Example: `profilelib.py set settings.cenk-jobs.no_step_days "2026-12-21" --common --yes`.
+- A new grade is stored with its day, the plugin version and how it was made (`graded`: `fit check` in sync,
+  `regrade`); the same prep synced again keeps its first stamp. `evaluate.py grades --month` groups by it; a grade
+  from before has none (`before 0.106.0`). A job's own `date` is its posting's date, never when it was graded.
+- `fetch_jd.kept_text`: a job keeps its ad text when its postings file or its application folder's
+  job-description.md (on either layout) holds 300 characters or more, its header left out.
+
+### Changed
+
+- Against a job applied to, a brief and the check after a fit check refuse a job only by a rule on the pair itself:
+  the person's word, one job number, or 80% or more alike with the same title. A job the offers file alone makes one
+  offer with it (joined through another of its jobs, or held) is one question on the Questions page, as any doubt
+  (decided 17 Dec 2026, reversible). Example: `J9 may be the same offer as R1 (applied 2026-10-18): one offer in the
+  offers file alone, no rule on the pair itself: asked (...)`.
+
+### Fixed
+
+- A place under another of its names passes every place check: Turkey and Turkiye, Czechia and Czech Republic,
+  Praha and Prague, each country and city of `COUNTRY_NAMES` and `CITIES` (the collector's place rule, a page's place,
+  a search row's scope, the hires_in rule; the workflow gets the scope with every name). Example: `Remote, Turkiye`
+  passes the places `Turkey`.
+- `offers.py build` counts a saved text by `kept_text`, and `evaluate.py` grades, sample and ungraded too: three
+  counts of one fact (a postings file of any size, 40 words, 300 bytes of either file) are one. An old layout's
+  application folder is now read for the comparison too.
+- `offers.py check` puts every job the offers file joins to an earlier one in one group, by the rule that joins it to
+  its offer's first job today: the person's word, one job number, 80% or more alike with the same title, through
+  another job of its offer (a chain), or none (the file alone); with how many sit in an offer with a job applied to,
+  and the open jobs a brief refuses that way. Before, its repeat line counted only the search's repost rows, so
+  most joins were in no group (seen 17 Dec 2026). Example: `open jobs not sent that a brief refuses as one offer
+  with a job applied to: 1; by the rule: through another job of its offer 1`.
+
 ## [0.105.0] - 2026-12-17
 
 The title rules are judged on the fit results: refine proposes a title word only when its jobs are clearly worse than

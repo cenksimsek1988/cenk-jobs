@@ -71,6 +71,7 @@ A job's summary row holds what flat_jobs needs (title, apply_url, platform, need
 precedence); its detail holds prep, history and earlier. A company's detail holds ties*, hits, not_counted, checks.
 """
 import ast
+import functools
 import copy
 import datetime
 import hashlib
@@ -1509,6 +1510,44 @@ def scope_of(env):
 
 def terms(text):
     return [jsenv.low(t.strip()) for t in str(text or "").split(",") if t.strip()]
+
+
+@functools.lru_cache(maxsize=None)
+def plugin_version():
+    """This plugin's version from its plugin.json, read once; "" when it cannot be read, said once on stderr (a grade
+    stamped then has no version). Example: "0.106.0"."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".claude-plugin", "plugin.json")
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            return str(json.load(fh).get("version") or "")
+    except (OSError, ValueError, AttributeError) as problem:
+        print(f"plugin.json not readable ({type(problem).__name__}): no plugin version", file=sys.stderr)
+        return ""
+
+
+def graded_stamp(by, today):
+    """What a new grade is stored with (prep "graded", 0.106.0): the day, the plugin version that graded it and how
+    (fit check, regrade), so an eval groups grades by when and how they were made, never by the posting's date.
+    Example: {"date": "2026-12-17", "version": "0.106.0", "by": "fit check"}."""
+    return {"date": today, "version": plugin_version(), "by": by}
+
+
+def place_has(place, names):
+    """title_has for places (0.106.0): each side by its English names first (country_named), so a place under another
+    of its names passes, in every place check (the scope, NOT_PLACES, a remote region, a row's place). Example:
+    "Remote, Türkiye" holds "Turkey"; "Praha" holds "Prague"; "Czech Republic" holds "Czechia"."""
+    return title_has(country_named(place), [country_named(n) for n in names])
+
+
+def place_names(names):
+    """Each place with its other names (COUNTRY_NAMES, CITIES), lower case, each once, for a check that compares
+    words alone (the workflow's hires_in rule, through choices.place_scope; 0.106.0). Example: ["T\u00fcrkiye", "Rome"]
+    -> ["t\u00fcrkiye", "turkey", "turkiye", "turchia", "turkei", "turquie", "turquia", "rome", "roma"]."""
+    out = []
+    for name in names:
+        key = country_named(str(name)).strip()
+        out += [jsenv.low(str(name)), key, *COUNTRY_NAMES.get(key, ()), *(c for c, e in CITIES.items() if e == key)]
+    return list(dict.fromkeys(x for x in out if x))
 
 
 def title_has(title, words):

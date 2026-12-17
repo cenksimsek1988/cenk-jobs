@@ -120,6 +120,40 @@ def letters():
     print(f"    {len(same)} comparisons, {len(PAIRS)} pairs both ways")
 
 
+def place_names():
+    """A place under another of its names passes every place check (0.106.0; Cenk, 17 Dec 2026: Turkey and Turkiye
+    must be one country): the collector's place rule, a page's place, a search row's scope, the hires_in rule in
+    Python and the scope the workflow compares word by word."""
+    import ast
+    import choices
+    import collect_postings as cp
+    import jsenv
+    import trackerlib as tl
+    pairs = [("Remote, " + TR, "Turkey"), ("Istanbul, Turkey", TR), ("Praha", "Prague"), ("Czech Republic", "Czechia"),
+             ("Ankara, Turchia", TR), ("M\u00fcnchen, Deutschland", "Germany")]
+    wrong = [(a, b) for a, b in pairs if not tl.place_has(a, [b])] + \
+        [(a, b) for a, b in (("Berlin, Germany", "Turkey"), ("Remote, Turkmenistan", "Turkey")) if tl.place_has(a, [b])]
+    assert not wrong, [ascii(x) for x in wrong]
+    cp.PLACES, cp.NOT_PLACES = ["turkey"], ["czech republic"]
+    assert cp.place_ok("Ankara, " + TR, cp.PLACES, []) and cp.place_ok("Remote - " + TR, ["rome"], ["turkey"])
+    assert not cp.place_ok("Remote, Czechia", ["remote"], ["europe"]) and not cp.place_ok("Berlin", cp.PLACES, [])
+    assert cp.same_place(TR, "Turkey") and cp.nameable(TR, [])
+    # searches.py runs its command on import: its outside_scope is read out of the file and run alone.
+    fn = next(n for n in ast.parse(oc.read(PLUGIN, "scripts", "searches.py")).body
+              if isinstance(n, ast.FunctionDef) and n.name == "outside_scope")
+    ns = {"terms": tl.terms, "place_has": tl.place_has}
+    exec(compile(ast.Module([fn], []), "searches.py", "exec"), ns)
+    row = {"method": "script", "mode": "hybrid", "place": TR}
+    assert not ns["outside_scope"](row, [], ["turkey"]) and ns["outside_scope"](row, ["turkey"], None)
+    home = home_of(extra="PLACES=" + TR + "\nREMOTE_REGIONS=EU\nNOT_PLACES=Praha\n")
+    scope = choices.place_scope(jsenv.load(os.path.join(home, "job-search.env")))
+    assert {"turkey", "turkiye"} <= set(scope["places"]) and {"prague", "praha"} <= set(scope["not_places"]), scope
+    fits = {"scope": scope}
+    assert choices.hires_elsewhere({"hires_in": ["Turkey"]}, fits) == "", "hires_in Turkey against T\u00fcrkiye"
+    assert choices.hires_elsewhere({"hires_in": ["Praha"]}, fits), "hires_in Praha against NOT_PLACES Praha"
+    print(f"    {len(pairs)} pairs of names, every place check")
+
+
 def letters_js():
     """The workflow's and the dashboard's own comparisons give what jsenv.plain gives."""
     import jsenv

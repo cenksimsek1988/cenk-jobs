@@ -545,14 +545,17 @@ def before_sending():
     assert not code, err
     code, out, err = script(home, "track.py", "brief", "J2")
     assert not code and "job numbers" not in out, (out, err)
-    # Known only through an unsent job of the sent one's offer (OFFERS).
+    # Known only through an unsent job of the sent one's offer (OFFERS): no rule on the pair itself, so one question,
+    # never a refusal (0.106.0, decided 17 Dec 2026).
     home = make_home([("Acme", job("R1", "Backend Engineer", "submitted", text=ad("Acme", "Payments"))),
                       ("Acme", job("J8", "Data Clerk", "found", text=ad("Acme", "Search"))),
                       ("Acme", job("J9", "Data Clerk", text=ad("Acme", "Search")))])
     with open(os.path.join(home, "apply", "offers.json"), "w", encoding="utf-8") as fh:
         json.dump({"jobs": {"J8": {"offer": "R1"}, "J9": {"offer": "R1"}}}, fh)
     code, out, err = script(home, "track.py", "brief", "J9")
-    assert code == 1 and "J9 is the same offer as R1" in err, (out, err)
+    assert code == 1 and "J9 may be the same offer as R1" in err and "offers file alone" in err and "asked (" in err, \
+        (out, err)
+    assert [q["jobs"] for q in questions(home).values()] == [["J9"]], questions(home)
 
 
 def brief_out():
@@ -689,6 +692,44 @@ def commands():
         fh.write("{")
     code, out, err = script(home, "track.py", "brief", "J3")
     assert code == 1 and "offers.json is no valid JSON" in err and "== J3" not in out, (out, err)
+
+
+def routes():
+    """check puts every job the offers file joins to an earlier one in one group, by the rule that joins it today
+    (0.106.0; seen 17 Dec 2026: most joins were in no printed group), and counts the open jobs a brief refuses
+    that way: a job number, a text 80% alike, through another job of the offer, or the file alone."""
+    seen = lambda back: [{"date": DAY(back), "status": "found", "note": ""}]  # noqa: E731
+    page = "https://acme.example/careers/job/5000777"
+    home = make_home([("Acme", job("R1", "Backend Engineer", "submitted", gh(5000001), ad("Acme", "Payments"),
+                                   history=seen(70))),
+                      ("Acme", job("J2", "Backend Engineer", url=gh(5000001), apply_url=page, history=seen(20))),
+                      ("Acme", job("J3", "Backend Engineer", text=ad("Acme", "Payments"), history=seen(15))),
+                      ("Acme", job("J4", "Backend Engineer", url=page, text=ad("Acme", "Search"), history=seen(10))),
+                      ("Acme", job("J5", "Data Analyst", text=ad("Acme", "Search"), history=seen(5)))])
+    code, out, err = script(home, "offers.py", "build", "--apply")
+    kept = held(home)
+    assert not code and [kept[i]["offer"] for i in ("J2", "J3", "J4", "J5")] == ["R1", "R1", "R1", "J5"], (kept, out)
+    data = json.loads(read(home, "apply", "offers.json"))
+    data["jobs"]["J5"]["offer"] = "R1"  # a join no rule makes today
+    with open(os.path.join(home, "apply", "offers.json"), "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    code, out, err = script(home, "offers.py", "check")
+    want = ("jobs the offers file joins to an earlier one: 4, in an offer with a job applied to 4; by the rule that "
+            "joins each to its offer's first job: 80% or more alike with the same title 1, no rule joins it today 1, "
+            "one job number 1, through another job of its offer 1")
+    assert not code and want in out, out
+    assert "open jobs not sent that a brief refuses as one offer with a job applied to: 2; by the rule: 80% or more " \
+        "alike with the same title 1, one job number 1" in out, out
+    assert "a brief asks about instead, one offer with a job applied to in the offers file: 2; by the join: no rule " \
+        "joins it today 1, through another job of its offer 1" in out, out
+    # A refusal needs a rule on the pair itself; the offers file alone asks once (0.106.0).
+    said = "".join(script(home, "track.py", "brief", "J2", "J4", "J5")[1:])
+    assert "J2 is the same offer as" in said and "the same job number" in said, said
+    for i in ("J4", "J5"):
+        assert f"{i} may be the same offer as" in said and f"{i} is the same offer" not in said, said
+    asked = {i for q in questions(home).values() for i in q.get("jobs") or []}
+    assert asked == {"J4", "J5"}, questions(home)
+    print("    4 joins, 4 groups; 2 briefs refused by a rule, 2 asked")
 
 
 def writers():

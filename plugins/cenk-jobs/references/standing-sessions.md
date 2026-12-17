@@ -83,6 +83,7 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 | Test, AI interview, portal message | Waiting, a `draft` task with the task line | the person's task (`questions.py add task`), then `close <id> done` |
 | Matched, but no job-search mail | Read | nothing |
 | Job alert from a sender no saved row names | left unread; one message to Search: add its row (0.98.0) | nothing |
+| A job reply in Spam or Trash (Chrome, 0.106.0) | Spam: "Not spam" by `spam_replies`, then as above; named in the digest | nothing |
 
 - A `draft` task: `questions.py add task "<company>: <what>, draft for the coordinator" link=<the mail's link>
   kind=draft mail=<message id> [job=<id>] detail="<the draft>"`, with Waiting on the mail in the same step. The
@@ -96,7 +97,8 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 - Mail's check: `searches.py mail-query` (its `pending:` ids read by id), and at its end `searches.py mail-done
   <the day it started> <the ids left unlabelled>` (0.99.0). Mail renders and publishes no page: the coordinator does,
   at the digest.
-- Mail reads LinkedIn messages in Chrome: its tabs follow `chrome.md`, "Tabs".
+- Mail reads LinkedIn messages, and Gmail Spam and Trash (RULES/hiring-steps.md, "Mail"), in Chrome: its tabs
+  follow `chrome.md`, "Tabs".
 - Apply's two reads stay Apply's (a code within 15 minutes of its Submit; the confirmation search before a refill);
   Search's alert rows stay Search's.
 

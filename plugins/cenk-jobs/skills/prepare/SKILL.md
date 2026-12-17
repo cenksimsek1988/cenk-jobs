@@ -22,15 +22,18 @@ steps first; a far-off step's prep waits.
    confirmations, and replies to the person's own mails. A matched mail that is no job-search mail:
    `GMAIL_READ_LABEL`. A job alert from a sender no saved row names: left unread for Search (RULES/hiring-steps.md,
    "Mail"). An automatic receipt of an application: `track.py received <id> <the mail's date> mail=<message id>`
-   (RULES/hiring-steps.md, "Mail"). Then the person's LinkedIn messages, each run
+   (RULES/hiring-steps.md, "Mail"). Then Gmail Spam and Trash in Chrome, which the connector never shows
+   (0.106.0; RULES/hiring-steps.md, "Mail"). Then the person's LinkedIn messages, each run
    (`../../references/sites/linkedin-messages.md`), each handled as a mail.
    A warned employer's step is booked as any other; its warning goes to the Questions page as one item (Seen, or
    exclude; `track.py step add` puts it) and to the report (RULES/employers.md, "What stops an application").
    Example: Acme, warned for defence, asks for slots: booked.
 2. With `CALENDAR=auto` (`choices.py show`): book slots by the person's scheduling rules (`career_view.py get
-   preferences.interview_scheduling`); with `interview` in `ASK_FIRST`, propose the slot and book it after their
-   yes. With `CALENDAR=self`: book nothing and write no event; record the date the person gives. A reply to a
-   recruiter is a draft until the person's yes on it (RULES/hiring-steps.md, "Mail").
+   preferences.interview_scheduling`), never on a day of `profilelib.py get cenk-jobs no_step_days` (0.106.0: dates
+   with commas; a past one means nothing; the same for slots offered in a reply); with `interview` in `ASK_FIRST`,
+   propose the slot and book it after their yes. With `CALENDAR=self`: book nothing and write no event; record the
+   date the person gives. A reply to a recruiter is a draft until the person's yes on it (RULES/hiring-steps.md,
+   "Mail").
 3. With `CALENDAR=auto`, each step and deadline into the calendar (RULES.md, "Calendar"), with its own link and the email link; the same
    two and the event's id into the step (`track.py step <id> add name="<step>" date=<date> link=<url> mail=<message
    id> event=<event id>`); slots asked and no date yet: `proposed=yes` with no date, never a made-up one; a step due

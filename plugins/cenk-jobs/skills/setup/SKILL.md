@@ -64,6 +64,9 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   `last_salary`, the figure goes into the master record: `career_view.py set preferences.pay.last_salary
   '{"amount": 5000, "currency": "EUR", "per": "month", "gross": true, "until": "2026-09"}' --new-key`, after your
   yes. Example: `profilelib.py set settings.cenk-jobs.current_salary last_salary --common --yes`.
+- A job reply in Gmail Spam (0.106.0): `spam_replies`, `not_spam` (default: marked Not spam and handled) or `list`
+  (named in the digest only); no Gmail filter either way. Days with no hiring step: `no_step_days`, dates with
+  commas. Example: `profilelib.py set settings.cenk-jobs.no_step_days "2026-12-21" --common --yes`, after your yes.
 - Forms reach you by email and phone (`contact.allowed_channels`, `contact.preferred_channel`); an address for this
   job search only (a work mail, WhatsApp) goes into its own folder's settings with `--here`.
 - Your permissions in one go: `profilelib.py full --common` lists them (drafting essays, guarded items, the

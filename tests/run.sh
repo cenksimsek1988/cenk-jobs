@@ -4245,7 +4245,8 @@ check "choices fit 0.47.0: the fit settings carry the platforms and the person's
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert "Android" in d["platforms"] and "Go" in d["languages"], sorted(d)
-assert d["scope"] == {"places": ["rome"], "regions": ["italy", "eu"], "not_places": ["turin"]}, d["scope"]
+assert d["scope"] == {"places": ["rome", "roma"], "regions": ["italy", "italia", "italya", "italien", "italie", "eu"],
+                      "not_places": ["turin", "torino"]}, d["scope"]  # 0.106.0: each with its other names
 ' "$T/r470-fit.json"
 { cat "$ENVF"; echo "FIT_SETTINGS=apply/fit-android.json"; } >"$H/android.env"
 "$PY" -I "$S/choices.py" fit --set work_languages=Java,android --env "$H/android.env" >"$T/r470-android.out" 2>&1
@@ -9789,9 +9790,9 @@ elif part == "check":
     found = [i for i, why in f63.CHECK if why and i != "G2"]
     assert len(found) == 29 and all(attached(jobs[i]) for i in found), found  # 0.97.0: an unkeyed answer is no find
     assert said["B1"] == "" and held(jobs["B1"])
-    # 0.67.0: sync writes platform_key, cv_variant and mode_key beside platform, variant and setup.
+    # 0.67.0: sync writes platform_key, cv_variant and mode_key beside platform, variant and setup; 0.106.0: graded.
     assert all(set(j.get("prep", {})) <= set(f63.fit("x")) | set(f63.prep("x", [])) | {"grade", "score"}
-               | {"platform_key", "cv_variant", "mode_key"} for j in jobs.values())
+               | {"platform_key", "cv_variant", "mode_key", "graded"} for j in jobs.values())
     # No pay figure and no answer in any line of the three syncs.
     for name in SYNCS:
         private(out(name) + "\n".join(err(name)), name)
@@ -19581,6 +19582,24 @@ def same_bytes(old, root, scripts, r490):
                 if isinstance(q, dict) and q.get("kind") != "general" and q.get("status") == "answered":
                     q.pop("answer", None)
             a[k] = recordlib._text(data, recordlib._style(a[k].encode("utf-8")))
+        # 0.106.0: today's sync stamps each new grade ("graded" in its prep), which the earlier release never writes
+        # (a home made by today's scripts holds them on both sides): both are compared without it, a file that held
+        # one written again as recordlib writes it.
+        def unstamped(value):
+            n = 0
+            if isinstance(value, dict):
+                if isinstance(value.get("graded"), dict) and "by" in value["graded"]:
+                    value.pop("graded")
+                    n += 1
+                n += sum(unstamped(x) for x in value.values())
+            elif isinstance(value, list):
+                n += sum(unstamped(x) for x in value)
+            return n
+        for side in (a, b):
+            for k in [k for k in side if k.endswith(".json") and '"graded"' in side[k]]:
+                data = json.loads(side[k])
+                if unstamped(data):
+                    side[k] = recordlib._text(data, recordlib._style(side[k].encode("utf-8")))
         trees.append((a, b))
     homes = [homes[0], homes[2]]
     logs = []
@@ -37348,8 +37367,14 @@ def key_list(base, root):
         return [f"cenk-base does not load it: {short(err)}"]
     keys = json.loads(out)
     bad = []
-    if set(keys) != {"draft_answers", "form_facts", "pay_on_profiles", "current_salary"}:  # 0.98.0, 0.99.0
+    if set(keys) != {"draft_answers", "form_facts", "pay_on_profiles", "current_salary", "spam_replies",
+                     "no_step_days"}:  # 0.98.0, 0.99.0, 0.106.0
         bad.append(f"keys: {sorted(keys)}")
+    s, n = keys.get("spam_replies") or {}, keys.get("no_step_days") or {}
+    if (s.get("type"), s.get("allowed"), s.get("default")) != ("choice", ["not_spam", "list"], "not_spam"):
+        bad.append(f"spam_replies: {s}")
+    if (n.get("type"), n.get("default")) != ("text", None):
+        bad.append(f"no_step_days: {n}")
     d, f = keys.get("draft_answers") or {}, keys.get("form_facts") or {}
     if (d.get("type"), d.get("default"), d.get("permission")) != ("bool", False, "full"):
         bad.append(f"draft_answers: {d}")
@@ -46997,6 +47022,22 @@ for l1050 in old new; do
     check "0.105.0 evals ($l1050) alpha: Krippendorff's ordinal alpha per method and model, the example's 0.815" \
         evals alpha "$l1050"
 done
+# 0.106.0: places by any of their names, one kept-text rule, grades stamped, Spam and free days ----------------------
+for l1060 in old new; do
+    check "0.106.0 ($l1060) place names: Turkey and Turkiye, Praha and Prague are one place in every place check" \
+        faults place_names "$l1060"
+    check "0.106.0 ($l1060) kept text: 300 characters in the postings or the application folder, one rule for each count" \
+        evals kept "$l1060"
+    check "0.106.0 ($l1060) stamp: a new grade keeps its day, plugin version and method; synced again, the first stamp" \
+        evals stamp "$l1060"
+    check "0.106.0 ($l1060) routes: offers.py check groups every join and refused brief by the rule that joins it" \
+        offers routes "$l1060"
+done
+check "0.106.0 docs: each mail check reads Spam and Trash in Chrome; Not spam by spam_replies; no_step_days in booking" \
+    sh -c 'grep -q "#spam" "$1/RULES/hiring-steps.md" && grep -q "spam_replies" "$1/RULES/hiring-steps.md" &&
+    grep -q "no Gmail filter is made" "$1/RULES/hiring-steps.md" && grep -q "Spam and Trash" "$1/skills/prepare/SKILL.md" &&
+    grep -q "no_step_days" "$1/skills/prepare/SKILL.md" && grep -q "Spam or Trash" "$1/references/standing-sessions.md" &&
+    grep -q "no_step_days" "$1/skills/setup/SKILL.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

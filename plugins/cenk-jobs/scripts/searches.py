@@ -309,7 +309,7 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import searchterms as stt  # noqa: E402
-from trackerlib import PAGES_BEHIND, held_titles, link_key, scope_of, terms, title_has  # noqa: E402
+from trackerlib import PAGES_BEHIND, held_titles, link_key, place_has, scope_of, terms  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -546,10 +546,10 @@ def outside_scope(row, not_places, scope_places):
     own = terms(row.get("place"))
 
     def out(place):
-        if title_has(place, not_places):
+        if place_has(place, not_places):
             return True
-        return scope_places is not None and not (title_has(place, scope_places)
-                                                 or any(title_has(s, [place]) for s in scope_places))
+        return scope_places is not None and not (place_has(place, scope_places)
+                                                 or any(place_has(s, [place]) for s in scope_places))
     return bool(own) and all(out(p) for p in own)
 
 

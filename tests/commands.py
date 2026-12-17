@@ -80,6 +80,7 @@ def R(s, a=(), r=(), w=False, p=True, n=None, f=None, v=None, d="last", x=0, pre
 T, P, L, Q, SE, EC, SR, CL, MR, UL = ("TRACKER", "PIPELINE", "LOGINS", "QUESTIONS", "SESSIONS", "EMPLOYER_CHECKS",
                                       "SEARCHES", "CHANGES_LOG", "MASTER_RECORD", "apply/usage-log.jsonl")
 IX = "job-applications/index.json"
+AF = "job-applications/"  # 0.106.0: fetch_jd.kept_text reads a job's application folder (index, overview.md, its text)
 OF = "OFFERS"  # 0.102.0: the offer check's file
 REC = (T, P)
 START = ("run.py", "start", "local_r1", "by-hand")
@@ -273,9 +274,9 @@ ROWS = [
     R("evaluate.py", ["rules", "{H}/apply/search-rules.json"], (T, "apply/search-rules.json"), f=1),
     # --- evaluate.py (0.105.0): the fit check against what came of the applications; the repeat test; the jobs
     # no fit check judged ---
-    R("evaluate.py", ["grades"], REC),
+    R("evaluate.py", ["grades"], REC + (AF,)),
     R("evaluate.py", ["sample", "3"], (T,), n=1, d=None, bare=False),
-    R("evaluate.py", ["ungraded", "2"], (T, "apply/search-rules.json"), n=1, d=None, bare=False),
+    R("evaluate.py", ["ungraded", "2"], (T, "apply/search-rules.json", AF), n=1, d=None, bare=False),
     # the repeat test's file is no file of the made-up home: one of the case's own (the default, missing, ends 1)
     R("evaluate.py", ["alpha", "{W}/regrades.jsonl"], (), f=1, d=None, bare=False,
       pre=[("@write", "../w/regrades.jsonl", json.dumps({"id": "J1", "grade": "high", "run": 1}) + "\n")]),
@@ -423,8 +424,8 @@ ROWS = [
     # offers.py (0.102.0): which postings are the same offer
     R("offers.py", ["show", "J1"], (T, P, EC, OF), f=0),
     R("offers.py", ["answer", "J1", "another", "J2"], (T, P, EC, OF, CL), w=True, c="answer"),
-    R("offers.py", ["build"], (T, P, EC, OF), c="build"),
-    R("offers.py", ["check"], (T, P, EC, OF), c="check"),
+    R("offers.py", ["build"], (T, P, EC, OF, AF), c="build"),
+    R("offers.py", ["check"], (T, P, EC, OF, AF), c="check"),
     R("token_report.py", [], (), x=1,
       why="it reads this main folder's transcripts, which no made-up home has (Claude Code writes them)"),
     R("workflow_args.py", ["--search", "{H}/in/search.json", "--list"], (T, EC, MR, UL, Q, "in/search.json"), f=1),

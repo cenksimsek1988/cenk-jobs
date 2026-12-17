@@ -184,7 +184,8 @@ import offers  # noqa: E402
 import reposts  # noqa: E402
 import searchterms  # noqa: E402
 from searchterms import TitleRule, rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
-from trackerlib import flat_jobs, mode_key, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
+from trackerlib import country_named, flat_jobs, mode_key, pay_for, pay_table, place_has, scope_of, terms  # noqa: E402
+from trackerlib import title_has  # noqa: E402
 from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, postings_dir  # noqa: E402
 from fetch_jd import save_form, to_text  # noqa: E402
@@ -390,8 +391,8 @@ def same_place(row_place, shown):
     """True when the place a saved LinkedIn page showed is the row's (0.88.0): its first part (the city, or a country
     alone) is one of the row's place terms, case and accents aside; a row with no place takes any. Example: row
     "Rome" and "Rome, Lazio, Italy" -> True; row "Italy" and "Milan, Lombardy, Italy" -> False."""
-    wanted = [jsenv.plain(t) for t in terms(row_place)]
-    return not wanted or jsenv.plain(str(shown or "").split(",")[0]).strip() in wanted
+    wanted = [country_named(t) for t in terms(row_place)]
+    return not wanted or country_named(str(shown or "").split(",")[0]).strip() in wanted
 
 
 def parse(source, board, text):
@@ -1190,8 +1191,8 @@ def nameable(place, regions):
     last = place.split(",")[-1].strip(" .")
     if ABBREVIATIONS.fullmatch(last):
         return True
-    return " ".join(jsenv.plain(last).split()) in NAMED_PLACES | {jsenv.plain(p) for p in PLACES + NOT_PLACES +
-                                                                  list(regions)}
+    known = NAMED_PLACES | {country_named(p) for p in PLACES + NOT_PLACES + list(regions)}
+    return bool({" ".join(jsenv.plain(last).split()), " ".join(country_named(last).split())} & known)
 
 
 def named_matches(pattern, text, regions):
@@ -1395,8 +1396,8 @@ def remote_gate(row, location):
     if row.get("source") != "linkedin" or row.get("mode") != "remote":
         return False
     where = jsenv.plain(location or "")
-    any_mode = bool(PLACES) and "remote" not in where and title_has(where, PLACES) and not title_has(where, NOT_PLACES)
-    country = where.strip() in [jsenv.plain(t) for t in terms(row.get("place"))]
+    any_mode = bool(PLACES) and "remote" not in where and place_has(where, PLACES) and not place_has(where, NOT_PLACES)
+    country = country_named(where).strip() in [country_named(t) for t in terms(row.get("place"))]
     return not (any_mode or country)
 
 
@@ -1540,13 +1541,14 @@ def remote_like(where):
 def place_ok(place, places, regions):
     """A place the person ruled out (NOT_PLACES) never passes, even inside a place they accept ("Turin, Italy" with
     Turin ruled out); then the place must hold one of places, where a remote or region-only posting needs one of
-    places or regions. "Full Remote", "Fully remote" and "100% remote" read as "Remote" (0.46.6: they were dropped)."""
+    places or regions. "Full Remote", "Fully remote" and "100% remote" read as "Remote" (0.46.6: they were dropped).
+    Each place by any of its names (trackerlib.place_has, 0.106.0): "Remote, Türkiye" passes PLACES Turkey."""
     where = FULL_REMOTE.sub("remote", jsenv.plain(place))
-    if title_has(where, NOT_PLACES):
+    if place_has(where, NOT_PLACES):
         return False
     if "remote" in where or remote_like(where):
-        return where.strip(" ()-") == "remote" or title_has(where, places + regions)
-    return not places or title_has(where, places)
+        return where.strip(" ()-") == "remote" or place_has(where, places + regions)
+    return not places or place_has(where, places)
 
 
 def run(script, *more, none_written_ok=False):

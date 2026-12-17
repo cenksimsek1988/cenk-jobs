@@ -14,6 +14,10 @@ import searchterms  # noqa: E402  (the scripts folder is on the path: offer_case
 
 PROPOSED = ('title rule proposed: "sales" (20 judged, none good, p 0.0089, domain): yes: searches.py rules learn '
             '"sales"; no: searches.py rules remove "sales"')
+# A kept ad text holds 300 characters or more (fetch_jd.kept_text, 0.106.0): shorter is no text.
+AD = ("Acme builds planning software for hospitals. The backend team writes Java and Kotlin services on PostgreSQL "
+      "and Kafka, runs them on Kubernetes and owns them in production. You design APIs, review code, mentor two "
+      "engineers and work with product on the roadmap. Five years of Java and one of Spring Boot are needed.")
 OLD = {"word": "cobol", "reason": "domain", "count": 6, "date": DAY(40), "by": "auto"}  # learned before 0.105.0
 
 
@@ -141,9 +145,11 @@ def words():
 
 
 # --- the fit check against what came of the applications (0.105.0) --------
-def sent(job_id, grade, date, **more):
-    """A made-up job sent 60 days ago (no answer by now, unless a step or a rejection is added) with its grade."""
-    return job(job_id, "Backend Developer", "submitted", prep={"grade": grade}, date=date, **more)
+def sent(job_id, grade, date, stamp=True, **more):
+    """A made-up job sent 60 days ago (no answer by now, unless a step or a rejection is added) with its grade, graded
+    on its date by 0.106.0 (stamp; False: a grade from before 0.106.0)."""
+    graded = {"graded": {"date": date, "version": "0.106.0", "by": "fit check"}} if stamp else {}
+    return job(job_id, "Backend Developer", "submitted", prep=dict({"grade": grade}, **graded), date=date, **more)
 
 
 def tree(home):
@@ -159,12 +165,12 @@ def tree(home):
 def grades():
     """evaluate.py grades: per fit result its jobs, kept texts, sent, accepted (a step), by a person (a call, an
     interview), rejected, no answer, waiting and the rate accepted of answered; then the trend over the grades on the
-    answered jobs; --month a row per month before each total. A long-shot with no job has no row. It writes
-    nothing."""
+    answered jobs; --month a row per month and plugin version graded (prep "graded"; none: before 0.106.0) before
+    each total, never by the posting's date. A long-shot with no job has no row. It writes nothing."""
     october, november = "2026-10-05", "2026-11-05"
-    rows = [sent("H0", "high", october, _text="Java"), *[sent(f"H{n}", "high", november) for n in range(1, 5)],
-            sent("H5", "high", november, applied=DAY(2)), job("H6", "Backend Developer", text="Java", date=november),
-            sent("N0", "normal", november, _text="Java"), sent("N1", "normal", november),
+    rows = [sent("H0", "high", october, _text=AD), *[sent(f"H{n}", "high", november) for n in range(1, 5)],
+            sent("H5", "high", november, applied=DAY(2)), job("H6", "Backend Developer", text=AD, date=november),
+            sent("N0", "normal", november, _text=AD), sent("N1", "normal", november),
             *[sent(f"W{n}", "weak", november) for n in range(5)],
             dict(fitted(0, "Sales Engineer"), date=november),
             job("G0", "Backend Developer", prep={"grade": None}, date=november)]
@@ -182,9 +188,10 @@ def grades():
     out = ok(home, "evaluate.py", "grades").splitlines()
     assert out == [head, *totals, trend], out
     out = ok(home, "evaluate.py", "grades", "--month").splitlines()
-    assert out[:4] == [head, "high 2026-10 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 100%",
-                       "high 2026-11 | 6 | 1 | 5 | 1 | 0 | 1 | 2 | 1 | 50%", totals[0]], out
-    assert [ln for ln in out if not ln.split(" |")[0].endswith("2026-11")] == [head, out[1], *totals, trend], out
+    assert out[:5] == [head, "high 2026-10 0.106.0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 100%",
+                       "high 2026-11 0.106.0 | 5 | 0 | 5 | 1 | 0 | 1 | 2 | 1 | 50%",
+                       "high before 0.106.0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | -", totals[0]], out
+    assert [ln for ln in out if not ln.split(" |")[0].endswith("0.106.0")] == [head, *totals, trend], out
     assert tree(home) == before, "evaluate.py grades wrote"
 
 
@@ -192,10 +199,10 @@ def sample():
     """evaluate.py sample: the jobs a grade (10 by default) with a kept text, at random, ids only, shuffled; a grade
     with fewer gives all; --seed the same again; a skip or a job with no text is never picked. A home with no answered
     job has an untested trend; a wrong number or option is refused."""
-    rows = [job(f"H{n}", "Backend Developer", text="Java" if n < 3 else "") for n in range(4)]
-    rows += [job("N0", "Backend Developer", text="Java", prep={"grade": "normal"})]
-    rows += [job(f"W{n}", "Backend Developer", text="Java", prep={"grade": "weak"}) for n in range(2)]
-    rows += [dict(fitted(0, "Sales Engineer"), _text="Java")]
+    rows = [job(f"H{n}", "Backend Developer", text=AD if n < 3 else "") for n in range(4)]
+    rows += [job("N0", "Backend Developer", text=AD, prep={"grade": "normal"})]
+    rows += [job(f"W{n}", "Backend Developer", text=AD, prep={"grade": "weak"}) for n in range(2)]
+    rows += [dict(fitted(0, "Sales Engineer"), _text=AD)]
     home = home_of([("Acme", row) for row in rows])
     out = ok(home, "evaluate.py", "sample", "2", "--seed", "7").splitlines()
     assert out[0] == "sample 5: high 2 of 3, normal 1 of 1, long-shot 0 of 0, weak 2 of 2", out
@@ -218,8 +225,8 @@ def ungraded():
     a job's last line, and good among those dropped; a judged job's line is never counted, an unreadable one is; a
     regrades.jsonl it cannot open has its own line; nothing written; a wrong number is refused."""
     rows = [fitted(0, "Backend Developer", "high")]
-    rows += [job(f"U{n}", "Backend Developer", status="skipped", text="Java" if n < 3 else "") for n in range(4)]
-    rows += [job(f"S{n}", "Sales Manager", status="skipped", text="Java") for n in range(2)]
+    rows += [job(f"U{n}", "Backend Developer", status="skipped", text=AD if n < 3 else "") for n in range(4)]
+    rows += [job(f"S{n}", "Sales Manager", status="skipped", text=AD) for n in range(2)]
     home = home_of([("Acme", row) for row in rows], rules={"no": searchterms.pattern("sales")})
     before = tree(home)
     head = "ungraded 6, with a kept text 5, dropped by today's title rules 2 (no 2)"
@@ -283,6 +290,64 @@ def alpha():
     assert len(out) == 1 and out[0].startswith("fit check, sonnet: 4 jobs, 8 gradings, alpha "), out
     assert out[0].endswith("below 0.667: the fit check is fixed first"), out
     assert tree(home) == before, "evaluate.py alpha wrote"
+
+
+def stamp():
+    """track.py sync (0.106.0): a new grade is stored with the day, the plugin version and "fit check"; the same prep
+    synced again keeps its first stamp; a job the fit check skipped by its grade is stamped too."""
+    import jobstore
+    import trackerlib
+    home = home_of([("Acme", job("J1", "Backend Developer", "found", text=AD)),
+                    ("Acme", job("J2", "Backend Developer", "found", text=AD))])
+    journal = os.path.join(home, "journal.jsonl")
+
+    def fit(i):
+        return {"id": i, "title": "Backend Developer", "action": "apply", "open": "yes", "read": "full", "gaps": [],
+                "must_haves": ["Java"], "requirements": [{"text": "Java", "place": "must", "level": "held"}],
+                "platform": "Greenhouse", "apply_url": f"https://example.com/{i}", "answers": [], "needs": []}
+    with open(journal, "w", encoding="utf-8") as fh:
+        for line in ({"type": "started", "agentId": "f1", "label": "prep-fit:Acme"},
+                     {"type": "result", "agentId": "f1", "result": {"jobs": [fit("J1"), fit("J2")]}}):
+            fh.write(json.dumps(line) + "\n")
+    ok(home, "track.py", "sync", journal)
+    st = jobstore.open(oc.env_of(home))
+    preps = {j["id"]: st.held_prep(j, True) or {} for j in st.jobs("all")}
+    want = {"date": DAY(0), "version": trackerlib.plugin_version(), "by": "fit check"}
+    assert want["version"] and all(p.get("grade") and p.get("graded") == want for p in preps.values()), preps
+
+    st = jobstore.open(oc.env_of(home), write="eval_cases.py")  # J1 as if graded 5 days ago: synced again, kept
+    st.ready()
+    row = next(j for _, j in st.pairs("all") if j["id"] == "J1")
+    full = st.full(row)
+    full["prep"] = dict(full["prep"], graded=dict(want, date=DAY(5)))
+    st.put(row, full)
+    st.save(["J1"])
+    ok(home, "track.py", "sync", journal)
+    st = jobstore.open(oc.env_of(home))
+    preps = {j["id"]: st.held_prep(j, True) or {} for j in st.jobs("all")}
+    assert preps["J1"]["graded"] == dict(want, date=DAY(5)) and preps["J2"]["graded"] == want, preps
+
+
+def kept():
+    """fetch_jd.kept_text (0.106.0), the one rule every count asks: a postings file or an application folder's
+    job-description.md whose text, its header left out, holds 300 characters or more; on the old layout the folder an
+    overview.md names. offers.py build and evaluate.py count by it alike."""
+    import fetch_jd
+    import jsenv
+    rows = [job(i, "Backend Developer", "found", text=t) for i, t in (("K1", AD), ("K2", "Java"), ("K3", ""), ("K4", ""))]
+    home = home_of([("Acme", row) for row in rows])
+    folder = os.path.join(home, "job-applications", "pending", "K3 Acme - Backend Developer")
+    os.makedirs(folder)
+    write(home, "job-applications/pending/K3 Acme - Backend Developer/overview.md", "# K3\n\n- **Job id:** K3\n")
+    write(home, "job-applications/pending/K3 Acme - Backend Developer/job-description.md",
+          "# Job description: Acme - Backend Developer\n\n- **Source:** https://example.com/k3\n\n" + AD + "\n")
+    write(home, "apply/postings/K4.md", "# Job description: Acme - Backend Developer\n\n- **Source:** x\n" + " " * 400)
+    env = jsenv.load(os.path.join(home, "job-search.env"))
+    got = {i: os.path.basename(fetch_jd.kept_text(env, i)) for i in ("K1", "K2", "K3", "K4", "K5")}
+    assert got == {"K1": "K1.md", "K2": "", "K3": "job-description.md", "K4": "", "K5": ""}, got
+    assert "with a saved text: 2;" in ok(home, "offers.py", "build"), "offers.py build counted otherwise"
+    out = ok(home, "evaluate.py", "ungraded").splitlines()
+    assert out[0] == "ungraded 4, with a kept text 2, dropped by today's title rules 0", out
 
 
 if __name__ == "__main__":

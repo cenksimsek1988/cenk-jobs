@@ -77,6 +77,11 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   run alone.
 - `tests/commands.py`'s rows run alone for one script with `COMMANDS_ONLY=<script>` (example: `evaluate.py`); a
   row's file argument names a file of the made-up home, or one under `{W}` that its `pre` writes.
+- A script's new `jobstore.open(` call needs its count in `tests/run.sh`'s OPENS table: the 0.70.0 store check fails
+  otherwise. Example: evaluate.py, 0.105.0.
+- A new key sync writes into a prep is named in the 0.63.0 prep-key check and left out of the 0.79.0 comparison with
+  the earlier release; a script that reads a new file lists it in its `tests/commands.py` row (the 0.83.0 files
+  check). Example: `graded` and the application folders, 0.106.0.
 - A failing check's output is read by running the suite on an exported copy whose `trap` line is replaced by
   `echo "T=$T"`, which keeps the throwaway folder; delete that folder after.
 - With the workbench: `sh <workbench>/scripts/check-plugin.sh --base main plugins/cenk-jobs` (the plugin folder: the

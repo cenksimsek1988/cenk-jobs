@@ -445,7 +445,7 @@ from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, 
 from trackerlib import (DETAIL_MAX, MODES, PLATFORM_KEYS, REASON_STATUS, REASONS,  # noqa: E402
                         cv_variant, cv_variants, fit_reason, is_sent, is_to_send, is_waiting, mode_key,
                         no_pay, platform_key, reason_code, set_reason)
-from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, unread_answers  # noqa: E402
+from trackerlib import PAGES_BEHIND, UNREAD_ASK, UNREAD_OPTIONS, graded_stamp, unread_answers  # noqa: E402
 from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, screened_on, todo_text, waited_from  # noqa: E402
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
@@ -1751,9 +1751,14 @@ def attach_prep(company, prep):
                     prep_job = dict(prep_job, needs=[n for n in prep_job["needs"] if n not in offered])
                     print(f"{job['id']}: {len(offered)} optional consent{'s' if len(offered) > 1 else ''} left off, no "
                           "open point of the person's")
+                old = job.get("prep") if isinstance(job.get("prep"), dict) else {}
                 job["prep"] = with_keys(prep_job)
                 if prep_job.get("grade"):
                     job["grade"] = prep_job["grade"]  # on the row, so a split tracker still counts long-shots
+                    # 0.106.0: when and how it was graded; the same prep synced again keeps its stamp.
+                    same = {k: v for k, v in old.items() if k not in ("graded", "regraded")} == job["prep"] \
+                        and old.get("graded")
+                    job["prep"]["graded"] = old["graded"] if same else graded_stamp("fit check", today)
                 last = (job.get("history") or [{}])[-1]
                 if job.get("status") == "to-apply" and isinstance(last, dict) and last.get("planned") \
                         and job["prep"].get("action") != "apply":
@@ -3198,7 +3203,8 @@ elif cmd == "regrade":
         st.ready()
         for c, row, prep, new in changes + skips:
             job = st.full(row)
-            job["prep"] = dict(new, regraded=today)
+            job["prep"] = dict(new, regraded=today, **({"graded": graded_stamp("regrade", today)} if new.get("grade")
+                                                       else {}))
             if new.get("grade"):
                 job["grade"] = new["grade"]
             else:

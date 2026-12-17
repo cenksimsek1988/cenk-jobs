@@ -22,7 +22,9 @@ python -I evaluate.py grades [--month]
     grade) its jobs, those with a kept ad text, sent, accepted (a hiring step), by a person (a call, interview,
     task or offer), rejected, no answer, waiting, and the rate accepted of answered (accepted or rejected); then
     the trend over the four grades on the answered jobs (Cochran-Armitage, one-sided: a better grade, more
-    accepted). --month adds a row per month of the job's date: no fit-check version is stored. Example:
+    accepted). --month adds a row per month and plugin version a grade was made in (its prep's "graded", 0.106.0);
+    an older grade has none: "before 0.106.0". A job's own date is its posting's, never when it was graded.
+    A kept ad text: fetch_jd.kept_text (300 characters or more, in the postings or the application folder). Example:
         high | 40 | 31 | 20 | 4 | 2 | 6 | 8 | 2 | 40%
         trend over the grades: z 2.10, p 0.018 (answered 30)
 python -I evaluate.py sample [<n>] [--seed <n>]
@@ -113,16 +115,19 @@ def rules(env, path, today):
 
 
 def outcomes(env, st, today):
-    """Per (fit result, month of the job's date): the COLUMNS counts; and the rows of another shape, counted only.
-    A sent job is accepted when its PIPELINE entry holds a step (a later rejection aside), else rejected by its stage,
-    else no answer (trackerlib.no_answer) or waiting."""
-    pipeline, counts, odd = st.pipeline("all"), collections.defaultdict(collections.Counter), 0
+    """Per (fit result, the month and plugin version it was graded in): the COLUMNS counts; and the rows of another
+    shape, counted only. A sent job is accepted when its PIPELINE entry holds a step (a later rejection aside), else
+    rejected by its stage, else no answer (trackerlib.no_answer) or waiting."""
+    pipeline, counts, odd, scanned = st.pipeline("all"), collections.defaultdict(collections.Counter), 0, {}
     for job in st.jobs("all"):
         try:
-            got = stt.outcome(job, st.held_prep(job, True) or {}) or "no grade"
-            row = counts[(got, str(job.get("date") or "")[:7] or "no date")]
+            prep = st.held_prep(job, True) or {}
+            got = stt.outcome(job, prep) or "no grade"
+            stamp = prep.get("graded") if isinstance(prep.get("graded"), dict) else {}
+            when = " ".join(x for x in (str(stamp.get("date") or "")[:7], str(stamp.get("version") or "")) if x)
+            row = counts[(got, when or "before 0.106.0")]
             row["jobs"] += 1
-            row["with text"] += os.path.isfile(fetch_jd.posting_file(env, job.get("id")))
+            row["with text"] += bool(job.get("id") and fetch_jd.kept_text(env, str(job["id"]), job, st.layout, scanned))
             if not tl.is_sent(job.get("status")):
                 continue
             row["sent"] += 1
@@ -186,10 +191,10 @@ def grades(env, today, months):
 
 def sample(env, per, seed):
     st = jobstore.open(env)
-    pool = collections.defaultdict(set)
+    pool, scanned = collections.defaultdict(set), {}
     for job in st.jobs("all"):
         got = stt.outcome(job, st.held_prep(job, True) or {})
-        if got in SCORES and job.get("id") and os.path.isfile(fetch_jd.posting_file(env, job["id"])):
+        if got in SCORES and job.get("id") and fetch_jd.kept_text(env, str(job["id"]), job, st.layout, scanned):
             pool[got].add(str(job["id"]))
     pick = random.Random(seed)
     ids = [i for g in stt.GRADES for i in pick.sample(sorted(pool[g]), min(per, len(pool[g])))]
@@ -204,13 +209,14 @@ def ungraded(env, today, size, seed):
     st = jobstore.open(env)
     jobs, ours = list(st.jobs("all")), cp.title_rules(env)
     judged = {str(job.get("id")) for job, _, _ in stt.judged_jobs(jobs, lambda j: st.held_prep(j, True) or {}, today)}
-    rest = {}  # an ungraded job's id: the title rule that drops its title today, or ""
+    rest, rows, scanned = {}, {}, {}  # an ungraded job's id: the title rule that drops its title today, or ""
     for job in jobs:
         job_id = str(job.get("id") or "")
         if job_id and job_id not in judged:
+            rows[job_id] = job
             key, why = cp.title_rule(str(job.get("title") or (st.held_prep(job, True) or {}).get("title") or ""), ours)
             rest[job_id] = (key or "team lead") if why else ""  # title_rule's only "" key with a why: its team lead
-    texts = sorted(i for i in rest if os.path.isfile(fetch_jd.posting_file(env, i)))
+    texts = sorted(i for i in rest if fetch_jd.kept_text(env, i, rows[i], st.layout, scanned))
     drops = collections.Counter(rule for rule in rest.values() if rule)
     print(f"ungraded {len(rest)}, with a kept text {len(texts)}, dropped by today's title rules {sum(drops.values())}"
           + (" (" + ", ".join(f"{rule} {n}" for rule, n in drops.most_common()) + ")" if drops else ""))
