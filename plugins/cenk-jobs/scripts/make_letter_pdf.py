@@ -96,7 +96,7 @@ def variant_title(variant):
         text = os.path.splitext(os.path.basename(text))[0]
         text = text.split('-CV-', 1)[-1]                      # <First>-<Last>-CV-<Variant>.pdf
         text = re.sub(r'^\d+\s+', '', text)                   # <n> <Variant>.json
-        return re.sub(r'[\s_-]+', ' ', text).strip().lower()
+        return jsenv.plain(re.sub(r'[\s_-]+', ' ', text).strip())
     folder = ENV.path('CV_VERSIONS_DIR')
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith('.json') and name[0].isdigit() and key(name) == key(variant):

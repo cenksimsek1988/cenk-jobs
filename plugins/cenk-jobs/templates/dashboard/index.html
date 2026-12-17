@@ -722,14 +722,19 @@ dash.draw('login-rows', (tbody) => {
   });
 });
 
+// A text as the search boxes compare it (0.103.0): any case, accents aside, the Turkish i's one letter.
+const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th', '\u00e6': 'a', '\u00df': 'ss' };
+const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
+
 // Excluded employers: the reason in words is a column of its own, shown on every screen size.
 const exclRows = () => {
   const d = dash.data('excluded');
   if (d.status !== 'ok') return [];
   const st = window.jaState;
-  const q = st.xq.trim().toLowerCase();
+  const q = plain(st.xq.trim());
   return d.data.filter((r) => st.how === 'all' || r.how === st.how || r.by === st.how)
-    .filter((r) => !q || [r.employer, r.why, r.fact, r.jobs].join(' ').toLowerCase().includes(q));
+    .filter((r) => !q || plain([r.employer, r.why, r.fact, r.jobs].join(' ')).includes(q));
 };
 dash.draw('excl-count', (el) => {
   const d = dash.data('excluded');
@@ -779,9 +784,9 @@ dash.draw('app-rows', (tbody) => {
   const d = dash.data('applications');
   tbody.replaceChildren();
   const st = window.jaState;
-  const q = st.q.trim().toLowerCase();
+  const q = plain(st.q.trim());
   const shown = d.status === 'ok' ? d.data.filter((r) => st.stage === 'all' || r.stage === st.stage)
-    .filter((r) => !q || [r.company, r.role, r.where, r.stage].join(' ').toLowerCase().includes(q)) : null;
+    .filter((r) => !q || plain([r.company, r.role, r.where, r.stage].join(' ')).includes(q)) : null;
   if (said(tbody, d, 7, shown)) return;
   shown.slice().sort((x, y) => (STAGE_ORDER[x.stage] - STAGE_ORDER[y.stage]) || String(y.applied).localeCompare(String(x.applied)))
     .forEach((r) => {

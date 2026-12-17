@@ -282,7 +282,10 @@ python -I track.py sync [<journal.jsonl> ...] [--result <file>]           merge 
                                                                            line per listed job and "years: <skill>"
                                                                            need the record has no years_<skill> for
                                                                            (0.100.0), the questions.py add line the
-                                                                           turn runs; then
+                                                                           turn runs; a need that names no single
+                                                                           skill is one "years not asked:" line
+                                                                           (0.103.0); an optional consent in a job's
+                                                                           needs is left off, and said; then
                                                                            a script check of the prepared answers,
                                                                            reported only: one count line, and a
                                                                            line a job that would not pass. Example:
@@ -441,6 +444,7 @@ from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, s
 from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
 from trackerlib import CLAUDE_PREFIX, TODO_OWNERS  # noqa: E402  (0.96.0: a to-do's owner is a field)
 from trackerlib import STEP_KINDS, step_kind_of  # noqa: E402  (0.96.0: a step's kind is a field)
+from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
 from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 import cli  # noqa: E402
 
@@ -782,7 +786,7 @@ def guarded_item(key, question):
 def asked_of(job, question):
     """What the fit check read of a question of the form, {question, kind, options}, found by its words (case, blanks
     and its last mark apart), or {} when it read none."""
-    plain = lambda text: re.sub(r"[\s*:?.!]+$", "", " ".join(str(text or "").lower().split()))  # noqa: E731
+    plain = lambda text: re.sub(r"[\s*:?.!]+$", "", " ".join(jsenv.plain(text or "").split()))  # noqa: E731
     want = plain(question)
     read = job.get("questions") if isinstance(job.get("questions"), list) else []
     return next((q for q in read if isinstance(q, dict) and want and plain(q.get("question")) == want), {})
@@ -876,14 +880,19 @@ def years_lines(env):
 
 
 YEARS_NEED = re.compile(r"(?i)^\s*years:\s*(.+?)\s*$")
+# A "years:" need that is no single skill's name (0.103.0): a sentence, a list, or a word of either.
+NO_SKILL = re.compile(r"(?i)[,;:()|&]|\s/\s|\b(any|not|no|all|each|every|other|others|and|or|the|is|are|in|of|with|for|"
+                      r"named|missing|skills?|record|form_answers|etc|e\.g)\b|\ban?\s")
 
 
 def years_asks(jobs):
     """0.100.0: one "ask:" line per job and skill whose prepared needs hold "years: <skill>" and the record has no
     years_<skill> answer, so the person is asked before the application (seen 15 Dec 2026: skills with no years figure
-    waited for the apply step). Example: 'ask: questions.py add fact "Years of C++?" key=years_cpp job=J7 --new-key'."""
+    waited for the apply step). Example: 'ask: questions.py add fact "Years of C++?" key=years_cpp job=J7 --new-key'.
+    A need that names no single skill (NO_SKILL, or over 4 words or 40 characters) gets one line that names its job,
+    no question and no key (0.103.0: a whole sentence was cut at 60 characters and asked as a skill)."""
     import careerlib
-    out, unread = [], ""
+    out, unread, unclear = [], "", []
     try:
         given = careerlib.answers_given(careerlib.record(env))
     except (SystemExit, OSError, ValueError) as problem:  # every skill is asked: said, so nobody wonders why
@@ -894,9 +903,13 @@ def years_asks(jobs):
             m = YEARS_NEED.match(str(need))
             if not m:
                 continue
+            given_name = re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip()  # "Go (production)": Go
+            if NO_SKILL.search(given_name) or len(given_name.split()) > 4 or len(given_name) > 40:
+                unclear += [job["id"]] if job["id"] not in unclear else []
+                continue
             # The line is run as printed: only letters, digits, spaces and + # . - / reach it.
-            skill = re.sub(r"[^\w +#./-]", "", m.group(1))[:60].strip()
-            name = skill.lower().replace("++", "pp").replace("#", "sharp")  # C++ -> cpp, C# -> csharp
+            skill = re.sub(r"[^\w +#./-]", "", given_name).strip()
+            name = jsenv.plain(skill).replace("++", "pp").replace("#", "sharp")  # C++ -> cpp, C# -> csharp
             slug = re.sub(r"[^a-z0-9]+", "_", name).strip("_")
             if not slug or (job["id"], slug) in seen:  # no name to key it by, or asked already for this job
                 continue
@@ -906,7 +919,9 @@ def years_asks(jobs):
                            "--new-key")
     if unread and out:
         out.insert(0, f"years: the master record is not read ({unread}): every skill's years asked")
-    return out
+    return out + [f"years not asked: {i}: a need of its form names no single skill: read its form, then ask one skill a "
+                  'question (questions.py add fact "Years of Kotlin?" key=years_kotlin job=<id> --new-key)'
+                  for i in unclear]
 
 
 def script_check(done, name, file_jobs, merged):
@@ -1516,7 +1531,7 @@ def sync(journals):
             continue
         p = j["prep"]
         print(j["id"], "|", name, "|", title_of(j)[:55], "|", p.get("action"), "|", p.get("grade") or "-", "|", p.get("open"), "|",
-              p.get("platform"), "|", "needs:" + str(len(needs_of(p))), "|", (p.get("apply_url") or "")[:100])
+              p.get("platform"), "|", "needs:" + str(len(open_needs(p))), "|", (p.get("apply_url") or "")[:100])
     for line in years_asks([j for _, j in queue if mine(j)]):
         print(line)
     others = sum(1 for _, j in queue + over if not mine(j))
@@ -1724,6 +1739,11 @@ def attach_prep(company, prep):
                     continue
                 job.pop("unread", None)
                 job.pop("unreviewed", None)
+                offered = [n for n in prep_job.get("needs") or [] if optional_consent(n)]
+                if offered:  # left off on the form: the job never waits for it
+                    prep_job = dict(prep_job, needs=[n for n in prep_job["needs"] if n not in offered])
+                    print(f"{job['id']}: {len(offered)} optional consent{'s' if len(offered) > 1 else ''} left off, no "
+                          "open point of the person's")
                 job["prep"] = with_keys(prep_job)
                 if prep_job.get("grade"):
                     job["grade"] = prep_job["grade"]  # on the row, so a split tracker still counts long-shots
@@ -2950,7 +2970,7 @@ elif cmd == "brief":
         lines.append(f"   salary (private): {salary} | setup: {cut(p.get('setup') or job.get('setup') or '', 160)}")
         lines += [f"   Q: {cut(a.get('question', ''), 95)} => {cut(a.get('answer', ''), 150)}"
                   for a in p.get("answers") or [] if isinstance(a, dict)]
-        lines += [f"   NEED: {cut(n, 230)}" for n in needs_of(p)]
+        lines += [f"   NEED: {cut(n, 230)}" for n in open_needs(p)]
         if sent_numbers.get(job["id"]):
             lines.append(f"   applied before, job numbers: {', '.join(sent_numbers[job['id']])} (the form's page or "
                          "link shows one: stop)")

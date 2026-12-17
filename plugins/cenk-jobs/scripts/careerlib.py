@@ -25,6 +25,7 @@ import json
 import os
 import re
 
+import jsenv
 import profilelib as pl
 import recordlib
 
@@ -404,11 +405,12 @@ def counts(data, keys):
 
 def evidence(data, words, limit):
     """[{id, text}] of the bullets whose skills or domain tags are named in `words` (a job's must-haves and gaps,
-    as one lowercase text), most matches first, then in the record's order; at most `limit`."""
+    as one text, compared by jsenv.plain), most matches first, then in the record's order; at most `limit`."""
     def named(tag):
-        tag = re.sub(r"[_-]+", " ", str(tag).strip().lower())
+        tag = re.sub(r"[_-]+", " ", jsenv.plain(str(tag).strip()))
         return bool(tag) and re.search(r"(?<![a-z0-9])" + re.escape(tag) + r"(?![a-z0-9])", words) is not None
-    words = re.sub(r"[_-]+", " ", words)  # the tags' form: "event-driven" in a must-have meets the tag event_driven
+    # The tags' form: "event-driven" in a must-have meets the tag event_driven.
+    words = re.sub(r"[_-]+", " ", jsenv.plain(words))
     found = []
     for _, items in bullets(data):
         for b in items:
@@ -692,7 +694,7 @@ def learning_fault(fact):
 
 def same_fact(a, b):
     """Two facts are one when they differ only in case and spaces."""
-    return " ".join(str(a).split()).casefold() == " ".join(str(b).split()).casefold()
+    return jsenv.low(" ".join(str(a).split())).casefold() == jsenv.low(" ".join(str(b).split())).casefold()
 
 
 def add_learning(rec, fact, source, today=None):

@@ -81,8 +81,9 @@ folder>/job-search.env"`.
   the person's (a row's last term is not removed: `every <id> off` turns the row off), `terms <id>|--all
   --generate [--apply]` adds terms from the master record, `add "<site>" --generated` asks the person for none,
   `rates --terms` counts each term's fits, `refine --apply` (after `track.py sync`) retires a term with 10 graded
-  and no good fit and learns a title rule, `rules remove "<word>"` drops a learned one for good. Example: `terms:
-  search 12 "go developer" retired (11 graded, no good fit; mostly seniority) -> "go engineer" added`.
+  and no good fit and learns a title rule (never a place's name), `rules remove "<word>"` drops a learned one for
+  good, `rules` also names each search term a title rule drops. Example: `terms: search 12 "go developer" retired (11
+  graded, no good fit; mostly seniority) -> "go engineer" added`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.
@@ -106,7 +107,8 @@ folder>/job-search.env"`.
   for a conversation newer than its last handled message), handled (`<id> <time>`, kept in `linkedin-messages.json`
   beside the tracker). Example: `handled 2-AbC 2026-12-01T09:30`.
 - `tune.py`: the tune-search run: start, round, fit (`--recheck`), score, winner (`--apply`), clean.
-- `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`).
+- `employer_lookup.py`: the free public-data lookup of an employer never checked (`--record`). An item of the same
+  name counts only when its website is named in a posting's link or text, or given: `Acme --site acme.example`.
 - `offers.py`: which postings are the same job offer, by job number, employer, title, team, place and text, so none is
   applied to twice: checked in the search, after the fit check (`track.py sync`) and right before sending (`track.py
   brief`). Doubt about a job applied to is a question on the Questions page. `show <id>`;

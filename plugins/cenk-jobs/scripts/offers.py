@@ -38,7 +38,6 @@ import os
 import re
 import subprocess
 import sys
-import unicodedata
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +52,8 @@ import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import reposts  # noqa: E402
-from trackerlib import CAPS, is_open, is_sent, job_urls, link_key, note_key, reason_code, shorten  # noqa: E402
+from trackerlib import (CAPS, CITIES, is_open, is_sent, job_urls, link_key, note_key, reason_code,  # noqa: E402
+                        shorten)
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -78,13 +78,6 @@ STOPWORDS = {"en": "you the and with our for", "it": "che con di per hai della",
              "fr": "les des une avec pour sur", "tr": "ve bir ile için gibi", "es": "los las una con para del",
              "nl": "het een van voor je wij", "pl": "oraz dla jest się na do"}
 STOPWORDS = {k: frozenset(v.split()) for k, v in STOPWORDS.items()}
-# One city's other names, accents dropped, read as one.
-CITIES = {"roma": "rome", "milano": "milan", "torino": "turin", "firenze": "florence", "napoli": "naples",
-          "venezia": "venice", "munchen": "munich", "muenchen": "munich", "koln": "cologne", "koeln": "cologne",
-          "nurnberg": "nuremberg", "wien": "vienna", "zuerich": "zurich", "praha": "prague", "lisboa": "lisbon",
-          "warszawa": "warsaw", "bruxelles": "brussels", "brussel": "brussels", "geneve": "geneva",
-          "kobenhavn": "copenhagen", "goteborg": "gothenburg", "bucuresti": "bucharest", "athina": "athens",
-          "krakow": "cracow", "antwerpen": "antwerp", "sevilla": "seville"}
 COUNTRIES = frozenset("""italy italia germany deutschland france spain espana portugal austria osterreich switzerland
 schweiz suisse belgium netherlands nederland luxembourg ireland united kingdom uk england scotland denmark danmark
 norway norge sweden sverige finland suomi iceland poland polska czechia czech republic slovakia hungary romania
@@ -111,7 +104,7 @@ def plain_words(text):
     """The text's words, lower case: letters, digits, "+", "#" and an inner point. Example: "C++, .NET 8." ->
     ["c++", ".net", "8"]."""
     out = []
-    for word in re.sub(r"[^\w+#.]+", " ", str(text or "").lower()).split():
+    for word in re.sub(r"[^\w+#.]+", " ", jsenv.low(text or "")).split():
         word = word.rstrip(".") if not word.startswith(".") else "." + word.strip(".")
         if word.strip("."):
             out.append(word)
@@ -119,8 +112,8 @@ def plain_words(text):
 
 
 def folded(text):
-    """Lower case, accents dropped. Example: "Zürich" -> "zurich"."""
-    return "".join(c for c in unicodedata.normalize("NFKD", str(text or "").lower()) if not unicodedata.combining(c))
+    """Lower case, accents dropped (jsenv.plain). Example: "Zürich" -> "zurich"."""
+    return jsenv.plain(text or "")
 
 
 def sentences(text):
@@ -223,7 +216,7 @@ def board_numbers(source, job):
     elif source == "smartrecruiters":
         req = job.get("refNumber")
         team = job["department"].get("label") if isinstance(job.get("department"), dict) else ""
-    req = " ".join(str(req or "").lower().split())
+    req = " ".join(jsenv.low(req or "").split())
     if any(c.isdigit() for c in req):
         numbers.append("req:" + req[:60])
     return numbers, str(team or "").strip()[:80]

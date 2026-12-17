@@ -63,12 +63,18 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `claude plugin validate .`
 - `claude plugin validate plugins/cenk-jobs`
 - `python -I -m py_compile plugins/cenk-jobs/scripts/*.py`
-- `sh tests/run.sh` (a throwaway folder; never touches real records). It takes about 15 to 25 minutes: run it in the
-  background, on a copy (`cp -r tests plugins <scratch>/t`, then `sh <scratch>/t/tests/run.sh`) when edits go on
-  meanwhile, since `sh` reads `run.sh` as it runs.
+- `sh tests/run.sh` (a throwaway folder; never touches real records). It takes about 70 minutes (Dec 2026): run it
+  in the background, on an export of the staged tree (`git archive <tree> | tar -x -C <scratch>/t`, then `sh
+  <scratch>/t/tests/run.sh`), since `sh` reads `run.sh` as it runs. A copy of `tests` and `plugins` alone lacks
+  `release.py`, which a test runs.
+- Two texts are compared by `jsenv.plain` (case, accents, the Turkish i), a text kept or sent is lowered by
+  `jsenv.low`, never by `.lower()` alone; the same in JavaScript. Example: `tests/fault_cases.py letters`.
 - `tests/run.sh` takes no part argument: a new section is tried first as one file on a `C:/t` copy, made of the
   header up to the first safety check, the helpers the section calls (example: `sessions()`), the section and the
-  last two lines.
+  last two lines. Old checks a change breaks are found before the one full run the same way, about 12 such files in
+  parallel, each from a copy with `release.py`: a section starts at a `# --- 0.NN.0` line outside a heredoc, those
+  of 0.78.0 to 0.80.1 and 0.86.0 need 0.74.0's before them (`$T/h15`), and a check that fails only under that load is
+  run alone.
 - A failing check's output is read by running the suite on an exported copy whose `trap` line is replaced by
   `echo "T=$T"`, which keeps the throwaway folder; delete that folder after.
 - With the workbench: `sh <workbench>/scripts/check-plugin.sh --base main plugins/cenk-jobs` (the plugin folder: the

@@ -96,8 +96,8 @@ def row_key(row):
     engineer"."""
     def norm(k):
         if k == "query":
-            return ", ".join(sorted({stt.key(t) for t in terms(row.get(k))}))
-        return " ".join(str(row.get(k) or "").split()).casefold()
+            return ", ".join(sorted({jsenv.plain(stt.key(t)) for t in terms(row.get(k))}))
+        return jsenv.plain(" ".join(str(row.get(k) or "").split()))
     return json.dumps({k: norm(k) for k in KEY_FIELDS}, sort_keys=True)
 
 

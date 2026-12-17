@@ -392,15 +392,15 @@ def needles():
     for key, value in values.items():
         texts = []
         if key in ("person.email", "person.address") and isinstance(value, str) and len(value) >= 6:
-            texts.append(value.lower())
+            texts.append(jsenv.plain(value))
         elif key == "person.phone" and isinstance(value, str):
             texts.append(("digits", re.sub(r"\D", "", value)[-8:]))
         elif key == "person.birth_date" and isinstance(value, str):
             d = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value)
             # Lower case, as the file's text is read ("31 Jan 1990"; 0.81.0: never found).
-            texts += [value.lower()] + ([f"{d[3]}.{d[2]}.{d[1]}", f"{d[3]}/{d[2]}/{d[1]}"] if d else [])
+            texts += [jsenv.plain(value)] + ([f"{d[3]}.{d[2]}.{d[1]}", f"{d[3]}/{d[2]}/{d[1]}"] if d else [])
         elif key.startswith("contacts.") and isinstance(value, dict):
-            texts += [str(value["email"]).lower()] if value.get("email") else []
+            texts += [jsenv.plain(value["email"])] if value.get("email") else []
             texts += [("digits", re.sub(r"\D", "", str(value["phone"]))[-8:])] if value.get("phone") else []
         texts = [t for t in texts if (len(t[1]) >= 7 if isinstance(t, tuple) else t)]
         if texts:
@@ -446,7 +446,7 @@ def repeats():
                 rel = os.path.relpath(path, env.home).replace(os.sep, "/")
                 found.append(f"  {rel} (could not be read: check it by hand)")
                 continue
-            low = text.lower()
+            low = jsenv.plain(text)
             # Phone numbers: the digits of each phone-like run, so digits of separate numbers never join.
             phones = [re.sub(r"\D", "", run) for run in re.findall(r"\+?\d[\d ().-]{5,}\d", text)]
             hits = sorted(k for k, ts in wanted.items()

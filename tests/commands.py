@@ -236,7 +236,7 @@ ROWS = [
     R("searches.py", ["discover", "--file", "{H}/in/links.txt"], (SR, "in/links.txt"), f=2,
       goes_on={"in/links.txt": "a file of links with no link finds no board: its counts say 0"}),
     R("searches.py", ["suggest", "--from", "{H}/in/src"], (SR, T, MR), f=2, v=1, bare=False),
-    R("searches.py", ["rules"], ("apply/search-rules.json",)),
+    R("searches.py", ["rules"], (SR, "apply/search-rules.json")),
     R("searches.py", ["mail-query"], (SR, L), bare=False),  # 0.98.0: LOGINS not read is one stderr line, exit 0
     R("searches.py", ["mail-done", "2026-12-14"], (SR, CL), w=True, n=1),  # 0.99.0: the last check's day
     R("searches.py", ["done", "1", "found=2"], (SR, CL), w=True),  # no found=: refused (0.88.0)
@@ -376,6 +376,7 @@ ROWS = [
       REC + (SR, EC, MR, UL, OF, "apply/pay-by-city.json", "apply/search-rules.json", "apply/searches-due.json"),
       f=1, v=2, bare=False),  # + its searches.py due --json
     R("employer_lookup.py", ["Acme Corp", "--from", "{H}/in/src"], (EC,), f=2),
+    R("employer_lookup.py", ["Acme Corp", "--site", "https://acme.example", "--from", "{H}/in/src"], (EC,), f=4),
     R("export_dashboard.py", ["{W}"], REC + (L, Q, SE, EC, SR, UL, IX, OF)),
     R("export_dashboard.py", ["--check"], REC + (L, Q, SE, EC, SR, UL, IX, OF, "apply/dashboard-checks.json"),
       goes_on={"apply/dashboard-checks.json": "the check lines seen before are a memory: one that cannot be read prints every line as new"}),

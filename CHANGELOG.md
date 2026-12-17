@@ -6,6 +6,45 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.103.0] - 2026-12-17
+
+Seven faults found on 0.101.0, each fixed with its class, and place names kept out of the learned title rules.
+
+### Fixed
+
+- A place, a title, a term, a skill or an employer is compared in one way everywhere (`jsenv.plain`): any case, accents
+  aside, the Turkish dotted and dotless i one letter. Before, a capital dotted I became an i and a combining dot, so a
+  posting in the Turkish spelling of Istanbul never matched the person's "Istanbul". The workflow and the two search
+  boxes of the dashboard compare the same way.
+- A wider scope (a place, a region, a term, a title rule taken out) finds the older postings it lets through: a board's
+  open postings are looked at whole, a feed's answer 14 days back, and a LinkedIn row never read, or with a new term,
+  starts 14 days back. Before, each read started at the row's last one, so a posting left out once was never seen
+  again. An older posting counts only when it passes and is not in the records. For a new place or region on LinkedIn:
+  `linkedin.py plan` and `collect_postings.py` with `--since <a day 14 days back>` once.
+- The pay figure of a remote job is that of the country it hires in: `pay-by-city.json` is read by city, then country
+  (each by any of its names: "Turkey", "Türkiye"), and a general "Remote" figure counts only for a posting that names
+  no place. The prompts say the same.
+- Years of a skill: the form step names each skill alone (`years: Kotlin`); `track.py sync` asks nothing for a need that
+  is a sentence or a list, and names its job: `years not asked: J7: ...`. Before, the first 60 characters of a sentence
+  were asked as a skill.
+- An optional consent (a talent pool, a newsletter, job alerts, marketing, contact about other roles) is answered "No"
+  and is no open point of the person's; one stored before waits for nobody in the queue, the brief and the page. A
+  required one still waits, and so does a question ("fact: ...") whatever words it holds.
+- `employer_lookup.py`: an item of the same name counts as the employer only with a second sign, its official website
+  named in one of the employer's posting links or texts, or given (`Acme --site acme.example`, kept with the lookup).
+  Without it the line is `undecided`, nothing is recorded, and the cheap check decides if a posting fits. A lookup kept
+  with no website is made again once.
+- `searches.py refine` never learns a place's name as a title rule: countries (in English, Italian, Turkish, German,
+  French and Spanish, most European ones in their own language too), regions, large cities and every place the
+  settings, the searches and the saved jobs name. `searches.py rules` marks one learned before, with its remove
+  command; it stays until the person removes it.
+
+### Added
+
+- A title rule that leaves out what a saved search asks for is named with the rule, the search, the term and a title, in
+  the search's output and in `searches.py rules`. The rule still counts: the person changes it, or the term. Example:
+  `title rule "no" (solution architect) leaves out 2 titles your searches ask for: search 12 "solution architect"`.
+
 ## [0.102.0] - 2026-12-16
 
 No offer is applied to twice. A posting is the same offer by its job number, else by the employer, the title and its

@@ -12,7 +12,7 @@ python -I linkedin.py plan --dir <dir> [--since <YYYY-MM-DD[THH:MM]>] [--done <n
     page, "every page of this run is read". The address is the signed-in search page (/jobs/search-results/): the
     row's terms (else ROLE_TERMS) joined with OR, geoId=<the row's geo> (searches.py set <id> geo=<digits>), newest
     first, since 2 hours (MARGIN) before the row's last read (a row never read: the window's start it still owes,
-    else the start of the last finished run, else 7 days back; --since as collect_postings.py). No place name and no
+    else 14 days back, as for a row that got a new term (0.103.0); --since as collect_postings.py). No place name and no
     remote filter: that page takes neither, so the place is the reader's to check on the page, and each card's place
     decides a remote row's postings, as for the other sources. The file is <dir>/<row id>.hand.json: the reader
     writes its hand-back there (0.99.0). A row with no geo: <row id> | needs geo | <lookup address> | <place>, the
@@ -274,10 +274,7 @@ def main():
             print(f"{row['id']} | needs geo | {LOOKUP.format(query=urllib.parse.urlencode({'location': place}))}"
                   f" | {place}")
             continue
-        last = row.get("last_checked") or ""
-        start = cp.owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start)
-        if opts.get("--since") and (last[:10] or row.get("since")) and start > run_start:
-            start = run_start
+        start = cp.row_start(row, run_start, bool(opts.get("--since")))
         planned += 1
         target = os.path.join(folder, f"{row['id']}.hand.json").replace(os.sep, "/")  # the reader writes it
         print(f"{row['id']} | {row['site']} | {address(row, start, words)} | {target} | {place}")

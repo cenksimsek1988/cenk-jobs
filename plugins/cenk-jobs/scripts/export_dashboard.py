@@ -120,6 +120,7 @@ from reposts import repeat_pairs  # noqa: E402
 from trackerlib import (BOARD_NAME, ENDED_STAGE, ENDED_STATUS, ISO_DATE, employer_link, ended,  # noqa: E402
                         is_ready, login_of, no_pay, pipeline_entry, step_closed, step_done, waits_on_person)
 from trackerlib import WAITING_STAGE, answered, made_by_sync, site_key  # noqa: E402
+from trackerlib import open_needs  # noqa: E402  (0.103.0: without the optional consents)
 from trackerlib import TASK_STEPS  # noqa: E402  (0.96.0: a step's kind, a field)
 from trackerlib import SIGN_IN_TASKS, ends_at, ends_kind, ends_text, sign_in_todo  # noqa: E402  (0.89.0: the end)
 import cli  # noqa: E402
@@ -999,7 +1000,7 @@ def build(env, now, calendar=None, log=False):
             # never the person's to-do; a job ready to send (to-apply) is Claude's next, below.
             owned.add(job["id"])
             row_job[f"{job['id']}:todo"] = job["id"]
-            note = short(job.get("outcome") or (job.get("needs") or [""])[0] or job.get("note", ""), 220)
+            note = short(job.get("outcome") or (open_needs(job) or [""])[0] or job.get("note", ""), 220)
             actions.append({"key": f"{job['id']}:todo", "app": app, "login": "", "kind": "todo",
                             "text": "Waits on you: " + (note or "unknown, ask Claude"),
                             "link": job_links.get(job["id"], ""), "due": "", "since": ""})

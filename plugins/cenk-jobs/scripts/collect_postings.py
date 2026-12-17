@@ -10,11 +10,15 @@ python -I collect_postings.py [--since <YYYY-MM-DD[THH:MM]>] [--out <search file
     --list: also one line per new posting: company | title | place | date | link | found_by, one per posting left
     out ("left out: <id> | ..."), and one per search read, as before 0.64.0.
     --rows <id,id>: only these due searches (a widening round's new rows); a listed one not due is named, not read.
-    --since: where the window starts for a search never read; default the start of the last finished run in the
-    usage log, else 7 days back (a log that cannot be read: said in one line, 7 days back). A search read before
+    --since: where the window starts for a search never read; default 14 days back, or the start of the last finished
+    run in the usage log when that is earlier (a log that cannot be read: said in one line). A search read before
     starts at its own last read; one left due before it was ever read whole (read in part, or not read) at the
     window's start it still owes (its since, searches.py owe). Postings dated before the start's day, less one day
-    of margin (a source's date is its own zone's), are left out.
+    of margin (a source's date is its own zone's), are left out, except (0.103.0) an older one that passes today's
+    places, terms and title rules and is not in the records: from a board at any age, from a feed up to 14 days old.
+    So a wider scope finds the older jobs it lets through, with no one-off read. LinkedIn's page holds its window
+    alone: a row with a new term starts 14 days back (searches.py); for a new place or region, linkedin.py plan and
+    this script with --since <a day 14 days back> once.
     --out: also writes the postings for workflows/screen-and-prepare.js ({cascade: true, companies: [{name, jobs:
     [{id, title, url, apply_url, location, date, found_by, found_term?, ends?, place?, person?, answers?, text_file?,
     questions_file?}]}]}): every posting that passes the cheap stages (cascade.py, 0.89.0), newest first, then the
@@ -58,7 +62,7 @@ job-search.env keeps every row's terms as its title filter), source,
 board (the name in the board's address; for linkedin: none), place (terms, comma-separated: the place must hold one;
 empty: PLACES from job-search.env, else any place). A place in NOT_PLACES never passes, also inside an accepted
 country ("Turin, Italy" with NOT_PLACES=Turin); carried postings pass the same places check. Each posting of the
-search file gets its city's pay from PAY_TABLE (career_view.py pay) when the table has it.
+search file gets the pay of its city, else of its country, from PAY_TABLE (career_view.py pay) when the table has it.
 A remote posting passes only when its place also holds one of the search's places or one of
 REMOTE_REGIONS (job-search.env), or reads just "Remote". Example: "Remote, EU" passes with REMOTE_REGIONS=EU;
 "Remote, US" does not. A board's own remote flag (Ashby, Lever, Workable, SmartRecruiters) makes the place
@@ -66,10 +70,11 @@ REMOTE_REGIONS (job-search.env), or reads just "Remote". Example: "Remote, EU" p
 a board names counts (Ashby's secondary locations, Lever's allLocations, Greenhouse's offices): the first that
 passes is the posting's place.
 Example: searches.py add "Acme jobs" "engineer, architect" source=greenhouse board=acme place="Rome, Italy".
-A board row read for the first time takes every open posting of the board, whatever its date; later reads start at
-the row's last read. The posting text a source's answer carries (Greenhouse, Lever, Ashby, We Work Remotely; 0.82.0:
-the description of Himalayas, Himalayas search, Workable search, Remotive, RemoteOK, Arbeitnow, Jobicy's
-jobDescription; never a summary, nor a text under fetch_jd.py's MIN_TEXT), and a LinkedIn remote posting's text
+A board row takes every open posting of the board, whatever its date; from its second read on, one from before its last
+read counts only when it is new and passes (0.103.0; a feed's answer: 14 days back). The posting text a
+source's answer carries (Greenhouse, Lever, Ashby, We Work Remotely; 0.82.0: the description of Himalayas, Himalayas
+search, Workable search, Remotive, RemoteOK, Arbeitnow, Jobicy's jobDescription; never a summary, nor a text under
+fetch_jd.py's MIN_TEXT), and a LinkedIn remote posting's text
 read for its remote check, is saved in POSTINGS_DIR as <id>.md for each posting that goes to the funnel, once, and
 passed as its text_file. A Greenhouse posting's form is saved beside it as <id>.questions.json and
 passed as its questions_file (fetch_jd.py --help: its fields): from the job's own JSON the location check reads
@@ -91,8 +96,8 @@ source's JSON costs its own row only. A row with region=eu (searches.py board_of
 SmartRecruiters page by page to its totalFound. While it runs, stderr gets one line per source as its first search starts
 ("reading himalayas-search: 3 searches (2 of 5 sources)") and one per 429 wait. New
 sources: remoterocketship (board=<country slug>, a term is a title slug, optional tech=<stack>; the 20 newest per
-page, so daily), himalayas-search (board=<country>; up to 3 pages a term while a page holds postings from the
-window's start on; discovery only: apply_url is left empty with an apply_note, the fit check finds the employer's own
+page, so daily), himalayas-search (board=<country>; up to 3 pages a term while a page holds postings of
+the last 14 days; discovery only: apply_url is left empty with an apply_note, the fit check finds the employer's own
 page; the himalayas feed too), workable-search (remote postings; kept only with a place or region of the person's),
 weworkremotely (board=<category>, else the whole feed; its region is the place), jobicy with tag=<tags> (one page per
 region and tag). Before the funnel, each posting's own page is read (LOCATION_CHECKS a run, default
@@ -119,7 +124,11 @@ himalayas, arbeitnow, remoterocketship, himalayas-search, workable-search, wewor
 The person's title rules (SEARCH_RULES; searches.py rules --write writes the default,
 templates/search-rules-example.json) apply before any text is read, to
 boards and feeds too, whose postings are often sales or operations roles: another language's title form, a low
-level, no level word, a word they drop, no engineering word. A feed's posting passes only with a region of the
+level, no level word, a word they drop, no engineering word. When one of them leaves out a title a saved search asks
+for (0.103.0: the search's term with no more than a level, a work mode or a gender tag, or a term whose own words the
+rule drops; a level rule aside), a line names the rule, the search, the term and the title; the rule still counts.
+Example: 'title rule "no" (solution architect) leaves out 2 titles your searches ask for: search 12 "solution
+architect"; ...'. A feed's posting passes only with a region of the
 scope in its own location field: "Remote, Europe" passes with the region Europe, "Remote, USA only" does not. A
 LinkedIn remote search's posting goes on only when its own text (from Chrome) speaks of remote work (seen: 73 of
 82 were hybrid in one city; one with no saved text is named in a "no text saved" line), unless it is placed in the row's country itself, no
@@ -203,7 +212,7 @@ def geo_place(row, place):
     row's and the person's places take it; the posting keeps its own text. Example: "München, Munich, Bavaria,
     Germany"."""
     name = GEO_PLACE.get(row.get("id")) if row.get("source") == "linkedin" else None
-    if not name or not row.get("place") or name.casefold() not in str(place).casefold():
+    if not name or not row.get("place") or jsenv.plain(name) not in jsenv.plain(place):
         return place
     return f"{row['place']}, {place}"
 # A Greenhouse posting's form, by link, from the job's own JSON the location check reads (0.62.0): saved beside the
@@ -376,10 +385,8 @@ def same_place(row_place, shown):
     """True when the place a saved LinkedIn page showed is the row's (0.88.0): its first part (the city, or a country
     alone) is one of the row's place terms, case and accents aside; a row with no place takes any. Example: row
     "Rome" and "Rome, Lazio, Italy" -> True; row "Italy" and "Milan, Lombardy, Italy" -> False."""
-    def fold(text):
-        return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold().strip()
-    wanted = [fold(t) for t in terms(row_place)]
-    return not wanted or fold(str(shown or "").split(",")[0]) in wanted
+    wanted = [jsenv.plain(t) for t in terms(row_place)]
+    return not wanted or jsenv.plain(str(shown or "").split(",")[0]).strip() in wanted
 
 
 def parse(source, board, text):
@@ -462,7 +469,7 @@ def remote_flagged(place, remote):
     """A board's own remote flag, in the place's words, so the place check treats the posting as remote (0.46.0;
     before, a remote job filed under a city outside the person's places was dropped). Example: "Remote - Berlin,
     Germany"."""
-    if not remote or "remote" in (place or "").lower():
+    if not remote or "remote" in jsenv.plain(place or ""):
         return place or ("Remote" if remote else "")
     return f"Remote - {place}" if place else "Remote"
 
@@ -504,9 +511,9 @@ def keep_places(url, places, primary):
     not remote keeps only concrete ones: a bare "Remote" or a region alone ("EMEA") would pass an office job anywhere.
     Example: an Ashby posting in "Berlin, Germany" with the secondary location "Remote - Italy"."""
     primary = str(primary or "").strip()
-    remote = remote_like(primary.lower())
+    remote = remote_like(jsenv.plain(primary))
     other = [p for p in dict.fromkeys(str(x).strip() for x in places if x)
-             if p and p != primary and (remote or not remote_like(p.lower()))]
+             if p and p != primary and (remote or not remote_like(jsenv.plain(p)))]
     if url and other:
         PLACES_OF[url] = other
 
@@ -731,7 +738,7 @@ def feed_urls(row, words):
     board = urllib.parse.quote(row.get("board", ""))
     if source == "remoterocketship":
         tech = "?techStack=" + urllib.parse.quote(row["tech"]) if row.get("tech") else ""
-        return [FEED_API[source].format(board=board.lower(), slug=re.sub(r"[^a-z0-9]+", "-", w.lower()).strip("-"))
+        return [FEED_API[source].format(board=board.lower(), slug=re.sub(r"[^a-z0-9]+", "-", jsenv.plain(w)).strip("-"))
                 + tech for w in words]
     if source in ("himalayas-search", "workable-search"):
         return [FEED_API[source].format(board=board, term=urllib.parse.quote(w)) for w in words]
@@ -755,6 +762,8 @@ NUMBERS = {}  # link -> (job numbers, team) a board's answer gave (keep_numbers)
 LISTED = set()  # the link keys of every posting a source's answer listed, in the window or not (offers.py: both ads
 # listed at once)
 FOUND_LINKS = set()  # every posting's link found in the window: stage a's in, with the carried ones
+LATE = set()  # the links of older postings (before a row's window) that pass today's places, terms and title rules
+LOOK_BACK = searchterms.LOOK_BACK  # a feed's answer is looked at again this many days back, a board's whole
 
 
 def saved_status(base):
@@ -1056,8 +1065,9 @@ def answers(row, from_dir, start, words=(), chrome=None):
                 break  # a later page that fails ends the feed; the pages read are kept, the row stays due
             out.append(text)
             page_terms.append(term)
-            n = 1  # a Himalayas search reads on while a page is new enough (HIMALAYAS_PAGES)
-            while source == "himalayas-search" and n < HIMALAYAS_PAGES and not older_than(text, start):
+            # A Himalayas search reads on while a page is new enough (HIMALAYAS_PAGES), LOOK_BACK days back at least.
+            n, back = 1, min(start, datetime.datetime.now() - datetime.timedelta(days=LOOK_BACK))
+            while source == "himalayas-search" and n < HIMALAYAS_PAGES and not older_than(text, back):
                 n += 1
                 try:
                     text = paced_fetch(source, f"{url}&page={n}")
@@ -1164,8 +1174,8 @@ def nameable(place, regions):
     last = place.split(",")[-1].strip(" .")
     if ABBREVIATIONS.fullmatch(last):
         return True
-    return " ".join(jsenv.fold(last).lower().split()) in NAMED_PLACES | set(PLACES) | set(NOT_PLACES) | {
-        r.lower() for r in regions}
+    return " ".join(jsenv.plain(last).split()) in NAMED_PLACES | {jsenv.plain(p) for p in PLACES + NOT_PLACES +
+                                                                  list(regions)}
 
 
 def named_matches(pattern, text, regions):
@@ -1252,25 +1262,72 @@ def title_out(title, rules, software=False):
 
 def person_title_out(title, rules):
     """title_out by the person's own title rules alone."""
+    return title_rule(title, rules)[1]
+
+
+def title_rule(title, rules):
+    """(the key of the person's title rule that leaves the title out, why), or ("", ""): the key is "" for the team
+    lead rule, which is the plugin's own. Example: "Solution Architect" under the default rules -> ("no", "a word you
+    drop")."""
     def has(key):
         return key in rules and rules[key].search(title)
     if has("forms_out"):
-        return "title in another language"
+        return "forms_out", "title in another language"
     if has("low"):
-        return "level too low"
+        return "low", "level too low"
     if TEAM_LEAD.search(title) and not (has("need") or ENGINEERING.search(title)):
-        return "a team lead without an engineering word"
+        return "", "a team lead without an engineering word"
     if ("level" in rules or "senior" in rules) and not (has("level") or has("senior")):
-        return "no level word"
+        return "level", "no level word"
     if has("no"):
-        return "a word you drop"
+        return "no", "a word you drop"
     if has("soft_no") and not has("need"):
-        return "a word you drop (no engineering word)"
+        return "soft_no", "a word you drop (no engineering word)"
     if has("senior") and not has("level") and (("senior_need" in rules and not has("senior_need")) or has("senior_no")):
-        return "senior title outside your stack"
+        return "senior", "senior title outside your stack"
     if "need" in rules and not has("need"):
-        return "no engineering word"
-    return ""
+        return "need", "no engineering word"
+    return "", ""
+
+
+LEVEL_RULES = ("low", "level", "senior")  # a level left out is the rule's own purpose: no term asks for it
+
+
+def rule_against(title, words, rules):
+    """(a search term, the title rule's key, what the rule matched) when a title rule leaves out a title that one of
+    the terms asks for, else None (0.103.0): the title is the term itself, its level, work mode and gender tag aside,
+    or the rule matches the term's own words. The rule still counts: this only warns. Examples, under the default
+    rules: "Senior Solution Architect (m/w/d)" for the term "solution architect" -> ("solution architect",
+    "forms_out", "m/w/d"); "Java Trainer" for "java" -> None."""
+    key = title_rule(title, rules)[0]
+    if not key or key in LEVEL_RULES:
+        return None
+    role = jsenv.plain(searchterms.role_of(reposts.TAGS.sub(" ", title)))
+    for w in words:
+        hit = rules[key].search(w) if key in ("no", "soft_no") else None
+        if title_has(title, [w]) and (hit or role == jsenv.plain(w)):
+            hit = hit or (None if key == "need" else rules[key].search(title))
+            return w, key, hit.group(0) if hit else ""
+    return None
+
+
+def against_lines(against):
+    """The warning's lines, one a rule and what it matched, with its searches, terms, count and an example.
+    Example: 'title rule "no" (solution architect) leaves out 2 titles your searches ask for: search 12 "solution
+    architect"; example "Solution Architect". The rule still counts: ...'."""
+    out = []
+    for (key, what), hits in sorted(against.items()):
+        asked = {}
+        for row_id, term, _ in hits:
+            asked.setdefault(term, set()).add(row_id)
+        n = len({t for _, _, t in hits})
+        what = " ".join(what.split())
+        out.append(f'title rule "{key}"' + (f" ({what})" if what else " (no such word in the title)")
+                   + f" leaves out {n} title{'s' if n > 1 else ''} your searches ask for: "
+                   + "; ".join(f'search {joined(sorted(ids))} "{term}"' for term, ids in sorted(asked.items()))
+                   + f'; example "{hits[0][2]}". The rule still counts: change it in the title rules, or remove the '
+                     "term from the search")
+    return out
 
 
 def rank(row):
@@ -1321,9 +1378,9 @@ def remote_gate(row, location):
     were not; LinkedIn names a city with its region and country). Example: "Italy" for a row place Italy."""
     if row.get("source") != "linkedin" or row.get("mode") != "remote":
         return False
-    where = str(location or "").lower()
+    where = jsenv.plain(location or "")
     any_mode = bool(PLACES) and "remote" not in where and title_has(where, PLACES) and not title_has(where, NOT_PLACES)
-    country = where.strip() in terms(row.get("place"))
+    country = where.strip() in [jsenv.plain(t) for t in terms(row.get("place"))]
     return not (any_mode or country)
 
 
@@ -1376,8 +1433,7 @@ def wanted(row, title, place, role_terms, regions, rules=None):
         return False
     if not place_ok(place, own or PLACES, regions):
         return False
-    where = place.lower()
-    remote_only = remote_like(where)
+    remote_only = remote_like(jsenv.plain(place))
     return not own or row.get("mode") == "remote" or remote_only or place_ok(place, PLACES, regions)
 
 
@@ -1427,7 +1483,7 @@ def place_verdict(p, text, regions):
     named = lines + ["Remote, " + x for found in named_matches(REMOTE_IN, flat, regions) for x in found]
     if any(place_ok(x, PLACES, regions) or everywhere(x) for x in named):
         return "in", ""
-    remote = any(remote_like(x.lower()) for x in labels) or bool(REMOTE_WORDS.search(flat))
+    remote = any(remote_like(jsenv.plain(x)) for x in labels) or bool(REMOTE_WORDS.search(flat))
     if labels and (str(p.get("found_by") or "").startswith("script:") or not remote):
         return "out", "outside your places: " + labels[0]
     return "unclear", ""
@@ -1469,7 +1525,7 @@ def place_ok(place, places, regions):
     """A place the person ruled out (NOT_PLACES) never passes, even inside a place they accept ("Turin, Italy" with
     Turin ruled out); then the place must hold one of places, where a remote or region-only posting needs one of
     places or regions. "Full Remote", "Fully remote" and "100% remote" read as "Remote" (0.46.6: they were dropped)."""
-    where = FULL_REMOTE.sub("remote", place.lower())
+    where = FULL_REMOTE.sub("remote", jsenv.plain(place))
     if title_has(where, NOT_PLACES):
         return False
     if "remote" in where or remote_like(where):
@@ -1515,6 +1571,18 @@ def owed_start(row):
         return None
 
 
+def row_start(row, run_start, by_hand=False):
+    """Where a row's window starts: at its own last read, so a search that stayed due over runs (refused, down) skips
+    nothing; one never read whole at the window it still owes (since, searches.py owe); one never read at all LOOK_BACK
+    days back, or at the run's window when that is earlier (0.103.0: a new search saw only what was published since the
+    last run). by_hand (--since): the window given wins over a later start."""
+    last = str(row.get("last_checked") or "")
+    start = owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else None)
+    if start is None:
+        return run_start if by_hand else min(run_start, datetime.datetime.now() - datetime.timedelta(days=LOOK_BACK))
+    return min(start, run_start) if by_hand else start
+
+
 def log_rows(env):
     """The usage log's rows for the window's start. A log that cannot be read (a half-written line, a row that is no
     object or has no time) is said in one line, and the window takes its default: never a fault of --since."""
@@ -1523,12 +1591,13 @@ def log_rows(env):
         runs(rows)
         return rows
     except (OSError, ValueError, AttributeError, KeyError, TypeError) as problem:
-        print(f"usage log: not readable ({type(problem).__name__}): the window starts 7 days back")
+        print(f"usage log: not readable ({type(problem).__name__}): a search never read starts {LOOK_BACK} days back")
         return []
 
 
 def window_start(since, rows_of_log):
-    """The window's start: --since, else the start of the last finished run, else 7 days back."""
+    """The run's window: --since, else from the last finished run's start, else 7 days back. A row reads from its own
+    last read, one never read LOOK_BACK days back (row_start)."""
     if since:
         return datetime.datetime.fromisoformat(since[:16])
     done = runs(rows_of_log)
@@ -1737,6 +1806,7 @@ def collect():
             print(f"--rows: not due, not read: {', '.join(map(str, not_due))} (searches.py list)")
     rows.sort(key=rank)  # boards and feeds first, then LinkedIn by city, then LinkedIn remote
     found, read, refusals, by_terms = [], [], {}, {}  # by_terms: link -> '"<title>" (row <id>)'
+    against = {}  # (title rule's key, what it matched) -> [(row id, term, title)] it left out though asked for
     answered, in_part = [], {}  # the rows with an answer; source -> the ids of its searches read in part
     owed = {}  # row id -> the window's start a row left due without a read still owes (searches.py owe)
 
@@ -1761,11 +1831,7 @@ def collect():
                         "row); it waits for the person's fix or skip")
             continue
         last = row.get("last_checked") or ""
-        # A search that stayed due over runs (refused, down) starts at its own last read, so nothing is skipped; one
-        # never read whole starts at the window it still owes (since, searches.py owe).
-        start = owed_start(row) or (datetime.datetime.fromisoformat(last[:16]) if last[:10] else run_start)
-        if opts.get("--since") and (last[:10] or row.get("since")) and start > run_start:
-            start = run_start  # read again by hand: the window given wins over the row's own last read
+        start = row_start(row, run_start, bool(opts.get("--since")))
         try:
             texts = answers(row, opts.get("--from"), start, terms(row.get("query")) or role_terms,
                             opts.get("--linkedin"))
@@ -1801,19 +1867,27 @@ def collect():
             owe(row, start)
             continue
         # A board lists only open postings: its first read takes them all, so the posting that led to the board is
-        # never lost to the window (0.46.0); later reads start at the row's last read.
+        # never lost to the window (0.46.0); from the second on, one from before the last read is "late" (below).
         # One day of margin: a posting's date is its source's day (UTC, US offsets), the last read the local time
         # (30 Nov 2026: a night read lost what was published between local midnight and it). seen drops the known.
         since = "" if row["source"] in BOARDS and not last[:10] else \
             (start - datetime.timedelta(days=1)).date().isoformat()
+        # 0.103.0: an older posting of the same answer is looked at again under today's places, terms and title rules,
+        # so one that a wider scope takes now is found (before, it stayed behind the window for good): a board's
+        # whole, another source's LOOK_BACK days. It counts only when it is new and passes: no drop row, no line.
+        # LinkedIn's answer holds its window alone (the docstring says how to read it again by hand).
+        oldest = since if row["source"] == "linkedin" else "" if row["source"] in BOARDS else \
+            min(since, (datetime.date.today() - datetime.timedelta(days=LOOK_BACK)).isoformat())
         kept, dropped = [], {}
         for (t, c, p, d, u), page_term in postings:
             t, c, p, u = (str(x or "") for x in (t, c, p, u))  # a null title or place ("name": null) is ""
             if u:
                 LISTED.add(link_key(u))
-            if not u or (d and since and d < since):
+            if not u or (d and oldest and d < oldest):
                 continue
-            FOUND_LINKS.add(u)  # stage a's in: every posting found in the window (0.89.0)
+            late = bool(d and since and d < since)
+            if not late:
+                FOUND_LINKS.add(u)  # stage a's in: every posting found in the window (0.89.0)
             # Every place the board names (PLACES_OF): the first one that passes is the posting's place. A LinkedIn
             # page of the row's own geoId: the place name it shows counts as the row's (geo_place).
             place = next((x for x in [p] + PLACES_OF.get(u, [])
@@ -1821,6 +1895,8 @@ def collect():
                           or u in READER_FIT and wanted(dict(row, query=t), t, geo_place(row, x), role_terms, regions)
                           or covered and wanted(dict(row, query=covered), t, geo_place(row, x), role_terms, regions,
                                                 term_rules)), None)
+            if place is None and late:
+                continue
             if place is None:
                 # Counted (0.89.0): a title without the row's terms is stage c's, a place outside the row's stage b's.
                 reason = "outside the row's places" if title_wanted(row, t, role_terms, term_rules) or covered \
@@ -1836,10 +1912,17 @@ def collect():
                 continue
             # Before any text is read: the person's title rules, then the plugin's discipline rule (stage c).
             why = "" if u in READER_FIT else title_out(t, rules, software)
+            if why and late:
+                continue
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
                 DROPS.append(("c", "title rule", job_id(u), t))
+                clash = rule_against(t, terms(row.get("query")) or role_terms, rules)
+                if clash:
+                    against.setdefault(clash[1:], []).append((row["id"], clash[0], t))
             else:
+                if late:
+                    LATE.add(u)
                 # The term that found it (0.89.0): its page's, else the row's term its title holds.
                 kept.append((t, c, place, d, u, page_term or cascade.term_of(t, terms(row.get("query")) or role_terms)))
         if dropped:
@@ -1858,7 +1941,7 @@ def collect():
             in_part.setdefault(row["source"], []).append(row["id"])  # one row a source, after every row (0.88.0)
             owe(row, start)
             continue
-        read.append((row, len(kept), by))
+        read.append((row, [u for _, _, _, _, u, _ in kept], by))
     for source, ids in in_part.items():
         note_problem(f"read in part: {len(ids)} search{'es' if len(ids) > 1 else ''} of {source} ({joined(ids)}); "
                      f"{'each stays' if len(ids) > 1 else 'it stays'} due", "nothing now: the next run reads "
@@ -1870,6 +1953,10 @@ def collect():
                 f"row's terms: {', '.join(by_terms.values())}")
         print(said)
         note_problem(said, "save each under a row whose terms its title holds")
+    for said in against_lines(against):
+        print(said)
+        note_problem(said, "the person decides: change the title rule (searches.py rules lists them), or remove the "
+                     "term (searches.py terms <id> remove)", key="search: " + said.split(" leaves out ")[0])
     links = os.path.join(jobstore.records_dir(ENV), f".collect-links.{os.getpid()}.txt")  # a run's own (0.101.0)
     with open(links, "w", encoding="utf-8") as fh:
         fh.write("\n".join(p["url"] for p in found))
@@ -1878,6 +1965,9 @@ def collect():
                     if line.startswith("new ")} if found else set()
     finally:
         os.remove(links)
+    LATE.difference_update(FOUND_LINKS)  # in another row's window
+    found = [p for p in found if p["url"] not in LATE or p["url"] in new_urls]  # an older posting known already
+    FOUND_LINKS.update(LATE & new_urls)
     seen, new = set(), []
     taken = {str(j.get("id")) for j in jobstore.open(ENV).jobs("all") if j.get("id")} if new_urls else set()
     for p in sorted(found, key=lambda p: p["rank"]):  # of one job found twice, the board's or feed's link is kept
@@ -2164,6 +2254,7 @@ def collect():
         searched, got = sources.get(row["source"], (0, 0))
         sources[row["source"]] = (searched + 1, got + new_here)
         if listing:
+            n = sum(1 for u in n if u not in LATE or u in new_urls)
             print(f"search {row['id']} {row['site']}: {n} matching, read")
     if sources:
         print("by source: " + "; ".join(f"{k} {a} search{'es' if a != 1 else ''} read, {b} new"

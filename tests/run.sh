@@ -1962,11 +1962,13 @@ cat >"$H/apply/employer-rules.json" <<'EOF'
  "changes": []}
 EOF
 mkdir -p "$T/lk-src"
-echo '{"id": "Q1", "label": "Gamma.io", "description": "software company", "facts": {"country": ["United States"], "origin": ["Israel"], "industry": ["software"]}}' >"$T/lk-src/Gamma.json"
-echo '{"id": "Q2", "label": "Arma AG", "description": "German arms maker", "facts": {"country": ["Germany"], "industry": ["arms industry"]}}' >"$T/lk-src/Arma-AG.json"
-echo '{"id": "Q3", "label": "Plainsoft", "description": "software company", "facts": {"country": ["Italy"], "industry": ["software"]}}' >"$T/lk-src/Plainsoft.json"
+echo '{"id": "Q1", "label": "Gamma.io", "description": "software company", "facts": {"website": ["https://www.gamma.example/"], "country": ["United States"], "origin": ["Israel"], "industry": ["software"]}}' >"$T/lk-src/Gamma.json"
+echo '{"id": "Q2", "label": "Arma AG", "description": "German arms maker", "facts": {"website": ["https://www.arma.example/"], "country": ["Germany"], "industry": ["arms industry"]}}' >"$T/lk-src/Arma-AG.json"
+echo '{"id": "Q3", "label": "Plainsoft", "description": "software company", "facts": {"website": ["https://www.plainsoft.example/"], "country": ["Italy"], "industry": ["software"]}}' >"$T/lk-src/Plainsoft.json"
 echo '{"id": "Q4", "label": "Delta Defence Systems", "description": "arms maker", "facts": {"country": ["Israel"], "industry": ["arms industry"]}, "exact": false}' >"$T/lk-src/Delta.json"
-"$PY" -I "$S/employer_lookup.py" Gamma "Arma AG" Plainsoft Unseenco Delta --from "$T/lk-src" --record --out "$T/lk.json" --env "$ENVF" >"$T/lk.out" 2>&1
+# Each employer's posting is on its own site, the item's website (0.103.0: the name alone proves nothing).
+echo '{"companies": [{"name": "Gamma", "jobs": [{"url": "https://gamma.example/jobs/1"}]}, {"name": "Arma AG", "jobs": [{"url": "https://careers.arma.example/2"}]}, {"name": "Plainsoft", "jobs": [{"url": "https://plainsoft.example/jobs/3"}]}, {"name": "Unseenco"}, {"name": "Delta"}]}' >"$T/lk-s.json"
+"$PY" -I "$S/employer_lookup.py" --file "$T/lk-s.json" --from "$T/lk-src" --record --out "$T/lk.json" --env "$ENVF" >"$T/lk.out" 2>&1
 check "employer_lookup: founded in Israel is a direct tie and the settings exclude it, before any token" sh -c '
     grep -q "^Gamma | exclude | israel: Wikidata (Gamma.io): founded in Israel" "$1"' _ "$T/lk.out"
 check "employer_lookup: a finding the person's notes decide goes to the cheap check" \
@@ -1975,7 +1977,8 @@ check "employer_lookup: a name that only starts another item's name never exclud
     grep -q "^Delta | undecided | not certain it is the same employer: Wikidata Q4" "$T/lk.out"
 check "employer_lookup: nothing that touches a rule goes on; no item is undecided" sh -c '
     grep -q "^Plainsoft | go on |" "$1" && grep -q "^Unseenco | undecided | no single Wikidata item" "$1"' _ "$T/lk.out"
-"$PY" -I "$S/employer_lookup.py" Gamma Plainsoft --from "$T/lk-src" --env "$ENVF" >"$T/lk2.out" 2>&1
+echo '{"companies": [{"name": "Gamma"}, {"name": "Plainsoft", "jobs": [{"url": "https://plainsoft.example/jobs/3"}]}]}' >"$T/lk-s2.json"
+"$PY" -I "$S/employer_lookup.py" --file "$T/lk-s2.json" --from "$T/lk-src" --env "$ENVF" >"$T/lk2.out" 2>&1
 check "employer_lookup --record: the findings are in the records and every lookup in the cache: never twice" sh -c '
     grep -q "^Gamma | exclude | in the list" "$1" && grep -q "^Plainsoft | go on | looked up " "$1" &&
     "$2" -I "$3/dq.py" "$4/apply/employers/public-lookup.json" "sorted(R) == [\"Arma AG\", \"Delta\", \"Gamma\", \"Plainsoft\", \"Unseenco\"]"' \
@@ -2136,10 +2139,11 @@ check "career_view pay: a city's figure is kept in the private table and given t
 check "workflow: the grades are counted before the APPLY_FITS cut" grep -q "raw_grade === g" "$S/../workflows/screen-and-prepare.js"
 # The free lookup: a 429 is a pause and a second pass, not the end; a name holding " | " keeps the line's fields.
 mkdir -p "$T/r1-lk"
-echo '{"id": "Q7", "label": "Plainsoft", "description": "software company", "facts": {"country": ["Italy"], "industry": ["software"]}}' >"$T/r1-lk/Plainsoft.json"
+echo '{"id": "Q7", "label": "Plainsoft", "description": "software company", "facts": {"website": ["https://plainsoft.example"], "country": ["Italy"], "industry": ["software"]}}' >"$T/r1-lk/Plainsoft.json"
 : >"$T/r1-lk/Plainsoft.throttle"
-echo '{"id": "Q8", "label": "Pipe Co", "description": "software company", "facts": {"country": ["Italy"], "industry": ["software"]}}' >"$T/r1-lk/Pipe-Co.json"
-"$PY" -I "$S/employer_lookup.py" Plainsoft "Pipe | Co" --from "$T/r1-lk" --wait 0 --env "$ENVF" >"$T/r1-lk.out" 2>&1
+echo '{"id": "Q8", "label": "Pipe Co", "description": "software company", "facts": {"website": ["https://pipe.example"], "country": ["Italy"], "industry": ["software"]}}' >"$T/r1-lk/Pipe-Co.json"
+echo '{"companies": [{"name": "Plainsoft", "jobs": [{"url": "https://plainsoft.example/1"}]}, {"name": "Pipe | Co", "jobs": [{"url": "https://pipe.example/2"}]}]}' >"$T/r1-lk-s.json"
+"$PY" -I "$S/employer_lookup.py" --file "$T/r1-lk-s.json" --from "$T/r1-lk" --wait 0 --env "$ENVF" >"$T/r1-lk.out" 2>&1
 check "employer_lookup: after a 429 the employer is looked up again later, and decided" grep -q "^Plainsoft | go on |" "$T/r1-lk.out"
 check "employer_lookup: a name holding \" | \" is printed with \" / \"" grep -q "^Pipe / Co | go on |" "$T/r1-lk.out"
 # workflow_args: small args, the rules in a file, an excluded employer left out.
@@ -3600,8 +3604,9 @@ check "collect 0.46.0: a board's first read takes its older postings; a region-o
     grep -q "Lead the payments platform team in Rome." "$5"/apply/postings/P*.md' _ "$T/r46b.out" "$PY" "$T" "$T/r46b.json" "$H"
 "$PY" -I "$T/mk46b.py" "$T/r46b-src/greenhouse-acme.json" again
 "$PY" -I "$S/collect_postings.py" --list --since 2026-11-01 --from "$T/r46b-src" --env "$ENVF" >"$T/r46b2.out" 2>&1
-check "collect 0.46.0: a board read before keeps its window: an older posting stays out" sh -c '
-    ! grep -q "Old Engineer" "$1" && grep -q "^0 new postings from 1 searches read by script" "$1"' _ "$T/r46b2.out"
+check "collect 0.103.0: a board read before is looked at whole: an older posting not in the records is found" sh -c '
+    grep -q "^Acme | Old Engineer | Rome, Italy | 2026-10-21 | " "$1" &&
+    grep -q "^1 new postings from 1 searches read by script" "$1"' _ "$T/r46b2.out"
 mkhome "$T/r46" flat
 use "$T/r46"
 searches add "Beta careers" "analyst" alert=no >/dev/null 2>&1
@@ -8745,6 +8750,7 @@ import html
 import io
 import json
 import os
+import re
 import sys
 import urllib.error
 
@@ -8978,12 +8984,14 @@ elif part == "prompts":
     N = load(f"{tmp}/n62-node.json")
     cases = [name for name in N if name not in ("grades", "raw")]
     fit = lambda name: N[name]["prompts"]["prep-fit"]  # noqa: E731
-    # The default prompt is the one of 0.61.0, to the byte: with no variant, with a variant that names no prompt,
+    # The default prompt is the one of 0.61.0: with no variant, with a variant that names no prompt,
     # with "v1" by name, with a value nobody builds, and whatever the fit check then answers.
     default = {"full": "full", "full-model": "full", "full-v1": "full", "full-odd": "full", "always": "full",
                "asked": "asked", "never": "asked", "more": "more", "facts": "facts", "bare": "bare"}
+    # 0.103.0 added one clause to it, which country's pay rule a remote job takes: the rest is 0.61.0's.
+    place = re.compile(r" \(a remote job's place is the country it hires in: [^)]*\)")
     for name, want in default.items():
-        assert sha(fit(name)) == V1[want], (name, sha(fit(name)))
+        assert len(place.findall(fit(name))) == 1 and sha(place.sub("", fit(name))) == V1[want], name
     assert len(set(V1.values())) == len(V1) == 5, V1
     # The pinned texts reach each optional part of the prompt: the part's words are in the case that covers it.
     v1, more, facts, bare = fit("full"), fit("more"), fit("facts"), fit("bare")
@@ -9243,7 +9251,7 @@ check "variants 0.62.0: models passes the fit step's prompt; another value or st
 check "sync 0.62.0: a hard gap with no requirements is a skip; a job to apply to without them waits; old results" \
     t62 sync
 if [ -n "$NODE62" ]; then
-    check "workflow 0.62.0: the default fit prompt and schema are 0.61.0's to the byte; v2 by the variant, its schema" \
+    check "workflow 0.62.0: the default fit prompt is 0.61.0's but for the pay place, its schema whole; v2 by variant" \
         t62 prompts
     check "workflow 0.62.0: a job to apply to with no requirements is never prepared, whatever its title says" \
         t62 titles
@@ -22379,7 +22387,8 @@ def f6():
     assert out(5) == "location on its own page: Remote, Springfield", out(5)
 
 
-# --- F7 medium: a posting dated the day before the last read, in its own zone, is taken ---
+# --- F7 medium: a posting dated the day before the last read, in its own zone, is taken, and since 0.103.0 every open
+# posting of a board, however old ---
 def f7():
     h = home("f7")
     src = os.path.join(ROOT, "f7-src")
@@ -22391,7 +22400,7 @@ def f7():
         {"title": "Old Engineer", "location": {"name": "Rome"}, "absolute_url": "https://boards.example.com/acme/jobs/72",
          "first_published": "2026-11-17T20:15:00-05:00"}]})
     code, out, err = collect(h, "--list", "--since", "2026-11-20T01:00", "--from", src)
-    assert code == 0 and "acme/jobs/71" in out and "acme/jobs/72" not in out, out + err[-300:]
+    assert code == 0 and "acme/jobs/71" in out and "acme/jobs/72" in out, out + err[-300:]
 
 
 # --- F8 medium: a feed read in part stays due; its 429 counts ---
@@ -22693,9 +22702,12 @@ def f21():
                           ("Taico", "Republic of China"), ("Seoulco", "South Korea"), ("Yangco", "Myanmar"),
                           ("Abidco", "C\u00f4te d'Ivoire"), ("Pyongco", "Democratic People's Republic of Korea")):
         write(os.path.join(src, name + ".json"), {"id": "Q" + name, "label": name, "description": "software company",
-                                                 "facts": {"country": [country], "industry": ["software"]}})
-    code, out, err = run(h, "employer_lookup.py", "Sinoco", "Usaco", "Emirco", "Chileco", "Britco", "Taico", "Seoulco",
-                         "Yangco", "Abidco", "Pyongco", "--from", src)
+                                                 "facts": {"country": [country], "industry": ["software"],
+                                                           "website": [f"https://{name.lower()}.example"]}})
+    names = ("Sinoco", "Usaco", "Emirco", "Chileco", "Britco", "Taico", "Seoulco", "Yangco", "Abidco", "Pyongco")
+    write(os.path.join(ROOT, "f21-s.json"), {"companies": [
+        {"name": n, "jobs": [{"url": f"https://jobs.{n.lower()}.example/1"}]} for n in names]})
+    code, out, err = run(h, "employer_lookup.py", "--file", os.path.join(ROOT, "f21-s.json"), "--from", src)
     assert code == 0, err
     for name, cat in (("Sinoco", "prc"), ("Usaco", "usa"), ("Emirco", "uae"), ("Yangco", "bur"), ("Abidco", "civ"),
                       ("Pyongco", "dprk")):
@@ -22766,7 +22778,7 @@ check "0.81.0 postings F3: a cut answer or a bad link (http.client) is not read,
 check "0.81.0 postings F4: a child's output is UTF-8 or ASCII, decoded with replace; a cp1252 console gets UTF-8, not a fault" s805 f4
 check "0.81.0 postings F5: a carried posting of a LinkedIn remote search goes to its gate, as a new one (both layouts)" s805 f5
 check "0.81.0 postings F6: only a place leaves a posting out: a whole list of named places, never one that names everywhere" s805 f6
-check "0.81.0 postings F7: a posting dated the day before the last read, in its own zone, is taken" s805 f7
+check "0.81.0 postings F7: a board's posting from before the last read, the day before or older, is taken" s805 f7
 check "0.81.0 postings F8: a feed read in part stays due; a 429 there counts toward the hold" s805 f8
 check "0.81.0 postings F9: the LinkedIn window reaches 2 hours further back" s805 f9
 check "0.81.0 postings F10: an EU board keeps region=eu, an older row gets it, and it is read from its region's API" s805 f10
@@ -46899,6 +46911,35 @@ for l1020 in old new; do
     check "0.102.0 offers ($l1020) search: the place first; two teams go on; a repeat named, its text kept; a fit skip" \
         offers search "$l1020"
     check "0.102.0 offers ($l1020) commands: build, show, answer, check; a broken file one line" offers commands "$l1020"
+done
+# 0.103.0 faults: the seven found on 0.101.0 and the place names, each with its class (tests/fault_cases.py) -------------
+FAULT_CASES=$(win "$HERE/fault_cases.py")
+faults() { mkdir -p "$T/r1030-$1-$2"; "$PY" -I -B "$FAULT_CASES" "$S" "$T/r1030-$1-$2" "$1" "$2"; }
+check "0.103.0 faults letters: the Turkish i and accented letters, 14 pairs in every comparison a script makes" \
+    faults letters old
+if command -v node >/dev/null 2>&1; then
+    check "0.103.0 faults letters_js: the workflow and the page compare a text as the scripts do" faults letters_js old
+else
+    echo "skipped: no node: the workflow's and the page's letters"
+fi
+for l1030 in old new; do
+    check "0.103.0 faults ($l1030) istanbul: a posting placed in the Turkish spelling is found" faults istanbul "$l1030"
+    check "0.103.0 faults ($l1030) window: a wider scope finds the older postings it takes; the rest says nothing" \
+        faults window "$l1030"
+    check "0.103.0 faults ($l1030) window_linkedin: never read or with a new term, a row starts 14 days back" \
+        faults window_linkedin "$l1030"
+    check "0.103.0 faults ($l1030) pay: the city, its country by any name, the general figure for no place" \
+        faults pay "$l1030"
+    check "0.103.0 faults ($l1030) years: one skill is asked; a sentence or a list names its job alone" \
+        faults years "$l1030"
+    check "0.103.0 faults ($l1030) consent: an optional one is nobody's open point; a required one stays" \
+        faults consent "$l1030"
+    check "0.103.0 faults ($l1030) same_name: an item of the same name needs its website as a second sign" \
+        faults same_name "$l1030"
+    check "0.103.0 faults ($l1030) rule_warning: a title rule against a saved search is named, and still counts" \
+        faults rule_warning "$l1030"
+    check "0.103.0 faults ($l1030) places: a place's name is never learned; one learned before is listed" \
+        faults places "$l1030"
 done
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac

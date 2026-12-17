@@ -7,6 +7,8 @@ LinkedIn (0.50.3; seen 27 Nov 2026: its logged-out pages answered 429 after abou
 - `linkedin.py plan --dir <outDir>/linkedin`, its lines saved to a file: one per due LinkedIn row, `<row id> |
   <site> | <address> | <file> | <place>`, the file `<row id>.hand.json`; a row with no place id, `<row id> | needs
   geo | <lookup address> | <place>`. "LinkedIn is held": read nothing; the Questions page already asks the person.
+- A row never read, or with a new term, is planned 14 days back by itself (0.103.0). A place or region added to the
+  person's scope: once `linkedin.py plan ... --since <a day 14 days back>` and `collect_postings.py --since` the same.
 - The run opens no LinkedIn page: it gives each line to a reader agent, one agent at a time, `linkedin.py wait`
   between two (the gaps are the point); `needs geo` lines first, then `linkedin.py plan --done <the pages read so
   far>`, so the run reads at most 10 search pages; at most 60 texts, counted from the hand-backs; then LinkedIn

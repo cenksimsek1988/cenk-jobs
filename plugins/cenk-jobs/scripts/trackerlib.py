@@ -8,7 +8,8 @@ flat_jobs(tracker)   every job as one flat dict, from either shape.
 entries(tracker)     every job as (company name, the job's own dict), for scripts that change jobs in place;
                      note_key(tracker) names the field that holds a job's note in that shape.
 companies(tracker)   every job as (company dict, job dict); in the flat shape the company dict is {"name": ...}.
-needs_of(prep)       the open points only the person can answer ("needs", or an older "needs_<name>" list).
+needs_of(prep)       the open points only the person can answer ("needs", or an older "needs_<name>" list), as stored;
+                     open_needs(prep): without the optional consents, which nobody waits for (0.103.0).
 as_result(value)     a workflow journal's result: JSON text, a Python dict's text, or the path of the JSON file an
                      agent wrote (result_file(value) gives that path); read alike by track.py sync and tune.py.
 waits_on_person(s)   True for statuses where the person must act: account-needed, needs-person, needs-captcha and
@@ -229,6 +230,40 @@ def needs_of(prep):
     if prep.get("needs"):
         return prep["needs"]
     return next((v for k, v in prep.items() if k.startswith("needs_") and isinstance(v, list)), [])
+
+
+# An optional consent a form offers (0.103.0): never ticked, so it is nobody's open point. A need that says the form
+# requires it is kept, and so is one about the privacy notice or the processing of the application.
+CONSENT_NEED = re.compile(r"(?i)\b(consent|agree|permission to (contact|record|keep|store|share|use)|opt[ -]?in|"
+                          r"subscribe|(may|to) contact me|be contacted|keep my (data|cv|details))\b")
+OPTIONAL_KIND = re.compile(r"(?i)\boptional(ly)?\b|\bnot required\b|\bnewsletter|\bjob alerts?\b|"
+                           r"\bmarketing (messages?|e-?mails?|communications?|materials?|purposes|consent|calls?)\b|"
+                           r"\btalent (pool|community|network|bank)\b|\b(future|other|later|similar) (job|role|"
+                           r"position|opportunit|opening|vacanc|career)|"
+                           r"\b(by|via|through|receive) (sms|whatsapp|text messages?)\b|"
+                           r"\bcontacted\b.*\b(\d+|two|three|five|ten) (years?|months?)\b")
+REQUIRED_WORD = re.compile(r"(?i)(?<!not )\b(required|mandatory|must be ticked|obligatory)\b|\bprivacy\b|"
+                           r"\bprocess(ing|ed)?\b|\bcodes?\b|\b(sign|log)(ing)?[ -]?in\b|\bnumber\b")
+# A need's kind ("fact: ...") that is a question or a step of the person's, whatever words it holds; a statement to
+# tick has none or one of the others ("pledge: ", "consent: "). "fact: consent to ..." is a statement too.
+NO_STATEMENT = re.compile(r"(?i)\s*(?!pledge|(optional )?consent|optional|tick|checkbox|statement)[a-z_-]+( [a-z_-]+)?:"
+                          r"(?!\s*(optional[: ]+)?(i )?consent to\b)")
+
+
+def optional_consent(need):
+    """True for an open point that is only a consent the person may leave off. Example: "pledge: I consent to be
+    contacted about other roles for 10 years" -> True; "pledge: I agree to the privacy notice (required)", "fact: Does
+    an agreement limit your future roles?" and "essay: Why us?" -> False."""
+    text = str(need)
+    return bool(CONSENT_NEED.search(text) and OPTIONAL_KIND.search(text)) and not (REQUIRED_WORD.search(text)
+                                                                                   or NO_STATEMENT.match(text))
+
+
+def open_needs(prep):
+    """needs_of without its optional consents: what a queue, a brief or a page shows as the person's open points.
+    track.py sync stores a list without them; one stored before 0.103.0 stays as it is, for the split and the merge,
+    which compare it whole."""
+    return [n for n in needs_of(prep) if not optional_consent(n)]
 
 
 def parse_value(value):
@@ -577,7 +612,7 @@ def _variant_key(text):
                   os.path.basename(str(text or "").strip().replace("\\", "/")))
     text = text.split("-CV-", 1)[-1]
     text = re.sub(r"^\d+\s+", "", text)
-    return re.sub(r"[\s_-]+", " ", text).strip().lower()
+    return jsenv.plain(re.sub(r"[\s_-]+", " ", text).strip())
 
 
 def cv_variants(env):
@@ -978,8 +1013,9 @@ def job_urls(job):
 
 
 def pay_table(env):
-    """(path, {city: figure}) of PAY_TABLE (default apply/pay-by-city.json): the person's private pay figure per city,
-    each worked out once from their pay rule. Example: {"Vienna": "75000 EUR gross a year"}.
+    """(path, {place: figure}) of PAY_TABLE (default apply/pay-by-city.json): the person's private pay figure per city
+    or country, each worked out once from their pay rule (pay_for reads it). Example: {"Vienna": "75000 EUR gross a
+    year"}.
     No file: {}. A file saved with a BOM is read; one that cannot be read, or holds no JSON object, is one line on
     stderr naming it, and the caller goes on without a table (0.81.1: {} in silence, or a traceback for a list)."""
     path = env.path("PAY_TABLE") if env.get("PAY_TABLE") else os.path.join(env.home, "apply", "pay-by-city.json")
@@ -999,14 +1035,81 @@ def pay_table(env):
     return path, table
 
 
+# A country's other names, folded (0.103.0): the Italian, Turkish, German, French and Spanish ones and, for most of
+# Europe, its own. For a pay figure's country (country_named) and the words no title rule is learned from (place_words).
+COUNTRY_NAMES = {
+    "italy": "italia, italya, italien, italie", "germany": "germania, almanya, deutschland, allemagne, alemania",
+    "spain": "spagna, ispanya, spanien, espagne, espana", "france": "francia, fransa, frankreich",
+    "turkey": "turkiye, turchia, turkei, turquie, turquia", "austria": "avusturya, osterreich, autriche",
+    "switzerland": "svizzera, isvicre, schweiz, suisse, suiza",
+    "netherlands": "the netherlands, holland, olanda, hollanda, niederlande, pays-bas, paises bajos, nederland, "
+                   "paesi bassi",
+    "belgium": "belgio, belcika, belgien, belgique, belgica, belgie", "portugal": "portogallo, portekiz",
+    "greece": "grecia, yunanistan, griechenland, grece, ellada",
+    "poland": "polonia, polonya, polen, pologne, polska", "sweden": "svezia, isvec, schweden, suede, suecia, sverige",
+    "norway": "norvegia, norvec, norwegen, norvege, noruega, norge",
+    "denmark": "danimarca, danimarka, danemark, dinamarca, danmark",
+    "finland": "finlandia, finlandiya, finnland, finlande, suomi", "ireland": "irlanda, irland, irlande",
+    "united kingdom": "uk, great britain, regno unito, birlesik krallik, vereinigtes konigreich, royaume-uni, "
+                      "reino unido",
+    "england": "inghilterra, ingiltere, angleterre, inglaterra",
+    "czechia": "czech republic, cechia, repubblica ceca, cekya, tschechien, tchequie, chequia, cesko",
+    "romania": "romanya, rumanien, roumanie, rumania", "hungary": "ungheria, macaristan, ungarn, hongrie, hungria, "
+                                                                  "magyarorszag",
+    "bulgaria": "bulgaristan, bulgarien, bulgarie", "croatia": "croazia, hirvatistan, kroatien, croatie, croacia, "
+                                                               "hrvatska",
+    "luxembourg": "lussemburgo, luksemburg, luxemburg, luxemburgo", "cyprus": "cipro, kibris, zypern, chypre, chipre",
+    "estonia": "estonya, estland, estonie, eesti", "latvia": "lettonia, letonya, lettland, lettonie, letonia, latvija",
+    "lithuania": "lituania, litvanya, litauen, lituanie, lietuva",
+    "slovakia": "slovacchia, slovakya, slowakei, slovaquie, eslovaquia, slovensko",
+    "slovenia": "slovenya, slowenien, slovenie, eslovenia, slovenija", "serbia": "sirbistan, serbien, serbie, srbija",
+    "ukraine": "ucraina, ukrayna, ucrania, ukraina",
+    "united states": "us, usa, u.s., united states of america, stati uniti, amerika birlesik devletleri, "
+                     "vereinigte staaten, etats-unis, estados unidos",
+    "india": "hindistan, indien, inde", "israel": "israele, israil",
+    "canada": "kanada", "russia": "rusya, russland, russie, rusia, rossiya", "brazil": "brasile, brezilya, brasilien, "
+                                                                                       "bresil, brasil"}
+COUNTRY_NAMES = {k: tuple(n.strip() for n in v.split(",")) for k, v in COUNTRY_NAMES.items()}
+COUNTRY_RE = re.compile(r"(?<!\w)(" + "|".join(sorted((re.escape(n) for v in COUNTRY_NAMES.values() for n in v),
+                                                      key=len, reverse=True)) + r")(?!\w)")
+COUNTRY_OF = {n: k for k, v in COUNTRY_NAMES.items() for n in v}
+# One city's other names, accents dropped, read as one.
+CITIES = {"roma": "rome", "milano": "milan", "torino": "turin", "firenze": "florence", "napoli": "naples",
+          "venezia": "venice", "munchen": "munich", "muenchen": "munich", "koln": "cologne", "koeln": "cologne",
+          "nurnberg": "nuremberg", "wien": "vienna", "zuerich": "zurich", "praha": "prague", "lisboa": "lisbon",
+          "warszawa": "warsaw", "bruxelles": "brussels", "brussel": "brussels", "geneve": "geneva",
+          "kobenhavn": "copenhagen", "goteborg": "gothenburg", "bucuresti": "bucharest", "athina": "athens",
+          "krakow": "cracow", "antwerpen": "antwerp", "sevilla": "seville"}
+# The words of a label that names no place: "Fully remote, Europe". A general "Remote" pay figure is for these alone.
+NO_PLACE = re.compile(r"\b(fully|full|completely|entirely|remote|remotely|work|working|from|home|office|in|or|and|the|"
+                      r"of|only|any|anywhere|worldwide|world|wide|global|globally|within|across|based|first|friendly|"
+                      r"jobs?|positions?|roles?|european|europe|union|eu|eea|emea|timezones?|time|zones?|cet|cest|"
+                      r"gmt|utc|hybrid)\b|[\W\d_]+")
+
+
+def country_named(text):
+    """A text folded (jsenv.plain), each country and city by its English name (COUNTRY_NAMES, CITIES). Example:
+    "Milano, Italia" -> "milan, italy"; "Remote - Türkiye" -> "remote - turkey"."""
+    named = COUNTRY_RE.sub(lambda m: COUNTRY_OF[m.group(1)], jsenv.plain(text or ""))
+    return re.sub(r"\w+", lambda m: CITIES.get(m.group(0), m.group(0)), named)
+
+
 def pay_for(table, location):
-    """The figure of the city the location names (whole words, case and accents aside), or "". Example: "Vienna,
-    Austria"; "Zurich, Switzerland" for a table key "Zürich"."""
-    low = jsenv.fold(location or "").casefold()
-    for city, figure in table.items():
-        if re.search(r"(?<!\w)" + re.escape(jsenv.fold(city).casefold()) + r"(?!\w)", low):
-            return figure
-    return ""
+    """The figure of the place the location names (whole words, case and accents aside), or "". Example: "Vienna,
+    Austria"; "Zurich, Switzerland" for a table key "Zürich". 0.103.0: a city before its country, each by any of
+    its names (key "Turkey", location "Remote, Türkiye"), and a general key ("Remote", "Remote Europe") only for a
+    location that names no place: a job remote from one country never gets another one's figure."""
+    place, best = country_named(location), None
+    for name, figure in table.items():
+        key = country_named(name).strip()
+        found = re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", place) if key else None
+        general = not NO_PLACE.sub("", key)
+        if not found or general and NO_PLACE.sub("", place):
+            continue
+        rank = (general, key in COUNTRY_NAMES, found.start())  # "Vienna, Austria": the city, named first
+        if best is None or rank < best[0]:
+            best = (rank, figure)
+    return best[1] if best else ""
 
 
 def login_of(job):
@@ -1399,16 +1502,17 @@ def scope_of(env):
         values = scope.get(key)
         if not isinstance(values, list) or not values:
             return None
-        return [str(x).strip().lower() for x in values if str(x).strip()]
+        return [jsenv.low(str(x).strip()) for x in values if str(x).strip()]
     return field("remote_regions"), field("any_mode_places")
 
 
 def terms(text):
-    return [t.strip().lower() for t in str(text or "").split(",") if t.strip()]
+    return [jsenv.low(t.strip()) for t in str(text or "").split(",") if t.strip()]
 
 
 def title_has(title, words):
     """A term matches whole words of the title, a phrase as a whole: "tech lead" passes "Tech Lead, Payments" and not
-    "Lead Project Manager"; "lead" does not pass "Leadership Coach"."""
-    low = title.lower()
-    return any(re.search(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", low) for w in words)
+    "Lead Project Manager"; "lead" does not pass "Leadership Coach". Both as jsenv.plain reads them (0.103.0: a Turkish
+    dotted capital I hid every Istanbul and Izmir job from the place check). Example: "zurich" passes "Zürich"."""
+    title = jsenv.plain(title)
+    return any(re.search(r"(?<![a-z0-9])" + re.escape(jsenv.plain(w)) + r"(?![a-z0-9])", title) for w in words)

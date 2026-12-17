@@ -5,22 +5,29 @@ python -I employer_lookup.py <name> [<name> ...] [--file <search file>] [--recor
       exclude      a finding the person's rules exclude (example: its industry is the arms industry and they exclude
                    direct defence ties): the job stops before any token is spent
       go on        a finding that does not exclude, or the item was found with nothing that touches a rule
-      undecided    no single item matches the name (none, or two with the same name), or a fact needs the person's
-                   own rules (example: its country is a state category's state): the cheap check decides, if a
-                   posting fits
+      undecided    no single item matches the name (none, or two with the same name), nothing but the name says that
+                   the item is this employer, or a fact needs the person's own rules (example: its country is a state
+                   category's state): the cheap check decides, if a posting fits
       known        the employer is in the records already: nothing is fetched
-    An employer looked up before (the cache) gets its earlier verdict without a request.
+    An item counts as the employer only with a second sign (0.103.0: one of the same name was taken for it): the
+    item's official website is named in a posting's link or saved text (--file), or is the site given with --site,
+    which --record keeps in the cache. Without it nothing is recorded and the item is a lead in the line.
+    An employer looked up before (the cache) is judged again from its saved facts without a request; one saved before
+    0.103.0, with no website, is looked up once more.
+    --site <address>: the employer's own site, for one name given by hand. Example: Acme --site acme.example
     --file: the employers of a search file (collect_postings.py --out). --record: write each finding with its source
     into EMPLOYER_CHECKS (employer.py record) and every lookup into the cache, EMPLOYERS_DIR/public-lookup.json, so no
     employer is looked up twice. --out: the verdicts as JSON for the workflow. --from <dir>: Wikidata's answers from
-    <dir>/<name>.json ({id, label, description, facts, exact}: facts_of's answer) instead of the web, for tests.
+    <dir>/<name>.json ({id, label, description, facts, exact}: facts_of's answer, facts.website its sites) instead of
+    the web, for tests.
 Wikidata throttled one request a second (three 429s in 30 requests, 15 Nov 2026): the script waits 2 seconds between
 requests and 30 seconds after a 429 and tries again; a second 429 puts the employer at the end of the queue after a
 pause of 60 seconds (--wait <seconds>), at most 5 pauses a run; only then is the rest "undecided: not looked up"
 (seen: one 429 left 29 of 55 employers unlooked). Any other HTTP error (403, 503) leaves that employer "undecided: not
 looked up" at once, with no pause. A name holding " | " is printed with " / ". About 3 requests per employer: about 6
 seconds, so about 3 minutes for a run of 30 postings; run it during the search, before the funnel.
-What it reads: the item's industry (P452), country (P17), country of origin (P495), parent (P749) and owner (P127).
+What it reads: the item's industry (P452), country (P17), country of origin (P495), parent (P749), owner (P127) and
+official website (P856).
 What it finds: defence by the industry or the item's description (arms, defence, military, weapons, munitions),
 a direct tie; a state category's state as the item's country (where it is headquartered) or country of origin
 (where it was founded), a direct tie by the plugin's levels; a state's common names count as one (STATES: "China"
@@ -114,7 +121,7 @@ def facts_of(name, from_dir):
             saved = json.load(fh)
         if not (isinstance(saved, dict) and saved.get("id") and "label" in saved):
             raise ValueError(f"{os.path.basename(path)} holds no id and label")
-        return saved["id"], saved["label"], saved.get("description", ""), saved.get("facts", {}), \
+        return saved["id"], saved["label"], saved.get("description", ""), {"website": [], **saved.get("facts", {})}, \
             saved.get("exact", True)
     base = plain(name)
     hits = ask({"action": "query", "list": "search", "srsearch": f"{base} haswbstatement:P452", "srlimit": 5})
@@ -144,6 +151,8 @@ def facts_of(name, from_dir):
     names = ask({"action": "wbgetentities", "ids": "|".join(wanted), "props": "labels", "languages": "en"}).get(
         "entities", {}) if wanted else {}
     facts = {k: [label(names.get(q, {})) or q for q in qs] for k, qs in refs.items() if qs}
+    facts["website"] = [str(c["mainsnak"]["datavalue"]["value"]) for c in claims.get("P856", [])
+                        if c.get("mainsnak", {}).get("datavalue")]
     return pick[0], label(item), (item.get("descriptions", {}).get("en") or {}).get("value", ""), facts, bool(exact)
 
 
@@ -187,8 +196,49 @@ def fault(problem):
     return type(problem).__name__
 
 
-def judge(env, name, found, rule_set):
-    """(verdict, why, checks to record) from the facts against the person's rules."""
+def signs_of(company):
+    """What a search file's company says of its employer beside the name: its postings' links and saved texts."""
+    out = []
+    for job in company.get("jobs") or []:
+        if not isinstance(job, dict):
+            continue
+        out += [str(job.get(k) or "") for k in ("url", "apply_url")]
+        try:
+            with open(str(job.get("text_file") or ""), encoding="utf-8-sig") as fh:
+                out.append(fh.read())
+        except (OSError, ValueError):
+            pass  # no text saved: the links alone
+    return "\n".join(out)
+
+
+# Sites many companies share: such a "website" is its first path too. Example: facebook.com/acme, never facebook.com.
+SHARED_SITE = re.compile(r"(^|\.)(facebook|linkedin|instagram|twitter|x|youtube|github|gitlab|medium|google|wikipedia|"
+                         r"apple|notion|linktr|crunchbase|xing|t|vk)\.(com|org|ee|site|me)$")
+
+
+def confirmed(facts, signs):
+    """True when one of the item's official websites is named in signs, at its own host or one under it. Example:
+    "https://www.acme.example/en" and a posting at "https://careers.acme.example/jobs/7" -> True; "acme.example.org"
+    and a board link ".../acme" name another site, and none -> False. A page on a site many share (SHARED_SITE) counts
+    with its first path part; such a site itself only as the given one (--site) or by its jobs pages' host
+    ("jobs.apple.com"): a posting that names "apple.com/app/acme" is not Apple's."""
+    names = set()
+    given = re.sub(r"^(https?://)?(www\.)?|/$", "", (signs.strip().lower().splitlines() or [""])[-1].strip())
+    for site in facts.get("website") or []:
+        parts = urllib.parse.urlparse(str(site).lower())
+        host, first = parts.netloc.split(":")[0].removeprefix("www."), parts.path.strip("/").split("/")[0]
+        if SHARED_SITE.search(host) and not first:
+            if given == host:
+                return True
+            names |= {f"{part}.{host}" for part in ("jobs", "careers")}
+            continue
+        names.add(f"{host}/{first}" if SHARED_SITE.search(host) else host)
+    return any(re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-]|\.\w)", signs.lower()) for n in names - {""})
+
+
+def judge(env, name, found, rule_set, signs=""):
+    """(verdict, why, checks to record) from the facts against the person's rules; signs: what is known of the
+    employer beside its name (signs_of), which must name the item's website (confirmed)."""
     if not found:
         return "undecided", "no single Wikidata item matches the name", {}
     qid, label, description, facts, exact = found
@@ -212,8 +262,9 @@ def judge(env, name, found, rule_set):
         if hits:
             checks[cat] = {"status": "flagged", "level": "direct", "source_url": source,
                            "fact": f"Wikidata ({label}): {'; '.join(hits)}"}
-    if not exact:
-        # Only a prefix match ("Gamma" and "Gamma Defence Systems"): never a finding of its own, only a lead.
+    if not exact or not confirmed(facts, signs):
+        # Only a prefix match ("Gamma" and "Gamma Defence Systems"), or the same name and no second sign (0.103.0):
+        # never a finding of its own, only a lead.
         lead = "; ".join(f"{c}: {k['fact']}" for c, k in checks.items()) or "nothing that touches a rule"
         return "undecided", f"not certain it is the same employer: Wikidata {qid} ({label}): {lead}"[:300], {}
     if not checks and unnamed:
@@ -237,7 +288,7 @@ def main():
         print(__doc__)
         return
     opts = {}
-    for flag in ("--env", "--file", "--out", "--from", "--wait"):
+    for flag in ("--env", "--file", "--out", "--from", "--wait", "--site"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -251,6 +302,9 @@ def main():
         sys.exit(f"unknown option {unknown[0]}: employer_lookup.py --help lists them")
     if opts.get("--from") and not os.path.isdir(opts["--from"]):  # 0.83.0: read as a folder with no saved answer
         sys.exit(f"--from: {opts['--from']} is no folder")
+    if opts.get("--site") and (len(names) != 1 or opts.get("--file")):
+        sys.exit("--site names one employer's own site: give one name with it, and no --file")
+    signs = {names[0]: opts["--site"]} if opts.get("--site") else {}
     env = jsenv.load(opts.get("--env"), __file__)
     if opts.get("--file"):
         try:
@@ -261,7 +315,10 @@ def main():
         if not isinstance(companies, list):
             sys.exit(f"--file {opts['--file']}: not a search file (companies is no list)")
         # A row that is no object is skipped, as employer.py check --file skips it
-        names += [str(c["name"]) for c in companies if isinstance(c, dict) and c.get("name")]
+        companies = [c for c in companies if isinstance(c, dict) and c.get("name")]
+        names += [str(c["name"]) for c in companies]
+        for c in companies:
+            signs[str(c["name"])] = signs.get(str(c["name"]), "") + "\n" + signs_of(c)
     if not names:
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):
@@ -294,14 +351,17 @@ def main():
             out[name] = {"verdict": "exclude", "why": "in the list: " + "; ".join(view["reasons"])[:200]}
         elif not view.get("never_checked"):
             out[name] = {"verdict": "known", "why": "in the records"}
-        elif name in cache:
+        elif name in cache and (not cache[name].get("found") or "website" in (cache[name]["found"][3] or {})):
             # Looked up before: no request; the saved facts are judged again under today's rules and notes, so a
             # changed setting counts, and an undecided one still gets its cheap check.
             saved = cache[name]
             found = tuple(saved["found"]) if saved.get("found") else None
-            verdict, why, checks = judge(env, name, found, rule_set)
+            said = signs.get(name, "") + ("\n" + str(saved["site"]) if saved.get("site") else "")
+            verdict, why, checks = judge(env, name, found, rule_set, said)
             out[name] = {"verdict": verdict, "why": f"looked up {saved.get('date', '')}: {why}", "item": found[0] if found else ""}
             if record:
+                if opts.get("--site"):
+                    saved["site"] = opts["--site"]
                 for cat, check in checks.items():
                     el.record(env, name, {cat: check})
         elif throttled:
@@ -325,13 +385,13 @@ def main():
                 if record:
                     cache[name] = {"date": datetime.date.today().isoformat(), "found": None, **out[name]}
             else:
-                verdict, why, checks = judge(env, name, found, rule_set)
+                verdict, why, checks = judge(env, name, found, rule_set, signs.get(name, ""))
                 out[name] = {"verdict": verdict, "why": why, "item": found[0] if found else ""}
                 if record:
                     for cat, check in checks.items():
                         el.record(env, name, {cat: check})
                     cache[name] = {"date": datetime.date.today().isoformat(), "found": list(found) if found else None,
-                                   **out[name]}
+                                   **out[name], **({"site": opts["--site"]} if opts.get("--site") else {})}
         out[name]["seconds"] = round(time.monotonic() - start, 1)
         print(" | ".join(str(x).replace(" | ", " / ") for x in (name, out[name]["verdict"], out[name]["why"],
                                                                  out[name].get("item", ""), f"{out[name]['seconds']} s")))

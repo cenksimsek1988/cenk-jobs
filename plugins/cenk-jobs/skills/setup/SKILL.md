@@ -138,7 +138,8 @@ After the defaults, the cost choices one at a time, each with its cost line: `..
 Cities, remote, hybrid, relocation; the pay floor (private); how interviews may be scheduled. Write each into
 `preferences` as fact lines. The scripts read the places from `job-search.env`: `PLACES` (accepted cities and
 countries) and `NOT_PLACES` (cities ruled out). Example: PLACES=Rome, Italy; NOT_PLACES=Turin. The pay figure of a
-city goes into the private table once it is worked out (`career_view.py pay "<city>" --set "<figure>"`). The roles,
+city, or of a country for its remote jobs, goes into the private table once it is worked out (`career_view.py pay
+"<city>" --set "<figure>"`). The roles,
 for the scripts' search, come from the record: `searches.py terms --all --generate` (its first line says what the
 record gives) shows each row's terms from the CV titles, past roles and skills, `--apply` writes them; ask for
 `ROLE_TERMS` only when it prints `from the record: none`, as role phrases that match whole words ("tech lead", not

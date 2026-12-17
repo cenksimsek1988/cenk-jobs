@@ -41,8 +41,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cascade  # noqa: E402
+import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import FIT_CODES, fit_reason, reason_code, terms as split_terms  # noqa: E402
+from trackerlib import CITIES, COUNTRY_NAMES, FIT_CODES, fit_reason, reason_code, terms as split_terms  # noqa: E402
 
 STATES = ("on", "retired", "removed")
 BYS = ("auto", "person")
@@ -74,6 +75,7 @@ LEVEL_MIN = 3  # a skill with a lower level (basic, beginner) gives no term; one
 SENIORITY = re.compile(r"(?i)(?<!\w)(senior|sr|junior|jr|mid-level|mid|i{1,3}|iv)(?!\w)\.?")
 WORK_MODE = re.compile(r"(?i)(?<!\w)(remote|hybrid)(?!\w)")  # no role: "Remote Backend Engineer" -> the role alone
 ROLE_CUT = re.compile(r"\s[-|/" + chr(0x2013) + r"]\s|,|\(|\[|\s@\s|\sat\s")
+LOOK_BACK = 14  # days a search looks back for what a new row, term, place or title rule lets through (0.103.0)
 WORD = re.compile(r"[^\W\d_][^\W_]*[+#]*")
 STOP = frozenset((
     "a an and or of the for to in on at by with from as is are be we our your you us eu uk usa emea apac latam "
@@ -88,7 +90,7 @@ class Fault(Exception):
 
 def key(term):
     """A term as rows and jobs compare it: one space between words, lower case (trackerlib.terms' form)."""
-    return " ".join(str(term or "").split()).lower()
+    return jsenv.low(" ".join(str(term or "").split()))
 
 
 def checked(term):
@@ -271,7 +273,7 @@ def role_of(text):
     engineer"; "Mid-Level Go Developer at Acme" -> "go developer"; "Team Lead, Payments" -> "team lead"."""
     core = ROLE_CUT.split(str(text or ""))[0]
     core = WORK_MODE.sub(" ", SENIORITY.sub(" ", core))
-    return " ".join(w for w in core.lower().replace("_", " ").split() if re.search(r"\w", w)).strip(" .-")
+    return " ".join(w for w in jsenv.low(core).replace("_", " ").split() if re.search(r"\w", w)).strip(" .-")
 
 
 def forms(role):
@@ -288,7 +290,7 @@ def forms(role):
 
 
 def skill_name(name):
-    text = " ".join(str(name or "").replace("_", " ").split()).lower()
+    text = jsenv.low(" ".join(str(name or "").replace("_", " ").split()))
     return text if text and len(text) <= 30 and len(text.split()) <= 3 and re.fullmatch(r"[\w+#. -]+", text) else ""
 
 
@@ -702,11 +704,38 @@ def unlearn(raw, word, today, how):
     return True
 
 
-def learn(raw, rows, jobs, prep_of, today, also=()):
+# Regions and large cities a title names while no saved job's place does (0.103.0). A name that is also a role's or a
+# tool's word is left out: Nice, Reading, Bath, Mobile, Split, Phoenix.
+PLACE_NAMES = """europe european eu eea emea dach benelux nordics nordic scandinavia baltics balkans iberia mena apac
+latam asia africa america americas oceania scotland wales england london manchester birmingham leeds bristol edinburgh
+glasgow belfast dublin paris lyon marseille toulouse bordeaux lille nantes strasbourg berlin hamburg munich frankfurt
+stuttgart dusseldorf leipzig dresden hannover bremen dortmund cologne nuremberg amsterdam rotterdam utrecht eindhoven
+hague brussels antwerp ghent luxembourg zurich geneva basel bern lausanne vienna graz linz salzburg rome milan turin
+naples bologna florence venice verona genoa palermo bari catania padua madrid barcelona valencia seville malaga bilbao
+zaragoza lisbon porto braga athens thessaloniki istanbul ankara izmir bursa antalya warsaw cracow wroclaw gdansk poznan
+lodz katowice prague brno ostrava bratislava budapest bucharest cluj iasi timisoara sofia plovdiv varna zagreb ljubljana
+belgrade skopje sarajevo tirana kyiv kiev lviv odesa vilnius kaunas riga tallinn helsinki tampere espoo stockholm
+gothenburg malmo oslo bergen copenhagen aarhus reykjavik nicosia limassol valletta york boston chicago seattle austin
+denver atlanta dallas houston miami toronto montreal vancouver dubai riyadh doha cairo singapore bangalore bengaluru
+hyderabad mumbai delhi pune chennai tokyo osaka seoul shanghai beijing sydney melbourne brisbane auckland""".split()
+
+
+def place_words(*lists):
+    """The words of places, as titles are compared with them (jsenv.plain): each list's texts, PLACE_NAMES, every
+    country's names (trackerlib.COUNTRY_NAMES) and the cities' other names (trackerlib.CITIES). Example: ["Gotham City"]
+    -> {"gotham", "city", and the names every call gives: "italya", "italien", "milano", "germany", ...}."""
+    texts = [t for part in lists for t in part if t]
+    texts += [n for k, names in COUNTRY_NAMES.items() for n in (k, *names)] + [*CITIES, *CITIES.values(), *PLACE_NAMES]
+    return {w for t in texts for w in WORD.findall(jsenv.plain(t))}
+
+
+def learn(raw, rows, jobs, prep_of, today, also=(), places=()):
     """[(word, kind, count)] to learn now (at most RULES_A_RUN, the most skips first), and [words] whose learned
     pattern the person took out of "no" by hand (to mark removed). raw: the rules file (None: none); also: more terms
     whose words are never learned (searches.py refine: ROLE_TERMS, the record's roles and skills, the rows' terms
-    before the run). A job found before the window gives its row's grade alone (no prep file opened)."""
+    before the run); places: the words of places (place_words), never learned either (0.103.0: a country's name is no
+    kind of role, and the place check reads each posting's place). A job found before the window gives its row's grade
+    alone (no prep file opened)."""
     since = (today - datetime.timedelta(days=WINDOW)).isoformat()
     try:
         need, no = (re.compile(rule_text(raw[k]), re.I) if raw and raw.get(k) and rule_text(raw[k]) else None
@@ -719,7 +748,7 @@ def learn(raw, rows, jobs, prep_of, today, also=()):
     good, counts = set(), collections.defaultdict(collections.Counter)
     for job in jobs:
         prep = prep_of(job) if "prep" in job or found_day(job) >= since or skip_day(job) >= since else {}
-        title = str(job.get("title") or prep.get("title") or "").lower()
+        title = jsenv.low(job.get("title") or prep.get("title") or "")
         words = set(WORD.findall(title))
         if outcome(job, prep) in GOOD:
             good |= words
@@ -733,6 +762,7 @@ def learn(raw, rows, jobs, prep_of, today, also=()):
     for w, by_kind in counts.items():
         kind, n = by_kind.most_common(1)[0]
         if n < RULE_MIN or w in good or w in own or w in STOP or w in known or len(w) < 2 \
+                or jsenv.plain(w) in places \
                 or (need and need.search(w)) or (no and no.search(w)):
             continue
         out.append((w, kind, n))

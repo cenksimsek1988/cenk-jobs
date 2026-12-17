@@ -76,7 +76,9 @@ python -I career_view.py cvs [--out <file>]     the CV versions for the workflow
 python -I career_view.py pay "<city>" [--set "<figure>"]
                                                  the person's pay figure for that city from PAY_TABLE (private;
                                                  default apply/pay-by-city.json); --set adds it, worked out once from
-                                                 the pay rule. collect_postings.py gives each posting its city's figure.
+                                                 the pay rule. collect_postings.py gives each posting its city's
+                                                 figure, else its country's (0.103.0: by any of its names); "Remote" is
+                                                 for a posting that names no place.
 python -I career_view.py scope [--set <key>=<a,b> ...]
                                                  the search scope (preferences.locations.search_scope): remote_regions
                                                  stands for REMOTE_REGIONS and any_mode_places for PLACES in the search
@@ -182,12 +184,12 @@ if len(args) == 2 and args[0] == "pay":
     if not isinstance(table, dict):
         sys.exit(f"{path}: not a pay table ({{city: figure}}): fix or move the file; nothing written")
     if set_to is not None:
-        for key in [k for k in table if k.lower() == args[1].lower()]:
+        for key in [k for k in table if jsenv.plain(k) == jsenv.plain(args[1])]:
             del table[key]  # one key per city, whatever its case
         table[args[1]] = set_to
         import recordlib
         recordlib.write_file(path, json.dumps(table, ensure_ascii=False, indent=1))
-    figure = next((v for k, v in table.items() if k.lower() == args[1].lower()), "")
+    figure = next((v for k, v in table.items() if jsenv.plain(k) == jsenv.plain(args[1])), "")
     print(figure or f"no figure for {args[1]}: work it out from the pay rule, then --set it")
     sys.exit(0)
 if args and args[0] == "scope":
@@ -473,7 +475,7 @@ if args == ["evidence"]:
     words = [str(x) for x in listed("must_haves")]
     words += [str(g.get("what", "")) for g in listed("gaps") if isinstance(g, dict)]
     words += [str(r.get("text", "")) for r in listed("requirements") if isinstance(r, dict)]
-    print(json.dumps(careerlib.evidence(record, " ".join(words).lower(), limit), ensure_ascii=False))
+    print(json.dumps(careerlib.evidence(record, " ".join(words), limit), ensure_ascii=False))
     sys.exit(0)
 if len(args) != 1:
     sys.exit(cli.usage(__doc__, __file__))

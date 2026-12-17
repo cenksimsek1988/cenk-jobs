@@ -20,16 +20,17 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    `linkedin.py save` on each file a reader wrote, never reading it). Before them, once a day, the sign-in check:
    `logins.py daily`, its lines to one reader as account lines, its `<id> in|out|blocked` lines recorded with one
    `logins.py daily-done <id>=in ...` (0.99.0). Then
-   `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (the window starts at the last
-   finished run; the search file holds every posting that passes the stages a, b and c, RULES.md "The fit check",
-   and the full check takes at most `MAX_NEW_PER_RUN` of them, the rest wait for the next run; a proven repeat
-   of an offer applied to, declined or skipped for fit is left out and recorded `skipped`, `offers.py`; it prints
-   counts by source and by reason left out, and every line to act on; `--list` adds a line per posting): every due search a script can
-   read (method `script`: a job board's public API, a remote job feed, the LinkedIn pages saved from Chrome)
-   without a model, in the order and with the filters its docstring gives; it adds the new postings to the tracker
-   with `found_by` and the row's `search` id. It is started in the background (with over a hundred searches it
-   takes over the shell tool's 10 minutes), its end is the notice, and it is never piped into `tail`, which hides its
-   progress lines. It saves a posting text a source's answer holds (Himalayas' description included).
+   `collect_postings.py --linkedin <outDir>/linkedin --out <outDir>/search.json --add` (each search's window starts at
+   its last read; an older posting that today's scope lets through is found too; the search file holds every posting
+   that passes the stages a, b and c, RULES.md "The fit check", and the full check takes at most `MAX_NEW_PER_RUN` of
+   them, the rest wait for the next run; a proven repeat of an offer applied to, declined or skipped for fit is left
+   out and recorded `skipped`, `offers.py`; it prints counts by source and by reason left out, and every line to act
+   on; `--list` adds a line per posting): every due search a script can read (method `script`: a job board's public
+   API, a remote job feed, the LinkedIn pages saved from Chrome) without a model, in the order and with the filters
+   its docstring gives; it adds the new postings to the tracker with `found_by` and the row's `search` id. It is
+   started in the background (with over a hundred searches it takes over the shell tool's 10 minutes), its end is the
+   notice, and it is never piped into `tail`, which hides its progress lines. It saves a posting text a source's
+   answer holds (Himalayas' description included).
    - Remote Rocketship, one row per country: `searches.py add "Remote Rocketship Italy" "<titles>"
      source=remoterocketship board=italy` (a title becomes its page, `tech=Java` adds a stack filter), read daily.
      Himalayas (`himalayas-search board=Italy`, up to 3 pages a term) finds postings only: the funnel applies on the
@@ -38,8 +39,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
      Work Remotely: `source=weworkremotely board=<category>` (none: the whole feed); Jobicy by tag: `tag=java,backend`.
    - With title rules that set `need` (`searches.py rules`), a row's terms at LinkedIn, Himalayas, Remotive, Workable,
      Remote Rocketship and Jobicy tags only search, and the rules filter titles; a board row's terms still filter.
-     `ROW_TERMS=filter` in job-search.env keeps every row's terms as its title filter (rows tuned that way); a title
-     any due row's terms (or ROLE_TERMS) hold still passes.
+     A `title rule "<key>" ... leaves out <n> titles your searches ask for` line goes into the run report as printed:
+     the person changes the rule or the term, never the run. `ROW_TERMS=filter` in job-search.env keeps every row's
+     terms as its title filter (rows tuned that way); a title any due row's terms (or ROLE_TERMS) hold still passes.
    - Title rules only find and filter (Cenk, 13 Dec 2026): a posting a LinkedIn reader hands back with `"fit": true`
      passes them and the sift's title question; the place, the requirements and the fit check still apply. A fit
      found by any other route: `track.py add ... found_by=person`.
@@ -101,7 +103,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    judge. Unknown, warn and "discuss" go to step 4 without a screen: the funnel checks fit first, and the person is
    asked about a "discuss" employer only once it answers (RULES/employers.md). Then, for every employer never
    checked: `employer_lookup.py --file <outDir>/search.json --record --out <outDir>/lookup.json` (free public data,
-   about 6 seconds an employer, no model): "exclude" stops its jobs at once; "undecided" is passed with `quick:
+   about 6 seconds an employer, no model): "exclude" stops its jobs at once; "undecided" (also when nothing but the
+   name says the item is this employer) is passed with `quick:
    true` and `lookup` (its line, so the cheap check starts from what was found). Not excluded and
    `has_environment` is false: look up its employee reviews once, after a posting fits (RULES/employers.md,
    "Employee reviews").
@@ -126,7 +129,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    `pending`; its `script check` lines are reported only and change no job: the review agent reviewed each one;
    many single changes by hand go in one `track.py set --file`; it logs the run's funnel row and prints the counts
    per grade and this run's jobs only, `--all` every pending job; each `ask:` line it prints, a skill's years the
-   record lacks, is run as printed, so the person answers before the application, 0.100.0),
+   record lacks, is run as printed, so the person answers before the application, 0.100.0; a `years not asked:` line:
+   read that job's form, then one such question per skill),
    `variants.py funnel <the workflow's result> --session "$CLAUDE_CODE_SESSION_ID"` (in Bash, in the session that
    ran the workflow: only its agents' tokens count; after
    that row it writes nothing: never a second row; it logs the model stages' rows, `cascade rows logged: b-model,

@@ -116,7 +116,10 @@ python -I searches.py refine [--apply]                                          
                                                                                  stack, seniority), in no high or normal
                                                                                  fit's title, no word of a row's terms,
                                                                                  ROLE_TERMS or the record's roles and
-                                                                                 skills, no stop word, none the need or
+                                                                                 skills, no stop word, no word of a
+                                                                                 place (0.103.0: a country, region or
+                                                                                 city, in its own language and others),
+                                                                                 none the need or
                                                                                  no rule matches, becomes a learned "no"
                                                                                  title rule, at most 3 a run: 'title
                                                                                  rule learned: "sales" (6 skips in 30
@@ -232,7 +235,13 @@ python -I searches.py rules [--write]                                           
                                                                                  when there is no file yet. Then each
                                                                                  learned rule (refine, 0.89.0): 'learned:
                                                                                  "sales" (domain, 6 skips in 30 days,
-                                                                                 2026-12-03)', or removed by the person
+                                                                                 2026-12-03)', or removed by the person;
+                                                                                 one that names a place says so. Then
+                                                                                 each saved search's term a rule drops
+                                                                                 (0.103.0): 'against your searches: the
+                                                                                 title rule "no" (solution architect)
+                                                                                 leaves out every title of the term
+                                                                                 "solution architect" (search 12): ...'
 python -I searches.py rules remove "<word>"                                      a learned title rule out of "no", kept
                                                                                  as removed: never learned again
 python -I searches.py done <id> found=<n>                                        record that a search was read, and
@@ -388,9 +397,27 @@ if args[0] == "rules":
         raw = stt.read_rules(env)[0]
     except stt.Fault as problem:
         sys.exit(str(problem))
+    named = stt.place_words(cp.NAMED_PLACES)
     for e in stt.learned(raw):  # 0.89.0: the rules refine learned, and those the person removed
         print(f'learned: "{e["word"]}" ({e.get("reason", "?")}, {e.get("count", "?")} skips in {stt.WINDOW} days, '
-              f'{e.get("date", "?")})' + (f": removed by the person {e['removed']}" if e.get("removed") else ""))
+              f'{e.get("date", "?")})' + (f": removed by the person {e['removed']}" if e.get("removed") else
+                                          f': names a place, which is never learned now: searches.py rules remove '
+                                          f'"{e["word"]}" takes it out' if jsenv.plain(e["word"]) in named else ""))
+    # 0.103.0: a saved search's term whose own words a title rule drops: each of its titles is left out.
+    try:
+        saved = [r for r in cp.saved_rows(env) if isinstance(r, dict) and not r.get("off") and not r.get("gone")]
+    except SystemExit as problem:
+        saved = []
+        print(f"your searches: not read ({problem}): their terms are not compared with the title rules")
+    against = {}
+    for r in saved:
+        for term in terms(r.get("query")) or terms(env.get("ROLE_TERMS")):
+            clash = cp.rule_against(term, [term], {k: have[k] for k in ("no", "soft_no", "need") if k in have})
+            if clash and clash[1] in ("no", "soft_no"):
+                against.setdefault((term, clash[1], clash[2]), []).append(r.get("id"))
+    for (term, key, what), ids in sorted(against.items()):
+        print(f'against your searches: the title rule "{key}" ({what}) leaves out every title of the term "{term}" '
+              f"(search {', '.join(map(str, ids))}): change the rule, or searches.py terms <id> remove \"{term}\"")
     sys.exit(0)
 PATH = env.path("SEARCHES") if env.get("SEARCHES") else os.path.join(jobstore.records_dir(env), "searches.json")
 PATH = os.path.normpath(PATH)
@@ -413,8 +440,23 @@ def load():
     return data
 
 
+TERMS_AT = {}  # row id -> the terms a LinkedIn row searched when this command read it
+
+
+def look_back(data):
+    """A LinkedIn row read before that got a new term: its next window starts LOOK_BACK days back (its since, as a row
+    never read whole), or the term's older postings would stay behind its last read (0.103.0). It costs no more pages:
+    a row is one page, newest first. Every other source's answer is looked at again whole (collect_postings.py)."""
+    back = (today - datetime.timedelta(days=stt.LOOK_BACK)).isoformat() + "T00:00"
+    for r in data["searches"]:
+        if r.get("last_checked") and r.get("id") in TERMS_AT and set(stt.live(r)) - TERMS_AT[r["id"]] \
+                and not str(r.get("since") or "9") < back:
+            r["since"] = back
+
+
 def save(data):
     global BASE
+    look_back(data)
     BASE = recordlib.save(env, "searches", data, BASE, "searches.py", indent=1)
 
 
@@ -499,12 +541,15 @@ def host_of(url):
 
 def covers(row, host):
     """A saved search covers a host when its site's name is in it ("LinkedIn" in linkedin.com) or it names the host."""
-    name = re.sub(r"[^a-z0-9]", "", row.get("site", "").lower())
-    words = " ".join((row.get("site", ""), row.get("query", ""), row.get("gmail", ""), row.get("note", ""))).lower()
+    host = jsenv.plain(host)
+    name = re.sub(r"[^a-z0-9]", "", jsenv.plain(row.get("site", "")))
+    words = jsenv.plain(" ".join(row.get(k, "") for k in ("site", "query", "gmail", "note")))
     return (len(name) >= 3 and name in re.sub(r"[^a-z0-9]", "", host)) or host in words
 
 
 data = load()
+TERMS_AT.update({r["id"]: set(stt.live(r)) for r in data["searches"] if isinstance(r, dict) and r.get("id")
+                 and r.get("source") == "linkedin"})
 changed = []  # rows regioned() changed
 
 
@@ -764,12 +809,13 @@ elif cmd == "import":
         sys.exit(f"import: cannot read {args[1]}: {fault(problem)}")
     if not isinstance(profile, dict):
         sys.exit(f'import: {args[1]} is no profile (a JSON object: "linkedin", "boards", "feeds")')
-    have = {(r.get("source"), (r.get("board") or "").lower(), (r.get("query") or "").lower(),
-             (r.get("place") or "").lower()) for r in rows}
+    have = {(r.get("source"), (r.get("board") or "").lower(), jsenv.plain(r.get("query") or ""),
+             jsenv.plain(r.get("place") or "")) for r in rows}
     added = []
 
     def row_of(site, query, **more):
-        key = (more.get("source"), (more.get("board") or "").lower(), query.lower(), (more.get("place") or "").lower())
+        key = (more.get("source"), (more.get("board") or "").lower(), jsenv.plain(query),
+               jsenv.plain(more.get("place") or ""))
         if key in have:
             return
         have.add(key)
@@ -1005,12 +1051,12 @@ elif cmd == "suggest":
                      "usa": "united-states"}  # each page checked 21 Nov; emea and anywhere have none
 
     def slug(text):  # a title's page, as collect_postings.feed_urls makes it
-        return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+        return re.sub(r"[^a-z0-9]+", "-", jsenv.plain(text)).strip("-")
 
     def safe(text):
         """A title as a printed command holds it: letters, digits, spaces and & + . # - only, so a posting's quote,
         $ or backtick never reaches a shell. Example: 'Lead "Core" Engineer' -> "lead core engineer"."""
-        return " ".join(re.sub(r"[^a-z0-9 &+.#-]", " ", str(text).lower()).split())
+        return " ".join(re.sub(r"[^a-z0-9 &+.#-]", " ", jsenv.plain(text)).split())
 
     def title_words(title):
         """A posting title as a search term (searchterms.role_of), as a printed command holds it. Example: "Senior
@@ -1226,7 +1272,14 @@ elif cmd == "refine":
             said.append(f"title rules: none at {recordlib.shown(env, rules_at)}: none learned (searches.py rules "
                         "--write)")
         else:
-            new, gone = stt.learn(raw, rows, jobs, prep_of, today, keep)
+            import collect_postings as cp
+            scope = scope_of(env)
+            # No place's name is learned (0.103.0): the known countries and regions, the person's and the searches'
+            # places, and every place the saved jobs' own labels name, in whatever language.
+            named = stt.place_words(cp.NAMED_PLACES, [env.get("PLACES"), env.get("NOT_PLACES"), env.get("REMOTE_REGIONS")],
+                                    scope[0] or [], scope[1] or [], [r.get("place") for r in rows],
+                                    [j.get("location") for j in jobs])
+            new, gone = stt.learn(raw, rows, jobs, prep_of, today, keep, named)
             for word in gone:
                 stt.unlearn(raw, word, today.isoformat(), "person")
                 said.append(f'title rule removed by the person: "{word}" (taken out of "no"): never learned again')

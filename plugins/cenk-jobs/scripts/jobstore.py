@@ -121,9 +121,9 @@ import copy
 import errno
 import os
 import sys
-import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jsenv  # noqa: E402
 import newlayout as nl  # noqa: E402
 import recordlib  # noqa: E402
 import trackerlib  # noqa: E402
@@ -141,9 +141,9 @@ KNOWN = ("id", "employer", "company", "title", "own_title", "url", "apply_url", 
 
 
 def same_name(one, two):
-    """True when two company names are one: NFKC and casefold (0.101.0: str.lower() made "STRASSE AG" and "Straße AG",
-    or one name in NFC and NFD, two companies)."""
-    return unicodedata.normalize("NFKC", str(one)).casefold() == unicodedata.normalize("NFKC", str(two)).casefold()
+    """True when two company names are one, case and accents aside (jsenv.plain). 0.101.0: str.lower() made "STRASSE
+    AG" and "Straße AG", or one name in NFC and NFD, two companies; 0.103.0: so did a name in Turkish capitals."""
+    return jsenv.plain(one) == jsenv.plain(two)
 
 
 def records_dir(env):

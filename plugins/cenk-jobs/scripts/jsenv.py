@@ -120,5 +120,20 @@ def fold(text):
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
+def low(text):
+    """A text in lower case, the Turkish dotted capital I as a plain "i" (0.103.0: str.lower() gives an i and a
+    combining dot, so a Turkish "Izmir" was no "izmir"). For a text that is kept or sent to a site, its other letters
+    as they are; two texts are compared by plain(). A text 0.102.0 or earlier saved with the dot reads the same."""
+    return str(text).lower().replace("i" + chr(0x307), "i")
+
+
+def plain(text):
+    """A text as two texts are compared (0.103.0): any case, accents aside, the Turkish dotted and dotless i one
+    letter. Example: "Zürich" -> "zurich"; "ISTANBUL" with or without its dot -> "istanbul"; "Straße" ->
+    "strasse"."""
+    text = str(text)
+    return text.lower() if text.isascii() else fold(text.casefold()).casefold()
+
+
 def load(explicit=None, script=None):
     return Env(find(explicit, script))

@@ -704,5 +704,6 @@ def writers():
     assert all(held(home)[f"J{n}"]["another"] == ["J16"] for n in range(16)), held(home)
 
 
-os.makedirs(WORK, exist_ok=True)
-globals()[CASE]()
+if __name__ == "__main__":  # fault_cases.py takes its homes and its runner
+    os.makedirs(WORK, exist_ok=True)
+    globals()[CASE]()

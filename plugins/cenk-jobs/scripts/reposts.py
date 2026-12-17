@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
+import jsenv  # noqa: E402
 from trackerlib import DETAILS, FIT_CODES, is_fit_note, reason_code  # noqa: E402
 
 FIT_CACHE_DAYS = 30  # a waiting job's stage_answers this recent are not asked again (collect_postings.py)
@@ -58,9 +59,9 @@ def vacancy_id(url):
 def title_key(title):
     """The title's words as a set, without gender tags, punctuation or filler words."""
     # Letters of any script with their marks, and digits (0.81.0: ASCII alone, so a Greek or CJK title gave an empty
-    # key, which matched every such title of the employer); NFC first, so "cafe" with its accent in one character or
-    # two is one word; a vowel sign (a mark) stays in its word.
-    text = unicodedata.normalize("NFC", TAGS.sub(" ", str(title or ""))).lower()
+    # key, which matched every such title of the employer); accents folded (jsenv.plain, 0.103.0: one title in Turkish
+    # capitals and in small letters were two); a vowel sign (a mark) stays in its word.
+    text = jsenv.plain(TAGS.sub(" ", str(title or "")))
     words, word = [], []
     for c in text + " ":
         if c in "+#" or unicodedata.category(c)[0] in "LMN":

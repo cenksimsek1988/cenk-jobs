@@ -108,7 +108,7 @@ def title_technology(req):
     Engineer" -> "kafka"; "Engineering Manager role" -> ""; "C#/.NET" -> "c# net"."""
     if str(req.get("closest") or "").strip():
         return ""
-    words = [w.strip(".") for w in re.findall("[a-z0-9+#.]+", str(req.get("text") or "").lower())]
+    words = [w.strip(".") for w in re.findall("[a-z0-9+#.]+", jsenv.plain(req.get("text") or ""))]
     return " ".join(w for w in words if w and w not in ROLE_WORDS)
 # The main programming languages (0.46.8), name: [pattern, flags ("i": any case)]. A role whose job title, or whose
 # must-haves, name only languages the person has not used at work is a hard gap at every level (other_language).
