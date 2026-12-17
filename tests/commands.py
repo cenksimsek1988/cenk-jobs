@@ -251,7 +251,7 @@ ROWS = [
       pre=[RR_ROW, ("searches.py", "no-page", "2", "2026-12-01T19:00:00", "principal engineer"),
            ("searches.py", "no-page", "2", "2026-12-02T19:00:00", "principal engineer")]),
     # 0.89.0: a row's terms with their state, the generator (the made-up record gives the skill java alone: a board's
-    # title word, no role term), what each term found, refine and its learned title rules
+    # title word, no role term), what each term found, refine and its title rules (0.105.0: proposed, learned, declined)
     R("searches.py", ["terms", "1"], (SR,)),
     R("searches.py", ["terms", "1", "add", "rust engineer"], (SR, CL), w=True),
     R("searches.py", ["terms", "1", "remove", "java engineer"], (SR, CL), w=True,  # not the row's last term
@@ -264,9 +264,21 @@ ROWS = [
     R("searches.py", ["rates", "--terms", "1"], (SR, T), d=None, bare=False),
     R("searches.py", ["refine"], (SR, T, MR, "apply/search-rules.json"), bare=False),
     R("searches.py", ["refine", "--apply"], (SR, T, MR, CL, "apply/search-rules.json"), w=True, d=None, bare=False),
-    R("searches.py", ["rules", "remove", "sales"], ("apply/search-rules.json",), x=1, bare=False,
-      why="the made-up home's title rules hold no learned rule: one line, nothing written"),
+    R("searches.py", ["rules", "remove", "sales"], ("apply/search-rules.json",), w=True, bare=False),
+    R("searches.py", ["rules", "learn", "sales"], (SR, T, MR, "apply/search-rules.json"), x=1, bare=False,
+      why="refine proposes no title word on the made-up home: one line, nothing written"),
     R("searches.py", ["query", "1", "java developer", "by=auto", "reason=tune"], (SR, CL), w=True),
+    # --- evaluate.py (0.105.0): the title rules judged on the fit results, read only ---
+    R("evaluate.py", ["words"], (T, "apply/search-rules.json")),
+    R("evaluate.py", ["rules", "{H}/apply/search-rules.json"], (T, "apply/search-rules.json"), f=1),
+    # --- evaluate.py (0.105.0): the fit check against what came of the applications; the repeat test; the jobs
+    # no fit check judged ---
+    R("evaluate.py", ["grades"], REC),
+    R("evaluate.py", ["sample", "3"], (T,), n=1, d=None, bare=False),
+    R("evaluate.py", ["ungraded", "2"], (T, "apply/search-rules.json"), n=1, d=None, bare=False),
+    # the repeat test's file is no file of the made-up home: one of the case's own (the default, missing, ends 1)
+    R("evaluate.py", ["alpha", "{W}/regrades.jsonl"], (), f=1, d=None, bare=False,
+      pre=[("@write", "../w/regrades.jsonl", json.dumps({"id": "J1", "grade": "high", "run": 1}) + "\n")]),
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),

@@ -407,31 +407,35 @@ def rule_warning():
     assert "your searches: not read (" in out and "are not compared with the title rules" in out, out
 
 
-# --- 8: a place's name is never a learned title rule --------
+# --- 8: a place's name is never a proposed title rule --------
 PLACE_NAMES = ("Italy", "Italia", f"{DOT}talya", "Istanbul", f"{DOT}stanbul", TR, "Germany", "Deutschland", "Milano",
                "Lisbon", "Gotham", "Metropolis", "Smallville")  # a saved job's place, a setting's, a search's
 
 
 def places():
-    """refine learns a kind of role, never a place in any spelling: a country's names, a city the saved jobs or the
-    settings name. A learned one from before is listed with its remove command, and stays until the person acts."""
+    """refine proposes a kind of role, never a place in any spelling: a country's names, a city the saved jobs or the
+    settings name; each is in 20 skips against 100 good fits of 480, enough to be clearly worse (0.105.0). A learned
+    one from before is listed with its remove command, and stays until the person acts."""
     jobs, n = [], 0
+    for good in range(200):
+        row = job(f"G{good}", "Engineer Backend", "pending", prep={"grade": "high" if good < 100 else "weak"})
+        jobs.append((f"Acme {good % 7}", dict(row, found_by="script:greenhouse:acme")))
     for word in (*PLACE_NAMES, "Payroll"):
-        for _ in range(5):
+        for _ in range(20):
             n += 1
             row = job(f"J{n}", f"Engineer {word} {'ABCDE'[n % 5]}", "skipped", reason="fit-hard", date=DAY(3),
                       location="Gotham, Remote" if word == "Gotham" else "Remote",
                       history=[{"date": DAY(2), "status": "skipped", "note": "fit: a hard gap: domain"}],
                       prep={"action": "skip", "read": "full", "grade": "skip", "gaps": [
                           {"kind": "domain", "text": "payroll", "hard": True}]})
-            jobs.append((f"Acme {n}", dict(row, found_by="script:greenhouse:acme")))
+            jobs.append((f"Acme {n % 7}", dict(row, found_by="script:greenhouse:acme")))
     rules = {"no": r"intern|(?<!\w)spain(?!\w)", "learned": [
         {"word": "spain", "reason": "domain", "count": 6, "date": DAY(9), "by": "auto"}]}
     home = home_of(jobs, extra="ROLE_TERMS=engineer\nPLACES=Milano, Metropolis\nREMOTE_REGIONS=Europe\n", rules=rules)
     ok(home, "searches.py", "add", "Acme jobs", "engineer", "source=greenhouse", "board=acme", "place=Smallville")
     out = ok(home, "searches.py", "refine", "--apply")
-    learned = re.findall(r'title rule learned: "([^"]+)"', out)
-    assert learned == ["payroll"], out
+    proposed = re.findall(r'title rule proposed: "([^"]+)"', out)
+    assert proposed == ["payroll"], out
     out = ok(home, "searches.py", "rules")
     assert re.search(r'^learned: "spain" .*names a place.*searches\.py rules remove ', out, re.M), out
     assert "spain" in load(home, "apply/search-rules.json")["no"], "a learned rule was changed without the person"

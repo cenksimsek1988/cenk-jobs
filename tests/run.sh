@@ -13925,6 +13925,7 @@ OPENS = {
     # 0.85.0: one-verdict's writer (the second from the end)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
                     RECORD, 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
+    "evaluate.py": ["env"] * 5,  # 0.105.0: words, rules <file>, grades, sample, ungraded
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
@@ -13937,7 +13938,7 @@ OPENS = {
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     "run.py": ["env"] * 3,  # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check
-    "searches.py": ["env"] * 7,  # 0.89.0: rates --terms, refine
+    "searches.py": ["env"] * 8,  # 0.89.0: rates --terms, refine; 0.105.0: rules learn
     "sessions.py": ["env"] * 2,
     "track.py": ['env, write="track.py", missing={"pipeline": NEW_PIPELINE}', "env"],
     "tune.py": ["env"] * 2,
@@ -40048,23 +40049,22 @@ def rates_terms(base, root):
 
 
 RETIRED = 'terms: search 1 "go engineer" retired (10 graded, no good fit; mostly seniority) -> "platform engineer" added'
-LEARNED = 'title rule learned: "sales" (5 skips in 30 days, domain)'
 
 
 def refine_terms(base, root):
     """refine: a term with a good fit stays (kafka engineer: 10 graded, one normal); one with 10 graded and none is
     retired by auto, the row's next generated term added in its place; 9 graded stay; its report lines; a dry run
-    writes nothing."""
+    writes nothing; 40 judged jobs propose no title word (0.105.0: too few against 2 good ones)."""
     bad = []
     home = refine_home(base, root, "t7")
     path, rules = os.path.join(home, "apply", "searches.json"), os.path.join(home, "apply", "search-rules.json")
     before = (source(path), source(rules))
     code, out, err = run(home, "searches.py", "refine")
-    if code or out.splitlines() != [RETIRED, LEARNED, "dry run: nothing written (searches.py refine --apply)"] \
+    if code or out.splitlines() != [RETIRED, "dry run: nothing written (searches.py refine --apply)"] \
             or (source(path), source(rules)) != before:
         bad.append(f"the dry run: exit {code}, {out.splitlines()}, {short(err)!r}")
     code, out, err = run(home, "searches.py", "refine", "--apply")
-    if code or out.splitlines() != [RETIRED, LEARNED]:
+    if code or out.splitlines() != [RETIRED]:
         bad.append(f"--apply: exit {code}, {out.splitlines()}, {short(err)!r}")
     one = row(home, 1)
     if terms_of(one) != ["rust engineer", "kafka engineer", "data engineer", "platform engineer"]:
@@ -40088,10 +40088,10 @@ def retired_days(base, root):
     jobs = [job(n, "Junior Go Engineer", "go engineer", "skipped", "", ["seniority"]) for n in range(1, 11)]
     home = person(base, root, "t8", cvs=(("1 Go", "Go Engineer"),), skills=[], employment=None,
                   rows=[dict(RR, query="go engineer, go developer")], jobs=jobs)
-    code, out, err = run(home, "searches.py", "refine", "--apply")  # no title rules file: its line, none learned
+    code, out, err = run(home, "searches.py", "refine", "--apply")  # no title rules file: its line, none proposed
     if code or out.splitlines() != ['terms: search 1 "go engineer" retired (10 graded, no good fit; mostly seniority) '
                                     "-> no untried term to add", "title rules: none at apply/search-rules.json: none "
-                                    "learned (searches.py rules --write)"] or terms_of(row(home, 1)) != ["go developer"]:
+                                    "proposed (searches.py rules --write)"] or terms_of(row(home, 1)) != ["go developer"]:
         bad.append(f"refine: exit {code}, {short(out + err)!r}")
     head = "search 1 RR Italy (a page a term, at most 8 terms): "
     for n, want in ((89, head + "nothing to add (1 terms on)"), (91, head + '+ "go engineer" (a CV version\'s title)')):
@@ -40101,21 +40101,36 @@ def retired_days(base, root):
     return bad
 
 
+def judged_fixture():
+    """200 judged jobs with no term, 40 good: 180 "Backend Developer" (40 high, 140 weak), 20 "Sales Engineer"
+    skipped for their domain (0.105.0: "sales" is clearly worse, p 0.0089)."""
+    jobs = [job(n, "Backend Developer", "", "pending", "high" if n < 40 else "weak") for n in range(180)]
+    return jobs + [job(200 + n, "Sales Engineer", "", "skipped", "", ["domain"]) for n in range(20)]
+
+
 def refine_rules(base, root):
-    """A title word in 5 skips of one gap kind becomes a learned "no" rule, never one in 4; rules lists it; one the
-    person removes (rules remove, or out of "no" by hand) stays out: never learned again."""
+    """refine proposes a title word clearly worse than the rest on the fit results and writes nothing; the person's
+    yes (rules learn) makes it a "no" rule with its numbers; rules lists it; one the person removes (rules remove, or
+    out of "no" by hand) stays out: never learned again."""
     bad = []
-    home = refine_home(base, root, "t9")
+    home = person(base, root, "t9", rows=[dict(RR, query="rust engineer, go engineer, kafka engineer, data engineer")],
+                  jobs=judged_fixture())
     rules = os.path.join(home, "apply", "search-rules.json")
-    run(home, "searches.py", "refine", "--apply")
+    write(rules, {"no": "intern"})
+    proposed = ('title rule proposed: "sales" (20 judged, none good, p 0.0089, domain): yes: searches.py rules learn '
+                '"sales"; no: searches.py rules remove "sales"')
+    code, out, err = run(home, "searches.py", "refine", "--apply")
+    if code or out.splitlines() != [proposed] or load(rules) != {"no": "intern"}:
+        bad.append(f"refine: exit {code}, {out.splitlines()}, {load(rules)}, {short(err)!r}")
+    code, out, err = run(home, "searches.py", "rules", "learn", "sales")
     raw = load(rules)
     pattern = r"(?<!\w)sales(?!\w)"
-    if raw.get("no") != "intern|" + pattern or [e.get("word") for e in raw.get("learned", [])] != ["sales"] \
-            or (raw["learned"][0].get("reason"), raw["learned"][0].get("count"), raw["learned"][0].get("date")) \
-            != ("domain", 5, day(0)):
-        bad.append(f"learned: {raw}")
+    if code or raw.get("no") != "intern|" + pattern or [e.get("word") for e in raw.get("learned", [])] != ["sales"] \
+            or (raw["learned"][0].get("reason"), raw["learned"][0].get("count"), raw["learned"][0].get("date"),
+                raw["learned"][0].get("good"), raw["learned"][0].get("p")) != ("domain", 20, day(0), 0, 0.0089):
+        bad.append(f"learned: exit {code}, {raw}, {short(out + err)!r}")
     code, out, err = run(home, "searches.py", "rules")
-    if code or f'learned: "sales" (domain, 5 skips in 30 days, {day(0)})' not in out.splitlines():
+    if code or f'learned: "sales" (domain, 20 judged, 0 good, p 0.0089, {day(0)})' not in out.splitlines():
         bad.append(f"rules: exit {code}, {short(out + err)!r}")
     hand = copy(home, root, "t9h")
     code, out, err = run(home, "searches.py", "rules", "remove", "sales")
@@ -40123,7 +40138,7 @@ def refine_rules(base, root):
     if code or raw.get("no") != "intern" or raw["learned"][0].get("removed") != day(0):
         bad.append(f"rules remove: exit {code}, {raw}, {short(out + err)!r}")
     code, out, err = run(home, "searches.py", "rules", "remove", "sales")
-    if code != 1 or 'no learned title rule "sales"' not in err:
+    if code != 1 or '"sales" was removed or declined on ' not in err:
         bad.append(f"rules remove again: exit {code}, {short(out + err)!r}")
     code, out, err = run(home, "searches.py", "refine", "--apply")
     if code or out.strip() != "refine: no change" or load(rules).get("no") != "intern":
@@ -40551,7 +40566,7 @@ check "0.89.0 refine: a good fit stays; 10 graded and none retired, the next ter
     s89b refine_terms "$T/h89b" "$T/k89b"
 check "0.89.0 refine: a retired term is not generated again for 90 days" \
     s89b retired_days "$T/h89b" "$T/k89b"
-check "0.89.0 refine: a title rule from 5 skips of one gap kind, never from 4; a removed one stays out" \
+check "0.89.0 refine: a title rule proposed, learned on the person's yes; a removed one stays out" \
     s89b refine_rules "$T/h89b" "$T/k89b"
 check "0.89.0 tune.py winner: the learned rules carried, no term the person removed" \
     s89b tune_state "$T/h89b" "$T/k89b"
@@ -40731,7 +40746,8 @@ def term_skips(base, root):
     """One made-up run: the collector reads a Remotive row per term (go, rust) and gives each of the 10 postings of
     "go" its found.term; the requirements stage drops all 10 for a domain gap (the workflow's result), and track.py
     sync --result records them as fit skips. searches.py rates --terms counts them as the term's skips with their gap
-    kind; refine retires "go" (10 graded, none good: mostly domain) and learns the title word behind the 10 skips."""
+    kind; refine retires "go" (10 graded, none good: mostly domain) and proposes no title word (0.105.0: 10 judged
+    jobs with no good one test none)."""
     bad = []
     home = mk(base, root, "c1", [{"site": "Remotive", "query": "go, rust", "source": "remotive"}], "companies")
     pages = {"go": {"jobs": [{"title": "Payments Go Engineer", "company_name": name, "publication_date": "2026-11-25",
@@ -40773,7 +40789,7 @@ def term_skips(base, root):
     print(f"    refine: {lines}")
     if code or not any(ln.startswith('terms: search 1 "go" retired (10 graded, no good fit; mostly domain) -> ')
                        for ln in lines) \
-            or 'title rule learned: "payments" (10 skips in 30 days, domain)' not in lines:
+            or any(ln.startswith("title rule ") for ln in lines):
         bad.append(f"refine: exit {code}, {lines}, {short(err)!r}")
     return bad
 
@@ -45146,15 +45162,17 @@ if cmd == "unit":
     rx = re.compile(stt.rule_text(new["no"]), re.I)
     if new["no"] != ["junior", "marketing", sales] or rx.search("Backend Engineer") or not rx.search("Sales Engineer"):
         bad.append(f"carried: {new['no']}")
-    # F2: learn reads a list need and no: a word the need matches is never learned; unlearn takes a list member out
+    # F2: propose reads a list need and no: a word the need matches is never proposed; unlearn takes a list member out
     jobs = [{"id": f"S{i}", "title": "Surveyor Engineer", "status": "skipped", "reason": "fit-hard",
              "history": [{"date": "2026-12-10", "status": "skipped"}],
-             "prep": {"action": "skip", "gaps": [{"kind": "domain"}]}} for i in range(6)]
+             "prep": {"action": "skip", "gaps": [{"kind": "domain"}]}} for i in range(20)]
+    jobs += [{"id": f"B{i}", "title": "Backend Developer", "status": "pending",
+              "prep": {"grade": "high" if i < 40 else "weak"}} for i in range(180)]
     import datetime
     raw = {"need": ["engineer"], "no": ["junior", {"pattern": marketing, "reason": "x"}]}
-    got, gone = stt.learn(raw, [], jobs, lambda j: j["prep"], datetime.date(2026, 12, 15))
-    if [w for w, _, _ in got] != ["surveyor"] or gone:
-        bad.append(f"learn: {got} {gone}")
+    got, stale, gone = stt.propose(raw, [], jobs, lambda j: j["prep"], datetime.date(2026, 12, 15))
+    if [w for w, *_ in got] != ["surveyor"] or stale or gone:
+        bad.append(f"propose: {got} {stale} {gone}")
     raw["learned"] = [{"key": "no", "word": "marketing", "pattern": marketing}]
     if not stt.unlearn(raw, "marketing", "2026-12-15", "person") or raw["no"] != ["junior"]:
         bad.append(f"unlearn: {raw}")
@@ -46938,7 +46956,7 @@ for l1030 in old new; do
         faults same_name "$l1030"
     check "0.103.0 faults ($l1030) rule_warning: a title rule against a saved search is named, and still counts" \
         faults rule_warning "$l1030"
-    check "0.103.0 faults ($l1030) places: a place's name is never learned; one learned before is listed" \
+    check "0.103.0 faults ($l1030) places: a place's name is never proposed; one learned before is listed" \
         faults places "$l1030"
 done
 # 0.104.0 keep: every left-out posting and ad text, each step's result, the week's limit, the letters of a rule ---------
@@ -46957,6 +46975,27 @@ for l1040 in old new; do
         keeps limit "$l1040"
     check "0.104.0 keep ($l1040) rules_letters: title rules, learned words and places in any case, accents aside" \
         keeps rules_letters "$l1040"
+done
+# 0.105.0 evals: the title rules judged on the fit results, proposed and learned on the person's yes ------------------
+EVAL_CASES=$(win "$HERE/eval_cases.py")
+evals() { mkdir -p "$T/r1050-$1-$2"; "$PY" -I -B "$EVAL_CASES" "$S" "$T/r1050-$1-$2" "$1" "$2"; }
+for l1050 in old new; do
+    check "0.105.0 evals ($l1050) propose: refine proposes and writes nothing; rules learn writes it with its numbers" \
+        evals propose "$l1050"
+    check "0.105.0 evals ($l1050) decline: rules remove of a proposed word declines it: never proposed again" \
+        evals decline "$l1050"
+    check "0.105.0 evals ($l1050) stale: a rule learned on too few is asked about once; it stays until removed" \
+        evals stale "$l1050"
+    check "0.105.0 evals ($l1050) words: evaluate.py's numbers per title word and a changed file's drops; no write" \
+        evals words "$l1050"
+    check "0.105.0 evals ($l1050) grades: per fit result what came of the applications, and the trend; no write" \
+        evals grades "$l1050"
+    check "0.105.0 evals ($l1050) sample: the repeat test's jobs at random with a kept text, ids only, shuffled" \
+        evals sample "$l1050"
+    check "0.105.0 evals ($l1050) ungraded: the jobs no fit check judged, a sample of them and their grades since" \
+        evals ungraded "$l1050"
+    check "0.105.0 evals ($l1050) alpha: Krippendorff's ordinal alpha per method and model, the example's 0.815" \
+        evals alpha "$l1050"
 done
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac

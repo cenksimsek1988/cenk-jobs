@@ -15,6 +15,7 @@ searches.json
 changes.jsonl
 apply-ledger.jsonl
 drops.jsonl
+regrades.jsonl
 **/prep/*.json
 **/archive/*.jsonl
 **/archive/index.tsv

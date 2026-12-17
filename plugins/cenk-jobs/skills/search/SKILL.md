@@ -141,7 +141,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    c-model, d, e`; a `cascade` problem names a stage a to d that dropped over 80% for one reason: check that stage's
    rule on its examples), and `employer.py recheck-running` (RULES/employers.md, "Running applications").
    Then `searches.py refine --apply`: each line it prints goes into the run report as printed, and nothing is
-   asked. Example: `title rule learned: "sales" (6 skips in 30 days, domain)`.
+   asked; a proposed title rule waits for the person's yes. Example: `title rule proposed: "sales" (20 judged, none
+   good, p 0.0089, domain): yes: searches.py rules learn "sales"; no: searches.py rules remove "sales"`.
 5. Record every finding as found (`../../RULES/employers-judging.md`, "Recording a finding"). Postings that
    closed: `track.py set <id> closed`.
    Never skip a found posting as a weak fit by its title alone when the title is ambiguous (a contract or a

@@ -6,6 +6,54 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.105.0] - 2026-12-17
+
+The title rules are judged on the fit results: refine proposes a title word only when its jobs are clearly worse than
+the rest, and writes it only on the person's yes. `evaluate.py` shows the numbers behind each proposal, judges the fit
+check on what came of the applications, measures a repeat test's agreement and counts the jobs no fit check judged.
+All of `evaluate.py` is read only: it grades nothing, calls no model and writes no record.
+
+### Added
+
+- `evaluate.py words`: each title word's judged jobs, good fits (high, normal) and p, one-sided Fisher exact against
+  the rest, clearly worse by Benjamini-Hochberg at 5%; a word too rare to reach 5% is not tested (Tarone). A judged
+  job is a graded one, or a fit skip with no gap kind or a title kind; a skip for the place or pay is left out.
+  Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`.
+- `evaluate.py rules <file>`: the judged jobs a changed rules file would drop or keep against today's, with their good
+  fits and up to 20 titles a side. Example: `dropped by the file 12 (good 0): Sales Engineer; ...`.
+- `searches.py rules learn "<word>"`: the person's yes to a proposed title rule: into `no`, with its judged jobs,
+  good fits and p. Example: `learned: the title rule "sales" (domain, 20 judged, none good, p 0.0089): in "no"`.
+- `evaluate.py grades [--month]`: per fit result (high, normal, long-shot, weak, skip, no grade) the jobs, those with a
+  kept text, sent, accepted (a step with a person: call, interview, task, offer), rejected, no answer and waiting, and
+  the accepted rate of the answered; then the trend over the grades (Cochran-Armitage, one-sided, scores 3 to 0).
+  `--month` adds a row per month of the job's date. Example: `trend over the grades: z 2.10, p 0.018 (answered 30)`.
+- `evaluate.py sample [<n>] [--seed <n>]`: job ids for a repeat test, drawn per grade (10 by default) from the
+  jobs with a kept text, shuffled, with no grade shown. Example: `sample 37: high 10 of 52, normal 10 of 80, ...`.
+- `evaluate.py alpha [<file>]`: Krippendorff's ordinal alpha (skip lowest, high highest) of a repeat test's lines in
+  `regrades.jsonl` beside the tracker, per method and model; a job graded once is left out, a run graded again keeps
+  its last line. Reliable from 0.80, tentative from 0.667. Example: `fit check, sonnet: 40 jobs, 120 gradings, alpha
+  0.815, reliable`.
+- `evaluate.py ungraded [<n>] [--seed <n>]`: the jobs no fit check judged, those with a kept text, and those today's
+  title rules drop, by rule; with n, n of those with a kept text at random for a fit check, ids only; then their
+  grades since, from `regrades.jsonl` (a job's last line): good, and good among those the title rules drop. Example:
+  `ungraded 900, with a kept text 120, dropped by today's title rules 300 (no 280, team lead 20)`.
+- `regrades.jsonl` is a record name: git ignores it.
+
+### Changed
+
+- `searches.py refine` proposes and writes no title rule: a word with no good fit and clearly worse, one line each,
+  at most 3 a run. Example: `title rule proposed: "sales" (20 judged, none good, p 0.0089, domain): yes: searches.py
+  rules learn "sales"; no: searches.py rules remove "sales"`. Before, 5 fit skips of one gap kind in 30 days
+  learned one with no question.
+- A rule learned before that is no longer clearly worse, or was learned on too few jobs to test, is asked about once
+  (`--apply` notes the day): `title rule no longer clearly worse: "cobol" (6 judged when learned, too few to test):
+  yes takes it out: searches.py rules remove "cobol"`. It stays until the person removes it.
+- `searches.py rules remove "<word>"` of a word never learned declines it: never proposed again. A word removed or
+  declined before is refused, with nothing written.
+- A learned rule keeps its numbers: `learned: "sales" (domain, 20 judged, 0 good, p 0.0089, 2026-12-17)`; one learned
+  before keeps its old line, `(domain, 6 skips in 30 days, ...)`.
+- With no title rules file, refine's line says `none proposed`.
+
 ## [0.104.0] - 2026-12-17
 
 Every job read leaves what a later check of the rules and the fit check needs: its ad text, why it was left out, and

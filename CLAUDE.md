@@ -49,7 +49,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   `employer.py merge --from-checks`, both run here, never from a job-search session.
 - `release.py`: builds `dist/cenk-jobs.plugin` from HEAD; `dist/` is git-ignored.
 - `.gitignore` ignores the person's record names anywhere (`career.json`, `targets.json`, `pipeline.json`,
-  `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `apply-ledger.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
+  `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `regrades.jsonl`, `apply-ledger.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
 - `CHANGELOG.md`.
 
 ## Every change
@@ -75,6 +75,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   parallel, each from a copy with `release.py`: a section starts at a `# --- 0.NN.0` line outside a heredoc, those
   of 0.78.0 to 0.80.1 and 0.86.0 need 0.74.0's before them (`$T/h15`), and a check that fails only under that load is
   run alone.
+- `tests/commands.py`'s rows run alone for one script with `COMMANDS_ONLY=<script>` (example: `evaluate.py`); a
+  row's file argument names a file of the made-up home, or one under `{W}` that its `pre` writes.
 - A failing check's output is read by running the suite on an exported copy whose `trap` line is replaced by
   `echo "T=$T"`, which keeps the throwaway folder; delete that folder after.
 - With the workbench: `sh <workbench>/scripts/check-plugin.sh --base main plugins/cenk-jobs` (the plugin folder: the

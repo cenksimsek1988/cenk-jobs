@@ -23,12 +23,13 @@ Per term (stats): the jobs found in the last WINDOW days by each row (the job's 
 job without one counts for its row, "(no term)"): found, graded high, normal, long-shot, weak, and skips by reason
 code and gap kind.
 
-The title rules learned (learn): a word in the titles of RULE_MIN or more postings skipped in WINDOW days for one gap
-kind of RULE_KINDS, in no high or normal fit's title, no word of a row's live terms (nor of ROLE_TERMS, the record's
-roles or skills), no stop word, no word the person's need or no rule matches: appended to the title rules file's
-"no" (so every reader of the rules reads it as before) and kept in its "learned" list with its reason, date and
-count. A learned rule the person removes (rules
-remove, or its pattern taken out of "no" by hand) stays removed and is never learned again.
+The title rules proposed (propose, 0.105.0): a title word clearly worse than the rest (judge: one-sided Fisher exact
+on the judged jobs, Benjamini-Hochberg at BH_Q over the words that could pass) with no good fit, no word of a row's
+live terms (nor of ROLE_TERMS, the record's roles or skills), no place, no stop word, no word the person's need or no
+rule matches. Only the person's yes (searches.py rules learn) appends it to the title rules file's "no" (so every
+reader of the rules reads it as before), kept in its "learned" list with its reason, date, judged jobs, good fits and
+p. A learned rule no longer clearly worse is proposed for removal once ("asked"). A rule the person removes or
+declines (rules remove, or its pattern taken out of "no" by hand) stays removed and is never proposed again.
 """
 import collections
 import datetime
@@ -39,6 +40,7 @@ import os
 import re
 import sys
 import unicodedata
+from math import comb
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cascade  # noqa: E402
@@ -51,9 +53,10 @@ BYS = ("auto", "person")
 RETIRED_DAYS = 90  # a term the plugin retired is not generated again for this long
 WINDOW = 30  # days of found postings a term's results count
 GRADED_MIN = 10  # graded postings in WINDOW days with no high or normal fit: the term is retired
-RULE_MIN = 5  # skipped postings of one gap kind whose titles hold a word: the word becomes a learned title rule
 RULE_KINDS = ("domain", "scope", "stack", "seniority")
-RULES_A_RUN = 3  # at most this many title rules learned a run, the most skips first
+TITLE_GAPS = RULE_KINDS + ("missing_must_have",)  # a fit skip for one of these (or none named): the title's poor fit
+RULES_A_RUN = 3  # at most this many title rules proposed a run, the lowest p first
+BH_Q = 0.05  # the false discovery rate of the title words refine proposes (Benjamini-Hochberg)
 GRADES = ("high", "normal", "long-shot", "weak")
 GOOD = ("high", "normal")
 # The page budget a row of a source searched by its terms (a page a term): Remote Rocketship a title page a term,
@@ -792,49 +795,137 @@ def place_words(*lists):
     return {w for t in texts for w in WORD.findall(jsenv.plain(t))}
 
 
-def learn(raw, rows, jobs, prep_of, today, also=(), places=()):
-    """[(word, kind, count)] to learn now (at most RULES_A_RUN, the most skips first), and [words] whose learned
-    pattern the person took out of "no" by hand (to mark removed). raw: the rules file (None: none); also: more terms
-    whose words are never learned (searches.py refine: ROLE_TERMS, the record's roles and skills, the rows' terms
-    before the run); places: the words of places (place_words), never learned either (0.103.0: a country's name is no
-    kind of role, and the place check reads each posting's place). A job found before the window gives its row's grade
-    alone (no prep file opened). Two spellings of a word count as one (jsenv.plain: "Geliştirici", "gelistirici"),
-    named as most titles write it (0.104.0)."""
+def worse(a, n, b, m):
+    """One-sided Fisher exact: the chance of a or fewer good fits among n jobs when the a + b good fits of n + m jobs
+    fall at random (1.0 when either side is empty). Example: worse(0, 20, 40, 180) -> 0.0089."""
+    total, good = n + m, a + b
+    if not n or not m:
+        return 1.0
+    return sum(comb(good, k) * comb(total - good, n - k) for k in range(a + 1)
+               if k <= good and n - k <= total - good) / comb(total, n)
+
+
+def bh(ps, q=BH_Q):
+    """The keys Benjamini-Hochberg passes at false discovery rate q: the largest i with the i-th lowest p <= i*q/m,
+    and every key up to it. Example: {"a": 0.001, "b": 0.04, "c": 0.5} -> ["a"]."""
+    order = sorted(ps, key=lambda k: (ps[k], str(k)))
+    last = 0
+    for i, k in enumerate(order, 1):
+        if ps[k] <= i * q / len(order):
+            last = i
+    return order[:last]
+
+
+def judged(job, prep):
+    """A job's fit as the title rules are judged on it: True for a high or normal grade, False for a long-shot or weak
+    grade and for a fit skip whose gaps name a title kind (TITLE_GAPS) or none, None otherwise (a skip for the place,
+    pay or another kind; no result). Example: skipped fit-hard with a domain gap -> False."""
+    result = outcome(job, prep)
+    if result in GRADES:
+        return result in GOOD
+    if result == "skip":
+        kinds = gap_kinds(prep, job)
+        return False if not kinds or set(kinds) & set(TITLE_GAPS) else None
+    return None
+
+
+def judged_jobs(jobs, prep_of, today):
+    """(job, prep, fit) of each judged job (judged), any date; a job found and skipped before WINDOW days with no prep
+    in its row is judged on its row alone (no prep file opened). Example: a weak "Sales Engineer" -> (job, {},
+    False)."""
     since = (today - datetime.timedelta(days=WINDOW)).isoformat()
+    for job in jobs:
+        prep = (prep_of(job) or {}) if "prep" in job or found_day(job) >= since or skip_day(job) >= since else {}
+        fit = judged(job, prep)
+        if fit is not None:
+            yield job, prep, fit
+
+
+def fit_words(jobs, prep_of, today):
+    """The words of the judged jobs' titles (judged_jobs), one count a job: {plain word: [judged, good]}, the totals
+    [judged, good], {plain word: Counter of its spellings} and {plain word: Counter of the title gap kinds of its jobs
+    not good}. Two spellings count as one (jsenv.plain: "Geliştirici", "gelistirici"). Example: 3 judged "Sales
+    Engineer" jobs, 1 good -> seen["sales"] == [3, 1]."""
+    seen, total = collections.defaultdict(lambda: [0, 0]), [0, 0]
+    written, kinds = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+    for job, prep, fit in judged_jobs(jobs, prep_of, today):
+        words = {jsenv.plain(w): w for w in WORD.findall(jsenv.low(job.get("title") or prep.get("title") or ""))}
+        total[0] += 1
+        total[1] += fit
+        found = set(gap_kinds(prep, job)) & set(TITLE_GAPS) if not fit else set()
+        for w, spelled in words.items():
+            seen[w][0] += 1
+            seen[w][1] += fit
+            written[w][spelled] += 1
+            for kind in found:
+                kinds[w][kind] += 1
+    return seen, total, written, kinds
+
+
+def learned_numbers(entry):
+    """(judged, good) a learned rule was learned on: its count (before 0.105.0 its skips) and its good fits (none
+    before 0.105.0). Example: {"count": 6} -> (6, 0)."""
+    n, g = entry.get("count"), entry.get("good")
+    n = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+    return n, g if isinstance(g, int) and not isinstance(g, bool) and 0 <= g <= n else 0
+
+
+def judge(raw, seen, total, q=BH_Q):
+    """The tests of the title words and learned rules ({key: p}) and the keys Benjamini-Hochberg passes at q (clearly
+    worse). A word's key is its plain form: tested when it could pass (Tarone: no good fit among its jobs gives p <= q;
+    a rarer word cannot and does not widen the correction), is no stop word, has 2 or more letters, was never learned
+    nor declined, and is in fewer than every judged title; its p is worse() of its jobs against the rest. A learned
+    rule in "no" has the key ("learned", plain word), tested the same way on the numbers it was learned on against
+    today's rest: the titles it matches now are dropped before any fit check and have no grade. Example: 80 good of
+    400 judged; a word in 40 titles with no good fit -> p 7.8e-05, clearly worse."""
+    n_all, g_all = total
+    ps = {}
+    known = {jsenv.plain(e["word"]) for e in learned(raw)}
+    for w, (n, g) in seen.items():
+        if w not in STOP and len(w) >= 2 and w not in known and n < n_all and worse(0, n, g_all, n_all - n) <= q:
+            ps[w] = worse(g, n, g_all - g, n_all - n)
+    for e in learned(raw):
+        n, g = learned_numbers(e)
+        rest_n, rest_g = max(n_all - n, 0), max(g_all - g, 0)
+        if not e.get("removed") and has_pattern(raw, e) and worse(0, n, rest_g + g, rest_n) <= q:
+            ps[("learned", jsenv.plain(e["word"]))] = worse(g, n, rest_g, rest_n)
+    return ps, set(bh(ps, q))
+
+
+def propose(raw, rows, jobs, prep_of, today, also=(), places=(), most=RULES_A_RUN):
+    """What refine proposes (0.105.0: no rule is written without the person's yes, searches.py rules learn):
+    [(word, kind, judged, p)], the clearly worse title words (judge) with no good fit, lowest p first, at most `most`
+    (None: all); [(entry, p)], each learned rule in "no" not clearly worse on its numbers and never asked before (p
+    None: too few jobs to test); [words] whose learned pattern the person took out of "no" by hand (to mark removed).
+    raw: the rules file (None: none); also: more terms whose words are never proposed (ROLE_TERMS, the record's roles
+    and skills, the rows' terms before the run); places: the words of places (place_words), never proposed either
+    (0.103.0). A word the person's need or no matches is never proposed. kind: the title gap kind most of its skips
+    name, else "fit". A word is named as most titles write it (0.104.0). Example: 80 good of 400 judged, 40 judged
+    "Sales Engineer" jobs, none good, 30 skipped for domain -> [("sales", "domain", 40, 7.8e-05)]."""
     try:
         need, no = (TitleRule(raw[k]) if raw and raw.get(k) and rule_text(raw[k]) else None
                     for k in ("need", "no"))
     except (re.error, TypeError) as problem:
         raise Fault(f"the title rules: need or no is no regular expression ({problem}): searches.py rules names it")
-    known = {jsenv.plain(e["word"]) for e in learned(raw)}
     gone = [e["word"] for e in learned(raw) if not e.get("removed") and not has_pattern(raw, e)]
     own = {w for t in [*(t for r in rows for t in live(r)), *also] for w in jsenv.plain(t).split()}
-    good, counts = set(), collections.defaultdict(collections.Counter)
-    written = collections.defaultdict(collections.Counter)  # a word's spellings
-    for job in jobs:
-        prep = prep_of(job) if "prep" in job or found_day(job) >= since or skip_day(job) >= since else {}
-        title = jsenv.low(job.get("title") or prep.get("title") or "")
-        words = {jsenv.plain(w): w for w in WORD.findall(title)}
-        if outcome(job, prep) in GOOD:
-            good |= words.keys()
-            continue
-        if not skip_code(job, prep) or skip_day(job) < since:
-            continue
-        for w, spelled in words.items():
-            written[w][spelled] += 1
-        for kind in set(gap_kinds(prep, job)) & set(RULE_KINDS):
-            for w in words:
-                counts[w][kind] += 1
+    seen, total, written, kinds = fit_words(jobs, prep_of, today)
+    ps, ok = judge(raw, seen, total)
     out = []
-    for w, by_kind in counts.items():
-        kind, n = by_kind.most_common(1)[0]
-        word = written[w].most_common(1)[0][0]
-        if n < RULE_MIN or w in good or w in own or w in STOP or w in known or len(w) < 2 or w in places \
-                or (need and need.search(word)) or (no and no.search(word)):
+    for w in ok:
+        if isinstance(w, tuple) or seen[w][1] or w in own or w in places:
             continue
-        out.append((word, kind, n))
-    out.sort(key=lambda x: (-x[2], x[0]))
-    return out[:RULES_A_RUN], gone
+        word = written[w].most_common(1)[0][0]
+        if (need and need.search(word)) or (no and no.search(word)):
+            continue
+        out.append((word, kinds[w].most_common(1)[0][0] if kinds[w] else "fit", seen[w][0], ps[w]))
+    out.sort(key=lambda x: (x[3], x[0]))
+    stale = []
+    for e in learned(raw):
+        key = ("learned", jsenv.plain(e["word"]))
+        if not e.get("removed") and not e.get("asked") and has_pattern(raw, e) and key not in ok:
+            stale.append((e, ps.get(key)))
+    return out if most is None else out[:most], stale, gone
 
 
 def carried(old, new):
@@ -852,11 +943,22 @@ def carried(old, new):
     return out
 
 
-def add_rule(raw, word, kind, n, today):
+def add_rule(raw, word, kind, n, today, good=None, p=None):
+    """Append a learned word to "no" and to "learned": its reason (gap kind), count (judged jobs; before 0.105.0 its
+    skips), date, and from 0.105.0 its good fits and p. Example: ("sales", "domain", 40, "2026-12-17", 0, 0.0002)."""
     pat = pattern(word)
     raw["no"] = with_pattern(raw.get("no"), pat)
-    raw.setdefault("learned", []).append({"key": "no", "word": word, "pattern": pat, "reason": kind, "count": n,
-                                          "date": today})
+    entry = {"key": "no", "word": word, "pattern": pat, "reason": kind, "count": n, "date": today}
+    if good is not None:
+        entry.update(good=good, p=float(f"{p:.2g}"))
+    raw.setdefault("learned", []).append(entry)
+
+
+def decline(raw, word, today):
+    """Keep a word the person declined as a removed learned entry (no date, reason or count): never proposed. Example:
+    {"key": "no", "word": "sales", "pattern": "(?<!\\w)sales(?!\\w)", "removed": "2026-12-17", "by": "person"}."""
+    raw.setdefault("learned", []).append({"key": "no", "word": word, "pattern": pattern(word), "removed": today,
+                                          "by": "person"})
 
 
 def rules_text(raw):

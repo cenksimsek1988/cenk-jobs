@@ -82,9 +82,19 @@ folder>/job-search.env"`.
   the person's (a row's last term is not removed: `every <id> off` turns the row off), `terms <id>|--all
   --generate [--apply]` adds terms from the master record, `add "<site>" --generated` asks the person for none,
   `rates --terms` counts each term's fits, `refine --apply` (after `track.py sync`) retires a term with 10 graded
-  and no good fit and learns a title rule (never a place's name), `rules remove "<word>"` drops a learned one for
-  good, `rules` also names each search term a title rule drops. Example: `terms: search 12 "go developer" retired (11
-  graded, no good fit; mostly seniority) -> "go engineer" added`.
+  and no good fit and proposes a title rule for a word clearly worse on the fit results (never a place's name),
+  `rules learn "<word>"` writes a proposed one on the person's yes, `rules remove "<word>"` drops a learned one or
+  declines a proposed one for good, `rules` also names each search term a title rule drops. Example: `terms: search
+  12 "go developer" retired (11 graded, no good fit; mostly seniority) -> "go engineer" added`.
+- `evaluate.py`: read only. The title rules judged on the fit results: words (each title word's judged jobs, good
+  fits and p; clearly worse by Benjamini-Hochberg at 5%), rules <file> (the judged jobs a changed rules file would
+  drop or keep). The fit check judged on what came of the applications: grades [--month] (per fit result: sent,
+  accepted by a person, rejected, no answer, waiting; the trend over the grades), sample [<n>] [--seed <n>]
+  (job ids with a kept text for a repeat test, shuffled, no grade shown), alpha [<file>] (Krippendorff's ordinal
+  alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>] [--seed <n>]
+  (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of them for a fit check; their
+  grades since, from `regrades.jsonl`). Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the
+  grades: z 2.10, p 0.018 (answered 30)`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.

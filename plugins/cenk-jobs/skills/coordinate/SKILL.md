@@ -226,7 +226,8 @@ Then what no line holds: `logins.py sync`, `build_app_folders.py`, calendar even
 - The run's report, in this order: what was sent; the lines of `searches.py refine` and `run.py checks`'
   `closed: the posting ended` lines, as printed; **Problems**: each line `run.py finish` printed under
   `problems:` (`Problems: none`), never folded into "the rest"; what waits on the person (Do now, their task items,
-  open questions), each form held for their step with its link and "do it tonight, or it is filled again"; what is
+  open questions, each `title rule proposed` line with its yes and no commands, run only on their word), each form
+  held for their step with its link and "do it tonight, or it is filled again"; what is
   next; the links `DASHBOARD_URL`, `QUESTIONS_PAGE`. A funnel count says where the rest
   went: `48 graded: 3 prepared, 23 a hard gap, 15 not read, 7 weak or long-shot`.
 - After the report, when the `usage report:` word of `run.py finish` is "ask" or "due": read

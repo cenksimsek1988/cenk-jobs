@@ -1,0 +1,290 @@
+"""The title rules judged on the fit results (0.105.0): refine proposes, the person's yes learns, a no declines,
+evaluate.py shows the numbers; the fit check against what came of the applications, the repeat test's sample and
+its agreement, the jobs no fit check judged; a case each, on made-up homes; run by tests/run.sh.
+
+    python -I tests/eval_cases.py <scripts folder> <empty work folder> <case> [old|new]
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fault_cases import DAY, home_of, job, load, oc, ok, script, write  # noqa: E402  (its homes and script runner)
+import searchterms  # noqa: E402  (the scripts folder is on the path: offer_cases)
+
+PROPOSED = ('title rule proposed: "sales" (20 judged, none good, p 0.0089, domain): yes: searches.py rules learn '
+            '"sales"; no: searches.py rules remove "sales"')
+OLD = {"word": "cobol", "reason": "domain", "count": 6, "date": DAY(40), "by": "auto"}  # learned before 0.105.0
+
+
+def fitted(n, title, grade=None, kind="domain"):
+    """A made-up judged job: a grade, or a fit skip for a gap kind (None: none named)."""
+    if grade:
+        return job(f"J{n}", title, "pending", prep={"grade": grade})
+    return job(f"J{n}", title, "skipped", reason="fit-hard", date=DAY(3),
+               history=[{"date": DAY(3), "status": "skipped", "note": "fit: a hard gap"}],
+               prep={"action": "skip", "read": "full", "grade": "skip",
+                     "gaps": [{"kind": kind, "text": "x", "hard": True}] if kind else []})
+
+
+def made(rules):
+    """200 judged jobs, 40 good: 180 "Backend Developer" (40 high, 140 weak), 20 "Sales Engineer" skipped for their
+    title (17 domain, 3 naming no kind); 5 more "Sales Engineer" skipped for the place, which no test counts. The
+    search's term "rust engineer" makes "engineer" the person's own word: never proposed."""
+    jobs = [fitted(n, "Backend Developer", "high" if n < 40 else "weak") for n in range(180)]
+    jobs += [fitted(200 + n, "Sales Engineer", kind="domain" if n < 17 else None) for n in range(20)]
+    jobs += [fitted(300 + n, "Sales Engineer", kind="relocation") for n in range(5)]
+    home = home_of([(f"Acme {n % 7}", dict(row, found_by="script:greenhouse:acme")) for n, row in enumerate(jobs)],
+                   extra="ROLE_TERMS=rust engineer\n", rules=rules)
+    ok(home, "searches.py", "add", "Acme jobs", "rust engineer", "source=greenhouse", "board=acme")
+    return home
+
+
+def refused(home, *args):
+    code, out, err = script(home, *args)
+    assert code == 1 and "Traceback" not in err, (args, code, out, err)
+    return err
+
+
+# --- refine proposes, the person's yes learns --------
+def propose():
+    """refine proposes the title word clearly worse than the rest and writes nothing, --apply neither; the person's
+    yes (rules learn) writes it with its numbers; a word not proposed, the row's own words and a learned one are not
+    learned."""
+    home = made({"no": "intern"})
+    before = oc.read(home, "apply", "search-rules.json")
+    for apply in ((), ("--apply",)):
+        out = ok(home, "searches.py", "refine", *apply)
+        assert [ln for ln in out.splitlines() if ln.startswith("title rule")] == [PROPOSED], out
+        assert "dry run" not in out and oc.read(home, "apply", "search-rules.json") == before, out
+    assert 'not proposed now: "backend"' in refused(home, "searches.py", "rules", "learn", "backend")
+    assert 'not proposed now: "engineer"' in refused(home, "searches.py", "rules", "learn", "engineer")
+    out = ok(home, "searches.py", "rules", "learn", "Sales")
+    assert out.strip() == 'learned: the title rule "sales" (domain, 20 judged, none good, p 0.0089): in "no"', out
+    raw = load(home, "apply/search-rules.json")
+    assert raw["no"] == "intern|" + searchterms.pattern("sales"), raw
+    assert raw["learned"] == [{"key": "no", "word": "sales", "pattern": searchterms.pattern("sales"),
+                               "reason": "domain", "count": 20, "date": DAY(0), "good": 0, "p": 0.0089}], raw
+    assert "not proposed now" in refused(home, "searches.py", "rules", "learn", "sales")
+    out = ok(home, "searches.py", "refine", "--apply")
+    assert out.strip() == "refine: no change", out
+    out = ok(home, "searches.py", "rules")
+    assert f'learned: "sales" (domain, 20 judged, 0 good, p 0.0089, {DAY(0)})' in out, out
+
+
+# --- a no declines --------
+def decline():
+    """The person's no to a proposal (rules remove of a word never learned) declines it: listed, never proposed or
+    learned again; a word removed twice is refused."""
+    home = made({"no": "intern"})
+    out = ok(home, "searches.py", "rules", "remove", "sales")
+    assert out.strip() == 'declined: the title word "sales": never proposed', out
+    raw = load(home, "apply/search-rules.json")
+    assert raw["no"] == "intern" and [e["word"] for e in raw["learned"]] == ["sales"], raw
+    assert raw["learned"][0]["removed"] == DAY(0) and raw["learned"][0]["by"] == "person", raw
+    out = ok(home, "searches.py", "refine")
+    assert "title rule" not in out, out
+    refused(home, "searches.py", "rules", "learn", "sales")
+    out = ok(home, "searches.py", "rules")
+    assert 'declined: "sales"' in out and "never proposed" in out, out
+    refused(home, "searches.py", "rules", "remove", "sales")
+    assert load(home, "apply/search-rules.json") == raw, "a refused remove wrote"
+
+
+# --- a rule learned before 0.105.0 --------
+def stale():
+    """A rule learned before 0.105.0 on 6 skips cannot be tested: refine asks once whether to take it out (--apply
+    marks it asked), the listing keeps its old numbers, and it stays in "no" until the person removes it. A rule
+    still clearly worse on its numbers is not asked."""
+    sales = {"key": "no", "word": "sales", "pattern": searchterms.pattern("sales"), "reason": "domain", "count": 20,
+             "date": DAY(1), "good": 0, "p": 0.0089}
+    no = "intern|" + searchterms.pattern("cobol") + "|" + searchterms.pattern("sales")
+    home = made({"no": no, "learned": [dict(OLD), sales]})
+    before = oc.read(home, "apply", "search-rules.json")
+    asked = ('title rule no longer clearly worse: "cobol" (6 judged when learned, too few to test): yes takes it '
+             'out: searches.py rules remove "cobol"')
+    out = ok(home, "searches.py", "refine")
+    assert out.splitlines() == [asked, "dry run: nothing written (searches.py refine --apply)"], out
+    assert oc.read(home, "apply", "search-rules.json") == before, "a dry run wrote"
+    out = ok(home, "searches.py", "refine", "--apply")
+    assert out.splitlines() == [asked], out
+    raw = load(home, "apply/search-rules.json")
+    assert raw["no"] == no and raw["learned"] == [dict(OLD, asked=DAY(0)), sales], raw
+    out = ok(home, "searches.py", "refine", "--apply")
+    assert out.strip() == "refine: no change", out
+    out = ok(home, "searches.py", "rules")
+    assert f'learned: "cobol" (domain, 6 skips in 30 days, {DAY(40)})' in out, out
+    ok(home, "searches.py", "rules", "remove", "cobol")
+    raw = load(home, "apply/search-rules.json")
+    assert raw["no"] == "intern|" + searchterms.pattern("sales"), raw
+
+
+# --- evaluate.py --------
+def words():
+    """evaluate.py words: the totals, the number of tests, each tested word with its numbers, the clearly worse one
+    marked, a learned rule too small to test named; rules <file>: the judged jobs a changed file would drop or keep.
+    Neither writes."""
+    home = made({"no": "intern|" + searchterms.pattern("cobol"), "learned": [dict(OLD)]})
+    before = oc.read(home, "apply", "search-rules.json")
+    out = ok(home, "evaluate.py", "words").splitlines()
+    assert out[0] == "judged 200, good 40 (20.0%); tests 4 (Benjamini-Hochberg at 5%)", out
+    assert "sales: 20 judged, 0 good, p 0.0089, clearly worse" in out, out
+    assert out[-1] == 'learned "cobol": 6 judged, 0 good, untested (too few to be clearly worse)', out
+    assert any(ln.startswith("backend: 180 judged, 40 good, p ") and not ln.endswith("worse") for ln in out), out
+    path = write(home, "other-rules.json", {"no": "intern|backend"})
+    out = ok(home, "evaluate.py", "rules", path).splitlines()
+    assert out[0].startswith("dropped by the file 180 (good 40): Backend Developer; "), out
+    assert out[1].startswith("kept by the file 0 (good 0)"), out
+    write(home, "other-rules.json", "{cut")
+    assert "not readable as title rules" in refused(home, "evaluate.py", "rules", path)
+    assert oc.read(home, "apply", "search-rules.json") == before, "evaluate.py wrote"
+
+
+# --- the fit check against what came of the applications (0.105.0) --------
+def sent(job_id, grade, date, **more):
+    """A made-up job sent 60 days ago (no answer by now, unless a step or a rejection is added) with its grade."""
+    return job(job_id, "Backend Developer", "submitted", prep={"grade": grade}, date=date, **more)
+
+
+def tree(home):
+    """Every file of a home with its text: what a read-only command must leave as it was."""
+    found = {}
+    for folder, _, names in os.walk(home):
+        for name in names:
+            with open(os.path.join(folder, name), "rb") as fh:
+                found[os.path.join(folder, name)] = fh.read()
+    return found
+
+
+def grades():
+    """evaluate.py grades: per fit result its jobs, kept texts, sent, accepted (a step), by a person (a call, an
+    interview), rejected, no answer, waiting and the rate accepted of answered; then the trend over the grades on the
+    answered jobs; --month a row per month before each total. A long-shot with no job has no row. It writes
+    nothing."""
+    october, november = "2026-10-05", "2026-11-05"
+    rows = [sent("H0", "high", october, _text="Java"), *[sent(f"H{n}", "high", november) for n in range(1, 5)],
+            sent("H5", "high", november, applied=DAY(2)), job("H6", "Backend Developer", text="Java", date=november),
+            sent("N0", "normal", november, _text="Java"), sent("N1", "normal", november),
+            *[sent(f"W{n}", "weak", november) for n in range(5)],
+            dict(fitted(0, "Sales Engineer"), date=november),
+            job("G0", "Backend Developer", prep={"grade": None}, date=november)]
+    home = home_of([("Acme", row) for row in rows])
+    for pid, name in (("H0", "Screening call"), ("H1", "Online test"), ("W4", "Interview")):
+        ok(home, "track.py", "step", pid, "add", f"name={name}", f"date={DAY(9)}")
+    for pid in ("H2", "N0", "W0", "W1", "W2"):
+        ok(home, "track.py", "outcome", pid, "rejected", DAY(1))
+    before = tree(home)
+    head = "grade | jobs | with text | sent | accepted | by a person | rejected | no answer | waiting | rate"
+    totals = ["high | 7 | 2 | 6 | 2 | 1 | 1 | 2 | 1 | 67%", "normal | 2 | 1 | 2 | 0 | 0 | 1 | 1 | 0 | 0%",
+              "weak | 5 | 0 | 5 | 1 | 1 | 3 | 1 | 0 | 25%", "skip | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -",
+              "no grade | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -"]
+    trend = "trend over the grades: z 0.97, p 0.17 (answered 8)"
+    out = ok(home, "evaluate.py", "grades").splitlines()
+    assert out == [head, *totals, trend], out
+    out = ok(home, "evaluate.py", "grades", "--month").splitlines()
+    assert out[:4] == [head, "high 2026-10 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 100%",
+                       "high 2026-11 | 6 | 1 | 5 | 1 | 0 | 1 | 2 | 1 | 50%", totals[0]], out
+    assert [ln for ln in out if not ln.split(" |")[0].endswith("2026-11")] == [head, out[1], *totals, trend], out
+    assert tree(home) == before, "evaluate.py grades wrote"
+
+
+def sample():
+    """evaluate.py sample: the jobs a grade (10 by default) with a kept text, at random, ids only, shuffled; a grade
+    with fewer gives all; --seed the same again; a skip or a job with no text is never picked. A home with no answered
+    job has an untested trend; a wrong number or option is refused."""
+    rows = [job(f"H{n}", "Backend Developer", text="Java" if n < 3 else "") for n in range(4)]
+    rows += [job("N0", "Backend Developer", text="Java", prep={"grade": "normal"})]
+    rows += [job(f"W{n}", "Backend Developer", text="Java", prep={"grade": "weak"}) for n in range(2)]
+    rows += [dict(fitted(0, "Sales Engineer"), _text="Java")]
+    home = home_of([("Acme", row) for row in rows])
+    out = ok(home, "evaluate.py", "sample", "2", "--seed", "7").splitlines()
+    assert out[0] == "sample 5: high 2 of 3, normal 1 of 1, long-shot 0 of 0, weak 2 of 2", out
+    assert len(out) == 6 and {"N0", "W0", "W1"} < set(out[1:]) and set(out[1:]) < {"H0", "H1", "H2", "N0", "W0",
+                                                                                    "W1"}, out
+    assert ok(home, "evaluate.py", "sample", "--seed", "7", "2").splitlines() == out, "a seed picked otherwise"
+    out = ok(home, "evaluate.py", "sample").splitlines()
+    assert out[0] == "sample 6: high 3 of 3, normal 1 of 1, long-shot 0 of 0, weak 2 of 2", out
+    assert sorted(out[1:]) == ["H0", "H1", "H2", "N0", "W0", "W1"], out
+    out = ok(home, "evaluate.py", "grades").splitlines()
+    assert out[-1] == "trend over the grades: untested (answered 0: none, or all alike)", out
+    for bad in (("sample", "0"), ("sample", "two"), ("sample", "--seed"), ("sample", "--seed", "x"),
+                ("words", "--month"), ("grades", "--seed", "3"), ("alpha", "a", "b"), ("sample", "--month")):
+        refused(home, "evaluate.py", *bad)
+
+
+def ungraded():
+    """evaluate.py ungraded: the jobs no fit check judged, those with a kept text, those today's title rules drop by
+    rule; <n> of those with a text at random, ids only, --seed the same again; then regrades.jsonl's grades for them,
+    a job's last line, and good among those dropped; a judged job's line is never counted, an unreadable one is; a
+    regrades.jsonl it cannot open has its own line; nothing written; a wrong number is refused."""
+    rows = [fitted(0, "Backend Developer", "high")]
+    rows += [job(f"U{n}", "Backend Developer", status="skipped", text="Java" if n < 3 else "") for n in range(4)]
+    rows += [job(f"S{n}", "Sales Manager", status="skipped", text="Java") for n in range(2)]
+    home = home_of([("Acme", row) for row in rows], rules={"no": searchterms.pattern("sales")})
+    before = tree(home)
+    head = "ungraded 6, with a kept text 5, dropped by today's title rules 2 (no 2)"
+    assert ok(home, "evaluate.py", "ungraded").splitlines() == [head]
+    out = ok(home, "evaluate.py", "ungraded", "3", "--seed", "7").splitlines()
+    assert out[:2] == [head, "sample 3 of 5"] and len(out) == 5, out
+    assert len(set(out[2:])) == 3 and set(out[2:]) < {"U0", "U1", "U2", "S0", "S1"}, out
+    assert ok(home, "evaluate.py", "ungraded", "--seed", "7", "3").splitlines() == out, "a seed picked otherwise"
+    assert ok(home, "evaluate.py", "ungraded", "9").splitlines()[1] == "sample 5 of 5"
+    assert tree(home) == before, "evaluate.py ungraded wrote"
+    lines = [json.dumps({"id": i, "grade": g, "method": "fit check", "model": "sonnet", "date": DAY(0), "run": 1})
+             for i, g in (("U0", "high"), ("U0", "weak"), ("U1", "normal"), ("S0", "high"), ("S1", "weak"),
+                          ("J0", "high"), ("U2", "great"))]
+    path = write(home, "apply/regrades.jsonl", "\n".join(lines + ["{cut"]) + "\n")
+    before = tree(home)
+    out = ok(home, "evaluate.py", "ungraded").splitlines()
+    assert out == [head, "graded since 4, good 2 (50%); dropped by today's title rules 2, good 1",
+                   "regrades.jsonl: 2 unreadable lines left out"], out
+    assert tree(home) == before, "evaluate.py ungraded wrote"
+    os.remove(path)
+    os.mkdir(path)  # a file it cannot open: its own line, the counts still shown
+    out = ok(home, "evaluate.py", "ungraded").splitlines()
+    assert out[0] == head and len(out) == 2 and out[1].startswith("regrades.jsonl: not readable ("), out
+    for bad in (("ungraded", "0"), ("ungraded", "x"), ("ungraded", "--month"), ("ungraded", "1", "2")):
+        refused(home, "evaluate.py", *bad)
+
+
+DATA = [[1, 2, 3, 3, 2, 1, 4, 1, 2, 0, 0, 0],  # Krippendorff's example (2011): 4 coders, 12 units, 0 for none
+        [1, 2, 3, 3, 2, 2, 4, 1, 2, 5, 0, 3],
+        [0, 3, 3, 3, 2, 3, 4, 2, 2, 5, 1, 0],
+        [1, 2, 3, 3, 2, 4, 4, 1, 2, 5, 1, 0]]
+
+
+def alpha():
+    """evaluate.py alpha: per method and model, the jobs graded twice or more and Krippendorff's ordinal alpha (the
+    published example's 0.815, a coder a run, its values 1-5 the ranks skip to high); a run graded again counts its
+    last line; all one grade is untested; unreadable lines are counted; no file is refused."""
+    home = home_of([("Acme", job("H0", "Backend Developer"))])
+    assert "not readable" in refused(home, "evaluate.py", "alpha")
+    names = ("skip", "weak", "long-shot", "normal", "high")
+
+    def line(job_id, grade, run, model="sonnet"):
+        return json.dumps({"id": job_id, "grade": grade, "method": "fit check", "model": model, "date": DAY(0),
+                           "run": run})
+    lines = [line("J1", "high", 1)]  # graded again below: the last line counts
+    lines += [line(f"J{unit + 1}", names[value - 1], run) for run, row in enumerate(DATA, 1)
+              for unit, value in enumerate(row) if value]
+    lines += [line(f"K{n}", grade, run, "haiku") for n, grade in enumerate(("high", "weak")) for run in (1, 2)]
+    lines += [line(f"L{n}", "normal", run, "opus") for n in range(2) for run in (1, 2)]
+    lines += ["{cut", json.dumps({"id": "J1", "grade": "great", "run": 9}), ""]
+    write(home, "apply/regrades.jsonl", "\n".join(lines) + "\n")
+    other = write(home, "other.jsonl", "\n".join(line(f"M{n}", names[(n + run) % 5], run)
+                                                  for n in range(4) for run in (1, 2)) + "\n")
+    before = tree(home)
+    out = ok(home, "evaluate.py", "alpha").splitlines()
+    assert out == ["fit check, haiku: 2 jobs, 4 gradings, alpha 1.000, reliable",
+                   "fit check, opus: 2 jobs graded twice or more, untested (none, or all one grade)",
+                   "fit check, sonnet: 11 jobs, 40 gradings, alpha 0.815, reliable",
+                   "regrades.jsonl: 2 unreadable lines left out"], out
+    out = ok(home, "evaluate.py", "alpha", other).splitlines()
+    assert len(out) == 1 and out[0].startswith("fit check, sonnet: 4 jobs, 8 gradings, alpha "), out
+    assert out[0].endswith("below 0.667: the fit check is fixed first"), out
+    assert tree(home) == before, "evaluate.py alpha wrote"
+
+
+if __name__ == "__main__":
+    os.makedirs(oc.WORK, exist_ok=True)
+    globals()[oc.CASE]()

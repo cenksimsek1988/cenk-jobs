@@ -111,22 +111,25 @@ python -I searches.py refine [--apply]                                          
                                                                                  fit; mostly seniority) -> "go engineer"
                                                                                  added' (a row's last term with no other
                                                                                  to try is kept, said so). A title word
-                                                                                 in 5 or more postings skipped in 30
-                                                                                 days for one gap kind (domain, scope,
-                                                                                 stack, seniority), in no high or normal
-                                                                                 fit's title, no word of a row's terms,
-                                                                                 ROLE_TERMS or the record's roles and
-                                                                                 skills, no stop word, no word of a
-                                                                                 place (0.103.0: a country, region or
-                                                                                 city, in its own language and others),
-                                                                                 none the need or
-                                                                                 no rule matches, becomes a learned "no"
-                                                                                 title rule, at most 3 a run: 'title
-                                                                                 rule learned: "sales" (6 skips in 30
-                                                                                 days, domain)'. Each line goes into the
-                                                                                 run's report as printed; none: "refine:
-                                                                                 no change". Without --apply nothing is
-                                                                                 written
+                                                                                 clearly worse than the rest (0.105.0:
+                                                                                 its judged jobs' good fits, one-sided
+                                                                                 Fisher exact, Benjamini-Hochberg at 5%;
+                                                                                 evaluate.py words) with no good fit, no
+                                                                                 word of a row's terms, ROLE_TERMS or
+                                                                                 the record's roles and skills, no stop
+                                                                                 word, no word of a place, none the need
+                                                                                 or no rule matches, is proposed, at
+                                                                                 most 3 a run, never written: 'title
+                                                                                 rule proposed: "sales" (40 judged, none
+                                                                                 good, p 0.00022, domain): yes:
+                                                                                 searches.py rules learn "sales"; no:
+                                                                                 searches.py rules remove "sales"'. A
+                                                                                 learned rule no longer clearly worse is
+                                                                                 proposed for removal once (--apply
+                                                                                 marks it asked). Each line goes into
+                                                                                 the run's report as printed; none:
+                                                                                 "refine: no change". Without --apply
+                                                                                 nothing is written
 python -I searches.py list                                                       one line per search (a LinkedIn row's
                                                                                  place id: "| geo <id>"; a held title:
                                                                                  | held: "<title>" since <date>)
@@ -233,17 +236,26 @@ python -I searches.py rules [--write]                                           
                                                                                  cannot be read; --write: the default
                                                                                  (templates/search-rules-example.json)
                                                                                  when there is no file yet. Then each
-                                                                                 learned rule (refine, 0.89.0): 'learned:
-                                                                                 "sales" (domain, 6 skips in 30 days,
-                                                                                 2026-12-03)', or removed by the person;
-                                                                                 one that names a place says so. Then
+                                                                                 learned rule: 'learned: "sales"
+                                                                                 (domain, 40 judged, 0 good, p 0.00022,
+                                                                                 2026-12-17)' (before 0.105.0: '6 skips
+                                                                                 in 30 days'), or removed by the person;
+                                                                                 one that names a place says so; each
+                                                                                 declined word: 'declined: "sales"
+                                                                                 (2026-12-17): never proposed'. Then
                                                                                  each saved search's term a rule drops
                                                                                  (0.103.0): 'against your searches: the
                                                                                  title rule "no" (solution architect)
                                                                                  leaves out every title of the term
                                                                                  "solution architect" (search 12): ...'
+python -I searches.py rules learn "<word>"                                       the person's yes to a title rule refine
+                                                                                 proposes now (0.105.0): into "no", kept
+                                                                                 in "learned" with its numbers; a word
+                                                                                 not proposed now is refused (exit 1)
 python -I searches.py rules remove "<word>"                                      a learned title rule out of "no", kept
-                                                                                 as removed: never learned again
+                                                                                 as removed: never learned again; a word
+                                                                                 never learned is declined: never
+                                                                                 proposed (0.105.0)
 python -I searches.py done <id> found=<n>                                        record that a search was read, and
                                                                                  how many postings it found (found= is
                                                                                  needed: 0 when none)
@@ -364,11 +376,18 @@ if args[0] == "rules" and args[1:2] == ["remove"]:
     if raw is None:
         sys.exit(f"no title rules at {recordlib.shown(env, rules_at)}: no learned rule to remove")
     if not stt.unlearn(raw, stt.key(word), today.isoformat(), "person"):
-        sys.exit(f'no learned title rule "{stt.key(word)}" (searches.py rules lists them)')
+        gone = next((e for e in stt.learned(raw) if jsenv.plain(e["word"]) == jsenv.plain(stt.key(word))), None)
+        if gone is not None:  # removed or declined before: refused, nothing written
+            sys.exit(f'"{stt.key(word)}" was removed or declined on {gone.get("removed")}: nothing written '
+                     f'(searches.py rules lists it)')
+        stt.decline(raw, stt.key(word), today.isoformat())  # 0.105.0: the person's no to a proposal
+        stt.save_rules(env, rules_at, raw, rules_base)
+        print(f'declined: the title word "{stt.key(word)}": never proposed')
+        sys.exit(0)
     stt.save_rules(env, rules_at, raw, rules_base)
     print(f'removed: the learned title rule "{stt.key(word)}": out of "no", never learned again')
     sys.exit(0)
-if args[0] == "rules":
+if args[0] == "rules" and args[1:2] != ["learn"]:
     # The person's title rules (0.48.0), checked as collect_postings.py reads them; --write puts the default in place
     # once (seen 23 Nov: no rules file existed, so no title rule ran and every row's terms filtered its titles).
     import collect_postings as cp
@@ -398,8 +417,13 @@ if args[0] == "rules":
     except stt.Fault as problem:
         sys.exit(str(problem))
     named = stt.place_words(cp.NAMED_PLACES)
-    for e in stt.learned(raw):  # 0.89.0: the rules refine learned, and those the person removed
-        print(f'learned: "{e["word"]}" ({e.get("reason", "?")}, {e.get("count", "?")} skips in {stt.WINDOW} days, '
+    for e in stt.learned(raw):  # 0.89.0: the rules learned, those the person removed, and (0.105.0) declined
+        if e.get("removed") and not e.get("date"):
+            print(f'declined: "{e["word"]}" ({e["removed"]}): never proposed')
+            continue
+        numbers = (f'{e.get("count", "?")} judged, {e["good"]} good, p {e.get("p", "?")}' if "good" in e else
+                   f'{e.get("count", "?")} skips in {stt.WINDOW} days')
+        print(f'learned: "{e["word"]}" ({e.get("reason", "?")}, {numbers}, '
               f'{e.get("date", "?")})' + (f": removed by the person {e['removed']}" if e.get("removed") else
                                           f': names a place, which is never learned now: searches.py rules remove '
                                           f'"{e["word"]}" takes it out' if jsenv.plain(e["word"]) in named else ""))
@@ -577,6 +601,30 @@ def record_terms():
         return stt.record_terms(env)
     except stt.Fault as problem:
         sys.exit(str(problem))
+
+
+def title_guards(jobs, made):
+    """The words no title rule is proposed from (searchterms.propose): every row's terms (before this run's changes),
+    ROLE_TERMS, the record's roles and skills (a skill's name is never a word to drop); and every place's words
+    (0.103.0): the known countries and regions, the person's and the searches' places, and every place the saved jobs'
+    own labels name, in whatever language. Example: (["go developer", "kafka"], {"italy", "milano", ...})."""
+    import collect_postings as cp
+    scope = scope_of(env)
+    keep = [t for r in rows for t in stt.live(r)] + terms(env.get("ROLE_TERMS")) + [t for t, _ in made["roles"]] \
+        + made["skills"]
+    named = stt.place_words(cp.NAMED_PLACES, [env.get("PLACES"), env.get("NOT_PLACES"), env.get("REMOTE_REGIONS")],
+                            scope[0] or [], scope[1] or [], [r.get("place") for r in rows],
+                            [j.get("location") for j in jobs])
+    return keep, named
+
+
+def made_terms(said):
+    """searchterms.record_terms; a master record that cannot be read gives none, with its line in said."""
+    try:
+        return stt.record_terms(env)
+    except stt.Fault as problem:
+        said.append(f"refine: no generated term: {problem}")
+        return {"roles": [], "skills": [], "counts": {}}
 
 
 def from_line(made):
@@ -1224,24 +1272,43 @@ elif cmd == "terms":
         save(data)
     print(f'search {row["id"]} "{stt.key(opts.term)}": {state}, by {by}' + ("" if done else " already")
           + f"; its query: {row.get('query') or '(ROLE_TERMS)'}")
+elif cmd == "rules":
+    # rules learn "<word>" (0.105.0): the person's yes to a title rule refine proposes now: into "no", with its numbers.
+    word = stt.key(parsed(args[2:], ("word", None)).word)
+    try:
+        raw, rules_at, rules_base = stt.read_rules(env)
+    except stt.Fault as problem:
+        sys.exit(str(problem))
+    if raw is None:
+        sys.exit(f"no title rules at {recordlib.shown(env, rules_at)}: none to learn into (searches.py rules --write)")
+    st = jobstore.open(env)
+    jobs = st.jobs("all")
+    said = []
+    keep, named = title_guards(jobs, made_terms(said))
+    for line in said:  # the master record could not be read: its roles and skills are not guarded
+        print(line, file=sys.stderr)
+    try:
+        new = stt.propose(raw, rows, jobs, lambda j: st.held_prep(j, True), today, keep, named, most=None)[0]
+    except stt.Fault as problem:
+        sys.exit(f"title rules: {problem}")
+    hit = next((x for x in new if jsenv.plain(x[0]) == jsenv.plain(word)), None)
+    if hit is None:
+        sys.exit(f'not proposed now: "{word}" (searches.py refine shows the proposals)')
+    w, kind, n, p = hit
+    stt.add_rule(raw, w, kind, n, today.isoformat(), 0, p)
+    stt.save_rules(env, rules_at, raw, rules_base)
+    print(f'learned: the title rule "{w}" ({kind}, {n} judged, none good, p {p:.2g}): in "no"')
 elif cmd == "refine":
     # After the fit results are recorded (0.89.0; the searches.py docstring says what changes): a term's results in
-    # 30 days retire it or keep it; a title word behind 5 skips of one gap kind becomes a learned "no" title rule.
+    # 30 days retire it or keep it; a title word clearly worse than the rest is proposed (0.105.0), never written.
     opts = parsed(args[1:], flags=("--apply",))
     st = jobstore.open(env)
     jobs = st.jobs("all")
     prep_of = lambda j: st.held_prep(j, True)  # noqa: E731
     stat = stt.stats(jobs, prep_of, today)
     said, moved = [], False
-    try:
-        made = stt.record_terms(env)
-    except stt.Fault as problem:
-        made = {"roles": [], "skills": [], "counts": {}}
-        said.append(f"refine: no generated term: {problem}")
-    # The words no title rule is learned from: every row's terms before this run's changes, ROLE_TERMS, the record's
-    # roles and skills (a skill's name is never a word to drop).
-    keep = [t for r in rows for t in stt.live(r)] + terms(env.get("ROLE_TERMS")) + [t for t, _ in made["roles"]] \
-        + made["skills"]
+    made = made_terms(said)
+    keep, named = title_guards(jobs, made)  # before this run's changes
     for r in rows:
         if r.get("off") or r.get("gone") or r.get("alert"):
             continue
@@ -1269,26 +1336,24 @@ elif cmd == "refine":
     try:
         raw, rules_at, rules_base = stt.read_rules(env)
         if raw is None:
-            said.append(f"title rules: none at {recordlib.shown(env, rules_at)}: none learned (searches.py rules "
+            said.append(f"title rules: none at {recordlib.shown(env, rules_at)}: none proposed (searches.py rules "
                         "--write)")
         else:
-            import collect_postings as cp
-            scope = scope_of(env)
-            # No place's name is learned (0.103.0): the known countries and regions, the person's and the searches'
-            # places, and every place the saved jobs' own labels name, in whatever language.
-            named = stt.place_words(cp.NAMED_PLACES, [env.get("PLACES"), env.get("NOT_PLACES"), env.get("REMOTE_REGIONS")],
-                                    scope[0] or [], scope[1] or [], [r.get("place") for r in rows],
-                                    [j.get("location") for j in jobs])
-            new, gone = stt.learn(raw, rows, jobs, prep_of, today, keep, named)
+            new, stale, gone = stt.propose(raw, rows, jobs, prep_of, today, keep, named)
             for word in gone:
                 stt.unlearn(raw, word, today.isoformat(), "person")
                 said.append(f'title rule removed by the person: "{word}" (taken out of "no"): never learned again')
-            for word, kind, n in new:
-                stt.add_rule(raw, word, kind, n, today.isoformat())
-                said.append(f'title rule learned: "{word}" ({n} skips in {stt.WINDOW} days, {kind})')
-            learnt = bool(new or gone)
+            for word, kind, n, p in new:  # 0.105.0: the person's yes or no, never written here
+                said.append(f'title rule proposed: "{word}" ({n} judged, none good, p {p:.2g}, {kind}): yes: '
+                            f'searches.py rules learn "{word}"; no: searches.py rules remove "{word}"')
+            for e, p in stale:  # asked once (--apply marks it)
+                e["asked"] = today.isoformat()
+                said.append(f'title rule no longer clearly worse: "{e["word"]}" ({stt.learned_numbers(e)[0]} judged '
+                            f'when learned, ' + (f"p now {p:.2g}" if p is not None else "too few to test")
+                            + f'): yes takes it out: searches.py rules remove "{e["word"]}"')
+            learnt = bool(gone or stale)
     except stt.Fault as problem:
-        said.append(f"title rules: {problem}: none learned")
+        said.append(f"title rules: {problem}: none proposed")
     if opts.apply and (moved or learnt):
         # One write: both files' checks first, under both locks; a refused one (STALE, exit 3) leaves neither written.
         with recordlib.locked(env, PATH, *([rules_at] if learnt else [])):
