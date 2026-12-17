@@ -285,6 +285,8 @@ ROWS = [
     R("run.py", ["problem", "local_r1", "search", "a board did not answer"], (UL,), w=True, pre=[START]),
     R("run.py", ["prompt"], ()),
     R("run.py", ["wake", "local_t1", "local_r1", "delivered"], (UL,), w=True),  # 0.99.0: the scheduled task's call
+    R("run.py", ["limit", "local_r1", "50"], ()),  # 0.104.0: the week's plan limit; at the limit it ends 1
+    R("run.py", ["limit", "local_r1", "95", "go-on"], (UL,), w=True, d=2, pre=[START]),
     # 0.88.0: another prompt at a run's start, and an action a run holds back
     # no argument: the line itself (the row above); a prompt file that cannot be read is the start's problem row,
     # exit 0 (the run goes on): no missing-path case (f)
@@ -1367,6 +1369,10 @@ SKILL_CALLS = [
     K(COORD, "run.py", "start", "local_s1", "by-hand"),
     K(COORD, "run.py", "checks", "local_s1", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K(COORD, "run.py", "turn", "local_s1", pre=[("run.py", "start", "local_s1", "by-hand")]),
+    K(COORD, "run.py", "limit", "local_s1", "50", line="go on: "),
+    K(SEARCH, "run.py", "limit", "local_s1", "none", line="go on: "),
+    K(APPLY, "run.py", "limit", "local_s1", "50", line="go on: "),
+    K("skills/tune-search", "run.py", "limit", "local_s1", "50", line="go on: "),
     K(COORD, "run.py", "problem", "local_s1", "apply", "no tab group", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K(COORD, "run.py", "finish", "local_s1", "ok", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K(COORD, "run.py", "prompt"),

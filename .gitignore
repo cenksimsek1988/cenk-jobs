@@ -13,6 +13,8 @@ questions.json
 sessions.json
 searches.json
 changes.jsonl
+apply-ledger.jsonl
+drops.jsonl
 **/prep/*.json
 **/archive/*.jsonl
 **/archive/index.tsv

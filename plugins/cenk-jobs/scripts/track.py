@@ -149,12 +149,16 @@ python -I track.py step <id> add name="<step>" date=<YYYY-MM-DD> [time=<HH:MM[-H
                                                                            at an employer the person's rules warn
                                                                            about (0.88.0): one Questions page item, the
                                                                            booking and each finding with its source,
-                                                                           answered Seen or Exclude; never a to-do
+                                                                           answered Seen or Exclude; never a to-do.
+                                                                           A next step says the held ones before it
+                                                                           were passed (0.104.0, their result)
 python -I track.py step <id> done|cancel|not-held <n> [<date>]            step <n> done, cancelled, or not held (a past
                                                                            step that never took place: its date kept,
                                                                            the process open for a new date) on that
                                                                            day (today when left out); the newest of the
-                                                                           three stands, the other two go
+                                                                           three stands, the other two go. A done one's
+                                                                           result is waiting (0.104.0) until a next
+                                                                           step, an outcome or set says more
 python -I track.py step <id> answered <n> mail|link|form|portal [<date>]  the person's answer to the step's message went
                                                                            out by that channel (a booking page: link),
                                                                            today when left out: {"answered": {"by",
@@ -162,12 +166,15 @@ python -I track.py step <id> answered <n> mail|link|form|portal [<date>]  the pe
 python -I track.py step <id> set <n> key=value ...                        change step <n> (the keys of add;
                                                                            proposed=no once the person agreed; a key
                                                                            with an empty value is taken out, any key:
-                                                                           feedback= too)
+                                                                           feedback= too), and result=passed|failed|
+                                                                           waiting of a held one (0.104.0), when a mail
+                                                                           or the person says it and no next step came
 python -I track.py outcome <id> rejected|closed|declined|withdrawn <date> [reason="<why>"] [mail=<message id>]
                      [why=ethics|relocation|pay|other] [category=<category>]
                                                                            a sent job's outcome into PIPELINE; withdrawn
                                                                            is stored as declined, with its why (other
-                                                                           when left out)
+                                                                           when left out). rejected: the last held
+                                                                           step's result is failed (0.104.0)
 python -I track.py received <id> <date> [mail=<message id>]               an automatic receipt mail of a sent job's
                                                                            application (0.86.0): its date (the mail's,
                                                                            not the day it is read) into PIPELINE
@@ -443,7 +450,7 @@ from trackerlib import EVENT_TODO, FULL_CHECK_TODO, STEP_STATES, screen_need, sc
 from trackerlib import CAPS, capped, is_over, known_pairs, set_login, shorten, site_key  # noqa: E402
 from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402  (0.89.0: the posting's end)
 from trackerlib import CLAUDE_PREFIX, TODO_OWNERS  # noqa: E402  (0.96.0: a to-do's owner is a field)
-from trackerlib import STEP_KINDS, step_kind_of  # noqa: E402  (0.96.0: a step's kind is a field)
+from trackerlib import STEP_KINDS, STEP_RESULTS, step_closed, step_kind_of  # noqa: E402  (0.96.0: a step's kind)
 from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
 from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 import cli  # noqa: E402
@@ -1848,7 +1855,7 @@ def waits_on(job, status, site=""):
 
 
 # --- PIPELINE: a sent job's hiring steps and outcome ----------------------------------------------------------------
-STEP_KEYS = ("name", "kind", "date", "time", "due", "with", "how", "link", "mail", "proposed", "event")
+STEP_KEYS = ("name", "kind", "date", "time", "due", "with", "how", "link", "mail", "proposed", "event", "result")
 # How the person's answer to a step's message went out (0.88.0, step <id> answered): a mail reply, a booking link, a
 # form or an employer's portal.
 CHANNELS = ("mail", "link", "form", "portal")
@@ -1926,8 +1933,33 @@ def step_fields(pairs, emptied=False):
             value = capped("step name", value, False)  # add and set plan a step: over 60 refused (0.68.0)
         if key == "kind" and value not in STEP_KINDS:
             sys.exit(f"kind is one of {', '.join(STEP_KINDS)}: got {value!r}")
+        if key == "result" and value not in STEP_RESULTS:
+            sys.exit(f"result is one of {', '.join(STEP_RESULTS)}: got {value!r}")
         out[key] = (True if value == "yes" else None) if key == "proposed" else value
     return out
+
+
+def step_results(pid, steps, event, reopened=False):
+    """What an event of the process says about its held steps' results (0.104.0), one line for each one written. A
+    next step came (event "next"): every held one still waiting, and the last held one, passed; a failed one too when
+    the process had ended and goes on (reopened). A rejection (event "rejected"): the last held one failed. Any
+    outcome ends the waiting: a result never learned goes out (absent: not known). One the person or a mail gave
+    (passed, failed) stands. Example: interview held, then a second one added: "J7 step 1 Interview: passed"."""
+    held = [(n, s) for n, s in enumerate(steps, 1) if step_closed(s) == "done"]
+    for n, step in held:
+        was, last = step.get("result") or "", n == held[-1][0]
+        if event == "next":
+            new = "passed" if was == "waiting" or last and (not was or reopened) else was
+        elif event == "rejected" and last:
+            new = "failed" if was in ("", "waiting") else was
+        else:
+            new = "" if was == "waiting" else was
+        if new == was:
+            continue
+        step.pop("result", None)
+        if new:
+            step["result"] = new
+        print(f"{pid} step {n} {step.get('name', '')}: {new or 'its result was never learned'}")
 
 
 def step_number(pid, steps, n, action):
@@ -1955,10 +1987,13 @@ def step_command(pipeline, job, rest):
         if not step.get("name") or not (step.get("date") or step.get("due") or step.get("proposed")):
             sys.exit('step add needs name="<step>" and date=<YYYY-MM-DD> (or due=<date> for a task, or proposed=yes '
                      'for a date the employer has not set yet)')
+        if step.get("result"):  # 0.104.0
+            sys.exit("a result is for a held step: step <id> done <n>, then step <id> set <n> result=")
         step.setdefault("kind", step_kind_of(step["name"]))  # 0.96.0: a field; no reader looks at the name
-        first = not steps
-        if keep_outcome(entry):
+        first, reopened = not steps, keep_outcome(entry)
+        if reopened:
             print(f"{pid}: its process had ended; this step makes it approved again (the outcome is in its history)")
+        step_results(pid, steps, "next", reopened)
         if entry.get("stage", "pending") in ("",) + WAITING_STAGE:  # 0.86.0: a no-answer job moves on as a pending one
             entry["stage"] = "approved"
         steps.append(step)
@@ -1987,6 +2022,14 @@ def step_command(pipeline, job, rest):
         for other, _ in STEP_STATES:
             steps[n - 1].pop(other, None)
         steps[n - 1][key] = when
+        if key == "done":
+            steps[n - 1].setdefault("result", "waiting")  # 0.104.0: until a next step, an outcome or set says more
+            if entry.get("stage") in ENDED_STAGE:  # recorded after the outcome
+                last = max(i for i, s in enumerate(steps, 1) if step_closed(s) == "done")
+                step_results(pid, steps[:last - 1], "next", reopened=True)  # one held after it: it passed
+                step_results(pid, steps, entry["stage"])
+        else:
+            steps[n - 1].pop("result", None)
         EVENT_SET.append((pid, n))  # a closed step needs no calendar event: run.py checks' to-do for it goes
         print(f"{pid} step {n} {steps[n - 1].get('name', '')}: {word} {when}")
         return pid
@@ -2020,6 +2063,8 @@ def step_command(pipeline, job, rest):
         if lacks(step) and not lacks(steps[n - 1]):
             sys.exit(f"{pid} step {n}: a step keeps its name, and a date (or a due date, or proposed=yes while the "
                      "employer has set none): nothing written")
+        if step.get("result") and step_closed(step) != "done":  # 0.104.0
+            sys.exit(f"{pid} step {n}: a result is for a held step: step {job['id']} done {n} first: nothing written")
         steps[n - 1] = step
         if steps[n - 1].get("event"):
             EVENT_SET.append((pid, n))  # its event is recorded: run.py checks' to-do for it is done
@@ -2130,6 +2175,7 @@ def outcome_command(pipeline, job, rest):
     keep_outcome(entry)
     # PIPELINE has no withdrawn stage: its readers show a declined entry with its why (ethics: "Withdrawn").
     entry.update(stage="declined" if kind == "withdrawn" else kind, date=when, **extra)
+    step_results(pid, entry["steps"] if isinstance(entry.get("steps"), list) else [], kind)
     print(f"{pid} -> {kind} {when}" + (f" ({extra['reason']})" if extra.get("reason") else ""))
     return pid
 

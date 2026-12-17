@@ -35,7 +35,7 @@ st.known()                  one small dict a job (KNOWN), from the rows and PIPE
 st.verdict(company)         a company's verdict (a form company, or a name): its "verdict" in the tracker; None on a
                             {jobs} tracker (0.85.0: the one reader; see the new layout's below)
 st.layout, st.note_key, st.company_shape: "old"; trackerlib.note_key; trackerlib.is_company_shape
-records_dir(env)            the folder of TRACKER, for the files kept beside it (searches.json, apply-ledger.jsonl)
+records_dir(env)            the folder of TRACKER, for the files kept beside it (searches.json, drops.jsonl)
 
 scope: "live" (open jobs) or "all" (ended jobs too). On the old layout both are every job.
 

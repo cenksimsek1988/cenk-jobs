@@ -358,7 +358,7 @@ def main():
     # Per session, tool and script: the sessions with a request in the window, narrowed by --title and --session.
     kept = [x for x in sessions if x["requests"] or x["tools"] or x["agent_tools"]]
     if opts.get("--title"):
-        kept = [x for x in kept if opts["--title"].lower() in x["title"].lower()]
+        kept = [x for x in kept if jsenv.plain(opts["--title"]) in jsenv.plain(x["title"])]
     if opts.get("--session"):
         kept = [x for x in kept if x["id"].startswith(opts["--session"][:8])]
     kept.sort(key=lambda x: -x["w"])

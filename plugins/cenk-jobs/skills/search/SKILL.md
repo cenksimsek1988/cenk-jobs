@@ -12,6 +12,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
 
 ## Steps
 
+0. `run.py limit <own id> <percent>|none` (RULES/run.md, "The week's plan limit"), before step 2 and before the
+   workflow: on `interview preparation only` stop here and say so.
 1. The person's rules (places, pay, roles, languages, employers) are read by the scripts of the next steps: this
    session opens no record for them.
 2. First LinkedIn in Chrome, by reader agents (`cenk-jobs:reader`), one at a time: `linkedin.py plan --dir
@@ -88,7 +90,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
      at the end by the end step (`../../references/chrome.md`, "Tabs": a tab that left the group named as a stray).
      Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
    After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`
-   and the term it searched, `found_term=<term>`; a link the person sends with `found_by=person`.
+   and the term it searched, `found_term=<term>`; a link the person sends with `found_by=person`. Its text is kept
+   at once, whatever comes of the job (0.104.0): `fetch_jd.py <id> --posting`, or with `--text <file>` for a page the
+   agent read in Chrome.
    A source an agent found that has no alert: check whether a script can read it (a public board API, a plain page);
    if so, add it as a script row (`searches.py add ... source=<kind> board=<name>`), so the script's share grows. A posting's date comes from the employer's board, since a job
    board's card dated this week is often a repost: `first_published` (Greenhouse), `publishedAt` (Ashby),

@@ -485,7 +485,7 @@ def read_round(run, ctx, cands, offline):
 def compile_rules(raw):
     """A candidate's title rules as collect_postings.py reads a SEARCH_RULES file."""
     try:
-        return {k: re.compile(stt.rule_text(raw[k]), re.I) for k in cp.RULE_KEYS
+        return {k: stt.TitleRule(raw[k]) for k in cp.RULE_KEYS
                 if raw.get(k) and stt.rule_text(raw[k])}
     except (TypeError, AttributeError, re.error) as problem:
         sys.exit(f"a candidate's rules: not readable as title rules: {problem}")

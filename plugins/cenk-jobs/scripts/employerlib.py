@@ -158,7 +158,7 @@ def _name_keys(name, words):
             whole.add(k)
     parts = {k for k in (_cut(words(p)) for p in re.findall(r"\(([^)]*)\)", name)) if len(k) >= 2} - whole
     if not whole and not parts and name.strip():
-        whole.add(" ".join(name.lower().split()))
+        whole.add(" ".join(jsenv.plain(name).split()))
     return frozenset(whole), frozenset(parts)
 
 
@@ -168,8 +168,10 @@ def name_keys(name):
     ("acme globex") and without them ("acme"); bracket: each part in brackets ("globex"). Legal forms are cut at the
     end of the name and of each part. A whole name that would reduce below 2 characters keeps its legal form ("A Co"
     -> "a co"); a name with no key so (one letter: "X") is its own key in lower case. A job board's name in brackets
-    is not a part: "Examplia (ashby)" -> "examplia"."""
-    return _name_keys(name, _words)
+    is not a part: "Examplia (ashby)" -> "examplia". A name with a sharp s has the keys of both its spellings, "ss"
+    too (0.104.0; the stored keys have one "s": jsenv.fold)."""
+    out = [_name_keys(n, _words) for n in dict.fromkeys((name, re.sub("[ßẞ]", "ss", str(name or ""))))]
+    return out[0] if len(out) == 1 else tuple(a | b for a, b in zip(*out))
 
 
 def keys(name):

@@ -279,6 +279,8 @@ A found posting passes these stages, cheapest first (`scripts/cascade.py`); a st
   session (/cenk-jobs:coordinate, "Pieces"). Example: one general-purpose agent on Opus cost about 567k W.
 - A long context is re-read on every turn: 68% of the measured cost was cache reads. Keep a session to its piece
   and end it when the piece is done.
+- The last part of the week's plan limit is kept for interview preparation (`PREP_ONLY_FROM`, default 90%):
+  `run.py limit` before each large step. How: RULES/run.md, "The week's plan limit".
 
 ## Dashboard
 

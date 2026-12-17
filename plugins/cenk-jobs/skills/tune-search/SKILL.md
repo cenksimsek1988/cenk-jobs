@@ -10,6 +10,8 @@ as found jobs; nothing is prepared or sent. Its script: `tune.py` (its docstring
 
 ## Steps
 
+0. `run.py limit <own id> <percent>|none` (RULES/run.md, "The week's plan limit"), before step 1 and before each
+   `tune.py fit`: on `interview preparation only` stop here and say so.
 1. `tune.py start` (window: the last 7 days, fixed; the counted model: `FIT_MODEL`; the budget: `TUNE_TOKENS`,
    default 35M). Read how the search works today: `searches.py list`, `searches.py rules`, the collector's docstring.
 2. Write `round-<n>.json` in the run's folder: candidates, each `{"name", "rows": [saved-search rows], "rules":

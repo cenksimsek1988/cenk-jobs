@@ -76,7 +76,12 @@ source's answer carries (Greenhouse, Lever, Ashby, We Work Remotely; 0.82.0: the
 search, Workable search, Remotive, RemoteOK, Arbeitnow, Jobicy's jobDescription; never a summary, nor a text under
 fetch_jd.py's MIN_TEXT), and a LinkedIn remote posting's text
 read for its remote check, is saved in POSTINGS_DIR as <id>.md for each posting that goes to the funnel, once, and
-passed as its text_file. A Greenhouse posting's form is saved beside it as <id>.questions.json and
+passed as its text_file. With --add every new posting's text is kept so, also one left out (its place, a repeat, an
+excluded employer; 0.104.0): one no answer carried is read from its own page at the run's end, LEFT_TEXTS at most;
+LinkedIn and a page only Chrome reads are counted, never read. Example: "ad texts of left-out postings: 12 kept, 3
+only Chrome reads". A posting left out before the tracker (the row's terms or places, the title rules, Remote
+Rocketship's level or language) has no job and no text: with --add it is one line of drops.jsonl beside TRACKER for
+DROP_DAYS days (its fields: log_drops). A Greenhouse posting's form is saved beside it as <id>.questions.json and
 passed as its questions_file (fetch_jd.py --help: its fields): from the job's own JSON the location check reads
 (with ?questions=true, no other call), or by fetch_jd.py --posting for an unread job; only a form read in this run
 is passed, and one that cannot be read writes no file. Example: "2 posting forms saved for the fit check
@@ -87,7 +92,7 @@ from a Berlin office.
 The offer check (0.102.0, offers.py) runs after the place and the title: a posting proven the same offer as one applied
 to, declined, skipped for fit or already in the tracker is left out ("applied to before: P1 | ... | repost of R1"); one
 that only may be goes on, and is compared again after the fit check (track.py sync) and before sending (track.py brief).
-With --add, OFFERS gets each new posting's job numbers, team and offer, and a repeat's text is saved too.
+With --add, OFFERS gets each new posting's job numbers, team and offer.
 Feeds, 3 s apart per source; a 429 is tried once more after 20 s; 2 refusals (429) in a row hold the source
 (searches.py hold): a "HELD" line, for the session to tell the person at once in the chat and on the Questions page;
 its searches wait until release. A search read in part (a later page not read) keeps the pages read and stays due:
@@ -164,7 +169,6 @@ import re
 import subprocess
 import sys
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -179,10 +183,11 @@ import jsenv  # noqa: E402
 import offers  # noqa: E402
 import reposts  # noqa: E402
 import searchterms  # noqa: E402
-from searchterms import rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
+from searchterms import TitleRule, rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
 from trackerlib import flat_jobs, mode_key, pay_for, pay_table, scope_of, terms, title_has  # noqa: E402
 from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
-from fetch_jd import MIN_TEXT, decoded, greenhouse_form, save_form, to_text  # noqa: E402
+from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, postings_dir  # noqa: E402
+from fetch_jd import save_form, to_text  # noqa: E402
 import recordlib  # noqa: E402
 import variants  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
@@ -555,7 +560,7 @@ CODES = {"en": "english", "de": "german", "tr": "turkish", "es": "spanish", "fr"
 def language_words(text):
     """A language entry's words in ASCII and lowercase, a native name read as its English one, an entry that is a
     code alone as its name. Example: "Deutsch (C1)" -> {"german", "c"}; "en-US" -> {"english"}."""
-    plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    plain = jsenv.plain(text)  # 0.104.0: the dotless i was dropped, not read as an i
     code = re.fullmatch(r"\s*([a-z]{2})(?:[-_][a-z]{2})?\s*", plain)
     if code and code.group(1) in CODES:
         return {CODES[code.group(1)]}
@@ -641,17 +646,24 @@ def feed_postings(source, data, board=""):
         country = board.replace("-", " ").title()
         out = []
         for j in jobs:
-            if j.get("dateDeleted") or j.get("isEntryLevel") or j.get("isJunior") or not language_ok(j):
+            if j.get("dateDeleted"):
                 continue
+            low = j.get("isEntryLevel") or j.get("isJunior")
+            left_out = "its level: entry or junior" if low else "" if language_ok(j) else \
+                "a required language the records do not list"
             # The posting's own countries, else the board's (0.46.6; seen 21 Nov: a posting open only in Poland read
             # "Remote, Europe" from the europe board, and 36 such hard skips cost a fit check each in one catch-up).
             own = ", ".join(str(c) for c in j.get("locationCountries") or [] if c) or str(j.get("location") or "")
             where = own or country
             kind = j.get("locationType", "remote")
-            out.append((j.get("roleTitle", ""),
-                        ((j.get("company") or {}) if isinstance(j.get("company"), dict) else {}).get("name", ""),
-                        remote(where) if kind == "remote" else f"{kind}, {where}",
-                        day(j.get("created_at")), j.get("url", "")))
+            posting = (j.get("roleTitle", ""),
+                       ((j.get("company") or {}) if isinstance(j.get("company"), dict) else {}).get("name", ""),
+                       remote(where) if kind == "remote" else f"{kind}, {where}",
+                       day(j.get("created_at")), j.get("url", ""))
+            if left_out:
+                BOARD_LEFT.append((posting, left_out))
+            else:
+                out.append(posting)
         return out
     if source == "himalayas-search":
         keep_texts(jobs, "description", lambda j: j.get("applicationLink") or j.get("guid"))
@@ -758,6 +770,10 @@ ENDS = {}
 # The postings a cheap stage dropped before any is new (0.89.0, the funnel rows): (stage, reason, job id, title), for
 # the row's terms and places (wanted), the title rules and the links seen before.
 DROPS = []
+DROP_ROWS = {}  # job id -> its line of drops.jsonl (drop, log_drops)
+DROP_DAYS = 90  # how long a line stays there
+LEFT_TEXTS = 60  # left-out postings' own pages read for their text in one run (left_texts)
+BOARD_LEFT = []  # (posting, why) a feed's own fields left out (feed_postings), until its row notes them (drop)
 NUMBERS = {}  # link -> (job numbers, team) a board's answer gave (keep_numbers)
 LISTED = set()  # the link keys of every posting a source's answer listed, in the window or not (offers.py: both ads
 # listed at once)
@@ -1238,15 +1254,15 @@ ENGINEERING = re.compile(r"(?i)\b(engineer\w*|develop\w*|software|backend|back-e
 
 def title_rules(env):
     """The person's title rules (SEARCH_RULES, default apply/search-rules.json), compiled; {} when there are none.
-    Each value is a regular expression, matched case-insensitively, or a list of them (rule_text). Example: {"no":
-    "sales|marketing"}."""
+    Each value is a regular expression, matched whatever the case and the accents (TitleRule), or a list of them.
+    Example: {"no": "sales|marketing"}."""
     path = searchterms.rules_path(env)
     if not os.path.isfile(path):
         return {}
     try:
         with open(path, encoding="utf-8-sig") as fh:
             raw = json.load(fh)
-        return {k: re.compile(rule_text(raw[k]), re.I) for k in RULE_KEYS if raw.get(k) and rule_text(raw[k])}
+        return {k: TitleRule(raw[k]) for k in RULE_KEYS if raw.get(k) and rule_text(raw[k])}
     except (OSError, ValueError, TypeError, AttributeError, re.error) as problem:
         sys.exit(f"{path}: not readable as title rules (a JSON object of regular expressions): {problem}")
 
@@ -1676,21 +1692,100 @@ def today_iso():
     return datetime.date.today().isoformat()
 
 
+def drop(row, rule, posting, why="", word=""):
+    """Note a posting (title, company, place, date, link) left out before any is new, for drops.jsonl: its first rule
+    of the run alone. rule: "title rule", "row's terms", "outside the row's places" or "board's fields"; why: the
+    title rule's own words; word: the text in the title that rule matched."""
+    title, company, place, date, url = (str(x or "") for x in posting)
+    if url:
+        DROP_ROWS.setdefault(job_id(url), {
+            "date": today_iso(), "id": job_id(url), "title": title, "company": company,
+            "place": " / ".join(dict.fromkeys(x for x in [place] + PLACES_OF.get(url, []) if x)), "rule": rule,
+            **({"why": why} if why else {}), **({"word": word} if word else {}), "search": row.get("id"),
+            **({"posted": date} if date else {}), "link": url})
+
+
+def title_word(title, rules):
+    """The text of a title its title rule matched, "" for a rule that misses a word (no level word); in plain letters
+    when only the plain title matched (0.104.0). Example:
+    "Solution Architect" under a "no" of architect -> "Architect"."""
+    key = title_rule(title, rules)[0]
+    found = rules[key].search(title) if key in ("forms_out", "low", "no", "soft_no", "senior") else None
+    return found.group(0) if found else ""
+
+
+def log_drops(found):
+    """drops.jsonl beside TRACKER (0.104.0): the run's left-out postings (DROP_ROWS), one JSON line each, a posting
+    once. Its first line stays DROP_DAYS days; one a search takes now (found) has none. A line that cannot be read
+    goes, with one line: "drops.jsonl: 1 unreadable lines left out". Example: {"date": "2026-12-17", "id": "P1",
+    "title": "Solution Architect", "company": "Acme", "place": "Remote, EU", "rule": "title rule", "why": "a word you
+    drop", "word": "Architect", "search": 12, "posted": "2026-12-16", "link": "https://..."}."""
+    path = os.path.join(jobstore.records_dir(ENV), "drops.jsonl")
+    oldest = (datetime.date.today() - datetime.timedelta(days=DROP_DAYS)).isoformat()
+    taken, rows, before, bad = {job_id(p["url"]) for p in found}, {}, "", 0
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            before = fh.read()
+    for line in before.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            bad += line.strip() != ""
+            continue
+        if isinstance(row, dict) and row.get("id") and str(row.get("date") or "") >= oldest:
+            rows.setdefault(str(row["id"]), row)
+    if bad:
+        print(f"drops.jsonl: {bad} unreadable lines left out")
+    for pid, row in DROP_ROWS.items():
+        rows.setdefault(pid, row)
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for pid, row in rows.items() if pid not in taken)
+    if text != before:
+        recordlib.write_file(path, text)
+
+
+def keep_texts_of(new):
+    """Save the text an answer carried of every new posting, whatever the run decided of it, never over a file that
+    exists; how many."""
+    saved = 0
+    for p in new:
+        file = os.path.join(postings_dir(ENV), p["id"] + ".md")
+        if p["url"] in TEXTS and not os.path.isfile(file):
+            save_text(file, p, TEXTS[p["url"]])
+            saved += 1
+    return saved
+
+
+def left_texts(new, left, live=True):
+    """The ad text of every new posting left out (0.104.0), so a later look at the rules can read it: from the
+    answer, else (live) from its own page, LEFT_TEXTS at most. Returns the line to print, "" with nothing to say. A
+    page that cannot be read stops nothing."""
+    saved = keep_texts_of(new)
+    lacking = [p for p in new if p["id"] in left
+               and not os.path.isfile(os.path.join(postings_dir(ENV), p["id"] + ".md"))]
+    chrome = [p for p in lacking if linkedin(p["url"]) or chrome_only(p["url"])]
+    ask = [p["id"] for p in lacking if p not in chrome][:LEFT_TEXTS] if live else []
+    if ask:
+        try:
+            run("fetch_jd.py", *ask, "--posting")
+        except SystemExit as problem:
+            print(f"ad texts of left-out postings: {problem}")
+    read = sum(1 for i in ask if os.path.isfile(os.path.join(postings_dir(ENV), i + ".md")))
+    lost = len(lacking) - len(chrome) - read
+    parts = [f"{saved + read} kept"] * bool(saved + read) + [f"{len(chrome)} only Chrome reads"] * bool(chrome) \
+        + [f"{lost} not read"] * bool(lost)
+    return "ad texts of left-out postings: " + ", ".join(parts) if parts else ""
+
+
 def note_offers(book, new, left):
-    """What this run learned for the offer check (offers.note): each new posting's job numbers, team and offer, its
-    text kept also when it is left out as a repeat (the only ads a limit can be checked on), and the day each open or
-    applied-to job's ad was last seen listed."""
+    """What this run learned for the offer check (offers.note): each new posting's job numbers, team and offer, and
+    the day each open or applied-to job's ad was last seen listed."""
     today, rows = today_iso(), {}
-    folder = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
     for p in new:
         post, why = book.posts[p["id"]], left.get(p["id"], "")
         repeat = left_code(why) if left_kind(why) in OFFER_KINDS else ("", "")
         first = book.posts.get(repeat[1])
         rows[p["id"]] = {"numbers": sorted(post.numbers), "team": post.team, "first": today, "last": today,
                          "offer": (first or post).offer}
-        file = os.path.join(folder, p["id"] + ".md")
-        if first and p["url"] in TEXTS and not os.path.isfile(file):
-            save_text(file, p, TEXTS[p["url"]])
     rows.update({i: {"first": post.first, "last": today} for i, post in book.posts.items()
                  if post.row and post.last == today})
     offers.note(ENV, rows)
@@ -1864,8 +1959,12 @@ def collect():
         except (ValueError, AttributeError, TypeError, KeyError) as problem:
             read.append(f"search {row['id']} {row['site']}: not read (not the source's JSON: "
                         f"{type(problem).__name__}); it stays due")
+            BOARD_LEFT.clear()
             owe(row, start)
             continue
+        for posting, why in BOARD_LEFT:
+            drop(row, "board's fields", posting, why)
+        BOARD_LEFT.clear()
         # A board lists only open postings: its first read takes them all, so the posting that led to the board is
         # never lost to the window (0.46.0); from the second on, one from before the last read is "late" (below).
         # One day of margin: a posting's date is its source's day (UTC, US offsets), the last read the local time
@@ -1902,6 +2001,7 @@ def collect():
                 reason = "outside the row's places" if title_wanted(row, t, role_terms, term_rules) or covered \
                     and title_has(t, terms(covered)) else "row's terms"
                 DROPS.append((STAGE_OF[reason], reason, job_id(u), t))
+                drop(row, reason, (t, employer_of(row, c), p, d, u))
                 # A posting saved from Chrome under a row whose terms its title lacks, and whose place passes (the
                 # same row with the title as its terms takes it): named with its title and row (0.82.0; four were
                 # dropped with no line, and added again by hand).
@@ -1917,6 +2017,7 @@ def collect():
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
                 DROPS.append(("c", "title rule", job_id(u), t))
+                drop(row, "title rule", (t, employer_of(row, c), p, d, u), why, title_word(t, rules))
                 clash = rule_against(t, terms(row.get("query")) or role_terms, rules)
                 if clash:
                     against.setdefault(clash[1:], []).append((row["id"], clash[0], t))
@@ -2017,7 +2118,7 @@ def collect():
         all_backlog = list(backlog)  # the funnel rows' in counts every carried posting
         for p in new:
             p["wanted"] = True  # its labels passed its row's places (wanted): stage b reads its text only
-        postings = ENV.path("POSTINGS_DIR") if ENV.get("POSTINGS_DIR") else os.path.join(ENV.home, "apply", "postings")
+        postings = postings_dir(ENV)
         cheap = lambda: [p for p in new + backlog if p["id"] not in left and not p.get("person")]  # noqa: E731
         # Stage a (0.89.0): an employer the records exclude, before the run's limit; read only, as employer.py check
         # reads it (employerlib.check_view): employer.py check --file --record goes on for the rest.
@@ -2235,6 +2336,8 @@ def collect():
             os.remove(batch)
     if add and book:  # last: a fault here leaves no repeat recorded as found
         note_offers(book, new, left)
+    if add:
+        log_drops(found)
     # A row left due without a read keeps the window's start it owes, so a later run's window does not skip it.
     for rid, owed_from in owed.items():
         run("searches.py", "owe", str(rid), owed_from)
@@ -2266,6 +2369,10 @@ def collect():
     if LANGUAGE_LEFT:
         print("Remote Rocketship postings left out for a required language the records do not list: "
               + ", ".join(f"{k} {v}" for k, v in sorted(LANGUAGE_LEFT.items())))
+    if add:  # after every record of the run: pages are read here
+        said = left_texts(new, left, live=not opts.get("--from"))
+        if said:
+            print(said)
     searches_read = sum(1 for x in read if isinstance(x, tuple) and len(x) == 3)
     print(f"{len(new)} new postings from {searches_read} searches read by script"
           + (", added to the tracker" if add and new else "") + f"; window from {run_start:%Y-%m-%d %H:%M}")

@@ -43,6 +43,9 @@ Keys (default first):
                                              APPLY_MODE=review (what a folder from before 0.35.0 did)
     CALENDAR        auto | self              Claude books slots and keeps the calendar, or only records the date
     MAX_NEW_PER_RUN 30 | <n> | unlimited     postings one run's full fit check takes (0.89.0: the cheap stages see all)
+    PREP_ONLY_FROM  90 | <1-100> | off       from this share of the week's plan limit on (in percent) search, screening,
+                                             applying and tuning stop and interview preparation goes on (0.104.0,
+                                             run.py limit); off: never
     SESSION_MODEL   sonnet | opus | haiku | (empty)   the model new sub-sessions start with; empty: sonnet
                                              (an essays round always takes the main session's model)
     STUDY_MODEL     main | sonnet            the model a study or practice session starts with: the main session's,
@@ -79,6 +82,7 @@ KEYS = {
     "ASK_FIRST": (None, "send,free_text"),
     "CALENDAR": (("auto", "self"), "auto"),
     "MAX_NEW_PER_RUN": (None, "30"),
+    "PREP_ONLY_FROM": (None, "90"),
     "LONG_SHOTS_PER_DAY": (None, "0"),
     "WEAK_PER_DAY": (None, "0"),
     "SESSION_MODEL": (("sonnet", "opus", "haiku", ""), "sonnet"),
@@ -176,6 +180,9 @@ def problem(key, value):
     # Decimal digits only (0.89.0): isdigit() also takes a superscript such as "²", which int() refuses (a traceback).
     if key in ("LONG_SHOTS_PER_DAY", "WEAK_PER_DAY"):
         return None if value.isdecimal() else f"{key} is a number: got {value!r}"
+    if key == "PREP_ONLY_FROM":
+        return None if value == "off" or value.isdecimal() and 1 <= int(value) <= 100 else \
+            f"PREP_ONLY_FROM is a percent from 1 to 100, or off: got {value!r}"
     return None if value == "unlimited" or value.isdecimal() else \
         f"MAX_NEW_PER_RUN is a number or unlimited: got {value!r}"
 

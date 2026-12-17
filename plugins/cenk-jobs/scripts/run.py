@@ -134,6 +134,16 @@ python -I run.py wake <session id> <coordinator id|none> delivered|refused ["<wh
     handoffs/run-<YYYY-MM-DD>.md (a "log wake failed" line and done; the handoff check records it), one Questions
     page item for the person ("open your job-search coordinator"), and the fix: the scheduled task in the permission
     mode of the job-search sessions (a session in another mode holds or refuses a message). No lock, no run row.
+python -I run.py limit <session id> <percent>|none [go-on]
+    0.104.0: may a large step start, by the week's use of the plan (the app's "Weekly · all models", which only the
+    session can read: none when it cannot) and PREP_ONLY_FROM (choices.py; 90 without the key)? Below it: "go on: 37%
+    of the week used, below 90% (PREP_ONLY_FROM)". From it on, exit 1: "interview preparation only: 92% of the week
+    used, 90% or more (PREP_ONLY_FROM): no search, screening, applying or tuning; mail, hiring steps and records go
+    on", one problem of the open run (keyed: once a run, with the last figure). PREP_ONLY_FROM=off: "go on: no weekly
+    reserve (PREP_ONLY_FROM=off)". none: "go on: the week's use is not known". go-on (only on the person's word, for
+    one run): one usage row (step limit, ok) in the open run, whose later limit calls then say "go on: 92% of the week
+    used; the person lets this run go on", and the run's problem cleared; with no run open it holds for this call.
+    Example: run.py limit local_ab12 92.
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -159,6 +169,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cascade  # noqa: E402  (the fit check's stages: their line in the run's end)
+import choices  # noqa: E402  (PREP_ONLY_FROM: run.py limit)
 import cost  # noqa: E402  (the coordinator's transcript: its finder and its verdict)
 import jobstore  # noqa: E402  (layout_of: the archive runs on the new layout only)
 import jsenv  # noqa: E402
@@ -177,6 +188,8 @@ if __name__ == "__main__":
 HOW = {"by-hand": "by hand", "scheduled": "scheduled"}  # the word given: the note of the "run started" row
 RESULTS = ("ok", "failed", "stopped")
 WORDS = {"start": 3, "checks": 2, "turn": 2, "finish": 3}  # a command: how many words its call holds
+PERCENT = re.compile(r"(\d{1,3}(?:[.,]\d+)?) ?%?", re.ASCII)  # run.py limit: 92, 92%, 92.4
+LET = "limit"  # the usage row and the problem key of run.py limit
 WAIT, LOOK = 120, 5  # seconds run.py start waits for a main folder that is not there, and between two looks
 # The scheduled task's prompt (0.82.0): the app lets a scheduled run take a write action only when the task's text
 # asks for it, so the line names each one its session takes: since 0.99.0 the wake alone (the coordinator, a session
@@ -1099,6 +1112,44 @@ def calendar_checks(env, sid):
     clear_gone(env, "calendar", "calendar: ", keys)
 
 
+def limit(env, sid, used, let=False):
+    """run.py limit: 0 when a large step may start, 1 when only interview preparation goes on. used: the week's share
+    of the plan in percent, None when not known; let: the person lets this run go on past PREP_ONLY_FROM."""
+    from_ = choices.value(env, "PREP_ONLY_FROM")[0]
+    if from_ == "off":
+        print("go on: no weekly reserve (PREP_ONLY_FROM=off)")
+        return 0
+    if used is None:
+        print("go on: the week's use is not known")
+        return 0
+    if used < int(from_):
+        print(f"go on: {used:g}% of the week used, below {from_}% (PREP_ONLY_FROM)")
+        return 0
+    NOW["step"] = LET
+    try:
+        rows = usage_rows(env)[1]
+    except OSError as fault:
+        print(unreadable(fault))
+        rows = []
+    run = variants.open_run(rows)
+    given = run is not None and any(r.get("step") == LET and r.get("result") == "ok"
+                                    for r in rows[next(n for n, r in enumerate(rows) if r is run):])
+    if let or given:
+        if run is not None and not given:
+            logged(env, sid, LET, "ok", f"the person lets this run go on past {from_}%")
+            note_problem(env, LET, "", key=LET)
+        print(f"go on: {used:g}% of the week used; the person lets this run go on"
+              + ("" if run is not None else " (no run open: this call only)"))
+        return 0
+    what = f"{used:g}% of the week used, {from_}% or more (PREP_ONLY_FROM)"
+    print(f"interview preparation only: {what}: no search, screening, applying or tuning; mail, hiring steps and "
+          "records go on")
+    if run is not None:
+        note_problem(env, LET, f"{what}: search, screening, applying and tuning stopped",
+                     "say go on for this run, or choices.py set PREP_ONLY_FROM=<percent>|off", key=LET)
+    return 1
+
+
 def main():
     args = sys.argv[1:]
     env_arg = None
@@ -1145,6 +1196,10 @@ def main():
             and args[3] in ("delivered", "refused") and args[1] != args[2] \
             and not (args[2] == "none" and args[3] == "delivered"):
         sys.exit(wake(jsenv.load(env_arg, __file__), args[1], args[2], args[3], args[4] if len(args) == 5 else ""))
+    if args[:1] == ["limit"] and len(args) in (3, 4) and args[1] and not args[1].startswith("-") \
+            and (args[2] == "none" or PERCENT.fullmatch(args[2])) and args[3:] in ([], ["go-on"]):
+        used = None if args[2] == "none" else float(PERCENT.fullmatch(args[2])[1].replace(",", "."))
+        sys.exit(limit(jsenv.load(env_arg, __file__), args[1], used, len(args) == 4))
     if not args or WORDS.get(args[0]) != len(args) or not args[1] or args[1].startswith("-") \
             or (args[0] == "start" and args[2] not in HOW) or (args[0] == "finish" and args[2] not in RESULTS):
         sys.exit(cli.usage(__doc__, __file__))

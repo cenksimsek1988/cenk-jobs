@@ -693,8 +693,8 @@ def learning_fault(fact):
 
 
 def same_fact(a, b):
-    """Two facts are one when they differ only in case and spaces."""
-    return jsenv.low(" ".join(str(a).split())).casefold() == jsenv.low(" ".join(str(b).split())).casefold()
+    """Two facts are one when they differ only in case, accents and spaces (jsenv.plain)."""
+    return jsenv.plain(" ".join(str(a).split())) == jsenv.plain(" ".join(str(b).split()))
 
 
 def add_learning(rec, fact, source, today=None):

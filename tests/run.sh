@@ -7572,7 +7572,7 @@ elif part == "finish":
     assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
-    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held, wake",  # held: 0.88.0
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held, wake, limit",  # 0.104.0
              "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
              "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
@@ -46940,6 +46940,23 @@ for l1030 in old new; do
         faults rule_warning "$l1030"
     check "0.103.0 faults ($l1030) places: a place's name is never learned; one learned before is listed" \
         faults places "$l1030"
+done
+# 0.104.0 keep: every left-out posting and ad text, each step's result, the week's limit, the letters of a rule ---------
+KEEP_CASES=$(win "$HERE/keep_cases.py")
+keeps() { mkdir -p "$T/r1040-$1-$2"; "$PY" -I -B "$KEEP_CASES" "$S" "$T/r1040-$1-$2" "$1" "$2"; }
+check "0.104.0 keep own_lowering: a new .lower() in a script stops here: two texts are compared by jsenv.plain" \
+    keeps own_lowering old
+for l1040 in old new; do
+    check "0.104.0 keep ($l1040) left_out: one line a left-out posting, its first one, 90 days; none without --add" \
+        keeps left_out "$l1040"
+    check "0.104.0 keep ($l1040) texts: a left-out posting's ad text is kept, no file written over, 60 read a run" \
+        keeps texts "$l1040"
+    check "0.104.0 keep ($l1040) results: a held step waits, the next step passes it, a rejection fails it" \
+        keeps results "$l1040"
+    check "0.104.0 keep ($l1040) limit: preparation only from PREP_ONLY_FROM percent of the week, the person's word aside" \
+        keeps limit "$l1040"
+    check "0.104.0 keep ($l1040) rules_letters: title rules, learned words and places in any case, accents aside" \
+        keeps rules_letters "$l1040"
 done
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac

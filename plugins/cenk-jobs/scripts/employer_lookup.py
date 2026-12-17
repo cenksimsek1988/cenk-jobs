@@ -100,7 +100,7 @@ def ask(params):
 
 def plain(name):
     """The name as the employer check compares it: no web suffix, legal form, punctuation or part in brackets."""
-    whole = re.sub(r"\([^)]*\)", " ", SUFFIX.sub("", name.lower().strip()))
+    whole = re.sub(r"\([^)]*\)", " ", SUFFIX.sub("", jsenv.low(name).strip()))
     return " ".join(sorted(el.keys(whole), key=len, reverse=True)[:1]) or whole.strip()
 
 

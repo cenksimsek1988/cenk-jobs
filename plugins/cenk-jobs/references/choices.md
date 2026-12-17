@@ -74,7 +74,9 @@ week: not known yet."
    Each run has a start cost (1.7M to 4.7M W measured in long sessions; a fresh run less); fewer runs take more
    postings each, and some close in between. Default weekdays at 19:00.
 9. Postings per run: a number or `unlimited` (`MAX_NEW_PER_RUN`, default 30). Applications go high fits first, then
-   the newest.
+   the newest. The week's reserve: from `PREP_ONLY_FROM` percent of the plan's weekly limit on (default 90; `off`:
+   never) search, screening, applying and tuning stop, so the rest of the week stays for interview preparation; free
+   (one read of the app's usage a step). Example: `choices.py set PREP_ONLY_FROM=85`.
 10. The plan's share in the run report, opt-in: Claude Code gives it only to a status line script. On a yes,
     `statusline.py install` copies the script into the main folder and prints the `statusLine` setting; add it to
     the person's Claude Code settings after their yes to that change. An existing status line stays, with `--then`.

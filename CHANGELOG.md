@@ -6,6 +6,41 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.104.0] - 2026-12-17
+
+Every job read leaves what a later check of the rules and the fit check needs: its ad text, why it was left out, and
+how each hiring step ended. A reserve of the weekly plan limit for interviews, and the letters of a title rule.
+
+### Added
+
+- A posting left out at the list (a title rule, the row's terms or places, a board's level or language) keeps one line
+  in `drops.jsonl` beside the records: title, employer, place, rule, the word it matched, search, link, dates. It is
+  kept 90 days; the first line of a posting stands; a posting a search takes later loses its line. A line that cannot
+  be read goes, with one line: `drops.jsonl: 1 unreadable lines left out`.
+- The ad text of every new posting is kept in `postings/`, whatever comes of it (a repeat, an excluded employer, a
+  place dropped later): from the board's own answer, else read by `fetch_jd.py` at the end of the search, at most 60 a
+  run. A LinkedIn text only Chrome reads is counted, not read. Example:
+  `ad texts of left-out postings: 12 kept, 3 only Chrome reads`.
+- A held hiring step has a `result`: `waiting`, `passed` or `failed`. The next step makes it passed, a rejection fails
+  the last one, and one nobody can tell stays without. The person's word stands: `track.py step J7 set 1
+  result=passed`. The steps held before this version keep no result.
+- `PREP_ONLY_FROM` (default 90, also when not set; `off` turns it off): from this percent of the week's plan limit,
+  search, screening, applying and tuning stop, and only interview preparation goes on, reading the mail for invitations
+  and recording included. The session reads the figure before each large step and asks
+  `run.py limit <session id> <percent>|none`; an application begun is finished; with no figure the run goes on. The
+  person's "go on" counts for that run: `run.py limit <session id> 92 go-on`. Changed by saying so, or
+  `choices.py set PREP_ONLY_FROM=85`.
+
+### Fixed
+
+- A title rule, a learned word and a saved search's term match a title whatever its case, accents and Turkish i:
+  "gelistirici" matches "GELİŞTİRİCİ". A word of one or two letters, and a class of letters, match as written, so a
+  rule for "is" leaves "İş" alone. A learned word is one word in all its spellings, kept in the most frequent one.
+- An employer written with "ß" and with "ss" is one employer; two facts that differ only in accents are one;
+  `token_report.py --title` finds a session whatever the letters of its title.
+- A new comparison that lowers its texts by itself fails the tests (`tests/keep_cases.py own_lowering`).
+- `apply-ledger.jsonl` is git-ignored like the other records.
+
 ## [0.103.0] - 2026-12-17
 
 Seven faults found on 0.101.0, each fixed with its class, and place names kept out of the learned title rules.

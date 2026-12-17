@@ -21,8 +21,9 @@ folder>/job-search.env"`.
   role (the role the person is really in, as the title; the posting's fit into history);
   `PIPELINE`: step (add, done, cancel, not-held, answered, set), outcome. 0.88.0: `step <id> not-held <n>` (a past
   step that never took place; the newest of done, cancelled, not held stands), `answered <n> link|form|portal|mail`,
-  `add ... proposed=yes` with no date, `event=<id>`, `set <n> <key>=` (empty: the key out); a first step at an
-  employer with no full check prints it and adds Claude's to-do "full employer check before the step". From
+  `add ... proposed=yes` with no date, `event=<id>`, `set <n> <key>=` (empty: the key out),
+  `result=passed|failed|waiting` (0.104.0: RULES/hiring-steps.md); a first step at an employer with no full check
+  prints it and adds Claude's to-do "full employer check before the step". From
   0.68.0: queue --plan (the batch's pending jobs become to-apply), sent (`sent <id> cv=<variant> letter=<path|none>
   "<what was sent>"`: set submitted's row), signed-in (`signed-in "<site>"`: the login row signed-in, its waiting
   jobs back to the status they waited from, their to-dos naming the site gone).
@@ -98,7 +99,11 @@ folder>/job-search.env"`.
 - `collect_postings.py`: new postings from every due script search, without a model (`--out`, `--add`,
   `--linkedin`: the LinkedIn pages saved from Chrome). It prints counts by source and by reason left out, and
   every line to act on; `--list`: a line per posting too. Example: `left out 14: 9 title rule, 3 seen before, 2
-  other language`.
+  other language`. With `--add`, every new posting's text is kept in the postings folder whatever comes of the job
+  (0.104.0), a left-out one's too (`ad texts of left-out postings: 12 kept, 3 only Chrome reads`: those are not
+  read). A posting its title or place dropped before that has no job and no text: one line of `drops.jsonl` beside
+  the tracker, for 90 days. Example: `{"date": "2026-12-17", "title": "Solution Architect", "rule": "title rule",
+  "word": "Architect", ...}`.
 - `linkedin.py`: plan (the due LinkedIn searches' addresses for the reader agent: the signed-in search page with
   the row's `geoId` and its place as text; a row with no geo: `<id> | needs geo | <lookup address> | <place>`;
   the file the reader writes, `<row id>.hand.json`; `--done <n>`: the
@@ -207,9 +212,11 @@ folder>/job-search.env"`.
   holds back: a problem row and a Do now to-do or a Questions page item; `run.py held local_ab12 booking "send the
   slots" why="your yes first" job=J7`), wake (0.99.0, the scheduled task's session, its own id and the
   coordinator's: `delivered`, one row; `refused "<what the app said>"`, `handoffs/run-<date>.md`, a Questions page
-  item and the permission-mode fix). A script that fails, or takes over 300 seconds: `FAILED <script> <step>:
-  <line>`, and the others still run. A problem is one row a cause with every id; lines the last run logged
-  unchanged are one standing row ("5 standing warnings: ..."); every row has its fix.
+  item and the permission-mode fix), limit (0.104.0: may a large step start, by the week's plan use and
+  `PREP_ONLY_FROM`; exit 1: interview preparation only; RULES/run.md, "The week's plan limit"). A script that
+  fails, or takes over 300 seconds: `FAILED <script> <step>: <line>`, and the others still run. A problem is one row
+  a cause with every id; lines the last run logged unchanged are one standing row ("5 standing warnings: ..."); every
+  row has its fix.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
   the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).

@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cascade  # noqa: E402
@@ -613,6 +614,67 @@ def rule_text(value):
     return value
 
 
+def plain_rule(text):
+    """A title rule's expression for a title in plain letters (jsenv.plain): each word of three letters or more with
+    an accent as its plain one. What stays as written: a shorter word (a Turkish two-letter "is" with its cedilla is
+    no English "is"), a character class, an escape and a group's name. Example: "développeur|[äöü]" ->
+    "developpeur|[äöü]"."""
+    out, i = [], 0
+    while i < len(text):
+        c, start = text[i], i
+        if c == "\\":
+            i += 2
+        elif c == "[":
+            i += 2 if text[i + 1:i + 2] == "^" else 1
+            i += 2 if text[i:i + 1] == "\\" else 1  # the first member: a "]" there is one, an escape two letters
+            while i < len(text) and text[i] != "]":
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith(("(?P<", "(?P="), i):
+            i = text.find(">" if text[i + 3] == "<" else ")", i) + 1 or len(text)
+        elif c.isalpha():
+            while i < len(text) and (text[i].isalpha() or unicodedata.combining(text[i])):
+                i += 1
+            word = text[start:i]
+            if len(word) > 2 and not word.isascii():
+                # a letter that becomes two (the sharp s) stays one for a "?" or "*" after it
+                word = "".join(p if len(p) < 2 else f"(?:{p})" for p in map(jsenv.plain, word))
+            out.append(word)
+            continue
+        else:
+            i += 1
+        out.append(text[start:i])
+    return "".join(out)
+
+
+def plain_title(title):
+    """A title in plain letters for plain_rule's expression, by the same limit: a word of one or two letters with an
+    accent stays as written. Example: "KIDEMLİ Geliştirici" -> "kidemli gelistirici"."""
+    title = unicodedata.normalize("NFC", title).replace("i" + chr(0x307), "i")  # a lower i with a dot of its own
+    return re.sub(r"[^\W\d_]+", lambda m: jsenv.plain(m[0]) if len(m[0]) > 2 or m[0].isascii() else m[0], title)
+
+
+class TitleRule:
+    """A title rule as every script asks it (0.104.0): the person's regular expression, matched whatever the case and
+    the accents, on the title as written and then in plain letters. Example: the rule "geliştirici" matches
+    "GELİŞTİRİCİ" and "Gelistirici". The rule and the title stay as they are."""
+
+    def __init__(self, value):
+        text = rule_text(value)
+        self.written = re.compile(text, re.I)
+        plain = plain_rule(text)
+        try:
+            self.plain = self.written if plain == text else re.compile(plain, re.I)
+        except re.error:  # a rule its plain form breaks: the rule as written alone
+            self.plain = self.written
+
+    def search(self, title):
+        hit = self.written.search(title)
+        if hit or (title.isascii() and self.plain is self.written):
+            return hit
+        return self.plain.search(plain_title(title))
+
+
 def rule_ok(value):
     """True for a title rule's value as rule_text reads it: none, a text, or a list of texts and {"pattern"} entries."""
     if isinstance(value, list):
@@ -678,11 +740,12 @@ def has_pattern(raw, entry):
 
 def unlearn(raw, word, today, how):
     """Take a learned word's pattern out of "no" and mark it removed (never learned again); False when no such word
-    is learned and kept."""
-    entry = next((e for e in learned(raw) if e["word"] == word and not e.get("removed")), None)
+    is learned and kept. The word is the learned one whatever its case and accents (jsenv.plain)."""
+    entry = next((e for e in learned(raw)
+                  if jsenv.plain(e["word"]) == jsenv.plain(word) and not e.get("removed")), None)
     if entry is None:
         return False
-    pat = entry.get("pattern") or pattern(word)
+    pat = entry.get("pattern") or pattern(entry["word"])
 
     def without(text):
         for part in ("|" + pat, pat + "|", pat):
@@ -735,37 +798,41 @@ def learn(raw, rows, jobs, prep_of, today, also=(), places=()):
     whose words are never learned (searches.py refine: ROLE_TERMS, the record's roles and skills, the rows' terms
     before the run); places: the words of places (place_words), never learned either (0.103.0: a country's name is no
     kind of role, and the place check reads each posting's place). A job found before the window gives its row's grade
-    alone (no prep file opened)."""
+    alone (no prep file opened). Two spellings of a word count as one (jsenv.plain: "Geliştirici", "gelistirici"),
+    named as most titles write it (0.104.0)."""
     since = (today - datetime.timedelta(days=WINDOW)).isoformat()
     try:
-        need, no = (re.compile(rule_text(raw[k]), re.I) if raw and raw.get(k) and rule_text(raw[k]) else None
+        need, no = (TitleRule(raw[k]) if raw and raw.get(k) and rule_text(raw[k]) else None
                     for k in ("need", "no"))
     except (re.error, TypeError) as problem:
         raise Fault(f"the title rules: need or no is no regular expression ({problem}): searches.py rules names it")
-    known = {e["word"] for e in learned(raw)}
+    known = {jsenv.plain(e["word"]) for e in learned(raw)}
     gone = [e["word"] for e in learned(raw) if not e.get("removed") and not has_pattern(raw, e)]
-    own = {w for r in rows for t in live(r) for w in t.split()} | {w for t in also for w in key(t).split()}
+    own = {w for t in [*(t for r in rows for t in live(r)), *also] for w in jsenv.plain(t).split()}
     good, counts = set(), collections.defaultdict(collections.Counter)
+    written = collections.defaultdict(collections.Counter)  # a word's spellings
     for job in jobs:
         prep = prep_of(job) if "prep" in job or found_day(job) >= since or skip_day(job) >= since else {}
         title = jsenv.low(job.get("title") or prep.get("title") or "")
-        words = set(WORD.findall(title))
+        words = {jsenv.plain(w): w for w in WORD.findall(title)}
         if outcome(job, prep) in GOOD:
-            good |= words
+            good |= words.keys()
             continue
         if not skip_code(job, prep) or skip_day(job) < since:
             continue
+        for w, spelled in words.items():
+            written[w][spelled] += 1
         for kind in set(gap_kinds(prep, job)) & set(RULE_KINDS):
             for w in words:
                 counts[w][kind] += 1
     out = []
     for w, by_kind in counts.items():
         kind, n = by_kind.most_common(1)[0]
-        if n < RULE_MIN or w in good or w in own or w in STOP or w in known or len(w) < 2 \
-                or jsenv.plain(w) in places \
-                or (need and need.search(w)) or (no and no.search(w)):
+        word = written[w].most_common(1)[0][0]
+        if n < RULE_MIN or w in good or w in own or w in STOP or w in known or len(w) < 2 or w in places \
+                or (need and need.search(word)) or (no and no.search(word)):
             continue
-        out.append((w, kind, n))
+        out.append((word, kind, n))
     out.sort(key=lambda x: (-x[2], x[0]))
     return out[:RULES_A_RUN], gone
 

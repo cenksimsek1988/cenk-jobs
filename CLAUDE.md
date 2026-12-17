@@ -49,7 +49,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   `employer.py merge --from-checks`, both run here, never from a job-search session.
 - `release.py`: builds `dist/cenk-jobs.plugin` from HEAD; `dist/` is git-ignored.
 - `.gitignore` ignores the person's record names anywhere (`career.json`, `targets.json`, `pipeline.json`,
-  `logins.json`, `employer-checks.json`, `offers.json`): a template or schema takes another name. Example: `pipeline.schema.json`.
+  `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `apply-ledger.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
 - `CHANGELOG.md`.
 
 ## Every change

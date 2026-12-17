@@ -143,6 +143,9 @@ you asked for. `profilelib.py list` shows them all; `profilelib.py full --common
 | `contact.email`, `phone`, `teams`, `whatsapp`, `linkedin` | your profile's own | a work address in the job-search folder only (`--here`) |
 
 In `job-search.env`, `CHROME_PROFILE` names the Chrome profile your job search uses, when you have more than one.
+`PREP_ONLY_FROM` keeps a reserve of your Claude plan's weekly limit for interviews: from that percent of the week's use
+(90 when not set), search, screening, applying and tuning stop, and only interview preparation goes on. Change it by
+saying so (`PREP_ONLY_FROM=85`, or `off`); "go on anyway" lets one run go on.
 
 ## Employer rules and the shared blacklist
 
@@ -240,6 +243,7 @@ Main commands (S = this skill's scripts folder, run from your job-search folder 
   python -I S/track.py sync <journal.jsonl> [...]    merge a screen-and-prepare run into the tracker
   python -I S/employer.py check "<name>" [...]       what is known about an employer, and the verdict by your rules
   python -I S/employer.py decide "<name>" <exclude|allow> [<category>]
+  python -I S/run.py limit <session id> <percent>|none [go-on]   may this run still search and apply this week
   python -I S/usage.py log <step> <ok|failed|stopped> ["<note>"]
   python -I S/usage.py due | report | mark-drafted   the weekly usage report (only with USAGE_SHARING=yes)
   python -I S/usage.py stats                         jobs turned down by your employer rules (for you; sends nothing)

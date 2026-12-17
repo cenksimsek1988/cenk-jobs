@@ -22,6 +22,10 @@ open, or the position (role, posting, vacancy, job) closed, cancelled, withdrawn
   pages read. `track.py step <id> add ... kind=<kind>`; with no `kind=` the step takes it from its name once and
   prints it. Example: `J1 step 2: Online assessment (test), 2026-12-22`; "Coffee" is `other`: set it with `step set
   <n> kind=`.
+- Each held step has a result (0.104.0): `waiting` once it is done, `passed` when a next step is added, `failed` (the
+  last held one) on a rejection; the script writes it and says so. A mail or the person says it and no next step came:
+  `track.py step <id> set <n> result=passed`. No result: not known, never guessed. Example: `J1 step 1 Phone call:
+  passed`.
 
 ## Calendar
 

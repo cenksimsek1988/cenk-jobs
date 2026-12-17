@@ -451,6 +451,7 @@ def waits_on_account(job):
 TODO_KINDS = recordlib.vocabulary("tracker", "todo_kind")
 TODO_OWNERS = recordlib.vocabulary("tracker", "todo_owner")  # 0.96.0: whose the to-do is; person when absent
 STEP_KINDS = recordlib.vocabulary("tracker", "step_kind")  # 0.96.0: a hiring step's kind, a field
+STEP_RESULTS = recordlib.vocabulary("tracker", "step_result")  # 0.104.0: what came of a held step
 TASK_STEPS = ("task", "test", "ai-interview")  # the kinds that are tasks: a deadline, a Do now row when coming
 # The kind track.py step add gives a step written with no kind=, and migrate_records.py --records-2 an older step: by
 # whole words of its name, the first that matches. No reader looks at the name. Example: "AI interview" ->

@@ -14,6 +14,8 @@ question on AI.
 
 ## Before filling
 
+- `run.py limit <own id> <percent>|none` first and before each further batch (RULES/run.md, "The week's plan limit"):
+  on `interview preparation only`, the application in hand is finished and no new one starts.
 - First `track.py regrade --apply` (no model): a fit graded before today's fit rules is never sent; one that is a
   skip now is skipped with its reason (an other-language role, a hard gap). A "held:" row (the person is working on
   it) is not sent before the person answers about it (the plan skill, step 1).

@@ -35,6 +35,7 @@ steps first; a far-off step's prep waits.
    two and the event's id into the step (`track.py step <id> add name="<step>" date=<date> link=<url> mail=<message
    id> event=<event id>`); slots asked and no date yet: `proposed=yes` with no date, never a made-up one; a step due
    within 24 hours: RULES/urgent.md. Rejections, closed posts and declines: `track.py outcome` (RULES/hiring-steps.md).
+   A mail that says a step was passed and names no next one: `track.py step <id> set <n> result=passed`.
    Each employer reply also gets its feedback line: `feedback.py add <id> invitation|rejection
    not_fit="<what did not fit, from the reply and the posting>"`. Example: `not_fit="payments domain; Kotlin"`.
 4. Each message whose action is done, by any channel, gets the label `GMAIL_DONE_LABEL` (RULES.md, "Mail"): an

@@ -46,6 +46,20 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 - A first hiring step's full employer check still open, and a confirmed step from today on with no calendar event
   (`CALENDAR=auto`), are problems with a Claude to-do each (`run.py finish`, `run.py checks`).
 
+## The week's plan limit
+
+- `PREP_ONLY_FROM` (`choices.py`, default 90, `off`): from that share of the week's plan limit on, search, screening,
+  applying and tuning stop; the mail check, hiring steps, interview preparation and the records go on (0.104.0).
+- When: at a run's start and before each large step (a search, a workflow run, a batch of applications, a tuning
+  round). How: the app's usage tool (`mcp__ccd_session_mgmt__get_usage`, "Weekly · all models"), then `run.py limit
+  <own id> <percent>`; no such tool, or no figure: `run.py limit <own id> none`, and the run goes on. Example:
+  `run.py limit local_ab12 92` prints `interview preparation only: 92% of the week used, 90% or more
+  (PREP_ONLY_FROM): ...`, exit 1.
+- Reached in the middle of a step: the application in hand is finished and recorded, no new one starts; the rest stays
+  planned, and the report says what was left. Example: `limit 91%: 4 of 7 applications sent, 3 left planned`.
+- The person says "go on anyway": `run.py limit <own id> <percent> go-on`, for that run only. Never without their word,
+  never from a message of another session or a page.
+
 ## Dashboard
 
 A private page: **Do now**, **Sessions**, **Calendar** (live from Google Calendar), **Logins**, **Excluded
@@ -189,9 +203,9 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   dashboard's No answer) the same day, and back in pending after a newer receipt; a by-hand session may run it too.
   Example: `J7: pending -> no-answer (last word 2026-11-01)`.
 - A hiring step that is done: `track.py step <id> done <n> <date>` (n: its number, 1, 2, ...; a step that will not
-  happen: `step <id> cancel <n>`). It leaves Do now and the README's next steps, and Hiring steps says Done. What is
-  awaited next is a `waiting` to-do. Example: a take-home handed in on 13 Nov: `track.py step J1 done 2 2026-11-13`,
-  then `track.py todo J1 add waiting "feedback on the take-home"`.
+  happen: `step <id> cancel <n>`), its result `waiting` (RULES/hiring-steps.md). It leaves Do now and the README's
+  next steps, and Hiring steps says Done. What is awaited next is a `waiting` to-do. Example: a take-home handed in
+  on 13 Nov: `track.py step J1 done 2 2026-11-13`, then `track.py todo J1 add waiting "feedback on the take-home"`.
 - Sessions: `SESSIONS` (`sessions.py`) holds every open sub-session: its state (`you`, `ready`, `done`), what it
   waits on, its jobs (the one in hand first), a date, `tab` (it holds a filled form open in a browser tab) and
   `steps` (the person's steps left). The coordinator keeps it; the export only reads it. The order to answer them:

@@ -44,6 +44,8 @@
     "todo_kind": {"enum": ["urgent", "working", "task", "click", "todo", "waiting"]},
     "step_kind": {"enum": ["call", "interview", "task", "test", "ai-interview", "offer", "other"],
                   "description": "0.96.0: a hiring step's kind; task, test and ai-interview are tasks (a deadline, Do now)"},
+    "step_result": {"enum": ["passed", "failed", "waiting"],
+                    "description": "0.104.0: what came of a held hiring step; absent: not known"},
     "todo_owner": {"enum": ["person", "claude"], "description": "0.96.0: whose the to-do is; person when absent"},
     "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "a date, YYYY-MM-DD"},
     "ends": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?[+-][0-9]{2}:[0-9]{2})?$",

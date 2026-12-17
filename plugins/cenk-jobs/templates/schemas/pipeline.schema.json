@@ -37,6 +37,7 @@
       "properties": {
         "name": {"type": "string"},
         "kind": {"$ref": "tracker.schema.json#/$defs/step_kind"},
+        "result": {"$ref": "tracker.schema.json#/$defs/step_result"},
         "date": {"$ref": "#/$defs/day"},
         "time": {"type": "string"},
         "due": {"$ref": "#/$defs/day"},

@@ -63,7 +63,8 @@ report here (`../../references/standing-sessions.md`, read before a wake and at 
    jobs they free go on in this run and the page shows them done; act on each "act on" line; bring up every
    "Discuss" in the chat.
 8. The pieces of the day, one sub-session each ("Pieces"; search and apply to the standing sessions), in this
-   order: search, plan, apply in the apply order (RULES.md), prep for the nearest steps.
+   order: search, plan, apply in the apply order (RULES.md), prep for the nearest steps. Before search, plan and
+   apply: `run.py limit` (RULES/run.md, "The week's plan limit"); on `interview preparation only`, only prep.
 9. `build_app_folders.py` and the pages' refresh, with the run's new questions
    (RULES/run.md, "Dashboard"): each `check:` line fixed, or named in the report.
 10. The run's own Chrome tabs closed, except held `>>>` tabs (`../../references/chrome.md`, "Tabs"); the deadline
