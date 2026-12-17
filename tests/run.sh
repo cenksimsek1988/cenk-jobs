@@ -47045,6 +47045,14 @@ for l1070 in old new; do
 done
 check "0.107.0 docs: tools.md names the stops of ungraded <n>" \
     grep -q "counted by stop: employer, place, place unclear, other language, language" "$S/../RULES/tools.md"
+
+# 0.108.0: an ad mostly written in a language the records lack is left out of the grading sample -------------------
+for l1080 in old new; do
+    check "0.108.0 ($l1080) written: ungraded <n> leaves out an ad mostly written in a language the records lack" \
+        evals written "$l1080"
+done
+check "0.108.0 docs: tools.md names the ad's own language" \
+    grep -q "an ad mostly written in a language the records lack" "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

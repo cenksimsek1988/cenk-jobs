@@ -158,6 +158,7 @@ other titles|drop:Drop that title"; questions.py's act-on line). "titles": searc
 A text file saved earlier is never written over (a shorter one saved before stays).
 Add --env <job-search.env> anywhere to pick the env file.
 """
+import collections
 import datetime
 import email.utils
 import hashlib
@@ -675,11 +676,71 @@ def asked_languages(text):
     return out
 
 
+# The language an ad is mostly written in (0.108.0, evaluate.py ungraded's sample; seen 18 Dec: an ad in Spanish
+# names no language it asks). AD_WORDS: each language's frequent short words, accents dropped (jsenv.plain); a word
+# in two lists counts for neither (AD_WORD). A sentence is in the language with the most of its words, a tie in none;
+# the ad is in one when the sentences in it hold AD_MIN_WORDS words or more and AD_SHARE of the words of all sentences
+# in a language. Norwegian and Danish share most short words: an ad in either is seldom named. Hand-written: the
+# scripts need no install, and each detector found (lingua, ELD, langdetect, py3langid) needs one. Example: a Spanish
+# ad of 90 words -> "spanish"; an English ad with one German line -> "english"; two thirds Spanish, one third English
+# -> none.
+AD_WORDS = {
+    "english": "the of and to in is you that it for on with as are be this your we have or at by from will our an "
+               "can all who what about their they do no per",
+    "german": "und der die das in zu den von mit ist fur auf im dem nicht ein eine einen sich auch es an als wir sie "
+              "du dich dir dein deine bei oder werden wird sind uber unser unsere ihre ihr",
+    "spanish": "de la que el en y a te los se del las un por con no una su para es al lo como mas pero sus le ya o "
+               "este esta nuestro nuestra nuestros tambien muy donde cuando buscamos ofrecemos trabajo equipo",
+    "french": "de la le et les des en du un une est que pour dans qui pas par sur au aux avec ce cette nous vous "
+              "votre notre nos vos sont etre il plus",
+    "italian": "di e il la che in a per un una del della delle dei degli gli nel nella con non si da al lo le sono "
+               "alla anche piu nostro nostra essere ed questo questa su",
+    "portuguese": "de a o que e do da em um para com nao uma os no se na por mais as dos das como mas ao ele sua seu "
+                  "nos ser voce nosso nossa sao muito tambem",
+    "dutch": "de en van het een in is dat op te met voor zijn die niet aan er je als bij ook of naar wij we ons onze "
+             "jouw jij hebben wordt worden",
+    "polish": "i w z na sie do nie to jest a o ze dla jak po od przez czy lub sa oraz nasz nasza naszego naszej "
+              "ktory ktora ktore byc takze bedzie jako ale oferujemy wymagania doswiadczenie pracy zespole",
+    "swedish": "och i att det som en pa ar av for med till den har inte om ett vi du kan sig vara eller hos din dig "
+               "oss vill",
+    "norwegian": "og i er det som en pa for av med til den har ikke om et vi du kan seg vare eller hos din deg oss "
+                 "vil skal",
+    "danish": "og i er det som en at pa for af med til den har ikke om et vi du kan sig vare eller hos din dig os "
+              "vil skal",
+    "finnish": "ja on ei etta se olla tai kanssa sinun meidan myos kuin joka jossa ole voi tama hyvin",
+    "czech": "a v se na je z ze do to s k o pro jsou jsme nebo take pri ktery ktera ktere byt jako ale bude",
+    "hungarian": "a az es hogy nem egy van is meg de ha csak mint vagy ez azt ami aki kell lesz mar szamara "
+                 "valamint vagyunk",
+    "romanian": "si in de la cu pe a o un este care pentru nu sa din ce mai sunt fi al ale sau ca prin noastra "
+                "nostru",
+    "turkish": "ve az bir bu ile icin olarak da de olan en cok gibi daha veya ya ise sahip olmak ilgili uzere kadar "
+               "sonra",
+}
+AD_SEEN = collections.Counter(w for words in AD_WORDS.values() for w in set(words.split()))
+AD_WORD = {w: name for name, words in AD_WORDS.items() for w in words.split() if AD_SEEN[w] == 1}
+AD_MIN_WORDS, AD_SHARE = 40, 0.75
+AD_SENTENCE = re.compile(r"[.!?;:\n]")
+
+
+def ad_language(text):
+    """The language an ad's text is mostly written in, by its English name (language_words), or "" for a short or a
+    mixed text. Example: a Spanish ad -> "spanish"; an English ad with one German line -> "english"."""
+    words = collections.Counter()
+    for part in AD_SENTENCE.split(jsenv.plain(text or "")):
+        tokens = re.findall(r"[a-z]+", part)
+        top = collections.Counter(AD_WORD[w] for w in tokens if w in AD_WORD).most_common(2)
+        if top and (len(top) == 1 or top[0][1] > top[1][1]):
+            words[top[0][0]] += len(tokens)
+    name, count = (words.most_common(1) or [("", 0)])[0]
+    return name if count >= AD_MIN_WORDS and count >= AD_SHARE * sum(words.values()) else ""
+
+
 def language_asked_out(text):
     """Why an ad's text asks a language the records do not list (known_languages), or "": a hard gap the fit check
-    stops on. With no language recorded, "" (language_ok's rule). Example: "Fluent German (C1)" for a record of
-    English and Italian -> "a required language the records do not list: german"."""
-    asked = asked_languages(text)
+    stops on. The language the ad is mostly written in is asked too (ad_language, 0.108.0). With no language
+    recorded, "" (language_ok's rule). Example: "Fluent German (C1)" for a record of English and Italian -> "a
+    required language the records do not list: german"; an ad in Spanish -> "...: spanish"."""
+    asked = asked_languages(text) | ({ad_language(text)} - {""})
     known = known_languages() if asked else set()
     missing = sorted(x for x in asked if known and x not in known)
     return "a required language the records do not list: " + ", ".join(missing) if missing else ""

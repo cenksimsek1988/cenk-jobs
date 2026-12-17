@@ -35,7 +35,8 @@ python -I evaluate.py ungraded [<n>] [--seed <n>]
     the jobs no fit check judged: how many, how many with a kept text, how many today's title rules drop, by rule;
     with <n>, n of those with a kept text for a fit check, an id a line in a shuffled order, no rule shown, never one
     a fit check stops on before it reads the ad (0.107.0: an excluded employer, a place outside the person's or
-    unclear, a title naming only another language, a language the text asks that the records lack), counted by stop;
+    unclear, a title naming only another language, a language the text asks or is mostly written in, 0.108.0, that
+    the records lack), counted by stop;
     a title rule's drop stays in: the sample judges the title rules. Then what the fit checks in regrades.jsonl gave
     them: graded, good, and good among those today's title rules drop.
     Example: ungraded 900, with a kept text 120, dropped by today's title rules 300 (no 280, team lead 20); left out,
@@ -215,10 +216,11 @@ def early_stops(env, rows, texts):
     whose every job was skipped for its place, so it measured no fit check), by the search's own cheap stages, in
     STOPS's order: an employer the records exclude (stage a), a place outside the person's (stage b, place_verdict,
     on the kept text too; "place unclear": neither in nor out, which a model stage reads before any fit check), a title
-    naming only another language (choices.other_language) and a language the kept text asks that the records do not
-    list (collect_postings.language_asked_out). Pay has no such stop: the posted pay is in the ad alone. A file a stop
-    needs that cannot be read (the employer checks, the master record's search scope, the fit settings) turns that
-    stop off, with one line on stderr. rows: {id: job}; texts: {id: its kept file}."""
+    naming only another language (choices.other_language) and a language the kept text asks, or is mostly written in
+    (0.108.0), that the records do not list (collect_postings.language_asked_out). Pay has no such stop: the posted
+    pay is in the ad alone. A file a stop needs that cannot be read (the employer checks, the master record's search
+    scope, the fit settings) turns that stop off, with one line on stderr. rows: {id: job}; texts: {id: its kept
+    file}."""
     import choices
     import collect_postings as cp
     # The stages read the person's records, places and languages through collect_postings' globals, as in a search

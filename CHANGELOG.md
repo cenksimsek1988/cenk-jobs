@@ -6,6 +6,21 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.108.0] - 2026-12-18
+
+A grading sample leaves out an ad written in a language the person lacks.
+
+### Fixed
+
+- `evaluate.py ungraded <n>` counts an ad mostly written in a language the records do not list under the stop
+  `language`, though no line in it asks for one. Seen 18 Dec 2026: a sample picked an ad written in a language the
+  records lack. `collect_postings.ad_language`: each sentence is in the language with the most of its frequent
+  short words (a word two languages share counts for neither; a tie names none), and the ad is in one language when
+  its sentences hold 40 words or more and 3/4 of the words in sentences with a language. Example: an ad in Spanish,
+  German, Turkish, Italian, Polish or Portuguese names its language; an English ad with one German line names
+  English; two thirds Spanish and a third English names none. Norwegian and Danish share most short words: an ad in
+  either is seldom named. The search does not use it.
+
 ## [0.107.0] - 2026-12-17
 
 A grading sample of the jobs no fit check judged holds only jobs a fit check reads in full.

@@ -297,6 +297,81 @@ def early():
     assert got == asked, {t: g for t, g in got.items() if g != asked[t]}
 
 
+# Made-up ads with no place in them (0.108.0), so that only the language stop can leave them out.
+ADS = {"spanish": "Acme busca un desarrollador backend para su equipo. Trabajarás con Java y Spring Boot en un entorno "
+                  "remoto desde cualquier lugar. Buscamos una persona con experiencia en el diseño de APIs y en la "
+                  "gestión de bases de datos. Ofrecemos un salario competitivo, horario flexible y formación continua. "
+                  "Los candidatos deben tener al menos cinco años de experiencia y conocimientos de Kubernetes. Si te "
+                  "interesa este puesto, envía tu currículum y nos pondremos en contacto contigo lo antes posible. "
+                  "También valoramos la experiencia con Kafka y las metodologías ágiles.",
+       "german": "Acme sucht einen Backend-Entwickler für unser Team. Du arbeitest mit Java und Spring Boot und bist "
+                 "für die Entwicklung unserer Dienste verantwortlich. Wir bieten dir ein flexibles Arbeitsumfeld, ein "
+                 "attraktives Gehalt und die Möglichkeit, im Homeoffice zu arbeiten. Du hast mindestens fünf Jahre "
+                 "Erfahrung in der Softwareentwicklung und bringst Kenntnisse in Kubernetes mit. Außerdem arbeitest du "
+                 "eng mit dem Produktteam zusammen und unterstützt die Kollegen bei der Planung. Wenn du Interesse "
+                 "hast, freuen wir uns auf deine Bewerbung über unser Portal.",
+       "turkish": "Acme, ofisimizde çalışacak bir backend geliştirici arıyor. Java ve Spring Boot ile servisler "
+                  "geliştirecek ve bu servisleri Kubernetes üzerinde yöneteceksiniz. Adayların en az beş yıl yazılım "
+                  "geliştirme deneyimine sahip olması ve takım çalışmasına yatkın olması beklenmektedir. Ekibimiz için "
+                  "PostgreSQL ve Kafka bilgisi olan, yeni teknolojileri öğrenmeye istekli bir çalışma arkadaşı "
+                  "arıyoruz. Esnek çalışma saatleri, özel sağlık sigortası ve eğitim desteği sunuyoruz. Bu pozisyon "
+                  "için başvurularınızı web sitemiz üzerinden yapabilirsiniz.",
+       "italian": "Acme cerca uno sviluppatore backend per il proprio team. Il candidato si occuperà dello sviluppo di "
+                  "servizi in Java e Spring Boot e della gestione delle basi di dati. Offriamo un contratto a tempo "
+                  "indeterminato, la possibilità di lavorare da remoto e un ambiente giovane e dinamico. Sono richiesti "
+                  "almeno cinque anni di esperienza nello sviluppo software e la conoscenza di Kubernetes. Il lavoro si "
+                  "svolge in collaborazione con il team di prodotto e con gli altri sviluppatori dell'azienda. Inviare "
+                  "il proprio curriculum tramite il nostro sito.",
+       "polish": "Acme poszukuje programisty backend do naszego zespołu. Będziesz odpowiedzialny za rozwój usług w "
+                 "Javie i Spring Boot oraz za utrzymanie systemów na Kubernetes. Oferujemy umowę o pracę, elastyczne "
+                 "godziny pracy oraz możliwość pracy zdalnej. Wymagania: co najmniej pięć lat doświadczenia w "
+                 "programowaniu, znajomość baz danych oraz umiejętność pracy w zespole. Mile widziana jest znajomość "
+                 "Kafka i metodyk zwinnych. Jeśli jesteś zainteresowany, prześlij nam swoje CV przez nasz formularz, a "
+                 "skontaktujemy się z wybranymi kandydatami.",
+       "portuguese": "A Acme procura um desenvolvedor backend para a sua equipa. Você vai trabalhar com Java e Spring "
+                     "Boot num ambiente remoto e será responsável pelos serviços da empresa. Oferecemos um salário "
+                     "competitivo, horário flexível e formação contínua. Os candidatos devem ter pelo menos cinco anos "
+                     "de experiência e conhecimentos de Kubernetes. Não é necessário saber Kafka, mas é uma vantagem."}
+LINES = {"german": "Gute Deutschkenntnisse sind von Vorteil und wir freuen uns auf dich.",
+         "spanish": "Ubicación: remoto. ¡Te esperamos!",
+         "italian": "Sede di lavoro: con la possibilità di lavorare da remoto per il team.",
+         "turkish": "Bu pozisyon için ofisimizde çalışacak bir arkadaş arıyoruz."}
+
+
+def written():
+    """evaluate.py ungraded <n> (0.108.0): an ad mostly written in a language the records lack is left out as
+    "language", though no line in it asks one; an English ad with a line in another language, an ad two thirds in
+    one language and a third in English, and one in a language the records list stay in. collect_postings.ad_language
+    names the language of made-up ads in six languages, English with a line or a few words in four others, none for
+    a short or a mixed text; every language collect_postings names has words of its own."""
+    rows = [job("P1", "Backend Developer", "skipped", text=ADS["spanish"]),
+            job("P2", "Backend Developer", "skipped", text=ADS["turkish"]),
+            job("K1", "Backend Developer", "skipped", text=AD + " " + LINES["german"]),
+            job("K2", "Backend Developer", "skipped", text=ADS["italian"]),
+            job("K3", "Backend Developer", "skipped", text=ADS["spanish"] + " " + AD)]
+    home = home_of([("Acme", row) for row in rows], extra="PLACES=Rome, Italy\n")
+    write(home, "apply/fit-settings.json", {"work_languages": ["Java"]})
+    write(home, "career-records/career.json", {"meta": {"name": "Jane Doe"}, "facts": [], "form_answers": {},
+                                                "languages": ["English", "Italiano"]})
+    before = tree(home)
+    out = ok(home, "evaluate.py", "ungraded", "9").splitlines()
+    assert out[1:3] == [LEFT + "2 (language 2)", "sample 3 of 3"] and sorted(out[3:]) == ["K1", "K2", "K3"], out
+    assert tree(home) == before, "evaluate.py ungraded wrote"
+    import collect_postings as cp
+    want = {name: name for name in ADS}
+    want.update({"english": "english", "short": "", "empty": ""})
+    texts = dict(ADS, english=AD, short="Desarrollador Java, remoto.", empty="")
+    for name, line in LINES.items():
+        want["english + " + name], texts["english + " + name] = "english", AD + " " + line
+        want[name + " + english"], texts[name + " + english"] = "", ADS[name] + " " + AD  # two thirds and a third
+    want["spanish + an english line"] = "spanish"
+    texts["spanish + an english line"] = ADS["spanish"] + " Please apply in English or Spanish."
+    got = {name: cp.ad_language(text) for name, text in texts.items()}
+    assert got == want, {n: g for n, g in got.items() if g != want[n]}
+    assert set(cp.AD_WORDS) == set(cp.CODES.values()), "a language with no words, or words of no language"
+    assert all(name in cp.AD_WORD.values() for name in cp.AD_WORDS), "a language with no words of its own"
+
+
 DATA = [[1, 2, 3, 3, 2, 1, 4, 1, 2, 0, 0, 0],  # Krippendorff's example (2011): 4 coders, 12 units, 0 for none
         [1, 2, 3, 3, 2, 2, 4, 1, 2, 5, 0, 3],
         [0, 3, 3, 3, 2, 3, 4, 2, 2, 5, 1, 0],
