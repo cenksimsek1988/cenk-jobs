@@ -658,6 +658,68 @@ def bench():
                                                "rows of another shape: 14 (TypeError 14)"], got.getvalue()
 
 
+PARSE_AD = ("Acme builds planning software for hospitals in nine countries and employs four hundred people across "
+            "Europe.\n\nRequirements:\n- 5+ years of experience with Java and Spring Boot\n- Solid knowledge of "
+            "PostgreSQL and Kafka\n- Fluent English, German is a plus\n\nNice to have:\n- Experience with Kubernetes"
+            "\n\nWhat we offer:\n- Thirty days of holiday and a yearly learning budget for every engineer on the "
+            "team, and team spirit.\n")
+
+
+def parsing():
+    """fitparse.py show (0.112.0): an ad's requirement rows, the title's first, each with its place, years asked and
+    the lexicon's terms; a trailing plus clause its own nice row; the offer left out. fitbench.py parse: the stored
+    rows found in the parsed ones (a row holding 60% of a stored row's words), the place and years the same, the
+    stored rows naming no known term; a job with no kept text counted apart; nothing written; a wrong call refused.
+    Folds: P1 1, P2 0, P3 3, P4 4."""
+    def rows_of(*rows):
+        return [{"text": t, "place": place, "level": "hands_on", **({"years_asked": y} if y else {})}
+                for t, place, y in rows]
+    p1 = rows_of(("5+ years of Java and Spring Boot", "must_years", 5), ("PostgreSQL", "must", 0),
+                 ("Kubernetes", "must", 0), ("German", "nice", 0), ("Three years of Rust", "must_years", 3),
+                 ("Team spirit", "nice", 0))  # found 4: Kubernetes a plus in the ad; Rust and team spirit not asked
+    p4 = rows_of(("3 years of Python", "must_years", 2))  # found, its years not the ad's
+    ad4 = ("Initech makes the invoicing suite that accountants open first thing every morning, and it is hiring "
+           "for its platform team in Rome, where the whole team sits together three days a week.\n\nRequirements:"
+           "\n- 3 years of Python\n- Docker\n\nWhat we offer:\n- A transport pass, flexible hours and two "
+           "volunteering days a year.\n")
+    rows = [job("P1", "Senior Backend Engineer (Java)", "submitted", text=PARSE_AD, prep={"requirements": p1}),
+            job("P2", "Backend Developer", "submitted", prep={"requirements": p4}),  # no kept text
+            job("P3", "Backend Developer", "submitted", text=PARSE_AD, prep={"requirements": []}),  # no stored rows
+            job("P4", "Python Developer", "submitted", text=ad4, prep={"requirements": p4})]
+    home = home_of([("Acme", row) for row in rows])
+    out = ok(home, "fitparse.py", "show", os.path.join(home, "apply", "postings", "P1.md"), "--title",
+             "Senior Backend Engineer (Java)").splitlines()
+    assert out == ["title | 0 | java | Senior Backend Engineer (Java)",
+                   "must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot",
+                   "must | 0 | postgresql, kafka | Solid knowledge of PostgreSQL and Kafka",
+                   "must | 0 | language english | Fluent English", "nice | 0 |  | German is a plus",
+                   "nice | 0 | kubernetes | Experience with Kubernetes"], out
+    before = tree(home)
+    out = ok(home, "fitbench.py", "parse", "--folds", "all").splitlines()
+    assert out == ["fitparse against the stored rows, folds all: 2 jobs with stored rows and a kept text (no text 1); "
+                   "rows stored 7, parsed 7",
+                   "found 5 of 7 (71%) stored rows; parsed rows that find one 5 of 7 (71%); jobs with every row found "
+                   "1 of 2 (50%)",
+                   "place the same, of the rows found: must_years 2 of 2 (100%); must 1 of 2 (50%); nice 1 of 1 (100%)",
+                   "years the same, of the must_years rows found: 1 of 2 (50%)",
+                   "stored rows naming no term or domain of the lexicon: 2 of 7 (29%)"], out  # German, team spirit
+    assert ok(home, "fitbench.py", "parse").splitlines()[0].startswith(
+        "fitparse against the stored rows, folds 1-4: 2 jobs with stored rows and a kept text (no text 0)"), \
+        "fold 0 (P2) was not left out"
+    assert ok(home, "fitbench.py", "parse", "--folds", "0").splitlines() == [
+        "fitparse against the stored rows, folds 0: 0 jobs with stored rows and a kept text (no text 1); rows stored "
+        "0, parsed 0"]
+    assert tree(home) == before, "a read-only command wrote"
+    for bad in (("parse", "--scorer", "stored"), ("parse", "--settings", os.path.join(home, "apply", "targets.json")),
+                ("parse", "x"), ("parse", "--folds", "7")):
+        refused(home, "fitbench.py", *bad)
+    for bad in (("show",), ("show", os.path.join(home, "none.md")), ("show", "--title"), ("read", "x")):
+        refused(home, "fitparse.py", *bad)
+    import fitparse  # a heading's text after its colon, cut as written: three sharp s read as six letters
+    line = "Anforderungen: Gro\u00dfes Interesse, Spa\u00df und Flei\u00df"
+    assert fitparse.items(line + "\n") == [("must", line.split(": ", 1)[1])], fitparse.items(line)
+
+
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
     globals()[oc.CASE]()

@@ -23,6 +23,13 @@ python -I fitbench.py run [--scorer replay|stored] [--settings <fit settings fil
     Example: fitbench replay, folds 1-4: 300 jobs with a stored fit; answered 40 (accepted 6), withdrawn 2, closed 3,
     no answer 30, waiting 5; target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond
     chance
+python -I fitbench.py parse [--folds 1-4|0|all]
+    fitparse.py against the fit check's stored requirement rows (0.112.0), the jobs in the folds whose stored fit
+    lists them and whose ad text is kept (fetch_jd.kept_text): a stored row is found when one parsed row holds MATCH
+    of its words or more (the most). Counts only: the stored rows found (recall) and the parsed rows that find one
+    (precision); the jobs with every row found; of the rows found, the place the same, per stored place; of the found
+    must_years rows, the years the same; the stored rows naming no term or domain of the lexicon (data/skills.json).
+    Example: found 180 of 240 (75%) stored rows; parsed rows that find one 170 of 260 (65%)
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import collections
@@ -38,6 +45,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import choices  # noqa: E402
 import cli  # noqa: E402
 import evaluate  # noqa: E402
+import fetch_jd  # noqa: E402
+import fitparse  # noqa: E402
 import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
@@ -69,6 +78,8 @@ NOT_FIT = re.compile(r"\b(?:locat\w*|relocat\w*|countr\w*|based in|on ?site|hybr
                      r"visas?|sponsor\w*|right to work|citizen\w*|residen\w*|salary|salaries|pay|compensation|"
                      r"budget)\b")
 PERMUTATIONS = 2000
+MATCH = 0.6  # parse: the share of a stored row's words a parsed row holds to find it
+PLACES = ("must_years", "must", "nice")  # the requirement places parse compares (the title's row is the title)
 
 
 def fold(job_id):
@@ -323,6 +334,71 @@ def report(scorer, spec, rows, odd, roles):
         targets([r for r in rows if r[5] in ("", OUTLIERS[4])], " (O5 off)")
 
 
+def words(text):
+    """The words of a text, two letters or more, as jsenv.plain reads them. Example: "5+ years of Java" -> {"years",
+    "of", "java"}."""
+    return set(re.findall(r"\w{2,}", jsenv.plain(str(text or ""))))
+
+
+def found(stored, parsed):
+    """The parsed row holding the most of a stored row's words, MATCH of them or more; None for none. Example: "Java,
+    5 years" in "5+ years of experience with Java" -> that row."""
+    want, best, share = words(stored.get("text")), None, 0.0
+    for row in parsed if want else ():
+        got = len(want & words(row["text"])) / len(want)
+        if got > share:
+            best, share = row, got
+    return best if share >= MATCH else None
+
+
+def parse(env, spec):
+    folds, st = folds_of(spec), jobstore.open(env)
+    n, odd, scanned = collections.Counter(), collections.Counter(), {}
+    for job in st.jobs("all"):
+        try:  # the record's values, read and checked first: a fault past here is the parser's, and traces
+            if fold(job.get("id")) not in folds:
+                continue
+            prep = st.held_prep(job, True) or {}
+            stored = [{"text": str(r["text"]), "place": r["place"], "years": int(float(r.get("years_asked") or 0))}
+                      for r in prep.get("requirements") or []
+                      if isinstance(r, dict) and r.get("place") in PLACES and str(r.get("text") or "").strip()]
+        except (AttributeError, TypeError, ValueError) as problem:  # counted by its kind, never shown
+            odd[type(problem).__name__] += 1
+            continue
+        if not stored:
+            continue
+        path = fetch_jd.kept_text(env, job.get("id"), job, st.layout, scanned)
+        if not path:
+            n["no text"] += 1
+            continue
+        parsed = [r for r in fitparse.parse(fetch_jd.body(path), str(job.get("title") or "")) if r["place"] != "title"]
+        got = [(r, found(r, parsed)) for r in stored]
+        n.update({"jobs": 1, "stored": len(stored), "parsed": len(parsed),
+                  "found": sum(p is not None for _, p in got), "every found": all(p is not None for _, p in got),
+                  "parsed found": sum(any(found(r, [p]) for r in stored) for p in parsed),
+                  "no term": sum(not fitparse.terms(r["text"]) and not fitparse.domains(r["text"]) for r in stored)})
+        for r, p in got:
+            if p is not None:
+                n.update({r["place"]: 1, r["place"] + " same": p["place"] == r["place"],
+                          "years same": r["place"] == "must_years" and r["years"] == p["years_asked"]})
+    print(f"fitparse against the stored rows, folds {spec}: {n['jobs']} jobs with stored rows and a kept text (no "
+          f"text {n['no text']}); rows stored {n['stored']}, parsed {n['parsed']}")
+    if odd:
+        print(f"rows of another shape: {sum(odd.values())} ("
+              + ", ".join(f"{kind} {k}" for kind, k in sorted(odd.items())) + ")")
+    if not n["jobs"]:
+        return
+
+    def share(k, of):
+        return f"{k} of {of}" + (f" ({100 * k / of:.0f}%)" if of else "")
+    print(f"found {share(n['found'], n['stored'])} stored rows; parsed rows that find one "
+          f"{share(n['parsed found'], n['parsed'])}; jobs with every row found {share(n['every found'], n['jobs'])}")
+    print("place the same, of the rows found: " + "; ".join(f"{place} {share(n[place + ' same'], n[place])}"
+                                                           for place in PLACES))
+    print(f"years the same, of the must_years rows found: {share(n['years same'], n['must_years'])}")
+    print(f"stored rows naming no term or domain of the lexicon: {share(n['no term'], n['stored'])}")
+
+
 def main():
     cli.helped(__doc__, __file__)
     for stream in (sys.stdout, sys.stderr):
@@ -338,7 +414,7 @@ def main():
             else:
                 opts[key] = args[i + 1]
             del args[i:i + 2]
-    if args != ["run"]:
+    if args not in (["run"], ["parse"]) or args == ["parse"] and (opts["--scorer"] != "replay" or opts["--settings"]):
         sys.exit(cli.usage(__doc__, __file__))
     if opts["--scorer"] not in SCORERS:
         sys.exit(f"--scorer takes {', '.join(SCORERS)}, not {opts['--scorer']}")
@@ -346,7 +422,10 @@ def main():
         sys.exit(f"--settings: no file {opts['--settings']}")
     folds_of(opts["--folds"])  # a wrong value ends the run before any record is read
     env = jsenv.load(explicit, __file__)
-    run(env, opts["--scorer"], opts["--settings"], opts["--folds"], datetime.date.today().isoformat())
+    if args == ["parse"]:
+        parse(env, opts["--folds"])
+    else:
+        run(env, opts["--scorer"], opts["--settings"], opts["--folds"], datetime.date.today().isoformat())
 
 
 if __name__ == "__main__":

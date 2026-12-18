@@ -106,8 +106,14 @@ folder>/job-search.env"`.
   stored: the fit check's grades, an ungraded job's from `regrades.jsonl`; against what came of them through
   `hiring.py`, after the outlier rules O1 to O5, fixed before any number was read: per grade, the trend, the guard of
   accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each answered job
-  went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). Example: `target high: 3
-  accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`.
+  went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). parse [--folds ...]
+  (`fitparse.py` against the fit check's stored requirement rows of the jobs with a kept ad text: the rows found, the
+  place and years the same, the rows the lexicon names nothing in; 0.112.0). Example: `target high: 3 accepted of 10
+  answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`; `found 180 of 240 (75%) stored rows`.
+- `fitparse.py`: read only, no token: an ad's requirement rows in the fit check's shape. show <text file> [--title
+  <job title>] (place title, must_years, must or nice by the ad's headings and plus words, a trailing plus clause its
+  own row; the years asked; the terms and domains of the lexicon `data/skills.json`, the spoken languages asked;
+  0.112.0). Example: `must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.

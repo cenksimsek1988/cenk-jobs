@@ -13930,7 +13930,7 @@ OPENS = {
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
-    "fitbench.py": ["env"],  # 0.111.0: run
+    "fitbench.py": ["env"] * 2,  # 0.111.0: run; 0.112.0: parse
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
@@ -47090,6 +47090,29 @@ check "0.111.0 one reader: fitbench.py reads outcomes through hiring.py and regr
     grep -q "hiring\.of(" "$1/fitbench.py" && grep -q "evaluate\.regrades(" "$1/fitbench.py" &&
     ! grep -n "get(\"steps\")\|REGRADES), encoding" "$1/fitbench.py"' _ "$S"
 check "0.111.0 docs: tools.md names fitbench.py" grep -q "^- \`fitbench.py\`: read only, no token" "$S/../RULES/tools.md"
+
+# 0.112.0: parse and normalize an ad with no token (fitparse.py, data/skills.json), measured by fitbench.py parse -----
+for l1120 in old new; do
+    check "0.112.0 ($l1120) parsing: fitparse.py show's rows; fitbench.py parse against the stored rows, by fold" \
+        evals parsing "$l1120"
+done
+check "0.112.0 lexicon: data/skills.json parses, each name or alias as fitparse reads it names one term" \
+    "$PY" -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[2])
+import fitparse
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+seen = {}
+for name, entry in data["terms"].items():
+    assert entry.get("kind") and entry.get("family"), name
+    forms = entry.get("cased") or []
+    lower = ([] if name.lower() in {f.lower() for f in forms} else [name]) + entry.get("aliases", [])
+    for key in [("lower", fitparse.spaced(a)) for a in lower] + [("cased", f) for f in forms]:
+        assert seen.setdefault(key, name) == name, (key, name, seen[key])
+assert data["domains"] and all(isinstance(w, list) for w in data["domains"].values())' "$S/../data/skills.json" "$S"
+check "0.112.0 docs: tools.md names fitparse.py and fitbench.py parse" \
+    sh -c 'grep -q "^- \`fitparse.py\`: read only, no token" "$1" && grep -qF -- "parse [--folds ...]" "$1"' _ \
+    "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

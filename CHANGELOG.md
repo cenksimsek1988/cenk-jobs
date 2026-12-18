@@ -6,6 +6,24 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.112.0] - 2026-12-18
+
+An ad's requirement lines parsed and normalized with no token, and measured against the fit check's.
+
+### Added
+
+- `fitparse.py show <text file> [--title <job title>]`: a saved ad's requirement rows in the fit check's shape,
+  read only. The title's row first; then each line under a requirements or nice-to-have heading (English, Italian,
+  German, Spanish, French, Polish, Turkish), the offer and the tasks left out; an ad with no such heading gives its
+  lines that ask years, or name a known term with a word of need or a plus word. Place: nice by its heading or a
+  plus word (a trailing `..., German is a plus` its own nice row), must_years when it asks years, else must. Each row
+  with its years, the lexicon's terms and domains, and the spoken languages asked. Example: `must_years | 5 | java,
+  spring boot | 5+ years of experience with Java and Spring Boot`.
+- `data/skills.json`: the lexicon, 184 technologies (kind, family, aliases, a cased form for a name that is also a
+  word: Go, Rust, Spring) and 21 domains with their words in several languages. Public knowledge; no person's data.
+- `fitbench.py parse [--folds ...]`: `fitparse.py` against the fit check's stored requirement rows, counts only.
+  Example: `found 180 of 240 (75%) stored rows; parsed rows that find one 170 of 260 (65%)`.
+
 ## [0.111.0] - 2026-12-18
 
 The fit check's bench: the fits measured against what came of them, with no token.

@@ -285,6 +285,9 @@ ROWS = [
     R("fitbench.py", ["run"], REC + (AF, MR)),
     R("fitbench.py", ["run", "--scorer", "stored", "--folds", "all"], REC + (AF, MR),
       bare=False),  # its flags are all optional: run alone is the row above
+    R("fitbench.py", ["parse"], REC + (AF, MR)),  # 0.112.0: the stored rows against fitparse.py's
+    # --- fitparse.py (0.112.0): an ad's requirement rows, token-free; reads no record ---
+    R("fitparse.py", ["show", "{H}/in/posting.md"], ("in/posting.md",), f=1),
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),

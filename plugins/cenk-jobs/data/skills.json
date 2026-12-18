@@ -1,0 +1,1281 @@
+{
+ "about": "Technologies and domains an ad's requirement lines name (fitparse.py, 0.112.0): each term's kind, family (a held term of the same family is adjacent) and aliases; each domain's words in several languages. Public knowledge; no person's data.",
+ "terms": {
+  "java": {
+   "kind": "language",
+   "family": "jvm",
+   "aliases": [
+    "java se",
+    "java ee",
+    "jakarta ee",
+    "j2ee",
+    "jdk"
+   ]
+  },
+  "kotlin": {
+   "kind": "language",
+   "family": "jvm"
+  },
+  "scala": {
+   "kind": "language",
+   "family": "jvm"
+  },
+  "groovy": {
+   "kind": "language",
+   "family": "jvm",
+   "cased": [
+    "Groovy"
+   ]
+  },
+  "clojure": {
+   "kind": "language",
+   "family": "jvm"
+  },
+  "c#": {
+   "kind": "language",
+   "family": "dotnet",
+   "aliases": [
+    "csharp",
+    "c sharp"
+   ]
+  },
+  ".net": {
+   "kind": "platform",
+   "family": "dotnet",
+   "aliases": [
+    "dotnet",
+    ".net core",
+    "asp.net",
+    "asp.net core"
+   ]
+  },
+  "f#": {
+   "kind": "language",
+   "family": "dotnet",
+   "aliases": [
+    "fsharp"
+   ]
+  },
+  "visual basic": {
+   "kind": "language",
+   "family": "dotnet",
+   "aliases": [
+    "vb.net"
+   ]
+  },
+  "python": {
+   "kind": "language",
+   "family": "python",
+   "aliases": [
+    "python3"
+   ]
+  },
+  "django": {
+   "kind": "framework",
+   "family": "python"
+  },
+  "flask": {
+   "kind": "framework",
+   "family": "python",
+   "cased": [
+    "Flask"
+   ]
+  },
+  "fastapi": {
+   "kind": "framework",
+   "family": "python"
+  },
+  "pandas": {
+   "kind": "tool",
+   "family": "data science"
+  },
+  "numpy": {
+   "kind": "tool",
+   "family": "data science"
+  },
+  "pytorch": {
+   "kind": "framework",
+   "family": "machine learning"
+  },
+  "tensorflow": {
+   "kind": "framework",
+   "family": "machine learning"
+  },
+  "scikit-learn": {
+   "kind": "tool",
+   "family": "machine learning",
+   "aliases": [
+    "sklearn"
+   ]
+  },
+  "go": {
+   "kind": "language",
+   "family": "go",
+   "aliases": [
+    "golang"
+   ],
+   "cased": [
+    "Go"
+   ]
+  },
+  "rust": {
+   "kind": "language",
+   "family": "rust",
+   "cased": [
+    "Rust"
+   ]
+  },
+  "c++": {
+   "kind": "language",
+   "family": "c family",
+   "aliases": [
+    "cpp"
+   ]
+  },
+  "c": {
+   "kind": "language",
+   "family": "c family",
+   "cased": [
+    "C"
+   ]
+  },
+  "javascript": {
+   "kind": "language",
+   "family": "javascript",
+   "aliases": [
+    "js",
+    "ecmascript",
+    "es6"
+   ]
+  },
+  "typescript": {
+   "kind": "language",
+   "family": "javascript",
+   "cased": [
+    "TS"
+   ]
+  },
+  "node.js": {
+   "kind": "platform",
+   "family": "javascript",
+   "aliases": [
+    "nodejs"
+   ]
+  },
+  "express": {
+   "kind": "framework",
+   "family": "javascript",
+   "aliases": [
+    "express.js",
+    "expressjs"
+   ],
+   "cased": [
+    "Express"
+   ]
+  },
+  "nestjs": {
+   "kind": "framework",
+   "family": "javascript",
+   "aliases": [
+    "nest.js"
+   ]
+  },
+  "react": {
+   "kind": "framework",
+   "family": "frontend",
+   "aliases": [
+    "react.js",
+    "reactjs"
+   ],
+   "cased": [
+    "React"
+   ]
+  },
+  "react native": {
+   "kind": "platform",
+   "family": "mobile"
+  },
+  "angular": {
+   "kind": "framework",
+   "family": "frontend",
+   "aliases": [
+    "angularjs"
+   ],
+   "cased": [
+    "Angular"
+   ]
+  },
+  "vue": {
+   "kind": "framework",
+   "family": "frontend",
+   "aliases": [
+    "vue.js",
+    "vuejs"
+   ]
+  },
+  "svelte": {
+   "kind": "framework",
+   "family": "frontend"
+  },
+  "next.js": {
+   "kind": "framework",
+   "family": "frontend",
+   "aliases": [
+    "nextjs"
+   ]
+  },
+  "html": {
+   "kind": "language",
+   "family": "frontend",
+   "aliases": [
+    "html5"
+   ]
+  },
+  "css": {
+   "kind": "language",
+   "family": "frontend",
+   "aliases": [
+    "css3",
+    "sass",
+    "scss"
+   ]
+  },
+  "redux": {
+   "kind": "tool",
+   "family": "frontend"
+  },
+  "webpack": {
+   "kind": "tool",
+   "family": "frontend"
+  },
+  "php": {
+   "kind": "language",
+   "family": "php"
+  },
+  "laravel": {
+   "kind": "framework",
+   "family": "php"
+  },
+  "symfony": {
+   "kind": "framework",
+   "family": "php"
+  },
+  "ruby": {
+   "kind": "language",
+   "family": "ruby",
+   "cased": [
+    "Ruby"
+   ]
+  },
+  "rails": {
+   "kind": "framework",
+   "family": "ruby",
+   "aliases": [
+    "ruby on rails",
+    "ror"
+   ],
+   "cased": [
+    "Rails"
+   ]
+  },
+  "elixir": {
+   "kind": "language",
+   "family": "beam",
+   "cased": [
+    "Elixir"
+   ]
+  },
+  "erlang": {
+   "kind": "language",
+   "family": "beam"
+  },
+  "swift": {
+   "kind": "language",
+   "family": "mobile",
+   "cased": [
+    "Swift"
+   ]
+  },
+  "objective-c": {
+   "kind": "language",
+   "family": "mobile"
+  },
+  "ios": {
+   "kind": "platform",
+   "family": "mobile"
+  },
+  "android": {
+   "kind": "platform",
+   "family": "mobile"
+  },
+  "flutter": {
+   "kind": "platform",
+   "family": "mobile"
+  },
+  "dart": {
+   "kind": "language",
+   "family": "mobile",
+   "cased": [
+    "Dart"
+   ]
+  },
+  "r": {
+   "kind": "language",
+   "family": "data science",
+   "cased": [
+    "R"
+   ]
+  },
+  "matlab": {
+   "kind": "language",
+   "family": "data science"
+  },
+  "julia": {
+   "kind": "language",
+   "family": "data science"
+  },
+  "perl": {
+   "kind": "language",
+   "family": "scripting"
+  },
+  "bash": {
+   "kind": "language",
+   "family": "scripting",
+   "aliases": [
+    "shell scripting"
+   ]
+  },
+  "powershell": {
+   "kind": "language",
+   "family": "scripting"
+  },
+  "cobol": {
+   "kind": "language",
+   "family": "mainframe"
+  },
+  "abap": {
+   "kind": "language",
+   "family": "sap"
+  },
+  "sap": {
+   "kind": "platform",
+   "family": "sap",
+   "aliases": [
+    "sap hana",
+    "s/4hana"
+   ],
+   "cased": [
+    "SAP"
+   ]
+  },
+  "salesforce": {
+   "kind": "platform",
+   "family": "crm"
+  },
+  "servicenow": {
+   "kind": "platform",
+   "family": "itsm"
+  },
+  "sql": {
+   "kind": "language",
+   "family": "sql",
+   "aliases": [
+    "t-sql",
+    "pl/sql",
+    "plsql"
+   ]
+  },
+  "postgresql": {
+   "kind": "database",
+   "family": "sql",
+   "aliases": [
+    "postgres",
+    "postgre"
+   ]
+  },
+  "mysql": {
+   "kind": "database",
+   "family": "sql",
+   "aliases": [
+    "mariadb"
+   ]
+  },
+  "oracle": {
+   "kind": "database",
+   "family": "sql",
+   "aliases": [
+    "oracle db",
+    "oracle database"
+   ],
+   "cased": [
+    "Oracle"
+   ]
+  },
+  "sql server": {
+   "kind": "database",
+   "family": "sql",
+   "aliases": [
+    "mssql",
+    "ms sql"
+   ]
+  },
+  "sqlite": {
+   "kind": "database",
+   "family": "sql"
+  },
+  "db2": {
+   "kind": "database",
+   "family": "sql"
+  },
+  "mongodb": {
+   "kind": "database",
+   "family": "nosql",
+   "aliases": [
+    "mongo"
+   ]
+  },
+  "cassandra": {
+   "kind": "database",
+   "family": "nosql",
+   "cased": [
+    "Cassandra"
+   ]
+  },
+  "redis": {
+   "kind": "database",
+   "family": "nosql"
+  },
+  "dynamodb": {
+   "kind": "database",
+   "family": "nosql",
+   "aliases": [
+    "dynamo db"
+   ]
+  },
+  "couchbase": {
+   "kind": "database",
+   "family": "nosql"
+  },
+  "neo4j": {
+   "kind": "database",
+   "family": "nosql"
+  },
+  "elasticsearch": {
+   "kind": "database",
+   "family": "search",
+   "aliases": [
+    "opensearch"
+   ],
+   "cased": [
+    "ELK"
+   ]
+  },
+  "solr": {
+   "kind": "database",
+   "family": "search"
+  },
+  "snowflake": {
+   "kind": "database",
+   "family": "data warehouse",
+   "cased": [
+    "Snowflake"
+   ]
+  },
+  "bigquery": {
+   "kind": "database",
+   "family": "data warehouse"
+  },
+  "redshift": {
+   "kind": "database",
+   "family": "data warehouse"
+  },
+  "databricks": {
+   "kind": "platform",
+   "family": "data warehouse"
+  },
+  "hadoop": {
+   "kind": "platform",
+   "family": "big data",
+   "aliases": [
+    "hdfs"
+   ]
+  },
+  "spark": {
+   "kind": "framework",
+   "family": "big data",
+   "aliases": [
+    "apache spark",
+    "pyspark"
+   ],
+   "cased": [
+    "Spark"
+   ]
+  },
+  "flink": {
+   "kind": "framework",
+   "family": "big data",
+   "aliases": [
+    "apache flink"
+   ]
+  },
+  "hive": {
+   "kind": "tool",
+   "family": "big data",
+   "cased": [
+    "Hive"
+   ]
+  },
+  "airflow": {
+   "kind": "tool",
+   "family": "data pipeline",
+   "aliases": [
+    "apache airflow"
+   ]
+  },
+  "dbt": {
+   "kind": "tool",
+   "family": "data pipeline"
+  },
+  "kafka": {
+   "kind": "tool",
+   "family": "messaging",
+   "aliases": [
+    "apache kafka",
+    "kafka streams"
+   ]
+  },
+  "rabbitmq": {
+   "kind": "tool",
+   "family": "messaging",
+   "aliases": [
+    "rabbit mq"
+   ]
+  },
+  "activemq": {
+   "kind": "tool",
+   "family": "messaging",
+   "aliases": [
+    "active mq",
+    "artemis"
+   ]
+  },
+  "pulsar": {
+   "kind": "tool",
+   "family": "messaging",
+   "aliases": [
+    "apache pulsar"
+   ]
+  },
+  "nats": {
+   "kind": "tool",
+   "family": "messaging",
+   "cased": [
+    "NATS"
+   ]
+  },
+  "mqtt": {
+   "kind": "tool",
+   "family": "messaging"
+  },
+  "jms": {
+   "kind": "tool",
+   "family": "messaging"
+  },
+  "grpc": {
+   "kind": "tool",
+   "family": "api"
+  },
+  "graphql": {
+   "kind": "tool",
+   "family": "api"
+  },
+  "rest": {
+   "kind": "tool",
+   "family": "api",
+   "aliases": [
+    "rest api",
+    "restful",
+    "rest apis",
+    "restful apis"
+   ],
+   "cased": [
+    "REST"
+   ]
+  },
+  "soap": {
+   "kind": "tool",
+   "family": "api",
+   "cased": [
+    "SOAP"
+   ]
+  },
+  "openapi": {
+   "kind": "tool",
+   "family": "api",
+   "aliases": [
+    "swagger"
+   ]
+  },
+  "spring": {
+   "kind": "framework",
+   "family": "spring",
+   "aliases": [
+    "spring framework"
+   ],
+   "cased": [
+    "Spring"
+   ]
+  },
+  "spring boot": {
+   "kind": "framework",
+   "family": "spring",
+   "aliases": [
+    "springboot"
+   ]
+  },
+  "spring cloud": {
+   "kind": "framework",
+   "family": "spring"
+  },
+  "spring batch": {
+   "kind": "framework",
+   "family": "spring"
+  },
+  "spring security": {
+   "kind": "framework",
+   "family": "spring"
+  },
+  "hibernate": {
+   "kind": "framework",
+   "family": "orm",
+   "aliases": [
+    "jpa"
+   ]
+  },
+  "mybatis": {
+   "kind": "framework",
+   "family": "orm"
+  },
+  "quarkus": {
+   "kind": "framework",
+   "family": "jvm frameworks"
+  },
+  "micronaut": {
+   "kind": "framework",
+   "family": "jvm frameworks"
+  },
+  "vert.x": {
+   "kind": "framework",
+   "family": "jvm frameworks",
+   "aliases": [
+    "vertx"
+   ]
+  },
+  "akka": {
+   "kind": "framework",
+   "family": "jvm frameworks"
+  },
+  "maven": {
+   "kind": "tool",
+   "family": "build"
+  },
+  "gradle": {
+   "kind": "tool",
+   "family": "build"
+  },
+  "junit": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "mockito": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "testng": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "selenium": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "cypress": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "playwright": {
+   "kind": "tool",
+   "family": "testing",
+   "cased": [
+    "Playwright"
+   ]
+  },
+  "jest": {
+   "kind": "tool",
+   "family": "testing",
+   "cased": [
+    "Jest"
+   ]
+  },
+  "cucumber": {
+   "kind": "tool",
+   "family": "testing",
+   "cased": [
+    "Cucumber"
+   ]
+  },
+  "jmeter": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "sonarqube": {
+   "kind": "tool",
+   "family": "testing",
+   "aliases": [
+    "sonar"
+   ]
+  },
+  "docker": {
+   "kind": "tool",
+   "family": "containers",
+   "aliases": [
+    "containers",
+    "containerization",
+    "containerisation"
+   ]
+  },
+  "kubernetes": {
+   "kind": "platform",
+   "family": "containers",
+   "aliases": [
+    "k8s"
+   ]
+  },
+  "openshift": {
+   "kind": "platform",
+   "family": "containers"
+  },
+  "helm": {
+   "kind": "tool",
+   "family": "containers",
+   "cased": [
+    "Helm"
+   ]
+  },
+  "istio": {
+   "kind": "tool",
+   "family": "containers"
+  },
+  "terraform": {
+   "kind": "tool",
+   "family": "infrastructure as code"
+  },
+  "ansible": {
+   "kind": "tool",
+   "family": "infrastructure as code"
+  },
+  "puppet": {
+   "kind": "tool",
+   "family": "infrastructure as code",
+   "cased": [
+    "Puppet"
+   ]
+  },
+  "chef": {
+   "kind": "tool",
+   "family": "infrastructure as code",
+   "cased": [
+    "Chef"
+   ]
+  },
+  "pulumi": {
+   "kind": "tool",
+   "family": "infrastructure as code"
+  },
+  "cloudformation": {
+   "kind": "tool",
+   "family": "infrastructure as code"
+  },
+  "aws": {
+   "kind": "cloud",
+   "family": "cloud",
+   "aliases": [
+    "amazon web services",
+    "ec2",
+    "s3",
+    "ecs",
+    "eks"
+   ]
+  },
+  "azure": {
+   "kind": "cloud",
+   "family": "cloud",
+   "aliases": [
+    "microsoft azure",
+    "aks"
+   ]
+  },
+  "gcp": {
+   "kind": "cloud",
+   "family": "cloud",
+   "aliases": [
+    "google cloud",
+    "google cloud platform",
+    "gke"
+   ]
+  },
+  "jenkins": {
+   "kind": "tool",
+   "family": "ci/cd",
+   "cased": [
+    "Jenkins"
+   ]
+  },
+  "gitlab": {
+   "kind": "tool",
+   "family": "ci/cd",
+   "aliases": [
+    "gitlab ci"
+   ]
+  },
+  "github actions": {
+   "kind": "tool",
+   "family": "ci/cd"
+  },
+  "circleci": {
+   "kind": "tool",
+   "family": "ci/cd"
+  },
+  "argo cd": {
+   "kind": "tool",
+   "family": "ci/cd",
+   "aliases": [
+    "argocd"
+   ]
+  },
+  "ci/cd": {
+   "kind": "practice",
+   "family": "ci/cd",
+   "aliases": [
+    "ci cd",
+    "continuous integration",
+    "continuous delivery",
+    "continuous deployment"
+   ]
+  },
+  "git": {
+   "kind": "tool",
+   "family": "version control",
+   "aliases": [
+    "github",
+    "bitbucket"
+   ]
+  },
+  "linux": {
+   "kind": "platform",
+   "family": "operating systems",
+   "aliases": [
+    "unix"
+   ]
+  },
+  "windows server": {
+   "kind": "platform",
+   "family": "operating systems"
+  },
+  "nginx": {
+   "kind": "tool",
+   "family": "web servers"
+  },
+  "apache httpd": {
+   "kind": "tool",
+   "family": "web servers"
+  },
+  "tomcat": {
+   "kind": "tool",
+   "family": "web servers"
+  },
+  "prometheus": {
+   "kind": "tool",
+   "family": "observability",
+   "cased": [
+    "Prometheus"
+   ]
+  },
+  "grafana": {
+   "kind": "tool",
+   "family": "observability"
+  },
+  "datadog": {
+   "kind": "tool",
+   "family": "observability"
+  },
+  "splunk": {
+   "kind": "tool",
+   "family": "observability"
+  },
+  "new relic": {
+   "kind": "tool",
+   "family": "observability"
+  },
+  "opentelemetry": {
+   "kind": "tool",
+   "family": "observability"
+  },
+  "microservices": {
+   "kind": "practice",
+   "family": "architecture",
+   "aliases": [
+    "microservice",
+    "micro-services",
+    "microservice architecture"
+   ]
+  },
+  "event-driven": {
+   "kind": "practice",
+   "family": "architecture",
+   "aliases": [
+    "event driven",
+    "event sourcing",
+    "cqrs"
+   ]
+  },
+  "domain-driven design": {
+   "kind": "practice",
+   "family": "architecture",
+   "aliases": [
+    "ddd",
+    "domain driven design"
+   ]
+  },
+  "system design": {
+   "kind": "practice",
+   "family": "architecture",
+   "aliases": [
+    "distributed systems"
+   ]
+  },
+  "design patterns": {
+   "kind": "practice",
+   "family": "architecture"
+  },
+  "tdd": {
+   "kind": "practice",
+   "family": "engineering practice",
+   "aliases": [
+    "test-driven development",
+    "test driven development"
+   ]
+  },
+  "bdd": {
+   "kind": "practice",
+   "family": "engineering practice"
+  },
+  "clean code": {
+   "kind": "practice",
+   "family": "engineering practice"
+  },
+  "code review": {
+   "kind": "practice",
+   "family": "engineering practice",
+   "aliases": [
+    "code reviews"
+   ]
+  },
+  "agile": {
+   "kind": "practice",
+   "family": "delivery",
+   "aliases": [
+    "scrum",
+    "kanban"
+   ]
+  },
+  "devops": {
+   "kind": "practice",
+   "family": "delivery"
+  },
+  "sre": {
+   "kind": "practice",
+   "family": "delivery",
+   "aliases": [
+    "site reliability engineering"
+   ]
+  },
+  "jira": {
+   "kind": "tool",
+   "family": "delivery",
+   "aliases": [
+    "confluence"
+   ]
+  },
+  "oauth": {
+   "kind": "tool",
+   "family": "security",
+   "aliases": [
+    "oauth2",
+    "openid connect",
+    "oidc"
+   ]
+  },
+  "keycloak": {
+   "kind": "tool",
+   "family": "security"
+  },
+  "owasp": {
+   "kind": "practice",
+   "family": "security"
+  },
+  "machine learning": {
+   "kind": "practice",
+   "family": "machine learning",
+   "cased": [
+    "ML"
+   ]
+  },
+  "deep learning": {
+   "kind": "practice",
+   "family": "machine learning"
+  },
+  "llm": {
+   "kind": "practice",
+   "family": "machine learning",
+   "aliases": [
+    "llms",
+    "large language models",
+    "genai",
+    "generative ai"
+   ]
+  },
+  "nlp": {
+   "kind": "practice",
+   "family": "machine learning",
+   "aliases": [
+    "natural language processing"
+   ]
+  },
+  "computer vision": {
+   "kind": "practice",
+   "family": "machine learning"
+  },
+  "data engineering": {
+   "kind": "practice",
+   "family": "data pipeline",
+   "aliases": [
+    "etl",
+    "elt"
+   ]
+  },
+  "power bi": {
+   "kind": "tool",
+   "family": "analytics",
+   "aliases": [
+    "powerbi"
+   ]
+  },
+  "tableau": {
+   "kind": "tool",
+   "family": "analytics",
+   "cased": [
+    "Tableau"
+   ]
+  },
+  "excel": {
+   "kind": "tool",
+   "family": "analytics",
+   "cased": [
+    "Excel"
+   ]
+  },
+  "figma": {
+   "kind": "tool",
+   "family": "design"
+  },
+  "unity": {
+   "kind": "platform",
+   "family": "games",
+   "cased": [
+    "Unity"
+   ]
+  },
+  "unreal": {
+   "kind": "platform",
+   "family": "games",
+   "aliases": [
+    "unreal engine"
+   ],
+   "cased": [
+    "Unreal"
+   ]
+  },
+  "embedded systems": {
+   "kind": "practice",
+   "family": "embedded",
+   "aliases": [
+    "firmware",
+    "rtos"
+   ]
+  },
+  "fpga": {
+   "kind": "practice",
+   "family": "embedded",
+   "aliases": [
+    "vhdl",
+    "verilog"
+   ]
+  },
+  "blockchain": {
+   "kind": "practice",
+   "family": "blockchain",
+   "aliases": [
+    "web3",
+    "solidity",
+    "ethereum"
+   ]
+  }
+ },
+ "domains": {
+  "payments": [
+   "payment",
+   "pagamenti",
+   "zahlungsverkehr",
+   "pagos",
+   "paiements",
+   "platnosci",
+   "odeme"
+  ],
+  "banking": [
+   "bank",
+   "banks",
+   "bancario",
+   "banca",
+   "banken",
+   "bancaire",
+   "banco",
+   "bankowosc",
+   "bankacilik"
+  ],
+  "fintech": [
+   "financial services",
+   "finance",
+   "finanza",
+   "finanz",
+   "finanzas",
+   "finance de marche"
+  ],
+  "insurance": [
+   "insurtech",
+   "assicurazioni",
+   "assicurativo",
+   "versicherung",
+   "seguros",
+   "assurance",
+   "ubezpieczenia",
+   "sigorta"
+  ],
+  "trading": [
+   "capital markets",
+   "investment banking",
+   "asset management",
+   "wealth management"
+  ],
+  "healthcare": [
+   "health",
+   "medical",
+   "healthtech",
+   "sanita",
+   "sanitario",
+   "gesundheit",
+   "salud",
+   "sante",
+   "ochrona zdrowia",
+   "saglik"
+  ],
+  "pharma": [
+   "pharmaceutical",
+   "life sciences",
+   "biotech",
+   "farmaceutico"
+  ],
+  "e-commerce": [
+   "ecommerce",
+   "retail",
+   "marketplace",
+   "commercio elettronico"
+  ],
+  "logistics": [
+   "supply chain",
+   "shipping",
+   "warehouse",
+   "logistica",
+   "logistik",
+   "logistique",
+   "lojistik"
+  ],
+  "telecom": [
+   "telecommunications",
+   "telco",
+   "telecomunicazioni",
+   "telekommunikation"
+  ],
+  "automotive": [
+   "automobile",
+   "mobility",
+   "automotive industry",
+   "automobilistico"
+  ],
+  "energy": [
+   "utilities",
+   "oil and gas",
+   "renewables",
+   "energia",
+   "energie"
+  ],
+  "gaming": [
+   "games",
+   "gambling",
+   "betting",
+   "igaming"
+  ],
+  "adtech": [
+   "advertising",
+   "marketing technology",
+   "martech"
+  ],
+  "public sector": [
+   "government",
+   "public administration",
+   "pubblica amministrazione",
+   "defence",
+   "defense"
+  ],
+  "travel": [
+   "hospitality",
+   "airline",
+   "tourism",
+   "turismo"
+  ],
+  "real estate": [
+   "proptech",
+   "immobiliare"
+  ],
+  "education": [
+   "edtech",
+   "e-learning",
+   "istruzione"
+  ],
+  "manufacturing": [
+   "industry 4.0",
+   "industrial",
+   "manifattura"
+  ],
+  "media": [
+   "streaming",
+   "publishing",
+   "broadcasting"
+  ],
+  "cybersecurity": [
+   "security operations",
+   "penetration testing",
+   "infosec"
+  ]
+ }
+}
