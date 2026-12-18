@@ -7,7 +7,8 @@ One sub-session per piece (`start_session`): fresh context, the same main folder
 rules) names the jobs by company, role and id, the CV and letter files, the answers from `MASTER_RECORD` it needs,
 `${CLAUDE_PLUGIN_ROOT}/RULES.md` and the skill it runs, the script path (`${CLAUDE_PLUGIN_ROOT}/scripts`), and
 the handoff (/cenk-jobs:coordinate, "The handoff every sub-session ends with"). It ends with:
-"Close your Chrome tabs before your final report; keep only held `>>>` tabs, and name each in the report."
+"Close each Chrome tab as soon as its own work ends; keep only held `>>>` tabs, each with its to-do's link. Before
+your final report, `run.py tabs`: close each tab it names, and name each held tab in the report."
 
 Every long piece goes to a fresh session: searches, workflows, analyses, page-check rounds, publish-and-verify
 rounds, and requests from other sessions. The coordinator records results and answers messages. A piece the app
@@ -38,5 +39,6 @@ In progress (`../RULES/run.md`, "Dashboard": `working` to-dos, the sessions reco
 gets a `working` to-do on each job, removed when its report is recorded (its closes: `hand`). Example: `track.py
 todo J1 add working "filling the Workday form; wait" owner=claude`.
 
-Limits: at most `APPLY_PARALLEL` (default 2) sessions or subagents use the browser at once, each only in tabs it opened. A piece that needs a file
+Limits: at most `APPLY_PARALLEL` (default 2) sessions or subagents use the browser at once, each only in tabs it
+opened, each tab closed as its own work ends (an applier's as its form is sent or fails). A piece that needs a file
 outside its own step folder or `apply/bodies` / `apply/letters` asks the coordinator first.

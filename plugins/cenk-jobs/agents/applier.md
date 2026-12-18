@@ -13,8 +13,9 @@ every answer, the files to upload, whether to send alone or ask first. The sessi
 result and logs it.
 
 - One application at a time, in one tab: open your own with `tabs_create_mcp`; never touch another tab, and close
-  only your own. Close it when you return submitted, closed or failed; only a held `>>>` tab stays open. Resumed
-  with the next posting of the same site: navigate your own tab to it.
+  only your own. Close it as soon as its work ends (submitted and its confirmation read, closed, failed), before you
+  return; only a held `>>>` tab stays open. Resumed with the next posting of the same site:
+  navigate your own tab to it.
 - Never call `tabs_context_mcp` with `createIfEmpty`: it opens a new window and tab group, and the session's held
   tabs fall out of reach.
 - Load every Chrome tool you need with one `ToolSearch` call.
@@ -37,6 +38,7 @@ result and logs it.
 - Write no record and run no script: other appliers run beside you, and your returned block is the report.
 - Return one short block: the status (submitted, ready at review, needs-person and which field, closed, failed),
   the CV and letter files sent, the next step seen, your tab as `tab: <id> | <site> | <title> | open|closed` (the
-  session's tab list, `chrome.md`, "Tabs"), and only the fields whose value did not come from your brief: a field
+  session's tab list, `chrome.md`, "Tabs"), a held tab's `link: <the address you last navigated it to>` (its
+  to-do's link), and only the fields whose value did not come from your brief: a field
   the session sent you a guarded or private value for by its name, never the value. Example: `tab: 812 |
   acme.example | >>> Jane: Acme type the code <<< | open`.

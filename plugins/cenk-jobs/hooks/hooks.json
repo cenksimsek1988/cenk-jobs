@@ -10,6 +10,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "^mcp__claude-in-chrome__(navigate|tabs_close_mcp|browser_batch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/tab_ledger.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

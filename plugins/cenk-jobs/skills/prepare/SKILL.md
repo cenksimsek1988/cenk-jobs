@@ -24,7 +24,8 @@ steps first; a far-off step's prep waits.
    "Mail"). An automatic receipt of an application: `track.py received <id> <the mail's date> mail=<message id>`
    (RULES/hiring-steps.md, "Mail"). Then Gmail Spam and Trash in Chrome, which the connector never shows
    (0.106.0; RULES/hiring-steps.md, "Mail"). Then the person's LinkedIn messages, each run
-   (`../../references/sites/linkedin-messages.md`), each handled as a mail.
+   (`../../references/sites/linkedin-messages.md`), each handled as a mail. Each such tab is closed once its page
+   is read or recorded (`../../references/chrome.md`, "Tabs"). Example: Spam read, Acme's reply moved: tab closed.
    A warned employer's step is booked as any other; its warning goes to the Questions page as one item (Seen, or
    exclude; `track.py step add` puts it) and to the report (RULES/employers.md, "What stops an application").
    Example: Acme, warned for defence, asks for slots: booked.
@@ -44,9 +45,10 @@ steps first; a far-off step's prep waits.
 4. Each message whose action is done, by any channel, gets the label `GMAIL_DONE_LABEL` (RULES.md, "Mail"): an
    answer sent on a booking page (read with `find` or `read_page`, short waits while its slots load:
    `../../references/chrome.md`, "Reading a page"), a form or a portal is recorded first (`track.py step <id> answered <n>
-   link|form|portal`). A reply waiting as a draft gets it on the run that finds the person's sent reply. A message
-   whose task waits on the person gets `GMAIL_WAITING_LABEL` and its task item (`questions.py add task ...
-   mail=<message id>`; RULES/hiring-steps.md, "Mail"); Waiting comes off when the Done label goes on.
+   link|form|portal`), then its tab closed. A reply waiting as a draft gets it on the run that finds the person's
+   sent reply. A message whose task waits on the person gets `GMAIL_WAITING_LABEL` and its task item
+   (`questions.py add task ... mail=<message id>`; RULES/hiring-steps.md, "Mail"); Waiting comes off when the Done
+   label goes on.
 5. An action held back (the task's text, a cost choice, the person's word needed) goes where the person sees it:
    `run.py held <own id> <kind> "<action>" why="<cause>" job=<id> employer="<name>"`, never a report line alone.
    Example: `run.py held local_ab12 booking "send the slots on Acme's booking page" why="your yes first" job=J7`.
@@ -83,7 +85,8 @@ coordinator to start one, with the step and the list of likely questions. Exampl
 
 The session ends with one line per step it handled, by company and role: the step and its date, what was booked,
 drafted or prepared, and what waits on the person. Example: "Acme, Staff Engineer: technical interview 18 Nov
-14:00, booked; prep notes ready. Waiting on you: send the reply draft." Then its Problems (RULES.md). Example:
+14:00, booked; prep notes ready. Waiting on you: send the reply draft." Before it, `run.py tabs`: each tab it
+names is closed then and named in Problems. Then its Problems (RULES.md). Example:
 "Gmail: the connector did not answer; Acme's invitation not read; read it in Gmail." Log it: `usage.py log prep ok`.
 
 Its steps, outcomes and the log line, where it has several, go in one file of lines: `records.py apply <file>`.

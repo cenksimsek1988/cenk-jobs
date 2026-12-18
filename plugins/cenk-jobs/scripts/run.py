@@ -87,7 +87,8 @@ python -I run.py finish <session id> ok|failed|stopped
     the last line the run's problems: "problems: 2",
     then one line each, oldest first, "- <step>: <what happened> -> <what the person can do>" ("->" only with a do);
     "problems: none"; a log that cannot be read: "problems: not readable (IsADirectoryError)". Called twice: the same
-    list. The log is read without its unreadable lines. 0.101.0: before the end row the dashboard is compared with its
+    list. The log is read without its unreadable lines. 0.116.0: before the problems, a tab of this session left open
+    is a "check: tab left open: ..." line (run.py tabs). 0.101.0: before the end row the dashboard is compared with its
     records (export_dashboard.py --check --all): behind them, "FAILED pages: the dashboard page is behind the records:
     mail check 14:05 not on the page -> refresh both pages (RULES/run.md, "Dashboard")", one problem of the run, and
     exit 1; the rest goes on, the hand-off and the unlock too.
@@ -144,6 +145,22 @@ python -I run.py limit <session id> <percent>|none [go-on]
     one run): one usage row (step limit, ok) in the open run, whose later limit calls then say "go on: 92% of the week
     used; the person lets this run go on", and the run's problem cleared; with no run open it holds for this call.
     Example: run.py limit local_ab12 92.
+python -I run.py tabs [<session id>|all]
+    0.116.0: the Chrome tabs a session left open, from tabs.jsonl beside the tracker (hooks/tab_ledger.py: one row
+    per navigate and tabs_close_mcp of Claude in Chrome in this main folder, the last 7 days). Each tab whose last
+    row is a navigate and whose page is no held item's is one line: "check: tab left open: 812
+    https://acme.example/jobs/7 -> close it (tabs_close_mcp), or hold it (run.py held ... link=)". A held item: an
+    open to-do's link of a live job, or an open task item's of the Questions page (not a draft, send or message: a
+    page for the person to open). Its page: one host (www. aside), one path or one under the other, the same fragment
+    when both have one, the query aside. Example: the tab .../jobs/7 is held by the link .../jobs/7/apply; a tab on
+    Gmail's #spam is not held by a draft task's #drafts. Then "tabs: 1 left open, 1 held, 3 closed"; the records are
+    read only when a tab is open. Exit 0 either way. The session: the id given (the transcript id of the hook's rows,
+    CLAUDE_CODE_SESSION_ID, or the app's, local_ab12); none given, the calling session's CLAUDE_CODE_SESSION_ID and
+    CLAUDE_CODE_HOST_SESSION_ID; all, or none set: every session's. A ledger line that cannot be read is left out
+    ("tabs.jsonl: 1 unreadable lines left out"); records that cannot be read: "tabs: 2 open, not checked against the
+    to-dos (<why>)". finish prints the same check lines for its session (the id given and CLAUDE_CODE_SESSION_ID).
+    A tab id lasts one Chrome run: after a restart a tab named may be gone already (nothing to close). A held tab is
+    named by the session that held it alone: no session reaches another's tab group. Example: run.py tabs.
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -165,6 +182,7 @@ import subprocess
 import sys
 import time
 import types
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -801,6 +819,114 @@ def pages_current(env):
     return False
 
 
+TAB_LEDGER = "tabs.jsonl"  # beside the tracker; hooks/tab_ledger.py writes it (0.116.0)
+TAB_TOOLS = ("navigate", "tabs_close_mcp")
+NOT_HELD = ("draft", "send", "message")  # task items whose link is a page for the person to open, never a held tab
+LEFT_OPEN = "check: tab left open: {tab} {url} -> close it (tabs_close_mcp), or hold it (run.py held ... link=)"
+
+
+def page_key(url):
+    """(host, path, fragment) of a web address: www. aside, the host in lower case (urllib's), a last "/" and the
+    query aside; None for another address. Example: "https://www.Acme.example/jobs/7/?x=1#top" -> ("acme.example",
+    "/jobs/7", "top")."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or "").strip())
+        host = parts.hostname or ""
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    return host.removeprefix("www."), parts.path.rstrip("/"), parts.fragment
+
+
+def same_page(tab, link):
+    """A tab's page is a held item's: one host, one path or one under the other, the same fragment when both have
+    one. Example: the tab .../jobs/7 and the link .../jobs/7/apply: True; Gmail's #spam and a draft's #drafts:
+    False."""
+    a, b = page_key(tab), page_key(link)
+    if not a or not b or a[0] != b[0] or (a[2] and b[2] and a[2] != b[2]):
+        return False
+    return a[1] == b[1] or bool(a[1] and b[1]) and (a[1].startswith(b[1] + "/") or b[1].startswith(a[1] + "/"))
+
+
+def ledger_tabs(env):
+    """({tab id: its last row, with "page": the last web address it was navigated to}, the lines that cannot be read)
+    from tabs.jsonl beside the tracker; no file: ({}, 0). A row of another shape is one that cannot be read."""
+    path = os.path.join(jobstore.records_dir(env), TAB_LEDGER)
+    if not os.path.exists(path):
+        return {}, 0
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        text = fh.read()
+    tabs, bad = {}, 0
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            bad += line.strip() != ""
+            continue
+        if not isinstance(row, dict) or row.get("tool") not in TAB_TOOLS or not str(row.get("tab") or "").strip():
+            bad += 1
+            continue
+        tab = str(row["tab"]).strip()
+        page = tabs.get(tab, {}).get("page", "")
+        if row["tool"] == "navigate" and page_key(row.get("url")):
+            page = str(row["url"])
+        tabs[tab] = dict(row, tab=tab, page=page)
+    return tabs, bad
+
+
+def held_links(env):
+    """The links a held tab may be on: each open to-do's of a live job, each open task item's of the Questions page
+    but a draft's, a send's or a message's (NOT_HELD: pages for the person to open)."""
+    links = [t.get("link") for job in jobstore.open(env).jobs("live") for t in job.get("todo") or []
+             if isinstance(t, dict)]
+    data = recordlib.load_or_exit(env, "questions", {"questions": {}})[0]
+    items = data.get("questions") if isinstance(data.get("questions"), dict) else {}
+    links += [q.get("link") for q in items.values()
+              if isinstance(q, dict) and q.get("status") == "open" and q.get("task") not in NOT_HELD]
+    return [link for link in links if page_key(link)]
+
+
+def tab_scope(given=""):
+    """The sessions run.py tabs looks at: the id given; all: every session (()); none given, the calling session's
+    transcript and app ids, or every session when neither is set."""
+    if given == "all":
+        return ()
+    if given:
+        return (given,)
+    return tuple(i for i in (os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
+                             os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")) if i)
+
+
+def tab_lines(env, scope=()):
+    """(the lines, the count line) of run.py tabs: each tab of the scope's sessions (every one's: an empty scope)
+    whose last row is a navigate and whose page is no held link's (same_page) is a LEFT_OPEN line. The records are
+    read only when a tab is open; a fault there is one line, no tab named."""
+    try:
+        tabs, bad = ledger_tabs(env)
+    except OSError as fault:
+        return [f"tabs: {TAB_LEDGER} not readable ({type(fault).__name__}): not checked -> close each tab whose "
+                "work is done (tabs_context_mcp lists them)"], ""
+    mine = [r for r in tabs.values() if not scope or r.get("session") in scope or r.get("host") in scope]
+    left = sorted((r for r in mine if r["tool"] == "navigate"), key=lambda r: str(r.get("at") or ""))
+    lines = [f"{TAB_LEDGER}: {bad} unreadable lines left out"] if bad else []
+    held = 0
+    if left:
+        try:
+            links = held_links(env)
+        except (OSError, ValueError, SystemExit) as fault:
+            said = fault.code if isinstance(fault, SystemExit) else type(fault).__name__
+            return lines + [hide(env, f"tabs: {len(left)} open, not checked against the to-dos ({said}) -> "
+                                      "run.py tabs again once the records read")], ""
+        for row in left:
+            if any(same_page(row["page"], link) for link in links):
+                held += 1
+            else:
+                url = " ".join(str(row["page"] or row.get("url") or "(no address)").split())[:160]
+                lines.append(LEFT_OPEN.format(tab=row["tab"], url=url))
+    return lines, f"tabs: {len(left) - held} left open, {held} held, {len(mine) - len(left)} closed"
+
+
 def finish(env, sid, result):
     # Refused: another coordinator took the lock meanwhile. The usage log is still this run's; the hand-off and
     # the lock are no longer this session's.
@@ -898,6 +1024,11 @@ def finish(env, sid, result):
     if began or again:
         NOW["force"] = True  # after the end row (and, called again, after the second): still this run's problems
         first_step_checks(env)  # 0.88.0: a first step's full check still open is a problem of this run
+    try:  # 0.116.0: this session's tabs left open (run.py tabs), never a stop of the end
+        for line in tab_lines(env, tuple(i for i in (sid, os.environ.get("CLAUDE_CODE_SESSION_ID", "")) if i))[0]:
+            print(no_pay(line))
+    except (OSError, ValueError, SystemExit) as fault:
+        print(f"tabs: not checked ({type(fault).__name__}) -> run.py tabs, then close each tab it names")
     try:
         variants.log_file(env)
         listed = variants.run_problems(usage_rows(env)[1])  # the last started run's: a second finish, the same
@@ -1202,6 +1333,11 @@ def main():
             and (args[2] == "none" or PERCENT.fullmatch(args[2])) and args[3:] in ([], ["go-on"]):
         used = None if args[2] == "none" else float(PERCENT.fullmatch(args[2])[1].replace(",", "."))
         sys.exit(limit(jsenv.load(env_arg, __file__), args[1], used, len(args) == 4))
+    if args[:1] == ["tabs"] and len(args) <= 2 and all(a and not a.startswith("-") for a in args[1:]):
+        lines, count = tab_lines(jsenv.load(env_arg, __file__), tab_scope(args[1] if len(args) == 2 else ""))
+        for line in lines + [count] * bool(count):
+            print(no_pay(line))
+        sys.exit(0)
     if not args or WORDS.get(args[0]) != len(args) or not args[1] or args[1].startswith("-") \
             or (args[0] == "start" and args[2] not in HOW) or (args[0] == "finish" and args[2] not in RESULTS):
         sys.exit(cli.usage(__doc__, __file__))

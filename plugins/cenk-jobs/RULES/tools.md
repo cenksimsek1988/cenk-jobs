@@ -260,7 +260,11 @@ folder>/job-search.env"`.
   slots" why="your yes first" job=J7`), wake (0.99.0, the scheduled task's session, its own id and the
   coordinator's: `delivered`, one row; `refused "<what the app said>"`, `handoffs/run-<date>.md`, a Questions page
   item and the permission-mode fix), limit (0.104.0: may a large step start, by the week's plan use and
-  `PREP_ONLY_FROM`; exit 1: interview preparation only; RULES/run.md, "The week's plan limit"). A script that
+  `PREP_ONLY_FROM`; exit 1: interview preparation only; RULES/run.md, "The week's plan limit"), tabs (0.116.0: each
+  Chrome tab left open by the calling session, the session id given, or `all`, from `tabs.jsonl`, which
+  `hooks/tab_ledger.py` writes; `check: tab left open: 812 https://acme.example/jobs/7 -> close it
+  (tabs_close_mcp), or hold it (run.py held ... link=)`; finish prints the same for its session;
+  `references/chrome.md`, "Tabs"). A script that
   fails, or takes over 300 seconds: `FAILED <script> <step>: <line>`, and the others still run. A problem is one row
   a cause with every id; lines the last run logged unchanged are one standing row ("5 standing warnings: ..."); every
   row has its fix.

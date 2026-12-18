@@ -6,6 +6,42 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.116.0] - 2026-12-18
+
+Each Chrome tab closed as soon as its own work ends, in the coordinator, search, mail and apply sessions.
+
+### Changed
+
+- Rules: each tab is closed by whoever opened it as soon as its own work ends (a page read, its lines recorded, a
+  Submit confirmed, a link handed over, a step failed for good), never kept for the end step, the batch or the run
+  (`references/chrome.md`, "Tabs"). Example: Acme's confirmation page read and J7 recorded as sent: its tab closed
+  before the next job starts. The search's browser sweep tab closes after its last page, the LinkedIn reader tab
+  right after the sweep's last reader returns (the session closes it: `agents/reader.md`), the mail session's Spam,
+  Trash, LinkedIn messages, portal and booking tabs once read or recorded, a link checked in Chrome once read. The
+  end step only checks (`run.py tabs`); a tab it finds open is closed then and named in Problems.
+- The held exception: a tab where the person must still act stays open, titled, with a to-do or task item whose
+  link is the tab's page and that closes by data (`run.py held ... link=`, `track.py wait ... link=`, `track.py todo
+  ... add click ... closes=`); the session closes the tab once the record shows the person's part done. An applier
+  returns a held tab's `link: <the address it last navigated it to>`.
+- The anchor tab is the one tab kept past its work: blank, never a job's page, while an applier or reader is still
+  to start or a held tab is open (the group goes with its last tab). Before, the LinkedIn tab was kept until the
+  last applier started.
+
+### Added
+
+- `hooks/tab_ledger.py`, a second PreToolUse hook (after the screenshot guard) on Claude in Chrome's `navigate`,
+  `tabs_close_mcp` and `browser_batch`: in a job-search folder, one row per navigate and close, a batch's too, in
+  `tabs.jsonl` beside the tracker: `{"at", "session", "host", "tool", "tab", "url"}` (`host` the app's session id
+  when set; the address without its query and user part). Rows more than 7 days old are dropped at a write that finds
+  the first row past 7 days. It never blocks and prints nothing. Example: `{"at": "2026-12-18T19:02:11", "session":
+  "3f2a...", "tool": "navigate", "tab": "812", "url": "https://acme.example/jobs/7"}`.
+- `run.py tabs [<session id>|all]`: each tab whose last row is a navigate and whose page is no open to-do's or
+  task item's link (a draft, send or message task aside) is `check: tab left open: 812 https://acme.example/jobs/7
+  -> close it (tabs_close_mcp), or hold it (run.py held ... link=)`, then `tabs: 1 left open, 1 held, 3 closed`;
+  exit 0. The session: the id given, else the caller's `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_HOST_SESSION_ID`;
+  `all`, or neither id set: every session's. `run.py finish` prints the same check lines for its session.
+- `tabs.jsonl` in `.gitignore`; `tests/tab_cases.py` (hook, check, faults; both layouts).
+
 ## [0.115.0] - 2026-12-18
 
 To-dos that close by data: each names what takes it out, and the write that meets it removes it.

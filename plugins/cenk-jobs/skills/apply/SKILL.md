@@ -62,12 +62,12 @@ question on AI.
   <employer> | ... (its limit)"). A limit with no window stays until `limit "<employer>" 0`.
 - Before the first applier starts: `tabs_context_mcp` with `createIfEmpty`, so the session's Chrome tab group is
   there; an applier started with none stops at once (seen 2 Dec 2026) and may not make it (`../../references/chrome.md`,
-  "Tabs").
+  "Tabs"). While one is still to start, a blank anchor tab keeps the group, never a job's page.
 - Every form is filled by a `cenk-jobs:applier`, a single one too. The session opens no form itself: it builds the
   briefs, starts the appliers (at most `APPLY_PARALLEL` at once, default 2, never two on one site), records each
   returned block, and handles what an applier returns as `needs-person`. A step only the person can do live (a
-  code, a sign-in, a CAPTCHA) is done in the applier's held tab. Example: three jobs on three sites: three briefs,
-  two appliers at once, the third when one returns.
+  code, a sign-in, a CAPTCHA) is done in the applier's held tab; every other tab is closed by the applier as its
+  work ends. Example: three jobs on three sites: three briefs, two appliers at once, the third when one returns.
 - The brief is a file: `track.py brief <id> --out <dir>` writes `<dir>/<id>.txt` (every prepared answer whole, the
   `filling:` line with the first name for tab titles, the letter's text file, the name, email and phone a form
   asks for); add the CV and letter copies and the site's note, and give the applier the file's path. The file
@@ -100,7 +100,8 @@ RULES.md, "Claude in Chrome").
 - `APPLY=list`: no form is filled; the fitting jobs are listed with their links.
 - A form left filled at the review page for the person: the applier read it back; then the tab's title and
   the question both say that Submit sends the form as it is now (example title: ">>> Jane: Acme review, Submit
-  sends it <<<"), with its plain link and the site's draft fact (`Held:` in `filling-session.md`). A change asked later
+  sends it <<<"), with its plain link and the site's draft fact (`Held:` in `filling-session.md`), and its to-do with
+  the tab's page as its link (`../../references/chrome.md`, "Tabs": a held tab). A change asked later
   waits until the person confirms they have not pressed Submit. After a
   go-ahead, read the page first: a form already sent is recorded as sent, never changed.
 - If the permission check refuses a submit click: it is the person's step (`../../references/filling-session.md`);
@@ -128,9 +129,11 @@ RULES.md, "Claude in Chrome").
 - A report to the person: one block per job, by company and role: status (submitted, ready at review,
   needs-person and which field, closed, failed), the CV and letter sent, the fields answered by name (a value only
   from the master record's form answers; never a profile, private, guarded or pay value), the next step seen.
-- Before the report, the end step (`../../references/chrome.md`, "Tabs"): the session's tab list, each applier's
-  `tab:` line added, then the group's tabs closed except held ones; the report names each held tab with its link
-  and each stray. Example: `Stray tab: "Senior Engineer - Acme", acme.example`.
+- Before the report, the end step (`../../references/chrome.md`, "Tabs") only checks: each applier closed its tab as
+  it returned, a confirmation tab right after its Submit, the session's own as each piece ended. The session's tab
+  list, each applier's `tab:` line added, and `run.py tabs`: a tab it names is closed then and named in Problems;
+  the report names each held tab with its link and each stray. Example: `Stray tab: "Senior Engineer - Acme",
+  acme.example`.
 - Then its Problems (RULES.md). Example: "fill: Acme's Workday form timed out twice at the review page; held in its
   tab; press Submit there."
 - Log it: `usage.py log apply ok "<n sent>"`.

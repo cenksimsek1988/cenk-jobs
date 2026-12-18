@@ -77,7 +77,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
 - Stop on that page and put the field in Do now (RULES.md, "Honesty and what Claude never does"). If the step
   expires (an emailed or SMS code, a CAPTCHA, a Submit waiting for their yes, a sign-in page), send one
   notification in its round of the apply order (`RULES/urgent.md`), "At your PC:" or "From your phone:", and keep
-  the tab open. A Submit answered by "The captcha is invalid." means an invisible CAPTCHA ran: a CAPTCHA stop.
+  the tab open, its to-do's link the applier's `link:` (`chrome.md`, "Tabs": a held tab). A Submit answered by "The
+  captcha is invalid." means an invisible CAPTCHA ran: a CAPTCHA stop.
 - With `EMAILED_CODES=on`: the code or confirmation link an application's own site emails for the form just
   submitted, read in Gmail from that site's sender within 15 minutes, is typed in the held tab or opened by the
   session. A sign-in or sign-up code stays the person's.
@@ -87,7 +88,8 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   the code request is then passed on at once ("At your PC: type the code Acme just emailed"), or, with
   `EMAILED_CODES=on`, the session types it.
   Keep-alive while it waits: a second tab on the same site, reloaded every 10 minutes for at most 2 hours; never the
-  form's own tab. A public form without a sign-in gets none (a reload clears it): say so and name the refill time.
+  form's own tab; closed when the form is sent, its wait ends or the 2 hours pass. A public form without a sign-in
+  gets none (a reload clears it): say so and name the refill time.
   Example: "This form has no login: if the tab closes, I refill it in about 5 minutes."
 - A held tab is found by its title, never by a link (a link opens a fresh, empty copy): tell the person to use
   Chrome's tab search (Ctrl+Shift+A) for `>>> <first name>: <company> <action> <<<`.
@@ -112,6 +114,7 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   its task item stays with its link. Example: the person pressed Submit in the held tab before it closed.
 - A tab in another session's tab group cannot be seen: a form another session filled is filled again by the session
   that takes it over; say so, do not look for the tab.
-- Tabs: only the session that opened a tab closes it; a tab group that holds filled forms is never closed, else it
-  is emptied before the session's final report or handoff (`chrome.md`, "Tabs": the end step, held tabs named
-  with their link, strays named); a confirmation tab closes right after its Submit.
+- Tabs: the opener closes a tab as soon as its own work ends (0.116.0): a confirmation tab right after its Submit;
+  a held tab passes to the session when its applier returns, and the session closes it once its to-do is gone. The end
+  step only checks (`run.py tabs`; `chrome.md`, "Tabs": held tabs named with their link, strays named); a tab group that
+  holds filled forms is never closed.

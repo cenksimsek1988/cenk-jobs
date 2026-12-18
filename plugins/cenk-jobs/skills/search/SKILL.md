@@ -87,7 +87,8 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    - A site without an alert: newest first, and stop at the first posting older than the row's last check or already
      in the tracker. Example: last check 6 Nov; the list reaches a posting of 5 Nov: stop there.
    - A browser last, only for a search nothing else covers: one tab for the whole sweep, navigated per page, closed
-     at the end by the end step (`../../references/chrome.md`, "Tabs": a tab that left the group named as a stray).
+     as soon as its last page is read, never kept for the end step (`../../references/chrome.md`, "Tabs": a tab
+     that left the group named as a stray).
      Read each page with `find` or `read_page` (`max_chars` 5000; RULES.md, "Claude in Chrome").
    After each: `searches.py done <id> found=<n>`; each posting an agent finds is added with `found_by=agent:<source>`
    and the term it searched, `found_term=<term>`; a link the person sends with `found_by=person`. Its text is kept
@@ -168,6 +169,7 @@ source; then each job to apply to, by company and role, with its fit and the acc
 applications running is shown with them, as information. Every fitting role at one employer is proposed at the
 same time: a running application there never holds another back. Example: "Acme, Staff Engineer · running there:
 Engineer (interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
+`run.py tabs` first (`../../references/chrome.md`, "Tabs"): each tab it names is closed then and is a problem.
 Then its Problems (RULES.md). Example: "collect: search 12 Acme Board not read (HTTP 503); it stays due." Log it:
 `usage.py log search ok "<n found, n cleared>"`.
 

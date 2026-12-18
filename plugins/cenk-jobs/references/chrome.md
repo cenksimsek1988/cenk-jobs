@@ -54,25 +54,50 @@ connector is down. Their sign-ins are there, and a second browser loses them.
 
 - Tabs: each session has its own tab group, shared with its subagents; no other session sees or closes its tabs, and
   the group goes with its last tab. Example: a session that ends with its tabs open leaves its group behind.
-- One working tab per session, or per applier when appliers run side by side: opened once (`tabs_create_mcp`),
-  navigated for each page, never one per posting, and closed as soon as its piece is done (a posting read, a Submit
-  confirmed, a link handed over). `tabs_context_mcp` with `createIfEmpty` opens a window with an empty tab: close
-  it when unused.
-- A session that starts appliers or LinkedIn readers keeps one own tab open while one is still to start, and right
-  before each calls `tabs_context_mcp` with `createIfEmpty` (once more if that fails), so its group is there (an
-  applier or reader may not make it). Example:
-  a run that read LinkedIn keeps that tab until its last applier has started.
+- Each tab is closed by whoever opened it as soon as its own work ends (0.116.0; Cenk, 18 Dec 2026): a page read,
+  its lines recorded, a Submit confirmed, a link handed over, a step failed for good; never kept for the end step,
+  the batch, the run or the session. Example: Acme's confirmation page read and J7 recorded as sent: its tab closed
+  (`tabs_close_mcp`) before the next job starts.
+- A held tab an applier opened passes to the session when the applier returns (its `tab:` line): the session closes it
+  once its to-do is gone. Example: J7's held form, applier gone, to-do closed by J7's sending: the session closes it.
+- One working tab per piece, or per applier when appliers run side by side: opened once (`tabs_create_mcp`),
+  navigated for each page of that piece (a sweep's pages, postings read one after another), never one per posting,
+  and closed when the piece's last page is read. `tabs_context_mcp` with `createIfEmpty` opens a window with an
+  empty tab: close it when unused.
+- A held tab is the one exception: a tab where the person must still act (a CAPTCHA, a sign-in, an account code, a
+  form waiting on them) stays open, titled `>>> <first name>: <company> <action> <<<`, with a to-do or task item
+  whose link is the page the tab was navigated to, or a page under it, and that closes by data (0.115.0): `run.py
+  held <own id> "held form" "<action>" why=<cause> task=<kind> link=<page>` (a task item: the person's Done ends
+  it), `run.py held ... job=<id> link=<page>` (a click to-do, `closes=status`: met when the job is sent), `track.py
+  wait <id> needs-person|needs-captcha|account-needed "<what>" link=<page> [login=<site>]`, or `track.py todo <id>
+  add click "<what>" link=<page> closes=<value>`: `login:<site>` for a sign-in or an account code, `status` for a
+  form waiting on the person, `step` for an AI-interview or test link. Once the record shows the person's part done
+  (the to-do or task item gone), the session closes the tab. Example: `track.py wait J7 account-needed "an account
+  on Acme's careers site" link=https://acme.example/apply/7 login="Acme Careers"`.
+- The anchor tab (0.100.0): the group goes with its last tab, and an applier or a reader cannot make one. So while an
+  applier or reader is still to start, or a held `>>>` tab is open, the session keeps one blank tab of its own in its
+  group (`tabs_create_mcp`, never navigated, line `<id> | anchor | blank` in the tab list): the one tab kept past its
+  work, never a job's page. Right before each applier or reader starts: `tabs_context_mcp` with `createIfEmpty`
+  (once more if that fails), so the group is there. The anchor closes when no applier or reader is left to start
+  and no held tab is open. Example: a run that read LinkedIn closes that tab when its last reader returns and keeps
+  its blank anchor until its last applier has started; seen 15 Dec 2026: an Apply that opened its own tabs took the
+  group, and a held form with a typed CAPTCHA with it.
 - The tab list: the session keeps, in its own context, one line per tab it or its appliers opened, `<tab id> |
-  <site> | <title>` (the page title last read, or the `>>>` title); a closed tab's line ends `| closed`. No file, no
-  script. An applier's returned block carries its tab as a `tab:` line; a reader works in the session's own tab.
-  Example: `tab: 812 | acme.example | Senior Engineer - Acme | closed`.
+  <site> | <title>` (the page title last read, or the `>>>` title); a closed tab's line ends `| closed`. The ledger
+  beside it (0.116.0): `hooks/tab_ledger.py` writes each `navigate` and `tabs_close_mcp` of a job-search session, its
+  subagents' too, to `tabs.jsonl` beside the tracker; `run.py tabs` names each tab of this session left open
+  (`check: tab left open: <tab> <url> -> close it (tabs_close_mcp), or hold it (run.py held ... link=)`), a tab on an
+  open to-do's or task item's page counted as held. An applier's returned block carries its tab as a `tab:` line; a
+  reader works in the session's own tab. Example: `tab: 812 | acme.example | Senior Engineer - Acme | closed`.
 - A tab that left the group (the group broke, Chrome restarted, a `createIfEmpty` made a new group) cannot be seen
   or closed by any tool: `tabs_context_mcp` returns, and `tabs_close_mcp` closes, only the group's tabs. The tab list
   is the only trace of it. A `tabs_context_mcp` that names no group before an applier starts: every listed open tab
   is a stray from then on, and only then the `createIfEmpty` for that applier.
-- Before the final report or handoff, the end step: `tabs_context_mcp` (never with `createIfEmpty`), then close every
-  tab in the group except a held `>>> ... <<<` tab. A group that holds filled forms is never closed, and
-  its session is never archived (`held` lines, `handoff.md`; `filling.md`).
+- Before the final report or handoff, the end step: `tabs_context_mcp` (never with `createIfEmpty`) and `run.py
+  tabs`; it only checks. A tab still open there, but a held `>>> ... <<<` tab and the anchor while one is held, was
+  missed: closed now and named in Problems. Example: "tabs: 812 acme.example left open, closed at the end step". A
+  group that holds filled forms is never closed, and its session is never archived (`held` lines, `handoff.md`;
+  `filling.md`).
 - The final report names each held tab with its link (the `Held:` line, `filling-session.md`; the link from the
   applier's return), and each listed tab not closed and not in the group as a stray, for the person to close:
   `Stray tab: "<title>", <site>`, found by Chrome's tab search (Ctrl+Shift+A); a held tab outside the group is both.
@@ -80,10 +105,6 @@ connector is down. Their sign-ins are there, and a second browser loses them.
 - A broken group (`tabs_context_mcp` names no group, or none of the listed tabs still open): close nothing,
   never repair it with `createIfEmpty` (a new window and group strand more tabs), and name every listed tab not
   closed as a stray.
-- The anchor tab (0.100.0): from the first held `>>>` tab until the end step, the session keeps one blank tab of its
-  own in its group (`tabs_create_mcp`, never navigated, line `<id> | anchor | blank` in the tab list), so a site that
-  closes or moves its own tabs cannot empty the group. The end step closes it only when no held tab is left. Example:
-  seen 15 Dec 2026: an Apply that opened its own tabs took the group, and a held form with a typed CAPTCHA with it.
 - No tool moves a tab into a group: `tabs_context_mcp`, `tabs_create_mcp` and `tabs_close_mcp` see or make only the
   group's own tabs. A held tab outside the group is recovered by the person: one task item (`run.py held ...
   task=other link=<the form>`), "Find the tab `>>> <first name>: <company> <action> <<<` with Chrome's tab search

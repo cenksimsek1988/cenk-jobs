@@ -40,7 +40,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `plugins/cenk-jobs/RULES.md`: the router every skill reads first, with the safety rules; `RULES/`: its parts, by
   audience; `skills/<name>/SKILL.md`: one job each; `agents/`: one short tool list and model per stage; `references/`: what an
   agent reads instead of the whole rules (`filling.md`, `sites/<site>.md`), and the parts a skill reads only on their
-  trigger (example: `weekly.md`, the first run of the week); `hooks/`: the no-screenshot guard (`no_screenshot.py`).
+  trigger (example: `weekly.md`, the first run of the week); `hooks/`: the no-screenshot guard (`no_screenshot.py`)
+  and the tab ledger (`tab_ledger.py`, 0.116.0: `tabs.jsonl` beside the tracker, read by `run.py tabs`).
 - `plugins/cenk-jobs/scripts/` (Python; every path comes from the person's `job-search.env`),
   `workflows/screen-and-prepare.js`, `templates/` (including `employer-rules.json`, the default rules),
   `data/blacklist.json` (the shared blacklist).
@@ -49,7 +50,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   `employer.py merge --from-checks`, both run here, never from a job-search session.
 - `release.py`: builds `dist/cenk-jobs.plugin` from HEAD; `dist/` is git-ignored.
 - `.gitignore` ignores the person's record names anywhere (`career.json`, `targets.json`, `pipeline.json`,
-  `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `regrades.jsonl`, `apply-ledger.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
+  `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `regrades.jsonl`, `apply-ledger.jsonl`,
+  `tabs.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
 - `CHANGELOG.md`.
 
 ## Every change

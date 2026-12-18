@@ -3232,9 +3232,10 @@ check "0.44.3 text: the Dover note, board discovery by allowed_domains, the form
     grep -q "fileOf(r.c.name).split(./.).pop()" "$1/workflows/screen-and-prepare.js"' _ "$S/.."
 # 0.44.4: tabs are closed before a report, the health check opens no tab group, and the apply order is one rule
 # that the run, apply, plan and urgent point to.
-check "0.44.4 text: tabs closed before a report, no createIfEmpty in the health check, the apply order and its pointers" sh -c '
+check "0.44.4 text: tabs closed as their work ends, no createIfEmpty in the health check, the apply order" sh -c '
     grep -q "Before the final report or handoff" "$1/references/chrome.md" && grep -q "^## Apply order$" "$1/RULES.md" &&
-    grep -q "without .createIfEmpty." "$1/RULES/run.md" && grep -q "Close your Chrome tabs before your final report" "$1/references/pieces.md" &&
+    grep -q "without .createIfEmpty." "$1/RULES/run.md" &&
+    grep -q "Close each Chrome tab as soon as its own work ends" "$1/references/pieces.md" &&
     grep -q "only a held .>>>. tab stays open" "$1/agents/applier.md" && grep -q "Apply order" "$1/skills/apply/SKILL.md" &&
     grep -q "apply order" "$1/skills/plan/SKILL.md" && grep -q "Apply order" "$1/RULES/urgent.md" &&
     ! grep -q "apply where the person is" "$1/skills/coordinate/SKILL.md" &&
@@ -3244,9 +3245,10 @@ check "0.46.1 text: a held form has its tab title, plain link and draft fact; it
     grep -q "its session is never archived" "$1/references/chrome.md" && grep -q "Never one with .tab=yes." "$1/skills/coordinate/SKILL.md" &&
     grep -q "one .Held:. line per form left open" "$1/references/coordinator-cases.md" && grep -q "Held:" "$1/skills/apply/SKILL.md" &&
     for f in "$1"/references/sites/*.md; do grep -q "^- Draft: " "$f" || exit 1; done' _ "$S/.."
-check "0.93.0 text: a tab list in context, the end step closes the group's tabs, held tabs named with their link, strays by title and site, a broken group not repaired" sh -c '
+check "0.93.0 text: tab list and ledger, end step, held tabs with links, strays, broken group not repaired" sh -c '
     c="$1/references/chrome.md" &&
-    grep -q "^- The tab list: the session keeps, in its own context" "$c" && grep -q "No file, no" "$c" &&
+    grep -q "^- The tab list: the session keeps, in its own context" "$c" &&
+    grep -q "to .tabs.jsonl. beside the tracker; .run.py tabs. names each tab of this session left open" "$c" &&
     grep -q "only then the .createIfEmpty. for that applier" "$c" && grep -q "none of the listed tabs still open" "$c" &&
     grep -q "^- Before the final report or handoff, the end step: .tabs_context_mcp. (never with .createIfEmpty.)" "$c" &&
     grep -q "Stray tab: .<title>., <site>" "$c" && grep -q "report only, never on the dashboard" "$c" &&
@@ -3256,7 +3258,7 @@ check "0.93.0 text: a tab list in context, the end step closes the group's tabs,
     grep -q "tab: <id> | <site> | <title> | open|closed" "$1/references/filling-applier.md" &&
     grep -q "each applier.s" "$1/skills/apply/SKILL.md" && grep -q "Stray tab:" "$1/skills/apply/SKILL.md" &&
     grep -q "names each held tab with its link" "$1/skills/apply/SKILL.md" &&
-    grep -q "by the end step" "$1/skills/search/SKILL.md" &&
+    grep -q "never kept for the end step" "$1/skills/search/SKILL.md" &&
     grep -q "strays named" "$1/references/filling-session.md"' _ "$S/.."
 # --- 0.45.0: recordlib (a stale base refused, the changed rows checked, the change log), PIPELINE by command,
 # waits_on and a login row's origin as fields, records.py check -------------------------------------------------
@@ -7573,7 +7575,7 @@ elif part == "finish":
     assert handoff.startswith("# Job search coordinator: state from the records, ") and "- F1 Acme Corp" in handoff
     assert "handoffs/job-search-coordinator.md" in sums("sum-finish") and LOCK not in sums("sum-finish")
 elif part == "wrong":
-    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held, wake, limit",  # 0.104.0
+    usage = {"": "usage: run.py <command> ...: start, checks, turn, finish, problem, prompt, held, wake, limit, tabs",
              "start-local_a1": "usage: run.py start <session id> by-hand|scheduled",
              "start-local_a1-tomorrow": "usage: run.py start <session id> by-hand|scheduled",
              "finish-local_a1-done": "usage: run.py finish <session id> ok|failed|stopped",
@@ -13939,7 +13941,8 @@ OPENS = {
     "pages.py": ["env"],  # 0.101.0: the events a job's step records, for the Calendar tab
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
-    "run.py": ["env"] * 3,  # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check
+    # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check; 0.116.0: the held links
+    "run.py": ["env"] * 4,
     "searches.py": ["env"] * 8,  # 0.89.0: rates --terms, refine; 0.105.0: rules learn
     "sessions.py": ["env"] * 2,
     "track.py": ['env, write="track.py", missing={"pipeline": NEW_PIPELINE}', "env"],
@@ -47155,6 +47158,39 @@ check "0.115.0 docs: run.md and tools.md name closes and todo met; the coordinat
     sh -c 'grep -q "Every to-do names what takes it out (.closes=., 0.115.0)" "$1/RULES/run.md" &&
     grep -qF "todo <id> met step|answer|status" "$1/RULES/tools.md" &&
     grep -q "closes=step@employer" "$1/skills/coordinate/SKILL.md"' _ "$S/.."
+
+# 0.116.0: each Chrome tab closed as its own work ends: the tab ledger hook, run.py tabs (tests/tab_cases.py) ------
+TAB_CASES=$(win "$HERE/tab_cases.py")
+tabs116() { mkdir -p "$T/r1160-$1-$2"; "$PY" -I -B "$TAB_CASES" "$S" "$T/r1160-$1-$2" "$1" "$2"; }
+for l1160 in old new; do
+    check "0.116.0 ($l1160) hook: a row per navigate and close, a batch's too, in a main folder; none elsewhere" \
+        tabs116 hook "$l1160"
+    check "0.116.0 ($l1160) check: a tab closed, held by an open to-do's or task item's page, or left open" \
+        tabs116 check "$l1160"
+    check "0.116.0 ($l1160) faults: records or a ledger that cannot be read: one line, exit 0, no tab named" \
+        tabs116 faults "$l1160"
+done
+check "0.116.0 hooks.json: the tab ledger after the screenshot guard, on navigate, close and batch, a timeout" \
+    dq "$S/../hooks/hooks.json" '(R["hooks"]["PreToolUse"][1]["matcher"]
+        == "^mcp__claude-in-chrome__(navigate|tabs_close_mcp|browser_batch)$"
+        and R["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"] == 10
+        and "/hooks/tab_ledger.py" in R["hooks"]["PreToolUse"][1]["hooks"][0]["command"]
+        and "/hooks/no_screenshot.py" in R["hooks"]["PreToolUse"][0]["hooks"][0]["command"])'
+check "0.116.0 text: each tab closed as its own work ends, the held exception, the end step checks (run.py tabs)" \
+    sh -c '
+    c="$1/references/chrome.md" &&
+    grep -q "^- Each tab is closed by whoever opened it as soon as its own work ends" "$c" &&
+    grep -q "^- A held tab is the one exception" "$c" && grep -q "never a job.s page" "$c" &&
+    grep -q "right after the sweep.s last reader returns" "$1/references/sites/linkedin-search.md" &&
+    grep -q "the session closes that tab right after its last reader returns" "$1/agents/reader.md" &&
+    grep -q "Close it as soon as its work ends" "$1/agents/applier.md" &&
+    grep -q "as soon as its own work ends (0.116.0)" "$1/references/filling-applier.md" &&
+    grep -q "as soon as its own work ends (0.116.0)" "$1/references/filling-session.md" &&
+    grep -q "only checks" "$1/skills/apply/SKILL.md" && grep -q "run.py tabs" "$1/skills/apply/SKILL.md" &&
+    grep -q "^.run.py tabs. first" "$1/skills/search/SKILL.md" && grep -q "run.py tabs" "$1/skills/prepare/SKILL.md" &&
+    grep -q "^10. No Chrome tab of the run left open" "$1/skills/coordinate/SKILL.md" &&
+    grep -q "then close that tab" "$1/RULES.md" && [ "$(grep -c "its tab closed" "$1/RULES/hiring-steps.md")" -ge 3 ] &&
+    grep -q "^tabs.jsonl$" "$2/.gitignore" && grep -q "tabs.jsonl" "$2/CLAUDE.md"' _ "$S/.." "$HERE/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

@@ -103,8 +103,8 @@ and is the person's to review:
   No answer count starts again from it. Example: a receipt of 10 Nov read on 12 Nov: `track.py received J7
   2026-11-10 mail=18c2a`.
 - A message readable only after a sign-in (a portal's "you have a new message"): open it in the person's
-  signed-in Chrome in the same run and act on it; when that cannot happen, an Urgent to-do with its link
-  (RULES/urgent.md). Example: an employer portal's interview invitation.
+  signed-in Chrome in the same run and act on it, its tab closed once the message is recorded; when that cannot
+  happen, an Urgent to-do with its link (RULES/urgent.md). Example: an employer portal's interview invitation.
 - Not done: a reply draft not sent yet, a CAPTCHA, a sign-in or an answer only the person can give. The message
   gets the Waiting label and its item (above), never the Done label.
 - Label the message (`label_message`), never the thread: a new reply in the same thread arrives unlabelled.
@@ -123,7 +123,8 @@ and is the person's to review:
   `mail` (`last`, `at`, `pending`). It prints `pages behind`: both pages are refreshed after every check, also one
   that recorded nothing (0.101.0; RULES/run.md, "Dashboard"). A check that stopped records nothing: the next one starts from the same day.
 - Spam and Trash (0.106.0; seen 17 Dec 2026: an application reply sat in Spam): the Gmail connector never shows
-  them (`in:spam` finds nothing), so each mail check opens them in the person's signed-in Chrome, main account
+  them (`in:spam` finds nothing), so each mail check opens them in the person's signed-in Chrome (its tab closed
+  once both are read and acted on), main account
   (`https://mail.google.com/mail/u/0/#spam`, then `#trash`), and reads the senders and subjects since the check's
   `after:` day. A job reply there (an employer, a recruiter, a hiring system or a job site, about an application,
   an interview or a test): with the setting `spam_replies` `not_spam` (the default; `profilelib.py get cenk-jobs
@@ -138,7 +139,8 @@ and is the person's to review:
   or read the known thread (`get_thread`).
 - Setup creates the three labels (`create_label`, purple; parents are created with it). One missing at a run:
   create it.
-- The mail connector is down: read and label the mail in the person's signed-in Chrome instead, say so, and keep
+- The mail connector is down: read and label the mail in the person's signed-in Chrome instead (its tab closed
+  once the labels are on), say so, and keep
   asking for the reconnect. Search `-label:<GMAIL_DONE_LABEL> -label:<GMAIL_WAITING_LABEL> -label:<GMAIL_READ_LABEL>`, no date window; to
   label, tick the handled rows, open
   the Labels menu, type the label, press Enter. A mail's snippet can show a one-time code: mask every code in what

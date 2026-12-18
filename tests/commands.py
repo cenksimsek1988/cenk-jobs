@@ -326,6 +326,9 @@ ROWS = [
     R("run.py", ["held", "local_r1", "held form", "type the code in the held form", "why=an emailed code",
                  "task=other", "link=https://example.com/apply/1", "job=J1"], REC + (UL, Q, CL), w=True, d=6,
       pre=[START]),
+    # 0.116.0: the tabs left open, from tabs.jsonl beside the tracker (the made-up home has none: no read; its faults
+    # are tests/tab_cases.py's); no session id: the calling session's
+    R("run.py", ["tabs", "all"], (), bare=False),
     # --- variants.py ---
     R("variants.py", ["current"], (UL,)),
     R("variants.py", ["models"], (UL,)),
@@ -1416,6 +1419,10 @@ SKILL_CALLS = [
       "task=sign-in", "link=https://www.linkedin.com/login", pre=[("run.py", "start", "local_s1", "by-hand")]),
     K("skills/prepare", "linkedin.py", "messages", "2-AbC=2026-12-01T09:30"),
     K("skills/prepare", "linkedin.py", "handled", "2-AbC", "2026-12-01T09:30"),
+    # 0.116.0: each session's end step names its tabs left open
+    K("skills/prepare", "run.py", "tabs"),
+    K(SEARCH, "run.py", "tabs"),
+    K(APPLY, "run.py", "tabs"),
     K(COORD, "export_dashboard.py", "--check"),
     K(COORD, "records.py", "state", "--write"),
     # references/migrate.md (0.85.0): the dry run; the old layout and a first run's folder: one line, exit 1

@@ -56,7 +56,8 @@ report here (`../../references/standing-sessions.md`, read before a wake and at 
    once. Its `sign in to` lines wait for the sign-in round, its other lines for the last list (RULES.md, "Apply
    order"). Example: "needs: sign in to Workday · Acme: 2 planned" comes after the applications that need
    nothing. With nobody there, each goes in Do now. A search source found signed out is in the run's first list
-   instead: a sign-in task item, its tab opened (RULES/run.md, "Problems and what a run holds back").
+   instead: a sign-in task item, its tab opened and held on its link's page, closed once the person's Done is
+   recorded (RULES/run.md, "Problems and what a run holds back").
 6. Its WARN and FAIL lines, then the rest of the setup check (RULES/run.md), then the calendar check
    (RULES/hiring-steps.md, "Calendar").
 7. The Questions page's answers: `questions.py record`, then the pages' refresh in the same turn, so the
@@ -67,7 +68,8 @@ report here (`../../references/standing-sessions.md`, read before a wake and at 
    apply: `run.py limit` (RULES/run.md, "The week's plan limit"); on `interview preparation only`, only prep.
 9. `build_app_folders.py` and the pages' refresh, with the run's new questions
    (RULES/run.md, "Dashboard"): each `check:` line fixed, or named in the report.
-10. The run's own Chrome tabs closed, except held `>>>` tabs (`../../references/chrome.md`, "Tabs"); the deadline
+10. No Chrome tab of the run left open: each closed as its own work ended, held `>>>` tabs aside; `run.py finish`
+    names one left open (`../../references/chrome.md`, "Tabs"), closed then. The deadline
     notification (RULES/urgent.md) and the report ("Ending"; the week's first: `../../references/coordinator-cases.md`,
     "Small cases").
 11. `run.py finish <own id> ok|failed|stopped`, one call, after the run's last record write: it logs the end,
@@ -175,7 +177,8 @@ waits" why="a scheduled run" job=J7`.
 - Holds the person's decisions. A sub-session that needs one asks the coordinator; the coordinator answers from
   `MASTER_RECORD` or asks the person, and records each new fact as a dated fact line. A forwarded go-ahead (a
   submission, an email, a term to accept) is quoted, never stored.
-- A page it opens in Chrome: `read_page` (`max_chars` 5000), closed at once. A sign-in the person reports:
+- A page it opens in Chrome: `read_page` (`max_chars` 5000), closed once it is read or recorded, before the next
+  call. A sign-in the person reports:
   `../../references/coordinator-cases.md`, "Small cases".
 - A sub-session's application or letter that waits only on the person's go-ahead: read
   `../../references/coordinator-cases.md`, "A forwarded go-ahead".

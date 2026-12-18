@@ -14,7 +14,10 @@ LinkedIn (0.50.3; seen 27 Nov 2026: its logged-out pages answered 429 after abou
   far>`, so the run reads at most 10 search pages; at most 60 texts, counted from the hand-backs; then LinkedIn
   stops, said in one line. Example: "LinkedIn: 10 pages and 60 texts read; 3 searches stay due." The tab: before
   the first reader the session calls `tabs_context_mcp` with `createIfEmpty` once, and once more if that fails, so
-  its group is there; every reader works in that tab (0.97.0; seen 13 Dec 2026: the group was lost overnight).
+  its group is there; every reader works in that tab (0.97.0; seen 13 Dec 2026: the group was lost overnight). The
+  session closes that tab (`tabs_close_mcp`) right after the sweep's last reader returns, before its next step; with
+  appliers still to start, a blank anchor tab keeps the group (`../chrome.md`, "Tabs"). Example: the 10th page's
+  reader returns `wrote: ...`: the tab closed before `linkedin.py save`.
   Each `no place:`, `no geo:`, `no text:` or `blocked:` line is a problem of
   the run.
 - The reader writes its hand-back to the file its line names and runs no script (0.99.0; seen 14 Dec 2026: each

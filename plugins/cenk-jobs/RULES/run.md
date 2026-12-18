@@ -38,7 +38,8 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 - A form held for the person's step (a code, a CAPTCHA, a sign-in) is a task item with its link and a line of the
   evening's report, both saying "do it tonight, or it is filled again": held tabs do not survive the night. A held
   form whose tab is gone the next morning is filled again from the records by the next run, with no question, and
-  its task item stays with its link. Example: `run.py held <own id> "held form" "type the emailed code in the held
+  its task item stays with its link: the page its tab was navigated to (`run.py tabs` counts that tab as held).
+  Example: `run.py held <own id> "held form" "type the emailed code in the held
   Acme form tonight, or it is filled again" why="an emailed code" task=other link=<the form> job=J7`.
 - A search source found signed out (LinkedIn, Himalayas, another board) is in the run's first list to the person,
   not only in Problems: a sign-in task item with its link, its tab opened in their Chrome, one a site; they sign

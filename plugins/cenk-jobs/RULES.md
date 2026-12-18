@@ -209,7 +209,8 @@ finding to record, a decision or a withdrawal. Never write "clear" without havin
 ## Links
 
 Check every link before giving it to the person (a sign-in, an apply page, a to-do): open it in Chrome and read
-where it lands with `find` or `read_page` (`max_chars` 5000); a posting's text also with `fetch_jd.py`. A site's
+where it lands with `find` or `read_page` (`max_chars` 5000), then close that tab; a posting's text also with
+`fetch_jd.py`. A site's
 own quirks are in `references/sites/<site>.md`. Example: a SuccessFactors apply link opened signed out lands on the
 site's home page, not a closed posting.
 - An employer's own site or hiring system (Workday, iCIMS, SuccessFactors, Greenhouse, Lever, Ashby, BambooHR) is

@@ -22,3 +22,5 @@ Recruiters and hiring managers write there as often as by mail.
   sales or network message) too, so the next run reads only newer ones. Example: `linkedin.py handled 2-AbC
   2026-12-01T09:30`.
 - `linkedin.py wait` between two conversations (8 to 20 s).
+- The tab closes once the last conversation is handled (`linkedin.py handled`), before the next step
+  (`../chrome.md`, "Tabs"); a sign-in page is the held exception above.
