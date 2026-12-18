@@ -185,7 +185,9 @@ import offers  # noqa: E402
 import reposts  # noqa: E402
 import searchterms  # noqa: E402
 from searchterms import TitleRule, rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
-from trackerlib import country_named, flat_jobs, mode_key, pay_for, pay_table, place_has, scope_of, terms  # noqa: E402
+from trackerlib import country_named, flat_jobs, mode_key, pay_for, pay_table, place_has, terms  # noqa: E402
+from trackerlib import scope_in, search_scope  # noqa: E402  (0.118.0: the scope in force on a day)
+from trackerlib import scope_of  # noqa: E402,F401  (unused here: tests/run.sh's 0.38 scope check calls it here)
 from trackerlib import title_has  # noqa: E402
 from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, postings_dir  # noqa: E402
@@ -1519,15 +1521,17 @@ def remote_gate(row, location):
     return not (any_mode or country)
 
 
-def load_places(env):
+def load_places(env, day=None, scope=None):
     """Set PLACES and NOT_PLACES from job-search.env, then the master record's search scope field by field (one
-    missing keeps the env's); return the regions a remote posting must name."""
+    missing keeps the env's); return the regions a remote posting must name. day: the scope in force that day
+    (trackerlib.scope_in, 0.118.0: a recorded job by its found date; none: today's, as the daily search reads it);
+    scope: the search scope already read (trackerlib.search_scope), so a caller judging many days reads it once."""
     global PLACES, NOT_PLACES
-    regions = terms(env.get("REMOTE_REGIONS"))
-    PLACES, NOT_PLACES = terms(env.get("PLACES")), terms(env.get("NOT_PLACES"))
-    scope_regions, scope_places = scope_of(env)
-    PLACES = scope_places if scope_places is not None else PLACES
-    return scope_regions if scope_regions is not None else regions
+    got = scope_in(search_scope(env) if scope is None else scope, day)
+    regions = got["remote_regions"] if got["remote_regions"] is not None else terms(env.get("REMOTE_REGIONS"))
+    PLACES = got["any_mode_places"] if got["any_mode_places"] is not None else terms(env.get("PLACES"))
+    NOT_PLACES = got["not_places"] if got["not_places"] is not None else terms(env.get("NOT_PLACES"))
+    return regions
 
 
 def employer_of(row, company):
@@ -1601,7 +1605,11 @@ def place_verdict(p, text, regions):
     region they accept is in (0.52.0: a lead labelled "Remote, Germany" whose text says "Remote - European Union").
     A label outside them is out when a script found the posting (the board's own data) or when neither its labels
     nor its text state remote work; the rest, a posting with no label and no text among them, is unclear: the model
-    stage reads it. Example: an agent's lead "Berlin, Germany" with no text, PLACES Rome -> out."""
+    stage reads it. Example: an agent's lead "Berlin, Germany" with no text, PLACES Rome -> out.
+    An unclear verdict's why names its branch (UNCLEAR, 0.118.0; the verdicts are as before): a hybrid or office
+    job naming no place, no place named, remote with no region named, a remote label outside the places from
+    another finder. Example: no location, a text with "fully remote" and no region -> ("unclear", "remote without
+    region")."""
     flat = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
     lines = cascade.location_lines(text) if text else []
     if text:
@@ -1621,9 +1629,11 @@ def place_verdict(p, text, regions):
     remote = any(remote_like(jsenv.plain(x)) for x in labels) or bool(REMOTE_WORDS.search(flat))
     if labels and (str(p.get("found_by") or "").startswith("script:") or not remote):
         return "out", "outside your places: " + labels[0]
-    return "unclear", ""
+    return "unclear", UNCLEAR[3] if labels else UNCLEAR[2] if remote else UNCLEAR[1]
 
 
+# place_verdict's unclear branches (0.118.0), as fitbench.py filter counts them.
+UNCLEAR = ("office with no place named", "no place named", "remote without region", "remote label from another finder")
 MODE_WORDS = re.compile(r"(?i)\(?\s*\b(?:hybrid|on[- ]?site|in[- ]office|office[- ]based)\b[^,;)]*\)?")
 
 
@@ -1631,8 +1641,8 @@ def office_verdict(labels, lines):
     """0.95.0 (seen 11 Dec: a hybrid posting outside the scope passed on its text's partial remote work and was
     graded): a posting whose labels, else its location lines, read hybrid or on-site (trackerlib.mode_key) is judged
     by its office places alone, against PLACES (the scope's any-mode places): ("in", "") when one passes, ("out",
-    why) when none does, ("unclear", "") when none names a place. Remote words, a remote region in its text and a
-    remote search row (wanted) do not put it in. None for any other posting. Example: "Milan, Italy (Hybrid)" with
+    why) when none does, ("unclear", UNCLEAR[0]) when none names a place. Remote words, a remote region in its text
+    and a remote search row (wanted) do not put it in. None for any other posting. Example: "Milan, Italy (Hybrid)" with
     PLACES Rome -> out; "Rome, Italy (Hybrid)" -> in."""
     source = labels if mode_key(" ".join(labels)) in ("hybrid", "on-site") else \
         lines if not labels and mode_key(" ".join(lines)) in ("hybrid", "on-site") else None
@@ -1640,7 +1650,7 @@ def office_verdict(labels, lines):
         return None
     named = [p for p in (" ".join(MODE_WORDS.sub(" ", x).split()).strip(" ,;-") for x in source) if p]
     if not named:
-        return "unclear", ""
+        return "unclear", UNCLEAR[0]
     if any(place_ok(x, PLACES, []) for x in named):
         return "in", ""
     return "out", "a hybrid or office job outside your places: " + named[0]

@@ -6,6 +6,7 @@ its agreement, the jobs no fit check judged; a case each, on made-up homes; run 
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -231,7 +232,9 @@ def ungraded():
     rows = [fitted(0, "Backend Developer", "high")]
     rows += [job(f"U{n}", "Backend Developer", status="skipped", text=AD if n < 3 else "") for n in range(4)]
     rows += [job(f"S{n}", "Sales Manager", status="skipped", text=AD) for n in range(2)]
-    home = home_of([("Acme", row) for row in rows], rules={"no": searchterms.pattern("sales")})
+    # TITLE_STOP=off (0.118.0): the sample's own case keeps the titles the rules drop (the stop: scope_cases.py title)
+    home = home_of([("Acme", row) for row in rows], extra="TITLE_STOP=off\n",
+                   rules={"no": searchterms.pattern("sales")})
     before = tree(home)
     head = "ungraded 6, with a kept text 5, dropped by today's title rules 2 (no 2)"
     assert ok(home, "evaluate.py", "ungraded").splitlines() == [head]
@@ -261,8 +264,9 @@ def ungraded():
 def early():
     """evaluate.py ungraded <n> (0.107.0): never a job a fit check stops on before it reads the ad, each counted by
     its stop: an excluded employer, a place outside the person's (a city, a hybrid office) or unclear (no place), a
-    title naming only another language, a language the text asks that the records lack; a language that is a plus,
-    one the records list and a title rule's drop stay in. Without <n> the lines are as before; nothing written."""
+    title naming only another language, a language the text asks that the records lack, and (0.118.0, TITLE_STOP on
+    by default) a title the title rules drop; a language that is a plus and one the records list stay in. Without
+    <n> the lines are as before; nothing written."""
     rows = [job("P1", "Backend Developer", "skipped", text=AD, location="Toronto, Canada"),
             job("P2", "Backend Developer", "skipped", text=AD, location="Dublin, Ireland (Hybrid)"),
             job("P3", "Backend Developer", "skipped", text=AD + " Fluent German (C1) is a must."),
@@ -281,9 +285,9 @@ def early():
     head = "ungraded 9, with a kept text 9, dropped by today's title rules 1 (no 1)"
     assert ok(home, "evaluate.py", "ungraded").splitlines() == [head]
     out = ok(home, "evaluate.py", "ungraded", "9").splitlines()
-    assert out[:3] == [head, LEFT + "6 (employer 1, place 2, place unclear 1, other language 1, language 1)",
-                       "sample 3 of 3"], out
-    assert sorted(out[3:]) == ["K1", "K2", "K3"], out
+    assert out[:3] == [head, LEFT + "7 (employer 1, place 2, place unclear 1, other language 1, language 1, title 1)",
+                       "sample 2 of 2"], out
+    assert sorted(out[3:]) == ["K1", "K2"], out
     assert tree(home) == before, "evaluate.py ungraded wrote"
     import collect_postings as cp
     asked = {"Sehr gute Deutschkenntnisse und Englisch": {"german"},
@@ -689,7 +693,7 @@ def parsing():
     home = home_of([("Acme", row) for row in rows])
     out = ok(home, "fitparse.py", "show", os.path.join(home, "apply", "postings", "P1.md"), "--title",
              "Senior Backend Engineer (Java)").splitlines()
-    assert out == ["title | 0 | java | Senior Backend Engineer (Java)",
+    assert out == ["title | 0 | backend, java | Senior Backend Engineer (Java)",  # 0.119.0: backend a broad term
                    "must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot",
                    "must | 0 | postgresql, kafka | Solid knowledge of PostgreSQL and Kafka",
                    "must | 0 | language english | Fluent English", "nice | 0 |  | German is a plus",
@@ -778,16 +782,24 @@ def scoring():
                         "high | 1 | 1 | 0 | 0 | 0%", "normal | 2 | 1 | 1 | 1 | 100%",
                         "skip | 2 | 1 | 1 | 1 | 100%"], out
     assert out[10] == "guard: accepted below normal 1 of 2 (stored grades 0, ungraded 1)", out
-    assert out[-1] == ("filter (prefilter.py): stopped 2 of 5 (place 1, title 1); accepted passed 1 of 2 (50%, 95% "
+    at = out.index(next(x for x in out if x.startswith("AUC of the score")))  # 0.119.0: the filter's share apart
+    assert out[at + 1:at + 3] == ["fitscore alone (jobs the filter passed): AUC 0.00 (95% 0.00-0.00), accepted 1, "
+                                  "rejected 1",
+                                  "filter stops graded skip: accepted 1, rejected 0"], out
+    assert out[-2] == ("filter (prefilter.py): stopped 2 of 5 (place 1, title 1); accepted passed 1 of 2 (50%, 95% "
                        "9-91%); not accepted stopped 1 of 3"), out
+    assert out[-1] == "gate: accepted in skip 0 of 1, jobs skipped 0 of 3", out  # 0.119.0: the jobs parsed
     out = ok(home, "fitbench.py", "filter").splitlines()  # 0.114.0: every recorded job, the title stop measured
     assert out == ["fitbench filter, folds all: 7 recorded jobs, 5 with a kept ad text",
+                   "found date from: row 2, sent 4, none 1",  # 0.118.0: P1 and P5 dated, the rest by sent or none
                    "group | jobs | stopped without the title stop | stopped with it | the title stop's own",
                    "accepted | 2 | 0 | 1 | 1", "rejected | 1 | 0 | 0 | 0", "no answer | 3 | 1 | 1 | 0",
                    "not sent | 1 | 0 | 0 | 0", "stops without the title stop: 1 (place 1)",
                    "stops with it: 2 (place 1, title 1)",
                    "title stop on accepted: 1 of 2 stopped, none wanted: missed",
-                   "accepted stops without the title stop: 0; with it: 1 (title 1)"], out
+                   "accepted stops without the title stop: 0; with it: 1 (title 1)",
+                   "accepted place unclear by: none", "accepted employer stop by: none",
+                   "employer check dated after the job was sent: 0"], out
     out = ok(home, "fitbench.py", "filter", "--split", DAY(50)).splitlines()[-2:]  # found dates P1 80, P5 20 days ago
     assert out == [f"accepted found before {DAY(50)}: 1; stopped without the title stop 0, with it 0",
                    f"accepted found on or after {DAY(50)}: 1; stopped without the title stop 0, with it 1 "
@@ -799,6 +811,263 @@ def scoring():
     assert tree(home) == before, "fitscore or fitbench wrote"
     for bad in (("show",), ("show", "a", "b"), ("score", "x"), ("show", "x", "--title")):
         refused(home, "fitscore.py", *bad)
+
+
+# --- 0.119.0: a made-up bench in four languages: fitparse's rows, fitscore's order, the gate --------------------------
+JANE4 = {"schema": 2, "meta": {"name": "Jane Doe"}, "facts": [],
+         "form_answers": {"years_of_experience": "9", "years_kafka": "4 years"},
+         "languages": ["English", "Italian", "Turkish", "German"],
+         "skills": [{"key": k, "level": "advanced", "last_used": 2026}
+                    for k in ("Java", "Spring Boot", "PostgreSQL", "Docker", "Git", "JUnit", "Maven", "AWS")],
+         "experience": [{"employer": "Acme", "role": "Backend Developer", "bullets": [
+             {"id": "b1", "text": "Built payment REST APIs in Java and Spring Boot on PostgreSQL",
+              "skills": ["Java", "Spring Boot", "PostgreSQL"], "domain": ["payments"], "years": [2017, 2021]},
+             {"id": "b2", "text": "Ran Kafka streams for card settlement", "skills": ["Kafka"], "domain": ["banking"],
+              "years": [2022, 2025]},
+             {"id": "b3", "text": "Moved the services to Docker on AWS", "skills": ["Docker", "AWS"],
+              "years": [2023, 2025]}]}]}
+# (id, title, outcome, ad, stored rows (text, place, years asked)): accepted A1-A5 and U1, rejected R1-R6.
+BENCH4 = [
+    ("A1", "Senior Java Engineer", "accepted",
+     "Globex runs the payment network behind thousands of small shops, and its backend team builds the services "
+     "that settle card payments every night.\n\nWhat you'll do:\n- Build and run Spring Boot services that settle "
+     "card payments\n- Own the reliability of our Kafka pipelines\n\nWhat you'll need:\n- 5+ years of professional "
+     "experience with Java 17\n- Solid knowledge of relational databases such as PostgreSQL\n- Experience designing "
+     "REST APIs\n- Fluent English\n\nBonus points if you have:\n- Kubernetes or Terraform in production\n- "
+     "Experience in the payments industry\n\nBenefits:\n- Thirty days of holiday and a yearly learning budget\n",
+     [("5+ years of professional experience with Java", "must_years", 5),
+      ("Solid knowledge of relational databases such as PostgreSQL", "must", 0),
+      ("Experience designing REST APIs", "must", 0), ("Fluent English", "must", 0),
+      ("Kubernetes or Terraform in production", "nice", 0), ("Experience in the payments industry", "nice", 0)]),
+    ("A2", "Backend Developer", "accepted",
+     "Initech makes the invoicing suite that accountants open first thing every morning, and it is hiring a backend "
+     "developer for its platform team in Rome, where the team sits together three days a week.\n\nWe are looking "
+     "for someone with at least four years of experience in Java and Spring Boot. You know your way around Docker "
+     "and you have used Kafka or another message broker. Experience with AWS is a plus. A degree in computer "
+     "science or a related field is welcome but not required. Strong communication skills in English are "
+     "essential.\n\nWe offer a transport pass, flexible hours and two volunteering days a year.\n",
+     [("At least four years of experience in Java and Spring Boot", "must_years", 4), ("Docker", "must", 0),
+      ("Kafka or another message broker", "must", 0), ("Experience with AWS", "nice", 0),
+      ("A degree in computer science or a related field", "nice", 0),
+      ("Strong communication skills in English", "must", 0)]),
+    ("A3", "Sviluppatore Java Senior", "accepted",
+     "Acme sviluppa software gestionale per banche e assicurazioni e cerca uno sviluppatore Java per il team di "
+     "Roma, che lavora in presenza tre giorni a settimana.\n\nDi cosa ti occuperai:\n- Progettare e sviluppare "
+     "microservizi in Spring Boot\n- Collaborare con il team di prodotto\n\nRequisiti:\n- Esperienza almeno "
+     "triennale nello sviluppo Java\n- Ottima conoscenza di Spring Boot e dell'architettura a microservizi\n- "
+     "Conoscenza di database relazionali (PostgreSQL o Oracle)\n- Buona conoscenza della lingua inglese\n\n"
+     "Costituisce titolo preferenziale:\n- Esperienza con Apache Kafka\n- Conoscenza di Kubernetes\n\nCosa "
+     "offriamo:\n- Contratto a tempo indeterminato e buoni pasto\n",
+     [("Esperienza almeno triennale nello sviluppo Java", "must_years", 3),
+      ("Ottima conoscenza di Spring Boot e dell'architettura a microservizi", "must", 0),
+      ("Conoscenza di database relazionali (PostgreSQL o Oracle)", "must", 0),
+      ("Buona conoscenza della lingua inglese", "must", 0), ("Esperienza con Apache Kafka", "nice", 0),
+      ("Conoscenza di Kubernetes", "nice", 0)]),
+    ("A4", "Kıdemli Java Geliştirici", "accepted",
+     "Hooli, bankacılık sektörüne ödeme çözümleri geliştiren bir teknoloji şirketidir. Roma ofisimizdeki ekibimize "
+     "katılacak kıdemli bir Java geliştirici arıyoruz.\n\nAranan Nitelikler:\n• Java ve Spring Boot ile en az 5 "
+     "yıllık deneyim\n• Mikroservis mimarisi konusunda deneyimli\n• PostgreSQL veya Oracle veritabanlarında bilgi "
+     "sahibi\n• Kafka, RabbitMQ gibi mesajlaşma sistemlerinde tecrübeli\n• İyi derecede İngilizce bilen\n\n"
+     "Tercih Sebebi:\n• Docker ve Kubernetes deneyimi\n• Bankacılık veya ödeme sistemleri tecrübesi\n\nYan Haklar:"
+     "\n• Özel sağlık sigortası ve yemek kartı\n",
+     [("Java ve Spring Boot ile en az 5 yıllık deneyim", "must_years", 5),
+      ("Mikroservis mimarisi konusunda deneyimli", "must", 0),
+      ("PostgreSQL veya Oracle veritabanlarında bilgi sahibi", "must", 0),
+      ("Kafka, RabbitMQ gibi mesajlaşma sistemlerinde tecrübeli", "must", 0),
+      ("İyi derecede İngilizce bilen", "must", 0), ("Docker ve Kubernetes deneyimi", "nice", 0),
+      ("Bankacılık veya ödeme sistemleri tecrübesi", "nice", 0)]),
+    ("A5", "Senior Backend Entwickler (Java)", "accepted",
+     "Umbrella liefert Wetterdaten an Landwirte und Versicherer. Für unser Backend-Team in Rom suchen wir "
+     "Verstärkung, die mit uns die Datenplattform weiterentwickelt.\n\nDeine Aufgaben:\n- Du entwickelst "
+     "Microservices mit Java und Spring Boot\n- Du betreibst unsere Dienste in der Cloud\n\nDas bringst du mit:\n"
+     "- Mindestens 5-jährige Berufserfahrung in der Java-Entwicklung\n- Sehr gute Kenntnisse in Spring Boot und "
+     "REST-Schnittstellen\n- Erfahrung mit relationalen Datenbanken wie PostgreSQL\n- Fließende "
+     "Englischkenntnisse; Deutsch von Vorteil\n\nWünschenswert:\n- Kenntnisse in Kubernetes und Terraform\n- "
+     "Erfahrung mit AWS\n\nWir bieten:\n- 30 Tage Urlaub und ein Jobticket\n",
+     [("Mindestens 5-jährige Berufserfahrung in der Java-Entwicklung", "must_years", 5),
+      ("Sehr gute Kenntnisse in Spring Boot und REST-Schnittstellen", "must", 0),
+      ("Erfahrung mit relationalen Datenbanken wie PostgreSQL", "must", 0),
+      ("Fließende Englischkenntnisse", "must", 0), ("Deutsch von Vorteil", "nice", 0),
+      ("Kenntnisse in Kubernetes und Terraform", "nice", 0), ("Erfahrung mit AWS", "nice", 0)]),
+    ("U1", "Software Engineer", "accepted",
+     "Acme builds planning software for hospitals in nine countries and employs four hundred people, most of them "
+     "in small teams that own one product each.\n\nWho you are:\n- You hold a degree in a technical field\n- You "
+     "take ownership and like to learn\n- You write clearly and kindly\n\nBenefits:\n- A pension plan and thirty "
+     "days of holiday\n",
+     [("A degree in a technical field", "must", 0), ("Ownership and a wish to learn", "must", 0),
+      ("Clear and kind writing", "must", 0)]),
+    ("R1", "Senior Go Engineer", "rejected",
+     "Vandelay builds the software import and export firms use to plan their freight, and it is growing the "
+     "platform team in Rome.\n\nRequirements:\n- 6+ years of backend development, 3+ of them in Go\n- Deep knowledge "
+     "of PostgreSQL and Redis\n- Experience running gRPC services on Kubernetes\n- Fluent English\n\nNice to have:"
+     "\n- Rust or C++\n- Open source contributions\n\nWhat we offer:\n- A yearly learning budget and private health "
+     "cover\n",
+     [("6+ years of backend development, 3+ of them in Go", "must_years", 6),
+      ("Deep knowledge of PostgreSQL and Redis", "must", 0),
+      ("Experience running gRPC services on Kubernetes", "must", 0), ("Fluent English", "must", 0),
+      ("Rust or C++", "nice", 0), ("Open source contributions", "nice", 0)]),
+    ("R2", "Frontend Engineer (React)", "rejected",
+     "Pied Piper makes compression tools that video teams use every day, and its web team in Rome builds the "
+     "editor people open in their browsers.\n\nAbout you:\n- 4+ years building web apps with React and TypeScript"
+     "\n- Strong CSS and accessibility skills\n- Experience with Next.js and GraphQL\n- Fluent English\n\nNice to "
+     "have:\n- Figma\n- Experience with design systems\n\nPerks:\n- A home office allowance\n",
+     [("4+ years building web apps with React and TypeScript", "must_years", 4),
+      ("Strong CSS and accessibility skills", "must", 0), ("Experience with Next.js and GraphQL", "must", 0),
+      ("Fluent English", "must", 0), ("Figma", "nice", 0), ("Experience with design systems", "nice", 0)]),
+    ("R3", "Data Scientist", "rejected",
+     "Soylent analizza i dati di vendita della grande distribuzione e cerca una persona per il team di analisi "
+     "di Roma, che lavora a stretto contatto con il marketing.\n\nRequisiti richiesti:\n- Laurea in Statistica, "
+     "Matematica o Informatica\n- Almeno 3 anni di esperienza con Python e pandas\n- Ottima conoscenza di machine "
+     "learning e scikit-learn\n- Esperienza con SQL\n\nGraditi:\n- Conoscenza di Spark\n- Esperienza con Tableau "
+     "o Power BI\n\nOffriamo:\n- Buoni pasto e smart working\n",
+     [("Laurea in Statistica, Matematica o Informatica", "must", 0),
+      ("Almeno 3 anni di esperienza con Python e pandas", "must_years", 3),
+      ("Ottima conoscenza di machine learning e scikit-learn", "must", 0), ("Esperienza con SQL", "must", 0),
+      ("Conoscenza di Spark", "nice", 0), ("Esperienza con Tableau o Power BI", "nice", 0)]),
+    ("R4", "Mobil Uygulama Geliştirici (iOS)", "rejected",
+     "Globex, perakende sektörü için mobil uygulamalar geliştiriyor ve Roma ofisindeki mobil ekibine yeni bir "
+     "geliştirici arıyor.\n\nAranan Özellikler:\n• Swift ile en az 4 yıllık iOS geliştirme deneyimi\n• SwiftUI ve "
+     "UIKit konusunda bilgi sahibi\n• REST servisleri ile çalışmış\n• Git kullanımına hakim\n\nTercih Sebebi:\n• "
+     "Kotlin Multiplatform deneyimi\n\nSunduklarımız:\n• Esnek çalışma saatleri\n",
+     [("Swift ile en az 4 yıllık iOS geliştirme deneyimi", "must_years", 4),
+      ("SwiftUI ve UIKit konusunda bilgi sahibi", "must", 0), ("REST servisleri ile çalışmış", "must", 0),
+      ("Git kullanımına hakim", "must", 0), ("Kotlin Multiplatform deneyimi", "nice", 0)]),
+    ("R5", "Embedded Software Engineer (C/C++)", "rejected",
+     "Massive Dynamic entwickelt Steuergeräte für die Fahrzeugindustrie und sucht für das Team in Rom "
+     "Unterstützung bei der Firmware.\n\nDein Profil:\n- Abgeschlossenes Studium der Elektrotechnik oder "
+     "Informatik\n- Mindestens 3 Jahre Erfahrung in der Softwareentwicklung mit C und C++\n- Kenntnisse in RTOS "
+     "und Mikrocontrollern\n- Sehr gute Deutsch- und Englischkenntnisse\n\nVon Vorteil:\n- Erfahrung mit "
+     "AUTOSAR\n\nWir bieten:\n- Gleitzeit und ein Jobrad\n",
+     [("Abgeschlossenes Studium der Elektrotechnik oder Informatik", "must", 0),
+      ("Mindestens 3 Jahre Erfahrung in der Softwareentwicklung mit C und C++", "must_years", 3),
+      ("Kenntnisse in RTOS und Mikrocontrollern", "must", 0),
+      ("Sehr gute Deutsch- und Englischkenntnisse", "must", 0), ("Erfahrung mit AUTOSAR", "nice", 0)]),
+    ("R6", "Sviluppatore .NET", "rejected",
+     "Wayne Software realizza gestionali per la pubblica amministrazione e cerca uno sviluppatore per la sede di "
+     "Roma, dove il team lavora su progetti di lunga durata.\n\nIl candidato ideale possiede:\n- Almeno 5 anni di "
+     "esperienza nello sviluppo con C# e .NET Core\n- Conoscenza di SQL Server e Entity Framework\n- Esperienza "
+     "con Angular\n- Conoscenza della lingua inglese\n\nRappresentano un plus:\n- Certificazioni Microsoft Azure"
+     "\n\nCosa offriamo:\n- Buoni pasto e assicurazione sanitaria\n",
+     [("Almeno 5 anni di esperienza nello sviluppo con C# e .NET Core", "must_years", 5),
+      ("Conoscenza di SQL Server e Entity Framework", "must", 0), ("Esperienza con Angular", "must", 0),
+      ("Conoscenza della lingua inglese", "must", 0), ("Certificazioni Microsoft Azure", "nice", 0)]),
+]
+
+
+def bench4(home=None, ungraded=False, extra=()):
+    """The made-up bench's home: Jane Doe's record (JANE4), the twelve ads with their stored rows and outcomes, sent
+    60 days ago; ungraded: the ads as found jobs with no fit result (evaluate.py ungraded's pool); extra: (id, title,
+    ad) found jobs."""
+    rows = [job(job_id, title, "found", text=ad) for job_id, title, ad in extra]
+    for job_id, title, _, ad, stored in BENCH4:
+        reqs = [{"text": t, "place": place, "level": "hands_on", **({"years_asked": y} if y else {})}
+                for t, place, y in stored]
+        rows.append(job(job_id, title, "found", text=ad) if ungraded else
+                    job(job_id, title, "submitted", text=ad, prep={"requirements": reqs, "grade": "normal"}))
+    home = home_of([("Acme", row) for row in rows], extra="PLACES=Rome, Italy\n")
+    write(home, "career-records/career.json", JANE4)
+    for job_id, _, outcome, _, _ in BENCH4 if not ungraded else ():
+        if outcome == "accepted":
+            ok(home, "track.py", "step", job_id, "add", "name=Screening call", f"date={DAY(50)}")
+        else:
+            ok(home, "track.py", "outcome", job_id, "rejected", DAY(10))
+    return home
+
+
+def fourlang():
+    """fitparse.py and fitscore.py on a made-up bench in English, Italian, Turkish and German (0.119.0): fitbench.py
+    parse finds 85% or more of the stored rows (headings such as "What you'll need", "Bonus points if you have",
+    "Costituisce titolo preferenziale", "Aranan Nitelikler", "Das bringst du mit"; years such as "triennale", "5
+    yıllık", "5-jährige"); fitbench.py run --scorer fitscore puts every accepted job above every rejected one (AUC
+    1.00), an ad naming none of its must rows unknown, never skip; the gate line: no accepted job in skip, the
+    rejected skips with every must row named skipped, one with an unknown row (a degree) kept."""
+    home = bench4()
+    before = tree(home)
+    out = ok(home, "fitbench.py", "parse", "--folds", "all").splitlines()
+    got = out[1].split(" stored rows")[0]
+    found, stored = (int(x) for x in re.match(r"found (\d+) of (\d+)", got).groups())
+    assert found >= 0.85 * stored and (found, stored) == (67, 68), out  # the CHANGELOG's numbers
+    out = ok(home, "fitbench.py", "run", "--scorer", "fitscore", "--folds", "all").splitlines()
+    assert any(line.startswith("AUC of the score, accepted against rejected: 1.00 ") for line in out), out
+    assert "fitscore alone (jobs the filter passed): AUC 1.00 (95% 1.00-1.00), accepted 5, rejected 6" in out, out
+    assert "filter stops graded skip: accepted 0, rejected 0" in out, out
+    assert "unknown | 1 | 1 | 1 | 0 | 100%" in out, out  # U1: no must row named, never a skip
+    assert out[-1] == "gate: accepted in skip 0 of 6, jobs skipped 3 of 12", out
+    show = ok(home, "fitscore.py", "show", os.path.join(home, "apply", "postings", "U1.md"), "--title",
+              "Software Engineer").splitlines()
+    assert show[-1] == "grade: unknown (gaps: none)", show
+    assert "must | 0 | unknown | You write clearly and kindly" in show, show
+    show = ok(home, "fitscore.py", "show", os.path.join(home, "apply", "postings", "A3.md"), "--title",
+              "Sviluppatore Java Senior").splitlines()
+    assert "must_years | 3 | hands_on, 5 years held | Esperienza almeno triennale nello sviluppo Java" in show, show
+    assert "nice | 0 | adjacent, 0 years held | Conoscenza di Kubernetes" in show, show  # a nice row: no gap
+    assert show[-1] == "grade: normal (gaps: stack)", show  # microservices: not in the record
+    assert tree(home) == before, "a read-only command wrote"
+
+
+# R4's ad with one must row more, each not fully named: the gate never skips it (0.119.0 review).
+NOT_FULLY_NAMED = {
+    "G1": "Acme has been developing software for over 20 years",  # years only: no term, domain or language
+    "G2": "Experience with Snowflake and Acme-ETL",  # a technical-looking word the lexicon lacks
+    "G3": "Dein Chef unterst\u00fctzt dich",  # only an ambiguous term: Chef, the boss
+    "G4": "Go beyond your role",  # only an ambiguous term: Go, a verb
+}
+
+
+def gate():
+    """FITSCORE_GATE (0.119.0): off by default, evaluate.py ungraded's sample as before; on, the sample leaves out
+    the jobs fitscore puts in skip with every must row fully named (R1 Go, R2 React, R4 iOS), never an unknown one
+    (U1), one with an unknown must row (R5's degree) nor one with a must row not fully named (NOT_FULLY_NAMED);
+    --steps-first picks the jobs with a hiring step before the gate; a value not off or on is one line, exit 1."""
+    r4 = next(ad for job_id, _, _, ad, _ in BENCH4 if job_id == "R4")
+    home = bench4(ungraded=True, extra=[(job_id, "iOS Developer", r4.replace(
+        "\u2022 Git kullan\u0131m\u0131na hakim\n", f"\u2022 Git kullan\u0131m\u0131na hakim\n\u2022 {line}\n"))
+        for job_id, line in NOT_FULLY_NAMED.items()])
+    out = ok(home, "evaluate.py", "ungraded", "20", "--seed", "1").splitlines()
+    assert not any("fitscore gate" in line for line in out) and "sample 16 of 16" in out, out
+    with open(os.path.join(home, "job-search.env"), "a", encoding="utf-8") as fh:
+        fh.write("FITSCORE_GATE=on\n")
+    out = ok(home, "evaluate.py", "ungraded", "20", "--seed", "1").splitlines()
+    assert "left out by the fitscore gate (FITSCORE_GATE=on): 3" in out and "sample 13 of 13" in out, out
+    ids = set(out[out.index("sample 13 of 13") + 1:][:13])
+    assert ids == {"A1", "A2", "A3", "A4", "A5", "U1", "R3", "R5", "R6"} | set(NOT_FULLY_NAMED), ids
+    # --steps-first picks the jobs with a hiring step before the gate: R1, gated, is judged against its outcome.
+    ok(home, "track.py", "step", "R1", "add", "name=Screening call", f"date={DAY(5)}")
+    out = ok(home, "evaluate.py", "ungraded", "3", "--steps-first", "--seed", "1").splitlines()
+    assert "left out by the fitscore gate (FITSCORE_GATE=on): 3" in out, out
+    assert "with a hiring step 1: in the sample 1, left out by a stop 0, with no kept text 0" in out, out
+    assert "R1" in out[out.index("sample 3 of 14") + 1:], out
+    assert "FITSCORE_GATE=on" in ok(home, "choices.py", "show").splitlines()
+    with open(os.path.join(home, "job-search.env"), "a", encoding="utf-8") as fh:
+        fh.write("FITSCORE_GATE=maybe\n")
+    err = refused(home, "evaluate.py", "ungraded", "20")
+    assert "FITSCORE_GATE" in err and "is one of off, on" in err and len(err.strip().splitlines()) == 1, err
+
+
+def naming():
+    """fitparse.py's rows and names (0.119.0 review): a line asking years under an other heading is a row only with
+    a need word or a term, so the company's age is none, with no heading too; an alias never matches an unrelated
+    phrase ("interfacce utente", "logging your hours", "unit test cases", "Schnittstellen zu ..."); loose() names
+    the technical-looking words the lexicon lacks."""
+    home = home_of([("Acme", job("N1", "Backend Developer", "found"))])
+    ad = write(home, "in/headed.md", "Acme makes tools.\n\nAbout us:\n- Acme has been developing software for over "
+               "20 years\n- 5+ years of professional experience in backend work\n\nRequirements:\n- Sviluppo di "
+               "interfacce utente in React\n- Logging your hours in our tool\n- Write unit test cases for your code\n"
+               "- Schnittstellen zu Fachabteilungen\n- Interfacce REST e log management\n")
+    out = ok(home, "fitparse.py", "show", ad).splitlines()
+    assert out == ["must_years | 5 | backend | 5+ years of professional experience in backend work",
+                   "must | 0 | react | Sviluppo di interfacce utente in React",
+                   "must | 0 |  | Logging your hours in our tool",
+                   "must | 0 | unit testing | Write unit test cases for your code",
+                   "must | 0 |  | Schnittstellen zu Fachabteilungen",
+                   "must | 0 | api, monitoring | Interfacce REST e log management"], out
+    ad = write(home, "in/plain.md", "Acme has been developing software for over 20 years.\nWe need strong Java "
+               "skills.\n")
+    assert ok(home, "fitparse.py", "show", ad).splitlines() == ["must | 0 | java | We need strong Java skills."]
+    import fitparse
+    assert fitparse.loose("Experience with Snowflake and Acme-ETL") == ["Acme"]
+    assert fitparse.loose("Fluent English") == fitparse.loose("Deep knowledge of PostgreSQL and Redis") == []
+    assert fitparse.loose("Schnittstellen zu Fachabteilungen") == ["Schnittstellen", "Fachabteilungen"]
 
 
 if __name__ == "__main__":

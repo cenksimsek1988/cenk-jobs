@@ -35,13 +35,18 @@
         short fit record) and fitLimit (MAX_NEW_PER_RUN; none when unlimited): the workflow's model stages and the
         full check's limit. A list run gets neither.
     workflow_args.py --search <file> --list [--fit-model sonnet|opus|opus-max] [--script <run.js>]
-        --list: a list run (APPLY=list: the fit check only; no letters, no drafts, each step's own model); --fit-model:
+        --list: a list run (APPLY=list: the fit check only; no letters, no drafts, each step's own model); a job the
+        tracker holds, found while an earlier search scope period was in force, carries that day's places as its
+        scope, in its jobs file and in the args' scopes (0.118.0); --fit-model:
         the fit check's model for this run; --script: also the run script, the workflow's own text with these args
         written in and a counts-only return, for the Workflow tool's scriptPath (0.49.0, tune-search: the args of
         hundreds of employers are too long to type into the call, and a workflow script reads no file).
     workflow_args.py --search <file> [--lookup <file>] --script <run.js>
         the daily search's run (0.64.0): --script without --list, with the lookup's verdicts, as above; the
         Workflow tool runs <run.js> by scriptPath. args.json is written as before, for a call that passes it.
+        With FITSCORE_GATE=on (0.119.2) and the model stages, a posting fitscore.py puts in skip, every must row
+        named, gets gate (gate()): the workflow leaves it out of the fit step and track.py sync --result records it
+        skipped; one line: "left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings".
 
 Per employer of the search file it runs employer.py check's view: "exclude" leaves it out; a second check due passes
 it with screen, known and own (those categories); its verdict goes with it. The rest comes from the scripts the
@@ -114,6 +119,42 @@ def jobs_files(out_dir, found, unread=None):
         jobs = [with_typed(j, unread) for j in jobs] if isinstance(jobs, list) else jobs
         PENDING[path] = (json.dumps({"name": c.get("name", ""), "jobs": jobs}, ensure_ascii=False, indent=1), "\n")
         out[c.get("name", "")] = path.replace(os.sep, "/")
+    return out
+
+
+def dated_scopes(env, found, st):
+    """{job id: its places} of a list run's jobs that the tracker holds and that were found while an earlier search
+    scope period was in force (0.118.0: an old job's fit check, such as the repeat test's, judges its places as they
+    were then): the found date by trackerlib.found_day on the tracker's row (a posting's own date is the board's, not
+    the found date), the places by choices.place_scope of that day; each such job gets them as its scope in its jobs
+    file too. A posting the tracker does not hold, or one found under the current scope, gets none; a daily run gives
+    none. Periods with a fault are read as none: one line on stdout (trackerlib.periods_note), and the run goes on.
+    st: the open jobstore. Example: {"J7": {"places": ["rome", "roma"], "regions": ["eu"], "not_places": []}}."""
+    import trackerlib as tl
+    scope = tl.search_scope(env)
+    periods, faults = tl.scope_periods(scope)
+    if faults:
+        print(tl.periods_note(scope))
+    if not periods or faults:
+        return {}
+    rows = {str(job.get("id")): (job, True) for job in st.jobs() if isinstance(job, dict) and job.get("id")}
+    rows.update({str(job.get("id")): (job, False) for job in st.archived() if str(job.get("id")) not in rows})
+
+    def whole(job):
+        try:
+            return st.full(job)
+        except jobstore.UNREADABLE:
+            return {}
+    out = {}
+    for c in found:
+        for j in c.get("jobs") if isinstance(c.get("jobs"), list) else []:
+            got = rows.get(str(j.get("id") or "")) if isinstance(j, dict) else None
+            if got is None:
+                continue  # a posting the tracker does not hold: today's scope
+            row, live = got
+            day = tl.found_day(row, (lambda row=row: whole(row)) if live else None)[0]
+            if day and tl.scope_in(scope, day)["until"]:
+                j["scope"] = out[str(j["id"])] = choices.place_scope(env, day, scope)
     return out
 
 
@@ -253,6 +294,53 @@ def cascade_args(env, found, passed, fit):
             "fitShort": cascade.fit_short(env, fit), "software": cascade.software_profile(env, fit)}
 
 
+def gate(env, st, postings):
+    """The fitscore gate in the search's fit step (0.119.2, FITSCORE_GATE=on): each posting of the model stages (a
+    link the person sent left out) whose kept ad text (fetch_jd.kept_text) fitscore.gated puts in skip, every must row
+    named, gets gate: the skip's reason and its gaps, at most GATE_CHARS. The workflow leaves it out of every model
+    stage and the full check, and returns it among its drops; track.py sync --result records it skipped. A posting
+    with no kept text, or graded unknown, stays; so does one whose check fails, with one stderr line: "R4: kept, not
+    gated (ValueError)". An id listed twice (two employers' copies) is judged once, by its first copy, and each copy
+    marked. Returns the run report's line. Example: {"id": "P3", ..., "gate": "the title asks Senior Go Engineer,
+    absent from the record; stack: backend, go"}."""
+    import fetch_jd
+    import fitscore
+    from trackerlib import shorten
+    rows, scanned, judged = {str(j.get("id")): j for j in st.jobs("all") if j.get("id")}, {}, {}
+    for p in postings:
+        if not p.get("person"):
+            judged.setdefault(p["id"], p)
+
+    def judge(part):
+        preps = {}
+        texts = {i: fetch_jd.kept_text(env, i, rows.get(i), st.layout, scanned) for i in part}
+        return fitscore.gated(env, part, texts, preps), preps
+    try:
+        gated, preps = judge(judged)
+    except Exception:  # noqa: BLE001 - a fault on one posting: each judged alone, the faulty one kept, named
+        gated, preps = {}, {}
+        for job_id, p in judged.items():
+            try:
+                one, its = judge({job_id: p})
+            except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the gate off
+                print(f"{job_id}: kept, not gated ({type(problem).__name__})", file=sys.stderr)
+                continue
+            gated.update(one)
+            preps.update(its)
+    marks = {}
+    for job_id, why in gated.items():
+        said = re.sub(r"^fitscore gate: (a hard gap: )?", "", why)
+        gaps = [f"{g.get('kind')}: {g.get('what')}" for g in preps[job_id].get("gaps") or [] if isinstance(g, dict)]
+        marks[job_id] = shorten("; ".join(dict.fromkeys([said] + gaps)), GATE_CHARS)
+    marked = [p for p in postings if p["id"] in marks and not p.get("person")]
+    for p in marked:
+        p["gate"] = marks[p["id"]]
+    return f"left out by the fitscore gate (FITSCORE_GATE=on): {len(marked)} of {len(postings)} new postings"
+
+
+GATE_CHARS = 87  # a gate's why: with track.py sync's "fit: a hard gap: " and " (fitscore gate)", a note's 120
+
+
 def main():
     args = sys.argv[1:]
     opts, screens = {}, []
@@ -361,6 +449,7 @@ def main():
         sys.exit("career_view.py cvs: its output is no JSON list")
 
     no_typed = []
+    scopes = dated_scopes(env, found, st) if listed else {}  # 0.118.0: before the jobs files, which carry it
     files = jobs_files(out_dir, found, no_typed)
     passed, known, left = [], {}, []
     for c in found:
@@ -437,6 +526,17 @@ def main():
     if not cvs and not listed and any(not e.get("screen_only") for e in passed):
         sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
                  "again; args.json not written")
+    gating, gate_line = False, ""  # 0.119.2: the fitscore gate on a daily run with the model stages; a bad value
+    # ends the run here, before a file is written
+    if cascading and not listed:
+        import fitscore
+        gating = fitscore.gate_on(env)
+        try:  # the master record as the gate reads it (fitscore.Held): a fault ends the run before a file is written
+            if gating:
+                fitscore.Held(env, record)
+        except Exception as problem:  # noqa: BLE001 - one line, as the record parts' fault above
+            sys.exit(f"the master record: not read for the fitscore gate ({type(problem).__name__}): fix it, or "
+                     "run with FITSCORE_GATE=off; args.json not written")
     write_pending()  # every check above passed: rules.json, the record parts and the jobs files
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
@@ -460,11 +560,14 @@ def main():
     if cascading and not listed:
         # 0.89.0: the model stages (b-model, c-model, d) before the full check, which takes at most MAX_NEW_PER_RUN.
         result["cascade"] = cascade_args(env, found, passed, result["fit"])
+        gate_line = gate(env, st, result["cascade"]["postings"]) if gating else ""
         limit = choices.value(env, "MAX_NEW_PER_RUN")[0]  # a number of decimal digits, or unlimited (choices.problem)
         if limit != "unlimited":
             result["fitLimit"] = int(limit)
     if listed:
         result.update(apply="list", letters="never", draftAnswers=False, models={})
+    if scopes:
+        result["scopes"] = scopes  # the workflow's hires_in rule takes a job's own by its id
     if opts.get("--fit-model"):
         result["fitModel"] = opts["--fit-model"]
     path = os.path.join(out_dir, "args.json")
@@ -475,6 +578,8 @@ def main():
         # The count and the reason only: a pay figure is private and is in no printed line.
         print(f"pay_typed not set for {len(no_typed)} job{'s' if len(no_typed) != 1 else ''}: the pay figure is "
               "not one amount, one currency and one period; the form step rounds it with fx.py")
+    if gate_line:
+        print(gate_line)
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")
     if opts.get("--script"):
         with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8-sig") as fh:

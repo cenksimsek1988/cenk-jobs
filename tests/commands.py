@@ -367,6 +367,9 @@ ROWS = [
     R("career_view.py", ["cvs"], ()),
     R("career_view.py", ["pay", "Rome"], ("apply/pay-by-city.json",)),
     R("career_view.py", ["scope"], (MR,)),
+    # 0.118.0: an earlier period of the search scope, its last day in force
+    R("career_view.py", ["scope", "--until", "2026-11-16", "--set", "any_mode_places=Rome"], (MR, CL), w=True, n=2,
+      bare=False),  # no argument: the scope listed, ends 0
     # --- tune.py ---
     R("tune.py", ["start"], (SR,), w=True),
     R("tune.py", ["round", "1", "--offline"], RUN + (f"{TR}/round-1.json",) + TUNE_READS, n=1, d=1,

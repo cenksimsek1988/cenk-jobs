@@ -6,6 +6,160 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.119.2] - 2026-12-18
+
+The token-free fit check also filters the search's new postings, behind the same switch.
+
+### Added
+
+- `FITSCORE_GATE=on` in the search's fit step: `workflow_args.py` (a daily run with the model stages) marks `gate` on
+  each posting with a kept ad text that `fitscore.py` puts in skip, every must row named (`fitscore.gated`); never
+  one graded unknown, with no kept text, or sent by the person. An id listed twice: each copy marked. Its line:
+  `left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings`.
+- A posting whose gate check fails stays, with one stderr line: `R4: kept, not gated (ValueError)`. A master record
+  the gate cannot read ends the run in one line before any file is written.
+- `workflows/screen-and-prepare.js`: a marked posting goes to no model stage nor the full check; it is a drop of
+  stage `gate`, which `track.py sync --result` records `skipped`, fit-hard. Example note: `fit: a hard gap: the title
+  asks Senior Go Engineer, absent from the record; stack: backend, go... (fitscore gate)`.
+- `track.py sync`'s count names the gate: `cheap fit stages: 3 jobs skipped (a place, a title, a requirement or the
+  fitscore gate)`.
+- `fitscore.gated(env, rows, texts, preps)`: `preps`, a dict, takes each skipped job's fit (its gaps).
+- A FITSCORE_GATE value other than off or on now ends a daily run with the model stages in one line, before any file
+  is written (0.119.1 ignored it).
+- Off, the default: args, jobs files, record parts, prompts and the workflow's result byte for byte as in 0.119.1.
+- Tests: `tests/gate_cases.py` (args, run, value, faults; both layouts) on 0.119.0's made-up bench (Jane Doe): R1, R2
+  and R4 left out; U1 (unknown), N1 (no text), G1-G4 (a must row not fully named) and P9 (the person's link) stay.
+
+## [0.119.1] - 2026-12-18
+
+A tab opened with no tab id in the call is in the tab ledger.
+
+### Fixed
+
+- `hooks/tab_ledger.py` runs after the call too (PostToolUse on `navigate`, `tabs_create_mcp` and `browser_batch`): a
+  `navigate` with `newTab` or with no tab, and a `tabs_create_mcp`, get their row with the tab id read from the result
+  ("Opened in tab 41" or "Tab ID: 43" for a new tab, "Executed on tabId: 42" for the current one; an image's data
+  left out). Before, such a tab had no row, so `run.py tabs` could not name it left open. A batch: its new-tab
+  actions take the new-tab ids in order when there are as many, a current-tab navigate the one tab the result says it
+  ran on; else no row (a missed row, never a wrong tab). A call that named its tab is written before it, as in
+  0.116.0, never again after.
+- `run.py tabs`: a tab whose last row is a `tabs_create_mcp` is open, its address `(no address)`.
+## [0.119.0] - 2026-12-18
+
+The token-free fit check reads more of an ad and ranks by the record's real years; an opt-in gate lets the daily fit
+step skip a job it is sure of.
+
+### Changed
+
+- `fitparse.py`: the lexicon `data/skills.json` from 184 to 267 terms (software, data, cloud, DevOps, QA, management),
+  aliases in Italian, German and Turkish, broad terms with `covers` (backend, frontend, cloud, databases, api) and
+  `ambiguous` domain words never read alone (travel, education). Terms with a plural s or a version: `Java 17`.
+  Aliases that matched unrelated words replaced: `interfacce`, `schnittstellen`, `logging`, `test cases`. Example:
+  "Logging your hours" names no monitoring. Its `about` text shortened to one line.
+- `fitparse.py`: headings in four languages, one that goes on for a few words, years as words; a line asking years
+  of work is a row under any heading when it has a need word or a term (the company's age never). Example:
+  `Esperienza almeno triennale nello sviluppo Java` -> `must_years | 3`.
+- `fitparse.py`: an ad with no heading: a short line with a word of need is a row, named or not. Example: "Strong
+  communication skills".
+- `fitscore.py`: a bullet's years `[2017, 2021]` read as five years, not two; a row naming no term reads the
+  `years_of_experience` answer; a broad term held through one it covers; no spoken language listed: no hard gap.
+- `fitscore.py`: an ad with must rows and none named is graded `unknown`, never skip; an unnamed must row is shown
+  `must | 0 | unknown | <text>`. Example: an ad asking only "a degree, ownership" -> `grade: unknown`.
+- `fitbench.py run --scorer fitscore`: the score reads a held row of unknown years by its level, not as 0 years (the
+  cause of an AUC below chance with the gap rules above); `unknown` is its own row, out of the AUC and the trend.
+
+### Added
+
+- `FITSCORE_GATE=off|on` (`choices.py`, the env template, `references/choices.md`), default off. On:
+  `evaluate.py ungraded` leaves out each job `fitscore.py` puts in skip with every must row fully named, counted:
+  `left out by the fitscore gate (FITSCORE_GATE=on): 3`; never an unknown one. `--steps-first` picks the jobs with a
+  hiring step before the gate.
+- Fully named: a term, a domain or a spoken language (a row asking only years is not); no technical-looking word the
+  lexicon lacks (`fitparse.loose`, the lexicon's `common` words aside: "Snowflake and Acme-ETL" is not); not only
+  terms marked `ambiguous` (Go, Chef, C, R, Excel, Express, Unity, Spring, Bootstrap: "Go beyond your role" is not).
+  Grading is the same.
+- `fitbench.py run --scorer fitscore` ends with the gate's line: `gate: accepted in skip 0 of 27, jobs skipped 140
+  of 900`. The coordinator turns the gate on only when it shows accepted in skip 0 on the person's records.
+- After its AUC: `fitscore alone (jobs the filter passed): AUC 0.62 (95% 0.40-0.84), accepted 8, rejected 120` and
+  `filter stops graded skip: accepted 17, rejected 70`.
+- Tests: a made-up bench in English, Italian, Turkish and German (Jane Doe, twelve ads, outcomes): fitparse finds 67
+  of 68 stored rows (49 before), fitscore's AUC 1.00, the gate skips three rejected jobs and no accepted one.
+## [0.118.0] - 2026-12-18
+
+A recorded job judged by the search scope in force on its found date; the title stop on in the daily path.
+
+### Added
+
+- Earlier periods of the search scope: `preferences.locations.search_scope.periods`, each `{"until": "<last day in
+  force>", "any_mode_places", "remote_regions", "not_places"}` (career schema: each an object with its until, the
+  rest open); a key a period lacks is the current scope's, which applies after the last until. Periods with a fault
+  are read as none: every job by today's scope, in one stdout line, and a list run goes on. Example: `scope periods
+  not read (search_scope period 1: until 2026-11-31 is no date): every job judged by today's scope -> fix it
+  (career_view.py scope)`.
+- `career_view.py scope --until <day> --set <key>=<a,b> ...` adds a period and prints one line; refused, nothing
+  written: a day that is no date or not before today, the same day twice (an overlap), another key, an empty value.
+  `career_view.py scope` lists each period, and a period that cannot be read as a fault line with `-> fix`.
+  Example: `scope period added: until 2026-11-16, places Rome, Milan`.
+- `trackerlib.found_day`: a recorded job's found date and its source: the row's date, else found.date, else its
+  earliest history or steps date, else its sent date; a stamp with an offset counts on its day here
+  (`trackerlib.local_day`). Example: a row with no date whose history begins 2026-11-10 -> `2026-11-10`, history.
+- `TITLE_STOP=on|off` in job-search.env (choices.py; env template), default on. Example: `TITLE_STOP=off`.
+- `fitbench.py filter`: `found date from: row 120, found 30, history 10, sent 6, none 2 (detail files not readable:
+  1)`; for accepted jobs, the place unclear stops by `place_verdict`'s branch (`accepted place unclear by: no place
+  named 5, remote without region 4`), the employer stops by category, decision or held exclusion, never a name
+  (`accepted employer stop by: defence 2`), and `employer check dated after the job was sent: 1`. Counts only.
+- `tests/scope_cases.py` (periods, fallback, command, reasons, title, brief; both layouts).
+
+### Changed
+
+- `prefilter.py` judges each recorded job's place by the scope in force on its found date (`evaluate.py ungraded`,
+  `fitbench.py filter` and `run --scorer fitscore`); a new posting and the daily search keep today's scope.
+  Example: a job found 2026-11-10 in Rome passes under `{"until": "2026-11-16", "any_mode_places": ["Rome"]}`;
+  found 2026-11-20, it is judged by today's scope.
+- The title stop is on in the daily path: `evaluate.py ungraded` passes `TITLE_STOP`'s value (fitbench.py filter: 0
+  of the accepted jobs stopped by it). With `TITLE_STOP=off` the sample keeps the titles the rules drop.
+- A list run's job that the tracker holds, found under an earlier period, carries that day's places as its `scope`
+  (`workflow_args.py`: its jobs file and the args' `scopes`); the workflow's hires_in rule and the fit prompts take
+  it. A posting the tracker lacks (its date is the board's) and a daily run get none; the prompts are then as
+  before.
+- `tests/run.sh`: the 0.114.0 check "no daily path" is now "callers" (prefilter.py called only by evaluate.py and
+  fitbench.py); the title stop counts in `evaluate.py ungraded <n>`. Example: `left out, as a fit check stops on them
+  before the ad: 7 (..., title 1)`.
+- `collect_postings.place_verdict`: an unclear verdict's why names its branch (`UNCLEAR`); the verdicts are as
+  before.
+## [0.117.0] - 2026-12-18
+
+The test run's sections side by side, each part in its own throwaway folder: the same checks as `sh tests/run.sh`.
+
+### Added
+
+- `tests/parallel.py` (`python -I tests/parallel.py [--jobs N] [--keep] [--list | --each]`): cuts `tests/run.sh`
+  into N parts (default 6) and runs them with `sh` at once, each in its own throwaway folder. A part is run.sh's
+  header, what its sections need from before it, a run of sections in run.sh's order and the count line. The cut
+  makes the longest part as short as it can by the sections' estimated seconds (`SLOW`, else 0.3 a line). It prints
+  every part's PASS and FAIL lines in run.sh's order, `<n> passed, <m> failed` and the wall time; exit 1 when a check
+  failed, a part stopped before its count line or `sh` exited wrong after it, whose output file it names. Example:
+  `1736 passed, 0 failed`.
+- A check counts once, in the part that owns its section (the header's in part 1): the total is `sh tests/run.sh`'s.
+  A section a part borrows by `DEPS` runs uncounted, and a failure there is one line. Example: `note: part 3 runs
+  0.74.0: ... uncounted, 1 failed there, first: <check>`.
+- A part with a failure of its own runs once more alone; a check that passes then is `passed on rerun: <check>` and
+  counts as passed (seen: `Failed to launch python.exe (0x8007001F)` only under load).
+- A part still running after max(3 x its estimate, 20 minutes) is stopped with every process it started and fails,
+  its limit named. Ctrl-C stops every part so, removes their throwaway folders and the part files (kept with
+  `--keep`) and exits 2.
+- `DEPS`, one table in `parallel.py`: what a section needs from an earlier one when its part lacks it, the section
+  whole or its definitions (a function, a variable, a heredoc's file, a line). Example: 0.85.0 takes 0.79.0's
+  `s79.py` and the lines that make its homes `h79` and `h79n`, not 0.74.0 to 0.79.0 whole.
+- `--each`: every section alone with its rows (a row a section misses fails there); it proves no failure alone, not
+  that every helper is there: a check "no X in the file" passes when the file is missing. `--list`: the parts'
+  sections and the rows each adds, nothing run; `--keep`: the part files, outputs and throwaway folders kept.
+- Measured on this PC, 18 Dec 2026, with other sessions' test runs at once: `--jobs 6` 63.9 minutes, `--jobs 4`
+  68.4, each `1736 passed, 0 failed` with no rerun; `--each --jobs 8` about 50; `sh tests/run.sh` about 75. A
+  process start took 1 to 1.4 s then (190-285 ms idle), which the parts share.
+- `tests/run.sh` 0.117.0: `parallel.py` compiles, `--help` prints its usage, and `--list` holds every line of the
+  sections in one part once, each section header grep finds starting a section or lying in a heredoc.
+
 ## [0.116.0] - 2026-12-18
 
 Each Chrome tab closed as soon as its own work ends, in the coordinator, search, mail and apply sessions.

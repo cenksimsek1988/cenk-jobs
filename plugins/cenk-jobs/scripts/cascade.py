@@ -11,7 +11,9 @@ d        the requirements: the posting's requirement lines (requirement_lines), 
 e        the full fit check (FIT_MODEL, cenk-jobs:fitter), at most MAX_NEW_PER_RUN a run, the best by d first (no gap,
          then newest); the rest wait for the next run, with their b-model, c-model and d answers (track.py sync
          stores them on the job, stage_answers; the next run asks neither again for FIT_CACHE_DAYS days)
-a, b and c run in collect_postings.py, the model stages in workflows/screen-and-prepare.js. A link the person sent
+a, b and c run in collect_postings.py, the model stages in workflows/screen-and-prepare.js. Between c and b-model,
+with FITSCORE_GATE=on (0.119.2), the fitscore gate (workflow_args.py gate, no token): a posting fitscore.py puts in
+skip, every must row named, goes to no model stage, a drop of stage gate. A link the person sent
 (found_by person, PERSON) skips b, c, b-model, c-model and d, the search's offer check and the employer's
 application limit; an employer the records exclude (a) still keeps it out, with one line. A LinkedIn reader's fit
 (collect_postings.READER_FIT, 0.97.0) skips only c and c-model: its answers carry reader_fit while it waits. A library:
@@ -251,13 +253,14 @@ def result_part(result):
 
 
 CHECKS = {"b-model": ("outside your places", "place check"), "c-model": ("not a role you seek", "title check"),
-          "d": ("a requirement you do not meet", "requirements check")}
+          "d": ("a requirement you do not meet", "requirements check"), "gate": ("a skip", "fitscore gate")}
 
 
 def dropped_of(part):
     """{job id: the skip's sentence} of the drops the workflow returns (its cascade part's drops: {id: {stage, reason,
     why}}), exactly those: nothing is worked out again. Example: {"P1": "a hard gap: domain: load calculations
-    (requirements check)"}."""
+    (requirements check)"}. The fitscore gate's (stage gate, 0.119.2; workflow_args.py gate) names no kind: its why
+    holds the skip's reason and gaps. Example: "a hard gap: stack: swift, ios (fitscore gate)"."""
     out = {}
     drops = part.get("drops") if isinstance(part, dict) else None
     for job_id, d in (drops if isinstance(drops, dict) else {}).items():
@@ -265,7 +268,8 @@ def dropped_of(part):
             continue
         default, check = CHECKS[d["stage"]]
         why = " ".join(str(d.get("why") or default).split())[:120]
-        out[str(job_id)] = f"a hard gap: {str(d.get('reason') or 'hard')[:40]}: {why} ({check})"
+        kind = "" if d["stage"] == "gate" else f"{str(d.get('reason') or 'hard')[:40]}: "
+        out[str(job_id)] = f"a hard gap: {kind}{why} ({check})"
     return out
 
 

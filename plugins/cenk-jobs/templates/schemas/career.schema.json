@@ -32,6 +32,32 @@
     "preferences": {
       "type": "object",
       "properties": {
+        "locations": {
+          "description": "an older record keeps a list of places, with no search scope",
+          "properties": {
+            "search_scope": {
+              "description": "career_view.py scope: what the search scripts read over REMOTE_REGIONS and PLACES",
+              "properties": {
+                "remote_regions": {"description": "region names, a list"},
+                "any_mode_places": {"description": "place names, a list"},
+                "periods": {
+                  "type": "array",
+                  "description": "0.118.0: earlier scopes, each up to its until (career_view.py scope --until)",
+                  "items": {
+                    "type": "object",
+                    "required": ["until"],
+                    "properties": {
+                      "until": {"$ref": "#/$defs/date"},
+                      "any_mode_places": {"type": "array"},
+                      "remote_regions": {"type": "array"},
+                      "not_places": {"type": "array"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "pay": {
           "type": "object",
           "properties": {

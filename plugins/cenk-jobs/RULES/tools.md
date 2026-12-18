@@ -97,40 +97,74 @@ folder>/job-search.env"`.
   (job ids with a kept text for a repeat test, shuffled, no grade shown), alpha [<file>] (Krippendorff's ordinal
   alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>
   [--steps-first]] [--seed <n>] (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of
-  them for a fit check, never one a fit check stops on before the ad (`prefilter.py`, its title stop off),
+  them for a fit check, never one a fit check stops on before the ad (`prefilter.py`),
   counted by stop: employer, place, place unclear, other language, language, 0.107.0, which also takes
-  an ad mostly written in a language the records lack, 0.108.0; --steps-first, 0.110.0: the ones with a hiring step
-  first; their grades since, from `regrades.jsonl`).
+  an ad mostly written in a language the records lack, 0.108.0, and title, unless `TITLE_STOP=off`, 0.118.0; a job's
+  place by the search scope in force on its found date; --steps-first, 0.110.0: the ones with a hiring step
+  first; their grades since, from `regrades.jsonl`; with `FITSCORE_GATE=on`, 0.119.0, nor one `fitscore.py` puts in
+  skip with every must row fully named, counted: `left out by the fitscore gate (FITSCORE_GATE=on): 3`;
+  --steps-first picks the jobs with a hiring step before the gate).
   Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the grades: z 2.10, p 0.018 (answered
   30)`.
 - `fitbench.py`: read only, no token: the fit check's bench. run [--scorer replay|stored|fitscore] [--settings <file>]
   [--folds 1-4|0|all] (replay: the stored fits that name their gaps, graded again under the fit settings or a copy's;
   stored: the fit check's grades, an ungraded job's from `regrades.jsonl`; fitscore, 0.113.0: every job with a kept
   ad text through `prefilter.py`, `fitparse.py` and `fitscore.py`, and the filter's line: the accepted jobs it
-  passed; against what came of them through
-  `hiring.py`, after the outlier rules O1 to O5, fixed before any number was read: per grade, the trend, the guard of
-  accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each answered job
-  went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). parse [--folds ...]
+  passed; 0.119.0: the grade unknown its own row, out of alpha, the trend and the AUC, and the gate's line, the
+  parsed jobs `FITSCORE_GATE=on` would skip, outliers in: `gate: accepted in skip K of N, jobs skipped S of M`, the
+  coordinator turning the gate on only when that line shows K 0 on the person's records; against what came of them
+  through `hiring.py`, after the outlier rules O1 to O5, fixed before any number was read: per grade, the trend, the
+  guard of accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each
+  answered job went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). parse [--folds ...]
   (`fitparse.py` against the fit check's stored requirement rows of the jobs with a kept ad text: the rows found, the
   place and years the same, the rows the lexicon names nothing in; 0.112.0). filter [--folds ...] (`prefilter.py`
   on every recorded job, sent or not, per outcome group: stopped without and with the title stop, the title stop's
   own, the accepted jobs' stops by kind; --split <date>: the accepted jobs found before and on or after it apart;
-  default folds all; a title-rule change is measured here before any daily use; 0.114.0). Example: `target
-  high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`; `found 180 of 240 (75%)
-  stored rows`; `accepted | 8 | 0 | 1 | 1`.
+  default folds all; a title-rule change is measured here before any daily use; 0.114.0; 0.118.0: each job's place
+  by the scope of its found date, the found dates by source and the detail files not readable, the accepted jobs'
+  place unclear stops by branch and employer stops by category, decision or held exclusion, and those dated after
+  the job was sent). Example: `target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not
+  beyond chance`; `found 180 of 240 (75%) stored rows`; `accepted | 8 | 0 | 1 | 1`; `found date from: row 120,
+  found 30, history 10, sent 6, none 2 (detail files not readable: 1)`; `accepted place unclear by: no place named
+  5, remote without region 4`; `gate: accepted in skip 0 of 27, jobs skipped 140 of 900`. After the AUC (fitscore,
+  0.119.0): fitscore's AUC on the jobs the filter passed, and the filter's stops, graded skip unparsed, by outcome.
+  Example: `fitscore alone (jobs the filter passed): AUC 0.62 (95% 0.40-0.84), accepted 8, rejected 120`;
+  `filter stops graded skip: accepted 17, rejected 70`.
 - `fitparse.py`: read only, no token: an ad's requirement rows in the fit check's shape. show <text file> [--title
   <job title>] (place title, must_years, must or nice by the ad's headings and plus words, a trailing plus clause its
   own row; the years asked; the terms and domains of the lexicon `data/skills.json`, the spoken languages asked;
-  0.112.0). Example: `must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot`.
+  0.112.0; 0.119.0: headings in English, Italian, German and Turkish, a heading that goes on for a few words, a line
+  asking years of work with a need word or a term under a heading the table lacks (the company's age never), years
+  such as `triennale`, `5 yıllık`, `5-jährige` (read without accents); terms
+  with a plural s or a version, `Java 17`; broad terms with what they cover, `backend` for Java; ambiguous domain
+  words read only inside a longer name; an ad with no heading: a short line with a word of need is a row, named or
+  not). Example: `must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot`;
+  `must_years | 3 | java | Esperienza almeno triennale nello sviluppo Java`.
 - `fitscore.py`: read only, no token: the fit check from an ad's parsed rows and the master record. show <text file>
   [--title <job title>] (each row's level, hands_on, adjacent or absent, by the record's skills and bullets and the
   lexicon's families, and its years held from the `years_<skill>` answers, else the bullets' years; the gaps, stack,
   domain, seniority or hard for a spoken language the record lacks, from must rows only; the grade by
-  `choices.regraded`; 0.113.0). Example:
+  `choices.regraded`; 0.113.0; 0.119.0: a bullet's years as the span from its first to its last, `[2017, 2021]` five
+  years; a row naming no term by the `years_of_experience` answer, else the bullets' years, else unknown; a broad
+  term held through one it covers; no hard gap when the records list no spoken language; a must row naming nothing
+  shown `must | 0 | unknown | <text>`, a row asking only years named by none; an ad naming none of its must rows:
+  `grade: unknown`, never skip; the score for fitbench with a held row of unknown years matched by its level;
+  library: `gated(env, rows, texts)`, the jobs `FITSCORE_GATE=on` skips, a skip with every must row fully named: a
+  term, domain or spoken language, no technical-looking word the lexicon lacks (`Acme-ETL`), not only terms marked
+  ambiguous (`Go beyond your role`, `Dein Chef`); grading the same; `preps`, a dict, takes their fits, 0.119.2).
+  Example:
   `must_years | 5 | hands_on, 3 years held | 5+ years of experience with Java`; `grade: normal (gaps: seniority)`.
 - `prefilter.py`: a library, no command: the search's cheap stops before the fit check (employer, place, place
   unclear, other language, language, then title by the title rules and the discipline rule), moved from
   `evaluate.py` in 0.113.0; `evaluate.py ungraded` and `fitbench.py run --scorer fitscore` call it.
+  The title stop in the daily path (0.118.0): on by `TITLE_STOP` in job-search.env, default on, since `fitbench.py
+  filter` showed it stops no accepted job; off keeps the sample judging the title rules. Example: `TITLE_STOP=off`.
+  A recorded job's place is judged by the search scope in force on its found date (`trackerlib.found_day`: the row's
+  date, else found.date, else its earliest history or steps date, else its sent date; a stamp with an offset on its
+  day here). Example: a job found 2026-11-10 under a period up to 2026-11-16 that took Rome passes in Rome; found
+  2026-11-20, today's scope. Periods with a fault are read as none, in one line. Example: `scope periods not read
+  (search_scope period 1: until 2026-11-31 is no date): every job judged by today's scope -> fix it (career_view.py
+  scope)`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.
@@ -183,6 +217,16 @@ folder>/job-search.env"`.
   figure as a form gets it. Example: `"pay": "73200 EUR gross a year", "pay_typed": 75000`. A run that prepares
   (not `--list`, not `--screen` alone) with no CV version built stops: `no CV version is built (career_view.py cvs
   lists none): build one with build_cv.py, then run this again; args.json not written`, exit 1.
+  On a `--list` run, a job the tracker holds, found while an earlier scope period was in force, carries that day's
+  places as its `scope` (its jobs file and the args' `scopes`; 0.118.0), which the fit check judges it by; a
+  posting the tracker lacks gets today's scope. Example: J7 found 2026-11-10 under a period up to 2026-11-16:
+  `"scope": {"places": ["rome", "roma"], ...}`.
+  marks `gate` on each posting with a kept ad text that `fitscore.py` puts in skip, every must row named (never an
+  unknown one, nor a link the person sent); the workflow sends it to no model stage and returns it as a drop of
+  stage `gate`, which `track.py sync --result` records `skipped`, its note `fit: a hard gap: <reason; gaps>
+  (fitscore gate)`. Off, the default: args, jobs files and prompts as before. Example: `left out by the fitscore
+  gate (FITSCORE_GATE=on): 3 of 40 new postings`. A posting whose check fails stays, one stderr line: `R4: kept,
+  not gated (ValueError)`; a master record the gate cannot read ends the run in one line before any file.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
   submits. Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a job
   whose review is not `done`. Its script check only reports: an answer that equals the record under its key may
@@ -200,7 +244,8 @@ folder>/job-search.env"`.
 - `career_view.py`: one part of the master record (screen, fit, facts; form, letter and review for those steps),
   one key (get; set writes it, the old value kept in `career-history.jsonl`) or one form answer (answer: "not in
   the records" when the person gave none), the CV list (cvs), the pay table (pay), the search scope (scope,
-  `--set`). sizes: each part against its budget, no value. Example: `fit 32,619 characters (budget 10,000): over`.
+  `--set`; `--until <day> --set` an earlier period, 0.118.0). sizes: each part against its budget, no value.
+  Example: `fit 32,619 characters (budget 10,000): over`; `scope period added: until 2026-11-16, places Rome, Milan`.
 - The parts file: `templates/career-parts.json` holds each part's paths, person keys, computed lines and budget;
   the person's `career-parts.json` beside the master record (or `CAREER_PARTS`) narrows them and drops keys
   (`career_view.py --help`). Example: `"paths": ["decisions[scope=employer]"]` in its part screen.

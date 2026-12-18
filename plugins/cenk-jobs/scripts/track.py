@@ -1713,7 +1713,8 @@ def cascade_skips(data, done, part):
     its note "fit: a hard gap: ..." and its reason code fit-hard, so the offer check (reposts.fit_skip) and the term results
     read it; each job that waits keeps its answers (stage_answers: {date, gaps?, must_haves?}, cascade.answers_of),
     which the next run reuses. Prints one line of the count. Example: "cheap fit stages: 3 jobs skipped (a place, a
-    title or a requirement)". Without --result, a journal of the model stages records none: one line says so."""
+    title, a requirement or the fitscore gate)", the gate's since 0.119.2. Without --result, a journal of the model
+    stages records none: one line says so."""
     if part is None:
         if any(label.startswith(("fit-cheap:", "fit-req:")) for label, _ in done):
             print("the model stages' drops are not recorded: run track.py sync <journal> --result <the workflow's "
@@ -1741,7 +1742,8 @@ def cascade_skips(data, done, part):
             job.pop("unread", None)
             n += 1
     if n:
-        print(f"cheap fit stages: {n} job{'s' if n != 1 else ''} skipped (a place, a title or a requirement)")
+        print(f"cheap fit stages: {n} job{'s' if n != 1 else ''} skipped (a place, a title, a requirement "
+              "or the fitscore gate)")
 
 
 def attach_prep(company, prep):

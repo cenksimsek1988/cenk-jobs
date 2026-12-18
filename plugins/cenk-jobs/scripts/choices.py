@@ -38,6 +38,13 @@ Keys (default first):
                                              sign-in and sign-up codes, CAPTCHAs and passwords stay the person's
     OPTIONAL_FIELDS off | fill               fill: salutation, gender, demographics and EEO from the profile; off:
                                              blank, or "prefer not to say" where required. Mail opt-ins stay off
+    TITLE_STOP      on | off                 the fit check's cheap stops (prefilter.py, evaluate.py ungraded) drop a
+                                             title the person's title rules drop (0.118.0); off: the sample keeps
+                                             it, to judge the title rules. Example: TITLE_STOP=off
+    FITSCORE_GATE   off | on                 on: evaluate.py ungraded's fit check sample leaves out a job fitscore.py
+                                             puts in skip with every must row named, and so does the search's fit
+                                             step (workflow_args.py, 0.119.2); turned on only when fitbench.py run
+                                             --scorer fitscore's gate line shows "accepted in skip 0" (0.119.0)
     ASK_FIRST       send,free_text           the steps that wait for the person (send, free_text, interview);
                                              empty: all alone. Without the key: free_text, and send when
                                              APPLY_MODE=review (what a folder from before 0.35.0 did)
@@ -63,7 +70,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jsenv  # noqa: E402
-from trackerlib import OWN_CODES, REASONS, place_has, place_names, reason_code, reason_detail, scope_of, terms  # noqa: E402
+from trackerlib import OWN_CODES, REASONS, place_has, place_names, reason_code, reason_detail, terms  # noqa: E402
+from trackerlib import scope_in, search_scope  # noqa: E402  (0.118.0: the scope in force on a day)
 import cli  # noqa: E402
 
 FIT_TOKENS = 60000  # one employer's fit check on Sonnet: the help above and tune.py's estimate read it here
@@ -90,6 +98,8 @@ KEYS = {
     "FIT_MODEL": (("sonnet", "opus", "opus-max"), "sonnet"),
     "EMAILED_CODES": (("off", "on"), "off"),
     "OPTIONAL_FIELDS": (("off", "fill"), "off"),
+    "TITLE_STOP": (("on", "off"), "on"),
+    "FITSCORE_GATE": (("off", "on"), "off"),
     "PLAN": (("pro", "max5", "max20", "max", "other", ""), ""),
 }
 SUGGEST = {"pro": {"APPLY": "list", "LETTERS": "never", "SEARCH_DAYS": "Mon"}, "max5": {}, "max20": {}, "max": {}, "other": {}}
@@ -275,16 +285,18 @@ def fit_settings(env, path=None):
     return out
 
 
-def place_scope(env):
+def place_scope(env, day=None, scope=None):
     """The person's places, for the hires_in rule (hires_elsewhere): the places taken in any work mode and the remote
     regions (the master record's search scope over PLACES and REMOTE_REGIONS in job-search.env, as
     collect_postings.py reads them), and the places ruled out (NOT_PLACES), each in lower case and with its other
     names (trackerlib.place_names, 0.106.0: the workflow compares words alone). Example: {"places": ["rome", "roma"],
-    "regions": ["italy", "italia", ..., "eu"], "not_places": ["turin", "torino"]}."""
-    regions, places = scope_of(env)
+    "regions": ["italy", "italia", ..., "eu"], "not_places": ["turin", "torino"]}. day: the scope in force that day
+    (trackerlib.scope_in, 0.118.0: a recorded job's found date); scope: the search scope already read."""
+    got = scope_in(search_scope(env) if scope is None else scope, day)
+    regions, places, out = got["remote_regions"], got["any_mode_places"], got["not_places"]
     return {"places": place_names(places if places is not None else terms(env.get("PLACES"))),
             "regions": place_names(regions if regions is not None else terms(env.get("REMOTE_REGIONS"))),
-            "not_places": place_names(terms(env.get("NOT_PLACES")))}
+            "not_places": place_names(out if out is not None else terms(env.get("NOT_PLACES")))}
 
 
 def match_of(req):

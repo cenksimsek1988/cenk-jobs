@@ -68,6 +68,12 @@ week: not known yet."
    Form filling: an emailed application code read in Gmail by Claude (`EMAILED_CODES=off|on`, default off; one or
    two Gmail reads a form, about 5-10k W), and optional demographic fields filled from the profile
    (`OPTIONAL_FIELDS=off|fill`, default off).
+   The fitscore gate (0.119.0): `evaluate.py ungraded` saves the fit check (about 60k W an employer) of a job
+   `fitscore.py` puts in skip with every must row named, never of an unknown one; so does the search's fit step
+   (0.119.2: no model stage, the job recorded skipped). `FITSCORE_GATE=off|on`, default
+   off; the coordinator sets on only after `fitbench.py run --scorer fitscore` on the person's records prints
+   `gate: accepted in skip 0 of N`.
+   Example: `gate: accepted in skip 0 of 27, jobs skipped 140 of 900` -> on; `accepted in skip 1 of 27` -> stays off.
 7. Interview slots: Claude books them and keeps the calendar (about 50k to 80k W an invitation, estimated), or the
    person does and Claude records the date. `CALENDAR=auto|self`, default auto.
 8. Runs: weekdays, some days, weekly or by hand (`SEARCH_DAYS`, `SEARCH_TIME`, through `/cenk-jobs:schedule`).

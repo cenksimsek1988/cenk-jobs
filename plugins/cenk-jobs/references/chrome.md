@@ -85,7 +85,9 @@ connector is down. Their sign-ins are there, and a second browser loses them.
 - The tab list: the session keeps, in its own context, one line per tab it or its appliers opened, `<tab id> |
   <site> | <title>` (the page title last read, or the `>>>` title); a closed tab's line ends `| closed`. The ledger
   beside it (0.116.0): `hooks/tab_ledger.py` writes each `navigate` and `tabs_close_mcp` of a job-search session, its
-  subagents' too, to `tabs.jsonl` beside the tracker; `run.py tabs` names each tab of this session left open
+  subagents' too, to `tabs.jsonl` beside the tracker; a tab opened with no tab id in the call (`navigate` with
+  `newTab`, `tabs_create_mcp`) gets its row after the call, its id read from the result ("Opened in tab 41"; 0.119.1);
+  `run.py tabs` names each tab of this session left open
   (`check: tab left open: <tab> <url> -> close it (tabs_close_mcp), or hold it (run.py held ... link=)`), a tab on an
   open to-do's or task item's page counted as held. An applier's returned block carries its tab as a `tab:` line; a
   reader works in the session's own tab. Example: `tab: 812 | acme.example | Senior Engineer - Acme | closed`.
