@@ -6,6 +6,30 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.113.0] - 2026-12-18
+
+The fit check with no token, behind the search's cheap stops, and measured on the bench.
+
+### Added
+
+- `fitscore.py show <text file> [--title <job title>]`: an ad's parsed rows (`fitparse.py`) judged against the master
+  record, in the stored fit's shape, then graded by `choices.regraded`. Level: hands_on when the record holds each
+  of the row's terms (one, for a row that offers a choice) as a skill or a bullet's skill or text; adjacent when one
+  is held or of a held term's lexicon family; else absent. Years held: the person's `years_<skill>` form answer,
+  else the distinct years of the bullets naming the term; unknown, with no seniority gap, for a held term with
+  neither. Gaps from must rows only: stack (a cloud term's with "warning"), domain with its closest, seniority
+  (fewer years held than asked), hard (a spoken language asked that the record lacks). A row naming no term, domain
+  or language is left out. Example: `must_years | 5 | hands_on, 3 years held | 5+ years of experience with Java`.
+- `prefilter.py`: the search's cheap stops before any ad is parsed (employer, place, place unclear, other language,
+  language), moved from `evaluate.py`, with the search's title stop last (the person's title rules, and the
+  discipline rule for a software profile). `evaluate.py ungraded` calls it with the title stop off: its sample
+  judges the title rules.
+- `fitbench.py run --scorer fitscore`: every job with a kept ad text, graded or not, through `prefilter.py`, then
+  `fitparse.py` and `fitscore.py`; a stopped job counts as a skip. The stored grade, where there is one, is the one
+  compared. A last line for the filter's target (it passes every accepted job). Example: `filter (prefilter.py):
+  stopped 40 of 120 (place 30, title 10); accepted passed 8 of 8 (100%, 95% 68-100%); not accepted stopped 38 of
+  104`.
+
 ## [0.112.0] - 2026-12-18
 
 An ad's requirement lines parsed and normalized with no token, and measured against the fit check's.

@@ -39,10 +39,11 @@ python -I evaluate.py sample [<n>] [--seed <n>]
 python -I evaluate.py ungraded [<n> [--steps-first]] [--seed <n>]
     the jobs no fit check judged: how many, how many with a kept text, how many today's title rules drop, by rule;
     with <n>, n of those with a kept text for a fit check, an id a line in a shuffled order, no rule shown, never one
-    a fit check stops on before it reads the ad (0.107.0: an excluded employer, a place outside the person's or
-    unclear, a title naming only another language, a language the text asks or is mostly written in, 0.108.0, that
-    the records lack), counted by stop; --steps-first (0.110.0) takes the ones with a hiring step (hiring.py) first,
-    and names how many had one, how many a stop left out and how many have no kept text;
+    a fit check stops on before it reads the ad (prefilter.py, its title stop off: an excluded employer, a place
+    outside the person's or unclear, a title naming only another language, a language the text asks or is mostly
+    written in, 0.108.0, that the records lack), counted by stop; --steps-first (0.110.0) takes the ones with a
+    hiring step (hiring.py) first, and names how many had one, how many a stop left out and how many have no kept
+    text;
     a title rule's drop stays in: the sample judges the title rules. Then what the fit checks in regrades.jsonl gave
     them: graded, good, and good among those today's title rules drop.
     Example: ungraded 900, with a kept text 120, dropped by today's title rules 300 (no 280, team lead 20); left out,
@@ -57,7 +58,6 @@ python -I evaluate.py alpha [<file>]
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import collections
-import contextlib
 import datetime
 import json
 import math
@@ -72,6 +72,7 @@ import fetch_jd  # noqa: E402
 import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import prefilter  # noqa: E402
 import searchterms as stt  # noqa: E402
 
 SHOWN = 10  # the lowest p shown, besides every clearly worse one
@@ -80,7 +81,6 @@ COLUMNS = ("jobs", "with text", "sent", "accepted", "by a person", "rejected", "
 SCORES = {"high": 3, "normal": 2, "long-shot": 1, "weak": 0}  # the trend's: a better grade, a higher score
 RANKS = {"skip": 0, "weak": 1, "long-shot": 2, "normal": 3, "high": 4}  # alpha's order: a skip is the lowest
 REGRADES = "regrades.jsonl"  # beside the tracker; written by the repeat test only on the person's yes
-STOPS = ("employer", "place", "place unclear", "other language", "language")  # early_stops' order
 
 
 def words(env, today):
@@ -224,52 +224,6 @@ def sample(env, per, seed):
         print(job_id)
 
 
-def early_stops(env, rows, texts):
-    """{job id: stop} of the jobs a fit check would stop on before it reads the ad (0.107.0; seen 17 Dec: a sample
-    whose every job was skipped for its place, so it measured no fit check), by the search's own cheap stages, in
-    STOPS's order: an employer the records exclude (stage a), a place outside the person's (stage b, place_verdict,
-    on the kept text too; "place unclear": neither in nor out, which a model stage reads before any fit check), a title
-    naming only another language (choices.other_language) and a language the kept text asks, or is mostly written in
-    (0.108.0), that the records do not list (collect_postings.language_asked_out). Pay has no such stop: the posted
-    pay is in the ad alone. A file a stop needs that cannot be read (the employer checks, the master record's search
-    scope, the fit settings) turns that stop off, with one line on stderr. rows: {id: job}; texts: {id: its kept
-    file}."""
-    import choices
-    import collect_postings as cp
-    # The stages read the person's records, places and languages through collect_postings' globals, as in a search
-    # run: ENV, PLACES and NOT_PLACES are set here for the rest of the process.
-    cp.ENV = env
-    try:
-        regions = cp.load_places(env)
-    except SystemExit as problem:
-        regions = None
-        print(f"the place stop is off: {problem}", file=sys.stderr)
-    with contextlib.redirect_stdout(sys.stderr):  # its one line when the employer checks cannot be read
-        excluded = cp.excluded_employers([{"id": i, "company": str(job.get("company") or "")}
-                                          for i, job in rows.items()])
-    try:
-        fit = choices.fit_settings(env)
-    except SystemExit as problem:
-        fit = None
-        print(f"the other-language stop is off: {problem}", file=sys.stderr)
-    out = {}
-    for job_id, job in rows.items():
-        try:
-            with open(texts[job_id], encoding="utf-8-sig", errors="replace") as fh:
-                text = fh.read()
-        except OSError:
-            text = ""
-        post = {"id": job_id, "location": str(job.get("location") or ""), "url": str(job.get("url") or ""),
-                "found_by": str(job.get("found_by") or ""), "places": None}
-        place = cp.place_verdict(post, text, regions)[0] if job_id not in excluded and regions is not None else ""
-        title = str(job.get("title") or "")
-        out[job_id] = ("employer" if job_id in excluded else "place" if place == "out" else
-                       "place unclear" if place == "unclear" else
-                       "other language" if fit and choices.other_language({"title": title}, fit) else
-                       "language" if cp.language_asked_out(text) else "")
-    return {i: stop for i, stop in out.items() if stop}
-
-
 def ungraded(env, today, size, seed, first=False):
     import collect_postings as cp
     st = jobstore.open(env)
@@ -288,11 +242,11 @@ def ungraded(env, today, size, seed, first=False):
     print(f"ungraded {len(rest)}, with a kept text {len(texts)}, dropped by today's title rules {sum(drops.values())}"
           + (" (" + ", ".join(f"{rule} {n}" for rule, n in drops.most_common()) + ")" if drops else ""))
     if size:
-        stops = early_stops(env, {i: rows[i] for i in texts}, kept)
+        stops = prefilter.stops(env, {i: rows[i] for i in texts}, kept, title_stop=False)
         pool = [i for i in texts if i not in stops]
         by_stop = collections.Counter(stops.values())
         print(f"left out, as a fit check stops on them before the ad: {len(stops)}"
-              + (" (" + ", ".join(f"{s} {by_stop[s]}" for s in STOPS if by_stop[s]) + ")" if stops else ""))
+              + (" (" + ", ".join(f"{s} {by_stop[s]}" for s in prefilter.STOPS if by_stop[s]) + ")" if stops else ""))
         pick, ids = random.Random(seed), []
         if first:  # 0.110.0: the ungraded jobs with a hiring step first, for the fit check against outcomes
             pipeline, day = st.pipeline("all"), today.isoformat()

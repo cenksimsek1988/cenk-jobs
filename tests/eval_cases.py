@@ -720,6 +720,68 @@ def parsing():
     assert fitparse.items(line + "\n") == [("must", line.split(": ", 1)[1])], fitparse.items(line)
 
 
+JANE = {"schema": 2, "meta": {"name": "Jane Doe"}, "facts": [], "form_answers": {"years_kafka": "4 years"},
+        "languages": ["English"],
+        "skills": [{"key": "Java", "level": "expert", "last_used": 2026},
+                   {"key": "PostgreSQL", "level": "advanced", "last_used": 2026}],
+        "experience": [{"employer": "Acme", "role": "Backend Developer", "bullets": [
+            {"id": "b1", "text": "Built payment services in Java and Spring Boot", "skills": ["Java", "Spring Boot"],
+             "domain": ["payments"], "years": [2019, 2020, 2021]},
+            {"id": "b2", "text": "Ran Kafka streams for card settlement", "skills": ["Kafka"], "domain": ["banking"],
+             "years": [2022, 2023]}]}]}
+
+
+def scoring():
+    """fitscore.py show (0.113.0): the parsed rows judged against a made-up record (Java 3 years, Spring Boot,
+    PostgreSQL with no dated bullet, Kafka 4 years by its years_kafka answer, payments): each row's level and years
+    (unknown for PostgreSQL: no seniority gap), the gaps, the grade. fitbench.py run --scorer
+    fitscore: every job with a kept text, graded or not, through prefilter.py first (a place and a title stop, an
+    accepted job among them), then parsed and judged; the filter's line; nothing written."""
+    about = ("Initech makes the invoicing suite that accountants open first thing every morning, and it is hiring "
+             "for its platform team in Rome, where the whole team sits together three days a week. The team ships "
+             "small changes every day, reviews each other's code and owns what it runs.\n\nRequirements:")
+    ad2 = about + "\n- 2 years of PostgreSQL\n- Java\n\nWhat we offer:\n- A transport pass and flexible hours.\n"
+    ad3 = about + "\n- 4 years of Go\n- Rust\n- Experience with Terraform\n"
+    gaps = {"action": "apply", "read": "full", "requirements": [], "gaps": [], "grade": "normal"}
+    rows = [job("P1", "Senior Backend Engineer (Java)", "submitted", text=PARSE_AD, prep=dict(gaps)),
+            job("P2", "Backend Developer", "submitted", text=ad2, prep=dict(gaps, grade="high")),
+            job("P3", "Backend Developer", "submitted", text=ad3),
+            job("P4", "Backend Developer", "submitted", text=ad2, location="Toronto, Canada"),
+            job("P5", "Sales Engineer", "submitted", text=ad2),
+            job("P6", "Backend Developer", "submitted")]  # no kept text
+    home = home_of([("Acme", row) for row in rows], extra="PLACES=Rome, Italy\n",
+                   rules={"no": searchterms.pattern("sales")})
+    write(home, "career-records/career.json", JANE)
+    for pid in ("P1", "P5"):
+        ok(home, "track.py", "step", pid, "add", "name=Screening call", f"date={DAY(50)}")
+    ok(home, "track.py", "outcome", "P2", "rejected", DAY(10))
+    before = tree(home)
+    out = ok(home, "fitscore.py", "show", os.path.join(home, "apply", "postings", "P1.md"), "--title",
+             "Senior Backend Engineer (Java)").splitlines()
+    assert out == ["title | 0 | hands_on, 3 years held | Senior Backend Engineer (Java)",
+                   "must_years | 5 | hands_on, 3 years held | 5+ years of experience with Java and Spring Boot",
+                   "must | 0 | hands_on, 4 years held | Solid knowledge of PostgreSQL and Kafka",
+                   "must | 0 | hands_on, 5 years held | Fluent English",
+                   "nice | 0 | absent, 0 years held | Experience with Kubernetes",
+                   "grade: normal (gaps: seniority)"], out
+    out = ok(home, "fitscore.py", "show", os.path.join(home, "apply", "postings", "P2.md")).splitlines()
+    assert out == ["must_years | 2 | hands_on, years held unknown | 2 years of PostgreSQL",
+                   "must | 0 | hands_on, 3 years held | Java", "grade: high (gaps: none)"], out
+    out = ok(home, "fitbench.py", "run", "--scorer", "fitscore", "--folds", "all").splitlines()
+    assert out[0] == ("fitbench fitscore, folds all: 5 jobs with a kept ad text; answered 3 (accepted 2), withdrawn "
+                      "0, closed 0, no answer 2, waiting 0"), out
+    assert out[2:9] == ["the stored grade again 2 of 2, alpha 1.000", "stored high: high 1", "stored normal: normal 1",
+                        "grade | jobs | answered | accepted | no answer | rate (outliers out)",
+                        "high | 1 | 1 | 0 | 0 | 0%", "normal | 2 | 1 | 1 | 1 | 100%",
+                        "skip | 2 | 1 | 1 | 1 | 100%"], out
+    assert out[10] == "guard: accepted below normal 1 of 2 (stored grades 0, ungraded 1)", out
+    assert out[-1] == ("filter (prefilter.py): stopped 2 of 5 (place 1, title 1); accepted passed 1 of 2 (50%, 95% "
+                       "9-91%); not accepted stopped 1 of 3"), out
+    assert tree(home) == before, "fitscore or fitbench wrote"
+    for bad in (("show",), ("show", "a", "b"), ("score", "x"), ("show", "x", "--title")):
+        refused(home, "fitscore.py", *bad)
+
+
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
     globals()[oc.CASE]()

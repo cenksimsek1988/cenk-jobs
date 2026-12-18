@@ -95,15 +95,17 @@ folder>/job-search.env"`.
   (job ids with a kept text for a repeat test, shuffled, no grade shown), alpha [<file>] (Krippendorff's ordinal
   alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>
   [--steps-first]] [--seed <n>] (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of
-  them for a fit check, never one a fit check stops on before the ad,
+  them for a fit check, never one a fit check stops on before the ad (`prefilter.py`, its title stop off),
   counted by stop: employer, place, place unclear, other language, language, 0.107.0, which also takes
   an ad mostly written in a language the records lack, 0.108.0; --steps-first, 0.110.0: the ones with a hiring step
   first; their grades since, from `regrades.jsonl`).
   Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the grades: z 2.10, p 0.018 (answered
   30)`.
-- `fitbench.py`: read only, no token: the fit check's bench. run [--scorer replay|stored] [--settings <file>]
+- `fitbench.py`: read only, no token: the fit check's bench. run [--scorer replay|stored|fitscore] [--settings <file>]
   [--folds 1-4|0|all] (replay: the stored fits that name their gaps, graded again under the fit settings or a copy's;
-  stored: the fit check's grades, an ungraded job's from `regrades.jsonl`; against what came of them through
+  stored: the fit check's grades, an ungraded job's from `regrades.jsonl`; fitscore, 0.113.0: every job with a kept
+  ad text through `prefilter.py`, `fitparse.py` and `fitscore.py`, and the filter's line: the accepted jobs it
+  passed; against what came of them through
   `hiring.py`, after the outlier rules O1 to O5, fixed before any number was read: per grade, the trend, the guard of
   accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each answered job
   went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). parse [--folds ...]
@@ -114,6 +116,15 @@ folder>/job-search.env"`.
   <job title>] (place title, must_years, must or nice by the ad's headings and plus words, a trailing plus clause its
   own row; the years asked; the terms and domains of the lexicon `data/skills.json`, the spoken languages asked;
   0.112.0). Example: `must_years | 5 | java, spring boot | 5+ years of experience with Java and Spring Boot`.
+- `fitscore.py`: read only, no token: the fit check from an ad's parsed rows and the master record. show <text file>
+  [--title <job title>] (each row's level, hands_on, adjacent or absent, by the record's skills and bullets and the
+  lexicon's families, and its years held from the `years_<skill>` answers, else the bullets' years; the gaps, stack,
+  domain, seniority or hard for a spoken language the record lacks, from must rows only; the grade by
+  `choices.regraded`; 0.113.0). Example:
+  `must_years | 5 | hands_on, 3 years held | 5+ years of experience with Java`; `grade: normal (gaps: seniority)`.
+- `prefilter.py`: a library, no command: the search's cheap stops before the fit check (employer, place, place
+  unclear, other language, language, then title by the title rules and the discipline rule), moved from
+  `evaluate.py` in 0.113.0; `evaluate.py ungraded` and `fitbench.py run --scorer fitscore` call it.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.

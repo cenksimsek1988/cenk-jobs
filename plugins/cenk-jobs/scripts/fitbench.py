@@ -3,13 +3,15 @@ and against what came of the applications (hiring.py: live and archived jobs, th
 folders), with the targets (high and normal acceptance rates, no accepted job below normal). It reads only, writes
 nothing and calls no model.
 
-python -I fitbench.py run [--scorer replay|stored] [--settings <fit settings file>] [--folds 1-4|0|all]
+python -I fitbench.py run [--scorer replay|stored|fitscore] [--settings <fit settings file>] [--folds 1-4|0|all]
     The jobs in the folds asked (a job's fold: the first 8 hex digits of its id's sha1, mod 5; fold 0 is held out:
     read once a release; default 1-4), graded by the scorer. replay: the jobs whose stored fit names its gaps (a fit
     check from 0.46.0 on), choices.regraded on the stored requirements and gaps under the fit settings (a copy's with
     --settings), every grade kept: a change of weights, soft kinds or bands judged with no token. stored: the fit
     check's own grade, the stored one or, for a job with none, the last of regrades.jsonl (evaluate.py ungraded's
-    sample, graded on the person's yes). Then, counts only:
+    sample, graded on the person's yes). fitscore (0.113.0): every job with a kept ad text, graded or not, through
+    prefilter.py first (a job it stops is a skip, never parsed), then fitparse.py and fitscore.py, no token; the
+    stored grade, where there is one, is the one compared. Then, counts only:
     the outlier rules' counts (OUTLIERS: fixed before any number was read; a job they take out is out of every
     outcome measure); the stored grade again on N of M with Krippendorff's ordinal alpha (high > normal > long-shot >
     weak > skip), and per stored grade the scorer's; per scorer grade its jobs, answered (accepted + rejected),
@@ -18,7 +20,8 @@ python -I fitbench.py run [--scorer replay|stored] [--settings <fit settings fil
     score's AUC, accepted against rejected (Hanley and McNeil's 95% interval); the targets, each with its count and
     95% interval (Wilson; a ratio's by Katz), met or missed, and met beyond chance only when the interval clears it;
     the depth (how far each answered application went) against the grade, Kendall's tau-b with a permutation p; the
-    targets again with O5 off when O5 took a job out. No-answer jobs are left out of the rates.
+    targets again with O5 off when O5 took a job out; fitscore: the filter's line (sieve). No-answer jobs are left
+    out of the rates.
     Withdrawn (the person's no before any step) and closed jobs are in no rate.
     Example: fitbench replay, folds 1-4: 300 jobs with a stored fit; answered 40 (accepted 6), withdrawn 2, closed 3,
     no answer 30, waiting 5; target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond
@@ -42,21 +45,24 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import careerlib  # noqa: E402
 import choices  # noqa: E402
 import cli  # noqa: E402
 import evaluate  # noqa: E402
 import fetch_jd  # noqa: E402
 import fitparse  # noqa: E402
+import fitscore  # noqa: E402
 import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
+import prefilter  # noqa: E402
 import searchterms as stt  # noqa: E402
 import trackerlib as tl  # noqa: E402
 
 ORDER = ("high", "normal", "long-shot", "weak", "skip")  # best first; alpha's ranks are evaluate.RANKS
 GOOD = ("high", "normal")
 LEVEL = {g: len(ORDER) - 1 - i for i, g in enumerate(ORDER)}  # high 4 ... skip 0, for tau-b
-SCORERS = ("replay", "stored")
+SCORERS = ("replay", "stored", "fitscore")
 FOLDS = 5
 # The targets (18 Dec 2026): the acceptance rate of high at least 20%, of normal at least 10%, high at least
 # 1.5 times normal; no accepted job graded below normal.
@@ -100,10 +106,7 @@ def folds_of(spec):
 def replay(prep, settings):
     """A stored fit graded again under the settings, every grade kept (tune.py's way): ORDER's grade, or None for a
     fit that is unread (no posting text was read: nothing to compare)."""
-    out = choices.regraded(prep, "normal", settings, 999, 999)
-    if out.get("grade") == "unread":
-        return None
-    return (out.get("grade") or "skip") if out.get("action") == "apply" else "skip"
+    return fitscore.grade(prep, settings)  # one grading call for the bench and fitscore.py show
 
 
 def day(value):
@@ -210,7 +213,16 @@ def run(env, scorer, settings_path, spec, today):
     settings = choices.fit_settings(env, settings_path)
     folds, st = folds_of(spec), jobstore.open(env)
     pipeline, rows, odd, roles, scanned = st.pipeline("all"), [], collections.Counter(), 0, {}
-    later, bad, problem = evaluate.regrades(env) if scorer == "stored" else ({}, 0, "")
+    later, bad, problem = evaluate.regrades(env) if scorer in ("stored", "fitscore") else ({}, 0, "")
+    held, texts, stopped, filtered, kept = None, {}, {}, [], {}
+    if scorer == "fitscore":  # the filter first, on every job with a kept ad text: only the jobs left are parsed
+        held = fitscore.Held(env, careerlib.record(env))
+        for job in st.jobs("all"):
+            if isinstance(job, dict) and fold(job.get("id")) in folds:
+                path = fetch_jd.kept_text(env, job.get("id"), job, st.layout, texts)
+                if path:
+                    kept[job.get("id")] = (job, path)
+        stopped = prefilter.stops(env, {i: j for i, (j, _) in kept.items()}, {i: p for i, (_, p) in kept.items()})
     # rows: (stored grade, scorer grade, score, what came of it, depth, outlier rule)
     for job in st.jobs("all"):
         try:
@@ -227,6 +239,16 @@ def run(env, scorer, settings_path, spec, today):
             if scorer == "stored":
                 was = stt.outcome(job, prep) or later.get(str(job.get("id")))
                 now = was if was in ORDER else None
+            elif scorer == "fitscore":  # every job with a kept ad text, graded or not; was: its stored grade or None
+                if job.get("id") not in kept:
+                    continue
+                was = stt.outcome(job, prep) or later.get(str(job.get("id")))
+                if job.get("id") in stopped:  # the filter's skip: never parsed
+                    prep, now = {}, "skip"
+                else:
+                    text = fetch_jd.body(kept[job.get("id")][1])
+                    prep = fitscore.fit(fitparse.parse(text, str(job.get("title") or "")), held)
+                    now = replay(prep, settings)
             else:
                 was = stt.outcome(job, prep) if isinstance(prep.get("gaps"), list) else None
                 now = replay(prep, settings) if was in ORDER else None
@@ -237,9 +259,13 @@ def run(env, scorer, settings_path, spec, today):
             rule = outlier(job, entry, label, settings) if came else ""
             score = choices.score(prep, settings) if isinstance(prep.get("gaps"), list) else None
             rows.append((was, now, score, label, came.depth if came else 0, rule))
+            if scorer == "fitscore" and not rule:
+                filtered.append((label, stopped.get(job.get("id"), "")))
         except (AttributeError, TypeError, ValueError) as fault:  # counted by its kind, never shown: a fault in
             odd[type(fault).__name__] += 1  # the code reads as a kind no record gives (fault: problem is the file's)
     report(scorer, spec, rows, odd, roles)
+    if scorer == "fitscore":
+        sieve(filtered)
     if scanned.get("unreadable"):
         print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
     if problem:
@@ -277,10 +303,27 @@ def targets(rows, label):
           + ("met" if not below else "missed"))
 
 
+def sieve(filtered):
+    """The filter's line (target 3, 18 Dec 2026: it passes every accepted job): stopped of the jobs with a kept text,
+    by stop; the accepted it passed, with the 95% interval; the others it stopped. filtered: (what came of it, stop
+    or ""), outliers left out. Example: filter (prefilter.py): stopped 40 of 120 (place 30, title 10); accepted passed
+    8 of 8 (100%, 95% 68-100%); not accepted stopped 38 of 104."""
+    by = collections.Counter(stop for _, stop in filtered if stop)
+    took = [stop for came, stop in filtered if came == "accepted"]
+    rest = [stop for came, stop in filtered if came != "accepted"]
+    passed, line = took.count(""), wilson(took.count(""), len(took))
+    print(f"filter (prefilter.py): stopped {sum(by.values())} of {len(filtered)}"
+          + (" (" + ", ".join(f"{k} {by[k]}" for k in prefilter.STOPS if by[k]) + ")" if by else "")
+          + f"; accepted passed {passed} of {len(took)}"
+          + (f" ({100 * passed / len(took):.0f}%, 95% {100 * line[0]:.0f}-{100 * line[1]:.0f}%)" if line else "")
+          + f"; not accepted stopped {sum(bool(x) for x in rest)} of {len(rest)}")
+
+
 def report(scorer, spec, rows, odd, roles):
     came = collections.Counter(r[3] for r in rows)
-    print(f"fitbench {scorer}, folds {spec}: {len(rows)} jobs with " + ("a stored fit" if scorer == "replay" else
-                                                                     "a fit check's grade") + "; answered "
+    print(f"fitbench {scorer}, folds {spec}: {len(rows)} jobs with "
+          + {"replay": "a stored fit", "stored": "a fit check's grade", "fitscore": "a kept ad text"}[scorer]
+          + "; answered "
           f"{came['accepted'] + came['rejected']} (accepted {came['accepted']}), withdrawn {came['withdrawn']}, "
           f"closed {came['closed']}, no answer {came['no answer']}, waiting {came['waiting']}")
     rules = collections.Counter(r[5] for r in rows)
@@ -291,12 +334,13 @@ def report(scorer, spec, rows, odd, roles):
               + ", ".join(f"{kind} {n}" for kind, n in sorted(odd.items())) + ")")
     if not rows:
         return
-    if scorer == "replay":  # the stored scorer's grade is the stored one
-        same = sum(r[0] == r[1] for r in rows)
-        value = evaluate.krippendorff([[evaluate.RANKS[r[0]], evaluate.RANKS[r[1]]] for r in rows])
-        print(f"the stored grade again {same} of {len(rows)}, alpha "
+    paired = [r for r in rows if r[0] in ORDER]  # fitscore: the jobs a fit check graded
+    if scorer != "stored":  # the stored scorer's grade is the stored one
+        same = sum(r[0] == r[1] for r in paired)
+        value = evaluate.krippendorff([[evaluate.RANKS[r[0]], evaluate.RANKS[r[1]]] for r in paired])
+        print(f"the stored grade again {same} of {len(paired)}, alpha "
               + (f"{value:.3f}" if value is not None else "untested (all one grade)"))
-        table = collections.Counter((r[0], r[1]) for r in rows)
+        table = collections.Counter((r[0], r[1]) for r in paired)
         for was in ORDER:
             got = [f"{now} {table[(was, now)]}" for now in ORDER if table[(was, now)]]
             if got:
@@ -318,7 +362,8 @@ def report(scorer, spec, rows, odd, roles):
     print(f"trend over the grades: {parts[0]}; no answer as rejected: {parts[1]}")
     accepted = [r for r in kept if r[3] == "accepted"]
     print(f"guard: accepted below normal {sum(r[1] not in GOOD for r in accepted)} of {len(accepted)} "
-          f"(stored grades {sum(r[0] not in GOOD for r in accepted)})")
+          f"(stored grades {sum(r[0] in ORDER and r[0] not in GOOD for r in accepted)}"
+          + (f", ungraded {sum(r[0] not in ORDER for r in accepted)}" if scorer == "fitscore" else "") + ")")
     parts = []
     for losers in (("rejected",), ("rejected", "no answer")):
         got = auc([r[2] for r in accepted if r[2] is not None],

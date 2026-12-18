@@ -47113,6 +47113,18 @@ assert data["domains"] and all(isinstance(w, list) for w in data["domains"].valu
 check "0.112.0 docs: tools.md names fitparse.py and fitbench.py parse" \
     sh -c 'grep -q "^- \`fitparse.py\`: read only, no token" "$1" && grep -qF -- "parse [--folds ...]" "$1"' _ \
     "$S/../RULES/tools.md"
+
+# 0.113.0: the fit check with no token (fitscore.py) behind the search's cheap stops (prefilter.py) ---------------
+for l1130 in old new; do
+    check "0.113.0 ($l1130) scoring: fitscore.py show's levels, years and grade; fitbench.py run --scorer fitscore" \
+        evals scoring "$l1130"
+done
+check "0.113.0 one place: the cheap stops live in prefilter.py alone; evaluate.py and fitbench.py call it" sh -c '
+    grep -q "^def stops(" "$1/prefilter.py" && ! grep -n "def early_stops\|^STOPS = " "$1/evaluate.py" &&
+    grep -q "prefilter\.stops(" "$1/evaluate.py" && grep -q "prefilter\.stops(" "$1/fitbench.py"' _ "$S"
+check "0.113.0 docs: tools.md names fitscore.py, prefilter.py and the fitscore scorer" \
+    sh -c 'grep -q "^- \`fitscore.py\`: read only, no token" "$1" && grep -q "^- \`prefilter.py\`: a library" "$1" &&
+    grep -qF -- "--scorer replay|stored|fitscore" "$1"' _ "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"
