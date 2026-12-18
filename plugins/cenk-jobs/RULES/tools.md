@@ -110,8 +110,12 @@ folder>/job-search.env"`.
   accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each answered job
   went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). parse [--folds ...]
   (`fitparse.py` against the fit check's stored requirement rows of the jobs with a kept ad text: the rows found, the
-  place and years the same, the rows the lexicon names nothing in; 0.112.0). Example: `target high: 3 accepted of 10
-  answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`; `found 180 of 240 (75%) stored rows`.
+  place and years the same, the rows the lexicon names nothing in; 0.112.0). filter [--folds ...] (`prefilter.py`
+  on every recorded job, sent or not, per outcome group: stopped without and with the title stop, the title stop's
+  own, the accepted jobs' stops by kind; --split <date>: the accepted jobs found before and on or after it apart;
+  default folds all; a title-rule change is measured here before any daily use; 0.114.0). Example: `target
+  high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`; `found 180 of 240 (75%)
+  stored rows`; `accepted | 8 | 0 | 1 | 1`.
 - `fitparse.py`: read only, no token: an ad's requirement rows in the fit check's shape. show <text file> [--title
   <job title>] (place title, must_years, must or nice by the ad's headings and plus words, a trailing plus clause its
   own row; the years asked; the terms and domains of the lexicon `data/skills.json`, the spoken languages asked;

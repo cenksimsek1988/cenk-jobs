@@ -6,6 +6,22 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.114.0] - 2026-12-18
+
+A change of the title rules, the filter's title stop included, measured on every recorded job.
+
+### Added
+
+- `fitbench.py filter [--folds ...]`: `prefilter.py` on every recorded job, live and archived, sent or not, with or
+  without a kept ad text (then judged on its location and title), default folds all. Per outcome group (accepted,
+  rejected, withdrawn, closed, other, no answer, waiting, not sent): the jobs, those stopped without the title stop,
+  with it, and the title stop's own; the stops by kind; the title stop on accepted jobs against none wanted; the
+  accepted jobs' stops by kind. `--split <date>` (a scope change; the records hold no such date): the accepted jobs
+  found before the date and on or after it apart, by the row's found date. Read only. Example: `accepted | 8 | 0 |
+  1 | 1`; `title stop on accepted: 1 of 8 stopped, none wanted: missed`; `accepted found before 2026-11-01: 5;
+  stopped without the title stop 2 (place 2), with it 3 (place 2, title 1)`. The
+  title stop stays out of every daily path until this shows the groups that went on do not fall.
+
 ## [0.113.0] - 2026-12-18
 
 The fit check with no token, behind the search's cheap stops, and measured on the bench.

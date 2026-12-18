@@ -33,6 +33,16 @@ python -I fitbench.py parse [--folds 1-4|0|all]
     (precision); the jobs with every row found; of the rows found, the place the same, per stored place; of the found
     must_years rows, the years the same; the stored rows naming no term or domain of the lexicon (data/skills.json).
     Example: found 180 of 240 (75%) stored rows; parsed rows that find one 170 of 260 (65%)
+python -I fitbench.py filter [--folds all|1-4|0] [--split <YYYY-MM-DD>]
+    The filter (prefilter.py) on every recorded job, live and archived, graded or not (0.114.0: a change of the title
+    rules, the title stop included, is measured on all of them; the groups that went on, accepted above all, must not
+    fall): per outcome group (hiring.py; "not sent" for the rest) the jobs, those stopped without the title stop,
+    those stopped with it, and the title stop's own; then the stops by kind, and the title stop on accepted jobs
+    against none wanted; the accepted jobs' stops by kind; with --split, the accepted jobs found before the date and
+    on or after it apart (a scope change; the records hold no such date), by the row's found date. A job with no kept
+    ad text is judged on its location and title alone. Default folds: all.
+    Example: accepted | 8 | 0 | 1 | 1; title stop on accepted: 1 of 8 stopped, none wanted: missed; accepted found
+    before 2026-11-01: 5; stopped without the title stop 2 (place 2), with it 3 (place 2, title 1)
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import collections
@@ -319,6 +329,64 @@ def sieve(filtered):
           + f"; not accepted stopped {sum(bool(x) for x in rest)} of {len(rest)}")
 
 
+GROUPS = ("accepted", "rejected", "withdrawn", "closed", "other", "no answer", "waiting", "not sent")
+DAY = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")  # filter --split, a found date
+
+
+def kinds(got, ids):
+    """The stops of the given ids by kind, in prefilter.STOPS order. Example: 3 (place 2, title 1)."""
+    by = collections.Counter(got[i] for i in ids if i in got)
+    return f"{sum(by.values())}" + (" (" + ", ".join(f"{k} {by[k]}" for k in prefilter.STOPS if by[k]) + ")"
+                                    if by else "")
+
+
+def found_on(job):
+    """The day a job was found: the row's date, else found.date; "" when neither is a date."""
+    found = job.get("found") if isinstance(job.get("found"), dict) else {}
+    day = str(job.get("date") or found.get("date") or "")[:10]
+    return day if DAY.fullmatch(day) else ""
+
+
+def sieve_all(env, spec, today, split=None):
+    """fitbench.py filter: prefilter.stops without and with its title stop on every recorded job in the folds, per
+    outcome group (GROUPS). Example: accepted | 8 | 0 | 1 | 1."""
+    folds, st = folds_of(spec), jobstore.open(env)
+    pipeline, scanned, cache, rows, texts, groups = st.pipeline("all"), {}, {}, {}, {}, {}
+    for job in st.jobs("all"):
+        if not isinstance(job, dict) or not job.get("id") or fold(job.get("id")) not in folds:
+            continue
+        i = job.get("id")
+        came = hiring.of(env, st.layout, job, pipeline, today, scanned)
+        groups[i] = came.label if came else "not sent"
+        rows[i], texts[i] = job, fetch_jd.kept_text(env, i, job, st.layout, cache)  # "": no file, nothing read
+    without = prefilter.stops(env, rows, texts, title_stop=False)
+    stopped = prefilter.stops(env, rows, texts)
+    print(f"fitbench filter, folds {spec}: {len(rows)} recorded jobs, {sum(bool(t) for t in texts.values())} with "
+          "a kept ad text")
+    print("group | jobs | stopped without the title stop | stopped with it | the title stop's own")
+    for group in GROUPS:
+        ids = [i for i, g in groups.items() if g == group]
+        if ids:
+            a, b = sum(i in without for i in ids), sum(i in stopped for i in ids)
+            print(f"{group} | {len(ids)} | {a} | {b} | {sum(stopped.get(i) == 'title' for i in ids)}")
+    print(f"stops without the title stop: {kinds(without, rows)}")
+    print(f"stops with it: {kinds(stopped, rows)}")
+    took = [i for i, g in groups.items() if g == "accepted"]
+    own = sum(stopped.get(i) == "title" for i in took)
+    print(f"title stop on accepted: {own} of {len(took)} stopped, none wanted: " + ("met" if not own else "missed"))
+    print(f"accepted stops without the title stop: {kinds(without, took)}; with it: {kinds(stopped, took)}")
+    if split:
+        days = {i: found_on(rows[i]) for i in took}
+        for name, ids in ((f"before {split}", [i for i in took if days[i] and days[i] < split]),
+                          (f"on or after {split}", [i for i in took if days[i] >= split]),
+                          ("with no found date", [i for i in took if not days[i]])):
+            if ids or name != "with no found date":
+                print(f"accepted found {name}: {len(ids)}; stopped without the title stop "
+                      f"{kinds(without, ids)}, with it {kinds(stopped, ids)}")
+    if scanned.get("unreadable"):
+        print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
+
+
 def report(scorer, spec, rows, odd, roles):
     came = collections.Counter(r[3] for r in rows)
     print(f"fitbench {scorer}, folds {spec}: {len(rows)} jobs with "
@@ -448,7 +516,8 @@ def main():
     cli.helped(__doc__, __file__)
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    args, explicit, opts = sys.argv[1:], None, {"--scorer": "replay", "--settings": None, "--folds": "1-4"}
+    args, explicit, opts = sys.argv[1:], None, {"--scorer": "replay", "--settings": None, "--folds": None,
+                                                "--split": None}
     for key in ("--env", *opts):
         while key in args:
             i = args.index(key)
@@ -459,8 +528,12 @@ def main():
             else:
                 opts[key] = args[i + 1]
             del args[i:i + 2]
-    if args not in (["run"], ["parse"]) or args == ["parse"] and (opts["--scorer"] != "replay" or opts["--settings"]):
+    if args not in (["run"], ["parse"], ["filter"]) or args != ["run"] and (opts["--scorer"] != "replay"
+                                                                         or opts["--settings"]):
         sys.exit(cli.usage(__doc__, __file__))
+    if opts["--split"] and (args != ["filter"] or not DAY.fullmatch(opts["--split"])):
+        sys.exit(cli.usage(__doc__, __file__))
+    opts["--folds"] = opts["--folds"] or ("all" if args == ["filter"] else "1-4")
     if opts["--scorer"] not in SCORERS:
         sys.exit(f"--scorer takes {', '.join(SCORERS)}, not {opts['--scorer']}")
     if opts["--settings"] and not os.path.isfile(opts["--settings"]):
@@ -469,6 +542,8 @@ def main():
     env = jsenv.load(explicit, __file__)
     if args == ["parse"]:
         parse(env, opts["--folds"])
+    elif args == ["filter"]:
+        sieve_all(env, opts["--folds"], datetime.date.today().isoformat(), opts["--split"])
     else:
         run(env, opts["--scorer"], opts["--settings"], opts["--folds"], datetime.date.today().isoformat())
 

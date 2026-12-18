@@ -736,19 +736,22 @@ def scoring():
     PostgreSQL with no dated bullet, Kafka 4 years by its years_kafka answer, payments): each row's level and years
     (unknown for PostgreSQL: no seniority gap), the gaps, the grade. fitbench.py run --scorer
     fitscore: every job with a kept text, graded or not, through prefilter.py first (a place and a title stop, an
-    accepted job among them), then parsed and judged; the filter's line; nothing written."""
+    accepted job among them), then parsed and judged; the filter's line. fitbench.py filter (0.114.0): every
+    recorded job, sent or not, with or without a kept text, per outcome group, stopped without and with the title
+    stop; nothing written."""
     about = ("Initech makes the invoicing suite that accountants open first thing every morning, and it is hiring "
              "for its platform team in Rome, where the whole team sits together three days a week. The team ships "
              "small changes every day, reviews each other's code and owns what it runs.\n\nRequirements:")
     ad2 = about + "\n- 2 years of PostgreSQL\n- Java\n\nWhat we offer:\n- A transport pass and flexible hours.\n"
     ad3 = about + "\n- 4 years of Go\n- Rust\n- Experience with Terraform\n"
     gaps = {"action": "apply", "read": "full", "requirements": [], "gaps": [], "grade": "normal"}
-    rows = [job("P1", "Senior Backend Engineer (Java)", "submitted", text=PARSE_AD, prep=dict(gaps)),
+    rows = [job("P1", "Senior Backend Engineer (Java)", "submitted", text=PARSE_AD, prep=dict(gaps), date=DAY(80)),
             job("P2", "Backend Developer", "submitted", text=ad2, prep=dict(gaps, grade="high")),
             job("P3", "Backend Developer", "submitted", text=ad3),
             job("P4", "Backend Developer", "submitted", text=ad2, location="Toronto, Canada"),
-            job("P5", "Sales Engineer", "submitted", text=ad2),
-            job("P6", "Backend Developer", "submitted")]  # no kept text
+            job("P5", "Sales Engineer", "submitted", text=ad2, date=DAY(20)),
+            job("P6", "Backend Developer", "submitted"),  # no kept text
+            job("P7", "Backend Developer", "pending")]  # never sent, no kept text
     home = home_of([("Acme", row) for row in rows], extra="PLACES=Rome, Italy\n",
                    rules={"no": searchterms.pattern("sales")})
     write(home, "career-records/career.json", JANE)
@@ -777,6 +780,22 @@ def scoring():
     assert out[10] == "guard: accepted below normal 1 of 2 (stored grades 0, ungraded 1)", out
     assert out[-1] == ("filter (prefilter.py): stopped 2 of 5 (place 1, title 1); accepted passed 1 of 2 (50%, 95% "
                        "9-91%); not accepted stopped 1 of 3"), out
+    out = ok(home, "fitbench.py", "filter").splitlines()  # 0.114.0: every recorded job, the title stop measured
+    assert out == ["fitbench filter, folds all: 7 recorded jobs, 5 with a kept ad text",
+                   "group | jobs | stopped without the title stop | stopped with it | the title stop's own",
+                   "accepted | 2 | 0 | 1 | 1", "rejected | 1 | 0 | 0 | 0", "no answer | 3 | 1 | 1 | 0",
+                   "not sent | 1 | 0 | 0 | 0", "stops without the title stop: 1 (place 1)",
+                   "stops with it: 2 (place 1, title 1)",
+                   "title stop on accepted: 1 of 2 stopped, none wanted: missed",
+                   "accepted stops without the title stop: 0; with it: 1 (title 1)"], out
+    out = ok(home, "fitbench.py", "filter", "--split", DAY(50)).splitlines()[-2:]  # found dates P1 80, P5 20 days ago
+    assert out == [f"accepted found before {DAY(50)}: 1; stopped without the title stop 0, with it 0",
+                   f"accepted found on or after {DAY(50)}: 1; stopped without the title stop 0, with it 1 "
+                   "(title 1)"], out
+    assert ok(home, "fitbench.py", "filter", "--folds", "0").splitlines()[0].startswith("fitbench filter, folds 0: ")
+    for bad in (("filter", "--scorer", "fitscore"), ("filter", "x"), ("filter", "--folds", "9"),
+                ("filter", "--split", "17 Nov"), ("run", "--split", DAY(50)), ("filter", "--split")):
+        refused(home, "fitbench.py", *bad)
     assert tree(home) == before, "fitscore or fitbench wrote"
     for bad in (("show",), ("show", "a", "b"), ("score", "x"), ("show", "x", "--title")):
         refused(home, "fitscore.py", *bad)

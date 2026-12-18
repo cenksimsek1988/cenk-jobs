@@ -13930,7 +13930,7 @@ OPENS = {
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
-    "fitbench.py": ["env"] * 2,  # 0.111.0: run; 0.112.0: parse
+    "fitbench.py": ["env"] * 3,  # 0.111.0: run; 0.112.0: parse; 0.114.0: filter
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
@@ -47125,6 +47125,14 @@ check "0.113.0 one place: the cheap stops live in prefilter.py alone; evaluate.p
 check "0.113.0 docs: tools.md names fitscore.py, prefilter.py and the fitscore scorer" \
     sh -c 'grep -q "^- \`fitscore.py\`: read only, no token" "$1" && grep -q "^- \`prefilter.py\`: a library" "$1" &&
     grep -qF -- "--scorer replay|stored|fitscore" "$1"' _ "$S/../RULES/tools.md"
+
+# 0.114.0: a title-rule change measured on every recorded job (fitbench.py filter) ----------------------------------
+check "0.114.0 docs: tools.md names fitbench.py filter, and the title stop measured before any daily use" \
+    sh -c 'grep -qF -- "filter [--folds ...] (\`prefilter.py\`" "$1" && grep -q "before any daily use" "$1"' _ \
+    "$S/../RULES/tools.md"
+check "0.114.0 no daily path: prefilter.py is called only by evaluate.py and fitbench.py, and no skill or workflow" \
+    sh -c '[ "$(grep -lE "^ *(import|from) prefilter" "$1"/*.py | sed "s|.*/||" | sort | tr "\n" " ")" = "evaluate.py fitbench.py " ] &&
+    for d in skills workflows agents; do [ -d "$1/../$d" ] && ! grep -rl "prefilter" "$1/../$d" || exit 1; done' _ "$S"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

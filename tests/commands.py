@@ -289,6 +289,8 @@ ROWS = [
     # 0.113.0: prefilter.py's stops (the title rules, the employer checks), then fitparse.py and fitscore.py
     R("fitbench.py", ["run", "--scorer", "fitscore", "--folds", "all"], REC + (AF, MR, "apply/search-rules.json", EC),
       bare=False),
+    # 0.114.0: the filter with and without its title stop, on every recorded job
+    R("fitbench.py", ["filter"], REC + (AF, MR, "apply/search-rules.json", EC)),
     # --- fitparse.py (0.112.0): an ad's requirement rows, token-free; reads no record ---
     R("fitparse.py", ["show", "{H}/in/posting.md"], ("in/posting.md",), f=1),
     # --- fitscore.py (0.113.0): the parsed rows judged against the master record, token-free ---
