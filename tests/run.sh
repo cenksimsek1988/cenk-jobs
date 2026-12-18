@@ -39234,9 +39234,10 @@ def drops_sync(base, root):
           f"{[ln for ln in out.splitlines() if ln.startswith('cheap fit stages')]}")
     want = {("place", "fit-hard"): ("Cloud Engineer", 1), ("title", "fit-hard"): ("Payments|Platform", 8),
             ("domain", "fit-hard"): ("Streaming", 4)}
+    counted = "cheap fit stages: 13 jobs skipped (a place, a title, a requirement or the fitscore gate)"  # 0.119.2
     if code or set(by) != set(want) or any(len(by[k]) != n or any(not re.search(w, t) for t in by[k])
                                            for k, (w, n) in want.items()) \
-            or "cheap fit stages: 13 jobs skipped (a place, a title or a requirement)" not in out.splitlines():
+            or counted not in out.splitlines():
         bad.append(f"sync: exit {code}, {by}, {short(out + err)!r}")
     note = next((note_of(j) for j in jobs.values() if "Streaming" in j["title"] and j.get("status") == "skipped"), "")
     if note != "fit: a hard gap: domain: load calculations (requirements check)":
@@ -47136,7 +47137,7 @@ check "0.113.0 docs: tools.md names fitscore.py, prefilter.py and the fitscore s
 check "0.114.0 docs: tools.md names fitbench.py filter, and the title stop measured before any daily use" \
     sh -c 'grep -qF -- "filter [--folds ...] (\`prefilter.py\`" "$1" && grep -q "before any daily use" "$1"' _ \
     "$S/../RULES/tools.md"
-check "0.114.0 no daily path: prefilter.py is called only by evaluate.py and fitbench.py, and no skill or workflow" \
+check "0.114.0 callers: prefilter.py is called only by evaluate.py and fitbench.py, and no skill or workflow" \
     sh -c '[ "$(grep -lE "^ *(import|from) prefilter" "$1"/*.py | sed "s|.*/||" | sort | tr "\n" " ")" = "evaluate.py fitbench.py " ] &&
     for d in skills workflows agents; do [ -d "$1/../$d" ] && ! grep -rl "prefilter" "$1/../$d" || exit 1; done' _ "$S"
 
@@ -47191,6 +47192,140 @@ check "0.116.0 text: each tab closed as its own work ends, the held exception, t
     grep -q "^10. No Chrome tab of the run left open" "$1/skills/coordinate/SKILL.md" &&
     grep -q "then close that tab" "$1/RULES.md" && [ "$(grep -c "its tab closed" "$1/RULES/hiring-steps.md")" -ge 3 ] &&
     grep -q "^tabs.jsonl$" "$2/.gitignore" && grep -q "tabs.jsonl" "$2/CLAUDE.md"' _ "$S/.." "$HERE/.."
+
+# 0.117.0: tests/parallel.py runs this file's sections side by side; its cut holds every section once --------------
+PARALLEL=$(win "$HERE/parallel.py")
+check "0.117.0 parallel.py: it compiles; --help prints its usage with --jobs, --keep, --list and --each" sh -c '
+    "$1" -I -c "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)" \
+        "$2" "$3/p1170.pyc" &&
+    "$1" -I "$2" --help >"$3/p1170-help.out" 2>&1 && grep -q "^usage: parallel.py" "$3/p1170-help.out" &&
+    for o in --jobs --keep --list --each; do grep -q -- "$o" "$3/p1170-help.out" || exit 1; done' \
+    _ "$PY" "$PARALLEL" "$T"
+"$PY" -I "$PARALLEL" --list >"$T/p1170-list.out" 2>&1
+grep -nE "^# (--- 0\.[0-9]+\.[0-9]+|0\.[0-9]{3}\.[0-9]+)" "$HERE/run.sh" | cut -d: -f1 >"$T/p1170-heads.out"
+check "0.117.0 parallel.py --list: each section line in one part once; a grep header starts one or is in a heredoc" \
+    "$PY" -I -c '
+import re
+import sys
+rows = [ln.split(" ", 4) for ln in open(sys.argv[1], encoding="utf-8").read().splitlines()]
+assert rows and all(r[0] == "part" and r[2] in ("home", "needs") for r in rows), rows[:3]
+homes = [tuple(int(x) for x in r[3].split("-")) for r in rows if r[2] == "home"]
+heads = {int(x) for x in open(sys.argv[2], encoding="utf-8").read().split()}
+lines = open(sys.argv[3], encoding="utf-8").read().split("\n")
+close = max(n for n, ln in enumerate(lines, 1) if ln.startswith("use \"$T/old\""))
+assert homes[-1][1] == close - 1, homes[-1]
+assert all(a[1] + 1 == b[0] for a, b in zip(homes, homes[1:])), "a line in no part, or in two"
+starts = {a for a, _ in homes}
+assert starts - {homes[0][0]} <= heads, sorted(starts - heads)
+opener = re.compile(r"<<-?\s*[\x27\"]?([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def inside(g):
+    for o in range(1, g):
+        m = opener.search(lines[o - 1])
+        if m and not lines[o - 1].lstrip().startswith("#"):
+            end = next((n for n in range(o + 1, len(lines) + 1) if lines[n - 1].strip() == m.group(1)), 0)
+            if end > g:
+                return True
+    return False
+
+
+assert all(inside(g) for g in heads - starts), sorted(heads - starts)' \
+    "$T/p1170-list.out" "$T/p1170-heads.out" "$(win "$HERE/run.sh")"
+# 0.118.0: dated search scope periods, the found date's fallback, the title stop on, stop reasons (scope_cases.py) --
+SCOPE_CASES=$(win "$HERE/scope_cases.py")
+scopes118() { mkdir -p "$T/r1180-$1-$2"; "$PY" -I -B "$SCOPE_CASES" "$S" "$T/r1180-$1-$2" "$1" "$2"; }
+for l1180 in old new; do
+    check "0.118.0 ($l1180) periods: a job found 2026-11-10 in Rome passes under a period that took Rome; 11-20 not" \
+        scopes118 periods "$l1180"
+    check "0.118.0 ($l1180) fallback: the found date from the row, found, history, sent; fitbench.py filter counts" \
+        scopes118 fallback "$l1180"
+    check "0.118.0 ($l1180) command: career_view.py scope --until adds a period, one line; a bad day, overlap refused" \
+        scopes118 command "$l1180"
+    check "0.118.0 ($l1180) reasons: the accepted jobs' place unclear and employer stops by what fired, counts only" \
+        scopes118 reasons "$l1180"
+    check "0.118.0 ($l1180) title: evaluate.py ungraded stops on a title unless TITLE_STOP=off; another value refused" \
+        scopes118 title "$l1180"
+    check "0.118.0 ($l1180) brief: a list run's old job carries the scope of its found date; the workflow takes it" \
+        scopes118 brief "$l1180"
+done
+check "0.118.0 daily path: evaluate.py passes the title stop by TITLE_STOP, never off by hand" sh -c '
+    grep -q "title_stop=title_stop(env)" "$1/evaluate.py" && ! grep -q "title_stop=False" "$1/evaluate.py" &&
+    grep -q "\"TITLE_STOP\": ((\"on\", \"off\"), \"on\")" "$1/choices.py"' _ "$S"
+check "0.118.0 docs: tools.md, the env template, the search skill and choices.py name TITLE_STOP and the periods" \
+    sh -c 'grep -q "^TITLE_STOP=on$" "$1/templates/job-search.env.template" &&
+    grep -q "Example: .TITLE_STOP=off." "$1/RULES/tools.md" &&
+    grep -q "TITLE_STOP      on | off" "$1/scripts/choices.py" &&
+    grep -q "career_view.py scope --until 2026-11-16 --set any_mode_places=Rome,Milan" "$1/skills/search/SKILL.md" &&
+    grep -q "scope period added: until 2026-11-16, places Rome, Milan" "$1/RULES/tools.md"' _ "$S/.."
+# 0.119.0: fitparse's lexicon and headings in four languages, fitscore's years and unknown grade, the gate ---------
+for l1190 in old new; do
+    check "0.119.0 ($l1190) fourlang: a made-up bench in four languages: rows found 85%+, AUC 1.00, unknown no skip" \
+        evals fourlang "$l1190"
+    check "0.119.0 ($l1190) gate: FITSCORE_GATE off by default; on, ungraded leaves out fully named skips; bad value" \
+        evals gate "$l1190"
+done
+check "0.119.0 naming: a years line under an other heading needs a need word or a term; no alias on unrelated words" \
+    evals naming old
+check "0.119.0 lexicon: each covers names a term; ambiguous is a list of words" "$PY" -I -c '
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+terms = data["terms"]
+assert all(c in terms and c != name for name, e in terms.items() for c in e.get("covers", [])), "covers"
+assert {"backend", "cloud", "databases"} <= {n for n, e in terms.items() if e.get("covers")}, "broad terms"
+assert data["ambiguous"] and all(isinstance(w, str) and w == w.lower() for w in data["ambiguous"]), "ambiguous"
+assert len(terms) >= 250, len(terms)
+assert all(isinstance(w, str) and w == w.lower() for w in data["common"]) and "dein" in data["common"], "common"
+assert all(terms[t].get("ambiguous") is True for t in ("go", "chef", "spring", "bootstrap")), "ambiguous terms"
+gone = {"api": "interfacce", "monitoring": "logging", "qa": "test cases"}
+assert not any(word in terms[t].get("aliases", []) for t, word in gone.items()), "aliases"' "$S/../data/skills.json"
+check "0.119.0 key: FITSCORE_GATE off|on, default off, in choices.py and the env template; the gate in one place" \
+    sh -c 'grep -q "\"FITSCORE_GATE\": ((\"off\", \"on\"), \"off\")" "$1/choices.py" &&
+    grep -q "^FITSCORE_GATE=off$" "$1/../templates/job-search.env.template" &&
+    grep -q "fitscore\.gated(" "$1/evaluate.py" && grep -q "fitscore\.gate_skips(" "$1/fitbench.py" &&
+    ! grep -n "^import prefilter" "$1/fitscore.py" "$1/fitparse.py"' _ "$S"
+check "0.119.0 docs: tools.md names the gate line and the coordinator's K 0; choices.md names FITSCORE_GATE" \
+    sh -c 'grep -qF "gate: accepted in skip K of N, jobs skipped S of M" "$1/RULES/tools.md" &&
+    grep -q "turning the gate on only when that line shows K 0" "$1/RULES/tools.md" &&
+    grep -q "grade: unknown., never skip" "$1/RULES/tools.md" &&
+    grep -qF "fitscore alone (jobs the filter passed): AUC" "$1/RULES/tools.md" &&
+    grep -qF "filter stops graded skip: accepted" "$1/RULES/tools.md" &&
+    grep -qF "FITSCORE_GATE=off|on" "$1/references/choices.md"' _ "$S/.."
+# 0.119.1: a tab opened with no tab id gets its ledger row after the call (tests/tab_cases.py post) ---------------
+TAB_CASES=$(win "$HERE/tab_cases.py")
+tabs1191() { mkdir -p "$T/r1191-$1-$2"; "$PY" -I -B "$TAB_CASES" "$S" "$T/r1191-$1-$2" "$1" "$2"; }
+for l1191 in old new; do
+    check "0.119.1 ($l1191) post: a new tab's row from the result (Opened in tab N, tabId: N); a named tab once" \
+        tabs1191 post "$l1191"
+done
+check "0.119.1 hooks.json: the tab ledger after the call on navigate, tabs_create_mcp and batch, a timeout" \
+    dq "$S/../hooks/hooks.json" '(R["hooks"]["PostToolUse"][0]["matcher"]
+        == "^mcp__claude-in-chrome__(navigate|tabs_create_mcp|browser_batch)$"
+        and R["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] == 10
+        and "/hooks/tab_ledger.py" in R["hooks"]["PostToolUse"][0]["hooks"][0]["command"])'
+check "0.119.1 text: chrome.md names the row after the call for a tab opened with no tab id" \
+    grep -q "gets its row after the call, its id read from the result" "$S/../references/chrome.md"
+# 0.119.2: the fitscore gate in the search's fit step: workflow_args.py marks, the workflow drops, sync records ----
+GATE_CASES=$(win "$HERE/gate_cases.py")
+gates1192() { mkdir -p "$T/r1192-$1-$2"; "$PY" -I -B "$GATE_CASES" "$S" "$T/r1192-$1-$2" "$1" "$2"; }
+for l1192 in old new; do
+    check "0.119.2 ($l1192) args: FITSCORE_GATE off as before; on, the named skips R1 R2 R4 marked, all else the same" \
+        gates1192 args "$l1192"
+    check "0.119.2 ($l1192) run: a marked posting goes to no stage, a drop; sync records it skipped (fitscore gate)" \
+        gates1192 run "$l1192"
+    check "0.119.2 ($l1192) faults: an id twice, each copy marked; a failing posting kept; a bad record before files" \
+        gates1192 faults "$l1192"
+done
+check "0.119.2 (old) value: FITSCORE_GATE not off or on: one line, exit 1, before a file of the run" \
+    gates1192 value old
+check "0.119.2 code: workflow_args.py calls fitscore.gate_on and gated, never gate_skips; the workflow reads p.gate" \
+    sh -c 'grep -q "fitscore\.gate_on(env)" "$1/workflow_args.py" && grep -q "fitscore\.gated(" "$1/workflow_args.py" &&
+    ! grep -q "gate_skips" "$1/workflow_args.py" && grep -q "!p.person && !p.gate" "$2"' \
+    _ "$S" "$S/../workflows/screen-and-prepare.js"
+check "0.119.2 docs: tools.md, the search skill and choices.md name the gate in the search's fit step" \
+    sh -c 'grep -q "The fitscore gate in the search.s fit step (0.119.2)" "$1/RULES/tools.md" &&
+    grep -qF "left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings" "$1/skills/search/SKILL.md" &&
+    grep -q "so does the search.s fit step" "$1/references/choices.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

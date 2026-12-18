@@ -21,7 +21,13 @@ python -I fitbench.py run [--scorer replay|stored|fitscore] [--settings <fit set
     95% interval (Wilson; a ratio's by Katz), met or missed, and met beyond chance only when the interval clears it;
     the depth (how far each answered application went) against the grade, Kendall's tau-b with a permutation p; the
     targets again with O5 off when O5 took a job out; fitscore: the filter's line (sieve). No-answer jobs are left
-    out of the rates.
+    out of the rates. fitscore, 0.119.0: the score is fitscore.score (a held row of unknown years matched by its
+    level); a job fitscore grades unknown (no must row named) has its own row, out of alpha, the trend, the AUC, the
+    targets and the depth; the gate's line, after the filter's: the parsed jobs FITSCORE_GATE=on would skip, outliers
+    in. Example: gate: accepted in skip 0 of 27, jobs skipped 140 of 900. After the AUC: fitscore's own AUC on the
+    jobs the filter passed (a stopped job has no score), and the filter's stops by outcome, graded skip unparsed.
+    Example: fitscore alone (jobs the filter passed): AUC 0.62 (95% 0.40-0.84), accepted 8, rejected 120; filter
+    stops graded skip: accepted 17, rejected 70.
     Withdrawn (the person's no before any step) and closed jobs are in no rate.
     Example: fitbench replay, folds 1-4: 300 jobs with a stored fit; answered 40 (accepted 6), withdrawn 2, closed 3,
     no answer 30, waiting 5; target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond
@@ -39,10 +45,19 @@ python -I fitbench.py filter [--folds all|1-4|0] [--split <YYYY-MM-DD>]
     fall): per outcome group (hiring.py; "not sent" for the rest) the jobs, those stopped without the title stop,
     those stopped with it, and the title stop's own; then the stops by kind, and the title stop on accepted jobs
     against none wanted; the accepted jobs' stops by kind; with --split, the accepted jobs found before the date and
-    on or after it apart (a scope change; the records hold no such date), by the row's found date. A job with no kept
-    ad text is judged on its location and title alone. Default folds: all.
+    on or after it apart (a scope change), by the job's found date: trackerlib.found_day. A job with no kept ad text
+    is judged on its location and title alone. Default folds: all.
+    0.118.0: each job's place by the search scope in force on its found date (trackerlib.found_day: the row's date,
+    else found.date, else its earliest history or steps date, else its sent date), the found dates by source (and
+    the detail files not readable, whose jobs count by their row alone); periods with a fault are read as none, in
+    one line (trackerlib.periods_note); for the accepted jobs, the place unclear stops by place_verdict's branch, the
+    employer stops by what excludes the employer (a check's category, the person's decision, a held exclusion; never
+    its name) and those dated after the job was sent, counts only.
     Example: accepted | 8 | 0 | 1 | 1; title stop on accepted: 1 of 8 stopped, none wanted: missed; accepted found
-    before 2026-11-01: 5; stopped without the title stop 2 (place 2), with it 3 (place 2, title 1)
+    before 2026-11-01: 5; stopped without the title stop 2 (place 2), with it 3 (place 2, title 1); found date from:
+    row 120, found 30, history 10, sent 6, none 2 (detail files not readable: 1); accepted place unclear by: no place
+    named 5, remote without region 4; accepted employer stop by: defence 2; employer check dated after the job was
+    sent: 1
 Add --env <job-search.env> anywhere to pick the env file.
 """
 import collections
@@ -72,6 +87,7 @@ import trackerlib as tl  # noqa: E402
 ORDER = ("high", "normal", "long-shot", "weak", "skip")  # best first; alpha's ranks are evaluate.RANKS
 GOOD = ("high", "normal")
 LEVEL = {g: len(ORDER) - 1 - i for i, g in enumerate(ORDER)}  # high 4 ... skip 0, for tau-b
+UNKNOWN = "unknown"  # fitscore's grade for an ad whose must rows the lexicon names none of (0.119.0): no rank
 SCORERS = ("replay", "stored", "fitscore")
 FOLDS = 5
 # The targets (18 Dec 2026): the acceptance rate of high at least 20%, of normal at least 10%, high at least
@@ -224,7 +240,7 @@ def run(env, scorer, settings_path, spec, today):
     folds, st = folds_of(spec), jobstore.open(env)
     pipeline, rows, odd, roles, scanned = st.pipeline("all"), [], collections.Counter(), 0, {}
     later, bad, problem = evaluate.regrades(env) if scorer in ("stored", "fitscore") else ({}, 0, "")
-    held, texts, stopped, filtered, kept = None, {}, {}, [], {}
+    held, texts, stopped, filtered, kept, gate, alone = None, {}, {}, [], {}, [], []
     if scorer == "fitscore":  # the filter first, on every job with a kept ad text: only the jobs left are parsed
         held = fitscore.Held(env, careerlib.record(env))
         for job in st.jobs("all"):
@@ -232,7 +248,9 @@ def run(env, scorer, settings_path, spec, today):
                 path = fetch_jd.kept_text(env, job.get("id"), job, st.layout, texts)
                 if path:
                     kept[job.get("id")] = (job, path)
-        stopped = prefilter.stops(env, {i: j for i, (j, _) in kept.items()}, {i: p for i, (_, p) in kept.items()})
+        found = prefilter.found_days(st, {i: j for i, (j, _) in kept.items()})  # 0.118.0: the scope of its day
+        stopped = prefilter.stops(env, {i: j for i, (j, _) in kept.items()}, {i: p for i, (_, p) in kept.items()},
+                                  days={i: day for i, (day, _) in found.items()})
     # rows: (stored grade, scorer grade, score, what came of it, depth, outlier rule)
     for job in st.jobs("all"):
         try:
@@ -259,6 +277,7 @@ def run(env, scorer, settings_path, spec, today):
                     text = fetch_jd.body(kept[job.get("id")][1])
                     prep = fitscore.fit(fitparse.parse(text, str(job.get("title") or "")), held)
                     now = replay(prep, settings)
+                    gate.append((came.label if came else "", bool(fitscore.gate_skips(prep, settings))))
             else:
                 was = stt.outcome(job, prep) if isinstance(prep.get("gaps"), list) else None
                 now = replay(prep, settings) if was in ORDER else None
@@ -267,15 +286,21 @@ def run(env, scorer, settings_path, spec, today):
             entry = tl.pipeline_entry(pipeline, job.get("id")) if came else {}
             label = came.label if came else ""
             rule = outlier(job, entry, label, settings) if came else ""
-            score = choices.score(prep, settings) if isinstance(prep.get("gaps"), list) else None
+            score = (fitscore.score if scorer == "fitscore" else choices.score)(prep, settings) \
+                if isinstance(prep.get("gaps"), list) else None
             rows.append((was, now, score, label, came.depth if came else 0, rule))
             if scorer == "fitscore" and not rule:
                 filtered.append((label, stopped.get(job.get("id"), "")))
+                if job.get("id") not in stopped:
+                    alone.append((label, score))
         except (AttributeError, TypeError, ValueError) as fault:  # counted by its kind, never shown: a fault in
             odd[type(fault).__name__] += 1  # the code reads as a kind no record gives (fault: problem is the file's)
-    report(scorer, spec, rows, odd, roles)
+    report(scorer, spec, rows, odd, roles, (alone, filtered) if scorer == "fitscore" else None)
     if scorer == "fitscore":
         sieve(filtered)
+        took = [skips for came, skips in gate if came == "accepted"]
+        print(f"gate: accepted in skip {sum(took)} of {len(took)}, jobs skipped {sum(s for _, s in gate)} of "
+              f"{len(gate)}")
     if scanned.get("unreadable"):
         print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
     if problem:
@@ -308,7 +333,7 @@ def targets(rows, label):
               + ("met beyond chance" if low >= TARGETS["ratio"] else "met, not beyond chance"
                  if value >= TARGETS["ratio"] else "missed"))
     accepted = [r for r in rows if r[3] == "accepted"]
-    below = sum(r[1] not in GOOD for r in accepted)
+    below = sum(r[1] in ORDER and r[1] not in GOOD for r in accepted)
     print(f"target guard{label}: accepted below normal {below} of {len(accepted)}, none wanted: "
           + ("met" if not below else "missed"))
 
@@ -340,16 +365,16 @@ def kinds(got, ids):
                                     if by else "")
 
 
-def found_on(job):
-    """The day a job was found: the row's date, else found.date; "" when neither is a date."""
-    found = job.get("found") if isinstance(job.get("found"), dict) else {}
-    day = str(job.get("date") or found.get("date") or "")[:10]
-    return day if DAY.fullmatch(day) else ""
+def counted(counter, order=None):
+    """A counter as "a 2, b 1", in order's order when given, else most first; "none" when empty."""
+    keys = [k for k in order if counter[k]] if order else [k for k, _ in counter.most_common()]
+    return ", ".join(f"{k} {counter[k]}" for k in keys) or "none"
 
 
 def sieve_all(env, spec, today, split=None):
     """fitbench.py filter: prefilter.stops without and with its title stop on every recorded job in the folds, per
-    outcome group (GROUPS). Example: accepted | 8 | 0 | 1 | 1."""
+    outcome group (GROUPS), each job's place by the search scope in force on its found date (0.118.0). Example:
+    accepted | 8 | 0 | 1 | 1."""
     folds, st = folds_of(spec), jobstore.open(env)
     pipeline, scanned, cache, rows, texts, groups = st.pipeline("all"), {}, {}, {}, {}, {}
     for job in st.jobs("all"):
@@ -359,10 +384,16 @@ def sieve_all(env, spec, today, split=None):
         came = hiring.of(env, st.layout, job, pipeline, today, scanned)
         groups[i] = came.label if came else "not sent"
         rows[i], texts[i] = job, fetch_jd.kept_text(env, i, job, st.layout, cache)  # "": no file, nothing read
-    without = prefilter.stops(env, rows, texts, title_stop=False)
-    stopped = prefilter.stops(env, rows, texts)
     print(f"fitbench filter, folds {spec}: {len(rows)} recorded jobs, {sum(bool(t) for t in texts.values())} with "
           "a kept ad text")
+    unread = []
+    found, unclear = prefilter.found_days(st, rows, unread), {}
+    days = {i: day for i, (day, _) in found.items()}
+    without = prefilter.stops(env, rows, texts, title_stop=False, days=days, details=unclear)
+    stopped = prefilter.stops(env, rows, texts, days=days)
+    print("found date from: " + counted(collections.Counter(source for _, source in found.values()),
+                                        tl.FOUND_SOURCES)
+          + (f" (detail files not readable: {len(unread)})" if unread else ""))
     print("group | jobs | stopped without the title stop | stopped with it | the title stop's own")
     for group in GROUPS:
         ids = [i for i, g in groups.items() if g == group]
@@ -375,8 +406,8 @@ def sieve_all(env, spec, today, split=None):
     own = sum(stopped.get(i) == "title" for i in took)
     print(f"title stop on accepted: {own} of {len(took)} stopped, none wanted: " + ("met" if not own else "missed"))
     print(f"accepted stops without the title stop: {kinds(without, took)}; with it: {kinds(stopped, took)}")
+    reasons(env, {i: rows[i] for i in took}, without, unclear)
     if split:
-        days = {i: found_on(rows[i]) for i in took}
         for name, ids in ((f"before {split}", [i for i in took if days[i] and days[i] < split]),
                           (f"on or after {split}", [i for i in took if days[i] >= split]),
                           ("with no found date", [i for i in took if not days[i]])):
@@ -387,7 +418,27 @@ def sieve_all(env, spec, today, split=None):
         print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
 
 
-def report(scorer, spec, rows, odd, roles):
+def reasons(env, took, without, unclear):
+    """The accepted jobs' stops without the title stop by what fired (0.118.0), counts only: place_verdict's unclear
+    branch (collect_postings.UNCLEAR), what excludes the employer (prefilter.employer_why: a check's category, the
+    person's decision, a held exclusion; never a name), and how many of those exclusions are dated after the job was
+    sent. Example: accepted place unclear by: no place named 5, remote without region 4."""
+    import collect_postings as cp
+    print("accepted place unclear by: " + counted(collections.Counter(
+        unclear.get(i, "") for i in took if without.get(i) == "place unclear"), cp.UNCLEAR))
+    ids = {i: job for i, job in took.items() if without.get(i) == "employer"}
+    try:
+        why = prefilter.employer_why(env, ids) if ids else {}
+    except SystemExit as problem:
+        print(f"accepted employer stop by: not readable ({problem})")
+        return
+    print("accepted employer stop by: " + counted(collections.Counter(kind for kind, _ in why.values())))
+    late = sum(bool(day and tl.is_day(str(ids[i].get("applied") or "")[:10]) and day > str(ids[i]["applied"])[:10])
+               for i, (_, day) in why.items())
+    print(f"employer check dated after the job was sent: {late}")
+
+
+def report(scorer, spec, rows, odd, roles, sieved=None):
     came = collections.Counter(r[3] for r in rows)
     print(f"fitbench {scorer}, folds {spec}: {len(rows)} jobs with "
           + {"replay": "a stored fit", "stored": "a fit check's grade", "fitscore": "a kept ad text"}[scorer]
@@ -402,7 +453,7 @@ def report(scorer, spec, rows, odd, roles):
               + ", ".join(f"{kind} {n}" for kind, n in sorted(odd.items())) + ")")
     if not rows:
         return
-    paired = [r for r in rows if r[0] in ORDER]  # fitscore: the jobs a fit check graded
+    paired = [r for r in rows if r[0] in ORDER and r[1] in ORDER]  # fitscore: the jobs a fit check graded
     if scorer != "stored":  # the stored scorer's grade is the stored one
         same = sum(r[0] == r[1] for r in paired)
         value = evaluate.krippendorff([[evaluate.RANKS[r[0]], evaluate.RANKS[r[1]]] for r in paired])
@@ -415,8 +466,8 @@ def report(scorer, spec, rows, odd, roles):
                 print(f"stored {was}: " + ", ".join(got))
     kept = [r for r in rows if not r[5]]
     print("grade | jobs | answered | accepted | no answer | rate (outliers out)")
-    per = {g: collections.Counter(r[3] for r in kept if r[1] == g) for g in ORDER}
-    for g in ORDER:
+    per = {g: collections.Counter(r[3] for r in kept if r[1] == g) for g in ORDER + (UNKNOWN,)}
+    for g in ORDER + (UNKNOWN,):
         if any(r[1] == g for r in kept):
             c, answered = per[g], per[g]["accepted"] + per[g]["rejected"]
             rate = f"{100 * c['accepted'] / answered:.0f}%" if answered else "-"
@@ -429,17 +480,29 @@ def report(scorer, spec, rows, odd, roles):
         parts.append(f"z {got[0]:.2f}, p {got[1]:.2g} ({n})" if got else f"untested ({n})")
     print(f"trend over the grades: {parts[0]}; no answer as rejected: {parts[1]}")
     accepted = [r for r in kept if r[3] == "accepted"]
-    print(f"guard: accepted below normal {sum(r[1] not in GOOD for r in accepted)} of {len(accepted)} "
-          f"(stored grades {sum(r[0] in ORDER and r[0] not in GOOD for r in accepted)}"
-          + (f", ungraded {sum(r[0] not in ORDER for r in accepted)}" if scorer == "fitscore" else "") + ")")
+    lost = sum(r[1] == UNKNOWN for r in accepted)
+    print(f"guard: accepted below normal {sum(r[1] in ORDER and r[1] not in GOOD for r in accepted)} of "
+          f"{len(accepted)} (stored grades {sum(r[0] in ORDER and r[0] not in GOOD for r in accepted)}"
+          + (f", ungraded {sum(r[0] not in ORDER for r in accepted)}" if scorer == "fitscore" else "")
+          + (f"; unknown {lost}" if lost else "") + ")")
     parts = []
     for losers in (("rejected",), ("rejected", "no answer")):
         got = auc([r[2] for r in accepted if r[2] is not None],
                   [r[2] for r in kept if r[3] in losers and r[2] is not None])
         parts.append(f"{got[0]:.2f} (95% {got[1]:.2f}-{got[2]:.2f})" if got else "untested")
     print(f"AUC of the score, accepted against rejected: {parts[0]}; no answer as rejected: {parts[1]}")
+    if sieved:  # 0.119.0: fitscore's own order, on the jobs the filter passed; the filter's stops, graded skip, apart
+        alone, filtered = sieved
+        pos = [x for came, x in alone if came == "accepted" and x is not None]
+        neg = [x for came, x in alone if came == "rejected" and x is not None]
+        got = auc(pos, neg)
+        print("fitscore alone (jobs the filter passed): AUC "
+              + (f"{got[0]:.2f} (95% {got[1]:.2f}-{got[2]:.2f})" if got else "untested")
+              + f", accepted {len(pos)}, rejected {len(neg)}")
+        print(f"filter stops graded skip: accepted {sum(came == 'accepted' and bool(x) for came, x in filtered)}, "
+              f"rejected {sum(came == 'rejected' and bool(x) for came, x in filtered)}")
     targets(kept, "")
-    answered = [r for r in kept if r[3] in ("accepted", "rejected")]
+    answered = [r for r in kept if r[3] in ("accepted", "rejected") and r[1] in ORDER]
     got = tau_test([LEVEL[r[1]] for r in answered], [r[4] for r in answered])
     print("depth against the grade: " + (f"tau-b {got[0]:.2f}, p {got[1]:.2g}" if got else "untested")
           + f" ({len(answered)} answered)")

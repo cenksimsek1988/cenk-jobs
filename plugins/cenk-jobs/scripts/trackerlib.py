@@ -1578,16 +1578,20 @@ def split_tracker(tracker, taken=()):
 
 
 # Places and search terms, shared by collect_postings.py and searches.py.
-def scope_of(env):
-    """(remote regions, places for any work mode) from the master record's preferences.locations.search_scope; each
-    is None when the scope does not hold it, and then REMOTE_REGIONS or PLACES from job-search.env counts."""
+SCOPE_KEYS = ("remote_regions", "any_mode_places")  # the current scope's (career_view.py scope --set)
+PERIOD_KEYS = ("any_mode_places", "remote_regions", "not_places")  # an earlier period's, beside its until (0.118.0)
+
+
+def search_scope(env):
+    """The master record's preferences.locations.search_scope as stored; {} with none (no record, or an older record
+    whose locations are a list). A record that cannot be read ends the caller with one line."""
     path = env.path("MASTER_RECORD") if env.get("MASTER_RECORD") else ""
     if not path or not os.path.isfile(path):
-        return None, None
+        return {}
     try:
         record = recordlib.read_json(path)  # a read during a write waits for it (0.90.0)
     except FileNotFoundError:
-        return None, None  # gone since the look above, and no write under way
+        return {}  # gone since the look above, and no write under way
     except recordlib.Busy:
         raise SystemExit(f"{path}: being written by another session: run the command again")
     except ValueError as problem:
@@ -1598,14 +1602,133 @@ def scope_of(env):
     locations = prefs.get("locations") if isinstance(prefs, dict) else None
     # An older record keeps its locations as a list: no scope there.
     scope = locations.get("search_scope") if isinstance(locations, dict) else None
+    return scope if isinstance(scope, dict) else {}
+
+
+def is_day(text):
+    """Whether text is a real date, YYYY-MM-DD. Example: "2026-11-31" -> False."""
+    try:
+        return bool(ISO_DATE.fullmatch(str(text))) and bool(datetime.date.fromisoformat(str(text)))
+    except ValueError:
+        return False
+
+
+def scope_periods(scope):
+    """(the scope's earlier periods by until, fault lines) (0.118.0). A period: {"until": the last day it was in
+    force, and any of PERIOD_KEYS, each a list}; it starts the day after the period before it, and the current scope
+    after the last until. A fault: a period that is no object, an until that is no date, one until twice (the periods
+    overlap), a key outside PERIOD_KEYS, a value that is no list. Example: "search_scope period 2: until 2026-11-31 is
+    no date -> fix: its last day in force, YYYY-MM-DD (career_view.py scope)"."""
+    items = scope.get("periods", []) if isinstance(scope, dict) else []
+    if not isinstance(items, list):
+        return [], ["search_scope periods: not a list -> fix: a list of {until, any_mode_places, remote_regions, "
+                    "not_places} (career_view.py scope)"]
+    periods, faults, seen = [], [], {}
+    for n, item in enumerate(items, 1):
+        where = f"search_scope period {n}"
+        if not isinstance(item, dict):
+            faults.append(f"{where}: not an object -> fix: {{until, any_mode_places, remote_regions, not_places}}")
+            continue
+        until = str(item.get("until") or "")
+        wrong = [k for k in item if k != "until" and (k not in PERIOD_KEYS or not isinstance(item[k], list))]
+        if not is_day(until):
+            faults.append(f"{where}: until {until or '(none)'} is no date -> fix: its last day in force, YYYY-MM-DD "
+                          "(career_view.py scope)")
+        elif until in seen:
+            faults.append(f"{where}: until {until} is period {seen[until]}'s too: they overlap -> fix: one period a "
+                          "last day, the other's places merged in")
+        elif wrong and wrong[0] not in PERIOD_KEYS:
+            faults.append(f"{where}: key {wrong[0]} is none of {', '.join(PERIOD_KEYS)} -> fix: rename it (example: "
+                          "places -> any_mode_places)")
+        elif wrong:
+            faults.append(f"{where}: {wrong[0]} is no list -> fix: a list of names (example: [\"Rome\"])")
+        else:
+            seen[until] = n
+            periods.append(item)
+    return sorted(periods, key=lambda p: p["until"]), faults
+
+
+def scope_in(scope, day=None):
+    """The scope in force on day (0.118.0): {"until": its period's until, None for the current scope, and each of
+    PERIOD_KEYS as a list in lower case, or None when neither the period nor the current scope holds it (then
+    job-search.env's REMOTE_REGIONS, PLACES or NOT_PLACES counts)}. The first period whose until is on or after day;
+    a key it lacks is the current scope's; the current scope holds no not_places. No day: the current scope, the
+    periods unread (the daily search). Periods with a fault are read as none: every day gets the current scope
+    (periods_note gives the caller's line). Example: period {"until": "2026-11-16", "any_mode_places": ["Rome"]}:
+    day 2026-11-10 -> any_mode_places ["rome"], until 2026-11-16; day 2026-11-20 -> the current scope's."""
     scope = scope if isinstance(scope, dict) else {}
 
-    def field(key):
-        values = scope.get(key)
+    def field(holder, key):
+        values = holder.get(key)
         if not isinstance(values, list) or not values:
             return None
         return [jsenv.low(str(x).strip()) for x in values if str(x).strip()]
-    return field("remote_regions"), field("any_mode_places")
+    current = {"until": None, **{key: field(scope, key) if key in SCOPE_KEYS else None for key in PERIOD_KEYS}}
+    if not day:
+        return current
+    periods, faults = scope_periods(scope)
+    if faults:
+        return current
+    period = next((p for p in periods if p["until"] >= str(day)[:10]), None)
+    if period is None:
+        return current
+    return {"until": period["until"], **{key: field(period, key) if field(period, key) is not None else current[key]
+                                         for key in PERIOD_KEYS}}
+
+
+def scope_of(env, day=None):
+    """(remote regions, places for any work mode) from the master record's preferences.locations.search_scope, the
+    one in force on day (scope_in; no day: the current one); each is None when the scope does not hold it, and then
+    REMOTE_REGIONS or PLACES from job-search.env counts."""
+    got = scope_in(search_scope(env), day)
+    return got["remote_regions"], got["any_mode_places"]
+
+
+def periods_note(scope):
+    """The one line a caller judging jobs by their found date prints when the scope's periods hold a fault, which
+    scope_in then reads as none; "" when they read. Example: "scope periods not read (search_scope period 1: until
+    2026-11-31 is no date): every job judged by today's scope -> fix it (career_view.py scope)"."""
+    faults = scope_periods(scope)[1]
+    return (f"scope periods not read ({faults[0].split(' -> fix')[0]}): every job judged by today's scope -> fix it "
+            "(career_view.py scope)") if faults else ""
+
+
+def local_day(value):
+    """A stamp's day, YYYY-MM-DD; "" when it holds none. A stamp with an offset: its day here (astimezone).
+    Example: "2026-11-16T23:30:00-05:00" -> "2026-11-17" at UTC+1; "2026-11-16" -> "2026-11-16"."""
+    text = str(value or "").strip()
+    if len(text) > 10 and text[10:11] in ("T", " "):
+        try:
+            stamp = datetime.datetime.fromisoformat(text)
+        except ValueError:
+            stamp = None
+        if stamp is not None and stamp.tzinfo is not None:
+            return stamp.astimezone().date().isoformat()
+    return text[:10] if is_day(text[:10]) else ""
+
+
+FOUND_SOURCES = ("row", "found", "history", "sent", "none")  # found_day's sources, in its order
+
+
+def found_day(job, full=None):
+    """(the day a recorded job was found, where that day came from: FOUND_SOURCES) (0.118.0): the row's date, else
+    found.date, else the earliest date of its history and steps rows, else its sent date (applied); ("", "none")
+    with none. full: a callable giving the job's whole row ({} when it cannot be read), called only when the row holds
+    no history of its own (a split tracker's summary row). Each date by local_day: a stamp with an offset counts on
+    its day here. Example: a row with no date whose history begins {"date": "2026-11-10", "status": "found"} ->
+    ("2026-11-10", "history")."""
+    found = job.get("found") if isinstance(job.get("found"), dict) else {}
+    for value, source in ((job.get("date"), "row"), (found.get("date"), "found")):
+        if local_day(value):
+            return local_day(value), source
+    whole = job if isinstance(job.get("history"), list) or full is None else (full() or {})
+    days = [local_day(r.get("date")) for key in ("history", "steps")
+            for r in (whole.get(key) if isinstance(whole.get(key), list) else []) if isinstance(r, dict)]
+    days = sorted(d for d in days if d)
+    if days:
+        return days[0], "history"
+    sent = local_day(job.get("applied"))
+    return (sent, "sent") if sent else ("", "none")
 
 
 def terms(text):

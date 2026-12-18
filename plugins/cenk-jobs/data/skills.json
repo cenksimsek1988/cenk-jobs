@@ -1,5 +1,5 @@
 {
- "about": "Technologies and domains an ad's requirement lines name (fitparse.py, 0.112.0): each term's kind, family (a held term of the same family is adjacent) and aliases; each domain's words in several languages. Public knowledge; no person's data.",
+ "about": "Terms and domains ad lines name (fitparse.py): kind, family, aliases, covers (0.119.0); ambiguous words.",
  "terms": {
   "java": {
    "kind": "language",
@@ -9,7 +9,11 @@
     "java ee",
     "jakarta ee",
     "j2ee",
-    "jdk"
+    "jdk",
+    "core java",
+    "jvm",
+    "jee",
+    "java/j2ee"
    ]
   },
   "kotlin": {
@@ -116,7 +120,8 @@
    ],
    "cased": [
     "Go"
-   ]
+   ],
+   "ambiguous": true
   },
   "rust": {
    "kind": "language",
@@ -129,7 +134,8 @@
    "kind": "language",
    "family": "c family",
    "aliases": [
-    "cpp"
+    "cpp",
+    "c/c++"
    ]
   },
   "c": {
@@ -137,7 +143,8 @@
    "family": "c family",
    "cased": [
     "C"
-   ]
+   ],
+   "ambiguous": true
   },
   "javascript": {
    "kind": "language",
@@ -145,7 +152,8 @@
    "aliases": [
     "js",
     "ecmascript",
-    "es6"
+    "es6",
+    "vanilla javascript"
    ]
   },
   "typescript": {
@@ -153,6 +161,9 @@
    "family": "javascript",
    "cased": [
     "TS"
+   ],
+   "aliases": [
+    "type script"
    ]
   },
   "node.js": {
@@ -171,7 +182,8 @@
    ],
    "cased": [
     "Express"
-   ]
+   ],
+   "ambiguous": true
   },
   "nestjs": {
    "kind": "framework",
@@ -324,7 +336,8 @@
    "family": "data science",
    "cased": [
     "R"
-   ]
+   ],
+   "ambiguous": true
   },
   "matlab": {
    "kind": "language",
@@ -342,7 +355,10 @@
    "kind": "language",
    "family": "scripting",
    "aliases": [
-    "shell scripting"
+    "shell scripting",
+    "shell",
+    "bash scripting",
+    "shell scripts"
    ]
   },
   "powershell": {
@@ -382,7 +398,18 @@
    "aliases": [
     "t-sql",
     "pl/sql",
-    "plsql"
+    "plsql",
+    "relational databases",
+    "relational database",
+    "rdbms",
+    "database relazionali",
+    "database relazionale",
+    "basi di dati relazionali",
+    "relationale datenbanken",
+    "relationale datenbank",
+    "iliskisel veritabani",
+    "iliskisel veritabanlari",
+    "iliskisel veri tabanlari"
    ]
   },
   "postgresql": {
@@ -390,7 +417,8 @@
    "family": "sql",
    "aliases": [
     "postgres",
-    "postgre"
+    "postgre",
+    "postgresql database"
    ]
   },
   "mysql": {
@@ -405,7 +433,8 @@
    "family": "sql",
    "aliases": [
     "oracle db",
-    "oracle database"
+    "oracle database",
+    "oracle sql"
    ],
    "cased": [
     "Oracle"
@@ -431,7 +460,8 @@
    "kind": "database",
    "family": "nosql",
    "aliases": [
-    "mongo"
+    "mongo",
+    "mongo db"
    ]
   },
   "cassandra": {
@@ -464,7 +494,8 @@
    "kind": "database",
    "family": "search",
    "aliases": [
-    "opensearch"
+    "opensearch",
+    "elastic stack"
    ],
    "cased": [
     "ELK"
@@ -541,7 +572,10 @@
    "family": "messaging",
    "aliases": [
     "apache kafka",
-    "kafka streams"
+    "kafka streams",
+    "kafka connect",
+    "ksql",
+    "ksqldb"
    ]
   },
   "rabbitmq": {
@@ -587,7 +621,11 @@
   },
   "graphql": {
    "kind": "tool",
-   "family": "api"
+   "family": "api",
+   "aliases": [
+    "apollo graphql",
+    "graphql federation"
+   ]
   },
   "rest": {
    "kind": "tool",
@@ -596,7 +634,15 @@
     "rest api",
     "restful",
     "rest apis",
-    "restful apis"
+    "restful apis",
+    "api rest",
+    "rest services",
+    "restful services",
+    "restful web services",
+    "rest schnittstellen",
+    "rest servis",
+    "rest servisleri",
+    "servizi rest"
    ],
    "cased": [
     "REST"
@@ -620,11 +666,17 @@
    "kind": "framework",
    "family": "spring",
    "aliases": [
-    "spring framework"
+    "spring framework",
+    "spring mvc",
+    "spring data",
+    "spring data jpa",
+    "spring webflux",
+    "spring integration"
    ],
    "cased": [
     "Spring"
-   ]
+   ],
+   "ambiguous": true
   },
   "spring boot": {
    "kind": "framework",
@@ -649,7 +701,8 @@
    "kind": "framework",
    "family": "orm",
    "aliases": [
-    "jpa"
+    "jpa",
+    "hibernate orm"
    ]
   },
   "mybatis": {
@@ -732,7 +785,8 @@
    "kind": "tool",
    "family": "testing",
    "aliases": [
-    "sonar"
+    "sonar",
+    "sonarcloud"
    ]
   },
   "docker": {
@@ -741,14 +795,20 @@
    "aliases": [
     "containers",
     "containerization",
-    "containerisation"
+    "containerisation",
+    "docker compose",
+    "containerizzazione",
+    "containerized",
+    "containerised",
+    "konteyner"
    ]
   },
   "kubernetes": {
    "kind": "platform",
    "family": "containers",
    "aliases": [
-    "k8s"
+    "k8s",
+    "kubernetes clusters"
    ]
   },
   "openshift": {
@@ -768,7 +828,10 @@
   },
   "terraform": {
    "kind": "tool",
-   "family": "infrastructure as code"
+   "family": "infrastructure as code",
+   "aliases": [
+    "terragrunt"
+   ]
   },
   "ansible": {
    "kind": "tool",
@@ -786,7 +849,8 @@
    "family": "infrastructure as code",
    "cased": [
     "Chef"
-   ]
+   ],
+   "ambiguous": true
   },
   "pulumi": {
    "kind": "tool",
@@ -804,7 +868,15 @@
     "ec2",
     "s3",
     "ecs",
-    "eks"
+    "eks",
+    "aws lambda",
+    "sqs",
+    "sns",
+    "rds",
+    "cloudwatch",
+    "fargate",
+    "amazon s3",
+    "aws cloud"
    ]
   },
   "azure": {
@@ -812,7 +884,10 @@
    "family": "cloud",
    "aliases": [
     "microsoft azure",
-    "aks"
+    "aks",
+    "azure functions",
+    "azure cloud",
+    "azure sql"
    ]
   },
   "gcp": {
@@ -821,7 +896,9 @@
    "aliases": [
     "google cloud",
     "google cloud platform",
-    "gke"
+    "gke",
+    "cloud run",
+    "google kubernetes engine"
    ]
   },
   "jenkins": {
@@ -860,7 +937,13 @@
     "ci cd",
     "continuous integration",
     "continuous delivery",
-    "continuous deployment"
+    "continuous deployment",
+    "ci/cd pipelines",
+    "integrazione continua",
+    "kontinuierliche integration",
+    "surekli entegrasyon",
+    "build pipelines",
+    "deployment pipelines"
    ]
   },
   "git": {
@@ -868,14 +951,20 @@
    "family": "version control",
    "aliases": [
     "github",
-    "bitbucket"
+    "bitbucket",
+    "gitflow"
    ]
   },
   "linux": {
    "kind": "platform",
    "family": "operating systems",
    "aliases": [
-    "unix"
+    "unix",
+    "ubuntu",
+    "debian",
+    "red hat",
+    "rhel",
+    "centos"
    ]
   },
   "windows server": {
@@ -927,7 +1016,15 @@
    "aliases": [
     "microservice",
     "micro-services",
-    "microservice architecture"
+    "microservice architecture",
+    "microservizi",
+    "micro servizi",
+    "architettura a microservizi",
+    "mikroservis",
+    "mikroservisler",
+    "mikro servis",
+    "mikro servisler",
+    "microservice architectures"
    ]
   },
   "event-driven": {
@@ -936,7 +1033,10 @@
    "aliases": [
     "event driven",
     "event sourcing",
-    "cqrs"
+    "cqrs",
+    "event driven architecture",
+    "event-driven architecture",
+    "event-driven architectures"
    ]
   },
   "domain-driven design": {
@@ -944,26 +1044,41 @@
    "family": "architecture",
    "aliases": [
     "ddd",
-    "domain driven design"
+    "domain driven design",
+    "domain driven"
    ]
   },
   "system design": {
    "kind": "practice",
    "family": "architecture",
    "aliases": [
-    "distributed systems"
+    "distributed systems",
+    "distributed architectures",
+    "verteilte systeme",
+    "sistemi distribuiti",
+    "dagitik sistemler",
+    "scalable systems",
+    "high availability"
    ]
   },
   "design patterns": {
    "kind": "practice",
-   "family": "architecture"
+   "family": "architecture",
+   "aliases": [
+    "pattern di progettazione",
+    "entwurfsmuster",
+    "tasarim desenleri",
+    "solid principles"
+   ]
   },
   "tdd": {
    "kind": "practice",
    "family": "engineering practice",
    "aliases": [
     "test-driven development",
-    "test driven development"
+    "test driven development",
+    "test driven",
+    "test-driven"
    ]
   },
   "bdd": {
@@ -972,13 +1087,19 @@
   },
   "clean code": {
    "kind": "practice",
-   "family": "engineering practice"
+   "family": "engineering practice",
+   "aliases": [
+    "clean architecture",
+    "hexagonal architecture"
+   ]
   },
   "code review": {
    "kind": "practice",
    "family": "engineering practice",
    "aliases": [
-    "code reviews"
+    "code reviews",
+    "peer review",
+    "pull requests"
    ]
   },
   "agile": {
@@ -986,7 +1107,19 @@
    "family": "delivery",
    "aliases": [
     "scrum",
-    "kanban"
+    "kanban",
+    "agile methodologies",
+    "agile methodology",
+    "agile methods",
+    "metodologie agili",
+    "metodologia agile",
+    "metodologie agile",
+    "agile methoden",
+    "agile methodik",
+    "agile vorgehensweise",
+    "cevik",
+    "cevik yontemler",
+    "safe agile"
    ]
   },
   "devops": {
@@ -1004,7 +1137,8 @@
    "kind": "tool",
    "family": "delivery",
    "aliases": [
-    "confluence"
+    "confluence",
+    "jira software"
    ]
   },
   "oauth": {
@@ -1013,7 +1147,10 @@
    "aliases": [
     "oauth2",
     "openid connect",
-    "oidc"
+    "oidc",
+    "jwt",
+    "saml",
+    "openid"
    ]
   },
   "keycloak": {
@@ -1029,11 +1166,23 @@
    "family": "machine learning",
    "cased": [
     "ML"
+   ],
+   "aliases": [
+    "apprendimento automatico",
+    "maschinelles lernen",
+    "makine ogrenmesi",
+    "makine ogrenimi"
    ]
   },
   "deep learning": {
    "kind": "practice",
-   "family": "machine learning"
+   "family": "machine learning",
+   "aliases": [
+    "derin ogrenme",
+    "neural networks",
+    "reti neurali",
+    "neuronale netze"
+   ]
   },
   "llm": {
    "kind": "practice",
@@ -1042,7 +1191,9 @@
     "llms",
     "large language models",
     "genai",
-    "generative ai"
+    "generative ai",
+    "retrieval augmented generation",
+    "prompt engineering"
    ]
   },
   "nlp": {
@@ -1061,14 +1212,18 @@
    "family": "data pipeline",
    "aliases": [
     "etl",
-    "elt"
+    "elt",
+    "data pipelines",
+    "data pipeline",
+    "veri muhendisligi"
    ]
   },
   "power bi": {
    "kind": "tool",
    "family": "analytics",
    "aliases": [
-    "powerbi"
+    "powerbi",
+    "power-bi"
    ]
   },
   "tableau": {
@@ -1083,7 +1238,8 @@
    "family": "analytics",
    "cased": [
     "Excel"
-   ]
+   ],
+   "ambiguous": true
   },
   "figma": {
    "kind": "tool",
@@ -1094,7 +1250,8 @@
    "family": "games",
    "cased": [
     "Unity"
-   ]
+   ],
+   "ambiguous": true
   },
   "unreal": {
    "kind": "platform",
@@ -1111,7 +1268,11 @@
    "family": "embedded",
    "aliases": [
     "firmware",
-    "rtos"
+    "rtos",
+    "sistemi embedded",
+    "eingebettete systeme",
+    "gomulu sistemler",
+    "embedded software"
    ]
   },
   "fpga": {
@@ -1130,6 +1291,955 @@
     "solidity",
     "ethereum"
    ]
+  },
+  "backend": {
+   "kind": "area",
+   "family": "backend",
+   "aliases": [
+    "back end",
+    "backend development",
+    "backend systems",
+    "backend services",
+    "backend applications",
+    "server side",
+    "sviluppo backend",
+    "backend entwicklung",
+    "backend gelistirme",
+    "sunucu tarafi"
+   ],
+   "covers": [
+    "java",
+    "kotlin",
+    "scala",
+    "groovy",
+    "clojure",
+    "c#",
+    ".net",
+    "f#",
+    "python",
+    "django",
+    "flask",
+    "fastapi",
+    "go",
+    "rust",
+    "c++",
+    "node.js",
+    "express",
+    "nestjs",
+    "php",
+    "laravel",
+    "symfony",
+    "ruby",
+    "rails",
+    "elixir",
+    "erlang",
+    "spring",
+    "spring boot",
+    "quarkus",
+    "micronaut",
+    "vert.x"
+   ]
+  },
+  "frontend": {
+   "kind": "area",
+   "family": "frontend",
+   "aliases": [
+    "front end",
+    "frontend development",
+    "frontend applications",
+    "sviluppo frontend",
+    "frontend entwicklung",
+    "frontend gelistirme",
+    "on yuz",
+    "user interfaces",
+    "web ui"
+   ],
+   "covers": [
+    "javascript",
+    "typescript",
+    "react",
+    "angular",
+    "vue",
+    "svelte",
+    "next.js",
+    "html",
+    "css",
+    "redux"
+   ]
+  },
+  "full stack": {
+   "kind": "area",
+   "family": "full stack",
+   "aliases": [
+    "fullstack",
+    "full stack development",
+    "sviluppo full stack"
+   ],
+   "covers": [
+    "java",
+    "kotlin",
+    "scala",
+    "groovy",
+    "clojure",
+    "c#",
+    ".net",
+    "f#",
+    "python",
+    "django",
+    "flask",
+    "fastapi",
+    "go",
+    "rust",
+    "c++",
+    "node.js",
+    "express",
+    "nestjs",
+    "php",
+    "laravel",
+    "symfony",
+    "ruby",
+    "rails",
+    "elixir",
+    "erlang",
+    "spring",
+    "spring boot",
+    "quarkus",
+    "micronaut",
+    "vert.x",
+    "javascript",
+    "typescript",
+    "react",
+    "angular",
+    "vue",
+    "svelte",
+    "next.js",
+    "html",
+    "css",
+    "redux"
+   ]
+  },
+  "databases": {
+   "kind": "area",
+   "family": "sql",
+   "aliases": [
+    "database",
+    "db",
+    "database design",
+    "database management",
+    "datenbank",
+    "datenbanken",
+    "datenbanksysteme",
+    "basi di dati",
+    "base dati",
+    "banche dati",
+    "veritabani",
+    "veritabanlari",
+    "veri tabani",
+    "veri tabanlari",
+    "data modeling",
+    "data modelling",
+    "datenmodellierung",
+    "modellazione dati"
+   ],
+   "covers": [
+    "sql",
+    "postgresql",
+    "mysql",
+    "oracle",
+    "sql server",
+    "sqlite",
+    "db2",
+    "mongodb",
+    "cassandra",
+    "redis",
+    "dynamodb",
+    "couchbase",
+    "neo4j",
+    "elasticsearch",
+    "snowflake",
+    "bigquery",
+    "redshift",
+    "nosql"
+   ]
+  },
+  "nosql": {
+   "kind": "database",
+   "family": "nosql",
+   "aliases": [
+    "nosql databases",
+    "non relational databases",
+    "document databases"
+   ]
+  },
+  "api": {
+   "kind": "area",
+   "family": "api",
+   "aliases": [
+    "apis",
+    "api design",
+    "api development",
+    "web api",
+    "web apis",
+    "web services",
+    "webservices",
+    "api schnittstellen",
+    "interfacce api",
+    "interfacce rest",
+    "servizi web",
+    "web servis",
+    "web servisleri",
+    "api gelistirme",
+    "api first"
+   ],
+   "cased": [
+    "API",
+    "APIs"
+   ],
+   "covers": [
+    "rest",
+    "graphql",
+    "grpc",
+    "soap",
+    "openapi"
+   ]
+  },
+  "oop": {
+   "kind": "practice",
+   "family": "engineering practice",
+   "aliases": [
+    "object oriented programming",
+    "object oriented design",
+    "object orientation",
+    "ooad",
+    "programmazione a oggetti",
+    "programmazione orientata agli oggetti",
+    "objektorientierte programmierung",
+    "objektorientierung",
+    "nesne yonelimli programlama",
+    "nesne tabanli programlama",
+    "nesne yonelimli"
+   ],
+   "cased": [
+    "OOP"
+   ],
+   "covers": [
+    "java",
+    "kotlin",
+    "scala",
+    "c#",
+    "c++",
+    "python",
+    "ruby",
+    "php",
+    "typescript",
+    "swift"
+   ]
+  },
+  "unit testing": {
+   "kind": "practice",
+   "family": "testing",
+   "aliases": [
+    "unit tests",
+    "unit test",
+    "integration tests",
+    "integration testing",
+    "automated tests",
+    "automated testing",
+    "test automation",
+    "testautomatisierung",
+    "automatisierte tests",
+    "test unitari",
+    "test automatici",
+    "test automatizzati",
+    "test di integrazione",
+    "birim testleri",
+    "birim test",
+    "entegrasyon testleri",
+    "test otomasyonu",
+    "otomasyon testleri",
+    "software testing",
+    "testing"
+   ],
+   "covers": [
+    "junit",
+    "mockito",
+    "testng",
+    "jest",
+    "cypress",
+    "playwright",
+    "selenium",
+    "cucumber",
+    "pytest",
+    "testcontainers"
+   ]
+  },
+  "pytest": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "testcontainers": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "postman": {
+   "kind": "tool",
+   "family": "testing",
+   "cased": [
+    "Postman"
+   ]
+  },
+  "rest assured": {
+   "kind": "tool",
+   "family": "testing",
+   "aliases": [
+    "restassured",
+    "rest-assured"
+   ]
+  },
+  "appium": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "gatling": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "k6": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "wiremock": {
+   "kind": "tool",
+   "family": "testing"
+  },
+  "qa": {
+   "kind": "practice",
+   "family": "testing",
+   "aliases": [
+    "quality assurance",
+    "qualitatssicherung",
+    "controllo qualita",
+    "garanzia della qualita",
+    "kalite guvence",
+    "manual testing",
+    "test planning"
+   ],
+   "cased": [
+    "QA"
+   ]
+  },
+  "performance testing": {
+   "kind": "practice",
+   "family": "testing",
+   "aliases": [
+    "load testing",
+    "stress testing",
+    "lasttests",
+    "test di carico",
+    "performans testi",
+    "yuk testi"
+   ]
+  },
+  "cloud": {
+   "kind": "cloud",
+   "family": "cloud",
+   "aliases": [
+    "cloud computing",
+    "cloud native",
+    "cloud platforms",
+    "cloud platform",
+    "public cloud",
+    "cloud services",
+    "cloud environments",
+    "cloud environment",
+    "cloud infrastructure",
+    "cloud technologies",
+    "cloud technologien",
+    "cloud umgebungen",
+    "bulut",
+    "bulut bilisim",
+    "bulut teknolojileri",
+    "tecnologie cloud",
+    "ambienti cloud"
+   ],
+   "covers": [
+    "aws",
+    "azure",
+    "gcp",
+    "openshift"
+   ]
+  },
+  "iac": {
+   "kind": "practice",
+   "family": "infrastructure as code",
+   "aliases": [
+    "infrastructure as code"
+   ]
+  },
+  "azure devops": {
+   "kind": "tool",
+   "family": "ci/cd",
+   "aliases": [
+    "vsts"
+   ]
+  },
+  "teamcity": {
+   "kind": "tool",
+   "family": "ci/cd"
+  },
+  "bamboo": {
+   "kind": "tool",
+   "family": "ci/cd"
+  },
+  "travis": {
+   "kind": "tool",
+   "family": "ci/cd",
+   "aliases": [
+    "travis ci"
+   ]
+  },
+  "monitoring": {
+   "kind": "practice",
+   "family": "observability",
+   "aliases": [
+    "observability",
+    "centralized logging",
+    "log management",
+    "alerting",
+    "monitoraggio",
+    "uberwachung",
+    "izleme"
+   ],
+   "covers": [
+    "prometheus",
+    "grafana",
+    "datadog",
+    "splunk",
+    "new relic",
+    "opentelemetry",
+    "kibana"
+   ]
+  },
+  "kibana": {
+   "kind": "tool",
+   "family": "observability",
+   "aliases": [
+    "logstash"
+   ]
+  },
+  "jaeger": {
+   "kind": "tool",
+   "family": "observability",
+   "aliases": [
+    "zipkin"
+   ]
+  },
+  "messaging": {
+   "kind": "practice",
+   "family": "messaging",
+   "aliases": [
+    "message queue",
+    "message queues",
+    "message broker",
+    "message brokers",
+    "messaging systems",
+    "mesajlasma sistemleri",
+    "mesaj kuyrugu",
+    "sistemi di messaggistica",
+    "code di messaggi",
+    "messaging systeme"
+   ],
+   "covers": [
+    "kafka",
+    "rabbitmq",
+    "activemq",
+    "pulsar",
+    "nats",
+    "mqtt",
+    "jms"
+   ]
+  },
+  "data warehouse": {
+   "kind": "practice",
+   "family": "data warehouse",
+   "aliases": [
+    "data warehousing",
+    "dwh",
+    "data lake",
+    "data lakes",
+    "lakehouse",
+    "delta lake"
+   ],
+   "covers": [
+    "snowflake",
+    "bigquery",
+    "redshift",
+    "databricks"
+   ]
+  },
+  "big data": {
+   "kind": "practice",
+   "family": "big data",
+   "aliases": [
+    "grandi moli di dati",
+    "buyuk veri"
+   ],
+   "covers": [
+    "hadoop",
+    "spark",
+    "flink",
+    "hive"
+   ]
+  },
+  "trino": {
+   "kind": "tool",
+   "family": "big data",
+   "aliases": [
+    "presto"
+   ]
+  },
+  "data analysis": {
+   "kind": "practice",
+   "family": "analytics",
+   "aliases": [
+    "data analytics",
+    "analisi dei dati",
+    "datenanalyse",
+    "veri analizi",
+    "business intelligence"
+   ],
+   "covers": [
+    "power bi",
+    "tableau",
+    "looker",
+    "excel"
+   ]
+  },
+  "looker": {
+   "kind": "tool",
+   "family": "analytics",
+   "cased": [
+    "Looker"
+   ]
+  },
+  "qlik": {
+   "kind": "tool",
+   "family": "analytics",
+   "aliases": [
+    "qlikview",
+    "qlik sense"
+   ]
+  },
+  "statistics": {
+   "kind": "practice",
+   "family": "data science",
+   "aliases": [
+    "statistik",
+    "statistica",
+    "istatistik",
+    "statistical modelling",
+    "statistical modeling"
+   ]
+  },
+  "data science": {
+   "kind": "practice",
+   "family": "data science",
+   "aliases": [
+    "scienza dei dati",
+    "veri bilimi"
+   ]
+  },
+  "talend": {
+   "kind": "tool",
+   "family": "data pipeline"
+  },
+  "informatica": {
+   "kind": "tool",
+   "family": "data pipeline",
+   "aliases": [
+    "informatica powercenter"
+   ]
+  },
+  "ssis": {
+   "kind": "tool",
+   "family": "data pipeline"
+  },
+  "mlops": {
+   "kind": "practice",
+   "family": "machine learning",
+   "aliases": [
+    "mlflow",
+    "kubeflow",
+    "sagemaker"
+   ]
+  },
+  "hugging face": {
+   "kind": "tool",
+   "family": "machine learning",
+   "aliases": [
+    "huggingface",
+    "transformers"
+   ]
+  },
+  "langchain": {
+   "kind": "tool",
+   "family": "machine learning"
+  },
+  "artificial intelligence": {
+   "kind": "practice",
+   "family": "machine learning",
+   "aliases": [
+    "intelligenza artificiale",
+    "kunstliche intelligenz",
+    "yapay zeka"
+   ],
+   "cased": [
+    "AI"
+   ]
+  },
+  "jquery": {
+   "kind": "tool",
+   "family": "frontend"
+  },
+  "bootstrap": {
+   "kind": "tool",
+   "family": "frontend",
+   "cased": [
+    "Bootstrap"
+   ],
+   "ambiguous": true
+  },
+  "tailwind": {
+   "kind": "tool",
+   "family": "frontend",
+   "aliases": [
+    "tailwind css",
+    "tailwindcss"
+   ]
+  },
+  "rxjs": {
+   "kind": "tool",
+   "family": "frontend",
+   "aliases": [
+    "ngrx"
+   ]
+  },
+  "storybook": {
+   "kind": "tool",
+   "family": "frontend"
+  },
+  "micro frontends": {
+   "kind": "practice",
+   "family": "frontend",
+   "aliases": [
+    "microfrontends",
+    "micro frontend"
+   ]
+  },
+  "svn": {
+   "kind": "tool",
+   "family": "version control",
+   "aliases": [
+    "subversion"
+   ]
+  },
+  "version control": {
+   "kind": "practice",
+   "family": "version control",
+   "aliases": [
+    "versionskontrolle",
+    "versionsverwaltung",
+    "controllo di versione",
+    "controllo versione",
+    "versiyon kontrol",
+    "versiyon kontrol sistemleri",
+    "source control"
+   ],
+   "covers": [
+    "git",
+    "svn"
+   ]
+  },
+  "networking": {
+   "kind": "practice",
+   "family": "networking",
+   "aliases": [
+    "tcp/ip",
+    "networks",
+    "reti",
+    "netzwerke",
+    "netzwerktechnik",
+    "ag yonetimi"
+   ]
+  },
+  "security": {
+   "kind": "practice",
+   "family": "security",
+   "aliases": [
+    "application security",
+    "secure coding",
+    "appsec",
+    "information security",
+    "sicurezza applicativa",
+    "sicurezza informatica",
+    "it sicherheit",
+    "anwendungssicherheit",
+    "bilgi guvenligi",
+    "uygulama guvenligi"
+   ],
+   "covers": [
+    "oauth",
+    "keycloak",
+    "owasp",
+    "spring security"
+   ]
+  },
+  "ldap": {
+   "kind": "tool",
+   "family": "security",
+   "aliases": [
+    "active directory"
+   ]
+  },
+  "mainframe": {
+   "kind": "platform",
+   "family": "mainframe",
+   "aliases": [
+    "jcl",
+    "cics",
+    "z/os",
+    "zos"
+   ],
+   "covers": [
+    "cobol"
+   ]
+  },
+  "ios development": {
+   "kind": "practice",
+   "family": "mobile",
+   "aliases": [
+    "swiftui",
+    "uikit",
+    "xcode"
+   ]
+  },
+  "kotlin multiplatform": {
+   "kind": "platform",
+   "family": "mobile",
+   "aliases": [
+    "kmp"
+   ]
+  },
+  "jetpack compose": {
+   "kind": "tool",
+   "family": "mobile",
+   "aliases": [
+    "android sdk"
+   ]
+  },
+  "project management": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "projektmanagement",
+    "gestione progetti",
+    "gestione di progetti",
+    "gestione dei progetti",
+    "proje yonetimi",
+    "pmp",
+    "prince2"
+   ]
+  },
+  "people management": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "line management",
+    "team leadership",
+    "team management",
+    "people leadership",
+    "personalfuhrung",
+    "fuhrungserfahrung",
+    "gestione del team",
+    "gestione di team",
+    "takim yonetimi",
+    "ekip yonetimi"
+   ]
+  },
+  "mentoring": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "coaching",
+    "mentorship",
+    "mentorship of engineers"
+   ]
+  },
+  "stakeholder management": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "stakeholder communication",
+    "gestione degli stakeholder",
+    "stakeholder yonetimi"
+   ]
+  },
+  "product management": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "product ownership",
+    "product discovery",
+    "roadmapping"
+   ]
+  },
+  "requirements analysis": {
+   "kind": "practice",
+   "family": "management",
+   "aliases": [
+    "requirements engineering",
+    "business analysis",
+    "analisi dei requisiti",
+    "anforderungsanalyse",
+    "anforderungsmanagement",
+    "gereksinim analizi",
+    "is analizi"
+   ]
+  },
+  "itil": {
+   "kind": "practice",
+   "family": "itsm",
+   "aliases": [
+    "it service management"
+   ]
+  },
+  "uml": {
+   "kind": "tool",
+   "family": "architecture"
+  },
+  "software architecture": {
+   "kind": "practice",
+   "family": "architecture",
+   "aliases": [
+    "architettura software",
+    "softwarearchitektur",
+    "yazilim mimarisi",
+    "solution architecture",
+    "architectural design"
+   ]
+  },
+  "performance tuning": {
+   "kind": "practice",
+   "family": "engineering practice",
+   "aliases": [
+    "performance optimization",
+    "performance optimisation",
+    "query tuning",
+    "jvm tuning",
+    "profiling"
+   ]
+  },
+  "concurrency": {
+   "kind": "practice",
+   "family": "engineering practice",
+   "aliases": [
+    "multithreading",
+    "multi threading",
+    "parallel programming",
+    "programmazione concorrente",
+    "nebenlaufigkeit"
+   ]
+  },
+  "camunda": {
+   "kind": "tool",
+   "family": "workflow",
+   "aliases": [
+    "bpmn"
+   ]
+  },
+  "apache camel": {
+   "kind": "tool",
+   "family": "messaging"
+  },
+  "liquibase": {
+   "kind": "tool",
+   "family": "database migration",
+   "aliases": [
+    "flyway"
+   ]
+  },
+  "lombok": {
+   "kind": "tool",
+   "family": "jvm"
+  },
+  "websockets": {
+   "kind": "tool",
+   "family": "api",
+   "aliases": [
+    "websocket"
+   ]
+  },
+  "protobuf": {
+   "kind": "tool",
+   "family": "api",
+   "aliases": [
+    "protocol buffers",
+    "avro"
+   ]
+  },
+  "vagrant": {
+   "kind": "tool",
+   "family": "infrastructure as code"
+  },
+  "nexus": {
+   "kind": "tool",
+   "family": "build",
+   "aliases": [
+    "artifactory"
+   ]
+  },
+  "npm": {
+   "kind": "tool",
+   "family": "javascript",
+   "aliases": [
+    "yarn",
+    "pnpm"
+   ]
+  },
+  "vite": {
+   "kind": "tool",
+   "family": "frontend"
+  },
+  "pci dss": {
+   "kind": "practice",
+   "family": "security",
+   "aliases": [
+    "pci",
+    "pci-dss"
+   ]
+  },
+  "gdpr": {
+   "kind": "practice",
+   "family": "security",
+   "aliases": [
+    "dsgvo",
+    "kvkk"
+   ]
+  },
+  "open banking": {
+   "kind": "practice",
+   "family": "fintech",
+   "aliases": [
+    "psd2"
+   ]
+  },
+  "iso 20022": {
+   "kind": "practice",
+   "family": "fintech",
+   "aliases": [
+    "swift messages",
+    "sepa"
+   ]
   }
  },
  "domains": {
@@ -1140,7 +2250,15 @@
    "pagos",
    "paiements",
    "platnosci",
-   "odeme"
+   "odeme",
+   "payment systems",
+   "card payments",
+   "zahlungen",
+   "zahlungssysteme",
+   "pagamento",
+   "sistemi di pagamento",
+   "odeme sistemleri",
+   "odemeler"
   ],
   "banking": [
    "bank",
@@ -1151,7 +2269,14 @@
    "bancaire",
    "banco",
    "bankowosc",
-   "bankacilik"
+   "bankacilik",
+   "bancaria",
+   "bancari",
+   "banche",
+   "bankwesen",
+   "bankensektor",
+   "banka",
+   "core banking"
   ],
   "fintech": [
    "financial services",
@@ -1159,7 +2284,13 @@
    "finanza",
    "finanz",
    "finanzas",
-   "finance de marche"
+   "finance de marche",
+   "finanztechnologie",
+   "finansal teknoloji",
+   "finansal hizmetler",
+   "finanzdienstleistungen",
+   "servizi finanziari",
+   "finanzsektor"
   ],
   "insurance": [
    "insurtech",
@@ -1169,13 +2300,21 @@
    "seguros",
    "assurance",
    "ubezpieczenia",
-   "sigorta"
+   "sigorta",
+   "versicherungen",
+   "versicherungswesen",
+   "sigortacilik",
+   "settore assicurativo"
   ],
   "trading": [
    "capital markets",
    "investment banking",
    "asset management",
-   "wealth management"
+   "wealth management",
+   "borsa",
+   "borse",
+   "wertpapierhandel",
+   "aracilik"
   ],
   "healthcare": [
    "health",
@@ -1187,19 +2326,38 @@
    "salud",
    "sante",
    "ochrona zdrowia",
-   "saglik"
+   "saglik",
+   "health tech",
+   "digital health",
+   "gesundheitswesen",
+   "medtech",
+   "medizintechnik",
+   "sanitaria",
+   "saglik sektoru"
   ],
   "pharma": [
    "pharmaceutical",
    "life sciences",
    "biotech",
-   "farmaceutico"
+   "farmaceutico",
+   "pharmazie",
+   "pharmaindustrie",
+   "ilac",
+   "farmaceutica"
   ],
   "e-commerce": [
    "ecommerce",
    "retail",
    "marketplace",
-   "commercio elettronico"
+   "commercio elettronico",
+   "e ticaret",
+   "eticaret",
+   "online shop",
+   "onlinehandel",
+   "online handel",
+   "commercio online",
+   "einzelhandel",
+   "perakende"
   ],
   "logistics": [
    "supply chain",
@@ -1208,32 +2366,47 @@
    "logistica",
    "logistik",
    "logistique",
-   "lojistik"
+   "lojistik",
+   "spedizioni",
+   "lieferkette",
+   "tedarik zinciri"
   ],
   "telecom": [
    "telecommunications",
    "telco",
    "telecomunicazioni",
-   "telekommunikation"
+   "telekommunikation",
+   "telekomunikasyon",
+   "tlc",
+   "telekom"
   ],
   "automotive": [
    "automobile",
    "mobility",
    "automotive industry",
-   "automobilistico"
+   "automobilistico",
+   "automobilindustrie",
+   "otomotiv",
+   "fahrzeugindustrie"
   ],
   "energy": [
    "utilities",
    "oil and gas",
    "renewables",
    "energia",
-   "energie"
+   "energie",
+   "oil & gas",
+   "energiewirtschaft",
+   "enerji sektoru",
+   "settore energetico"
   ],
   "gaming": [
    "games",
    "gambling",
    "betting",
-   "igaming"
+   "igaming",
+   "oyun sektoru",
+   "videogiochi"
   ],
   "adtech": [
    "advertising",
@@ -1245,37 +2418,509 @@
    "public administration",
    "pubblica amministrazione",
    "defence",
-   "defense"
+   "defense",
+   "kamu",
+   "offentlicher dienst",
+   "offentliche verwaltung",
+   "difesa",
+   "verteidigung",
+   "savunma",
+   "savunma sanayi"
   ],
   "travel": [
    "hospitality",
    "airline",
    "tourism",
-   "turismo"
+   "turismo",
+   "travel tech",
+   "reisebranche",
+   "turizm"
   ],
   "real estate": [
    "proptech",
-   "immobiliare"
+   "immobiliare",
+   "immobilien",
+   "emlak",
+   "gayrimenkul"
   ],
   "education": [
    "edtech",
    "e-learning",
-   "istruzione"
+   "istruzione",
+   "bildungswesen",
+   "formazione scolastica"
   ],
   "manufacturing": [
    "industry 4.0",
    "industrial",
-   "manifattura"
+   "manifattura",
+   "fertigung",
+   "manifatturiero",
+   "industria 4.0"
   ],
   "media": [
    "streaming",
    "publishing",
-   "broadcasting"
+   "broadcasting",
+   "medienbranche",
+   "editoria"
   ],
   "cybersecurity": [
    "security operations",
    "penetration testing",
-   "infosec"
+   "infosec",
+   "siber guvenlik",
+   "cybersicherheit",
+   "cyber security"
   ]
- }
+ },
+ "ambiguous": [
+  "education",
+  "travel",
+  "energy",
+  "media",
+  "health",
+  "streaming",
+  "warehouse",
+  "shipping",
+  "publishing",
+  "industrial",
+  "utilities",
+  "games",
+  "mobility"
+ ],
+ "common": [
+  "a",
+  "abgeschlossene",
+  "abgeschlossenes",
+  "about",
+  "ad",
+  "advanced",
+  "agli",
+  "ai",
+  "al",
+  "alaninda",
+  "all",
+  "alla",
+  "alle",
+  "allo",
+  "almeno",
+  "also",
+  "am",
+  "ambito",
+  "an",
+  "analytical",
+  "analytisches",
+  "and",
+  "anni",
+  "anno",
+  "any",
+  "approfondita",
+  "arbeitsweise",
+  "are",
+  "as",
+  "at",
+  "attention",
+  "auf",
+  "aus",
+  "ausbildung",
+  "az",
+  "ba",
+  "basic",
+  "be",
+  "been",
+  "bei",
+  "being",
+  "bereich",
+  "berufserfahrung",
+  "best",
+  "bilen",
+  "bilgi",
+  "bilgisi",
+  "bist",
+  "bolum",
+  "bolumlerinden",
+  "both",
+  "bring",
+  "bringst",
+  "broad",
+  "bs",
+  "bsc",
+  "build",
+  "building",
+  "buona",
+  "buono",
+  "by",
+  "bzw",
+  "calismis",
+  "can",
+  "candidate",
+  "capacita",
+  "che",
+  "clean",
+  "code",
+  "collaborate",
+  "come",
+  "communication",
+  "comparable",
+  "competenze",
+  "complex",
+  "computer",
+  "con",
+  "conoscenza",
+  "conoscenze",
+  "contesto",
+  "contribute",
+  "costituisce",
+  "could",
+  "create",
+  "cross-functional",
+  "curious",
+  "da",
+  "daily",
+  "das",
+  "datenbanken",
+  "deep",
+  "define",
+  "degli",
+  "degree",
+  "dei",
+  "dein",
+  "deine",
+  "deinen",
+  "deiner",
+  "del",
+  "deliver",
+  "dell",
+  "della",
+  "delle",
+  "dello",
+  "dem",
+  "den",
+  "deneyim",
+  "deneyimi",
+  "deneyimli",
+  "denken",
+  "der",
+  "derecede",
+  "des",
+  "design",
+  "designing",
+  "detail",
+  "detail-oriented",
+  "deutschkenntnisse",
+  "develop",
+  "developing",
+  "di",
+  "dich",
+  "die",
+  "dir",
+  "do",
+  "does",
+  "drive",
+  "du",
+  "e",
+  "e.g",
+  "eager",
+  "ecc",
+  "eccellente",
+  "ed",
+  "eigenverantwortliche",
+  "ein",
+  "eine",
+  "einem",
+  "einen",
+  "einer",
+  "eines",
+  "either",
+  "elektrotechnik",
+  "en",
+  "end-to-end",
+  "engineering",
+  "englischkenntnisse",
+  "ensure",
+  "entwicklung",
+  "equivalent",
+  "erfahrung",
+  "erfahrungen",
+  "erste",
+  "ersten",
+  "es",
+  "esperienza",
+  "esperienze",
+  "etc",
+  "excellent",
+  "fast-paced",
+  "field",
+  "fliessend",
+  "fliessende",
+  "fluent",
+  "for",
+  "fra",
+  "freude",
+  "from",
+  "full-time",
+  "fundierte",
+  "fundierten",
+  "fur",
+  "gibi",
+  "gli",
+  "good",
+  "gradita",
+  "graditi",
+  "great",
+  "growth",
+  "gruppo",
+  "gut",
+  "gute",
+  "guter",
+  "gutes",
+  "had",
+  "hakim",
+  "hands-on",
+  "has",
+  "hast",
+  "have",
+  "help",
+  "high",
+  "high-quality",
+  "i",
+  "i.e",
+  "icin",
+  "ideal",
+  "idealerweise",
+  "ihr",
+  "ihre",
+  "il",
+  "ile",
+  "ileri",
+  "im",
+  "implement",
+  "improve",
+  "in",
+  "informatica",
+  "informatik",
+  "ingegneria",
+  "interesse",
+  "interpersonal",
+  "into",
+  "is",
+  "it",
+  "its",
+  "iyi",
+  "jahr",
+  "jahre",
+  "jahren",
+  "job",
+  "join",
+  "junior",
+  "kenntnisse",
+  "know",
+  "kommunikationsfahigkeit",
+  "konusunda",
+  "kullanimina",
+  "la",
+  "large",
+  "laurea",
+  "lavorare",
+  "le",
+  "lead",
+  "learn",
+  "learning",
+  "least",
+  "level",
+  "lingua",
+  "lisans",
+  "lo",
+  "magistrale",
+  "maintain",
+  "mathematics",
+  "mathematik",
+  "may",
+  "mehrjahrige",
+  "mehrjahriger",
+  "member",
+  "mezun",
+  "mid",
+  "might",
+  "mindestens",
+  "mindset",
+  "minimum",
+  "mit",
+  "modern",
+  "months",
+  "more",
+  "most",
+  "motivated",
+  "ms",
+  "msc",
+  "must",
+  "native",
+  "negli",
+  "nell",
+  "nella",
+  "nelle",
+  "nello",
+  "new",
+  "no",
+  "nor",
+  "not",
+  "o",
+  "oder",
+  "of",
+  "ohne",
+  "olan",
+  "on",
+  "on-site",
+  "operate",
+  "oppure",
+  "or",
+  "other",
+  "ottima",
+  "ottimo",
+  "our",
+  "own",
+  "ownership",
+  "part-time",
+  "passion",
+  "passionate",
+  "people",
+  "per",
+  "person",
+  "phd",
+  "physics",
+  "position",
+  "practical",
+  "practices",
+  "preferibilmente",
+  "previous",
+  "prior",
+  "problem",
+  "problem-solving",
+  "progettazione",
+  "proven",
+  "qualifikation",
+  "quality",
+  "rappresenta",
+  "real-time",
+  "related",
+  "relevant",
+  "requisiti",
+  "requisito",
+  "review",
+  "role",
+  "run",
+  "running",
+  "sahibi",
+  "schrift",
+  "science",
+  "scienze",
+  "sehr",
+  "selbststandige",
+  "self-motivated",
+  "senior",
+  "settore",
+  "seviye",
+  "seviyede",
+  "shape",
+  "should",
+  "sichere",
+  "sicherer",
+  "sicheres",
+  "sie",
+  "similar",
+  "softwareentwicklung",
+  "solid",
+  "solida",
+  "solving",
+  "some",
+  "someone",
+  "sound",
+  "sowie",
+  "speak",
+  "speaking",
+  "spoken",
+  "sprachkenntnisse",
+  "strong",
+  "studio",
+  "studium",
+  "su",
+  "support",
+  "sviluppo",
+  "take",
+  "team",
+  "teamfahigkeit",
+  "teams",
+  "tecrube",
+  "tecrubeli",
+  "tecrubesi",
+  "tercihen",
+  "the",
+  "their",
+  "they",
+  "thorough",
+  "titolo",
+  "to",
+  "tra",
+  "triennale",
+  "uber",
+  "umgang",
+  "un",
+  "una",
+  "und",
+  "understand",
+  "universite",
+  "university",
+  "uno",
+  "uns",
+  "unser",
+  "unsere",
+  "unter",
+  "up-to-date",
+  "us",
+  "use",
+  "using",
+  "uzerinde",
+  "ve",
+  "verbal",
+  "vergleichbare",
+  "vergleichbarer",
+  "verstandnis",
+  "very",
+  "veya",
+  "via",
+  "vom",
+  "von",
+  "vorteil",
+  "we",
+  "well",
+  "well-known",
+  "will",
+  "willing",
+  "wir",
+  "wirtschaftsinformatik",
+  "with",
+  "without",
+  "work",
+  "working",
+  "wort",
+  "would",
+  "write",
+  "writing",
+  "written",
+  "wunschenswert",
+  "ya",
+  "year",
+  "years",
+  "yetkin",
+  "yil",
+  "yillik",
+  "you",
+  "your",
+  "yours",
+  "z.b",
+  "zu",
+  "zum",
+  "zur"
+ ]
 }

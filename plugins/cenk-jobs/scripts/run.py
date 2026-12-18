@@ -146,21 +146,21 @@ python -I run.py limit <session id> <percent>|none [go-on]
     used; the person lets this run go on", and the run's problem cleared; with no run open it holds for this call.
     Example: run.py limit local_ab12 92.
 python -I run.py tabs [<session id>|all]
-    0.116.0: the Chrome tabs a session left open, from tabs.jsonl beside the tracker (hooks/tab_ledger.py: one row
-    per navigate and tabs_close_mcp of Claude in Chrome in this main folder, the last 7 days). Each tab whose last
-    row is a navigate and whose page is no held item's is one line: "check: tab left open: 812
-    https://acme.example/jobs/7 -> close it (tabs_close_mcp), or hold it (run.py held ... link=)". A held item: an
-    open to-do's link of a live job, or an open task item's of the Questions page (not a draft, send or message: a
-    page for the person to open). Its page: one host (www. aside), one path or one under the other, the same fragment
-    when both have one, the query aside. Example: the tab .../jobs/7 is held by the link .../jobs/7/apply; a tab on
-    Gmail's #spam is not held by a draft task's #drafts. Then "tabs: 1 left open, 1 held, 3 closed"; the records are
-    read only when a tab is open. Exit 0 either way. The session: the id given (the transcript id of the hook's rows,
-    CLAUDE_CODE_SESSION_ID, or the app's, local_ab12); none given, the calling session's CLAUDE_CODE_SESSION_ID and
-    CLAUDE_CODE_HOST_SESSION_ID; all, or none set: every session's. A ledger line that cannot be read is left out
+    0.116.0: the Chrome tabs a session left open, from tabs.jsonl beside the tracker (hooks/tab_ledger.py: one row per
+    navigate, tabs_create_mcp (0.119.1) and tabs_close_mcp of Claude in Chrome in this main folder, the last 7 days).
+    Each tab whose last row is a navigate or a tabs_create_mcp and whose page is no held item's is one line: "check: tab
+    left open: 812 https://acme.example/jobs/7 -> close it (tabs_close_mcp), or hold it (run.py held ... link=)". A held
+    item: an open to-do's link of a live job, or an open task item's of the Questions page (not a draft, send or
+    message: a page for the person to open). Its page: one host (www. aside), one path or one under the other, the same
+    fragment when both have one, the query aside. Example: the tab .../jobs/7 is held by the link .../jobs/7/apply; a
+    tab on Gmail's #spam is not held by a draft task's #drafts. Then "tabs: 1 left open, 1 held, 3 closed"; the records
+    are read only when a tab is open. Exit 0 either way. The session: the id given (the transcript id of the hook's
+    rows, CLAUDE_CODE_SESSION_ID, or the app's, local_ab12); none given, the calling session's CLAUDE_CODE_SESSION_ID
+    and CLAUDE_CODE_HOST_SESSION_ID; all, or none set: every session's. A ledger line that cannot be read is left out
     ("tabs.jsonl: 1 unreadable lines left out"); records that cannot be read: "tabs: 2 open, not checked against the
-    to-dos (<why>)". finish prints the same check lines for its session (the id given and CLAUDE_CODE_SESSION_ID).
-    A tab id lasts one Chrome run: after a restart a tab named may be gone already (nothing to close). A held tab is
-    named by the session that held it alone: no session reaches another's tab group. Example: run.py tabs.
+    to-dos (<why>)". finish prints the same check lines for its session (the id given and CLAUDE_CODE_SESSION_ID). A tab
+    id lasts one Chrome run: after a restart a tab named may be gone already (nothing to close). A held tab is named by
+    the session that held it alone: no session reaches another's tab group. Example: run.py tabs.
 
 start and checks under a lock another coordinator holds: its refusal, exit 1, nothing run and nothing logged. A
 stale lock taken over is named in a first line ("stale lock of local_cd34 (last beat 2026-11-29T17:02:10+01:00) taken
@@ -820,7 +820,7 @@ def pages_current(env):
 
 
 TAB_LEDGER = "tabs.jsonl"  # beside the tracker; hooks/tab_ledger.py writes it (0.116.0)
-TAB_TOOLS = ("navigate", "tabs_close_mcp")
+TAB_TOOLS = ("navigate", "tabs_create_mcp", "tabs_close_mcp")  # 0.119.1: create
 NOT_HELD = ("draft", "send", "message")  # task items whose link is a page for the person to open, never a held tab
 LEFT_OPEN = "check: tab left open: {tab} {url} -> close it (tabs_close_mcp), or hold it (run.py held ... link=)"
 
@@ -900,7 +900,7 @@ def tab_scope(given=""):
 
 def tab_lines(env, scope=()):
     """(the lines, the count line) of run.py tabs: each tab of the scope's sessions (every one's: an empty scope)
-    whose last row is a navigate and whose page is no held link's (same_page) is a LEFT_OPEN line. The records are
+    whose last row is no close and whose page is no held link's (same_page) is a LEFT_OPEN line. The records are
     read only when a tab is open; a fault there is one line, no tab named."""
     try:
         tabs, bad = ledger_tabs(env)
@@ -908,7 +908,7 @@ def tab_lines(env, scope=()):
         return [f"tabs: {TAB_LEDGER} not readable ({type(fault).__name__}): not checked -> close each tab whose "
                 "work is done (tabs_context_mcp lists them)"], ""
     mine = [r for r in tabs.values() if not scope or r.get("session") in scope or r.get("host") in scope]
-    left = sorted((r for r in mine if r["tool"] == "navigate"), key=lambda r: str(r.get("at") or ""))
+    left = sorted((r for r in mine if r["tool"] != "tabs_close_mcp"), key=lambda r: str(r.get("at") or ""))
     lines = [f"{TAB_LEDGER}: {bad} unreadable lines left out"] if bad else []
     held = 0
     if left:

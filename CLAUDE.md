@@ -65,18 +65,20 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `claude plugin validate .`
 - `claude plugin validate plugins/cenk-jobs`
 - `python -I -m py_compile plugins/cenk-jobs/scripts/*.py`
-- `sh tests/run.sh` (a throwaway folder; never touches real records). It takes about 70 minutes (Dec 2026): run it
-  in the background, on an export of the staged tree (`git archive <tree> | tar -x -C <scratch>/t`, then `sh
-  <scratch>/t/tests/run.sh`), since `sh` reads `run.sh` as it runs. A copy of `tests` and `plugins` alone lacks
-  `release.py`, which a test runs.
+- The full run: `python -I tests/parallel.py` (throwaway folders; never touches real records), in the background, on
+  an export of the staged tree (`git archive <tree> | tar -x -C <scratch>/t`, then `python -I
+  <scratch>/t/tests/parallel.py`): run.sh's sections in 6 parts at once, about 65 minutes (18 Dec 2026). `sh
+  tests/run.sh` stays the serial form, about 75 minutes; `sh` reads `run.sh` as it runs. A copy of `tests` and
+  `plugins` alone lacks `release.py`, which a test runs.
 - Two texts are compared by `jsenv.plain` (case, accents, the Turkish i), a text kept or sent is lowered by
   `jsenv.low`, never by `.lower()` alone; the same in JavaScript. Example: `tests/fault_cases.py letters`.
-- `tests/run.sh` takes no part argument: a new section is tried first as one file on a `C:/t` copy, made of the
-  header up to the first safety check, the helpers the section calls (example: `sessions()`), the section and the
-  last two lines. Old checks a change breaks are found before the one full run the same way, about 12 such files in
-  parallel, each from a copy with `release.py`: a section starts at a `# --- 0.NN.0` line outside a heredoc, those
-  of 0.78.0 to 0.80.1 and 0.86.0 need 0.74.0's before them (`$T/h15`), and a check that fails only under that load is
-  run alone.
+- `tests/run.sh` takes no part argument; `tests/parallel.py` cuts it: a section starts at a `# --- 0.NN.N` or `#
+  0.NNN.N` line outside a heredoc. A section that needs an earlier one's setup gets a row in its `DEPS`: the section
+  whole, or its definitions (a function, a variable, a heredoc's file, a line). Example: 0.85.0 takes 0.79.0's
+  `s79.py` and the lines that make `h79` and `h79n`. `python -I tests/parallel.py --each` runs every section alone
+  with its rows (`--jobs 8`: about 50 minutes): a row a section misses fails there. It proves no failure alone, not
+  that every helper is there: a check "no X in the file" passes when the file is missing. A section far slower than
+  0.3 seconds a line gets its seconds in `SLOW`, which cuts the parts. Example: `"0.83.0": 2233`.
 - `tests/commands.py`'s rows run alone for one script with `COMMANDS_ONLY=<script>` (example: `evaluate.py`); a
   row's file argument names a file of the made-up home, or one under `{W}` that its `pre` writes.
 - A script's new `jobstore.open(` call needs its count in `tests/run.sh`'s OPENS table: the 0.70.0 store check fails
@@ -84,8 +86,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - A new key sync writes into a prep is named in the 0.63.0 prep-key check and left out of the 0.79.0 comparison with
   the earlier release; a script that reads a new file lists it in its `tests/commands.py` row (the 0.83.0 files
   check). Example: `graded` and the application folders, 0.106.0.
-- A failing check's output is read by running the suite on an exported copy whose `trap` line is replaced by
-  `echo "T=$T"`, which keeps the throwaway folder; delete that folder after.
+- A failing check's output is read by running `parallel.py --keep` on an exported copy: each part's `trap` line is
+  replaced by `echo "T=$T"`, which keeps its throwaway folder; delete those folders after.
 - With the workbench: `sh <workbench>/scripts/check-plugin.sh --base main plugins/cenk-jobs` (the plugin folder: the
   repository root has no plugin.json). From workbench 0.23.0 its personal-data check reads the person's profile for
   the values it looks for; it prints none.

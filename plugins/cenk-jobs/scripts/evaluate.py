@@ -39,13 +39,16 @@ python -I evaluate.py sample [<n>] [--seed <n>]
 python -I evaluate.py ungraded [<n> [--steps-first]] [--seed <n>]
     the jobs no fit check judged: how many, how many with a kept text, how many today's title rules drop, by rule;
     with <n>, n of those with a kept text for a fit check, an id a line in a shuffled order, no rule shown, never one
-    a fit check stops on before it reads the ad (prefilter.py, its title stop off: an excluded employer, a place
-    outside the person's or unclear, a title naming only another language, a language the text asks or is mostly
-    written in, 0.108.0, that the records lack), counted by stop; --steps-first (0.110.0) takes the ones with a
-    hiring step (hiring.py) first, and names how many had one, how many a stop left out and how many have no kept
-    text;
-    a title rule's drop stays in: the sample judges the title rules. Then what the fit checks in regrades.jsonl gave
-    them: graded, good, and good among those today's title rules drop.
+    a fit check stops on before it reads the ad (prefilter.py: an excluded employer, a place outside the person's or
+    unclear, a title naming only another language, a language the text asks or is mostly written in, 0.108.0, that
+    the records lack, and a title today's title rules drop unless TITLE_STOP=off, 0.118.0), counted by stop; a job's
+    place by the search scope in force on its found date (trackerlib.found_day, 0.118.0); --steps-first (0.110.0)
+    takes the ones with a hiring step (hiring.py) first, and names how many had one, how many a stop left out and
+    how many have no kept text;
+    with TITLE_STOP=off a title rule's drop stays in: the sample judges the title rules. Then what the fit checks in
+    regrades.jsonl gave them: graded, good, and good among those today's title rules drop. With FITSCORE_GATE=on
+    (0.119.0) the sample also leaves out each job fitscore.py puts in skip with every must row fully named, counted;
+    --steps-first picks the jobs with a hiring step before it.
     Example: ungraded 900, with a kept text 120, dropped by today's title rules 300 (no 280, team lead 20); left out,
     as a fit check stops on them before the ad: 70 (place 60, language 10); sample 5 of 50; graded since 5, good 1
     (20%); dropped by today's title rules 2, good 0
@@ -69,6 +72,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli  # noqa: E402
 import fetch_jd  # noqa: E402
+import fitscore  # noqa: E402
 import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
@@ -242,17 +246,24 @@ def ungraded(env, today, size, seed, first=False):
     print(f"ungraded {len(rest)}, with a kept text {len(texts)}, dropped by today's title rules {sum(drops.values())}"
           + (" (" + ", ".join(f"{rule} {n}" for rule, n in drops.most_common()) + ")" if drops else ""))
     if size:
-        stops = prefilter.stops(env, {i: rows[i] for i in texts}, kept, title_stop=False)
+        # 0.118.0: the title stop as TITLE_STOP says (default on), each job's place by the scope of its found date.
+        days = {i: day for i, (day, _) in prefilter.found_days(st, {i: rows[i] for i in texts}).items()}
+        stops = prefilter.stops(env, {i: rows[i] for i in texts}, kept, title_stop=title_stop(env), days=days)
         pool = [i for i in texts if i not in stops]
         by_stop = collections.Counter(stops.values())
         print(f"left out, as a fit check stops on them before the ad: {len(stops)}"
               + (" (" + ", ".join(f"{s} {by_stop[s]}" for s in prefilter.STOPS if by_stop[s]) + ")" if stops else ""))
+        stopped = pool  # 0.119.0: the jobs with a hiring step are picked before the gate, to judge it on outcomes
+        if fitscore.gate_on(env):  # 0.119.0: FITSCORE_GATE=on, a skip of fitscore with every must row fully named
+            gated = fitscore.gated(env, {i: rows[i] for i in pool}, kept)
+            pool = [i for i in pool if i not in gated]
+            print(f"left out by the fitscore gate (FITSCORE_GATE=on): {len(gated)}")
         pick, ids = random.Random(seed), []
         if first:  # 0.110.0: the ungraded jobs with a hiring step first, for the fit check against outcomes
             pipeline, day = st.pipeline("all"), today.isoformat()
             stepped = [i for i in sorted(rest) if getattr(hiring.of(env, st.layout, rows[i], pipeline, day, scanned),
                                                           "label", "") == "accepted"]
-            ready = [i for i in stepped if i in pool]
+            ready = [i for i in stepped if i in stopped]
             ids = pick.sample(ready, min(size, len(ready)))
             print(f"with a hiring step {len(stepped)}: in the sample {len(ids)}, left out by a stop "
                   f"{sum(i in stops for i in stepped)}, with no kept text {sum(i not in texts for i in stepped)}")
@@ -260,7 +271,7 @@ def ungraded(env, today, size, seed, first=False):
         ids += pick.sample(left, min(size - len(ids), len(left)))
         if first:
             pick.shuffle(ids)  # the order tells nothing of which had a step
-        print(f"sample {len(ids)} of {len(pool)}")
+        print(f"sample {len(ids)} of {len(pool) + sum(i not in pool for i in ids)}")
         for job_id in ids:
             print(job_id)
     every, bad, problem = regrades(env)
@@ -274,6 +285,13 @@ def ungraded(env, today, size, seed, first=False):
               f"{len(dropped)}, good {sum(grade in stt.GOOD for grade in dropped)}")
     if bad:
         print(f"{REGRADES}: {bad} unreadable lines left out")
+
+
+def title_stop(env):
+    """Whether the fit check's cheap stops include the title stop: TITLE_STOP in job-search.env, on (default) or off
+    (choices.py; 0.118.0: on once fitbench.py filter showed it stops no accepted job). Example: TITLE_STOP=off."""
+    import choices
+    return choices.value(env, "TITLE_STOP")[0] == "on"
 
 
 def regrades(env):

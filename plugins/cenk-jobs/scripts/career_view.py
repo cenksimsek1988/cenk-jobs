@@ -84,7 +84,19 @@ python -I career_view.py scope [--set <key>=<a,b> ...]
                                                  stands for REMOTE_REGIONS and any_mode_places for PLACES in the search
                                                  scripts, each when set. --set writes the keys given, only with the
                                                  person's yes; an empty value removes that key. Example: scope --set
-                                                 remote_regions=EU,Worldwide any_mode_places=Springfield
+                                                 remote_regions=EU,Worldwide any_mode_places=Springfield. Each
+                                                 earlier period is a line: "period until <day>: <key> <a, b>; ..."
+                                                 and a period that cannot be read its fault line, "... -> fix: ...".
+python -I career_view.py scope --until <YYYY-MM-DD> --set <key>=<a,b> ...
+                                                 an earlier period of the scope (0.118.0), its last day in force
+                                                 before today, with any of any_mode_places, remote_regions and
+                                                 not_places (a key it lacks: the current scope's); a recorded job is
+                                                 judged by the period of its found date, a new posting by the
+                                                 current scope. Refused, nothing written: a day that is no date or
+                                                 not before today, a period with that day already, a key outside
+                                                 the three, an empty value. Prints one line. Example: scope --until
+                                                 2026-11-16 --set any_mode_places=Rome,Milan -> scope period added:
+                                                 until 2026-11-16, places Rome, Milan
 Prints the JSON, or with --out writes it and prints the path and size. Add --env <job-search.env> to pick the env file.
 
 The parts are data (careerlib.py builds them). templates/career-parts.json holds the defaults; the person's own
@@ -160,6 +172,7 @@ def option(name):
 
 env_arg, out, set_to, old_arg = option("--env"), option("--out"), option("--set"), option("--old")
 job_arg, limit_arg, steps_arg = option("--job"), option("--limit"), option("--steps")
+until_arg = option("--until")  # scope --until: an earlier period (0.118.0)
 source_arg = option("--source")
 new_key, apply_arg = "--new-key" in args, "--apply" in args
 args = [a for a in args if a not in ("--new-key", "--apply")]
@@ -192,11 +205,15 @@ if len(args) == 2 and args[0] == "pay":
     figure = next((v for k, v in table.items() if jsenv.plain(k) == jsenv.plain(args[1])), "")
     print(figure or f"no figure for {args[1]}: work it out from the pay rule, then --set it")
     sys.exit(0)
+if until_arg is not None and (not args or args[0] != "scope" or set_to is None):
+    sys.exit("--until goes with scope --set: career_view.py scope --until <YYYY-MM-DD> --set <key>=<a,b> ...")
 if args and args[0] == "scope":
     # The scope a person states reaches the scripts only through these two keys (seen 20 Nov: never written, so 89 of
     # 103 postings of one run were out of scope).
+    import datetime
     import recordlib
-    SCOPE_KEYS = ("remote_regions", "any_mode_places")
+    import trackerlib as tl
+    SCOPE_KEYS = tl.SCOPE_KEYS
     env = jsenv.load(env_arg, __file__)
     path = env.path("MASTER_RECORD")
     if not os.path.isfile(path):
@@ -213,6 +230,32 @@ if args and args[0] == "scope":
     careerlib.schema_of(record)  # the scope is the same key in both shapes; another shape ends here
     pairs = [set_to] + args[1:] if set_to is not None else []
     prefs = record.setdefault("preferences", {})
+    if until_arg is not None:
+        # An earlier period (0.118.0): its own keys beside its last day; the current scope stays as it is.
+        given = dict(p.split("=", 1) for p in pairs if "=" in p)
+        if len(given) != len(pairs) or set(given) - set(tl.PERIOD_KEYS):
+            sys.exit("scope --until <day> --set takes " + " ".join(k + "=<a,b>" for k in tl.PERIOD_KEYS))
+        values = {k: [v.strip() for v in given[k].split(",") if v.strip()] for k in tl.PERIOD_KEYS if k in given}
+        if not all(values.values()):
+            sys.exit(f"scope --until: {next(k for k, v in values.items() if not v)} is empty: a key the period lacks "
+                     "is the current scope's; nothing written")
+        if not tl.is_day(until_arg) or until_arg >= datetime.date.today().isoformat():
+            sys.exit(f"scope --until: {until_arg} is no day before today (YYYY-MM-DD, the period's last day in "
+                     "force); nothing written")
+        if isinstance(prefs.get("locations"), list):
+            prefs["locations"] = {"places": prefs["locations"]}  # as --set keeps an older record's list
+        scope = prefs.setdefault("locations", {}).setdefault("search_scope", {})
+        held = scope.get("periods", [])
+        faults = tl.scope_periods({"periods": held + [{"until": until_arg, **values}]})[1] \
+            if isinstance(held, list) else tl.scope_periods(scope)[1]
+        if faults:
+            sys.exit(f"{faults[0]}; nothing written")
+        scope["periods"] = sorted(held + [{"until": until_arg, **values}], key=lambda x: str(x.get("until")))
+        recordlib.save(env, "career", record, base, "career_view.py", ["preferences"])
+        names = {"any_mode_places": "places", "remote_regions": "remote regions", "not_places": "not places"}
+        print(f"scope period added: until {until_arg}, "
+              + "; ".join(f"{names[k]} {', '.join(v)}" for k, v in values.items()))
+        sys.exit(0)
     if pairs:
         given = dict(p.split("=", 1) for p in pairs if "=" in p)
         if len(given) != len(pairs) or set(given) - set(SCOPE_KEYS):
@@ -237,6 +280,13 @@ if args and args[0] == "scope":
     for key in SCOPE_KEYS:
         print(f"{key}: " + (", ".join(scope[key]) if scope.get(key) else f"not set ({fallback[key]} in job-search.env "
                                                                           "counts)"))
+    periods, faults = tl.scope_periods(scope)
+    for period in periods:
+        print(f"period until {period['until']}: " + ("; ".join(f"{k} {', '.join(map(str, period[k]))}"
+                                                                for k in tl.PERIOD_KEYS if period.get(k))
+                                                     or "the current scope's"))
+    for fault in faults:
+        print(fault)
     sys.exit(0)
 if args == ["cvs"]:
     from build_cv import cv_person, pdf_name, version_files

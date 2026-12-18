@@ -3,7 +3,7 @@
 
     python -I tests/tab_cases.py <scripts folder> <empty work folder> <case> [old|new]
 
-cases: hook, check, faults. Exit 1 and one line per fault.
+cases: hook, post, check, faults. Exit 1 and one line per fault.
 """
 import datetime
 import json
@@ -138,6 +138,69 @@ def hook_case():
     return bad
 
 
+# --- post (0.119.1): a tab opened with no tab id in the call gets its row after it, the id from the result --------
+def after(tool, given, result, cwd, session="s1"):
+    raw = json.loads(call(tool, given, cwd, session))
+    return json.dumps(dict(raw, hook_event_name="PostToolUse", tool_response=result))
+
+
+def post_case():
+    bad = []
+    home = tc.home_of([("Acme", tc.job("J1"))])
+    text = lambda said: [{"type": "text", "text": said}]  # noqa: E731 - an MCP result's content blocks
+    calls = [
+        ("a navigate in a new tab, the id in 'Opened in tab N'", after("navigate", {
+            "url": "https://acme.example/jobs/41?ref=x", "newTab": True},
+            text("Navigated to https://acme.example/jobs/41?tab=2. Opened in tab 41"), home)),
+        ("a navigate with no tab, the id in 'Executed on tabId: N'", after("navigate", {
+            "url": "https://acme.example/jobs/42"}, {"content": text("Executed on tabId: 42")}, home)),
+        ("a new blank tab", after("tabs_create_mcp", {}, text("Created a new tab. Tab ID: 43"), home)),
+        ("a batch: a navigate in a new tab and a click", after("browser_batch", {"actions": [
+            {"name": "navigate", "input": {"url": "https://beta.example/b", "newTab": True}},
+            {"name": "computer", "input": {"action": "left_click"}}]},
+            text("navigate: Opened in tab 44\ncomputer: Executed on tabId: 44"), home)),
+        ("a navigate that named its tab (its row was written before the call)", after("navigate", {
+            "url": "https://acme.example/jobs/45", "tabId": 45}, text("Executed on tabId: 45"), home)),
+        ("a result that names no tab", after("navigate", {"url": "https://acme.example/n", "newTab": True},
+                                             text("Navigation failed"), home)),
+        ("a batch: two new tabs and a current-tab navigate on no one tab", after("browser_batch", {"actions": [
+            {"name": "tabs_create_mcp", "input": {}}, {"name": "tabs_create_mcp", "input": {}},
+            {"name": "navigate", "input": {"url": "https://acme.example/m"}}]},
+            text("Opened in tab 46 / Opened in tab 47 / Executed on tabId: 46 / Executed on tabId: 47"), home)),
+        ("a batch: a new tab that failed beside a click on tab 12", after("browser_batch", {"actions": [
+            {"name": "computer", "input": {"action": "left_click", "tabId": 12}},
+            {"name": "navigate", "input": {"url": "https://acme.example/f", "newTab": True}}]},
+            text("computer: Executed on tabId: 12\nnavigate: Navigation failed"), home)),
+        ("an id in an image's data and in an address", after("navigate", {
+            "url": "https://acme.example/jobs/50", "newTab": True},
+            [{"type": "image", "data": "iVBOR+Tab ID: 99/"},
+             {"type": "text", "text": "Navigated to https://acme.example/x?tabId=98. Opened in tab 50"}], home)),
+        ("a result that cannot be read", '{"hook_event_name": "PostToolUse", "tool_name": '
+         '"mcp__claude-in-chrome__tabs_create_mcp", "tool_input": {}, "tool_response": "Tab ID: 48"')]
+    for name, raw in calls:
+        code, said = hook(raw, home)
+        if code or said:
+            bad.append(f"{name}: exit {code}, said {said[:160]!r}")
+    got = [(r.get("tool"), r.get("tab"), r.get("url")) for r in ledger(home)]
+    want = [("navigate", "41", "https://acme.example/jobs/41"), ("navigate", "42", "https://acme.example/jobs/42"),
+            ("tabs_create_mcp", "43", ""), ("navigate", "44", "https://beta.example/b"),
+            ("tabs_create_mcp", "46", ""), ("tabs_create_mcp", "47", ""),
+            ("navigate", "50", "https://acme.example/jobs/50")]
+    if got != want:
+        bad.append(f"the ledger: {got}")
+    # run.py tabs: a created tab never navigated is left open, with no address; a close ends it.
+    code, out = run(home, "run.py", "tabs", "all")
+    left = [ln for ln in out if ln.startswith("check: tab left open:")]
+    if code or len(left) != 7 or LEFT.format("43", "(no address)") not in out \
+            or out[-1] != "tabs: 7 left open, 0 held, 0 closed":
+        bad.append(f"run.py tabs: exit {code}, {out}")
+    hook(call("tabs_close_mcp", {"tabId": 43}, home), home)
+    code, out = run(home, "run.py", "tabs", "all")
+    if code or out[-1:] != ["tabs: 6 left open, 0 held, 1 closed"]:
+        bad.append(f"run.py tabs after the close: exit {code}, {out}")
+    return bad
+
+
 # --- check: a tab closed, held by an open to-do's or task item's page, or left open: one line each left open -------
 def write_ledger(home, rows, extra=""):
     with open(os.path.join(home, "apply", "tabs.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
@@ -235,7 +298,7 @@ def faults_case():
     return bad
 
 
-CASES = {"hook": hook_case, "check": check_case, "faults": faults_case}
+CASES = {"hook": hook_case, "post": post_case, "check": check_case, "faults": faults_case}
 
 if __name__ == "__main__":
     shutil.rmtree(os.path.join(oc.WORK, "h"), ignore_errors=True)

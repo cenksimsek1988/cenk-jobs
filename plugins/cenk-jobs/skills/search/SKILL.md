@@ -52,7 +52,9 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    - The scope: `preferences.locations.search_scope` in the master record; its `remote_regions` stands for
      `REMOTE_REGIONS` and its `any_mode_places` for `PLACES`, each when present. A scope the person states is written
      in the same turn, after their yes: `career_view.py scope --set remote_regions=Germany,EU,Worldwide
-     any_mode_places=Springfield`.
+     any_mode_places=Springfield`. A scope the person had before is an earlier period, its last day given (0.118.0):
+     `career_view.py scope --until 2026-11-16 --set any_mode_places=Rome,Milan`; a recorded job is judged by the
+     scope of its found date, a new posting by today's.
    - A blocked source stops only itself: a `HELD <source>` line, or LinkedIn blocked in Chrome, is told to the
      person at once in the chat and asked on the Questions page (`../../references/sites/linkedin-search.md`,
      "Blocked"); the other sources go on. `searches.py due` names a held source until `release`.
@@ -125,7 +127,10 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    The funnel, `workflows/screen-and-prepare.js`, by its run script: `workflow_args.py --search
    <outDir>/search.json --lookup <outDir>/lookup.json --script <outDir>/run.js`, then the Workflow tool with
    `scriptPath` `<outDir>/run.js` (the args written in; it leaves out each excluded employer and names it; one jobs
-   file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). The funnel: the
+   file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). With
+   `FITSCORE_GATE=on` (0.119.2), a posting `fitscore.py` puts in skip, every must row named, goes to no model stage
+   and the sync records it skipped, `(fitscore gate)` in its note; the line goes into the run report as printed:
+   `left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings`. The funnel: the
    model stages b-model, c-model and d (RULES.md, "The fit check"), then the fit check and the cheap employer check
    (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
    employer check only for one with `screen: true`; then the form answers, the letter and the review. Then
