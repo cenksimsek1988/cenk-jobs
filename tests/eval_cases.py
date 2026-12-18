@@ -526,6 +526,138 @@ def stores():
             for stage in ("interviewing", "approved", "pending")] == ["other", "accepted", "waiting"]
 
 
+def stored(job_id, grade, gaps, reqs, title="Backend Developer", **more):
+    """A made-up job sent 60 days ago (no answer by now, unless a step or an outcome is added) with a stored fit that
+    names its gaps and requirements. A gap is (kind, closest): closest "none" makes a domain gap two kinds."""
+    return job(job_id, title, "submitted", prep={
+        "grade": grade, "requirements": [{"text": t, "place": p, "level": lv} for t, p, lv in reqs],
+        "gaps": [{"kind": k, "what": k, "closest": c} for k, c in gaps]}, **more)
+
+
+def bench():
+    """fitbench.py run (0.111.0): the fits graded by replay or the stored grades, against what came of them
+    (hiring.py: an archived job, a step only as a step folder, a withdrawal before any step); the outlier rules O1 to
+    O5, each taking its job out of every outcome measure; the targets with their intervals; a fit from before the gap
+    kinds left out of replay, in the stored scorer; regrades.jsonl's grade for a job no fit check graded; a fit
+    settings copy changes the grades; the folds split the jobs by id; nothing written; a wrong call refused. Folds of
+    the ids: A2 C1 Q1 0, A3 F1 E1 P1 1, A1 W1 S1 U1 2, R1 D1 G1 3, R2 H1 V1 4."""
+    java, go = ("Java", "title", "hands_on"), ("Go", "must", "absent")
+    stack, two = [("stack", "")], [java, go]
+    old = stored("P1", "high", [], [java])
+    del old["prep"]["gaps"]  # a fit from before 0.46.0: never replayed; the stored scorer reads its grade
+    rows = [stored("A1", "high", [], [java, ("Kafka", "must", "hands_on")]),  # a call, then rejected; archived
+            stored("A2", "normal", stack, two),  # a call
+            stored("A3", "long-shot", [("stack", ""), ("domain", "logistics")], two + [("Rust", "must", "absent")]),
+            stored("F1", "high", [], [java]),  # an interview only as a step folder
+            stored("R1", "high", [], [java]),  # rejected 50 days after it was sent; archived
+            stored("R2", "weak", [("stack", ""), ("domain", "none")], [("Java", "title", "adjacent"), go]),
+            stored("H1", "high", stack, [java]),  # graded before a rule changed: normal today; no answer
+            stored("D1", "normal", stack, two),  # no answer
+            stored("C1", "normal", stack, two),  # closed: O1
+            stored("Q1", "high", [], [java]),  # rejected the day after it was sent: O2
+            stored("V1", "normal", stack, two),  # rejected for a visa: O3
+            stored("E1", "high", [], [java], history=[{"date": DAY(50), "status": "submitted",
+                                                       "posting_title": "Data Engineer"}]),  # another role: O4
+            stored("W1", "normal", stack, two),  # withdrawn before any step
+            stored("G1", "normal", stack, [("Go", "title", "absent"), java], title="Golang Engineer"),  # O5
+            job("S1", "Backend Developer", "skipped", reason="fit-hard", date=DAY(3),
+                history=[{"date": DAY(3), "status": "skipped", "note": "fit: a hard gap"}],
+                prep={"action": "skip", "read": "full", "grade": "skip", "gaps": [{"kind": "domain", "hard": True}]}),
+            old, job("U1", "Backend Developer", "submitted")]  # U1: no fit check; regrades.jsonl's normal
+    home = home_of([("Acme", row) for row in rows])
+    for pid, name in (("A1", "Screening call"), ("A2", "Screening call"), ("A3", "Screening call"),
+                      ("G1", "Screening call"), ("U1", "Online test")):
+        ok(home, "track.py", "step", pid, "add", f"name={name}", f"date={DAY(50)}")
+    for pid, kind, when, more in (("A1", "rejected", 40, ()), ("R1", "rejected", 10, ()), ("R2", "rejected", 10, ()),
+                                  ("C1", "closed", 30, ()), ("Q1", "rejected", 59, ()),
+                                  ("V1", "rejected", 20, ("reason=We cannot sponsor a visa",)),
+                                  ("W1", "withdrawn", 30, ())):
+        ok(home, "track.py", "outcome", pid, kind, DAY(when), *more)
+    folder = "job-applications/approved/F1 Acme - Backend Developer"
+    write(home, f"{folder}/overview.md", "# F1\n\n- **Job id:** F1\n")
+    os.makedirs(os.path.join(home, *folder.split("/"), "01 2026-11-20 Technical interview"))
+    write(home, "apply/regrades.jsonl", json.dumps({"id": "U1", "grade": "normal", "run": 1}) + "\n{cut\n")
+    if oc.LAYOUT == "new":
+        for pid in ("A1", "R1"):
+            ok(home, "track.py", "todo", pid, "done", "all")
+        out = ok(home, "records.py", "archive")
+        assert out.startswith("archive: 8 job(s) moved (A1, C1, Q1, R1, R2, S1, V1, W1)"), out
+    before = tree(home)
+    out = ok(home, "fitbench.py", "run", "--folds", "all").splitlines()
+    rules = "outliers (rules fixed 18 Dec 2026): O1 closed {}, O2 auto-reject {}, O3 rejected not for fit {}, O4 " \
+            "another role {}, O5 accepted though a clear mismatch {}"
+    head = "grade | jobs | answered | accepted | no answer | rate (outliers out)"
+    high = "target high: 2 accepted of 3 answered, 67% (95% 21-94%), 20% wanted: met beyond chance"
+    assert out == [
+        "fitbench replay, folds all: 14 jobs with a stored fit; answered 9 (accepted 5), withdrawn 1, closed 1, no "
+        "answer 2, waiting 0", rules.format(1, 1, 1, 1, 0),
+        "the stored grade again 12 of 14, alpha 0.901", "stored high: high 4, normal 1",
+        "stored normal: normal 5, long-shot 1", "stored long-shot: long-shot 1", "stored weak: weak 1",
+        "stored skip: skip 1", head,
+        # C1, Q1, V1 out (O1-O3), E1 no row (O4): high A1 F1 (accepted) R1; normal A2 (accepted) H1 D1 (no answer)
+        # W1 (withdrawn); long-shot A3 G1 (accepted); weak R2
+        "high | 3 | 3 | 2 | 0 | 67%", "normal | 4 | 1 | 1 | 2 | 100%", "long-shot | 2 | 2 | 2 | 0 | 100%",
+        "weak | 1 | 1 | 0 | 0 | 0%", "skip | 1 | 0 | 0 | 0 | -",
+        "trend over the grades: z 0.53, p 0.3 (7); no answer as rejected: z 0.37, p 0.35 (9)",
+        "guard: accepted below normal 2 of 5 (stored grades 1)",
+        "AUC of the score, accepted against rejected: 0.60 (95% 0.12-1.00); no answer as rejected: 0.47 (95% "
+        "0.07-0.88)",
+        high, "target normal: 1 accepted of 1 answered, 100% (95% 21-100%), 10% wanted: met beyond chance",
+        "target high/normal: 0.67 (95% 0.30-1.48), 1.5 wanted: missed",  # Katz: 0.67 times e to the -0.80, 0.80
+        "target guard: accepted below normal 2 of 5, none wanted: missed",
+        # (grade, depth): (4,2) (4,3) (4,0) (3,2) (2,2) (2,2) (1,0): 8 concordant, 3 discordant, ties 3 and 6
+        "depth against the grade: tau-b 0.32, p 0.26 (7 answered)"], out
+    out = ok(home, "fitbench.py", "run").splitlines()
+    assert out[:2] == ["fitbench replay, folds 1-4: 11 jobs with a stored fit; answered 7 (accepted 4), withdrawn 1, "
+                       "closed 0, no answer 2, waiting 0", rules.format(0, 0, 1, 1, 0)], out
+    out = ok(home, "fitbench.py", "run", "--folds", "0").splitlines()
+    assert out[:2] == ["fitbench replay, folds 0: 3 jobs with a stored fit; answered 2 (accepted 1), withdrawn 0, "
+                       "closed 1, no answer 0, waiting 0", rules.format(1, 1, 0, 0, 0)] and \
+        out[5:7] == [head, "normal | 1 | 1 | 1 | 0 | 100%"], out
+    out = ok(home, "fitbench.py", "run", "--scorer", "stored", "--folds", "all").splitlines()
+    assert out[:8] == [  # P1 (no gap kinds) and U1 (regrades.jsonl) too; no line of the stored grade again
+        "fitbench stored, folds all: 16 jobs with a fit check's grade; answered 10 (accepted 6), withdrawn 1, closed "
+        "1, no answer 3, waiting 0", rules.format(1, 1, 1, 1, 0), head,
+        "high | 5 | 3 | 2 | 2 | 67%", "normal | 5 | 3 | 3 | 1 | 100%", "long-shot | 1 | 1 | 1 | 0 | 100%",
+        "weak | 1 | 1 | 0 | 0 | 0%", "skip | 1 | 0 | 0 | 0 | -"], out
+    assert "guard: accepted below normal 1 of 6 (stored grades 1)" in out and \
+        "target normal: 3 accepted of 3 answered, 100% (95% 44-100%), 10% wanted: met beyond chance" in out and \
+        out[-1] == "regrades.jsonl: 1 unreadable lines left out", out
+    copy = write(home, "fit-copy.json", {"work_languages": ["Java"]})  # G1, a Go role though accepted: O5
+    out = ok(home, "fitbench.py", "run", "--folds", "all", "--settings", copy).splitlines()
+    assert out[1] == rules.format(1, 1, 1, 1, 1) and "guard: accepted below normal 1 of 4 (stored grades 1)" in out \
+        and out[-4:] == [high.replace("high:", "high (O5 off):"),
+                         "target normal (O5 off): 1 accepted of 1 answered, 100% (95% 21-100%), 10% wanted: met "
+                         "beyond chance", "target high/normal (O5 off): 0.67 (95% 0.30-1.48), 1.5 wanted: missed",
+                         "target guard (O5 off): accepted below normal 2 of 5, none wanted: missed"], out
+    write(home, "fit-copy.json", {"soft": ["missing_must_have", "pay_below", "seniority", "domain", "scope",
+                                           "relocation"]})  # a stack gap made hard: a skip
+    out = ok(home, "fitbench.py", "run", "--folds", "all", "--settings", copy).splitlines()
+    assert out[2:4] == ["the stored grade again 5 of 14, alpha 0.370", "stored high: high 4, skip 1"] and \
+        "guard: accepted below normal 3 of 5 (stored grades 1)" in out, out
+    os.remove(copy)
+    assert tree(home) == before, "fitbench.py wrote"
+    for bad in (("run", "--folds", "5"), ("run", "--folds", "3-1"), ("run", "--scorer", "model"),
+                ("run", "--settings", os.path.join(home, "none.json")), ("walk",), ("run", "x"), ("run", "--folds")):
+        refused(home, "fitbench.py", *bad)
+    import collections
+    import contextlib
+    import io
+    import fitbench  # a row the bench cannot read is counted by its kind (a stage, an error's type), never shown
+    with contextlib.redirect_stdout(io.StringIO()) as got:
+        fitbench.report("replay", "all", [], collections.Counter({"unknown stage": 1, "TypeError": 2}), 0)
+    assert got.getvalue().splitlines()[-1] == "rows of another shape: 3 (TypeError 2, unknown stage 1)", got.getvalue()
+    real = fitbench.replay  # a fault on every row: each counted, the run ends 0 with its lines
+    fitbench.replay = lambda prep, settings: (_ for _ in ()).throw(TypeError("made-up"))
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as got:
+            fitbench.run(oc.env_of(home), "replay", None, "all", DAY(0))
+    finally:
+        fitbench.replay = real
+    assert got.getvalue().splitlines()[1:] == [rules.format(0, 0, 0, 1, 0),
+                                               "rows of another shape: 14 (TypeError 14)"], got.getvalue()
+
+
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
     globals()[oc.CASE]()

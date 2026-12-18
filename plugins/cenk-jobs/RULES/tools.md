@@ -101,6 +101,13 @@ folder>/job-search.env"`.
   first; their grades since, from `regrades.jsonl`).
   Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the grades: z 2.10, p 0.018 (answered
   30)`.
+- `fitbench.py`: read only, no token: the fit check's bench. run [--scorer replay|stored] [--settings <file>]
+  [--folds 1-4|0|all] (replay: the stored fits that name their gaps, graded again under the fit settings or a copy's;
+  stored: the fit check's grades, an ungraded job's from `regrades.jsonl`; against what came of them through
+  `hiring.py`, after the outlier rules O1 to O5, fixed before any number was read: per grade, the trend, the guard of
+  accepted jobs below normal, the score's AUC, the targets with their 95% intervals and how far each answered job
+  went; fold 0, a fifth of the jobs by id, held out and read once a release; 0.111.0). Example: `target high: 3
+  accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond chance`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.

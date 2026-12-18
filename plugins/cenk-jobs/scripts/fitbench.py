@@ -1,0 +1,353 @@
+"""The fit check's bench, token-free (0.111.0): the fits graded by a scorer and measured against the stored grades
+and against what came of the applications (hiring.py: live and archived jobs, the steps of PIPELINE and of the step
+folders), with the targets (high and normal acceptance rates, no accepted job below normal). It reads only, writes
+nothing and calls no model.
+
+python -I fitbench.py run [--scorer replay|stored] [--settings <fit settings file>] [--folds 1-4|0|all]
+    The jobs in the folds asked (a job's fold: the first 8 hex digits of its id's sha1, mod 5; fold 0 is held out:
+    read once a release; default 1-4), graded by the scorer. replay: the jobs whose stored fit names its gaps (a fit
+    check from 0.46.0 on), choices.regraded on the stored requirements and gaps under the fit settings (a copy's with
+    --settings), every grade kept: a change of weights, soft kinds or bands judged with no token. stored: the fit
+    check's own grade, the stored one or, for a job with none, the last of regrades.jsonl (evaluate.py ungraded's
+    sample, graded on the person's yes). Then, counts only:
+    the outlier rules' counts (OUTLIERS: fixed before any number was read; a job they take out is out of every
+    outcome measure); the stored grade again on N of M with Krippendorff's ordinal alpha (high > normal > long-shot >
+    weak > skip), and per stored grade the scorer's; per scorer grade its jobs, answered (accepted + rejected),
+    accepted, no answer and the rate; the trend over the grades (Cochran-Armitage), with no answer counted as
+    rejected after it; the guard: the accepted jobs the scorer grades below normal, and the stored grades' count; the
+    score's AUC, accepted against rejected (Hanley and McNeil's 95% interval); the targets, each with its count and
+    95% interval (Wilson; a ratio's by Katz), met or missed, and met beyond chance only when the interval clears it;
+    the depth (how far each answered application went) against the grade, Kendall's tau-b with a permutation p; the
+    targets again with O5 off when O5 took a job out. No-answer jobs are left out of the rates.
+    Withdrawn (the person's no before any step) and closed jobs are in no rate.
+    Example: fitbench replay, folds 1-4: 300 jobs with a stored fit; answered 40 (accepted 6), withdrawn 2, closed 3,
+    no answer 30, waiting 5; target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond
+    chance
+Add --env <job-search.env> anywhere to pick the env file.
+"""
+import collections
+import datetime
+import hashlib
+import math
+import os
+import random
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import choices  # noqa: E402
+import cli  # noqa: E402
+import evaluate  # noqa: E402
+import hiring  # noqa: E402
+import jobstore  # noqa: E402
+import jsenv  # noqa: E402
+import searchterms as stt  # noqa: E402
+import trackerlib as tl  # noqa: E402
+
+ORDER = ("high", "normal", "long-shot", "weak", "skip")  # best first; alpha's ranks are evaluate.RANKS
+GOOD = ("high", "normal")
+LEVEL = {g: len(ORDER) - 1 - i for i, g in enumerate(ORDER)}  # high 4 ... skip 0, for tau-b
+SCORERS = ("replay", "stored")
+FOLDS = 5
+# The targets (18 Dec 2026): the acceptance rate of high at least 20%, of normal at least 10%, high at least
+# 1.5 times normal; no accepted job graded below normal.
+TARGETS = {"high": 0.20, "normal": 0.10, "ratio": 1.5}
+# The outlier rules, fixed 18 Dec 2026 before any number on a person's records was read (never a job picked by
+# hand; never by its grade, score or stored fit), applied in this order:
+# O1 closed: the role closed or was filled (track.py outcome closed), with no step: no answer about fit.
+# O2 auto-reject: rejected with no step at most AUTO_DAYS after it was sent: no person read it.
+# O3 rejected not for fit: rejected with no step, the reason naming a place, eligibility, a permit, a visa,
+#    relocation or pay (NOT_FIT).
+# O4 another role: a sent job whose real role is recorded (track.py role): its posting's fit is in its history,
+#    so it is never a row; counted on its own.
+# O5 accepted though a clear mismatch: accepted, its title naming only main languages or platforms the record
+#    shows no work use of (choices.other_language on the title alone; off without work_languages).
+OUTLIERS = ("O1 closed", "O2 auto-reject", "O3 rejected not for fit", "O4 another role",
+            "O5 accepted though a clear mismatch")
+AUTO_DAYS = 1
+NOT_FIT = re.compile(r"\b(?:locat\w*|relocat\w*|countr\w*|based in|on ?site|hybrid|time ?zones?|eligib\w*|permits?|"
+                     r"visas?|sponsor\w*|right to work|citizen\w*|residen\w*|salary|salaries|pay|compensation|"
+                     r"budget)\b")
+PERMUTATIONS = 2000
+
+
+def fold(job_id):
+    """A job's fold, 0 to 4, by its id alone, so a new job never moves another. Example: fold("J1") -> 1."""
+    return int(hashlib.sha1(str(job_id).encode("utf-8")).hexdigest()[:8], 16) % FOLDS
+
+
+def folds_of(spec):
+    """The folds a --folds value names: "1-4", "0", "2", "all". Example: "1-4" -> {1, 2, 3, 4}."""
+    if spec == "all":
+        return set(range(FOLDS))
+    m = re.fullmatch(r"([0-4])(?:-([0-4]))?", spec)
+    if not m or (m.group(2) and int(m.group(2)) < int(m.group(1))):
+        sys.exit(f"--folds takes 1-4, 0, all or a fold 0 to 4, not {spec}")
+    return set(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1))
+
+
+def replay(prep, settings):
+    """A stored fit graded again under the settings, every grade kept (tune.py's way): ORDER's grade, or None for a
+    fit that is unread (no posting text was read: nothing to compare)."""
+    out = choices.regraded(prep, "normal", settings, 999, 999)
+    if out.get("grade") == "unread":
+        return None
+    return (out.get("grade") or "skip") if out.get("action") == "apply" else "skip"
+
+
+def day(value):
+    try:
+        return datetime.date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def outlier(job, entry, came, settings):
+    """The first outlier rule (OUTLIERS) a sent job meets, "" for none. came: its hiring.py label (a rejected or closed
+    job has no step). Example: rejected the day after it was sent -> "O2 auto-reject"."""
+    entry = entry or {}
+    if came == "closed":
+        return OUTLIERS[0]
+    if came == "rejected":
+        sent, said = day(job.get("applied")), day(entry.get("date"))
+        if sent and said and 0 <= (said - sent).days <= AUTO_DAYS:
+            return OUTLIERS[1]
+        if NOT_FIT.search(jsenv.plain(entry.get("reason") or "")):
+            return OUTLIERS[2]
+    if came == "accepted" and choices.other_language({"title": job.get("title") or ""}, settings):
+        return OUTLIERS[4]
+    return ""
+
+
+def another_role(job):
+    """True for a job whose real role is recorded (track.py role: its history row holds the posting's title)."""
+    return any(isinstance(h, dict) and "posting_title" in h for h in job.get("history") or [])
+
+
+def auc(pos, neg):
+    """(AUC, low, high) of scores, pos against neg (Mann-Whitney, a tie a half), the 95% interval by Hanley and McNeil
+    (1982), clipped to 0-1; None when either side is empty. Example: auc([3, 2], [1, 2]) -> 0.875."""
+    if not pos or not neg:
+        return None
+    a = sum(1.0 if p > n else 0.5 if p == n else 0.0 for p in pos for n in neg) / (len(pos) * len(neg))
+    q1, q2 = a / (2 - a), 2 * a * a / (1 + a)
+    se = math.sqrt(max(0.0, a * (1 - a) + (len(pos) - 1) * (q1 - a * a) + (len(neg) - 1) * (q2 - a * a))
+                   / (len(pos) * len(neg)))
+    return a, max(0.0, a - 1.96 * se), min(1.0, a + 1.96 * se)
+
+
+def wilson(k, n):
+    """The 95% interval of a rate k of n (Wilson's score interval), None for n 0. Example: wilson(3, 10) -> (0.108,
+    0.603)."""
+    if not n:
+        return None
+    z, p = 1.96, k / n
+    mid, half = (p + z * z / (2 * n)) / (1 + z * z / n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (
+        1 + z * z / n)
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
+def ratio(a, n1, b, n2):
+    """(a/n1) / (b/n2) with its 95% interval (Katz's log method; a count of 0 takes a half on both sides), None when
+    a side has no answered job or b is 0 with a 0. Example: ratio(3, 10, 2, 20) -> (3.0, 0.59, 15.2)."""
+    if not n1 or not n2 or (not a and not b):
+        return None
+    if not a or not b:
+        a, b, n1, n2 = a + 0.5, b + 0.5, n1 + 0.5, n2 + 0.5
+    value = (a / n1) / (b / n2)
+    se = math.sqrt(max(0.0, 1 / a - 1 / n1 + 1 / b - 1 / n2))
+    return value, value * math.exp(-1.96 * se), value * math.exp(1.96 * se)
+
+
+def tau_b(xs, ys):
+    """Kendall's tau-b of two lists, None when either is all one value. Example: tau_b([1, 2, 3], [1, 3, 2]) ->
+    0.333."""
+    conc = disc = tied_x = tied_y = 0
+    for i in range(len(xs)):
+        for j in range(i + 1, len(xs)):
+            dx, dy = xs[i] - xs[j], ys[i] - ys[j]
+            if dx == 0 and dy == 0:
+                continue
+            if dx == 0:
+                tied_x += 1
+            elif dy == 0:
+                tied_y += 1
+            elif dx * dy > 0:
+                conc += 1
+            else:
+                disc += 1
+    scale = math.sqrt((conc + disc + tied_x) * (conc + disc + tied_y))
+    return (conc - disc) / scale if scale else None
+
+
+def tau_test(xs, ys):
+    """(tau-b, one-sided p that a better grade goes further) by PERMUTATIONS shuffles of ys with a fixed seed, so two
+    runs on the same records print the same p, in whatever order the store gives them (the pairs are sorted first);
+    None when tau-b is."""
+    got = tau_b(xs, ys)
+    if got is None:
+        return None
+    xs, ys = zip(*sorted(zip(xs, ys)))
+    rng, ys, hits = random.Random(20261218), list(ys), 0
+    for _ in range(PERMUTATIONS):
+        rng.shuffle(ys)
+        hits += (tau_b(xs, ys) or 0.0) >= got - 1e-12
+    return got, (1 + hits) / (1 + PERMUTATIONS)
+
+
+def run(env, scorer, settings_path, spec, today):
+    settings = choices.fit_settings(env, settings_path)
+    folds, st = folds_of(spec), jobstore.open(env)
+    pipeline, rows, odd, roles, scanned = st.pipeline("all"), [], collections.Counter(), 0, {}
+    later, bad, problem = evaluate.regrades(env) if scorer == "stored" else ({}, 0, "")
+    # rows: (stored grade, scorer grade, score, what came of it, depth, outlier rule)
+    for job in st.jobs("all"):
+        try:
+            if fold(job.get("id")) not in folds:
+                continue
+            came = hiring.of(env, st.layout, job, pipeline, today, scanned)
+            if came is not None and came.label == "other":  # a stage the records do not know
+                odd["unknown stage"] += 1
+                continue
+            if came is not None and another_role(job):
+                roles += 1
+                continue
+            prep = st.held_prep(job, True) or {}
+            if scorer == "stored":
+                was = stt.outcome(job, prep) or later.get(str(job.get("id")))
+                now = was if was in ORDER else None
+            else:
+                was = stt.outcome(job, prep) if isinstance(prep.get("gaps"), list) else None
+                now = replay(prep, settings) if was in ORDER else None
+            if now is None:
+                continue
+            entry = tl.pipeline_entry(pipeline, job.get("id")) if came else {}
+            label = came.label if came else ""
+            rule = outlier(job, entry, label, settings) if came else ""
+            score = choices.score(prep, settings) if isinstance(prep.get("gaps"), list) else None
+            rows.append((was, now, score, label, came.depth if came else 0, rule))
+        except (AttributeError, TypeError, ValueError) as fault:  # counted by its kind, never shown: a fault in
+            odd[type(fault).__name__] += 1  # the code reads as a kind no record gives (fault: problem is the file's)
+    report(scorer, spec, rows, odd, roles)
+    if scanned.get("unreadable"):
+        print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
+    if problem:
+        print(f"{evaluate.REGRADES}: not readable ({problem}): grades since left out")
+    if bad:
+        print(f"{evaluate.REGRADES}: {bad} unreadable lines left out")
+
+
+def targets(rows, label):
+    """The target lines of rows with no outlier, or with O5 off (label)."""
+    per = {g: collections.Counter(r[3] for r in rows if r[1] == g) for g in GOOD}
+    took = {}
+    for g in GOOD:
+        k, n = per[g]["accepted"], per[g]["accepted"] + per[g]["rejected"]
+        took[g] = (k, n)
+        if not n:
+            print(f"target {g}{label}: untested (0 answered)")
+            continue
+        low, high = wilson(k, n)
+        met = k / n >= TARGETS[g]
+        print(f"target {g}{label}: {k} accepted of {n} answered, {100 * k / n:.0f}% (95% {100 * low:.0f}-"
+              f"{100 * high:.0f}%), {100 * TARGETS[g]:.0f}% wanted: "
+              + ("met beyond chance" if low >= TARGETS[g] else "met, not beyond chance" if met else "missed"))
+    got = ratio(*took["high"], *took["normal"])
+    if got is None:
+        print(f"target high/normal{label}: untested")
+    else:
+        value, low, high = got
+        print(f"target high/normal{label}: {value:.2f} (95% {low:.2f}-{high:.2f}), {TARGETS['ratio']} wanted: "
+              + ("met beyond chance" if low >= TARGETS["ratio"] else "met, not beyond chance"
+                 if value >= TARGETS["ratio"] else "missed"))
+    accepted = [r for r in rows if r[3] == "accepted"]
+    below = sum(r[1] not in GOOD for r in accepted)
+    print(f"target guard{label}: accepted below normal {below} of {len(accepted)}, none wanted: "
+          + ("met" if not below else "missed"))
+
+
+def report(scorer, spec, rows, odd, roles):
+    came = collections.Counter(r[3] for r in rows)
+    print(f"fitbench {scorer}, folds {spec}: {len(rows)} jobs with " + ("a stored fit" if scorer == "replay" else
+                                                                     "a fit check's grade") + "; answered "
+          f"{came['accepted'] + came['rejected']} (accepted {came['accepted']}), withdrawn {came['withdrawn']}, "
+          f"closed {came['closed']}, no answer {came['no answer']}, waiting {came['waiting']}")
+    rules = collections.Counter(r[5] for r in rows)
+    rules[OUTLIERS[3]] = roles
+    print("outliers (rules fixed 18 Dec 2026): " + ", ".join(f"{name} {rules[name]}" for name in OUTLIERS))
+    if odd:  # before any measure: a run whose every row failed still says so
+        print(f"rows of another shape: {sum(odd.values())} ("
+              + ", ".join(f"{kind} {n}" for kind, n in sorted(odd.items())) + ")")
+    if not rows:
+        return
+    if scorer == "replay":  # the stored scorer's grade is the stored one
+        same = sum(r[0] == r[1] for r in rows)
+        value = evaluate.krippendorff([[evaluate.RANKS[r[0]], evaluate.RANKS[r[1]]] for r in rows])
+        print(f"the stored grade again {same} of {len(rows)}, alpha "
+              + (f"{value:.3f}" if value is not None else "untested (all one grade)"))
+        table = collections.Counter((r[0], r[1]) for r in rows)
+        for was in ORDER:
+            got = [f"{now} {table[(was, now)]}" for now in ORDER if table[(was, now)]]
+            if got:
+                print(f"stored {was}: " + ", ".join(got))
+    kept = [r for r in rows if not r[5]]
+    print("grade | jobs | answered | accepted | no answer | rate (outliers out)")
+    per = {g: collections.Counter(r[3] for r in kept if r[1] == g) for g in ORDER}
+    for g in ORDER:
+        if any(r[1] == g for r in kept):
+            c, answered = per[g], per[g]["accepted"] + per[g]["rejected"]
+            rate = f"{100 * c['accepted'] / answered:.0f}%" if answered else "-"
+            print(f"{g} | {sum(r[1] == g for r in kept)} | {answered} | {c['accepted']} | {c['no answer']} | {rate}")
+    parts = []
+    for silent in (False, True):  # the answered alone, then no answer counted as rejected
+        trend_rows = [(evaluate.SCORES[g], per[g]["accepted"] + per[g]["rejected"] + silent * per[g]["no answer"],
+                       per[g]["accepted"]) for g in evaluate.SCORES]
+        got, n = evaluate.trend(trend_rows), sum(n for _, n, _ in trend_rows)
+        parts.append(f"z {got[0]:.2f}, p {got[1]:.2g} ({n})" if got else f"untested ({n})")
+    print(f"trend over the grades: {parts[0]}; no answer as rejected: {parts[1]}")
+    accepted = [r for r in kept if r[3] == "accepted"]
+    print(f"guard: accepted below normal {sum(r[1] not in GOOD for r in accepted)} of {len(accepted)} "
+          f"(stored grades {sum(r[0] not in GOOD for r in accepted)})")
+    parts = []
+    for losers in (("rejected",), ("rejected", "no answer")):
+        got = auc([r[2] for r in accepted if r[2] is not None],
+                  [r[2] for r in kept if r[3] in losers and r[2] is not None])
+        parts.append(f"{got[0]:.2f} (95% {got[1]:.2f}-{got[2]:.2f})" if got else "untested")
+    print(f"AUC of the score, accepted against rejected: {parts[0]}; no answer as rejected: {parts[1]}")
+    targets(kept, "")
+    answered = [r for r in kept if r[3] in ("accepted", "rejected")]
+    got = tau_test([LEVEL[r[1]] for r in answered], [r[4] for r in answered])
+    print("depth against the grade: " + (f"tau-b {got[0]:.2f}, p {got[1]:.2g}" if got else "untested")
+          + f" ({len(answered)} answered)")
+    if rules[OUTLIERS[4]]:
+        targets([r for r in rows if r[5] in ("", OUTLIERS[4])], " (O5 off)")
+
+
+def main():
+    cli.helped(__doc__, __file__)
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    args, explicit, opts = sys.argv[1:], None, {"--scorer": "replay", "--settings": None, "--folds": "1-4"}
+    for key in ("--env", *opts):
+        while key in args:
+            i = args.index(key)
+            if i + 1 >= len(args):
+                sys.exit(f"{key} takes a value: " + cli.usage(__doc__, __file__))
+            if key == "--env":
+                explicit = args[i + 1]
+            else:
+                opts[key] = args[i + 1]
+            del args[i:i + 2]
+    if args != ["run"]:
+        sys.exit(cli.usage(__doc__, __file__))
+    if opts["--scorer"] not in SCORERS:
+        sys.exit(f"--scorer takes {', '.join(SCORERS)}, not {opts['--scorer']}")
+    if opts["--settings"] and not os.path.isfile(opts["--settings"]):
+        sys.exit(f"--settings: no file {opts['--settings']}")
+    folds_of(opts["--folds"])  # a wrong value ends the run before any record is read
+    env = jsenv.load(explicit, __file__)
+    run(env, opts["--scorer"], opts["--settings"], opts["--folds"], datetime.date.today().isoformat())
+
+
+if __name__ == "__main__":
+    main()

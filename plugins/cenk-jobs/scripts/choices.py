@@ -250,10 +250,10 @@ def set_work_languages(env, value):
     print(f"work_languages={','.join(names)} in {path}")
 
 
-def fit_settings(env):
-    """The fit settings: the person's file over the defaults, key by key, and "scope": the person's places
-    (place_scope), for the hires_in rule."""
-    path = fit_path(env)
+def fit_settings(env, path=None):
+    """The fit settings: the person's file (or the file at path: fitbench.py's copy) over the defaults, key by key,
+    and "scope": the person's places (place_scope), for the hires_in rule."""
+    path = path or fit_path(env)
     own = {}
     if os.path.isfile(path):
         try:

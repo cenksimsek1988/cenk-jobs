@@ -281,6 +281,10 @@ ROWS = [
     # the repeat test's file is no file of the made-up home: one of the case's own (the default, missing, ends 1)
     R("evaluate.py", ["alpha", "{W}/regrades.jsonl"], (), f=1, d=None, bare=False,
       pre=[("@write", "../w/regrades.jsonl", json.dumps({"id": "J1", "grade": "high", "run": 1}) + "\n")]),
+    # --- fitbench.py (0.111.0): the fits graded again or as stored, against what came of them, read only ---
+    R("fitbench.py", ["run"], REC + (AF, MR)),
+    R("fitbench.py", ["run", "--scorer", "stored", "--folds", "all"], REC + (AF, MR),
+      bare=False),  # its flags are all optional: run alone is the row above
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),

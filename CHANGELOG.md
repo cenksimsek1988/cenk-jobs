@@ -6,6 +6,30 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.111.0] - 2026-12-18
+
+The fit check's bench: the fits measured against what came of them, with no token.
+
+### Added
+
+- `fitbench.py run [--scorer replay|stored] [--settings <file>] [--folds 1-4|0|all]`, read only. replay: the stored
+  fits that name their gaps, graded again by `choices.regraded` under the fit settings or a copy's, every grade
+  kept: a change of weights, soft kinds or bands judged with no token. stored: the fit check's own grades, and an
+  ungraded job's from `regrades.jsonl`. Outcomes come from `hiring.py`. Five outlier rules, fixed before any number
+  on a person's records was read, take a job out of every outcome measure: closed, rejected within a day with no
+  step, rejected for a place, permit or pay, another role than the posting's, accepted though its title names only
+  languages the person has no work use of. Then per grade the jobs, answered, accepted, no answer and the rate; the
+  trend; the guard (accepted jobs graded below normal); the score's AUC; the targets (high accepted 20% of answered,
+  normal 10%, high 1.5 times normal, no accepted job below normal), each with its count and 95% interval, met or
+  missed, beyond chance only when the interval clears it; how far each answered job went against its grade
+  (Kendall's tau-b, a permutation p). A job's fold is its id's sha1 mod 5; fold 0 is held out, read once a release.
+  Example: `target normal: 2 accepted of 15 answered, 13% (95% 4-38%), 10% wanted: met, not beyond chance`.
+
+### Changed
+
+- `evaluate.regrades`: one reader of `regrades.jsonl`, for `evaluate.py ungraded` and the bench.
+  `choices.fit_settings` takes a file's path: the bench's copy.
+
 ## [0.110.0] - 2026-12-18
 
 Every count of what came of the applications reads one reader over every store.

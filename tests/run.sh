@@ -13930,6 +13930,7 @@ OPENS = {
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
+    "fitbench.py": ["env"],  # 0.111.0: run
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
@@ -47079,6 +47080,16 @@ check "0.110.0 one reader: evaluate, track replies, feedback silent and usage re
 check "0.110.0 docs: tools.md names hiring.py and ungraded --steps-first" \
     sh -c 'grep -q "\`hiring.py\` (what came of each sent job" "$1" && grep -q -- "--steps-first, 0.110.0" "$1"' _ \
     "$S/../RULES/tools.md"
+
+# 0.111.0: the fit check's bench: the fits graded again or as stored, against what came of them, with no token -----
+for l1110 in old new; do
+    check "0.111.0 ($l1110) bench: fitbench.py run, its outlier rules, targets, folds, scorers and a settings copy" \
+        evals bench "$l1110"
+done
+check "0.111.0 one reader: fitbench.py reads outcomes through hiring.py and regrades.jsonl through evaluate.py" sh -c '
+    grep -q "hiring\.of(" "$1/fitbench.py" && grep -q "evaluate\.regrades(" "$1/fitbench.py" &&
+    ! grep -n "get(\"steps\")\|REGRADES), encoding" "$1/fitbench.py"' _ "$S"
+check "0.111.0 docs: tools.md names fitbench.py" grep -q "^- \`fitbench.py\`: read only, no token" "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

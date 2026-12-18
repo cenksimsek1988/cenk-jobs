@@ -309,15 +309,31 @@ def ungraded(env, today, size, seed, first=False):
         print(f"sample {len(ids)} of {len(pool)}")
         for job_id in ids:
             print(job_id)
-    got, bad = {}, 0  # an ungraded job's id: its grade in regrades.jsonl, the last line; the lines not readable
+    every, bad, problem = regrades(env)
+    if problem:
+        print(f"{REGRADES}: not readable ({problem}): grades since left out")
+    got = {job_id: grade for job_id, grade in every.items() if job_id in rest}  # an ungraded job's: its grade since
+    if got:
+        good = sum(grade in stt.GOOD for grade in got.values())
+        dropped = [grade for job_id, grade in got.items() if rest[job_id]]
+        print(f"graded since {len(got)}, good {good} ({100 * good / len(got):.0f}%); dropped by today's title rules "
+              f"{len(dropped)}, good {sum(grade in stt.GOOD for grade in dropped)}")
+    if bad:
+        print(f"{REGRADES}: {bad} unreadable lines left out")
+
+
+def regrades(env):
+    """regrades.jsonl, beside the tracker: ({job id: its grade, the last line's}, the lines not readable, why the file
+    could not be opened or ""). None yet: ({}, 0, ""): the sample's fit checks write it, on the person's yes.
+    Example: two lines of J1, normal then high, and a cut one -> ({"J1": "high"}, 1, "")."""
+    got, bad = {}, 0
     try:
         with open(os.path.join(jobstore.records_dir(env), REGRADES), encoding="utf-8-sig", errors="replace") as fh:
             lines = fh.read().splitlines()
     except FileNotFoundError:
-        lines = []  # none yet: the sample's fit checks write it, on the person's yes
+        return got, 0, ""
     except OSError as problem:
-        lines = []
-        print(f"{REGRADES}: not readable ({problem}): grades since left out")
+        return got, 0, str(problem)
     for text in lines:
         try:
             row = json.loads(text)
@@ -327,15 +343,8 @@ def ungraded(env, today, size, seed, first=False):
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += text.strip() != ""
             continue
-        if job_id in rest:
-            got[job_id] = grade
-    if got:
-        good = sum(grade in stt.GOOD for grade in got.values())
-        dropped = [grade for job_id, grade in got.items() if rest[job_id]]
-        print(f"graded since {len(got)}, good {good} ({100 * good / len(got):.0f}%); dropped by today's title rules "
-              f"{len(dropped)}, good {sum(grade in stt.GOOD for grade in dropped)}")
-    if bad:
-        print(f"{REGRADES}: {bad} unreadable lines left out")
+        got[job_id] = grade
+    return got, bad, ""
 
 
 def krippendorff(units):
