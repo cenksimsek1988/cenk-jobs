@@ -19,24 +19,30 @@ A fit is judged as refine judges it: a grade, or a fit skip with no gap kind or 
 seniority, missing_must_have); a skip for the place, pay or other is left out.
 python -I evaluate.py grades [--month]
     the fit check against what came of the applications: per fit result (high, normal, long-shot, weak, skip, no
-    grade) its jobs, those with a kept ad text, sent, accepted (a hiring step), by a person (a call, interview,
-    task or offer), rejected, no answer, waiting, and the rate accepted of answered (accepted or rejected); then
-    the trend over the four grades on the answered jobs (Cochran-Armitage, one-sided: a better grade, more
-    accepted). --month adds a row per month and plugin version a grade was made in (its prep's "graded", 0.106.0);
+    grade) its jobs, those with a kept ad text, sent, then hiring.py's labels (0.110.0: live and archived jobs, the
+    steps in the records and the step folders): accepted (a hiring step, a later rejection or withdrawal aside), by
+    a person (a call, interview, task or offer), rejected, withdrawn (the person's no before any step), closed, no
+    answer, waiting, and the rate accepted of answered (accepted or rejected); where the accepted jobs' steps came
+    from; the jobs with no fit result and a hiring step (ungraded --steps-first grades them first); then the trend
+    over the four grades on the answered jobs (Cochran-Armitage, one-sided: a better grade, more accepted). --month
+    adds a row per month and plugin version a grade was made in (its prep's "graded", 0.106.0);
     an older grade has none: "before 0.106.0". A job's own date is its posting's, never when it was graded.
     A kept ad text: fetch_jd.kept_text (300 characters or more, in the postings or the application folder). Example:
-        high | 40 | 31 | 20 | 4 | 2 | 6 | 8 | 2 | 40%
+        high | 40 | 31 | 20 | 4 | 2 | 6 | 1 | 1 | 6 | 2 | 40%
+        hiring steps: accepted 4: archived 1, steps only in step folders 1 (2 folders), withdrawn after a step 0
+        no grade with a hiring step: 1 (evaluate.py ungraded <n> --steps-first picks them first)
         trend over the grades: z 2.10, p 0.018 (answered 30)
 python -I evaluate.py sample [<n>] [--seed <n>]
     the repeat test's jobs: <n> (10 when not given) of each grade with a kept ad text, picked at random, an
     id a line in a shuffled order, no grade shown; a grade with fewer gives all it has. --seed picks the same
     again. Example: sample 37: high 10 of 52, normal 10 of 88, long-shot 7 of 7, weak 10 of 19
-python -I evaluate.py ungraded [<n>] [--seed <n>]
+python -I evaluate.py ungraded [<n> [--steps-first]] [--seed <n>]
     the jobs no fit check judged: how many, how many with a kept text, how many today's title rules drop, by rule;
     with <n>, n of those with a kept text for a fit check, an id a line in a shuffled order, no rule shown, never one
     a fit check stops on before it reads the ad (0.107.0: an excluded employer, a place outside the person's or
     unclear, a title naming only another language, a language the text asks or is mostly written in, 0.108.0, that
-    the records lack), counted by stop;
+    the records lack), counted by stop; --steps-first (0.110.0) takes the ones with a hiring step (hiring.py) first,
+    and names how many had one, how many a stop left out and how many have no kept text;
     a title rule's drop stays in: the sample judges the title rules. Then what the fit checks in regrades.jsonl gave
     them: graded, good, and good among those today's title rules drop.
     Example: ungraded 900, with a kept text 120, dropped by today's title rules 300 (no 280, team lead 20); left out,
@@ -63,14 +69,14 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli  # noqa: E402
 import fetch_jd  # noqa: E402
+import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import searchterms as stt  # noqa: E402
-import trackerlib as tl  # noqa: E402
 
 SHOWN = 10  # the lowest p shown, besides every clearly worse one
-PERSON = ("call", "interview", "task", "offer")  # the step kinds a person takes part in
-COLUMNS = ("jobs", "with text", "sent", "accepted", "by a person", "rejected", "no answer", "waiting")
+COLUMNS = ("jobs", "with text", "sent", "accepted", "by a person", "rejected", "withdrawn", "closed", "no answer",
+           "waiting")
 SCORES = {"high": 3, "normal": 2, "long-shot": 1, "weak": 0}  # the trend's: a better grade, a higher score
 RANKS = {"skip": 0, "weak": 1, "long-shot": 2, "normal": 3, "high": 4}  # alpha's order: a skip is the lowest
 REGRADES = "regrades.jsonl"  # beside the tracker; written by the repeat test only on the person's yes
@@ -121,11 +127,13 @@ def rules(env, path, today):
               + (": " + "; ".join(t for t, _ in got[:20]) if got else ""))
 
 
-def outcomes(env, st, today):
+def outcomes(env, st, today, sent=None, scanned=None):
     """Per (fit result, the month and plugin version it was graded in): the COLUMNS counts; and the rows of another
-    shape, counted only. A sent job is accepted when its PIPELINE entry holds a step (a later rejection aside), else
-    rejected by its stage, else no answer (trackerlib.no_answer) or waiting."""
-    pipeline, counts, odd, scanned = st.pipeline("all"), collections.defaultdict(collections.Counter), 0, {}
+    shape, counted only. What came of a sent job is hiring.py's (0.110.0): live and archived jobs, the steps of its
+    PIPELINE entry and its step folders; a stage the records do not know counts with the rows of another shape.
+    sent: a list that takes (job, fit result, hiring.Came) of each sent job; scanned: hiring.folder_steps's."""
+    pipeline, counts, odd = st.pipeline("all"), collections.defaultdict(collections.Counter), 0
+    scanned = {} if scanned is None else scanned
     for job in st.jobs("all"):
         try:
             prep = st.held_prep(job, True) or {}
@@ -135,20 +143,17 @@ def outcomes(env, st, today):
             row = counts[(got, when or "before 0.106.0")]
             row["jobs"] += 1
             row["with text"] += bool(job.get("id") and fetch_jd.kept_text(env, str(job["id"]), job, st.layout, scanned))
-            if not tl.is_sent(job.get("status")):
+            came = hiring.of(env, st.layout, job, pipeline, today, scanned)
+            if came is None:
                 continue
             row["sent"] += 1
-            entry = tl.pipeline_entry(pipeline, job.get("id"))
-            own = [s for s in entry.get("steps") or [] if isinstance(s, dict)]
-            if own:
-                row["accepted"] += 1
-                row["by a person"] += any((s.get("kind") or tl.step_kind_of(s.get("name"))) in PERSON for s in own)
-            elif entry.get("stage") == "rejected":
-                row["rejected"] += 1
-            elif tl.no_answer(job, entry, today):
-                row["no answer"] += 1
+            if came.label == "other":
+                odd += 1
             else:
-                row["waiting"] += 1
+                row[came.label] += 1
+            row["by a person"] += came.by_person
+            if sent is not None:
+                sent.append((job, got, came))
         except (AttributeError, TypeError, ValueError):  # a row of another shape: counted, never shown
             odd += 1
     return counts, odd
@@ -170,7 +175,8 @@ def trend(rows):
 
 
 def grades(env, today, months):
-    counts, odd = outcomes(env, jobstore.open(env), today)
+    st, sent, scanned = jobstore.open(env), [], {}
+    counts, odd = outcomes(env, st, today, sent, scanned)
 
     def line(name, row):
         answered = row["accepted"] + row["rejected"]
@@ -188,6 +194,13 @@ def grades(env, today, months):
             print(line(grade, total[grade]))
     rows = [(SCORES[g], total[g]["accepted"] + total[g]["rejected"], total[g]["accepted"])
             for g in SCORES if g in total]
+    archived = {str(row.get("id")) for row in st.archived()}
+    print("hiring steps: " + hiring.sources([(job, came) for job, _, came in sent], archived))
+    stepped = [job for job, got, came in sent if got == "no grade" and came.label == "accepted"]
+    print(f"no grade with a hiring step: {len(stepped)}" + (" (evaluate.py ungraded <n> --steps-first picks them first)"
+                                                            if stepped else ""))
+    if scanned.get("unreadable"):
+        print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
     got = trend(rows)
     answered = sum(n for _, n, _ in rows)
     print(f"trend over the grades: z {got[0]:.2f}, p {got[1]:.2g} (answered {answered})" if got else
@@ -257,7 +270,7 @@ def early_stops(env, rows, texts):
     return {i: stop for i, stop in out.items() if stop}
 
 
-def ungraded(env, today, size, seed):
+def ungraded(env, today, size, seed, first=False):
     import collect_postings as cp
     st = jobstore.open(env)
     jobs, ours = list(st.jobs("all")), cp.title_rules(env)
@@ -280,7 +293,19 @@ def ungraded(env, today, size, seed):
         by_stop = collections.Counter(stops.values())
         print(f"left out, as a fit check stops on them before the ad: {len(stops)}"
               + (" (" + ", ".join(f"{s} {by_stop[s]}" for s in STOPS if by_stop[s]) + ")" if stops else ""))
-        ids = random.Random(seed).sample(pool, min(size, len(pool)))
+        pick, ids = random.Random(seed), []
+        if first:  # 0.110.0: the ungraded jobs with a hiring step first, for the fit check against outcomes
+            pipeline, day = st.pipeline("all"), today.isoformat()
+            stepped = [i for i in sorted(rest) if getattr(hiring.of(env, st.layout, rows[i], pipeline, day, scanned),
+                                                          "label", "") == "accepted"]
+            ready = [i for i in stepped if i in pool]
+            ids = pick.sample(ready, min(size, len(ready)))
+            print(f"with a hiring step {len(stepped)}: in the sample {len(ids)}, left out by a stop "
+                  f"{sum(i in stops for i in stepped)}, with no kept text {sum(i not in texts for i in stepped)}")
+        left = [i for i in pool if i not in ids]
+        ids += pick.sample(left, min(size - len(ids), len(left)))
+        if first:
+            pick.shuffle(ids)  # the order tells nothing of which had a step
         print(f"sample {len(ids)} of {len(pool)}")
         for job_id in ids:
             print(job_id)
@@ -376,8 +401,8 @@ if __name__ == "__main__":
             sys.exit("--env takes the path of a job-search.env")
         explicit = args[i + 1]
         del args[i:i + 2]
-    months, seed = "--month" in args, None
-    args = [a for a in args if a != "--month"]
+    months, seed, first = "--month" in args, None, "--steps-first" in args
+    args = [a for a in args if a not in ("--month", "--steps-first")]
     if "--seed" in args:
         i = args.index("--seed")
         if i + 1 >= len(args) or not re.fullmatch("[0-9]+", args[i + 1]):
@@ -386,7 +411,8 @@ if __name__ == "__main__":
         del args[i:i + 2]
     shapes = {"words": (1,), "rules": (2,), "grades": (1,), "sample": (1, 2), "ungraded": (1, 2), "alpha": (1, 2)}
     if not args or len(args) not in shapes.get(args[0], ()) or (months and args[0] != "grades") \
-            or (seed is not None and args[0] not in ("sample", "ungraded")):
+            or (seed is not None and args[0] not in ("sample", "ungraded")) \
+            or (first and (args[0] != "ungraded" or len(args) != 2)):
         sys.exit(cli.usage(__doc__, __file__))
     if args[0] == "sample" and len(args) == 2 and not re.fullmatch("0*[1-9][0-9]*", args[1]):
         sys.exit("sample takes the jobs a grade, 1 or more: evaluate.py sample 10")
@@ -403,6 +429,6 @@ if __name__ == "__main__":
     elif args[0] == "sample":
         sample(env, int(args[1]) if len(args) == 2 else 10, seed)
     elif args[0] == "ungraded":
-        ungraded(env, today, int(args[1]) if len(args) == 2 else 0, seed)
+        ungraded(env, today, int(args[1]) if len(args) == 2 else 0, seed, first)
     else:
         alpha(env, args[1] if len(args) == 2 else None)

@@ -89,15 +89,18 @@ folder>/job-search.env"`.
 - `evaluate.py`: read only. The title rules judged on the fit results: words (each title word's judged jobs, good
   fits and p; clearly worse by Benjamini-Hochberg at 5%), rules <file> (the judged jobs a changed rules file would
   drop or keep). The fit check judged on what came of the applications: grades [--month] (per fit result: sent,
-  accepted by a person, rejected, no answer, waiting; the trend over the grades; --month: by the month and plugin
-  version a grade was made in, its prep's `graded`, 0.106.0), sample [<n>] [--seed <n>]
+  accepted, by a person, rejected, withdrawn, closed, no answer, waiting, by `hiring.py`; where the accepted jobs'
+  steps came from; the jobs with no fit result and a hiring step; the trend over the grades; --month: by the month and
+  plugin version a grade was made in, its prep's `graded`, 0.106.0), sample [<n>] [--seed <n>]
   (job ids with a kept text for a repeat test, shuffled, no grade shown), alpha [<file>] (Krippendorff's ordinal
-  alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>] [--seed <n>]
-  (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of them for a fit check, never
-  one a fit check stops on before the ad, counted by stop: employer, place, place unclear, other language, language,
-  0.107.0, which also takes an ad mostly written in a language the records lack, 0.108.0; their grades since, from
-  `regrades.jsonl`). Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the grades: z 2.10,
-  p 0.018 (answered 30)`.
+  alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>
+  [--steps-first]] [--seed <n>] (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of
+  them for a fit check, never one a fit check stops on before the ad,
+  counted by stop: employer, place, place unclear, other language, language, 0.107.0, which also takes
+  an ad mostly written in a language the records lack, 0.108.0; --steps-first, 0.110.0: the ones with a hiring step
+  first; their grades since, from `regrades.jsonl`).
+  Example: `sales: 20 judged, 0 good, p 0.0089, clearly worse`; `trend over the grades: z 2.10, p 0.018 (answered
+  30)`.
 - `usage.py`: the usage log and the weekly usage report: log, last-run, due, run-due, report (the summary, the
   report file's path and an `attach:` line: the draft gets the file attached; `--print-json`: the JSON in the
   text, for a mail tool that takes no file), mark-drafted, stats.
@@ -243,7 +246,10 @@ folder>/job-search.env"`.
 - `jsenv.py`, `trackerlib.py`, `employerlib.py`, `careerlib.py` (the master record's parts), `views.py` (the
   narrow reads), `appview.py` (a job's folder from the records, and the folders' `index.json`), `cli.py` (usage
   lines), `web.py` (http and https only, 0.109.0: every script reads the web through it; a link of another scheme,
-  `file:`, `ftp:` or `data:`, is never read, and `track.py` add, set, sent and sync never keep one): shared code.
+  `file:`, `ftp:` or `data:`, is never read, and `track.py` add, set, sent and sync never keep one),
+  `hiring.py` (what came of each sent job, 0.110.0: live and archived jobs, the steps of PIPELINE and of the step
+  folders, `NN <date> <name>`; accepted, rejected, withdrawn, closed, no answer, waiting; evaluate.py, track.py
+  replies, feedback.py silent and usage.py count by it): shared code.
 
 Older records: the scripts also read a tracker kept before the plugin (`{companies: [...]}`). Optional keys:
 `TRACKER_SETTINGS`, `REDACT_FILE` (private text replaced in every application file; keep it outside shared

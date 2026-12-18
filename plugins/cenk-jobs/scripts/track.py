@@ -437,7 +437,7 @@ import jsenv  # noqa: E402
 import loginlib  # noqa: E402
 import recordlib  # noqa: E402
 from trackerlib import (DETAILS, ENDED_STAGE, ENDED_STATUS, ISO_DATE, STATUSES, TODO_KINDS, WAITING_STAGE,  # noqa: E402
-                        answered, applied_on, as_result, companies, employer_link, entries, expand, expand_company,
+                        applied_on, as_result, companies, employer_link, entries, expand, expand_company,
                         job_urls, last_word, login_of, no_answer, process_jobs,
                         workday_host, flat_jobs, is_company_shape, json_indent, load_settings, needs_of,
                         note_key, parse_value, pipeline_entry, result_file, split_tracker, link_key,
@@ -3274,21 +3274,23 @@ elif cmd == "role":
           "is in its history)")
     print(PAGES_BEHIND)
 elif cmd == "replies":
-    # What sent applications brought, per fit grade (0.51.0): invited (a hiring step in PIPELINE), rejected or
-    # closed without a step, no reply yet, and declined: the person's own no (withdrawn) without a step, which is no
-    # employer's answer (before 0.101.0 counted closed). Counts only: which grades earn answers.
-    pipeline = st.pipeline("all")  # unset or missing: {}; the archived jobs' too (0.78.0)
+    # What sent applications brought, per fit grade (0.51.0): invited (a hiring step), rejected or closed without a
+    # step, no reply yet, and declined: the person's own no (withdrawn) without a step, which is no employer's answer
+    # (before 0.101.0 counted closed). Counts only: which grades earn answers. 0.110.0: hiring.py's labels, the
+    # steps of PIPELINE and of the step folders.
+    import hiring  # here: it reads fetch_jd, which no other command needs
+    pipeline, scanned = st.pipeline("all"), {}  # unset or missing: {}; the archived jobs' too (0.78.0)
     table = collections.defaultdict(collections.Counter)
+    # a stage the records do not know (hiring.py "other") is an answer of no known kind: closed, as before 0.110.0
+    words = {"accepted": "invited", "rejected": "rejected", "withdrawn": "declined", "closed": "closed",
+             "other": "closed"}
     for _, row in companies(data):
-        if row.get("status") != "submitted":
+        came = hiring.of(env, st.layout, row, pipeline, today, scanned)
+        if came is None:
             continue
         g = row.get("grade") or ((row.get("prep") or {}).get("grade") if not row.get(DETAILS)
                                  else (st.full(row).get("prep") or {}).get("grade")) or "-"
-        entry = pipeline_entry(pipeline, row.get("id"))
-        kind = ("no reply" if not answered(entry) else  # trackerlib.answered: a receipt or No answer is none
-                "invited" if entry.get("steps") or entry.get("stage") == "approved" else
-                "rejected" if entry.get("stage") == "rejected" else
-                "declined" if entry.get("stage") == "declined" else "closed")
+        kind = words.get(came.label, "no reply")
         table[g]["sent"] += 1
         table[g][kind] += 1
     cols = ("sent", "invited", "rejected", "closed", "no reply", "declined")
@@ -3298,6 +3300,8 @@ elif cmd == "replies":
         print(f"{g:10} " + " ".join(f"{table[g][c]:>8}" for c in cols))
     total = sum(table.values(), collections.Counter())
     print(f"{'total':10} " + " ".join(f"{total[c]:>8}" for c in cols))
+    if scanned.get("unreadable"):
+        print(f"step folders not readable: {scanned['unreadable']} (their steps not counted)")
 elif cmd == "list":
     # The archived jobs after the live ones, from the index alone (0.78.0); none on the old layout.
     for company, job in companies(data) + [({"name": k["employer"]}, k) for k in st.archived()]:

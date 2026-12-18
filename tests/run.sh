@@ -47067,6 +47067,18 @@ check "0.109.0 one opener: no script but web.py calls urlopen or builds an opene
     for f in fetch_jd collect_postings employer_lookup fx; do grep -q "^import web " "$1/$f.py" || exit 1; done' _ "$S"
 check "0.109.0 docs: tools.md names web.py and the http and https rule" \
     grep -q "\`web.py\` (http and https only" "$S/../RULES/tools.md"
+
+# 0.110.0: one reader of what came of the applications, over the live jobs, the archive and the step folders --------
+for l1100 in old new; do
+    check "0.110.0 ($l1100) stores: an archived job's step, steps only in folders, a withdrawal before and after a step" \
+        evals stores "$l1100"
+done
+check "0.110.0 one reader: evaluate, track replies, feedback silent and usage read outcomes through hiring.py" sh -c '
+    for f in evaluate track feedback usage; do grep -q "hiring\.[a-z_]*(" "$1/$f.py" || exit 1; done &&
+    ! grep -n "get(\"steps\")" "$1/evaluate.py" "$1/feedback.py"' _ "$S"
+check "0.110.0 docs: tools.md names hiring.py and ungraded --steps-first" \
+    sh -c 'grep -q "\`hiring.py\` (what came of each sent job" "$1" && grep -q -- "--steps-first, 0.110.0" "$1"' _ \
+    "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

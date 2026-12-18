@@ -6,6 +6,33 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.110.0] - 2026-12-18
+
+Every count of what came of the applications reads one reader over every store.
+
+### Fixed
+
+- `hiring.py`, new: what came of each sent job, for `evaluate.py grades`, `ungraded`, `track.py replies`,
+  `feedback.py silent` and `usage.py report` alike. It reads the live and the archived jobs, and a job's steps from
+  PIPELINE and from its application folder's step folders (`01 2026-11-20 Technical interview`, or `02 Final
+  interview` with no date). A step folder numbered past the recorded steps is a step the records lack. Before,
+  `replies`, `silent` and the usage report counted no step kept only as a folder, and `silent` listed such a job as
+  silent. Found on 18 Dec 2026: a count of hiring steps missed most of the jobs that had one.
+- A job the person withdrew after a hiring step counts as accepted: the employer took the CV. One withdrawn before
+  any step is its own column, `withdrawn`, out of accepted, rejected and no answer; a closed role is `closed`.
+  Before, both were counted as waiting.
+- One rule for a sent job everywhere: submitted, an applied date, or a PIPELINE entry of its own. Before, `track.py
+  replies` counted a submitted job only. `usage.py report` and `stats` count a withdrawal after a step from the step
+  folders too. A step folder that cannot be listed is named in one line (`step folders not readable: 1`).
+
+### Added
+
+- `evaluate.py grades` adds the columns `withdrawn` and `closed`, then two lines. Example: `hiring steps: accepted
+  12: archived 5, steps only in step folders 2 (3 folders), withdrawn after a step 1` and `no grade with a hiring
+  step: 4`.
+- `evaluate.py ungraded <n> --steps-first` puts the ungraded jobs with a hiring step first in the grading sample, in
+  a shuffled order, and counts the ones a stop leaves out or that have no kept text.
+
 ## [0.109.0] - 2026-12-18
 
 A job's link is read and kept only when it is an http or https link.

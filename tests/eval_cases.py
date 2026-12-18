@@ -181,17 +181,20 @@ def grades():
     for pid in ("H2", "N0", "W0", "W1", "W2"):
         ok(home, "track.py", "outcome", pid, "rejected", DAY(1))
     before = tree(home)
-    head = "grade | jobs | with text | sent | accepted | by a person | rejected | no answer | waiting | rate"
-    totals = ["high | 7 | 2 | 6 | 2 | 1 | 1 | 2 | 1 | 67%", "normal | 2 | 1 | 2 | 0 | 0 | 1 | 1 | 0 | 0%",
-              "weak | 5 | 0 | 5 | 1 | 1 | 3 | 1 | 0 | 25%", "skip | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -",
-              "no grade | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -"]
+    head = ("grade | jobs | with text | sent | accepted | by a person | rejected | withdrawn | closed | no answer | "
+            "waiting | rate")  # withdrawn and closed: 0.110.0
+    totals = ["high | 7 | 2 | 6 | 2 | 1 | 1 | 0 | 0 | 2 | 1 | 67%", "normal | 2 | 1 | 2 | 0 | 0 | 1 | 0 | 0 | 1 | 0 | 0%",
+              "weak | 5 | 0 | 5 | 1 | 1 | 3 | 0 | 0 | 1 | 0 | 25%", "skip | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -",
+              "no grade | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -",
+              "hiring steps: accepted 3: archived 0, steps only in step folders 0 (0 folders), withdrawn after a step 0",
+              "no grade with a hiring step: 0"]
     trend = "trend over the grades: z 0.97, p 0.17 (answered 8)"
     out = ok(home, "evaluate.py", "grades").splitlines()
     assert out == [head, *totals, trend], out
     out = ok(home, "evaluate.py", "grades", "--month").splitlines()
-    assert out[:5] == [head, "high 2026-10 0.106.0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 100%",
-                       "high 2026-11 0.106.0 | 5 | 0 | 5 | 1 | 0 | 1 | 2 | 1 | 50%",
-                       "high before 0.106.0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | -", totals[0]], out
+    assert out[:5] == [head, "high 2026-10 0.106.0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100%",
+                       "high 2026-11 0.106.0 | 5 | 0 | 5 | 1 | 0 | 1 | 0 | 0 | 2 | 1 | 50%",
+                       "high before 0.106.0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -", totals[0]], out
     assert [ln for ln in out if not ln.split(" |")[0].endswith("0.106.0")] == [head, *totals, trend], out
     assert tree(home) == before, "evaluate.py grades wrote"
 
@@ -466,6 +469,61 @@ def kept():
     assert "with a saved text: 2;" in ok(home, "offers.py", "build"), "offers.py build counted otherwise"
     out = ok(home, "evaluate.py", "ungraded").splitlines()
     assert out[0] == "ungraded 4, with a kept text 2, dropped by today's title rules 0", out
+
+
+def stores():
+    """hiring.py (0.110.0), the one reader of outcomes: a job archived with its step (records.py archive, the new
+    layout), steps only in step folders, a withdrawal after a step (accepted) and before any (withdrawn: neither
+    accepted, rejected nor no answer), a closed role; evaluate.py grades, track.py replies and feedback.py silent count
+    them alike; ungraded <n> --steps-first takes the ungraded job with a step first."""
+    rows = [sent("A1", "high", "2026-11-05"), sent("F1", "high", "2026-11-05"), sent("N1", "high", "2026-11-05"),
+            sent("W1", "normal", "2026-11-05"), sent("W2", "normal", "2026-11-05"),
+            sent("C1", "weak", "2026-11-05"), sent("R1", "weak", "2026-11-05"),
+            job("U1", "Backend Developer", "submitted", text=AD), job("G1", "Backend Developer", "found", text=AD)]
+    home = home_of([("Acme", row) for row in rows])
+    for pid, name in (("A1", "Screening call"), ("W1", "Interview"), ("U1", "Online test")):
+        ok(home, "track.py", "step", pid, "add", f"name={name}", f"date={DAY(50)}")
+    for pid, kind, more in (("A1", "rejected", ()), ("W1", "withdrawn", ("why=ethics",)), ("W2", "withdrawn", ()),
+                            ("C1", "closed", ()), ("R1", "rejected", ())):
+        ok(home, "track.py", "outcome", pid, kind, DAY(40), *more)
+    folder = "job-applications/approved/F1 Acme - Backend Developer"
+    write(home, f"{folder}/overview.md", "# F1\n\n- **Job id:** F1\n")
+    for step in ("01 2026-11-20 Technical interview", "02 Final interview", "notes"):
+        os.makedirs(os.path.join(home, *folder.split("/"), step))
+    archived = 0
+    if oc.LAYOUT == "new":
+        for pid in ("A1", "W1"):
+            ok(home, "track.py", "todo", pid, "done", "all")
+        out = ok(home, "records.py", "archive")
+        archived = sum(f"apply/archive/{pid}" in out or pid in out for pid in ("A1", "W1"))
+        assert archived == 2, out
+    before = tree(home)
+    out = ok(home, "evaluate.py", "grades").splitlines()
+    assert out[:5] == [
+        "grade | jobs | with text | sent | accepted | by a person | rejected | withdrawn | closed | no answer | waiting"
+        " | rate", "high | 3 | 0 | 3 | 2 | 2 | 0 | 0 | 0 | 1 | 0 | 100%",
+        "normal | 2 | 0 | 2 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 100%", "weak | 2 | 0 | 2 | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0%",
+        "no grade | 2 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 100%"], out
+    assert out[5:7] == [f"hiring steps: accepted 4: archived {archived}, steps only in step folders 1 (2 folders), "
+                        "withdrawn after a step 1",
+                        "no grade with a hiring step: 1 (evaluate.py ungraded <n> --steps-first picks them first)"], out
+    replies = [ln.split() for ln in ok(home, "track.py", "replies").splitlines()]
+    assert replies[0] == ["grade", "sent", "invited", "rejected", "closed", "no", "reply", "declined"], replies
+    assert replies[1:] == [["high", "3", "2", "0", "0", "1", "0"], ["normal", "2", "1", "0", "0", "0", "1"],
+                           ["weak", "2", "0", "1", "1", "0", "0"], ["-", "1", "1", "0", "0", "0", "0"],
+                           ["total", "8", "4", "1", "1", "1", "1"]], replies
+    out = ok(home, "feedback.py", "silent").splitlines()
+    assert len(out) == 2 and out[0].startswith("N1 | Acme | ") and out[1] == "silent past 14 days: 1", out
+    for seed in ("1", "2", "3"):
+        out = ok(home, "evaluate.py", "ungraded", "1", "--steps-first", "--seed", seed).splitlines()
+        assert out[1:] == [LEFT + "0", "with a hiring step 1: in the sample 1, left out by a stop 0, with no kept text "
+                           "0", "sample 1 of 2", "U1"], out
+    assert tree(home) == before, "a read-only count wrote"
+    for bad in (("ungraded", "--steps-first"), ("grades", "--steps-first"), ("sample", "2", "--steps-first")):
+        refused(home, "evaluate.py", *bad)
+    import hiring  # a stage no command writes (a hand edit): an answer of no known kind, never no answer
+    assert [hiring.came({"status": "submitted"}, {"stage": stage}, DAY(0)).label
+            for stage in ("interviewing", "approved", "pending")] == ["other", "accepted", "waiting"]
 
 
 if __name__ == "__main__":

@@ -32,7 +32,8 @@ import choices  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
-from trackerlib import answered, capped, known_pairs, pipeline_entry  # noqa: E402
+import hiring  # noqa: E402
+from trackerlib import capped, known_pairs  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -164,16 +165,17 @@ def silent(env, rest):
     cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
     rows = read_log(env)
     st, jobs = tracker_rows(env)
-    pipeline = st.pipeline("all")
+    pipeline, scanned, today = st.pipeline("all"), {}, datetime.date.today().isoformat()
 
-    def replied(job_id):
-        """A reply recorded without a line here: an outcome, Moving forward, or a hiring step (trackerlib.answered; a
-        receipt mail or the No answer stage is none)."""
-        return answered(pipeline_entry(pipeline, job_id))
+    def replied(job):
+        """A reply recorded without a line here: an outcome, or a hiring step in PIPELINE or a step folder (hiring.py,
+        0.110.0; a receipt mail or the No answer stage is none)."""
+        came = hiring.of(env, st.layout, job, pipeline, today, scanned)
+        return came is not None and came.label not in ("no answer", "waiting")
     # The summary row says sent and when; only those jobs' files are read.
     quiet = [(i, c, st.full(j)) for i, (c, j) in jobs.items()
              if j.get("status") == "submitted" and str(j.get("applied") or "9999") <= cutoff and i not in rows
-             and not replied(i)]
+             and not replied(j)]
     for i, c, j in quiet:
         print(f"{i} | {c} | {j.get('title', '')} | applied {j.get('applied')}")
         if "--add" in rest:

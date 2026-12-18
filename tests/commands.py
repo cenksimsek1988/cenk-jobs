@@ -146,7 +146,7 @@ ROWS = [
     R("track.py", ["list"], (T,), bare=False),
     R("track.py", ["list", "--employer", "Acme Corp"], REC + (L, Q), v=1, bare=False),
     R("track.py", ["summary"], (T,)),
-    R("track.py", ["replies"], REC),
+    R("track.py", ["replies"], REC + (AF,)),  # 0.110.0: hiring.py reads the step folders
     R("track.py", ["sync", "{H}/in/journal.jsonl"], (T, CL, EC, MR, "in/journal.jsonl"), w=True, f=1,
       bare=False),  # no journal: the overrides applied, the queue printed again, ends 0
     R("track.py", ["split"], (T,), old=True),
@@ -286,7 +286,7 @@ ROWS = [
     R("usage.py", ["last-run"], (UL,)),
     R("usage.py", ["due"], (UL,)),
     R("usage.py", ["run-due"], (UL,)),
-    R("usage.py", ["report", "--out", "{W}/report.json"], REC + (UL, L, EC), v=1, bare=False),
+    R("usage.py", ["report", "--out", "{W}/report.json"], REC + (UL, L, EC, AF), v=1, bare=False),  # 0.110.0: AF
     R("usage.py", ["mark-drafted"], (UL,), w=True),
     R("usage.py", ["stats"], REC + (UL, EC)),
     # --- run.py ---
@@ -321,7 +321,7 @@ ROWS = [
     R("variants.py", ["order"], (UL,)),
     # --- feedback.py ---
     R("feedback.py", ["add", "J1", "rejection"], (T, "apply/reply-feedback.jsonl"), w=True),
-    R("feedback.py", ["silent"], REC + ("apply/reply-feedback.jsonl",)),
+    R("feedback.py", ["silent"], REC + ("apply/reply-feedback.jsonl", AF)),  # 0.110.0: the step folders
     R("feedback.py", ["clues"], ("apply/reply-feedback.jsonl",)),
     R("feedback.py", ["analyse"], (MR, "apply/reply-feedback.jsonl")),
     # --- choices.py ---

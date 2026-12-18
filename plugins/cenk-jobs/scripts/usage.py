@@ -63,12 +63,13 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appview  # noqa: E402
 import employerlib as el  # noqa: E402
+import hiring  # noqa: E402
 import jobstore  # noqa: E402
 import loginlib  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import variants  # noqa: E402
-from trackerlib import applied_on, is_over, no_pay, site_of  # noqa: E402
+from trackerlib import applied_on, is_over, no_pay, pipeline_entry, site_of  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -217,8 +218,9 @@ def week(day):
     return f"{y}-W{w:02d}"
 
 
-def turned_down(jobs, pipeline):
-    """Jobs the employer rules turned down: before applying, withdrawn after applying, and waiting on a discuss."""
+def turned_down(jobs, pipeline, layout):
+    """Jobs the employer rules turned down: before applying, withdrawn after applying (after a step in PIPELINE or a
+    step folder, hiring.py, 0.110.0), and waiting on a discuss. layout: the store's."""
     rule_set = el.rules(env)
     custom = {c for c, s in rule_set["categories"].items() if s.get("custom")}
     memo, decided = {}, {}
@@ -228,12 +230,12 @@ def turned_down(jobs, pipeline):
     readers = el.blacklist, el.checks_file
     el.blacklist, el.checks_file = (lambda: shared), (lambda e: own)
     try:
-        return _turned_down(jobs, pipeline, rule_set, custom, memo, decided)
+        return _turned_down(jobs, pipeline, rule_set, custom, memo, decided, layout)
     finally:
         el.blacklist, el.checks_file = readers
 
 
-def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
+def _turned_down(jobs, pipeline, rule_set, custom, memo, decided, layout):
     """turned_down's count, with the employer files read once."""
     def why(company):
         if company not in memo:  # a held exclusion (0.85.0) never leaves the folder: counted as unknown
@@ -256,7 +258,7 @@ def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
     def block():
         return {"jobs": 0, "by_category": collections.Counter(), "by_origin": collections.Counter()}
 
-    before, after, discuss = block(), block(), block()
+    before, after, discuss, scanned = block(), block(), block(), {}
     after.update(before_a_step=0, after_a_step=0)
     for job in jobs:
         company = job.get("company", "")
@@ -264,7 +266,8 @@ def _turned_down(jobs, pipeline, rule_set, custom, memo, decided):
         sent = job.get("status") == "submitted" or bool(p)
         if p.get("stage") == "declined" and p.get("why") == "ethics":
             target = after
-            target["after_a_step" if p.get("steps") else "before_a_step"] += 1
+            stepped = p.get("steps") or hiring.folder_steps(env, job, layout, scanned)
+            target["after_a_step" if stepped else "before_a_step"] += 1
             found = why(company)
             if p.get("category"):
                 found = [{"category": p["category"], "origin": found[0]["origin"] if found else "decision"}]
@@ -316,8 +319,7 @@ def report():
     note = st.note_key
     jobs = st.jobs("all")
     # A row with no id is no application here (0.81.1: a KeyError; records.py check names it).
-    sent = [(j, applied_on(j, note)) for j in jobs
-            if j.get("id") and (j.get("status") == "submitted" or j["id"] in pipeline)]
+    sent = [(j, applied_on(j, note)) for j in jobs if j.get("id") and hiring.sent(j, pipeline)]
     sent = [(j, d) for j, d in sent if d]
     weeks = collections.Counter(week(d) for _, d in sent)
     if sent:
@@ -325,17 +327,19 @@ def report():
         span = max(1, ((now.date() - first).days // 7) + 1)
     else:
         span = 0
-    outcomes, yes = [], 0
+    outcomes, yes, scanned = [], 0, {}
     for job, day in sorted(sent, key=lambda x: x[1]):
         p = entry_of(pipeline, job["id"])
-        # The steps' dates and their count only: a step's name may name a person ("Interview with Jane Doe").
-        listed = [s for s in p.get("steps") or [] if isinstance(s, dict)]
-        dated = sorted(str(s.get("date") or "")[:10] for s in listed if s.get("date"))
+        # The steps' dates and their count only: a step's name may name a person ("Interview with Jane Doe"). The
+        # steps of PIPELINE and of the step folders (hiring.py, 0.110.0).
+        came = hiring.came(job, pipeline_entry(pipeline, job["id"]), now.date().isoformat(),
+                           hiring.folder_steps(env, job, st.layout, scanned))
+        dated = came.dates
         stage = p.get("stage", "pending")
         row = {"employer": job.get("company", ""), "role": job.get("title", ""),
                "platform": job.get("platform") or site_of(job.get("apply_url")), "sent": day,
-               "stage": stage if stage in STAGES else "other", "steps": len(listed), "step_dates": dated}
-        if p.get("stage") == "approved" or listed:
+               "stage": stage if stage in STAGES else "other", "steps": came.steps, "step_dates": dated}
+        if came.label == "accepted":
             yes += 1
             row["first_yes"] = dated[0] if dated else ""
             if dated:
@@ -394,7 +398,7 @@ def report():
                          "status": r.get("status", "")}
                         for r in loginlib.rows_of(env, logins, [], st.jobs("live"))], mask),  # either version
         "employers": scrub(employers, mask),
-        "employer_rules": scrub(turned_down(jobs, pipeline), mask),
+        "employer_rules": scrub(turned_down(jobs, pipeline, st.layout), mask),
         "steps": scrub([{"step": s, "result": r, "count": n} for (s, r), n in sorted(steps.items())], mask),
         "problems": [{"step": s, "count": n} for s, n in problem_counts(log).items()],  # counts only (0.82.0)
     }
@@ -570,7 +574,7 @@ def main():
         print("report drafted", now.date().isoformat())
     elif cmd == "stats":
         st = jobstore.open(env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE})
-        block = turned_down(st.jobs("all"), st.pipeline("all"))
+        block = turned_down(st.jobs("all"), st.pipeline("all"), st.layout)
         print(rules_line(block))
         print(problems_line(problem_counts(events())))
         print(json.dumps(block, ensure_ascii=False, indent=1))
