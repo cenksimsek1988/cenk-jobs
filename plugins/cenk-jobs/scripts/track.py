@@ -107,7 +107,14 @@ python -I track.py todo <id> add <kind> "<text>" [key=value ...]          add a 
                                                                            0.96.0, Claude's own work is owner=claude,
                                                                            and a text that starts "Claude:" is
                                                                            refused; 0.97.0: working is always
-                                                                           owner=claude)
+                                                                           owner=claude; 0.115.0: closes=<on>
+                                                                           [@employer], what takes it out: step,
+                                                                           answer, status, login:<site>,
+                                                                           question:<id>, check, event, hand; left
+                                                                           out: its kind's default, stored)
+python -I track.py todo <id> met step|answer|status                       0.115.0: a move written outside track.py
+                                                                           (questions.py add task job=): the to-dos
+                                                                           it meets are taken out, as after step add
 python -I track.py todo <id> done <n>|all|kind=<kind>|session=<id>        remove to-dos: the one `list` numbers <n>, all,
                                                                            or every one of a kind or a session; when it
                                                                            removes nothing, it says where they are (the
@@ -375,7 +382,13 @@ after the sending is waits_on and its to-do beside submitted. Example: `wait J7 
 the job's history first and every change is appended there with its date, so the tracker says what happened and
 when. A change of status into submitted, excluded, closed, declined, skipped or failed drops the job's to-dos: they
 were about getting it sent. They are printed and kept in that history row ("todo_dropped"). Example: `set J1
-submitted "sent"` prints "dropped 2 to-dos: approve the letter; press Submit". A to-do names its session by id
+submitted "sent"` prints "dropped 2 to-dos: approve the letter; press Submit". A to-do closes by itself
+(0.115.0): each names its condition (closes; trackerlib.closes_of gives an older row its kind's default), and the
+write that meets it takes it out into a history row ("todo_dropped"): step add (step, answer), outcome and received
+(answer), set, sent, end and ends (status: sent or ended); @employer: on any job joined to its employer too
+(status there: sent; an end is no move of the employer's).
+Example: `todo J1 add waiting "the AI-interview link" closes=step@employer`, then `step J4 add ...`, J4 at an
+employer joined to J1's, takes it out. A to-do names its session by id
 (session=<id>), never by a title in its text: titles change. Both tracker shapes work: {jobs: [...]} and the older {companies: [{name, jobs: [...]}]}, where a job's note
 is its "outcome". Add --env <job-search.env> anywhere to pick the env file.
 Every write goes through recordlib.py: a file changed since this command read it is not written ("STALE: ... run
@@ -453,6 +466,7 @@ from trackerlib import CLAUDE_PREFIX, TODO_OWNERS  # noqa: E402  (0.96.0: a to-d
 from trackerlib import STEP_KINDS, STEP_RESULTS, step_closed, step_kind_of  # noqa: E402  (0.96.0: a step's kind)
 from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
 from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
+from trackerlib import CLOSES_ON, closes_fault, closes_of, process_owner  # noqa: E402  (0.115.0: what closes a to-do)
 import cli  # noqa: E402
 import web  # noqa: E402  (0.109.0: a link is http or https)
 
@@ -590,11 +604,11 @@ def fields(pairs, event=False, command="track.py set"):
     return out
 
 
-TODO_KEYS = ("where", "due", "link", "login", "session", "since", "owner")
+TODO_KEYS = ("where", "due", "link", "login", "session", "since", "owner", "closes")
 
 
 def todo_line(n, item):
-    extra = [f"{k} {item[k]}" for k in ("since", "due", "where", "session", "login", "owner") if item.get(k)]
+    extra = [f"{k} {item[k]}" for k in ("since", "due", "where", "session", "login", "owner", "closes") if item.get(k)]
     return f"{n:2} {item.get('kind', 'todo'):8} {item.get('text', '')}" + (f"  [{', '.join(extra)}]" if extra else "")
 
 
@@ -616,6 +630,7 @@ def todo_command(row, action, rest):
         if CLAUDE_PREFIX.match(text):  # 0.96.0: the owner is a field, never a word in the text
             sys.exit('a to-do of Claude\'s own is owner=claude, its text without "Claude:": nothing written')
         item = {"kind": kind, "text": capped("to-do", text, False), "since": today}  # a wish: 120 (0.68.0)
+        closes = ""
         for pair in rest[2:]:
             key, eq, value = pair.partition("=")
             if not eq or key not in TODO_KEYS:
@@ -626,11 +641,24 @@ def todo_command(row, action, rest):
                 sys.exit("where is pc or phone")
             if key == "owner" and value not in TODO_OWNERS:
                 sys.exit(f"owner is {' or '.join(TODO_OWNERS)}")
+            if key == "closes":
+                closes = value
+                continue
             item[key] = value
         if kind == "working":  # 0.97.0: Claude is on it: always Claude's, never a to-do of the person's
             if item.get("owner", "claude") != "claude":
                 sys.exit("a working to-do is Claude's: owner=claude or none: nothing written")
             item["owner"] = "claude"
+        # 0.115.0: every new to-do names what takes it out, the one given (checked: its closer reads it) or its kind's
+        # default (trackerlib.closes_of). closes=login:<site> and question:<id> name the site and the question too.
+        fault = closes_fault(closes, item) if closes else ""
+        if fault:
+            sys.exit(f"{fault}: nothing written")
+        if closes.startswith("login:"):
+            item["login"] = closes[6:]
+        if closes.startswith("question:"):
+            item["question"] = closes[9:]
+        item["closes"] = closes or closes_of(item, row)
         row["todo"] = todo + [item]
         print("added:", todo_line(len(todo) + 1, item))
         return True
@@ -2011,6 +2039,8 @@ def step_command(pipeline, job, rest):
         if step.get("result"):  # 0.104.0
             sys.exit("a result is for a held step: step <id> done <n>, then step <id> set <n> result=")
         step.setdefault("kind", step_kind_of(step["name"]))  # 0.96.0: a field; no reader looks at the name
+        step["added"] = today  # 0.115.0: when the employer moved, for the dashboard's to-do checks
+        MOVED.extend([(job["id"], "step"), (job["id"], "answer")])
         first, reopened = not steps, keep_outcome(entry)
         if reopened:
             print(f"{pid}: its process had ended; this step makes it approved again (the outcome is in its history)")
@@ -2115,7 +2145,7 @@ def first_step_check(job_id, employer, last):
     if any(todo_text(t) == FULL_CHECK_TODO for t in row.get("todo") or []):
         return
     st.ready()
-    if todo_command(row, "add", ["todo", FULL_CHECK_TODO, "owner=claude"]):
+    if todo_command(row, "add", ["todo", FULL_CHECK_TODO, "owner=claude", "closes=check"]):
         st.save([job_id])
 
 
@@ -2170,6 +2200,97 @@ def event_recorded(job_id, n):
     print(f'{job_id}: the to-do "{todo}" is done: taken out')
 
 
+MOVED = []  # (job id, move) this command wrote: step, answer or status (0.115.0); close_met reads them after the save
+MOVE_WORDS = {"step": "a step added to {}", "answer": "an answer recorded for {}", "status": "{} sent"}
+
+
+def close_met(pipeline=None):
+    """The to-dos this command's moves met, taken out (0.115.0). A to-do is met when its condition
+    (trackerlib.closes_of) is a move of its own job, or for a step or an answer of a job of its process (PIPELINE
+    same_as), or, ending in @employer, of a live job joined to its employer (the same name, one process,
+    employerlib.joined: an alias, a group). Each job keeps them in a history row (todo_dropped, its note naming the
+    move); a sent job's wait ends with its to-do, as under todo done. One save, after the command's own; PIPELINE and
+    EMPLOYER_CHECKS are read only for a to-do that may need them. Example: step J4 add -> J1's to-do "the AI-interview
+    link comes by mail" (closes=step@employer; J1 at Acme, J4 at Globex, employer.py alias "Acme" "Globex") goes."""
+    moved = list(dict.fromkeys(MOVED))
+    del MOVED[:]
+    if not moved:
+        return 0
+    pairs = [(c, r) for c, r in st.pairs() if r.get("id")]
+    name_of = {r["id"]: c.get("name") or r.get("company") or "" for c, r in pairs}
+    held = {}
+
+    def process(job_id):
+        if "pipeline" not in held:
+            try:
+                held["pipeline"] = pipeline if pipeline is not None else st.pipeline()
+            except (OSError, ValueError, SystemExit) as fault:
+                print(f"PIPELINE not read ({fault}): a to-do of another job of a process stays")
+                held["pipeline"] = {}
+        return process_owner(held["pipeline"] if isinstance(held["pipeline"], dict) else {}, job_id)
+
+    def employers():
+        if "employers" not in held:
+            try:
+                held["employers"] = el.checks_file(env).get("employers", {})
+            except (OSError, ValueError, SystemExit) as fault:
+                print(f"EMPLOYER_CHECKS not read ({fault}): a to-do at a joined employer stays")
+                held["employers"] = {}
+        return held["employers"]
+
+    def meets(job_id, scope, on, mid):
+        if job_id == mid:
+            return True
+        if on != "status" and process(job_id) == process(mid):
+            return True
+        if scope != "employer" or mid not in name_of:
+            return False
+        one, two = name_of[job_id], name_of[mid]
+        if jobstore.same_name(one, two) or process(job_id) == process(mid):
+            return True
+        try:
+            return el.joined(env, one, two, employers())
+        except (OSError, ValueError) as fault:  # names.json (employer.py alias) broken: the alias's jobs stay
+            if "names" not in held:
+                held["names"] = print(f"names.json not read ({fault}): a to-do at an alias's job stays")
+            return False
+
+    gone = {}
+    for _, row in pairs:
+        for t in row.get("todo") or []:
+            if not isinstance(t, dict) or str(t.get("since") or "") > today:
+                continue
+            condition = closes_of(t, row)
+            on, _, scope = condition.partition("@")
+            if on not in CLOSES_ON:
+                continue
+            hit = next((mid for mid, what in moved if what == on and meets(row["id"], scope, on, mid)), None)
+            if hit is not None:
+                gone.setdefault(row["id"], []).append((t, condition, MOVE_WORDS[on].format(hit)))
+    if not gone:
+        return 0
+    st.ready()
+    for job_id, items in gone.items():
+        _, row = st.find(job_id)
+        before = list(row.get("todo") or [])
+        left = [t for t in before if not any(t is g for g, _, _ in items)]
+        if left:
+            row["todo"] = left
+        else:
+            row.pop("todo", None)
+        job = st.full(row)
+        job.setdefault("history", []).append({
+            "date": today, "status": job.get("status", ""),
+            NOTE: "to-do met: " + "; ".join(dict.fromkeys(words for _, _, words in items)),
+            "todo_dropped": [t for t, _, _ in items]})
+        st.put(row, job)
+        end_sent_wait(row, before)
+        for t, condition, words in items:
+            print(f'{job_id}: the to-do "{t.get("text", "")}" is met ({condition}: {words}): taken out')
+    st.save(list(gone))
+    return sum(len(items) for items in gone.values())
+
+
 def outcome_command(pipeline, job, rest):
     if len(rest) < 2 or rest[0] not in OUTCOME_KINDS:
         sys.exit(f"outcome <id> {'|'.join(OUTCOME_KINDS)} <date> [reason=...] [mail=...] [why=...] [category=...]")
@@ -2198,6 +2319,7 @@ def outcome_command(pipeline, job, rest):
     entry.update(stage="declined" if kind == "withdrawn" else kind, date=when, **extra)
     step_results(pid, entry["steps"] if isinstance(entry.get("steps"), list) else [], kind)
     print(f"{pid} -> {kind} {when}" + (f" ({extra['reason']})" if extra.get("reason") else ""))
+    MOVED.append((job["id"], "answer"))  # 0.115.0: the employer moved
     return pid
 
 
@@ -2224,6 +2346,7 @@ def received_command(pipeline, job, rest):
         return None
     entry["receipt"] = dict({"date": when}, **({"mail": rest[1][5:].strip()} if len(rest) > 1 else {}))
     print(f"{pid} receipt {when}")
+    MOVED.append((job["id"], "answer"))  # 0.115.0: the employer moved
     return pid
 
 
@@ -2374,6 +2497,9 @@ def set_one(data, job_id, status, note, more, reason="", detail="", mark=None, c
     dropped = job.pop("todo", None) if over else None
     if dropped:
         change["todo_dropped"] = dropped
+    if over and status == "submitted":  # 0.115.0: closes=status@employer on a job joined to this one (close_met,
+        # after the caller's save): its sending; an end is no move of the employer's, and its own to-dos went above
+        MOVED.append((job_id, "status"))
     # A job no longer waiting (sent, ended, signed in, or set back to found, pending or to-apply) keeps its wait only
     # in this history row: queue and the logins read waits_on whatever the status. A sent job set submitted again (its
     # letter corrected) keeps the wait it has since it was sent, as it keeps its to-dos.
@@ -2599,6 +2725,7 @@ elif cmd in ("set", "end") and args[1:2] == ["--file"]:
         print(f"{what}: {len(same)} line(s) equal to the saved status and note, no change: {', '.join(same[:10])}")
     if written:
         st.save(written)
+        close_met()
     print(PAGES_BEHIND)
 elif cmd == "set":
     if len(args) < 3:
@@ -2612,6 +2739,7 @@ elif cmd == "set":
     st.ready()
     set_one(data, args[1], args[2], note, args[4 if has_note else 3:])
     st.save([args[1]])
+    close_met()
     if not is_over(args[2]) and any(a.startswith(("apply_url=", "url=")) for a in args[3:]):
         import offers  # 0.102.0: an open job's new link can show a number sent before
         said = offers.linked(env, args[1])
@@ -2632,6 +2760,7 @@ elif cmd == "sent":
     st.ready()
     set_one(data, args[1], "submitted", capped("note", " ".join(words), True), pairs, command="track.py sent")
     st.save([args[1]])
+    close_met()
     if not any(p.startswith("letter=") for p in pairs):
         # Never a refusal (0.88.0): the application is out. The letter is a fact the records lack: one problem of the
         # open run, or one stderr line outside a run.
@@ -2773,6 +2902,7 @@ elif cmd == "end":
     note = capped("note", note, True)  # an ending is a fact: a long note is cut, never refused (0.68.0)
     set_one(data, job_id, REASON_STATUS[code], note or end_note(code, detail), [], code, detail)
     st.save([job_id])
+    close_met()
     print(PAGES_BEHIND)
 elif cmd == "wait":
     # A wait known only in a chat or a hand-off note is invisible on the dashboard: the status and the to-do go
@@ -2827,25 +2957,40 @@ elif cmd == "wait":
     st.ready()
     st.put(row, job)
     kind = "click" if status == "account-needed" else "todo"
+    signs = {"login": login} if status == "account-needed" and login else {}
+    # 0.115.0: the wait's to-do names what ends it: its question's answer, else its site's sign-in, else its default
+    closes = closes_of(dict({"kind": kind, "text": what}, **signs, **asked), row)
     same = next((t for t in row.get("todo") or [] if t.get("text") == what), None)
     if same:  # the same wait again, maybe now a sign-in: one to-do, with the new kind and site
         same["kind"] = kind
         same["owner"] = "person"  # 0.97.0: a wait is the person's, also on a to-do written before owners
         same.pop("login", None)
-        same.update({"login": login} if status == "account-needed" and login else {})
+        same.update(signs)
         same.update({"link": link} if link else {})
         same.update(asked)
+        same["closes"] = closes
     else:
         todo_command(row, "add", [kind, what, "owner=person", *([f"link={link}"] if link else []),
-                                  *([f"login={login}"] if status == "account-needed" and login else [])])
+                                  *([f"login={login}"] if signs else []), f"closes={closes}"])
         row["todo"][-1].update(asked)
     st.save([job_id])
     print(job_id, company.get("name", ""), title_of(job)[:60], "->",
           f"submitted, waits on the person ({status})" if sent else status)
     print(PAGES_BEHIND)
+elif cmd == "todo" and args[2:3] == ["met"]:
+    # 0.115.0: a move another script wrote (questions.py add task job=: a step): the to-dos it meets go, as after
+    # step add. Example: todo J4 met step.
+    if len(args) != 4 or args[3] not in CLOSES_ON:
+        sys.exit(f"todo <id> met {'|'.join(CLOSES_ON)}")
+    st.find(args[1])  # an unknown id ends here
+    MOVED.append((args[1], args[3]))
+    if close_met():
+        print(PAGES_BEHIND)
+    else:
+        print(f"{args[1]}: no to-do met by its {args[3]}")
 elif cmd == "todo":
     if len(args) < 3:
-        sys.exit("todo <id> add|done|list")
+        sys.exit("todo <id> add|done|list|met")
     company, row = st.find(args[1])
     before = list(row.get("todo") or [])
     if todo_command(row, args[2], args[3:]):
@@ -2876,6 +3021,7 @@ elif cmd in ("step", "outcome", "received"):
         pipeline, named, args[2:])
     if pid:  # a receipt no later than the one kept writes nothing
         st.save_pipeline(pipeline, [pid])
+        close_met(pipeline)  # 0.115.0: the to-dos the step, the outcome or the receipt met; before the step's own
         for first in FIRST_STEP:  # after the step: the step is the fact, the check's to-do follows it
             first_step_check(*first)
         for booked in WARNED:  # a warned employer's booking: its item on the Questions page (0.88.0)
@@ -2939,6 +3085,7 @@ elif cmd == "ends":
         for job_id, why in closing:
             set_one(data, job_id, "closed", why, [], "posting-closed", "", say=False)
         st.save([job_id for job_id, _ in closing])
+        close_met()
         print(f"ends: {len(closing)} closed")
         print(PAGES_BEHIND)
 elif cmd == "show":
@@ -3238,6 +3385,7 @@ elif cmd == "regrade":
             set_one(data, row["id"], "skipped", shorten(f"fit: {new.get('reason', '')} (graded again {today})",
                                                         CAPS["note"]), [], *fit_reason(new.get("reason")))
         st.save([row["id"] for _, row, _, _ in changes + skips])
+        close_met()
         # What was written, named after the save as set names its rows (0.49.1; seen 23 Nov: a grade raised alone
         # printed only the pages line, so the write could not be told from a dry run).
         print(f"regrade --apply: saved {len(changes) + len(skips)} row(s): {len(changes)} grade(s) changed, "

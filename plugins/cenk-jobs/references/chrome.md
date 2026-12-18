@@ -47,7 +47,8 @@ connector is down. Their sign-ins are there, and a second browser loses them.
   an empty copy. Keep the tab, title it `>>> <first name>: <company> <action> <<<`, and name it in the question with
   how to find it (Chrome's tab search, Ctrl+Shift+A).
 - The same address goes into the job's to-do (`track.py todo ... link=<address>`); the dashboard shows it as a
-  link, and every sub-session brief and hand-off carries it (a hand-off's lines: `handoff.md`).
+  link, and every sub-session brief and hand-off carries it (a hand-off's lines: `handoff.md`). A held form's
+  to-do closes with the job's sending: `closes=status` (`records.py` writes it so).
 
 ## Tabs
 

@@ -123,6 +123,7 @@ from trackerlib import WAITING_STAGE, answered, made_by_sync, site_key  # noqa: 
 from trackerlib import open_needs  # noqa: E402  (0.103.0: without the optional consents)
 from trackerlib import TASK_STEPS  # noqa: E402  (0.96.0: a step's kind, a field)
 from trackerlib import SIGN_IN_TASKS, ends_at, ends_kind, ends_text, sign_in_todo  # noqa: E402  (0.89.0: the end)
+from trackerlib import CLOSES_ON, closes_of, event_step, moves_of, process_owner  # noqa: E402  (0.115.0: closes)
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -760,6 +761,107 @@ def calendar_checks(env, answer, jobs, pipeline, today, days=60):
     return out
 
 
+def question_states(path):
+    """({question id: its status}, {job id: [asked days of the task items naming it]}) of QUESTIONS, every item
+    whatever its status (0.115.0: a to-do's closes reads them); both empty when the file is missing or unreadable
+    (open_questions names the fault)."""
+    try:
+        data = recordlib.read_json(path) if os.path.exists(path) else {}
+    except (OSError, ValueError):
+        data = {}
+    held = data.get("questions") if isinstance(data, dict) else None
+    states, tasks = {}, {}
+    for qid, q in (held.items() if isinstance(held, dict) else ()):
+        if not isinstance(q, dict):
+            continue
+        states[qid] = str(q.get("status") or "")
+        if q.get("kind") == "task" and isinstance(q.get("jobs"), list):
+            for job_id in q["jobs"]:
+                tasks.setdefault(job_id, []).append(str(q.get("asked") or "")[:10])
+    return states, tasks
+
+
+MOVED_WORDS = {"step": "got a step", "answer": "got an answer", "status": "was sent"}
+
+
+def closes_checks(env, jobs, pipeline, qpath):
+    """The to-do lines of 0.115.0, on the jobs not ended, by each to-do's condition (trackerlib.closes_of) and what
+    moved after its since (trackerlib.moves_of: a step by its added day, else its date; an outcome, a receipt, a task
+    item, a sending; EMPLOYER_CHECKS or names.json not read: one line, the joined employers left out). "to-do met,
+    still open": the records meet its condition (a write outside track.py, an older row); its own job's sending or end
+    has its lines already. "to-do at a moved employer": a to-do of its job alone, and another job at its employer or
+    one joined to it (the same name, one process, employerlib.joined) moved after its since. Example: 'to-do met,
+    still open: J1 #1 (answer) -> track.py todo J1 done 1'."""
+    import employerlib as el
+    states, tasks = question_states(qpath)
+    moves = {j["id"]: moves_of(j, pipeline_entry(pipeline, j["id"]), tasks.get(j["id"], ())) for j in jobs}
+    owner = {j["id"]: process_owner(pipeline, j["id"]) for j in jobs}
+    name = {j["id"]: str(j.get("company") or "") for j in jobs}
+    held, joins = {}, {}
+
+    def joined(one, two):
+        if owner[one] == owner[two] or jobstore.same_name(name[one], name[two]):
+            return True
+        key = (name[one], name[two])
+        if key not in joins:
+            if "employers" not in held:
+                try:
+                    held["employers"] = el.checks_file(env).get("employers", {})
+                except (OSError, ValueError, SystemExit) as fault:
+                    held["employers"], held["fault"] = {}, f"EMPLOYER_CHECKS not read ({fault})"
+            try:
+                joins[key] = el.joined(env, name[one], name[two], held["employers"])
+            except (OSError, ValueError) as fault:
+                joins[key], held["fault"] = False, f"names.json not read ({fault})"
+        return joins[key]
+
+    def after(job_id, on, since, sure=True):
+        """The latest (day, move) of the job's moves of on (any of CLOSES_ON for None) after since."""
+        rank = {m: n for n, m in enumerate(reversed(CLOSES_ON))}  # a step before an answer, an answer before status
+        found = [(day, rank[move], move) for day, move, known in moves[job_id]
+                 if day > since and (on is None or move == on) and (known or not sure)]
+        return max(found)[0::2] if found else None
+
+    out = []
+    for job in jobs:
+        if ended(job, pipeline)[0]:
+            continue
+        for n, t in enumerate(job.get("todo") or [], 1):
+            since = str(t.get("since") or "")[:10] if isinstance(t, dict) else ""
+            if not ISO_DATE.fullmatch(since):
+                continue  # an undated to-do: "to-dos without since" names it
+            condition, me = closes_of(t, job), job["id"]
+            on, _, scope = condition.partition("@")
+            own = [j for j in moves if owner[j] == owner[me]] if on in ("step", "answer") else []
+            near = [j for j in moves if j not in own and j != me and joined(me, j)] if scope == "employer" else []
+            if on in CLOSES_ON:
+                met = any(after(j, on, since) for j in own + near)
+            elif on.startswith("question:"):
+                met = states.get(on[9:], "open") != "open"
+            elif on == "event":
+                steps = pipeline_entry(pipeline, job["id"]).get("steps") or []
+                k = event_step(t)
+                met = 1 <= k <= len(steps) and isinstance(steps[k - 1], dict) and bool(
+                    steps[k - 1].get("event") or step_closed(steps[k - 1]))
+            else:
+                met = False  # login, check and hand: their own closers and lines (signed-in, sync, run.py finish)
+            if met:
+                out.append(f"to-do met, still open: {me} #{n} ({condition}) -> track.py todo {me} done {n}")
+                continue
+            if on not in CLOSES_ON or scope == "employer":
+                continue
+            moved = [(after(j, None, since, sure=False), j) for j in moves if j != me]
+            moved = [(m, j) for m, j in moved if m and owner[j] != owner[me] and joined(me, j)]
+            if moved:
+                (day, move), other = max(moved)
+                out.append(f"to-do at a moved employer: {me} #{n} -> {other} at {name[other]} {MOVED_WORDS[move]} "
+                           f"({day}), after {since}: close it (track.py todo {me} done {n}), or done {n} and add it "
+                           f"again with closes={move}@employer")
+    if held.get("fault"):
+        out.append(f"to-do checks: {held['fault']} -> the to-dos at a joined employer are left out until it reads")
+    return out
+
+
 def build(env, now, calendar=None, log=False):
     """([(file name, rows)], [check lines], the one-line summary): the seven files and what in the records disagrees
     with them. Writes nothing; log (0.82.0): inside a run its check lines are one problem of the run (keyed: one row a
@@ -1173,6 +1275,7 @@ def build(env, now, calendar=None, log=False):
     if undated:
         checks.append(f"to-dos without since: {', '.join(undated)} -> track.py todo <id> done <n>, then add it "
                       "again with since=<date>")
+    checks += closes_checks(env, jobs, pipeline, qpath)  # 0.115.0: a to-do met, or at an employer that moved
     for site, ids in sorted(ready.items()):
         checks.append(f"ready, not started: {', '.join(ids)} ({login_by_id[site].get('name', site)} is signed in)")
     if new:

@@ -1137,6 +1137,23 @@ def group_cover(env, name, employers=None, but=None):
     return (found[0], employers[found[0]]) if found else (None, None)
 
 
+def joined(env, one, two, employers=None):
+    """Whether two employer names are one employer or joined (0.115.0: a to-do's closes=<on>@employer): same(), else
+    the one entry of the person's that both find (an alias in names.json, employer.py alias; a group's unit), else a
+    group entry covering both. A job's process (PIPELINE same_as) joins its jobs too: its callers ask that first.
+    Example: "Acme" and "Globex" after employer.py alias "Acme" "Globex"; "Initech" and "Initech Cloud" under the
+    group "Initech"."""
+    if same(one, two):
+        return True
+    employers = checks_file(env).get("employers", {}) if employers is None else employers
+    if not employers:
+        return False
+    a, b = own_match(env, one, employers), own_match(env, two, employers)
+    if a[0] is not None and a[0] == b[0] and a[2] in ("exact", "group") and b[2] in ("exact", "group"):
+        return True
+    return bool({n for n, _ in group_covers(env, one, employers)} & {n for n, _ in group_covers(env, two, employers)})
+
+
 def lookup(env, name, facts=True, history=False, employers=None):
     """Every known check for an employer: {category: dict(check, origin=shared|own)}; own results win. Opens only that
     employer's checks.json (and history.json with history=True). facts="flagged": see entry_checks. A unit with an

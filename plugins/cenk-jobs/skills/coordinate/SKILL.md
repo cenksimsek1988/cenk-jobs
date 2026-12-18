@@ -95,6 +95,9 @@ waits" why="a scheduled run" job=J7`.
 - A job that waits on the person gets its status (a sent one stays submitted) and a to-do with its link at once:
   `track.py wait <id> needs-person|account-needed "<what>"`. A wait kept only in a chat or a hand-off note is
   invisible on the dashboard. Example: `track.py wait J7 account-needed "Workday sign-in for Acme"`.
+- A to-do that a move at another job of its employer answers gets `closes=step@employer` (or `answer@employer`);
+  the export's check lines name one met but open, or at an employer that moved: close it, or give it that closes.
+  Example: `track.py todo J1 add waiting "Apply on the post first" closes=step@employer owner=person`.
 - A cost choice the person changes: its cost line first (`../../references/choices.md`), then `choices.py set`.
 - Fact answers (residence, citizenship, work permit, notice period) come only from the records: a prepared answer
   is changed only by the records or the person, never from memory. Example: the record says resident in Spain and

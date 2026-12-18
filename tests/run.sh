@@ -14174,21 +14174,23 @@ def files(home):
         job.setdefault("history", []).append(ex.noted(job, "needs-person", "a phone number"))
         job["waits_on"] = {"kind": "person", "since": TODAY}
         ex.put(row, job)
-        # 0.97.0: the wait's to-do names its owner
+        # 0.97.0: the wait's to-do names its owner; 0.115.0: what takes it out (a job not sent: its sending or end)
         row["todo"] = [{"kind": "todo", "text": "a phone number", "since": TODAY, "owner": "person",
-                        "link": row["url"]}]
+                        "link": row["url"], "closes": "status"}]
 
     def todo():
         _, row = ex.row(a)
-        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "check the form", "since": TODAY}]
+        row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "check the form", "since": TODAY,
+                                                  "closes": "status"}]
 
     def step():
-        # 0.96.0: the step's kind is a field, set from its name once
-        ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20", "kind": "call"}], "stage": "approved"}
+        # 0.96.0: the step's kind is a field, set from its name once; 0.115.0: the day it was added
+        ex.pipeline[a] = {"steps": [{"name": "Call", "date": "2026-11-20", "kind": "call", "added": TODAY}],
+                          "stage": "approved"}
         # 0.88.0: a first step at an employer with no full check puts its Claude to-do on the job (0.96.0: owner)
         _, row = ex.row(a)
         row["todo"] = (row.get("todo") or []) + [{"kind": "todo", "text": "full employer check before the "
-                                                  "step", "since": TODAY, "owner": "claude"}]
+                                                  "step", "since": TODAY, "owner": "claude", "closes": "check"}]
 
     def outcome():
         ex.pipeline[a].update(stage="rejected", date="2026-11-21")
@@ -15981,8 +15983,8 @@ WRITES = [
     ("logins.py", ["remove", "Old Board"], lambda e: e.remove("Old Board"),
      ["Old Board removed", PAGES], [(L, ["Old Board"])]),
     ("track.py", ["wait", "J10", "account-needed", "an account on the Workday site", "login=" + HOST],
-     lambda e: None, [f"added:  1 click    an account on the Workday site  [since TODAY, login {WD}, owner person]",
-                      "J10 Beta Ltd ML Engineer -> account-needed", PAGES], [(TR, ["J10"])]),
+     lambda e: None, [f"added:  1 click    an account on the Workday site  [since TODAY, login {WD}, owner person, "
+                      f"closes login:{WD}]", "J10 Beta Ltd ML Engineer -> account-needed", PAGES], [(TR, ["J10"])]),
     ("track.py", ["signed-in", WD], lambda e: e.signed_in(WD),
      [f"signed-in {WD}: 3 jobs back: J5 to-apply, J10 to-apply, J11 to-apply, 2 to-dos removed", PAGES],
      [(TR, ["J10", "J11", "J5"]), (L, [WD])]),
@@ -36653,7 +36655,8 @@ def steps(base, root):
     if code != 1 or steps_of(home, "J1"):
         bad.append(f"a step with no date and not proposed: exit {code}")
     code, out, err = run(home, "track.py", "step", "J1", "add", "name=Interview", "proposed=yes")
-    if code or steps_of(home, "J1") != [{"name": "Interview", "proposed": True, "kind": "interview"}] \
+    if code or steps_of(home, "J1") != [{"name": "Interview", "proposed": True, "kind": "interview",
+                                         "added": TODAY.isoformat()}] \
             or "J1 step 1: Interview (interview), proposed, no date yet" not in out:
         bad.append(f"slots asked, no date: exit {code}, {steps_of(home, 'J1')}, {short(out + err)!r}")
     out_dir = os.path.join(root, "c88d-out")
@@ -47133,6 +47136,25 @@ check "0.114.0 docs: tools.md names fitbench.py filter, and the title stop measu
 check "0.114.0 no daily path: prefilter.py is called only by evaluate.py and fitbench.py, and no skill or workflow" \
     sh -c '[ "$(grep -lE "^ *(import|from) prefilter" "$1"/*.py | sed "s|.*/||" | sort | tr "\n" " ")" = "evaluate.py fitbench.py " ] &&
     for d in skills workflows agents; do [ -d "$1/../$d" ] && ! grep -rl "prefilter" "$1/../$d" || exit 1; done' _ "$S"
+
+# 0.115.0: to-dos that close by data: closes, the closer, the check lines (tests/todo_cases.py) -------------------
+TODO_CASES=$(win "$HERE/todo_cases.py")
+todos() { mkdir -p "$T/r1150-$1-$2"; "$PY" -I -B "$TODO_CASES" "$S" "$T/r1150-$1-$2" "$1" "$2"; }
+for l1150 in old new; do
+    check "0.115.0 ($l1150) kinds: each to-do add stores its closes (given, or its kind's); a wrong one is refused" \
+        todos kinds "$l1150"
+    check "0.115.0 ($l1150) employer: a step at an alias's job takes out step@employer at Acme's 3 jobs, not Hooli's" \
+        todos employer "$l1150"
+    check "0.115.0 ($l1150) own: received, step, outcome, sent, a task item take out the met to-dos, a process too" \
+        todos own "$l1150"
+    check "0.115.0 ($l1150) check: export names a to-do met but open, and one at an employer that moved" \
+        todos check "$l1150"
+done
+check "0.115.0 writers: every script's to-do add names closes= or says its kind's default stands" todos writers new
+check "0.115.0 docs: run.md and tools.md name closes and todo met; the coordinator's skill names step@employer" \
+    sh -c 'grep -q "Every to-do names what takes it out (.closes=., 0.115.0)" "$1/RULES/run.md" &&
+    grep -qF "todo <id> met step|answer|status" "$1/RULES/tools.md" &&
+    grep -q "closes=step@employer" "$1/skills/coordinate/SKILL.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

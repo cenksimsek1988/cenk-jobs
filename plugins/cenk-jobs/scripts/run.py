@@ -950,6 +950,8 @@ def place(env, job, text, question="", detail="", options="", link="", task=""):
         return (f"Questions page: {qid}", "") if qid else ("", f"questions.py add general: {reason(env, res)}")
     if text in own_todos(env, job):
         return f"Do now: {job}'s to-do", ""
+    # closes: left out (0.115.0): a held action's text is free, its kind's default stands: the job's next step (no
+    # record shows the action done; a step is the first that shows the job moved on), or its sending or end
     res = call(env, "track.py", "todo", job, "add", "click" if link else "todo", text, "owner=person",
                *([f"link={link}"] if link else []))
     return (f"Do now: {job}'s to-do", "") if not res.returncode else ("", f"track.py todo add: {reason(env, res)}")
@@ -1106,7 +1108,7 @@ def calendar_checks(env, sid):
                      fix, key=keys[-1])
         todo = EVENT_TODO.format(n=n)
         if todo not in own_todos(env, pid):
-            res = call(env, "track.py", "todo", pid, "add", "todo", todo, "owner=claude")
+            res = call(env, "track.py", "todo", pid, "add", "todo", todo, "owner=claude", "closes=event")
             if res.returncode:
                 failed(env, "track.py", f"todo {pid} add", res)
     clear_gone(env, "calendar", "calendar: ", keys)

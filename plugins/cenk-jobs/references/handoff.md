@@ -65,8 +65,10 @@ and without it a `fact` that would be written, a `learn` and a `weak` line are r
 coordinator's.
 
 - `held`: a to-do on the job with the title, the draft fact and the link, unless one of its to-dos names the
-  title already; the session's row gets `tab=yes`.
-- `draft`: a to-do on the job. Example: `Send the draft: reply (thread 18c2f0a1b2c3)`.
+  title already, which the job's sending takes out (`closes=status`); the session's row gets `tab=yes`.
+- `draft`: a to-do on the job, its kind's default closes (RULES/run.md, "Dashboard"). Example: `Send the draft:
+  reply (thread 18c2f0a1b2c3)`.
+- `todo`: its `closes=` passes through. Example: `todo J7 add waiting "the test link" closes=answer@employer`.
 - `fact`: written when the master record holds the key; else printed with the command that adds the key. A value
   it replaced is named. Example: `fact form_answers.notice_period: replaced a value (the old one:
   career-history.jsonl)`.

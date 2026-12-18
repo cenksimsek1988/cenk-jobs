@@ -31,7 +31,9 @@ site_key(row)        one key per site, however its login rows are named: a job b
                      Apply" and "linkedin" are one), any other site by its name in lower case.
 
 A job's own to-do items are its "todo" list, kept in the summary row: [{kind, text, where, link, due, login, since,
-session}]. TODO_KINDS names the kinds; "waiting" means the next move is the employer's.
+session, owner, question, closes}]. TODO_KINDS names the kinds; "waiting" means the next move is the employer's.
+closes_of(todo, job) (0.115.0) what takes a to-do out: its "closes" (CLOSES), else its kind's default; moves_of(job,
+                     entry, tasks) what moved on a job, as the dashboard's to-do checks read it.
 pipeline_entry(pipeline, id) a job's PIPELINE entry; one with "same_as" takes the stage, date and steps of the entry
                      it names, where it has none of its own.
 ended(job, pipeline) (how, date) when a job is over, else ("", ""): by its tracker status (ENDED_STATUS; no date,
@@ -448,7 +450,9 @@ def waits_on_account(job):
     return job.get("status") == "account-needed" or is_sent(job.get("status")) and held.get("kind") == "account"
 
 
-# A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now).
+# A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now). Each
+# to-do names what takes it out (0.115.0, closes_of): waiting an answer, working hand, any other the job's next step
+# (sent) or its sending or end (not sent). Example: track.py todo J1 add waiting "feedback" closes=answer.
 TODO_KINDS = recordlib.vocabulary("tracker", "todo_kind")
 TODO_OWNERS = recordlib.vocabulary("tracker", "todo_owner")  # 0.96.0: whose the to-do is; person when absent
 STEP_KINDS = recordlib.vocabulary("tracker", "step_kind")  # 0.96.0: a hiring step's kind, a field
@@ -830,6 +834,102 @@ SCREEN_AGE_DAYS = 90
 # Claude's own to-dos, owner claude (0.96.0: the text holds no "Claude:"; records 2 cuts it from an older one).
 FULL_CHECK_TODO = "full employer check before the step"  # the Claude to-do of a first step (0.88.0)
 EVENT_TODO = "calendar event for step {n}"  # a confirmed step with no event (run.py checks; step set event=)
+_EVENT_TEXT = re.compile(r"calendar event for step (\d+)")  # EVENT_TODO's texts, with the step's number
+
+# --- what takes a to-do out (0.115.0): its "closes", <on>[@employer] ------------------------------------------------
+# step: a hiring step added to the job (track.py step add), or a Questions task item added for it with job=; answer:
+# a step, an outcome or a receipt recorded for it (the employer moved); status: the job sent or ended (a joined
+# job's: sent; an end is no move of the employer's); login:<site>:
+# track.py signed-in; question:<id>: its answer (questions.py); check: the full employer check (sync); event: the
+# step's calendar event recorded (step set event=); hand: todo done alone (a working to-do). The job's own moves
+# count, a step or an answer on any job of its process (PIPELINE same_as) too; @employer: the same move on any job
+# at its employer or one joined to it (employerlib.joined). Example: closes=step@employer. The pattern is the schema's.
+CLOSES = re.compile(recordlib.schema("tracker")["$defs"]["closes"]["pattern"])
+CLOSES_ON = ("step", "answer", "status")  # the moves track.py's closer and the dashboard's to-do checks read
+
+
+def closes_of(todo, job):
+    """A to-do's condition: its own "closes" when it is one, else its default (a row written before 0.115.0, a hand
+    edit): check for FULL_CHECK_TODO, event for EVENT_TODO, question:<id> for one naming its question, login:<site>
+    for a click naming its site, answer for waiting, hand for working; any other: step on a sent job, status on one
+    not sent. Example: {"kind": "waiting", "text": "feedback on the take-home"} -> "answer"."""
+    if not isinstance(todo, dict):
+        return ""
+    own = todo.get("closes")
+    if isinstance(own, str) and CLOSES.fullmatch(own):
+        return own
+    text, kind = todo_text(todo), todo.get("kind") or "todo"
+    if text == FULL_CHECK_TODO:
+        return "check"
+    if _EVENT_TEXT.fullmatch(text):
+        return "event"
+    if isinstance(todo.get("question"), str) and todo["question"].strip():
+        return f"question:{todo['question'].strip()}"
+    if kind == "click" and isinstance(todo.get("login"), str) and todo["login"].strip():
+        return f"login:{todo['login'].strip()}"
+    if kind in ("waiting", "working"):
+        return {"waiting": "answer", "working": "hand"}[kind]
+    return "step" if is_sent((job or {}).get("status")) else "status"
+
+
+def closes_fault(value, item):
+    """Why a closes= value may not go on a to-do item ({kind, text, owner, login, question} as todo add makes it),
+    "" when it may (0.115.0). Each named condition is one its closer reads: check and event are the plugin's own
+    to-dos, by their text; login:<site> a click naming that site; question:<id> the question it names; hand a working
+    to-do. Example: closes=hand on a todo -> "closes=hand is a working to-do's: ..."."""
+    if not CLOSES.fullmatch(value):
+        return (f"closes is <on>[@employer] (on: {', '.join(CLOSES_ON)}), login:<site>, question:<id>, check, event "
+                f"or hand: got {value[:40]!r}")
+    text, kind = todo_text(item), item.get("kind") or "todo"
+    if value == "hand" and kind != "working":
+        return "closes=hand is a working to-do's: todo done alone takes it out"
+    if value == "check" and text != FULL_CHECK_TODO:
+        return f'closes=check is the to-do "{FULL_CHECK_TODO}"\'s (track.py sync takes it out)'
+    if value == "event" and not _EVENT_TEXT.fullmatch(text):
+        return f'closes=event is the to-do "{EVENT_TODO}"\'s (step set event= takes it out)'
+    site = value[6:] if value.startswith("login:") else None
+    if site is not None and (kind != "click" or item.get("login") not in (None, "", site)):
+        return "closes=login:<site> is a click to-do's, its login= that site (track.py signed-in takes it out)"
+    asked = value[9:] if value.startswith("question:") else None
+    if asked is not None and item.get("question") not in (None, "", asked):
+        return "closes=question:<id> names the question the to-do names"
+    return ""
+
+
+def event_step(todo):
+    """The step number an EVENT_TODO names, else 0."""
+    found = _EVENT_TEXT.fullmatch(todo_text(todo))
+    return int(found.group(1)) if found else 0
+
+
+def moves_of(job, entry, tasks=()):
+    """What moved on a job, as the dashboard's to-do checks read the records (0.115.0): [(day, move, sure)], move one of
+    CLOSES_ON. A hiring step: step and answer, on its "added" day (sure), else (one written before 0.115.0: when is
+    not known) on its date or due day, not sure. An outcome and a receipt: answer, on their date. A Questions task item
+    naming the job (tasks: their asked days): step. Sent (ended after it or not): status on its sent day; an end
+    alone is no move (status@employer reads a joined job's sending). Example: a step added 2026-12-16 ->
+    [("2026-12-16", "step", True), ("2026-12-16", "answer", True)]."""
+    out = []
+    entry = entry if isinstance(entry, dict) else {}
+    for step in entry.get("steps") if isinstance(entry.get("steps"), list) else []:
+        if not isinstance(step, dict):
+            continue
+        added = str(step.get("added") or "")[:10]
+        sure = bool(ISO_DATE.fullmatch(added))
+        day = added if sure else str(step.get("date") or step.get("due") or "")[:10]
+        if ISO_DATE.fullmatch(day):
+            out += [(day, "step", sure), (day, "answer", sure)]
+    receipt = entry.get("receipt") if isinstance(entry.get("receipt"), dict) else {}
+    for day in (str(entry.get("date") or "")[:10] if entry.get("stage") in ENDED_STAGE else "",
+                str(receipt.get("date") or "")[:10]):
+        if ISO_DATE.fullmatch(day):
+            out.append((day, "answer", True))
+    out += [(str(day)[:10], "step", True) for day in tasks if ISO_DATE.fullmatch(str(day)[:10])]
+    status = job.get("status") if isinstance(job, dict) else ""
+    day = str(job.get("applied") or "")[:10] if is_sent(status) or is_ended(status) else ""  # its sending alone
+    if ISO_DATE.fullmatch(day):
+        out.append((day, "status", True))
+    return out
 
 
 def screened_on(tracker, name):

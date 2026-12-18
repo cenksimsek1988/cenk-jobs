@@ -47,6 +47,9 @@
     "step_result": {"enum": ["passed", "failed", "waiting"],
                     "description": "0.104.0: what came of a held hiring step; absent: not known"},
     "todo_owner": {"enum": ["person", "claude"], "description": "0.96.0: whose the to-do is; person when absent"},
+    "closes": {"type": "string",
+               "pattern": "^((step|answer|status)(@employer)?|check|event|hand|login:\\S.*|question:\\S+)$",
+               "description": "0.115.0: what takes the to-do out (trackerlib.closes_of: a row without one)"},
     "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "a date, YYYY-MM-DD"},
     "ends": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?[+-][0-9]{2}:[0-9]{2})?$",
              "description": "0.89.0: the posting's end date (its source's field, the page's JSON-LD validThrough, else a date its text gives after apply by, closing date or deadline): a date, or a date-time with its offset"},
@@ -114,7 +117,8 @@
         "link": {"type": "string"},
         "login": {"type": "string"},
         "session": {"type": "string"},
-        "question": {"type": "string", "description": "0.88.0: the question whose answer takes this to-do out"}
+        "question": {"type": "string", "description": "0.88.0: the question whose answer takes this to-do out"},
+        "closes": {"$ref": "#/$defs/closes"}
       }
     }
   }

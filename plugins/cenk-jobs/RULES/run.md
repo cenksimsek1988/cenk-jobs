@@ -198,6 +198,15 @@ employers**, **Hiring steps** and **All applications**, under the total count an
     that session's row, not a row of its own (an urgent or past-due one stays).
   - A job that is sent or ends loses its to-dos: `track.py set` drops and prints them. A to-do for after the end
     is added after it. Example: "send the withdrawal email", added on the day the person declined.
+  - Every to-do names what takes it out (`closes=`, 0.115.0); the write that meets it removes it and prints it.
+    `step`: a new step; `answer`: a step, outcome or receipt; `status`: the job sent or ended (a joined job: sent);
+    `@employer` after one of those three: the same on any job at the employer or one joined to it (`employer.py alias`,
+    a group); `login:<site>`, `question:<id>`, `check`, `event`, `hand`: the sign-in, the question, the full check, the
+    calendar event, Claude's own finish. Left out, its kind gives one: `waiting` answer, `working` hand, a sent job's
+    step, else status. Example: `track.py todo J1 add waiting "Apply on the post first; the AI-interview link comes by
+    mail" closes=step@employer owner=person`.
+  - A to-do one move answers at several jobs (one employer, one mail) takes `closes=<move>@employer`: a step added
+    to any of them takes it out at all of them. Example: three jobs at Acme, done through two at its alias Globex.
 - No answer: `run.py checks` runs `track.py no-answer --apply` first, so a sent job never answered whose last word
   (its sent day, or a receipt mail's date) is over 14 days old is in the stage `no-answer` (folder `no-answer/`, the
   dashboard's No answer) the same day, and back in pending after a newer receipt; a by-hand session may run it too.

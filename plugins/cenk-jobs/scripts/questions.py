@@ -610,6 +610,7 @@ if args[0] == "add":
     if kind == "fact" and not replace and (q and q.get("status") == "answered" or record_answers(opts["key"])):
         sys.exit(f"key={opts['key']} is answered already: a new fact takes its own key (example: years_kotlin, "
                  "with --new-key), or --replace asks this one again: nothing written")
+    had = list(q.get("jobs", [])) if q and q["status"] == "open" else []  # 0.115.0: a task's new jobs meet a step
     if q and q["status"] == "open":
         q["jobs"] = q.get("jobs", []) + [j for j in job_ids if j not in q.get("jobs", [])]
     else:
@@ -645,6 +646,15 @@ if args[0] == "add":
     if add_key:
         print(f"answer key {opts['key']} added")
     print(qid, "->", ", ".join(q.get("jobs", [])) or "no job")
+    # 0.115.0: a task item added for a job is a step of it: the to-dos it meets go (track.py todo <id> met step).
+    for job_id in [j for j in q.get("jobs", []) if j not in had] if kind == "task" else []:
+        try:
+            said = run("track.py", "todo", job_id, "met", "step")
+        except RuntimeError as fault:
+            said = f"{job_id}: its to-dos not checked ({fault}) -> track.py todo {job_id} met step"
+        for line in said.splitlines():  # the to-dos taken out, or the fault; not "no to-do met", not the pages line
+            if ": the to-do " in line or "not checked" in line:
+                print(line)
     print(PAGES_BEHIND)
 
 elif args[0] == "list":

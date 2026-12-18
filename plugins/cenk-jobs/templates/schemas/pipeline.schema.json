@@ -44,6 +44,7 @@
         "done": {"$ref": "#/$defs/date"},
         "cancelled": {"$ref": "#/$defs/date"},
         "not_held": {"$ref": "#/$defs/date", "description": "0.88.0: a past step that never took place (track.py step not-held): its date kept, the process open"},
+        "added": {"$ref": "#/$defs/date", "description": "0.115.0: the day track.py step add wrote it"},
         "answered": {"type": "object", "description": "0.88.0: how and when the person's answer to the step's message went out (track.py step answered)",
                      "properties": {"by": {"enum": ["mail", "link", "form", "portal"]}, "date": {"$ref": "#/$defs/date"}},
                      "required": ["by", "date"], "additionalProperties": false},

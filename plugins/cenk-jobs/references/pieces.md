@@ -35,8 +35,8 @@ An essays round, and every session that drafts answers for a form: `drafts.md`, 
 closes".
 
 In progress (`../RULES/run.md`, "Dashboard": `working` to-dos, the sessions record): work in a scheduled run's subagent
-gets a `working` to-do on each job, removed when its report is recorded. Example: `track.py todo J1 add working
-"filling the Workday form; wait" owner=claude`.
+gets a `working` to-do on each job, removed when its report is recorded (its closes: `hand`). Example: `track.py
+todo J1 add working "filling the Workday form; wait" owner=claude`.
 
 Limits: at most `APPLY_PARALLEL` (default 2) sessions or subagents use the browser at once, each only in tabs it opened. A piece that needs a file
 outside its own step folder or `apply/bodies` / `apply/letters` asks the coordinator first.

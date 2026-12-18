@@ -6,6 +6,41 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.115.0] - 2026-12-18
+
+To-dos that close by data: each names what takes it out, and the write that meets it removes it.
+
+### Fixed
+
+- A to-do met by a move at another job stayed open: only a job's sending or end, the full employer check, a
+  calendar event recorded, a sign-in and a question's answer removed to-dos, each for its own job (the full check:
+  its employer's). Example: three jobs at Acme with the to-do "apply on
+  the post first, then the AI-interview link comes by mail", done through two jobs at Acme's alias Globex, which
+  got their AI-interview steps: the three to-dos stayed open.
+
+### Added
+
+- A to-do's `closes` (`track.py todo <id> add ... closes=<value>`; tracker and jobs schemas): `step`, `answer`
+  (a step, outcome or receipt), `status` (sent or ended; a joined job: sent), each with `@employer` (any job at the
+  employer or one joined to it: the same name, one process, `employer.py alias`, a group), `login:<site>`,
+  `question:<id>`, `check`, `event`, `hand`. Refused when its kind or text does not fit (`hand` on a `working` to-do
+  only). Left out: `trackerlib.closes_of` gives it (`waiting` answer, `working` hand, the full check's check, the
+  event's event, `login=`'s site, `question=`'s question, a sent job's step, else status); the same at read time for an
+  older to-do. Example: `track.py todo J1 add waiting "the test link" closes=answer@employer`.
+- The closer: `track.py step add`, `outcome`, `received`, `set`/`sent`/`end` (a sending or end) and `todo <id> met
+  step|answer|status` (a move another script wrote) remove the met to-dos of the job, its process and, for
+  `@employer`, its employer's joined jobs; each gets a history row (`todo_dropped`) and a line. Example: `J1: the
+  to-do "the test link" is met (answer@employer: an answer recorded for J4): taken out`. `questions.py add task ...
+  job=<id>` runs `todo <id> met step`. Writers name their closes: `run.py` (the event's `event`), `records.py`
+  (a held form: its kind's), `track.py wait` (its question's, its site's, else its kind's).
+- `track.py step add` writes the step's `added` day (jobs and pipeline schemas): the check lines date a step by
+  it, else (an older step) by its date or due day, for the moved-employer line alone.
+- `export_dashboard.py` check lines on a dated to-do of a job not ended: `to-do met, still open: J1 #1 (answer) ->
+  track.py todo J1 done 1` (the records meet its closes: a step or answer after its since, an ended question, the
+  event written); `to-do at a moved employer: J2 #1 -> J4 at Globex got a step (2026-12-14), after 2026-12-11:
+  close it (track.py todo J2 done 1), or done 1 and add it again with closes=step@employer` (a to-do of its own
+  job alone; another job at a joined employer got a step, an answer or was sent after its since).
+
 ## [0.114.0] - 2026-12-18
 
 A change of the title rules, the filter's title stop included, measured on every recorded job.

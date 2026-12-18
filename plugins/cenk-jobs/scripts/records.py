@@ -958,6 +958,8 @@ class Batch:
         def named(todo):
             return todo == text or title.strip() in todo and todo.startswith(("Held:", title.strip()))
         if not any(named(known) for known in self.todos(job_id)):
+            # 0.115.0: its kind's default: status on a job not sent (its sending or end), step on a sent one
+            # closes: left out (the default above stands)
             more = ["owner=person", f"link={link}"] + ([f"session={row['id']}"] if row else [])
             result = self.command(n, "track.py", ["todo", job_id, "add", "todo", text, *more], ("tracker",), job_id)
             if result == "refused":
@@ -1027,6 +1029,8 @@ class Batch:
             text = f"Send the draft: {a[2]} (thread {a[1].partition('=')[2]})"
             if text in self.todos(a[0]):
                 return "unchanged"
+            # closes: left out (0.115.0): its kind's default stands; no record shows a reply sent, the job's
+            # next step (or its sending or end) is the first that shows the exchange moved on
             return self.command(n, "track.py", ["todo", a[0], "add", "todo", text, "owner=person"], ("tracker",),
                                 a[0])
         if action == "weak":

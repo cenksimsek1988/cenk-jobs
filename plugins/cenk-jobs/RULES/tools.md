@@ -9,9 +9,11 @@ folder>/job-search.env"`.
 
 - `track.py`: the tracker: add (`--file` for a search file's jobs), set (`--file` for many), end (an ended job's
   reason code beside its note: `end <id> <reason> [<detail>] ["<note>"]`; example: `end J8 repost J7`), wait,
-  todo (add, done, list), show (the summary row; `--full`), get (`get <id> status,pipeline`: one line), queue (the
-  fits not sent yet in the apply order's rounds), brief (`--out <dir>`: an applier's brief as a file), list (`--open`,
-  `--count`, `--employer`), summary, replies, sync
+  todo (add, done, list, met; 0.115.0: `add ... closes=<on>[@employer]`, what takes it out, RULES/run.md
+  "Dashboard"; `todo <id> met step|answer|status`: a move another script wrote, its met to-dos out; export's
+  check lines "to-do met, still open" and "to-do at a moved employer"), show (the summary row; `--full`), get
+  (`get <id> status,pipeline`: one line), queue (the fits not sent yet in the apply order's rounds), brief (`--out
+  <dir>`: an applier's brief as a file), list (`--open`, `--count`, `--employer`), summary, replies, sync
   (a screening run's journal; then a script check of the prepared answers, reported only: the keyed answers
   against the record, a pledge, a select's options, the guarded items, the salary. It changes no job. Example:
   `J7: form_answers.notice_period differs from the record`), which also logs the run's funnel row once a journal
