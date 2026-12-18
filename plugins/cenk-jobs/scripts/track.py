@@ -454,6 +454,7 @@ from trackerlib import STEP_KINDS, STEP_RESULTS, step_closed, step_kind_of  # no
 from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
 from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 import cli  # noqa: E402
+import web  # noqa: E402  (0.109.0: a link is http or https)
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -516,6 +517,9 @@ SET_KEYS = ("cv", "letter", "apply_url", "url", "title", "location", "work_mode"
 # Keys whose value is a day (YYYY-MM-DD, a day of the calendar): another value is refused on a wish, left out on an
 # event.
 DATE_KEYS = ("applied",)
+# Keys whose value is a link (other_urls: a list of them): http or https only, another scheme refused on a wish and
+# left out on an event (0.109.0). Example: apply_url=file:///C:/x -> "apply_url= is no web link (file:): ...".
+LINK_KEYS = ("url", "apply_url", "other_urls")
 
 
 def is_pair(arg):
@@ -548,6 +552,13 @@ def fields(pairs, event=False, command="track.py set"):
             value = capped("note", value, event)
         if key == "other_urls":
             value = [u.strip() for u in value.split(",") if u.strip()]
+        bad = next((web.not_kept(key, u) for u in (value if key == "other_urls" else [value]) if web.not_kept(key, u)),
+                   "") if key in LINK_KEYS else ""
+        if bad:  # 0.109.0: a file:/// or data: link is never kept, so no script or Chrome opens it
+            if not event:
+                sys.exit(bad)
+            print(f"left out: {bad}")
+            continue
         if key in DATE_KEYS and value and not real_date(value):
             if not event:
                 sys.exit(f"{key} is a date, YYYY-MM-DD: got {no_pay(value)[:30]!r}")
@@ -1751,6 +1762,11 @@ def attach_prep(company, prep):
                     prep_job = dict(prep_job, needs=[n for n in prep_job["needs"] if n not in offered])
                     print(f"{job['id']}: {len(offered)} optional consent{'s' if len(offered) > 1 else ''} left off, no "
                           "open point of the person's")
+                if web.not_kept("apply_url", prep_job.get("apply_url")):
+                    # 0.109.0: an apply link an agent read off a page, of another scheme (file:///C:/...): not kept,
+                    # so no script or applier opens it; the job's own link stays its way in.
+                    print(f"{job['id']}: {web.not_kept('apply_url', prep_job.get('apply_url'))}: the prep keeps none")
+                    prep_job = dict(prep_job, apply_url="")
                 old = job.get("prep") if isinstance(job.get("prep"), dict) else {}
                 job["prep"] = with_keys(prep_job)
                 if prep_job.get("grade"):
@@ -2441,6 +2457,9 @@ if cmd == "add" and args[1:2] == ["--file"]:
             if not (employer and url and title):
                 print(f"add --file: left out, no employer, title or link: {pj.get('id') or url or title or '?'}")
                 continue
+            if web.not_kept("url", url):
+                print(f"add --file: left out, {web.not_kept('url', url)}: {pj.get('id') or title}")
+                continue
             job_id = str(pj.get("id") or "").strip() or "P" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
             # The job's own link only: its apply link may be a careers page many jobs share.
             twin = job_id if job_id in ids else by_link.get(link_key(url), "")
@@ -2461,6 +2480,9 @@ if cmd == "add" and args[1:2] == ["--file"]:
                     print(f"left out: ends= of {job_id} is no date, YYYY-MM-DD, nor a date-time with its offset")
                 if key == "ends":
                     value = cascade.ends_value(value) or ""
+                if key == "apply_url" and web.not_kept(key, value):
+                    print(f"left out: {web.not_kept(key, value)} ({job_id})")
+                    continue
                 if value and not (key == "apply_url" and value == url):
                     job[key] = value
             job.setdefault("found_by", "file:" + name_of_file)
@@ -2479,6 +2501,8 @@ elif cmd == "add":
     if len(args) < 5:
         sys.exit(cli.usage(__doc__, __file__))
     job_id, company, title, url = args[1:5]
+    if web.not_kept("url", url):
+        sys.exit(f"{web.not_kept('url', url)}: {job_id} not added")
     if any(j.get("id") == job_id for _, j in entries(data)):  # an archived job's id: st.add refuses it (0.78.0)
         sys.exit(f"{job_id} already exists")
     job = {"id": job_id, "title": title, "url": url, "status": "found", "applied": ""}

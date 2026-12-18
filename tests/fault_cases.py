@@ -475,6 +475,150 @@ def places():
     assert "spain" in load(home, "apply/search-rules.json")["no"], "a learned rule was changed without the person"
 
 
+# --- 0.109.0: a link is http or https, or it is neither opened nor kept --------
+def links():
+    """A link of another scheme than http or https (file:, ftp:, data:) is never opened and never kept (0.109.0):
+    web.urlopen refuses it before any request, on a redirect too, and http still reads; fetch_jd.py reads none and
+    hands none to Chrome; track.py set and add refuse one with one line, sent and add --file leave it out with one,
+    sync keeps no such apply link; collect_postings.py tracks no posting that has one."""
+    import http.server
+    import pathlib
+    import threading
+    import urllib.error
+    import urllib.request
+    import collect_postings
+    import fetch_jd
+    import jobstore
+    import web
+    os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1"  # the local page below, past any proxy
+    env_uri = pathlib.Path(oc.WORK, "h", "job-search.env").as_uri()  # the home's own env file: what a link could leak
+    home = home_of([("Acme", job("J1", "Backend Developer", "found", url=env_uri, apply_url="ftp://127.0.0.1/jd")),
+                    ("Acme", job("J2", "Backend Developer", "found", url="data:text/plain,JOB_SEARCH_HOME")),
+                    ("Acme", job("J3", "Backend Developer", "found")),
+                    ("Acme", job("J8", "Backend Developer", "found"))],
+                   extra="ROLE_TERMS=engineer\nLOCATION_CHECKS=0\nPLACES=Rome\n")
+    postings = os.path.join(home, "apply", "postings")
+
+    # web.urlopen: another scheme raises NotWeb, an OSError, before any request; the opener has no file handler.
+    for bad in (env_uri, env_uri.replace("file:", "FILE:"), "ftp://127.0.0.1/jd", "data:text/plain,x", "C:/x",
+                urllib.request.Request(env_uri)):
+        try:
+            web.urlopen(bad, 5)
+            raise AssertionError(f"opened {bad}")
+        except web.NotWeb as problem:
+            assert isinstance(problem, OSError), problem
+    try:
+        web.OPENER.open(env_uri, timeout=5)
+        raise AssertionError("the opener read a file link")
+    except web.NotWeb:
+        raise AssertionError("the opener's own refusal is urllib's, not urlopen's")
+    except urllib.error.URLError as problem:
+        assert "unknown url type" in str(problem), problem
+    assert web.web_link("https://acme.example/jobs/1") and any(
+        isinstance(h, urllib.request.HTTPSHandler) for h in web.OPENER.handlers), "https is no longer read"
+    try:
+        collect_postings.get(env_uri)
+        raise AssertionError("collect_postings.get read a file link")
+    except OSError:
+        pass
+
+    # A local page: http reads, a redirect too, but never to ftp: or file:.
+    class Pages(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            to = {"/to-ftp": "ftp://127.0.0.1/jd", "/to-file": env_uri, "/to-page": "/page"}.get(self.path)
+            body = b"" if to else b"the posting"
+            self.send_response(302 if to else 200)
+            if to:
+                self.send_header("Location", to)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with web.urlopen(base + "/page", 5) as answer:
+            assert answer.read() == b"the posting"
+        assert fetch_jd.get(base + "/to-page") == "the posting", "a redirect to an http page"
+        assert collect_postings.get(base + "/page") == "the posting", "an http page"
+        for path in ("/to-ftp", "/to-file"):
+            try:
+                got = fetch_jd.get(base + path)
+                raise AssertionError(f"{path} read: {got[:60]!r}")
+            except OSError as problem:
+                assert path != "/to-ftp" or isinstance(problem, web.NotWeb), (path, problem)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # fetch_jd.py: no link of another scheme is read or handed to Chrome; nothing is saved.
+    out = ok(home, "fetch_jd.py", "J1", "J2", "--posting")
+    said = [ln for ln in out.splitlines() if " left out: " in ln]
+    assert [ln.split(" left out: ")[1].split(":")[0] for ln in said] == ["file", "ftp", "data"], out
+    assert all(ln.endswith(" is no web link (http or https)") for ln in said), out
+    assert "chrome |" not in out and not {"J1.md", "J2.md"} & set(os.listdir(postings)), out
+    search = write(home, "found-missing.json",
+                   {"companies": [{"name": "Acme", "jobs": [{"id": "J1", "url": env_uri}]}]})
+    out = ok(home, "fetch_jd.py", "--missing", search)
+    assert "chrome | J1 | no link | " in out and "file:" not in out, out
+
+    # track.py: set and add refuse a link of another scheme, sent and add --file leave it out, sync keeps none.
+    def refused(*args):
+        code, out, err = script(home, "track.py", *args)
+        assert code == 1 and "Traceback" not in err, (args, code, out, err)
+        return err.strip().splitlines()[-1]
+    before = rows(home)["J3"]
+    for pair, kind in ((f"apply_url={env_uri}", "file"), ("url=data:text/plain,x", "data"),
+                       ("other_urls=https://acme.example/a,ftp://acme.example/b", "ftp")):
+        line = refused("set", "J3", "found", pair)
+        assert line == f"{pair.split('=')[0]}= is no web link ({kind}:): only http and https are kept", line
+    assert rows(home)["J3"] == before, "a refused link changed the record"
+    ok(home, "track.py", "set", "J3", "found", "apply_url=http://acme.example/apply",
+       "other_urls=https://acme.example/a")
+    assert rows(home)["J3"]["apply_url"] == "http://acme.example/apply", rows(home)["J3"]
+    assert rows(home)["J3"]["other_urls"] == ["https://acme.example/a"], rows(home)["J3"]
+    out = ok(home, "track.py", "sent", "J3", f"apply_url={env_uri}")
+    assert "left out: apply_url= is no web link (file:): only http and https are kept" in out, out
+    assert rows(home)["J3"]["status"] == "submitted" and rows(home)["J3"]["apply_url"] == "http://acme.example/apply"
+    line = refused("add", "J4", "Acme", "Backend Developer", env_uri)
+    assert line == "url= is no web link (file:): only http and https are kept: J4 not added", line
+    ok(home, "track.py", "add", "J5", "Acme", "Backend Developer", "https://acme.example/5")
+    found = write(home, "found.json", {"companies": [{"name": "Acme", "jobs": [
+        {"id": "J6", "title": "Backend Developer", "url": env_uri},
+        {"id": "J7", "title": "Backend Developer", "url": "https://acme.example/7", "apply_url": "javascript:x()"}]}]})
+    out = ok(home, "track.py", "add", "--file", found)
+    assert "add --file: left out, url= is no web link (file:): only http and https are kept: J6" in out, out
+    assert "left out: apply_url= is no web link (javascript:): only http and https are kept (J7)" in out, out
+    got = rows(home)
+    assert "J4" not in got and "J6" not in got and got["J5"]["url"] == "https://acme.example/5", got.keys()
+    # rows() gives a job with no apply link its own link as one.
+    assert got["J7"]["url"] == "https://acme.example/7" == got["J7"].get("apply_url", got["J7"]["url"]), got["J7"]
+    fit = {"id": "J8", "title": "Backend Developer", "action": "apply", "open": "yes", "read": "full", "gaps": [],
+           "must_haves": ["Java"], "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}],
+           "platform": "Greenhouse", "apply_url": env_uri, "answers": [], "needs": []}
+    journal = write(home, "journal.jsonl", "".join(json.dumps(line) + "\n" for line in (
+        {"type": "started", "agentId": "f1", "label": "prep-fit:Acme"},
+        {"type": "result", "agentId": "f1", "result": {"jobs": [fit]}})))
+    out = ok(home, "track.py", "sync", journal)
+    assert "J8: apply_url= is no web link (file:): only http and https are kept: the prep keeps none" in out, out
+    st = jobstore.open(oc.env_of(home))
+    prep = st.held_prep(next(j for j in st.jobs("all") if j["id"] == "J8"), True) or {}
+    assert prep.get("grade") and not prep.get("apply_url"), prep
+
+    # collect_postings.py: a board's posting whose link has another scheme is never tracked.
+    write(home, "src/greenhouse-acme.json", {"jobs": [
+        {"title": "Backend Engineer", "location": {"name": "Rome, Italy"}, "first_published": DAY(1) + "T08:00:00Z",
+         "absolute_url": u} for u in (oc.gh(1), env_uri, "ftp://127.0.0.1/2")]})
+    ok(home, "searches.py", "add", "Acme jobs", "engineer", "source=greenhouse", "board=acme", "employer=Acme")
+    out, new = collect(home)
+    assert new == {oc.gh(1)}, out
+    assert "left out: 2 posting(s) whose link is no web link (file:, ftp:): only http and https are tracked" in out, out
+    assert not any(str(j.get("url")).startswith(("file:", "ftp:")) for j in rows(home).values() if j["id"] != "J1")
+
+
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
     globals()[oc.CASE]()

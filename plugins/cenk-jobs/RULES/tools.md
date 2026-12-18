@@ -242,7 +242,8 @@ folder>/job-search.env"`.
   `--compare <older json>`. Numbers and tool and script names only.
 - `jsenv.py`, `trackerlib.py`, `employerlib.py`, `careerlib.py` (the master record's parts), `views.py` (the
   narrow reads), `appview.py` (a job's folder from the records, and the folders' `index.json`), `cli.py` (usage
-  lines): shared code.
+  lines), `web.py` (http and https only, 0.109.0: every script reads the web through it; a link of another scheme,
+  `file:`, `ftp:` or `data:`, is never read, and `track.py` add, set, sent and sync never keep one): shared code.
 
 Older records: the scripts also read a tracker kept before the plugin (`{companies: [...]}`). Optional keys:
 `TRACKER_SETTINGS`, `REDACT_FILE` (private text replaced in every application file; keep it outside shared

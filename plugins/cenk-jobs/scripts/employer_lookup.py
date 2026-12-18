@@ -53,6 +53,7 @@ sys.path.insert(0, HERE)
 import employerlib as el  # noqa: E402
 import jsenv  # noqa: E402
 import cli  # noqa: E402
+import web  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -85,7 +86,7 @@ def ask(params):
     for attempt in (1, 2):
         last_call[0] = time.monotonic()
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+            with web.urlopen(urllib.request.Request(url, headers=UA), 20) as r:  # http and https only (0.109.0)
                 return json.load(r)
         except urllib.error.HTTPError as problem:
             if problem.code != 429:  # a refusal or a fault (403, 503): this employer is not looked up, no pause

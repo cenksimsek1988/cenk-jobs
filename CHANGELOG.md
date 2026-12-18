@@ -6,6 +6,25 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.109.0] - 2026-12-18
+
+A job's link is read and kept only when it is an http or https link.
+
+### Security
+
+- Every script that reads the web (`fetch_jd.py`, `collect_postings.py`, `employer_lookup.py`, `fx.py`) opens
+  through `web.urlopen`: http and https only, on every redirect too; a `file:`, `ftp:` or `data:` link raises before
+  any request. Before, urllib's own opener read `file:` links, so `fetch_jd.py <job> --posting` on a link an agent
+  wrote from an untrusted page (`file:///C:/<folder>/job-search.env`) saved that local file as the posting's text,
+  which the letter and form agents read. Medium: it needs a prompt injection; no code runs. Found by a manual review,
+  18 Dec 2026.
+- A link of another scheme is never kept: `track.py set` and `add` refuse `url=`, `apply_url=` or `other_urls=` of
+  one with one line (example: `apply_url= is no web link (file:): only http and https are kept`); `sent` and
+  `add --file` leave it out with that line; `sync` keeps no such apply link from a prepared job;
+  `collect_postings.py` tracks no posting whose link has one. A link with no scheme is kept as before.
+- `fetch_jd.py` neither reads nor hands to Chrome a stored link of another scheme (`left out: <link> is no web
+  link`); `--missing` names none on a `chrome |` line.
+
 ## [0.108.0] - 2026-12-18
 
 A grading sample leaves out an ad written in a language the person lacks.

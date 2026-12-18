@@ -43529,7 +43529,7 @@ def refuse(code):
         raise urllib.error.HTTPError("https://example.com", code, "made up", {}, io.BytesIO(b""))
     return opener
 for code, want in ((503, OSError), (403, OSError), (429, lk.Throttled)):
-    urllib.request.urlopen = refuse(code)
+    lk.web.urlopen = refuse(code)  # 0.109.0: every script reads the web through web.urlopen
     try:
         lk.ask({"action": "query"})
         bad.append(f"HTTP {code}: no fault")
@@ -47053,6 +47053,20 @@ for l1080 in old new; do
 done
 check "0.108.0 docs: tools.md names the ad's own language" \
     grep -q "an ad mostly written in a language the records lack" "$S/../RULES/tools.md"
+
+# 0.109.0: a link is http or https, or it is neither opened nor kept (tests/fault_cases.py links) -------------------
+for l1090 in old new; do
+    check "0.109.0 ($l1090) links: file:, ftp: and data: links are neither read, handed to Chrome, tracked nor kept" \
+        faults links "$l1090"
+done
+check "0.109.0 one opener: no script but web.py calls urlopen or builds an opener; each web reader imports web" sh -c '
+    for f in "$1"/*.py; do
+        case $f in */web.py) continue ;; esac
+        ! grep -qE "request\.urlopen\(|(^|[^.[:alnum:]_])urlopen\(|build_opener\(|OpenerDirector\(" "$f" || exit 1
+    done &&
+    for f in fetch_jd collect_postings employer_lookup fx; do grep -q "^import web " "$1/$f.py" || exit 1; done' _ "$S"
+check "0.109.0 docs: tools.md names web.py and the http and https rule" \
+    grep -q "\`web.py\` (http and https only" "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

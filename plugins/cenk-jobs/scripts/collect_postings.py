@@ -194,6 +194,7 @@ import recordlib  # noqa: E402
 import variants  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
+import web  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -351,7 +352,7 @@ def get(url):
     """A page's text. A cut answer or a bad link (http.client: IncompleteRead, InvalidURL, BadStatusLine) is no
     OSError of its own: raised as one, so every caller's "not read" holds it."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+        with web.urlopen(urllib.request.Request(url, headers=UA), 30) as r:  # http and https only (0.109.0)
             return decoded(r)  # its declared charset, else UTF-8 (fetch_jd.decoded)
     except http.client.HTTPException as problem:
         raise OSError(f"{type(problem).__name__} {problem}"[:200]) from problem
@@ -2177,6 +2178,15 @@ def collect():
         print(said)
         note_problem(said, "the person decides: change the title rule (searches.py rules lists them), or remove the "
                      "term (searches.py terms <id> remove)", key="search: " + said.split(" leaves out ")[0])
+    # 0.109.0: a link of another scheme than http or https (file:///C:/...) from a feed or a saved page is never
+    # tracked: track.py add refuses it, which would end this run.
+    other = sorted({web.scheme(p["url"]) for p in found if web.not_kept("url", p["url"])})
+    if other:
+        said = (f"left out: {sum(1 for p in found if web.not_kept('url', p['url']))} posting(s) whose link is no web "
+                f"link ({', '.join(s + ':' for s in other)}): only http and https are tracked")
+        found = [p for p in found if not web.not_kept("url", p["url"])]
+        print(said)
+        note_problem(said, "nothing: a feed or a saved page gave a link of another scheme")
     links = os.path.join(jobstore.records_dir(ENV), f".collect-links.{os.getpid()}.txt")  # a run's own (0.101.0)
     with open(links, "w", encoding="utf-8") as fh:
         fh.write("\n".join(p["url"] for p in found))

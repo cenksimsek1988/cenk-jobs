@@ -32,6 +32,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paylib  # noqa: E402
 import cli  # noqa: E402
+import web  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -125,7 +126,7 @@ def main():
                 text = fh.read()
         else:
             req = urllib.request.Request(ECB_HISTORY if month else ECB, headers={"User-Agent": "cenk-jobs fx"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with web.urlopen(req, 60) as resp:  # http and https only (0.109.0)
                 text = resp.read().decode("utf-8")
         rates, day = rates_in(text, month)
     except (OSError, ET.ParseError, ValueError) as e:  # URLError and TLS failures are OSErrors; a sign-in page no XML

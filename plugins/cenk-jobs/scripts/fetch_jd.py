@@ -61,6 +61,7 @@ import recordlib  # noqa: E402
 import trackerlib  # noqa: E402
 import jsenv  # noqa: E402
 import cli  # noqa: E402
+import web  # noqa: E402
 
 if __name__ == "__main__":
     cli.helped(__doc__, __file__)
@@ -143,7 +144,8 @@ def missing(env, path):
             given = str(j.get("text_file") or "") if job_id else ""
             if not job_id or (given and os.path.isfile(given)) or os.path.isfile(posting_file(env, job_id)):
                 continue
-            lacking.setdefault(job_id, [str(u) for u in (j.get("url"), j.get("apply_url")) if u])
+            # Web links only (0.109.0): a chrome line never sends the reader to a file:/// link.
+            lacking.setdefault(job_id, [str(u) for u in (j.get("url"), j.get("apply_url")) if u and web.web_link(u)])
     st = jobstore.open(env)
     live = [j for _, j in st.pairs("live")]
     tracked = {j.get("id") for j in live}
@@ -212,7 +214,7 @@ def get(url, final=None):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (job-search assistant)"})
     for attempt in (1, 2):
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with web.urlopen(req, 30) as r:  # http and https only (0.109.0)
                 if final is not None:
                     final.append(r.geturl())
                 return decoded(r)
@@ -581,6 +583,10 @@ def main(argv):
         job = st.full(job)  # a split row: its prep is in the detail file
         prep = job.get("prep") or {}
         links = [u for u in (job.get("url"), job.get("apply_url"), prep.get("apply_url")) if u]
+        # 0.109.0: a stored link of another scheme (file:///C:/...) is neither read nor handed to Chrome.
+        for url in dict.fromkeys(u for u in links if not web.web_link(u)):
+            print(job_id, f"left out: {str(url)[:80]} is no web link (http or https)")
+        links = [u for u in links if web.web_link(u)]
         head = body = source = ""
         hint = (f"read the posting there in Chrome (get_page_text), write its text to a file, then: fetch_jd.py "
                 f"{job_id}{' --posting' if posting else ''} --text <file>")
