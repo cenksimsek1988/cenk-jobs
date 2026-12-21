@@ -6,6 +6,8 @@ jobstore.NewStore (stage, updated, save: a prep file only when its content chang
 the ended jobs into archive/<yyyy-mm>.jsonl and archive/index.tsv (archivable, archive, release, reindex,
 read_month, read_index, write_index). 0.80.0 (migrate_records.py): key_report (where convert puts each key), and
 convert(..., codes=<CV variants>) adds the codes of reason_from_note and added_codes beside their free fields.
+0.120.0: a jobs.json of version 2 (layoutv2.py: the index, jobs/<id>.json, employers.json) is read and written as the
+version 1 data below; only the files differ.
 
 jobs.json      {"version": 1, "employers": {name: {the company's own keys}}, "processes": {id: {process, process_of}},
                "jobs": {id: row}}; a row's keys are closed (templates/schemas/jobs.schema.json). employers keeps each
@@ -52,6 +54,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layoutv2  # noqa: E402
 import recordlib  # noqa: E402
 import trackerlib  # noqa: E402
 
@@ -217,8 +220,10 @@ def jobs_fault(data, shown):
     if not isinstance(data, dict) or ("version" not in data and not isinstance(data.get("jobs"), dict)):
         return other  # also an old {"jobs": [...]} tracker at this path
     version = data.get("version")
-    if isinstance(version, int) and not isinstance(version, bool) and version > VERSION:
-        return (f"{shown} is version {version}: this plugin reads version {VERSION}, it is older than the file: "
+    if isinstance(version, int) and not isinstance(version, bool) and version > layoutv2.VERSION:
+        # 0.120.0: version 2 is read by layoutv2.py before this check; only a later one is newer than the plugin.
+        return (f"{shown} is version {version}: this plugin reads versions {VERSION} and {layoutv2.VERSION}, it is "
+                "older than the file: "
                 "update it")
     fix = "put it right from its last good copy"
     if version != VERSION or isinstance(version, bool):
@@ -256,6 +261,11 @@ def read_jobs(path, shown=None):
     except ValueError as problem:
         # Its own records broken (0.77.0): never "move it away", which on a migrated folder would read the old files.
         raise SystemExit(f"{shown} is no valid JSON ({syntax(problem)}): put it right from its last good copy")
+    if layoutv2.is_v2(data):  # 0.120.0: the index and its side files give version 1's data (layoutv2.py)
+        try:
+            data = layoutv2.decode(data, os.path.dirname(os.path.abspath(path)))
+        except layoutv2.Fault as problem:
+            raise SystemExit(f"{shown}: {problem}")
     fault = jobs_fault(data, shown)
     if fault:
         raise SystemExit(fault)

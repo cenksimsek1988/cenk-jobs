@@ -6,6 +6,40 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.120.0] - 2026-12-21
+
+jobs.json version 2: the index alone in jobs.json, each application's own record in `jobs/<id>.json`, the employers'
+research in `employers.json`, a note held once. A version 1 folder reads and writes as before.
+
+### Added
+
+- `scripts/layoutv2.py`: `split` and `join` between version 1's data and version 2's files (exact: `join(split(d))
+  == d`, every part in order), `decode`, `encode` and `side_faults`. The index holds `INDEX_KEYS` (employer, title,
+  status, applied, grade, process, todo, prep_hash, ...) and `detail_hash`; its employers part the decision
+  (`verdict`, `verdict_found`, `screened`) of an employer with a live job, and `employers_hash`. A row's note that is
+  also a history row's note is stored as that row's place. Example: `"note": 2` reads as `history[2].note`.
+- `scripts/normalize_records.py plan|apply|back|done`: the move from version 1 to 2 and back. `plan` builds into a
+  temp folder (or `--out`, from `--env`'s jobs.json or `--jobs <copy>`), reads it back and compares every part in
+  order, writes nothing beside jobs.json. `apply` (under jobs.json's lock, its base checked) writes the side files,
+  keeps version 1 as `jobs.v1.json`, then replaces jobs.json; run again: `nothing to do: jobs.json is version 2`.
+  `back`: version 1 again with every write since. `done`: `jobs.v1.json` removed.
+  Example on a made-up home of 3 jobs: `ok plan: 3 jobs, 4 employers; jobs.json 2128 -> 944 bytes (index); ...`.
+- `references/layout-v2.md`: the files, what is held once and what not yet, reading by hand, the move. The coordinate
+  skill points to it; `references/migrate.md` names it as the next step.
+- `records.py check`: `layout:` lines: a side file whose bytes do not give the index's hash (it still reads; the next
+  write takes it), a `jobs/<id>.json` no row names.
+- Tests: `tests/layout_cases.py` (split, normalize, same, faults): the same commands (list, set, add, outcome,
+  archive, show) on a version 1 and a version 2 home give the same records, lines and archive; commands.py rows for
+  `normalize_records.py`.
+
+### Changed
+
+- `recordlib` (kind `jobs`): `load` and `checked` read a version 2 jobs.json as version 1's data; a write to a
+  version 2 folder writes the side files whose bytes change (tmp plus replace each), then jobs.json, then removes
+  the `jobs/<id>.json` of a job it no longer holds (an archived job: its month line holds the row). The fingerprint
+  stays jobs.json's bytes, which hold every side file's hash. `newlayout.read_jobs` reads version 2 the same way.
+- The version 1 files and every script above recordlib are as in 0.119.2.
+
 ## [0.119.2] - 2026-12-18
 
 The token-free fit check also filters the search's new postings, behind the same switch.

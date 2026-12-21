@@ -15199,14 +15199,19 @@ if cmd == "badjobs":  # s74.py badjobs <twin copy>: a jobs.json not this plugin'
     path = os.path.join(home, "apply", "jobs.json")
     with open(path, "rb") as f:
         good = f.read()
-    newer = "apply/jobs.json is version 2: this plugin reads version 1, it is older than the file: update it"
+    # 0.120.0: version 2 is this plugin's (layoutv2.py); version 3 is newer than it
+    newer = ("apply/jobs.json is version 3: this plugin reads versions 1 and 2, it is older than the file: update "
+             "it")
     fix = "put it right from its last good copy"  # 0.81.0: a file that holds version or jobs is this plugin's
     cases = [("{}", "{}", ONE), ("{foo: 1}", '{"foo": 1}', ONE), ("a list", "[1, 2]", ONE),
              ("jobs a list", '{"version": 1, "jobs": [{"id": "A1"}]}',
               f"apply/jobs.json: jobs is a list, not an object: {fix}"),
              ("no JSON", "{not json", "apply/jobs.json is no valid JSON (line 1 column 2): put it right from its last "
                                       "good copy"),
-             ("version 2", '{"version": 2, "jobs": {}}', newer),
+             ("version 3", '{"version": 3, "jobs": {}}', newer),
+             ("version 2 with a row key", '{"version": 2, "jobs": {"A1": {"title": "x", "history": []}}}',
+              "apply/jobs.json: jobs.A1: history belongs in jobs/A1.json, not in the index: put it right from its "
+              "last good copy"),
              ("another top key", '{"version": 1, "jobs": {}, "rows": []}',
               # 0.85.0: one_verdict, the merge's marker
               f"apply/jobs.json: rows is no part of this plugin's jobs file (version, _about, one_verdict, employers, "
@@ -47327,6 +47332,21 @@ check "0.119.2 docs: tools.md, the search skill and choices.md name the gate in 
     sh -c 'grep -q "The fitscore gate in the search.s fit step (0.119.2)" "$1/RULES/tools.md" &&
     grep -qF "left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings" "$1/skills/search/SKILL.md" &&
     grep -q "so does the search.s fit step" "$1/references/choices.md"' _ "$S/.."
+# 0.120.0: jobs.json version 2: the index, jobs/<id>.json and employers.json (layoutv2.py, normalize_records.py) -----
+LAYOUT_CASES=$(win "$HERE/layout_cases.py")
+layout1200() { mkdir -p "$T/r1200-$1"; "$PY" -I -B "$LAYOUT_CASES" "$S" "$T/r1200-$1" "$1"; }
+check "0.120.0 split: join(split(data)) is data; the index holds INDEX_KEYS, a note held once, decisions of live jobs" \
+    layout1200 split
+check "0.120.0 normalize: plan writes nothing beside jobs.json; apply reads back the same; done, back, a v1 copy there" \
+    layout1200 normalize
+check "0.120.0 same: the same commands on version 1 and version 2 give the same records, lines and archive" \
+    layout1200 same
+check "0.120.0 faults: a hand-edited jobs/<id>.json reads, check names it, a write heals it; a missing one: one line" \
+    layout1200 faults
+check "0.120.0 docs: layout-v2.md names the three files; migrate.md points to normalize_records.py" \
+    sh -c 'grep -q "^- \`jobs.json\`: the index" "$1/references/layout-v2.md" &&
+    grep -q "normalize_records.py apply" "$1/references/layout-v2.md" &&
+    grep -q "normalize_records.py" "$1/references/migrate.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

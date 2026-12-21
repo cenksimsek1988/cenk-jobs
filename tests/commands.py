@@ -159,6 +159,16 @@ ROWS = [
       goes_on={"in/apply.txt": "a file with no line holds nothing to apply: checked 0, refused 0"}),
     R("records.py", ["check"], REC + (L, Q, SE, EC, SR, OF)),
     R("records.py", ["archive"], (T, CL), w=True),
+    # normalize_records.py (0.120.0): jobs.json version 1 to 2 and back; the old layout has no jobs.json: one line
+    R("normalize_records.py", ["plan"], (T,), x={"old": 1}, why="the old layout holds no jobs.json: one line"),
+    R("normalize_records.py", ["plan", "--out", "{W}/v2"], (T,), v=1, x={"old": 1},
+      why="the old layout holds no jobs.json: one line"),
+    R("normalize_records.py", ["apply"], (T, CL), w=True, x={"old": 1},
+      why="the old layout holds no jobs.json: one line, nothing written"),
+    R("normalize_records.py", ["back"], (T, CL), w=True, x={"old": 1},
+      why="the old layout holds no jobs.json: one line; on the new, version 1: nothing to do"),
+    R("normalize_records.py", ["done"], (T,), w=True, x={"old": 1, "new": 1},
+      why="jobs.json is version 1 on the made-up home: one line, nothing removed"),
     R("records.py", ["reopen", "J2"], (T,), w=True),
     R("records.py", ["prep", "J3", "keep"], (T,), w=True, x=1,
       why="the old layout holds no prep files; on the new, J3's row names none: one line each, nothing written"),
@@ -819,7 +829,8 @@ def rec_path(home, token, layout):
 
 def listed_reads(home, row, layout):
     """(the files, the folders) a row's reads name on a layout: a token that ends in "/" names a folder and all under
-    it; on the new layout the tracker's jobs.json brings its prep/ and archive/ folders."""
+    it; on the new layout the tracker's jobs.json brings its prep/ and archive/ folders, and version 2's jobs/ and
+    employers.json (0.120.0)."""
     files, folders = set(), []
     for token in row["r"]:
         if token.endswith("/"):
@@ -829,7 +840,8 @@ def listed_reads(home, row, layout):
         if path:
             files.add(os.path.normcase(os.path.abspath(path)))
         if token == "TRACKER" and layout.startswith("new"):
-            folders += [os.path.normcase(os.path.join(home, "apply", f)) + os.sep for f in ("prep", "archive")]
+            folders += [os.path.normcase(os.path.join(home, "apply", f)) + os.sep for f in ("prep", "archive", "jobs")]
+            files.add(os.path.normcase(os.path.abspath(os.path.join(home, "apply", "employers.json"))))
     return files, folders
 
 
