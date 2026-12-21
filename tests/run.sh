@@ -3248,7 +3248,8 @@ check "0.46.1 text: a held form has its tab title, plain link and draft fact; it
 check "0.93.0 text: tab list and ledger, end step, held tabs with links, strays, broken group not repaired" sh -c '
     c="$1/references/chrome.md" &&
     grep -q "^- The tab list: the session keeps, in its own context" "$c" &&
-    grep -q "to .tabs.jsonl. beside the tracker; .run.py tabs. names each tab of this session left open" "$c" &&
+    grep -q "to .tabs.jsonl. beside the tracker; a tab opened with no tab id in the call" "$c" &&
+    grep -q "^  .run.py tabs. names each tab of this session left open" "$c" &&
     grep -q "only then the .createIfEmpty. for that applier" "$c" && grep -q "none of the listed tabs still open" "$c" &&
     grep -q "^- Before the final report or handoff, the end step: .tabs_context_mcp. (never with .createIfEmpty.)" "$c" &&
     grep -q "Stray tab: .<title>., <site>" "$c" && grep -q "report only, never on the dashboard" "$c" &&
