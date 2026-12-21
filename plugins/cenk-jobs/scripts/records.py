@@ -542,6 +542,13 @@ def prep(env, data):
         out.append(f"prep: {len(missing)} row(s) naming a prep file that does not exist: {listed(missing)}")
     if unread:
         out.append(f"prep: {len(unread)} prep file(s) not readable: {listed(unread)}")
+    # jobs.json version 2 (0.120.0): a side file whose bytes do not give the index's hash, one no row names.
+    import layoutv2
+    try:
+        with open(jobstore.jobs_path(env), "rb") as fh:
+            out.extend(f"layout: {line}" for line in layoutv2.side_faults(folder, fh.read()))
+    except OSError:
+        pass
     # A prep file no row names (0.77.0): a write took the job's prep away (role, reopen) or an add was cut before
     # jobs.json. Nothing reads it; nothing deletes it; the next write of a prep for that id replaces it.
     named = {job_id for job_id, row in rl.rows("jobs", data).items() if isinstance(row, dict) and row.get("prep_hash")}

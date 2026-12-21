@@ -7,7 +7,8 @@ Kinds, their job-search.env key and the path when the key is unset:
   searches SEARCHES: searches.json beside TRACKER; the change log CHANGES_LOG: changes.jsonl beside TRACKER;
   career MASTER_RECORD: the master record (a write names the top-level keys it changed; at schema 2, meta.schema 2,
   the parts it changed are checked against career.schema.json; at schema 1 nothing is);
-  jobs JOBS: jobs.json beside TRACKER, the new layout's rows (0.74.0, newlayout.py; no env template line);
+  jobs JOBS: jobs.json beside TRACKER, the new layout's rows (0.74.0, newlayout.py; no env template line); a version 2
+  jobs.json (0.120.0, layoutv2.py) is read and written as version 1's data with its side files;
   offers OFFERS: offers.json beside TRACKER (0.102.0, offers.py).
 These are the paths each script used before recordlib, so an install with a key unset keeps its files. Each kind's shape and vocabularies are in templates/schemas/<kind>.schema.json, a JSON Schema read by the small
 check below (no jsonschema package); a vocabulary is listed there once, and a new value is added there first.
@@ -221,10 +222,20 @@ def parse_object(raw):
 def load(env, kind, default=None):
     """(data, fingerprint) of a kind's file; (a copy of default, "") when it does not exist yet. A file that is no JSON
     or no JSON object raises ValueError (NotObject); load_or_exit makes it one line."""
-    raw = _read(path(env, kind))
+    file = path(env, kind)
+    raw = _read(file)
     if raw is None:
         return copy.deepcopy(default if default is not None else {}), ""
-    return parse_object(raw), _sha(raw)
+    return _decoded(kind, file, parse_object(raw)), _sha(raw)
+
+
+def _decoded(kind, file, data):
+    """A jobs.json of version 2 (0.120.0, layoutv2.py) as version 1's data, read with its side files; every other
+    file as it is. The fingerprint stays the bytes of jobs.json itself: it holds each side file's hash."""
+    if kind != "jobs" or not (isinstance(data, dict) and data.get("version") == 2):
+        return data
+    import layoutv2  # noqa: E402 (only a version 2 jobs.json needs it)
+    return layoutv2.decode(data, os.path.dirname(os.path.abspath(file)))
 
 
 def broken(env, file, problem):
@@ -488,7 +499,8 @@ def checked(env, writes, indent=2):
         raw = _read(file)
         if _sha(raw) != base:
             stale(env, file)
-        old = _parse(raw) if raw else None
+        stored = _parse(raw) if raw else None
+        old = _decoded(kind, file, stored) if raw else None
         if raw and old == data:  # nothing changed: no write, no log line (seen: questions.py flushed it unchanged)
             plans.append((file, None, base))
             continue
@@ -498,9 +510,17 @@ def checked(env, writes, indent=2):
                 sys.stderr.write(f"REFUSED: {shown(env, file)}: {p}\n")
             raise SystemExit(1)
         every = sorted({str(i) for i in ids} | set(changed_ids))
+        side = ()
+        if kind == "jobs" and isinstance(stored, dict) and stored.get("version") == 2:
+            # Version 2 (0.120.0): jobs.json is the index; the side files are written before it, under its lock.
+            import layoutv2  # noqa: E402
+            index, writes, gone = layoutv2.encode(data, os.path.dirname(os.path.abspath(file)))
+            for side_file, side_raw in writes:
+                utf8(side_raw.decode("utf-8-sig"), shown(env, side_file))
+            side, data = (writes, gone), index
         text = _text(data, _style(raw, indent))
         utf8(text, shown(env, file))  # a lone surrogate: one line, before the first tmp (0.81.1)
-        plans.append((file, text, every))
+        plans.append((file, text, every) + ((side,) if side else ()))
     return plans
 
 
@@ -509,7 +529,7 @@ def written(env, plans, script, before=()):
     one after another, each with its change-log line. Returns each file's new fingerprint, in plans' order. before:
     the files this write wrote already (the prep files): a fault names them, never "nothing written" (0.84.0)."""
     # Every tmp first, then the replaces one after another: a fault before the first replace writes nothing.
-    writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, _ in plans if text is not None]
+    writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, *_ in plans if text is not None]
     made = []
     try:
         for file, text, tmp in writing:
@@ -530,13 +550,25 @@ def written(env, plans, script, before=()):
     done, written = [], list(before)
     by_file = {file: tmp for file, _, tmp in writing}
     try:
-        for file, text, every in plans:
+        for file, text, every, *side in plans:
             if text is None:
                 done.append(every)  # the unchanged file's base
                 continue
+            writes, gone = side[0] if side else ((), ())
+            for side_file, side_raw in writes:  # jobs.json version 2's side files, before the index (0.120.0)
+                try:
+                    _write_side(side_file, side_raw)
+                except OSError as problem:
+                    not_written(env, side_file, problem, written)
+                written.append(side_file)
             _replace(env, by_file[file], file, written)
             written.append(file)
             _log(env, script, file, every)
+            for old_file in gone:  # a record no row names now (an archived job: its month line holds the row)
+                try:
+                    _remove(old_file)
+                except OSError:
+                    pass  # records.py check names it; the next write removes it
             done.append(hashlib.sha256(text.encode("utf-8")).hexdigest())
     finally:
         _drop_tmps([tmp for file, tmp in by_file.items() if file not in written])
@@ -557,6 +589,19 @@ def _log(env, script, file, every):
             if n + 1 < REPLACE_TRIES:
                 time.sleep(0.05)
     sys.stderr.write(f"written, not logged: {shown(env, file)}\n")
+
+
+def _write_side(file, raw):
+    """One side file of jobs.json version 2: a tmp of this process, then a replace (tried as a record's replace)."""
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    tmp = f"{file}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(raw)
+        retried_replace(tmp, file)
+    except BaseException:
+        _drop_tmps([tmp])
+        raise
 
 
 def _drop_tmps(tmps):

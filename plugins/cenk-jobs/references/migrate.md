@@ -4,6 +4,8 @@ Read by the coordinator (/cenk-jobs:coordinate) when the person asks to move the
 layout. `migrate_records.py` turns `TRACKER` (its `details/` too) and `PIPELINE` into `jobs.json`, `prep/<id>.json`
 and `archive/` beside the tracker, `LOGINS` into version 2, and puts `"version": 1` at the top of `QUESTIONS`,
 `SESSIONS`, `SEARCHES` and `EMPLOYER_CHECKS`. The application folders stay where they are.
+The next step, from version 1 of jobs.json to version 2 (the index, `jobs/<id>.json`, `employers.json`; 0.120.0), is
+`normalize_records.py`: read `layout-v2.md` for it.
 
 ## The rules
 
