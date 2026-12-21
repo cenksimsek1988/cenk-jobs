@@ -221,6 +221,7 @@ folder>/job-search.env"`.
   places as its `scope` (its jobs file and the args' `scopes`; 0.118.0), which the fit check judges it by; a
   posting the tracker lacks gets today's scope. Example: J7 found 2026-11-10 under a period up to 2026-11-16:
   `"scope": {"places": ["rome", "roma"], ...}`.
+  The fitscore gate in the search's fit step (0.119.2): with `FITSCORE_GATE=on`, a daily run with the model stages
   marks `gate` on each posting with a kept ad text that `fitscore.py` puts in skip, every must row named (never an
   unknown one, nor a link the person sent); the workflow sends it to no model stage and returns it as a drop of
   stage `gate`, which `track.py sync --result` records `skipped`, its note `fit: a hard gap: <reason; gaps>
