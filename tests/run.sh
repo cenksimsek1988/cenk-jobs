@@ -47373,6 +47373,16 @@ check "0.122.0 twice: checks in employers.json and the employer checks: twice an
     map1220 twice
 check "0.122.0 v1 and no cenk-base: datamap refuses with one line, exit 2" \
     sh -c '"$1" -I -B "$2" "$3" "$4-v1" v1 && "$1" -I -B "$2" "$3" "$4-nb" nobase' _ "$PY" "$MAP_CASES" "$S" "$T/r1220"
+# 0.123.0: the test runners' load limits: 2 parts at once, small pools inside a part, one full run per computer --
+RG_CASES=$(win "$HERE/runguard_cases.py")
+rg1230() { "$PY" -I -B "$RG_CASES" "$T/r1230-$1" "$1"; }
+check "0.123.0 jobs: parallel.py runs 2 parts at once by default, CENK_TEST_JOBS changes it, at most 8" rg1230 jobs
+check "0.123.0 workers: a commands.py pool runs min(4, CPU count) children, 2 inside a parallel part" rg1230 workers
+check "0.123.0 lock: a full run holds the lock while it runs and removes it at its end" rg1230 lock
+check "0.123.0 busy: a second full run from another process is refused while the first runs" rg1230 busy
+check "0.123.0 stale: a lock left by an ended process is taken over" rg1230 stale
+check "0.123.0 peak: a pool never runs more children at once than its cap" rg1230 peak
+check "0.123.0 refuse: parallel.py starts no part while another run holds the lock, exit 2" rg1230 refuse
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

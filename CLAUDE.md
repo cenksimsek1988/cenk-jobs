@@ -71,7 +71,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   `$CENK_BASE/references/data-design.md` → "Choosing a structure that lasts". `records.py datamap` checks a folder.
 - The full run: `python -I tests/parallel.py` (throwaway folders; never touches real records), in the background, on
   an export of the staged tree (`git archive <tree> | tar -x -C <scratch>/t`, then `python -I
-  <scratch>/t/tests/parallel.py`): run.sh's sections in 6 parts at once, about 65 minutes (18 Dec 2026). `sh
+  <scratch>/t/tests/parallel.py`): run.sh's sections in 2 parts at once (`CENK_TEST_JOBS`; 0.123.0, was 6: six parts with their pools
+  kept the computer from answering), one full run per computer (a second one ends with exit 2). `sh
   tests/run.sh` stays the serial form, about 75 minutes; `sh` reads `run.sh` as it runs. A copy of `tests` and
   `plugins` alone lacks `release.py`, which a test runs.
 - Two texts are compared by `jsenv.plain` (case, accents, the Turkish i), a text kept or sent is lowered by

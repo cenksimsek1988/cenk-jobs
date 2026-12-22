@@ -4,7 +4,7 @@ sections in run.sh's order and run.sh's closing lines (the count line). Each par
 throwaway folder, which the header makes. A section starts at a "# --- 0.NN.N" or "# 0.NNN.N" line outside a
 heredoc; the lines between the header and the first such line are the first section.
 Usage: python -I tests/parallel.py [--jobs N] [--keep] [--list | --each]
-  --jobs N   N parts, run at once (default 6), cut so that the longest takes the least time by SLOW's estimates
+  --jobs N   N parts, run at once (default CENK_TEST_JOBS, else 2; 0.123.0, was 6), cut so that the longest takes the least time by SLOW's estimates
   --keep     keeps the part files, their outputs and each part's throwaway folder (its trap prints T=<folder>)
   --list     prints each part's sections and the rows it adds, runs nothing
   --each     every section a part of its own, with its DEPS rows, and no rerun: a section a row misses fails here.
@@ -15,8 +15,9 @@ counts once, in the part that owns its section (the header's in the first part):
 section a part borrows by DEPS runs uncounted; a failure there is one "note:" line. A part with a failed check of
 its own, a stop before its count line or a wrong exit runs once more alone: a check that passes then is "passed on
 rerun". A part still running after max(3 x its estimate, 20 minutes) is stopped and fails. Ctrl-C stops every part
-and removes the folders. Exit 0: every check passed; 1: a check failed or a part stopped; 2: it could not start or
-was stopped.
+and removes the folders. One full run per computer (tests/runguard.py): a second one, from another session too, ends
+at once with one line, exit 2. Exit 0: every check passed; 1: a check failed or a part stopped; 2: it could not start,
+another run holds the lock, or it was stopped.
 """
 import argparse
 import concurrent.futures
@@ -29,6 +30,9 @@ import sys
 import tempfile
 import threading
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runguard  # noqa: E402  (0.123.0: the default part count and the one-run-per-computer lock)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN_SH = os.path.join(HERE, "run.sh")
@@ -383,7 +387,7 @@ def run(sh, path, out, seconds):
             if STOP.is_set():
                 return None
             proc = subprocess.Popen([sh, path], stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != "nt")
+                                    start_new_session=os.name != "nt", env={**os.environ, runguard.PART_ENV: "1"})
             PROCS.add(proc)
         timeout = None
         try:
@@ -419,7 +423,8 @@ def main():
     sys.stdout.reconfigure(errors="replace")
     sys.stderr.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(prog="parallel.py", description="Runs tests/run.sh's sections side by side.")
-    ap.add_argument("--jobs", type=int, default=6, help="parts, run at once (default 6)")
+    ap.add_argument("--jobs", type=int, default=runguard.jobs(),
+                    help=f"parts, run at once (default CENK_TEST_JOBS, else {runguard.DEFAULT_JOBS})")
     ap.add_argument("--keep", action="store_true", help="keep the part files, outputs and throwaway folders")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print each part's sections and added rows; run nothing")
@@ -442,6 +447,16 @@ def main():
     if not sh:
         print("parallel.py: no sh found (Git Bash on Windows)", file=sys.stderr)
         return 2
+    try:
+        with runguard.full_run():
+            return go(args, lines, head, close, sections, parts, sh)
+    except runguard.Busy as busy:
+        print(f"parallel.py: {busy}: no run started; wait for it to end", file=sys.stderr)
+        return 2
+
+
+def go(args, lines, head, close, sections, parts, sh):
+    """The run itself, under the one-run-per-computer lock (0.123.0)."""
     folder = tempfile.mkdtemp(prefix="cenk-jobs-parallel-")
     files = {}
     for p in parts:

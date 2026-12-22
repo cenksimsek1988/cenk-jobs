@@ -6,6 +6,26 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.123.0] - 2026-12-22
+
+The full test run no longer takes the whole computer: since 0.117.0 it ran 6 parts at once, each with a pool of
+max(4, CPU count) child processes inside, and nothing stopped a second run from another session. On Windows every
+process start waits for the endpoint protection's scan, so the machine stopped answering for the hour the run took
+(seen 22 Dec 2026, after a coordinator's landing).
+
+### Changed
+- `tests/parallel.py`: 2 parts at once by default (`CENK_TEST_JOBS`, at most 8; `--jobs` as before).
+- `tests/commands.py`: a pool runs min(4, CPU count) children (was max(4, CPU count)), and 2 inside a parallel part;
+  `COMMANDS_WORKERS` still wins.
+
+### Added
+- `tests/runguard.py`: the defaults above and one full run per computer. A second `parallel.py` run, from any
+  session, ends at once with one line ("another full test run holds ..."), exit 2. A lock left by a run that ended
+  is taken over. `CENK_TEST_LOCK=off` skips it.
+- Tests: `tests/runguard_cases.py`, run by `tests/run.sh` (0.123.0 section): defaults, the lock, a second run refused,
+  a stale lock taken over, a pool's peak under its cap, and `parallel.py` refusing while the lock is held. Each case
+  starts at most 8 short children, each stopped after 30 s.
+
 ## [0.122.0] - 2026-12-22
 
 The records get a data map, checked by cenk-base, so a duplicate or an oversized eager file shows up as a fault

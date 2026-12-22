@@ -50,6 +50,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runguard  # noqa: E402  (0.123.0: how many children a pool runs at once)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.normpath(os.path.join(HERE, "..", "plugins", "cenk-jobs"))
 SCRIPTS = os.path.join(PLUGIN, "scripts")
@@ -901,7 +904,7 @@ def norm(text, home):
 
 def pool(jobs):
     """Run the jobs (callables that return their fault lines) in parallel: the fault lines, in order."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(4, os.cpu_count() or 4)) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=runguard.workers()) as ex:
         return [line for found in ex.map(lambda job: job(), jobs) for line in found]
 
 
@@ -1535,7 +1538,7 @@ def run_kinds(home, work, pairs):
     writing = [(key, job) for key, parts in built.items() if key[0] == "writers" for job in parts[1]]
     rest = [(key, job) for key, parts in built.items() if key[0] != "writers" for job in parts[1]]
     for batch in (writing, [(key, job) for key, parts in built.items() for job in parts[0]], rest):
-        workers = int(os.environ.get("COMMANDS_WORKERS") or max(4, os.cpu_count() or 4))
+        workers = runguard.workers()  # 0.123.0: min(4, CPU count), 2 inside a parallel.py part
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
             for (key, _), lines in zip(batch, ex.map(lambda kj: kj[1](), batch)):
                 out[key] += lines
