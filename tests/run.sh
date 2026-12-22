@@ -47363,6 +47363,16 @@ check "0.121.0 sync: with EMPLOYER_CHECKS set, track.py sync writes a company's 
 check "0.121.0 docs: layout-v2.md and the coordinate skill name checks-home" \
     sh -c 'grep -q "employer.py checks-home" "$1/references/layout-v2.md" &&
     grep -q "employer.py checks-home" "$1/skills/coordinate/SKILL.md"' _ "$S/.."
+# 0.122.0: the data map: data-map.json passes cenk-base's lint; records.py datamap checks the records folder -------
+MAP_CASES=$(win "$HERE/datamap_cases.py")
+map1220() { mkdir -p "$T/r1220-$1"; "$PY" -I -B "$MAP_CASES" "$S" "$T/r1220-$1" "$1"; }
+check "0.122.0 lint: data-map.json passes cenk-base's datamap.py lint" map1220 lint
+check "0.122.0 clean: after checks-home and the move to version 2, no fault; the verdict held twice is known" \
+    map1220 clean
+check "0.122.0 twice: checks in employers.json and the employer checks: twice and undeclared-key, no value shown" \
+    map1220 twice
+check "0.122.0 v1 and no cenk-base: datamap refuses with one line, exit 2" \
+    sh -c '"$1" -I -B "$2" "$3" "$4-v1" v1 && "$1" -I -B "$2" "$3" "$4-nb" nobase' _ "$PY" "$MAP_CASES" "$S" "$T/r1220"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

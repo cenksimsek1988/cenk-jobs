@@ -97,6 +97,12 @@ python -I records.py apply <file|-> [--session <id>] [--check]
 python -I records.py check [--env <job-search.env>]
   prints "check: <id>: ..." for each fault, then "check: <n> record faults"; exit 0. export_dashboard.py --check
   prints the same lines among its own. It reads every record file and writes none: safe on a copy of a folder.
+python -I records.py datamap [--env <job-search.env>]
+  the records folder (the folder of jobs.json) against the plugin's data-map.json, by cenk-base's datamap.py
+  (0.122.0): "<check id> <count> <file> <key>" a line, then "check: <n> faults, <m> known"; counts and the map's
+  names only, never a value or an id. EMPLOYER_CHECKS and CHANGES_LOG reach it where the env puts them. Exit 0 clean
+  (known duplicates are the map's twice entries), 1 a fault, 2 no cenk-base datamap.py (CENK_BASE), or a folder
+  still on jobs.json version 1 (normalize_records.py moves it). Writes nothing: safe on a copy and on the real folder.
 python -I records.py archive [--reindex]
   the new layout (0.78.0): the ended jobs out of jobs.json into archive/<yyyy-mm>.jsonl (the month of the end
   date; one line a job: its row, its prep file's content, its end, the day) and archive/index.tsv: a row whose status
@@ -651,6 +657,42 @@ def check(env, today=None, loaded=None):
     return (gone + bad + shape(files) + unread + archive + sent(jobs, st) + waits(jobs, records)
             + links(jobs, records) + dupes(jobs, records) + steps(records["pipeline"], today)
             + employer(env, jobs, records["pipeline"]))
+
+
+# --- datamap: the records folder against data-map.json (0.122.0) -------------------------------------------------------
+DATA_MAP = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data-map.json"))
+
+
+def datamap(env):
+    """Runs cenk-base's datamap.py check on the records folder; returns its exit code (2 when it cannot run)."""
+    base = os.environ.get("CENK_BASE", "").strip()
+    tool = os.path.join(base, "lib", "datamap.py") if base else ""
+    if not tool or not os.path.isfile(tool):
+        print("datamap: cenk-base's lib/datamap.py is not there (CENK_BASE unset, or cenk-base older than 0.6.0): "
+              "update cenk-base and start a new session", file=sys.stderr)
+        return 2
+    jobs = jobstore.jobs_path(env)
+    folder = os.path.dirname(jobs)
+    try:
+        with open(jobs, encoding="utf-8-sig") as fh:
+            version = json.load(fh).get("version")
+    except (OSError, ValueError, AttributeError):
+        version = None
+    if version != 2:
+        print(f"datamap: {rl.shown(env, jobs)} is not jobs.json version 2: move it first (normalize_records.py plan, "
+              "then apply)", file=sys.stderr)
+        return 2
+    at = []
+    for name, kind in (("employer-checks", "employer-checks"), ("changes", "changes")):
+        try:
+            at += ["--at", f"{name}={rl.path(env, kind)}"]
+        except SystemExit:  # a required key that is not set: the map's own path stands
+            pass
+    done = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", tool, "check", DATA_MAP, "--root", folder, *at],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    return done.returncode
 
 
 # --- apply: a batch of record writes, one action a line -------------------------------------------------------------
@@ -1248,6 +1290,8 @@ def main(argv):
         code, line = jobstore.keep_prep(jsenv.load(env_arg, __file__), args[1], "records.py")
         print(line)
         sys.exit(code)
+    if args == ["datamap"]:
+        sys.exit(datamap(jsenv.load(env_arg, __file__)))
     if args != ["check"]:
         sys.exit(cli.usage(__doc__, __file__))
     lines = check(jsenv.load(env_arg, __file__))

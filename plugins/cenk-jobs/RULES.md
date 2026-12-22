@@ -49,7 +49,8 @@ started anywhere else moves there before anything else, by `RULES/start.md`.
 
 ## The plugin's own files
 
-- A job-search session never edits the plugin's files, by any tool: no Edit, no Write, no shell command.
+- A job-search session never edits the plugin's files, by any tool: no Edit, no Write, no shell command. cenk-base's
+  source guard denies such a write to every session not opened in the plugin's repository.
 - A lesson about the plugin is one line in `plugin-lessons.md` in the main folder, and the work goes on. It holds
   no personal data: no names, employers, pay or answers. It names no employer and quotes nobody: "a sent job", "the
   person asked".

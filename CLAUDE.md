@@ -18,7 +18,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - Every question for Cenk, a plan and a commit go-ahead included, goes to "Coordinator · workbench" in one message;
   his answer comes back quoted.
 - The job-search folder's `.claude/settings.local.json` denies file edits on this repository (one `Edit(...)` rule, which also covers Write). It does not cover
-  edits made through a shell command: `RULES.md` forbids those. The manifest has no workbench dependency: this
+  edits made through a shell command: `RULES.md` forbids those, and cenk-base's source guard (0.6.0) denies any write
+  into the plugin's source from a session not opened in this repository. The manifest has no workbench dependency: this
   plugin is public, the workbench private.
 - A person's data never goes here: no real names, employers from a real search, CVs, records, pay, addresses or
   logins, not even in examples. Examples use made-up ones (Jane Doe, Acme).
@@ -65,6 +66,9 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `claude plugin validate .`
 - `claude plugin validate plugins/cenk-jobs`
 - `python -I -m py_compile plugins/cenk-jobs/scripts/*.py`
+- `python -I "$CENK_BASE/lib/datamap.py" lint plugins/cenk-jobs/data-map.json`: the data map (cenk-base 0.6.0). A new
+  record file or a key a record file holds changes `data-map.json` in the same commit, after the five questions of
+  `$CENK_BASE/references/data-design.md` → "Choosing a structure that lasts". `records.py datamap` checks a folder.
 - The full run: `python -I tests/parallel.py` (throwaway folders; never touches real records), in the background, on
   an export of the staged tree (`git archive <tree> | tar -x -C <scratch>/t`, then `python -I
   <scratch>/t/tests/parallel.py`): run.sh's sections in 6 parts at once, about 65 minutes (18 Dec 2026). `sh
