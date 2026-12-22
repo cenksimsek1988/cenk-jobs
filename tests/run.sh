@@ -13926,9 +13926,9 @@ OPENS = {
     "cheat_sheet.py": ["env"],
     "check_setup.py": ["env"] * 3,  # 0.96.0: the Records 2 warn
     "collect_postings.py": ["ENV"] * 3,  # 0.102.0: the repeats are found in offers.py
-    # 0.85.0: one-verdict's writer (the second from the end)
+    # 0.85.0: one-verdict's writer (the second from the end); 0.121.0: checks-home's writer (the third)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
-                    RECORD, 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
+                    RECORD, 'env, write="employer.py"', 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
     "evaluate.py": ["env"] * 5,  # 0.105.0: words, rules <file>, grades, sample, ungraded
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
