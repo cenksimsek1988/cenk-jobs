@@ -6,6 +6,28 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.121.0] - 2026-12-22
+
+The employer checks get one home, `EMPLOYER_CHECKS`: jobs.json's companies keep none.
+
+### Added
+
+- `employer.py checks-home [--apply]`: the person's one-time step. Each company check an older `track.py sync` wrote
+  into jobs.json is compared with the records: same, older (an earlier history item there), move (the records lack
+  the category, or hold an unknown where jobs.json holds a result), differ (the records keep their dated check). A
+  dry run prints the counts and one line per company that moves or differs, names, categories and status words
+  only. Example: `differ | Acme | climate | jobs.json unknown | records clear`. `--apply` writes the moving checks
+  through `el.record` (dated the day of the move: jobs.json kept no date), then drops every company's checks from
+  jobs.json in one save: `moved 9; checks out of 41 companies`. Run again: `nothing to move`.
+- `el.checks_home_plan`, `el.checks_home_lines`, `el.as_recorded`.
+
+### Changed
+
+- `track.py sync` with `EMPLOYER_CHECKS` set writes a screened employer's checks into the records only, and takes an
+  older copy out of its company in jobs.json; without `EMPLOYER_CHECKS` it keeps them in jobs.json as before.
+- `references/layout-v2.md`: the checks' one home, and `checks-home` before `normalize_records.py apply`; the
+  coordinate skill names the command.
+
 ## [0.120.0] - 2026-12-21
 
 jobs.json version 2: the index alone in jobs.json, each application's own record in `jobs/<id>.json`, the employers'

@@ -1450,7 +1450,11 @@ def sync(journals):
                 # Only a due category (flagged, with the person's notes) takes the second check's level.
                 if cat in checks and el.second_check_due(rule_set, cat, checks[cat]):
                     checks[cat].update(el.own_fields(rule_set, cat, k["own_level"], k.get("why", "")))
-            company["checks"] = checks
+            if env.get("EMPLOYER_CHECKS"):
+                # 0.121.0: the records are the checks' one home (dated, with history); jobs.json keeps none
+                company.pop("checks", None)
+            else:
+                company["checks"] = checks
             by_rules, reasons, _ = el.decide_due(env, name, checks)
             saved = el.decide(env, name, checks)[0]  # never the "discuss" of a due second check (recheck_running)
             if env.get("EMPLOYER_CHECKS"):

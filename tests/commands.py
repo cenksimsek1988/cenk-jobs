@@ -228,6 +228,7 @@ ROWS = [
     R("employer.py", ["limit", "Acme Corp", "2"], (T, EC, CL), w=True, n=2),
     R("employer.py", ["one-verdict"], (T, EC), x={"old": 1},
       why="the old layout: one line (migrate it first), nothing written; on the new, the dry run"),
+    R("employer.py", ["checks-home"], (T, EC)),
     R("employer.py", ["repair-clear"], (EC,)),
     R("employer.py", ["import-tracker"], (T, EC, CL), w=True, old=True),
     R("employer.py", ["merge", "--into", "{H}/in/merged.json", "{H}/in/report.json"], ("in/report.json",), f=3),
