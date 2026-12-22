@@ -13933,7 +13933,7 @@ OPENS = {
     "export_dashboard.py": ["env"],
     "feedback.py": ["env"],
     "fetch_jd.py": ["env"] * 2,  # 0.88.0: --missing reads the tracker's unread jobs
-    "fitbench.py": ["env"] * 3,  # 0.111.0: run; 0.112.0: parse; 0.114.0: filter
+    "fitbench.py": ["env"] * 4,  # 0.111.0: run; 0.112.0: parse; 0.114.0: filter; 0.124.0: levels
     "logins.py": ["env", 'env, unset={"tracker": {}}'],
     "migrate_records.py": ['old_env, layout="old", read="record"', 'new_env, write=SCRIPT', "new_env", "env",
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
@@ -47412,6 +47412,13 @@ check "0.123.0 orphan: a part whose parent is killed is stopped by the watchdog,
 check "0.123.0 stopped: parallel.py killed hard 8 s in: its part is gone within 20 s" rg1230 stopped
 check "0.123.0 batch: migrate_records' comparison runs at most 2 commands (4 processes) at a time" rg1230 batch
 check "0.123.0 progress: parallel.py prints one line as each part ends, with its own counts" rg1230 progress
+# 0.124.0: fitscore measured row by row against the fit check's levels; the score's spread ------------------------
+for l1240 in old new; do
+    check "0.124.0 ($l1240) levels: fitbench.py levels, stored x fitscore level, kappa, misses by term, family only" \
+        evals levels "$l1240"
+done
+check "0.124.0 docs: tools.md names fitbench.py levels and the spread line" \
+    sh -c 'grep -qF -- "levels [--folds" "$1" && grep -q "fitscore spread" "$1"' _ "$S/../RULES/tools.md"
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"
