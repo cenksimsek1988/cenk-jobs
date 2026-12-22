@@ -29,6 +29,14 @@ process start waits for the endpoint protection's scan, so the machine stopped a
 - `tests/commands.py`: a pool runs min(4, CPU count) children (was max(4, CPU count)), and 2 inside a parallel part;
   `COMMANDS_WORKERS` still wins.
 
+### Fixed
+- `tests/run.sh` 0.96.0: the fixture dates move with the calendar (`SHIFT`, the days since 2026-12-12). From
+  2026-12-20 on, the steps dated "next week" were past, so the page check named them as not done and 2
+  checks failed on every run (22 Dec 2026, a cloud run of the full suite).
+- `tests/run.sh` 0.81.0 (`job-search.env` held open) and 0.82.0 (a read-only stale lock): skipped outside
+  Windows with a `SKIP` line, as the held unlock beside them already was. Only Windows refuses a replace of
+  a file another handle holds open or that is read-only; on Linux both failed as faults of the scripts.
+
 ### Added
 - `tests/runguard.py`: the defaults above and one full run per computer. A second `parallel.py` run, from any
   session, ends at once with one line ("another full test run holds ..."), exit 2. A lock left by a run that ended

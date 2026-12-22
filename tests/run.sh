@@ -25992,7 +25992,11 @@ def choices_held(old, root):
                  "while time.monotonic() < end and not glob.glob(until):\n    time.sleep(0.01)\nf.close()\n")
     stop = os.path.join(root, "stop806")
     tmps = glob.escape(path) + ".*tmp"
-    for name, until, want in (("released when the tmp file appears", tmps, 0), ("held", stop, 1)):
+    cases = [("released when the tmp file appears", tmps, 0), ("held", stop, 1)]
+    if os.name != "nt":  # an open handle blocks a replace on Windows only
+        print("SKIP the held job-search.env: only Windows refuses a replace of a file another handle holds open")
+        cases = cases[:1]
+    for name, until, want in cases:
         ready = os.path.join(root, "ready806-" + str(want))
         with open(path, "rb") as f:
             before = f.read()
@@ -30691,6 +30695,9 @@ def lock_words(base, root):
     else:
         print("SKIP the held unlock: only Windows refuses a remove of a file another handle holds open")
         run(home, "sessions.py", "unlock", "local_w")
+    if os.name != "nt":  # a read-only file blocks a replace on Windows only; elsewhere the folder decides
+        print("SKIP the read-only stale lock: only Windows refuses a replace of a read-only file")
+        return bad
     old = (NOW - datetime.timedelta(hours=2)).astimezone().replace(microsecond=0).isoformat()
     write(lock, json.dumps({"id": "local_dead", "since": old, "beat": old}))
     os.chmod(lock, 0o444)
@@ -41659,9 +41666,21 @@ import re
 import shutil
 import subprocess
 import sys
+import datetime
 
 SCRIPTS = os.environ["SCRIPTS"]
-NOW = "2026-12-12T19:00"
+# The fixture dates were written on 2026-12-12; they move with the calendar, so a step dated "next week"
+# stays in the future on every later day the suite runs.
+SHIFT = max(0, (datetime.date.today() - datetime.date(2026, 12, 12)).days)
+
+
+def D(text):
+    """The fixture date at the start of text, moved by SHIFT days; the rest of text is kept."""
+    day = datetime.date.fromisoformat(text[:10]) + datetime.timedelta(days=SHIFT)
+    return day.isoformat() + text[10:]
+
+
+NOW = D("2026-12-12T19:00")
 
 
 def run(env, *args, stdin=None):
@@ -41702,7 +41721,7 @@ def setup(home, env):
     for kind, name in (("call", "Intro call"), ("interview", "Tech interview"), ("task", "Take-home"),
                        ("test", "Online test"), ("ai-interview", "AI interview"), ("offer", "Offer talk"),
                        ("other", "Coffee")):
-        calls.append(("track.py", "step", "J1", "add", f"name={name}", "date=2026-12-20", f"kind={kind}"))
+        calls.append(("track.py", "step", "J1", "add", f"name={name}", "date=" + D("2026-12-20"), f"kind={kind}"))
     for kind in ("urgent", "working", "task", "click", "todo", "waiting"):
         calls.append(("track.py", "todo", "J3", "add", kind, f"a {kind} to-do"))
     calls.append(("track.py", "todo", "J3", "add", "todo", "score the fit", "owner=claude"))
@@ -41805,13 +41824,13 @@ def writers(home, env):
     bad = []
     for args, want in ((("track.py", "todo", "J3", "add", "todo", "Claude: check the form"), "owner=claude"),
                        (("track.py", "todo", "J3", "add", "todo", "x", "owner=robot"), "owner is"),
-                       (("track.py", "step", "J1", "add", "name=Chat", "date=2026-12-21", "kind=lunch"), "kind is one of"),
-                       (("track.py", "outcome", "J1", "rejected", "2026-12-10", "reason=the position has been filled"),
+                       (("track.py", "step", "J1", "add", "name=Chat", "date=" + D("2026-12-21"), "kind=lunch"), "kind is one of"),
+                       (("track.py", "outcome", "J1", "rejected", D("2026-12-10"), "reason=the position has been filled"),
                         "that is closed, not rejected")):  # 0.97.0: a login's note is refused no more
         code, out, err = run(env, *args)
         if code != 1 or want not in out + err:
             bad.append(f"{args[:3]} not refused: {code} {(out + err)[-160:]!r}")
-    code, out, err = run(env, "track.py", "step", "J1", "add", "name=Online assessment", "date=2026-12-22")
+    code, out, err = run(env, "track.py", "step", "J1", "add", "name=Online assessment", "date=" + D("2026-12-22"))
     steps = load(os.path.join(home, "apply", "pipeline.json"))["J1"]["steps"]
     if code or steps[-1].get("kind") != "test" or "(test)" not in out:
         bad.append(f"a step with no kind= takes its kind from its name: {code} {steps[-1]} {out!r}")
@@ -41829,8 +41848,8 @@ def migration(home, env):
                    {"kind": "todo", "text": "Claude: score the fit", "since": "2026-11-01"}]
     write(os.path.join(home, "apply", "targets.json"), t)
     p = load(os.path.join(home, "apply", "pipeline.json"))
-    p["J1"] = {"steps": [{"name": "AI interview", "date": "2026-12-20"}, {"name": "Coffee", "date": "2026-12-21"}],
-               "stage": "rejected", "reason": "the role was filled internally", "date": "2026-12-10"}
+    p["J1"] = {"steps": [{"name": "AI interview", "date": D("2026-12-20")}, {"name": "Coffee", "date": D("2026-12-21")}],
+               "stage": "rejected", "reason": "the role was filled internally", "date": D("2026-12-10")}
     write(os.path.join(home, "apply", "pipeline.json"), p)
     lg = load(os.path.join(home, "apply", "logins.json"))
     lg["logins"].append({"id": "acme-old", "name": "Acme old", "kind": "site", "status": "signed-in",
@@ -41880,7 +41899,7 @@ def publishing(home, env, base):
                          "url=https://claude.ai/artifact/new-dash")
     if code or out.strip() != "recorded as on the page: dashboard questions":
         bad.append(f"published: {code} {out!r} {err[-200:]}")
-    code, out, err = run(env, "pages.py", "render", f"{base}/p2", "--now", "2026-12-13T08:30")
+    code, out, err = run(env, "pages.py", "render", f"{base}/p2", "--now", D("2026-12-13T08:30"))
     if "unchanged: dashboard" not in out or "unchanged: questions" not in out:
         bad.append(f"the same records at another time: {out[-300:]!r}")
     code, out, err = run(env, "export_dashboard.py", "--check", "--all")
@@ -41908,9 +41927,9 @@ def publishing(home, env, base):
     if code != 1 or "not a page of that render" not in out + err:
         bad.append(f"published nonsense: {code} {out + err!r}")
     # The calendar: a snapshot kept for the next render; only job-search events, the tag alone of a description.
-    cal = [{"id": "e1", "summary": "Job search · Acme call", "colorId": "", "start": {"dateTime": "2026-12-20T10:00:00+01:00"},
-            "end": {"dateTime": "2026-12-20T11:00:00+01:00"}, "description": "notes [job-search: J1] private"},
-           {"id": "e2", "summary": "Dentist", "colorId": "9", "start": {"date": "2026-12-21"}}]
+    cal = [{"id": "e1", "summary": "Job search · Acme call", "colorId": "", "start": {"dateTime": D("2026-12-20T10:00:00+01:00")},
+            "end": {"dateTime": D("2026-12-20T11:00:00+01:00")}, "description": "notes [job-search: J1] private"},
+           {"id": "e2", "summary": "Dentist", "colorId": "9", "start": {"date": D("2026-12-21")}}]
     write(f"{base}/cal.json", {"events": cal})
     code, out, err = render(env, f"{base}/p5", "--calendar", f"{base}/cal.json")
     events = inlined(open(f"{base}/p5/dashboard/index.html", encoding="utf-8").read())["calendar"]["events"]
@@ -41926,9 +41945,9 @@ def steps_by_tag(home, env, base):
     """An event names its job by its tag or its id on a step; a title naming the company is no step's event."""
     bad = []
     p = load(os.path.join(home, "apply", "pipeline.json"))
-    p["J1"] = {"stage": "approved", "steps": [{"name": "Call", "kind": "call", "date": "2026-12-20", "time": "10:00"}]}
+    p["J1"] = {"stage": "approved", "steps": [{"name": "Call", "kind": "call", "date": D("2026-12-20"), "time": "10:00"}]}
     write(os.path.join(home, "apply", "pipeline.json"), p)
-    cal = [{"id": "e9", "summary": "Acme Corp interview", "colorId": "", "start": {"dateTime": "2026-12-20T10:00:00"}}]
+    cal = [{"id": "e9", "summary": "Acme Corp interview", "colorId": "", "start": {"dateTime": D("2026-12-20T10:00:00")}}]
     write(f"{base}/cal2.json", {"events": cal})
     code, out, err = run(env, "export_dashboard.py", f"{base}/k", "--calendar", f"{base}/cal2.json")
     if "calendar: no event for J1" not in out:
