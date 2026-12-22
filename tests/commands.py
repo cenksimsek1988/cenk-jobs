@@ -159,6 +159,8 @@ ROWS = [
       goes_on={"in/apply.txt": "a file with no line holds nothing to apply: checked 0, refused 0"}),
     R("records.py", ["check"], REC + (L, Q, SE, EC, SR, OF)),
     R("records.py", ["archive"], (T, CL), w=True),
+    R("records.py", ["datamap"], (T,), x=2,
+      why="jobs.json is version 1 (or absent on the old layout) on the made-up home: one line, nothing read further"),
     # normalize_records.py (0.120.0): jobs.json version 1 to 2 and back; the old layout has no jobs.json: one line
     R("normalize_records.py", ["plan"], (T,), x={"old": 1}, why="the old layout holds no jobs.json: one line"),
     R("normalize_records.py", ["plan", "--out", "{W}/v2"], (T,), v=1, x={"old": 1},
