@@ -1,0 +1,235 @@
+{
+  "version": 1,
+  "about": "cenk-jobs' records folder: the folder of jobs.json (beside TRACKER unless JOBS says otherwise). A path the person's job-search.env moves (EMPLOYER_CHECKS, CHANGES_LOG) reaches the check by --at; records.py datamap passes them.",
+  "entities": {
+    "job": "one application or posting, by its tracker id (J7)",
+    "employer": "an employer the search met, by its name as the records spell it"
+  },
+  "files": {
+    "jobs": {
+      "path": "jobs.json",
+      "format": "json",
+      "version": 2,
+      "role": "index",
+      "load": "eager",
+      "max_bytes": 262144,
+      "holds": [
+        {
+          "entity": "job",
+          "at": "jobs",
+          "keys": [
+            "employer",
+            "company",
+            "title",
+            "status",
+            "waits_on",
+            "applied",
+            "acknowledged",
+            "grade",
+            "reason",
+            "repeat_of",
+            "process_of",
+            "process",
+            "todo",
+            "reopened",
+            "unread",
+            "unreviewed",
+            "prep_hash",
+            "detail_hash"
+          ]
+        },
+        {
+          "entity": "employer",
+          "at": "employers",
+          "keys": [
+            "verdict",
+            "verdict_found",
+            "screened"
+          ]
+        }
+      ]
+    },
+    "job-detail": {
+      "path": "jobs/{id}.json",
+      "format": "json",
+      "version": 2,
+      "role": "detail",
+      "load": "lazy",
+      "max_bytes": 65536,
+      "index": "jobs",
+      "link_key": "detail_hash",
+      "id_key": "id",
+      "holds": [
+        {
+          "entity": "job",
+          "at": "row",
+          "keys": [
+            "own",
+            "url",
+            "apply_url",
+            "prep_apply_url",
+            "other_urls",
+            "location",
+            "country",
+            "mode",
+            "mode_key",
+            "posted",
+            "found",
+            "login",
+            "method",
+            "platform",
+            "platform_key",
+            "variant",
+            "cv",
+            "cv_variant",
+            "letter",
+            "needs",
+            "reason_detail",
+            "folder",
+            "note",
+            "history",
+            "ends",
+            "stage_answers"
+          ]
+        }
+      ]
+    },
+    "prep": {
+      "path": "prep/{id}.json",
+      "format": "json",
+      "version": 1,
+      "role": "detail",
+      "load": "lazy",
+      "max_bytes": 65536,
+      "index": "jobs",
+      "link_key": "prep_hash",
+      "id_key": "id",
+      "holds": [
+        {
+          "entity": "job",
+          "at": "job",
+          "keys": [
+            "earlier",
+            "setup",
+            "pay",
+            "targets",
+            "pay_posted",
+            "salary_note",
+            "eligibility",
+            "employment",
+            "skills",
+            "fit",
+            "why",
+            "key",
+            "open",
+            "deadline",
+            "also_listed",
+            "login",
+            "account"
+          ]
+        }
+      ]
+    },
+    "employers": {
+      "path": "employers.json",
+      "format": "json",
+      "version": 2,
+      "role": "store",
+      "load": "lazy",
+      "holds": [
+        {
+          "entity": "employer",
+          "at": "employers",
+          "keys": [
+            "hits",
+            "not_counted",
+            "origin",
+            "override",
+            "ties",
+            "ties_for_cenk",
+            "verdict",
+            "verdict_found",
+            "screened"
+          ]
+        }
+      ]
+    },
+    "employer-checks": {
+      "path": "employer-checks.json",
+      "format": "json",
+      "version": 1,
+      "role": "store",
+      "load": "lazy",
+      "optional": true,
+      "holds": [
+        {
+          "entity": "employer",
+          "at": "employers",
+          "keys": [
+            "verdict",
+            "verdict_date",
+            "aliases",
+            "decisions",
+            "limit",
+            "held",
+            "details",
+            "checks",
+            "environment",
+            "group",
+            "opinion"
+          ]
+        }
+      ]
+    },
+    "changes": {
+      "path": "changes.jsonl",
+      "format": "jsonl",
+      "role": "log",
+      "load": "append",
+      "optional": true
+    },
+    "archive": {
+      "path": "archive/{id}.jsonl",
+      "format": "jsonl",
+      "role": "store",
+      "load": "lazy"
+    },
+    "archive-index": {
+      "path": "archive/index.tsv",
+      "format": "text",
+      "role": "view",
+      "load": "lazy",
+      "optional": true
+    }
+  },
+  "placed": {
+    "employer.verdict": "jobs.json while the employer has a live job, else employers.json (layoutv2.encode); employer-checks.json: see twice",
+    "employer.verdict_found": "as employer.verdict, between jobs.json and employers.json",
+    "employer.screened": "as employer.verdict, between jobs.json and employers.json",
+    "job.login": "jobs/<id>.json holds the row's login, prep/<id>.json the prepared job's; one job holding both is reported as twice"
+  },
+  "twice": [
+    {
+      "entity": "employer",
+      "key": "verdict",
+      "files": [
+        "employers",
+        "employer-checks"
+      ],
+      "why": "an employer's verdict can be in both the records and the employer checks (references/layout-v2.md, Not yet held once)",
+      "until": "employer.py one-verdict joins them and the person decides the ones it leaves",
+      "since": "2026-12-22"
+    },
+    {
+      "entity": "employer",
+      "key": "verdict",
+      "files": [
+        "jobs",
+        "employer-checks"
+      ],
+      "why": "the same, for an employer with a live job",
+      "until": "employer.py one-verdict joins them and the person decides the ones it leaves",
+      "since": "2026-12-22"
+    }
+  ]
+}

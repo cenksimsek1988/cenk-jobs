@@ -6,6 +6,23 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.122.0] - 2026-12-22
+
+The records get a data map, checked by cenk-base, so a duplicate or an oversized eager file shows up as a fault
+instead of growing unseen.
+
+- `plugins/cenk-jobs/data-map.json`: the records folder by cenk-base's data design (cenk-base 0.6.0): `jobs.json`
+  (the index, eager, 256 KB budget), `jobs/<id>.json`, `prep/<id>.json`, `employers.json`, `EMPLOYER_CHECKS`,
+  `changes.jsonl` and the archive, each with the keys it holds for a job or an employer. Where an employer's decision
+  sits (jobs.json while it has a live job, else employers.json) is a `placed` rule; its verdict in both the records
+  and the employer checks is a `twice` entry until `employer.py one-verdict` and the person settle it.
+- `records.py datamap`: the records folder against the map, through `$CENK_BASE/lib/datamap.py`: counts per check id
+  and the map's names, never a value or an id; exit 1 on a fault, 2 without cenk-base 0.6.0 or on jobs.json version 1.
+- A job-search session's write into the plugin's source is now denied by cenk-base's source guard too, not only by
+  RULES.md and the folder's Edit rule: shell writes included.
+- Tests: 0.122.0, `tests/datamap_cases.py` (lint, clean, twice, v1, no cenk-base).
+- Needs cenk-base 0.6.0.
+
 ## [0.121.0] - 2026-12-22
 
 The employer checks get one home, `EMPLOYER_CHECKS`: jobs.json's companies keep none.

@@ -46,6 +46,12 @@ need. The scripts hold version 1's data in memory as before: only the files diff
   company's checks from jobs.json. A dry run first, then `--apply` on the person's word; run it before
   `normalize_records.py apply`, so `employers.json` is born without them.
 
+## The data map
+
+- `data-map.json` at the plugin root declares these files and the keys each holds (cenk-base's data design):
+  `records.py datamap` checks the records folder against it, counts only. A change of what a file holds changes
+  the map in the same commit.
+
 ## Reading and writing
 
 - Every script reads and writes through `recordlib` (kind `jobs`) and `newlayout.read_jobs`: version 2's files
