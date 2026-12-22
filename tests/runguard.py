@@ -11,11 +11,22 @@ children inside, kept the machine at its limit for an hour; a second run started
 
 The lock is a file in the temporary folder holding the owner's process id; a lock whose process has ended is taken
 over, so a crashed run never blocks the next one.
+
+The watchdog (0.123.0): parallel.py's parts run in their own process groups, so a parallel.py that is stopped (its
+session ended, the Bash tool's limit, a kill) used to leave them running for the rest of the hour. A small watcher
+process, started by parallel.py, checks every second whether parallel.py still runs; once it does not, it stops every
+part still registered, with its whole process tree, and ends.
+
+    python -I runguard.py watch <parent pid> <part list file>
 """
 import contextlib
 import json
 import os
+import signal
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 
 DEFAULT_JOBS = 2
@@ -120,3 +131,82 @@ def full_run(folder=None, pid=None):
         if _owner(path)[0] == me:
             with contextlib.suppress(OSError):
                 os.remove(path)
+
+
+def kill_tree(pid):
+    """Stops a process and every process it started: taskkill /T on Windows; on POSIX its process group, when it leads
+    one (parallel.py starts each part as a session leader), else the process alone."""
+    if not alive(pid):
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=60)
+        return
+    try:
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def _registered(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return sorted({int(x) for x in fh.read().split() if x.strip().isdigit()})
+    except OSError:
+        return []
+
+
+class Watchdog:
+    """parallel.py's side of the watcher: register(pid) when a part starts, unregister(pid) when it ends."""
+
+    def __init__(self, folder, parent=None):
+        self.path = os.path.join(folder, "parts.pids")
+        self.lock = threading.Lock()
+        open(self.path, "w", encoding="utf-8").close()
+        self.proc = subprocess.Popen(
+            [sys.executable, "-I", "-B", os.path.abspath(__file__), "watch", str(parent or os.getpid()), self.path],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=os.name != "nt",
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0)
+
+    def _write(self, pids):
+        tmp = self.path + ".tmp"
+        with contextlib.suppress(OSError):  # the run's folder may be gone already (a stopped run)
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write("".join(f"{p}\n" for p in sorted(pids)))
+            os.replace(tmp, self.path)
+
+    def register(self, pid):
+        with self.lock:
+            self._write(set(_registered(self.path)) | {pid})
+
+    def unregister(self, pid):
+        with self.lock:
+            self._write(set(_registered(self.path)) - {pid})
+
+    def close(self):
+        """A run that ended on its own: the watcher is no longer needed."""
+        with contextlib.suppress(OSError):
+            self.proc.kill()
+        with contextlib.suppress(Exception):
+            self.proc.wait(timeout=10)
+
+
+def watch(parent, path, every=1.0, most=24 * 3600):
+    """The watcher's loop: once parent no longer runs, every registered part is stopped with its tree. Ends then, or
+    after most seconds."""
+    began = time.monotonic()
+    while alive(parent) and time.monotonic() - began < most:
+        time.sleep(every)
+    for pid in _registered(path):
+        kill_tree(pid)
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "watch":
+        sys.exit(watch(int(sys.argv[2]), sys.argv[3]))
+    sys.exit("usage: runguard.py watch <parent pid> <part list file>")

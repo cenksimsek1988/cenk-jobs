@@ -15,6 +15,11 @@ process start waits for the endpoint protection's scan, so the machine stopped a
 
 ### Changed
 - `tests/parallel.py`: 2 parts at once by default (`CENK_TEST_JOBS`, at most 8; `--jobs` as before).
+- `tests/parallel.py`: a stopped run no longer leaves its parts running. A watchdog process (`runguard.py watch`)
+  stops every part with its process tree once `parallel.py` ends, a hard kill included; a TERM or HUP stops the run
+  as Ctrl-C does. Measured 22 Dec 2026: the 6 parts of a killed run went on starting processes until each was killed.
+- `migrate_records.py`: the dry run's comparison runs 2 commands at a time (4 processes) instead of all 7 at once
+  (14). In the suite, a pool of these runs reached 232 Python processes on 4 cores.
 - `tests/commands.py`: a pool runs min(4, CPU count) children (was max(4, CPU count)), and 2 inside a parallel part;
   `COMMANDS_WORKERS` still wins.
 
@@ -23,8 +28,9 @@ process start waits for the endpoint protection's scan, so the machine stopped a
   session, ends at once with one line ("another full test run holds ..."), exit 2. A lock left by a run that ended
   is taken over. `CENK_TEST_LOCK=off` skips it.
 - Tests: `tests/runguard_cases.py`, run by `tests/run.sh` (0.123.0 section): defaults, the lock, a second run refused,
-  a stale lock taken over, a pool's peak under its cap, and `parallel.py` refusing while the lock is held. Each case
-  starts at most 8 short children, each stopped after 30 s.
+  a stale lock taken over, a pool's peak under its cap, `parallel.py` refusing while the lock is held, a killed
+  parent's part stopped by the watchdog, `parallel.py` killed 8 s in leaving no part, and `migrate_records`' batches.
+  Each case starts a few short children and stops what is left.
 
 ## [0.122.0] - 2026-12-22
 

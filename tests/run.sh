@@ -47383,6 +47383,9 @@ check "0.123.0 busy: a second full run from another process is refused while the
 check "0.123.0 stale: a lock left by an ended process is taken over" rg1230 stale
 check "0.123.0 peak: a pool never runs more children at once than its cap" rg1230 peak
 check "0.123.0 refuse: parallel.py starts no part while another run holds the lock, exit 2" rg1230 refuse
+check "0.123.0 orphan: a part whose parent is killed is stopped by the watchdog, with its child" rg1230 orphan
+check "0.123.0 stopped: parallel.py killed hard 8 s in: its part is gone within 20 s" rg1230 stopped
+check "0.123.0 batch: migrate_records' comparison runs at most 2 commands (4 processes) at a time" rg1230 batch
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

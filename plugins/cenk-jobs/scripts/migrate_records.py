@@ -525,9 +525,22 @@ def plain_copy(env, old_env, work):
 def run_commands(old_env_file, new_env_file):
     """(the labels of COMMANDS whose exit, stdout or stderr differ on the two copies; those that fail on the old
     copy alone: an exit that is not 0 there, and 0 on the new one; those that fail the same way on both: not
-    compared); each folder's path as <home>; all run at once."""
+    compared); each folder's path as <home>. 0.123.0: at most AT_ONCE commands at a time (each on both copies, so
+    twice as many processes), in COMMANDS' order: all 7 at once started 14 processes, and a test pool that ran this
+    script side by side multiplied them (seen 22 Dec 2026: 232 Python processes on 4 cores)."""
+    differ, old_only, both = [], [], []
+    for at in range(0, len(COMMANDS), AT_ONCE):
+        compare_batch(COMMANDS[at:at + AT_ONCE], old_env_file, new_env_file, differ, old_only, both)
+    return differ, old_only, both
+
+
+AT_ONCE = 2  # commands run_commands runs at a time (0.123.0)
+
+
+def compare_batch(commands, old_env_file, new_env_file, differ, old_only, both):
+    """run_commands' work for a few commands, started together; the lists get their labels."""
     procs = []
-    for argv in COMMANDS:
+    for argv in commands:
         pair = []
         for env_file in (old_env_file, new_env_file):
             child = dict(os.environ, JOB_SEARCH_ENV=env_file)
@@ -536,7 +549,6 @@ def run_commands(old_env_file, new_env_file):
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child,
                                          cwd=os.path.dirname(env_file)))
         procs.append((argv, pair))
-    differ, old_only, both = [], [], []
     for argv, pair in procs:
         seen = []
         for p, env_file in zip(pair, (old_env_file, new_env_file)):
@@ -554,7 +566,6 @@ def run_commands(old_env_file, new_env_file):
                 both.append(" ".join(argv))
         else:
             (old_only if seen[0][0] and not seen[1][0] else differ).append(" ".join(argv))
-    return differ, old_only, both
 
 
 def build(env, work, day, taken=()):

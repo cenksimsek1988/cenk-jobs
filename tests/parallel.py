@@ -361,6 +361,12 @@ class Result:
 
 
 PROCS, LOCK, STOP = set(), threading.Lock(), threading.Event()
+WATCH = []  # 0.123.0: the runguard.Watchdog of this run, which stops the parts if parallel.py itself is stopped
+
+
+def stop_on_signal(signum, frame):
+    """0.123.0: a TERM or HUP (a session or terminal that ends) stops the run as Ctrl-C does: every part with its tree."""
+    raise KeyboardInterrupt
 
 
 def kill(proc):
@@ -389,6 +395,8 @@ def run(sh, path, out, seconds):
             proc = subprocess.Popen([sh, path], stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                     start_new_session=os.name != "nt", env={**os.environ, runguard.PART_ENV: "1"})
             PROCS.add(proc)
+            if WATCH:
+                WATCH[0].register(proc.pid)
         timeout = None
         try:
             proc.wait(timeout=seconds)
@@ -397,6 +405,8 @@ def run(sh, path, out, seconds):
             kill(proc)
         with LOCK:
             PROCS.discard(proc)
+            if WATCH:
+                WATCH[0].unregister(proc.pid)
     return Result(proc.returncode, time.monotonic() - start, out, timeout)
 
 
@@ -458,6 +468,17 @@ def main():
 def go(args, lines, head, close, sections, parts, sh):
     """The run itself, under the one-run-per-computer lock (0.123.0)."""
     folder = tempfile.mkdtemp(prefix="cenk-jobs-parallel-")
+    for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop_on_signal)
+    WATCH.append(runguard.Watchdog(folder))
+    try:
+        return go_watched(args, lines, head, close, sections, parts, sh, folder)
+    finally:
+        WATCH.pop().close()
+
+
+def go_watched(args, lines, head, close, sections, parts, sh, folder):
     files = {}
     for p in parts:
         path = os.path.join(folder, f"part{p.n + 1:03d}.sh")
