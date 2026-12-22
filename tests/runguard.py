@@ -117,8 +117,13 @@ def full_run(folder=None, pid=None):
             owner, started = _owner(path)
             if owner and owner != me and alive(owner):
                 raise Busy(f"another full test run holds {path} (process {owner}, started {started})")
-            with contextlib.suppress(OSError):
+            try:
                 os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as problem:  # another user's lock of an ended run: this user may not remove it
+                raise Busy(f"{path} is left by an ended run (process {owner}) and cannot be removed here "
+                           f"({type(problem).__name__}): delete it by hand") from None
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(body)
