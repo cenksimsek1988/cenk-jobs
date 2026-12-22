@@ -3,7 +3,7 @@ bounded (at most 8 short-lived child processes, each under 30 s) and runs in its
 
     python -I tests/runguard_cases.py <empty work folder> <case>
 
-cases: jobs, workers, lock, busy, stale, peak, refuse, orphan, stopped, batch. Exit 0 and "ok <case>", or 1 and what failed.
+cases: jobs, workers, lock, busy, stale, peak, refuse, orphan, stopped, batch, progress. Exit 0 and "ok <case>", or 1 and what failed.
 """
 import concurrent.futures
 import os
@@ -258,9 +258,31 @@ def case_batch(work):
     return None
 
 
+def case_progress(work):
+    """parallel.py prints one line as each part ends, with its own counts (a part's output file, made up)."""
+    import io
+    import contextlib
+    import types
+    sys.path.insert(0, HERE)
+    import parallel  # noqa: E402
+    out = os.path.join(work, "part002.out")
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write("PASS header check\n@@parallel home 4\nPASS one\nFAIL two\nPASS three\n@@parallel end\n"
+                 "2 passed, 1 failed\n")
+    res = parallel.Result(1, 90, out)
+    part = types.SimpleNamespace(n=1, homes=[types.SimpleNamespace(label="0.83.0: every command")])
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        parallel.progress(part, res, 1, 2, time.monotonic() - 120)
+    line = said.getvalue().strip()
+    want = "part 2 of 2 done, 1 of 2 so far (0.83.0): 2 passed, 1 failed, 1.5 min; run 2.0 min"
+    return None if line == want else f"the line was {line!r}"
+
+
 CASES = {"jobs": case_jobs, "workers": case_workers, "lock": case_lock, "busy": case_busy, "stale": case_stale,
          "peak": case_peak, "refuse": case_refuse,
-         "orphan": case_orphan, "stopped": case_stopped, "batch": case_batch}
+         "orphan": case_orphan, "stopped": case_stopped, "batch": case_batch,
+         "progress": case_progress}
 
 
 def main():

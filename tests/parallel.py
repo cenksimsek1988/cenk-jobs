@@ -10,7 +10,8 @@ Usage: python -I tests/parallel.py [--jobs N] [--keep] [--list | --each]
   --each     every section a part of its own, with its DEPS rows, and no rerun: a section a row misses fails here.
              It proves no failure alone, not that every helper is there: a check "no X in the file" passes when
              the file is missing.
-Prints every part's PASS and FAIL lines in run.sh's order, then "<n> passed, <m> failed" and the wall time. A check
+Prints one line as each part ends (0.123.0: a dead run shows how far it got), then every part's PASS and FAIL lines
+in run.sh's order, then "<n> passed, <m> failed" and the wall time. A check
 counts once, in the part that owns its section (the header's in the first part): the total is `sh run.sh`'s. A
 section a part borrows by DEPS runs uncounted; a failure there is one "note:" line. A part with a failed check of
 its own, a stop before its count line or a wrong exit runs once more alone: a check that passes then is "passed on
@@ -423,6 +424,20 @@ def sweep(results, keep):
                 print(f"{'kept' if keep else 'left, to delete'}: {res.folder}", file=sys.stderr)
 
 
+def progress(part, res, done, total, started):
+    """0.123.0: one line as each part ends, so a run that dies shows how far it got (18 Dec 2026: two runs killed
+    by app restarts left empty logs). Example: "part 3 of 6 done (0.83.0 .. 0.87.0): 120 passed, 0 failed, 21.4 min;
+    run 38.0 min"."""
+    if res is None:
+        return
+    own = res.own(part.n == 0)
+    failed = sum(1 for c in own if c[0] == "FAIL")
+    state = "" if res.counted else f", stopped before its count line ({'limit' if res.timeout else f'exit {res.code}'})"
+    print(f"part {part.n + 1} of {total} done, {done} of {total} so far ({name_of(part)}): {len(own) - failed} passed, "
+          f"{failed} failed{state}, {res.seconds / 60:.1f} min; run {(time.monotonic() - started) / 60:.1f} min",
+          flush=True)
+
+
 def name_of(part):
     a, b = part.homes[0].label, part.homes[-1].label
     short = lambda s: s.split(":")[0].split(" (")[0]  # noqa: E731
@@ -491,8 +506,9 @@ def go_watched(args, lines, head, close, sections, parts, sh, folder):
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs)
     try:
         futures = {pool.submit(run, sh, files[p.n], files[p.n][:-3] + ".out", limit(p)): p for p in order}
-        for f in concurrent.futures.as_completed(futures):
-            results[futures[f].n] = f.result()
+        for done, f in enumerate(concurrent.futures.as_completed(futures), 1):
+            res = results[futures[f].n] = f.result()
+            progress(futures[f], res, done, len(parts), started)
         pool.shutdown()
         for p in [] if args.each else parts:
             if results[p.n].failed(p.n == 0):

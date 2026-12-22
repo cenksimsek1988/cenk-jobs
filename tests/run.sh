@@ -47392,6 +47392,7 @@ check "0.123.0 refuse: parallel.py starts no part while another run holds the lo
 check "0.123.0 orphan: a part whose parent is killed is stopped by the watchdog, with its child" rg1230 orphan
 check "0.123.0 stopped: parallel.py killed hard 8 s in: its part is gone within 20 s" rg1230 stopped
 check "0.123.0 batch: migrate_records' comparison runs at most 2 commands (4 processes) at a time" rg1230 batch
+check "0.123.0 progress: parallel.py prints one line as each part ends, with its own counts" rg1230 progress
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

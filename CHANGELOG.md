@@ -18,6 +18,9 @@ process start waits for the endpoint protection's scan, so the machine stopped a
 - `tests/parallel.py`: a stopped run no longer leaves its parts running. A watchdog process (`runguard.py watch`)
   stops every part with its process tree once `parallel.py` ends, a hard kill included; a TERM or HUP stops the run
   as Ctrl-C does. Measured 22 Dec 2026: the 6 parts of a killed run went on starting processes until each was killed.
+- `tests/parallel.py`: one line as each part ends, with its own counts and times, so a run that dies shows how far it
+  got (18 Dec 2026: two final runs killed by app restarts left empty logs). Example: `part 3 of 6 done, 2 of 6 so
+  far (0.83.0 .. 0.87.0): 120 passed, 0 failed, 21.4 min; run 38.0 min`.
 - `migrate_records.py`: the dry run's comparison runs 2 commands at a time (4 processes) instead of all 7 at once
   (14).
 - `tests/run.sh` 0.80.0: its `parallel()` helper runs at most min(4, CPU count) jobs at a time, 2 inside a parallel
