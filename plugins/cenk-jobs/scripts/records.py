@@ -688,8 +688,8 @@ def datamap(env):
             at += ["--at", f"{name}={rl.path(env, kind)}"]
         except SystemExit:  # a required key that is not set: the map's own path stands
             pass
-    done = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", tool, "check", DATA_MAP, "--root", folder, *at],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    done = subprocess.run(cli.child(tool, "check", DATA_MAP, "--root", folder, *at), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode
