@@ -19894,12 +19894,18 @@ def fresh(pristine, root, name):
     return target
 
 
+AT_ONCE = 2 if os.environ.get("CENK_PARALLEL_PART") else max(1, min(4, os.cpu_count() or 1))
+
+
 def parallel(jobs):
-    """Run each (function, args) in its own thread; the results in order."""
+    """Run each (function, args) in its own thread, at most AT_ONCE at a time; the results in order. 0.123.0: all at
+    once, the 12 stopped runs started 12 migrations of 14 processes each (222 Python processes on 4 cores)."""
     out = [None] * len(jobs)
+    gate = threading.BoundedSemaphore(AT_ONCE)
 
     def one(i, fn, args):
-        out[i] = fn(*args)
+        with gate:
+            out[i] = fn(*args)
     threads = [threading.Thread(target=one, args=(i, fn, args)) for i, (fn, args) in enumerate(jobs)]
     for t in threads:
         t.start()

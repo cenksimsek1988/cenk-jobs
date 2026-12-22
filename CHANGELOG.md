@@ -19,7 +19,10 @@ process start waits for the endpoint protection's scan, so the machine stopped a
   stops every part with its process tree once `parallel.py` ends, a hard kill included; a TERM or HUP stops the run
   as Ctrl-C does. Measured 22 Dec 2026: the 6 parts of a killed run went on starting processes until each was killed.
 - `migrate_records.py`: the dry run's comparison runs 2 commands at a time (4 processes) instead of all 7 at once
-  (14). In the suite, a pool of these runs reached 232 Python processes on 4 cores.
+  (14).
+- `tests/run.sh` 0.80.0: its `parallel()` helper runs at most min(4, CPU count) jobs at a time, 2 inside a parallel
+  part. It started all 12 stopped runs at once, each a migration with 14 children: 222 Python processes on 4 cores
+  (measured 22 Dec 2026); alone the section now peaks at 38.
 - `tests/commands.py`: a pool runs min(4, CPU count) children (was max(4, CPU count)), and 2 inside a parallel part;
   `COMMANDS_WORKERS` still wins.
 
