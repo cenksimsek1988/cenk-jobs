@@ -25552,8 +25552,10 @@ def custom(old, root):
     for kind, h in (("companies", home), ("new", to_new(home, root, "c804wn"))):
         code, out, err = run(h, "sync", j)
         acme = employers(h)["Acme Corp"]
-        print(f"    {kind}: Acme Corp {acme.get('verdict')}, gambling {'kept' if 'gambling' in (acme.get('checks') or {}) else 'dropped'}")
-        if code or acme.get("verdict") != "exclude" or "gambling" not in (acme.get("checks") or {}):
+        # 0.121.0: the check is kept in its one home, the records; the company in the tracker holds none
+        held = el.lookup(jsenv.load(env_file(h)), "Acme Corp") or {}
+        print(f"    {kind}: Acme Corp {acme.get('verdict')}, gambling {'kept' if 'gambling' in held else 'dropped'}")
+        if code or acme.get("verdict") != "exclude" or "gambling" not in held or "checks" in acme:
             bad.append(f"{kind}: exit {code}, {err[-160:]!r}")
     return bad
 
@@ -47347,6 +47349,20 @@ check "0.120.0 docs: layout-v2.md names the three files; migrate.md points to no
     sh -c 'grep -q "^- \`jobs.json\`: the index" "$1/references/layout-v2.md" &&
     grep -q "normalize_records.py apply" "$1/references/layout-v2.md" &&
     grep -q "normalize_records.py" "$1/references/migrate.md"' _ "$S/.."
+# 0.121.0: the employer checks' one home, EMPLOYER_CHECKS (employer.py checks-home; track.py sync writes none into
+# jobs.json) ----------------------------------------------------------------------------------------------------------
+HOME_CASES=$(win "$HERE/checks_home_cases.py")
+home1210() { mkdir -p "$T/r1210-$1"; "$PY" -I -B "$HOME_CASES" "$S" "$T/r1210-$1" "$1"; }
+check "0.121.0 plan: the dry run counts same, older, move and differ, lists the moves and differences, writes nothing" \
+    home1210 plan
+check "0.121.0 apply: the moves in the records, the records' dated check kept, jobs.json's checks out; again: nothing" \
+    home1210 apply
+check "0.121.0 v2: on jobs.json version 2 the same, and employers.json holds no checks after" home1210 v2
+check "0.121.0 sync: with EMPLOYER_CHECKS set, track.py sync writes a company's checks into the records only" \
+    grep -q "company.pop(\"checks\", None)" "$S/track.py"
+check "0.121.0 docs: layout-v2.md and the coordinate skill name checks-home" \
+    sh -c 'grep -q "employer.py checks-home" "$1/references/layout-v2.md" &&
+    grep -q "employer.py checks-home" "$1/skills/coordinate/SKILL.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

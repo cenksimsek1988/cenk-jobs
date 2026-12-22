@@ -33,11 +33,18 @@ need. The scripts hold version 1's data in memory as before: only the files diff
 
 ## Not yet held once (the person's decision)
 
-- `EMPLOYER_CHECKS` and `employers.json` can both hold an employer's checks (most criteria the same, a few with
-  another status or with a fact or a link only one holds) and its verdict (a few differ). Joining them is a rule on
-  which file wins, of `employer.py one-verdict`'s kind: once the person decides it, a later version moves them.
+- An employer's verdict can be in both `EMPLOYER_CHECKS` and jobs.json's employers part: `employer.py one-verdict`
+  joins them, the records' word, and lists the ones it leaves for the person (override, differ).
 - A stored `apply_url` equal to `url`, and `company` equal to `employer`: kept, since a key left out cannot be told
   from one never set.
+
+## The employer checks' one home (0.121.0)
+
+- `EMPLOYER_CHECKS` holds the checks (dated, with history); a `track.py sync` with it set writes none into jobs.json.
+  An older sync left them in both: `employer.py checks-home` moves the ones the records lack (or hold only as
+  unknown where jobs.json has a result), keeps the records' dated check where the two differ, then drops every
+  company's checks from jobs.json. A dry run first, then `--apply` on the person's word; run it before
+  `normalize_records.py apply`, so `employers.json` is born without them.
 
 ## Reading and writing
 

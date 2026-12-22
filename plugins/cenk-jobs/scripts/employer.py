@@ -107,6 +107,19 @@ python -I employer.py one-verdict [--apply]             the person's one-time st
                                                         --apply: backups of both files, EMPLOYER_CHECKS, then
                                                         jobs.json; "merged 9; left 3 (listed above)". Run again: what
                                                         is left, or "nothing to merge". The old layout: one line
+python -I employer.py checks-home [--apply]             the person's one-time step (0.121.0): the employer checks an
+                                                        older track.py sync also wrote into jobs.json's companies get
+                                                        their one home, EMPLOYER_CHECKS. A dry run prints the counts
+                                                        (same, older: the records hold it, or as an earlier history
+                                                        item; move: the records lack the category, or hold an unknown
+                                                        where jobs.json holds a result; differ: the records keep their
+                                                        dated check), then one line per company that moves or differs,
+                                                        names, categories and status words only: "differ | Acme |
+                                                        climate | jobs.json unknown | records clear".
+                                                        --apply: the moving checks into EMPLOYER_CHECKS (dated the day
+                                                        of the move: jobs.json kept no date), then every company's
+                                                        checks out of jobs.json in one save; "moved 9; checks out of
+                                                        41 companies". Run again: "nothing to move"
 python -I employer.py repair-clear [--apply]            an israel or defence "clear" with no fact or source
                                                         becomes "unknown"; prints the counts, and with --apply writes them after a backup
 python -I employer.py import-tracker                    fill EMPLOYER_CHECKS from an older {companies: [...]} tracker's
@@ -183,7 +196,7 @@ IMPORTED_UNKNOWN = "imported from an older tracker: no fact or source recorded"
 MAX_FACT = 500  # a fact merge takes from a report: import-tracker's cap
 if not args or args[0] not in ("check", "record", "environment", "decide", "repair-clear", "import-tracker", "merge",
                                "alias", "split", "own", "recheck-running", "rules", "shared-update", "outgoing",
-                               "limit", "one-verdict"):
+                               "limit", "one-verdict", "checks-home"):
     sys.exit(cli.usage(__doc__, __file__))
 cmd = args[0]
 # 0.101.0: an unknown option, or a word a command takes none of, is refused in one line, nothing written (seen:
@@ -201,7 +214,7 @@ for a in args[1:]:
     elif not a.startswith("--"):
         words.append(a)
 MOST_WORDS = {"rules": 0, "recheck-running": 0, "split": 0, "one-verdict": 0, "repair-clear": 0, "import-tracker": 0,
-              "outgoing": 0, "shared-update": 0, "decide": 3, "alias": 2}
+              "checks-home": 0, "outgoing": 0, "shared-update": 0, "decide": 3, "alias": 2}
 if len(words) > MOST_WORDS.get(cmd, len(words)):
     sys.exit(f"unknown argument {words[MOST_WORDS[cmd]]!r}: employer.py --help lists what {cmd} takes")
 
@@ -772,6 +785,41 @@ elif cmd == "one-verdict":
         st.save()
     print("backups: " + ", ".join(recordlib.shown(env, b) for b in backups))
     print(f"merged {len(drops)}; left {left} (listed above)")
+elif cmd == "checks-home":
+    # 0.121.0: the companies' checks in jobs.json (an older sync wrote them beside EMPLOYER_CHECKS, undated, read by
+    # nothing) get one home. Both read first: a fault ends in one line, nothing written. Then (apply) EMPLOYER_CHECKS
+    # takes the checks it lacks (el.record: one employer at a time, under its lock), then jobs.json drops every
+    # company's checks in one save. A cut between the two leaves the checks in both places: a second run finds them
+    # same and only drops them.
+    if not env.get("EMPLOYER_CHECKS"):
+        sys.exit("checks-home: EMPLOYER_CHECKS is not set in job-search.env: the checks have no other home; "
+                 "nothing written")
+    st = jobstore.open(env, write="employer.py")
+    if not st.company_shape:
+        sys.exit(f"checks-home: {recordlib.shown(env, jobstore.jobs_path(env))} holds no employers part: no company "
+                 "checks to move; nothing written")
+    form = st.tracker()
+    companies = [c for c in form.get("companies") or [] if isinstance(c, dict) and "checks" in c]
+    data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})
+    el.employers_of(data, {}).setdefault("employers", {})
+    if not companies:
+        print("nothing to move: no company in jobs.json holds checks")
+        sys.exit(0)
+    rows = el.checks_home_plan(env, companies, data["employers"])
+    print("\n".join(el.checks_home_lines(rows)))
+    if not apply_flag:
+        print("dry run: nothing written; add --apply")
+        sys.exit(0)
+    moved = 0
+    for r in rows:
+        if r["add"]:
+            el.record(env, r["name"], r["add"])
+            moved += len(r["add"])
+    st.ready()
+    for company in companies:
+        company.pop("checks", None)
+    st.save()
+    print(f"moved {moved}; checks out of {len(companies)} companies")
 elif cmd == "repair-clear":
     path = env.path("EMPLOYER_CHECKS")
     data, base = recordlib.load_or_exit(env, "employer-checks", {"employers": {}})

@@ -2246,6 +2246,70 @@ def override_fault(overrides):
     return ""
 
 
+# --- checks home (0.121.0): employer.py checks-home ---------------------------------------------------------------------
+# Before 0.121.0 track.py sync wrote each screened employer's checks twice: into EMPLOYER_CHECKS (el.record, dated, with
+# history) and into the company in jobs.json (no date, read by nothing). EMPLOYER_CHECKS is their one home; a folder that
+# sets it gets no company checks from sync, and checks-home moves what an older sync left there.
+HOME_FIELDS = tuple(f for f in FOUND_FIELDS if f != "quick")  # quick alone is no other finding (as record compares)
+
+
+def as_recorded(check):
+    """A company check as record would keep it, for a comparison: no empty value, no origin, a level only on a
+    flagged check, no date."""
+    return {k: v for k, v in check.items() if k in HOME_FIELDS and v not in (None, "")
+            and (k != "level" or check.get("status") == "flagged")}
+
+
+def checks_home_plan(env, companies, employers):
+    """employer.py checks-home's plan for jobs.json's companies that hold checks: one row a company, {name, add:
+    {category: check} (it moves: the records lack the category, or hold an unknown where the company holds a result),
+    same, older (counts: the records hold it, or hold it as an earlier history item), differ: [(category, the
+    company's status, the records' status)] (the records keep theirs: they are dated, the company's checks are not),
+    other: [category] (no category of the person's rules now: dropped)}. A company whose name a group entry covers
+    gets its own entry, as record writes one."""
+    known = set(categories(env))
+    rows = []
+    for company in companies:
+        name = company.get("name", "")
+        found, summary, how, _ = own_match(env, name, employers)
+        held = entry_checks(env, summary, history=True) if summary and how == "exact" else {}
+        row = {"name": name, "add": {}, "same": 0, "older": 0, "differ": [], "other": []}
+        for cat, check in sorted((company.get("checks") or {}).items()):
+            if not isinstance(check, dict):
+                continue
+            if cat not in known:
+                row["other"].append(cat)
+                continue
+            mine, theirs = as_recorded(check), held.get(cat)
+            if not isinstance(theirs, dict) or (theirs.get("status") == "unknown" and mine.get("status") != "unknown"):
+                # Missing there, or a result where the records found none: it moves (record keeps the unknown as an
+                # earlier history item).
+                row["add"][cat] = {k: v for k, v in check.items() if k != "origin"}
+            elif mine == as_recorded(theirs):
+                row["same"] += 1
+            elif any(mine == as_recorded(h) for h in theirs.get("history") or [] if isinstance(h, dict)):
+                row["older"] += 1
+            else:
+                row["differ"].append((cat, mine.get("status", ""), theirs.get("status", "")))
+        rows.append(row)
+    return rows
+
+
+def checks_home_lines(rows):
+    """The dry run's lines: the counts, then one line per company that moves or differs (names, categories and
+    status words only). Example: "differ | Acme | climate | jobs.json unknown | records clear"."""
+    add = sum(len(r["add"]) for r in rows)
+    lines = [f"{len(rows)} companies with checks in jobs.json: {sum(r['same'] for r in rows)} same, "
+             f"{sum(r['older'] for r in rows)} older, {add} move, {sum(len(r['differ']) for r in rows)} differ "
+             f"(the records keep theirs), {sum(len(r['other']) for r in rows)} of no category now"]
+    for r in rows:
+        if r["add"]:
+            lines.append(f"move | {r['name']} | {', '.join(sorted(r['add']))}")
+        for cat, mine, theirs in r["differ"]:
+            lines.append(f"differ | {r['name']} | {cat} | jobs.json {mine or '-'} | records {theirs or '-'}")
+    return lines
+
+
 def override_word(overrides, excluded, name):
     """The verdict a TRACKER_SETTINGS override gives a name (exclude_overrides first, as sync reads them), else None."""
     if name in excluded:
