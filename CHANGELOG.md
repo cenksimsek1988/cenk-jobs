@@ -6,6 +6,23 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.124.0] - 2026-12-23
+
+fitscore ranks the jobs at about chance on the person's records (fitscore alone AUC 0.51, 19 Dec 2026), and with a
+handful of accepted jobs the outcome alone cannot say why. These two measures read the parts apart, before any
+change to fitscore.
+
+### Added
+- `fitbench.py levels`: fitscore's level of each requirement row against the fit check's stored level, on the jobs
+  whose stored fit lists its rows with a level and whose ad text is kept. Counts only: the table stored level x
+  fitscore level, the same with Cohen's kappa, the rows the fit check holds and fitscore calls absent by term (the
+  lexicon's names), the rows adjacent by a family alone that the fit check calls absent, and the held rows naming no
+  lexicon term. Example: `the same 400 of 560 (71%), kappa 0.48`.
+- `fitbench.py run --scorer fitscore`: a spread line after the filter's, on the jobs the filter passed: the
+  distinct scores, the count per band (100, 80-99, 65-79, 50-64, under 50) and the accepted x rejected pairs tied,
+  each tie a half in the AUC. Example: `fitscore spread: 128 scores, 14 distinct; 100: 60, 80-99: 40, 65-79: 20,
+  50-64: 6, under 50: 2; accepted x rejected pairs tied 41 of 960 (4%)`.
+
 ## [0.123.0] - 2026-12-22
 
 The full test run no longer takes the whole computer: since 0.117.0 it ran 6 parts at once, each with a pool of

@@ -129,7 +129,14 @@ folder>/job-search.env"`.
   5, remote without region 4`; `gate: accepted in skip 0 of 27, jobs skipped 140 of 900`. After the AUC (fitscore,
   0.119.0): fitscore's AUC on the jobs the filter passed, and the filter's stops, graded skip unparsed, by outcome.
   Example: `fitscore alone (jobs the filter passed): AUC 0.62 (95% 0.40-0.84), accepted 8, rejected 120`;
-  `filter stops graded skip: accepted 17, rejected 70`.
+  `filter stops graded skip: accepted 17, rejected 70`. Then (0.124.0) the score's spread on those jobs: the
+  distinct scores, the count per band and the accepted x rejected pairs tied (a tie counts a half in the AUC).
+  Example: `fitscore spread: 128 scores, 14 distinct; 100: 60, 80-99: 40, 65-79: 20, 50-64: 6, under 50: 2; accepted
+  x rejected pairs tied 41 of 960 (4%)`. levels [--folds ...] (0.124.0): fitscore's level of each requirement row
+  against the fit check's stored level, the rows found as parse finds them: the table, the same with Cohen's kappa,
+  the rows the fit check holds and fitscore calls absent by term, the rows adjacent by a family alone that the fit
+  check calls absent. Example: `the same 400 of 560 (71%), kappa 0.48`; `held by the fit check, absent by fitscore,
+  by term: kafka 12, graphql 5`.
 - `fitparse.py`: read only, no token: an ad's requirement rows in the fit check's shape. show <text file> [--title
   <job title>] (place title, must_years, must or nice by the ad's headings and plus words, a trailing plus clause its
   own row; the years asked; the terms and domains of the lexicon `data/skills.json`, the spoken languages asked;

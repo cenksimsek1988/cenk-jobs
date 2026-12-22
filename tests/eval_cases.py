@@ -783,9 +783,11 @@ def scoring():
                         "skip | 2 | 1 | 1 | 1 | 100%"], out
     assert out[10] == "guard: accepted below normal 1 of 2 (stored grades 0, ungraded 1)", out
     at = out.index(next(x for x in out if x.startswith("AUC of the score")))  # 0.119.0: the filter's share apart
-    assert out[at + 1:at + 3] == ["fitscore alone (jobs the filter passed): AUC 0.00 (95% 0.00-0.00), accepted 1, "
+    assert out[at + 1:at + 4] == ["fitscore alone (jobs the filter passed): AUC 0.00 (95% 0.00-0.00), accepted 1, "
                                   "rejected 1",
-                                  "filter stops graded skip: accepted 1, rejected 0"], out
+                                  "filter stops graded skip: accepted 1, rejected 0",
+                                  "fitscore spread: 3 scores, 3 distinct; 100: 1, 80-99: 1, 65-79: 0, 50-64: 0, "
+                                  "under 50: 1; accepted x rejected pairs tied 0 of 1 (0%)"], out  # 0.124.0
     assert out[-2] == ("filter (prefilter.py): stopped 2 of 5 (place 1, title 1); accepted passed 1 of 2 (50%, 95% "
                        "9-91%); not accepted stopped 1 of 3"), out
     assert out[-1] == "gate: accepted in skip 0 of 1, jobs skipped 0 of 3", out  # 0.119.0: the jobs parsed
@@ -812,6 +814,54 @@ def scoring():
     for bad in (("show",), ("show", "a", "b"), ("score", "x"), ("show", "x", "--title")):
         refused(home, "fitscore.py", *bad)
 
+
+
+def levels():
+    """fitbench.py levels (0.124.0): each stored requirement row with a level found in the parsed rows (the title's by
+    place) and judged by fitscore against a made-up record (JANE: Java, Spring Boot, PostgreSQL, Kafka, English):
+    the table stored x fitscore level, a row naming nothing as none; the same with kappa; the rows the fit check
+    holds and fitscore calls absent, by term; adjacent by a family alone (RabbitMQ by Kafka) where the fit check says
+    absent; a job with no kept text counted apart, a stored fit with no levels left out; nothing written."""
+    about = ("Initech makes the invoicing suite that accountants open first thing every morning, and it is hiring "
+             "for its platform team in Rome, where the whole team sits together three days a week. The team ships "
+             "small changes every day, reviews each other's code and owns what it runs.\n\nRequirements:")
+    ad4 = about + "\n- RabbitMQ\n- Docker\n\nWhat we offer:\n- A transport pass and flexible hours.\n"
+
+    def rows_of(*rows):
+        return [{"text": t, "place": place, "level": level} for t, place, level in rows]
+    p1 = rows_of(("Senior Backend Engineer (Java)", "title", "hands_on"),
+                 ("5+ years of Java and Spring Boot", "must_years", "hands_on"), ("PostgreSQL", "must", "absent"),
+                 ("Kubernetes", "nice", "adjacent"), ("German", "nice", "absent"), ("Team spirit", "nice", "hands_on"))
+    p4 = rows_of(("RabbitMQ", "must", "absent"), ("Docker", "must", "absent"), ("Clean code", "must", "hands_on"))
+    rows = [job("P1", "Senior Backend Engineer (Java)", "submitted", text=PARSE_AD, prep={"requirements": p1}),
+            job("P2", "Backend Developer", "submitted", text=ad4, prep={"requirements": [{"text": "Docker",
+                                                                                          "place": "must"}]}),
+            job("P3", "Backend Developer", "submitted", prep={"requirements": p4}),  # no kept text
+            job("P4", "Backend Developer", "submitted", text=ad4, prep={"requirements": p4})]
+    home = home_of([("Acme", row) for row in rows])
+    write(home, "career-records/career.json", JANE)
+    before = tree(home)
+    out = ok(home, "fitbench.py", "levels", "--folds", "all").splitlines()
+    assert out == ["fitscore levels against the stored rows, folds all: 2 jobs with stored levels and a kept text (no "
+                   "text 1); rows stored 9, found 7, judged 6",
+                   "stored | hands_on | adjacent | absent | none", "hands_on | 2 | 0 | 0 | 0",
+                   "adjacent | 0 | 0 | 1 | 0", "absent | 1 | 1 | 1 | 1", "the same 3 of 6 (50%), kappa 0.22",
+                   "held by the fit check, absent by fitscore, by term: kubernetes 1",
+                   "adjacent by a family alone, absent by the fit check: 1",
+                   "held by the fit check, naming no term or domain of the lexicon: 0"], out
+    assert ok(home, "fitbench.py", "levels", "--folds", "0").splitlines()[0].startswith(
+        "fitscore levels against the stored rows, folds 0: ")
+    assert tree(home) == before, "fitbench.py levels wrote"
+    for bad in (("levels", "--scorer", "fitscore"), ("levels", "x"), ("levels", "--folds", "9"),
+                ("levels", "--settings", os.path.join(home, "apply", "targets.json"))):
+        refused(home, "fitbench.py", *bad)
+    import fitbench  # the spread line: bands, distinct scores, tied pairs; kappa untested on one value alone
+    assert fitbench.spread([100, 100, 70], [100], [100, 70]) == (
+        "fitscore spread: 3 scores, 2 distinct; 100: 2, 80-99: 0, 65-79: 1, 50-64: 0, under 50: 0; accepted x "
+        "rejected pairs tied 1 of 2 (50%)")
+    assert fitbench.spread([], [], []).endswith("pairs tied 0 of 0")
+    assert fitbench.kappa([("a", "a"), ("a", "a")]) is None and fitbench.kappa([]) is None
+    assert fitbench.kappa([("a", "a"), ("b", "b")]) == 1.0
 
 # --- 0.119.0: a made-up bench in four languages: fitparse's rows, fitscore's order, the gate --------------------------
 JANE4 = {"schema": 2, "meta": {"name": "Jane Doe"}, "facts": [],

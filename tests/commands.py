@@ -307,6 +307,8 @@ ROWS = [
       bare=False),
     # 0.114.0: the filter with and without its title stop, on every recorded job
     R("fitbench.py", ["filter"], REC + (AF, MR, "apply/search-rules.json", EC)),
+    # 0.124.0: fitscore's level of each stored requirement row against the fit check's
+    R("fitbench.py", ["levels"], REC + (AF, MR)),
     # --- fitparse.py (0.112.0): an ad's requirement rows, token-free; reads no record ---
     R("fitparse.py", ["show", "{H}/in/posting.md"], ("in/posting.md",), f=1),
     # --- fitscore.py (0.113.0): the parsed rows judged against the master record, token-free ---

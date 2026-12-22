@@ -28,6 +28,10 @@ python -I fitbench.py run [--scorer replay|stored|fitscore] [--settings <fit set
     jobs the filter passed (a stopped job has no score), and the filter's stops by outcome, graded skip unparsed.
     Example: fitscore alone (jobs the filter passed): AUC 0.62 (95% 0.40-0.84), accepted 8, rejected 120; filter
     stops graded skip: accepted 17, rejected 70.
+    0.124.0, then the score's spread on those jobs: how many, the distinct scores, the count per band (100, 80-99,
+    65-79, 50-64, under 50) and the share of accepted x rejected pairs tied (a tie counts a half in the AUC, so many
+    ties pull it to 0.50). Example: fitscore spread: 128 scores, 14 distinct; 100: 60, 80-99: 40, 65-79: 20, 50-64:
+    6, under 50: 2; accepted x rejected pairs tied 41 of 960 (4%)
     Withdrawn (the person's no before any step) and closed jobs are in no rate.
     Example: fitbench replay, folds 1-4: 300 jobs with a stored fit; answered 40 (accepted 6), withdrawn 2, closed 3,
     no answer 30, waiting 5; target high: 3 accepted of 10 answered, 30% (95% 11-60%), 20% wanted: met, not beyond
@@ -39,6 +43,15 @@ python -I fitbench.py parse [--folds 1-4|0|all]
     (precision); the jobs with every row found; of the rows found, the place the same, per stored place; of the found
     must_years rows, the years the same; the stored rows naming no term or domain of the lexicon (data/skills.json).
     Example: found 180 of 240 (75%) stored rows; parsed rows that find one 170 of 260 (65%)
+python -I fitbench.py levels [--folds 1-4|0|all]
+    fitscore.py's level of each requirement row against the fit check's stored level (0.124.0): the jobs in the folds
+    whose stored fit lists its rows with a level and whose ad text is kept; each stored row is found in the parsed rows
+    as parse finds it (the title's row by place), then judged by fitscore.Held. Counts only: the rows found and
+    judged; the table stored level x fitscore level (none: a row naming no term, domain or spoken language); the
+    same, of the judged, with Cohen's kappa; the rows the fit check holds (hands_on or adjacent) and fitscore calls
+    absent, by term (the lexicon's names, the B fix's list); the rows fitscore calls adjacent by a family alone (no
+    term held) and the fit check absent (the A fix's); the rows the fit check holds that name no lexicon term.
+    Example: levels, folds 1-4: 120 jobs; rows stored 900, found 700, judged 560; same 400 of 560 (71%), kappa 0.48
 python -I fitbench.py filter [--folds all|1-4|0] [--split <YYYY-MM-DD>]
     The filter (prefilter.py) on every recorded job, live and archived, graded or not (0.114.0: a change of the title
     rules, the title stop included, is measured on all of them; the groups that went on, accepted above all, must not
@@ -112,6 +125,8 @@ NOT_FIT = re.compile(r"\b(?:locat\w*|relocat\w*|countr\w*|based in|on ?site|hybr
 PERMUTATIONS = 2000
 MATCH = 0.6  # parse: the share of a stored row's words a parsed row holds to find it
 PLACES = ("must_years", "must", "nice")  # the requirement places parse compares (the title's row is the title)
+LEVELS = ("hands_on", "adjacent", "absent")  # a requirement's level, the fit check's and fitscore's
+BANDS = ((100, "100"), (80, "80-99"), (65, "65-79"), (50, "50-64"), (0, "under 50"))  # spread's bands
 
 
 def fold(job_id):
@@ -501,6 +516,7 @@ def report(scorer, spec, rows, odd, roles, sieved=None):
               + f", accepted {len(pos)}, rejected {len(neg)}")
         print(f"filter stops graded skip: accepted {sum(came == 'accepted' and bool(x) for came, x in filtered)}, "
               f"rejected {sum(came == 'rejected' and bool(x) for came, x in filtered)}")
+        print(spread([x for _, x in alone if x is not None], pos, neg))
     targets(kept, "")
     answered = [r for r in kept if r[3] in ("accepted", "rejected") and r[1] in ORDER]
     got = tau_test([LEVEL[r[1]] for r in answered], [r[4] for r in answered])
@@ -575,6 +591,90 @@ def parse(env, spec):
     print(f"stored rows naming no term or domain of the lexicon: {share(n['no term'], n['stored'])}")
 
 
+
+def spread(scores, pos, neg):
+    """fitscore's spread line (0.124.0): the scores, the distinct ones, the count per band, and the accepted x
+    rejected pairs tied. Example: spread([100, 100, 70], [100], [100, 70]) -> "fitscore spread: 3 scores, 2 distinct;
+    100: 2, 80-99: 0, 65-79: 1, 50-64: 0, under 50: 0; accepted x rejected pairs tied 1 of 2 (50%)"."""
+    bands = collections.Counter(next(name for low, name in BANDS if x >= low) for x in scores)
+    ties, pairs = sum(a == b for a in pos for b in neg), len(pos) * len(neg)
+    return (f"fitscore spread: {len(scores)} scores, {len(set(scores))} distinct; "
+            + ", ".join(f"{name}: {bands[name]}" for _, name in BANDS)
+            + f"; accepted x rejected pairs tied {ties} of {pairs}" + (f" ({100 * ties / pairs:.0f}%)" if pairs else ""))
+
+
+def kappa(pairs):
+    """Cohen's kappa of (a, b) pairs; None when the chance agreement is 1 (one value on both sides) or no pairs.
+    Example: kappa([("x", "x"), ("y", "y")]) -> 1.0."""
+    if not pairs:
+        return None
+    n = len(pairs)
+    seen = sum(a == b for a, b in pairs) / n
+    left, right = collections.Counter(a for a, _ in pairs), collections.Counter(b for _, b in pairs)
+    chance = sum(left[k] * right[k] for k in left) / (n * n)
+    return None if chance >= 1 else (seen - chance) / (1 - chance)
+
+
+def levels(env, spec):
+    folds, st = folds_of(spec), jobstore.open(env)
+    held = fitscore.Held(env, careerlib.record(env))
+    n, odd, scanned, table = collections.Counter(), collections.Counter(), {}, collections.Counter()
+    missed, family = collections.Counter(), 0
+    for job in st.jobs("all"):
+        try:  # the record's values, read and checked first, as parse does
+            if fold(job.get("id")) not in folds:
+                continue
+            prep = st.held_prep(job, True) or {}
+            stored = [{"text": str(r["text"]), "place": r["place"], "level": r["level"]}
+                      for r in prep.get("requirements") or []
+                      if isinstance(r, dict) and r.get("place") in ("title",) + PLACES and r.get("level") in LEVELS
+                      and str(r.get("text") or "").strip()]
+        except (AttributeError, TypeError, ValueError) as problem:  # counted by its kind, never shown
+            odd[type(problem).__name__] += 1
+            continue
+        if not stored:
+            continue
+        path = fetch_jd.kept_text(env, job.get("id"), job, st.layout, scanned)
+        if not path:
+            n["no text"] += 1
+            continue
+        parsed = fitparse.parse(fetch_jd.body(path), str(job.get("title") or ""))
+        n.update({"jobs": 1, "stored": len(stored)})
+        for r in stored:
+            titles = [p for p in parsed if p["place"] == "title"]
+            p = titles[0] if r["place"] == "title" and titles else found(r, [p for p in parsed if p["place"] != "title"])
+            if p is None:
+                continue
+            n["found"] += 1
+            got = held.level(p)
+            mine = got[0] if got else "none"
+            table[(r["level"], mine)] += 1
+            if not fitparse.terms(r["text"]) and not fitparse.domains(r["text"]) and r["level"] != "absent":
+                n["held no term"] += 1
+            if r["level"] != "absent" and mine == "absent":
+                missed.update(p["terms"] or ["(a domain or language)"])
+            if mine == "adjacent" and r["level"] == "absent" and not any(t in held.years for t in p["terms"]):
+                family += 1
+    judged = [(a, b) for (a, b), k in table.items() for _ in range(k) if b != "none"]
+    print(f"fitscore levels against the stored rows, folds {spec}: {n['jobs']} jobs with stored levels and a kept "
+          f"text (no text {n['no text']}); rows stored {n['stored']}, found {n['found']}, judged {len(judged)}")
+    if odd:
+        print(f"rows of another shape: {sum(odd.values())} ("
+              + ", ".join(f"{kind} {k}" for kind, k in sorted(odd.items())) + ")")
+    if not n["found"]:
+        return
+    print("stored | " + " | ".join(LEVELS + ("none",)))
+    for was in LEVELS:
+        print(f"{was} | " + " | ".join(str(table[(was, now)]) for now in LEVELS + ("none",)))
+    same, value = sum(a == b for a, b in judged), kappa(judged)
+    print(f"the same {same} of {len(judged)}" + (f" ({100 * same / len(judged):.0f}%)" if judged else "")
+          + ", kappa " + (f"{value:.2f}" if value is not None else "untested"))
+    print("held by the fit check, absent by fitscore, by term: "
+          + (", ".join(f"{t} {k}" for t, k in sorted(missed.items(), key=lambda x: (-x[1], x[0]))[:15]) or "none"))
+    print(f"adjacent by a family alone, absent by the fit check: {family}")
+    print(f"held by the fit check, naming no term or domain of the lexicon: {n['held no term']}")
+
+
 def main():
     cli.helped(__doc__, __file__)
     for stream in (sys.stdout, sys.stderr):
@@ -591,7 +691,7 @@ def main():
             else:
                 opts[key] = args[i + 1]
             del args[i:i + 2]
-    if args not in (["run"], ["parse"], ["filter"]) or args != ["run"] and (opts["--scorer"] != "replay"
+    if args not in (["run"], ["parse"], ["filter"], ["levels"]) or args != ["run"] and (opts["--scorer"] != "replay"
                                                                          or opts["--settings"]):
         sys.exit(cli.usage(__doc__, __file__))
     if opts["--split"] and (args != ["filter"] or not DAY.fullmatch(opts["--split"])):
@@ -605,6 +705,8 @@ def main():
     env = jsenv.load(explicit, __file__)
     if args == ["parse"]:
         parse(env, opts["--folds"])
+    elif args == ["levels"]:
+        levels(env, opts["--folds"])
     elif args == ["filter"]:
         sieve_all(env, opts["--folds"], datetime.date.today().isoformat(), opts["--split"])
     else:
