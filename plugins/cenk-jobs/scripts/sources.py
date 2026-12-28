@@ -17,6 +17,7 @@ import urllib.parse
 
 import jsenv
 import web
+from places import terms
 from posting import Posting, day, requisition
 
 BOARDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable")  # one employer's, with every open posting
@@ -47,11 +48,6 @@ STALE_DAYS = 14  # a web reader's stored copy older than this is no reading
 MORE_PAGES = {"himalayas-search": 3, "smartrecruiters": 20}
 
 
-def words_of(text):
-    """The terms of a comma-separated setting. Example: "Tech Lead, java" is ["tech lead", "java"]."""
-    return [jsenv.low(t.strip()) for t in str(text or "").split(",") if t.strip()]
-
-
 def board_of(url):
     """(source, board, region) of a job's link on a board read here, None for another. Example:
     "https://jobs.ashbyhq.com/Acme%20Labs/<id>" is ("ashby", "Acme Labs", "")."""
@@ -79,26 +75,33 @@ def slug(text):
 def pages(search, words):
     """The first pages of a search, one a term where the source is asked for terms. A board is one page, whatever the
     case its name is written in."""
-    source, board = search["source"], str(search.get("board") or "")
-    address = ADDRESS[source]
+    source, board, address = search["source"], str(search.get("board") or ""), ADDRESS[search["source"]]
     if source in BOARDS:
         if search.get("region") == "eu" and source in EU:
             address = address.replace(*EU[source])
         return [Page(f"{source}-{board}".lower(), address.format(board=urllib.parse.quote(board)))]
-    if source == "jobicy":
-        urls = [(address.format(term=place), "") for place in words_of(search.get("place")) or JOBICY_PLACES]
-        tags = [(f"&tag={urllib.parse.quote(tag)}", tag) for tag in words_of(search.get("tag"))] or [
-            ("&industry=dev", "")
-        ]
-        urls = [(url + more, tag) for url, _ in urls for more, tag in tags]
-    elif source == "remoterocketship":
+    found = {}
+    for url, term in feed_addresses(search, address, board, words):
+        path = urllib.parse.unquote(url.split("/", 3)[3])
+        page = Page(f"{source}-{slug(path)}", url, term)
+        found.setdefault(page.key, page)
+    return list(found.values())
+
+
+def feed_addresses(search, address, board, words):
+    """(address, its term) of each first page of a feed's search."""
+    if search["source"] == "jobicy":  # asked by place and tag, never by title
+        tags = [(f"&tag={urllib.parse.quote(tag)}", tag) for tag in terms(search.get("tag"))]
+        for place in terms(search.get("place")) or JOBICY_PLACES:
+            for more, tag in tags or [("&industry=dev", "")]:
+                yield address.format(term=place) + more, tag
+    elif search["source"] == "remoterocketship":
         stack = "?techStack=" + urllib.parse.quote(search["tech"]) if search.get("tech") else ""
-        urls = [(address.format(board=urllib.parse.quote(board.lower()), term=slug(w)) + stack, w) for w in words]
+        for word in words:
+            yield address.format(board=urllib.parse.quote(board.lower()), term=slug(word)) + stack, word
     else:
-        urls = [(address.format(board=urllib.parse.quote(board), term=urllib.parse.quote(w)), w) for w in words]
-    path = (urllib.parse.unquote(re.sub(r"^https?://[^/]+/", "", url)) for url, _ in urls)
-    found = [Page(f"{source}-{slug(p)}", url, term) for p, (url, term) in zip(path, urls, strict=True)]
-    return list({page.key: page for page in reversed(found)}.values())[::-1]
+        for word in words:
+            yield address.format(board=urllib.parse.quote(board), term=urllib.parse.quote(word)), word
 
 
 def employer_of(search):
@@ -118,20 +121,26 @@ def joined(*parts):
     return ", ".join(str(p) for p in parts if p)
 
 
+def each(*names):
+    """The names that say something, each once, in order."""
+    return [name for name in dict.fromkeys(names) if name]
+
+
 def text_of(*markup):
     text = web.to_text("\n".join(str(m) for m in markup if m))
     return text if len(text) >= MIN_TEXT else ""
 
 
 def greenhouse(j, employer):
-    place = (j.get("location") or {}).get("name", "")
-    offices = [o.get("location") for o in j.get("offices") or []]
+    own = [f"greenhouse-job:{j['internal_job_id']}"] if j.get("internal_job_id") else []
     return Posting(
-        *(j["title"], employer, j["absolute_url"], [p for p in dict.fromkeys([place, *offices]) if p]),
+        title=j["title"],
+        employer=employer,
+        url=j["absolute_url"],
+        places=each((j.get("location") or {}).get("name"), *(o.get("location") for o in j.get("offices") or [])),
         date=day(j.get("first_published") or j.get("updated_at")),
         text=text_of(html.unescape(j.get("content") or "")),
-        numbers=[f"greenhouse-job:{j.get('internal_job_id')}"] * bool(j.get("internal_job_id"))
-        + requisition(j.get("requisition_id")),
+        numbers=own + requisition(j.get("requisition_id")),
     )
 
 
@@ -139,8 +148,10 @@ def lever(j, employer):
     kinds = j.get("categories") or {}
     lists = "".join(f"<h3>{x.get('text')}</h3><ul>{x.get('content') or ''}</ul>" for x in j.get("lists") or [])
     return Posting(
-        *(j["text"], employer, j["hostedUrl"]),
-        [p for p in dict.fromkeys([kinds.get("location"), *(kinds.get("allLocations") or [])]) if p],
+        title=j["text"],
+        employer=employer,
+        url=j["hostedUrl"],
+        places=each(kinds.get("location"), *(kinds.get("allLocations") or [])),
         remote=str(j.get("workplaceType")).lower() == "remote" or None,
         date=day(j.get("createdAt")),
         text=text_of(j.get("description"), lists, j.get("additional")),
@@ -148,9 +159,11 @@ def lever(j, employer):
 
 
 def ashby(j, employer):
-    more = [x.get("location") for x in j.get("secondaryLocations") or []]
     return Posting(
-        *(j["title"], employer, j["jobUrl"], [p for p in dict.fromkeys([j.get("location"), *more]) if p]),
+        title=j["title"],
+        employer=employer,
+        url=j["jobUrl"],
+        places=each(j.get("location"), *(x.get("location") for x in j.get("secondaryLocations") or [])),
         remote=bool(j.get("isRemote")) or str(j.get("workplaceType")).lower() == "remote" or None,
         date=day(j.get("publishedAt")),
         text=text_of(j.get("descriptionHtml") or j.get("descriptionPlain")),
@@ -160,8 +173,10 @@ def ashby(j, employer):
 def smartrecruiters(j, employer, board=""):
     where, sections = j.get("location") or {}, ((j.get("jobAd") or {}).get("sections") or {}).values()
     return Posting(
-        *(j["name"], (j.get("company") or {}).get("name") or employer),
-        *(f"https://jobs.smartrecruiters.com/{board}/{j['id']}", [joined(where.get("city"), where.get("country"))]),
+        title=j["name"],
+        employer=(j.get("company") or {}).get("name") or employer,
+        url=f"https://jobs.smartrecruiters.com/{board}/{j['id']}",
+        places=[joined(where.get("city"), where.get("country"))],
         remote=bool(where.get("remote")) or None,
         date=day(j.get("releasedDate")),
         text=text_of(*(f"<h3>{s.get('title')}</h3>{s['text']}" for s in sections if s.get("text"))),
@@ -171,35 +186,45 @@ def smartrecruiters(j, employer, board=""):
 
 def workable(j, employer):
     return Posting(
-        *(j["title"], employer, j.get("url") or j["shortlink"], [joined(j.get("city"), j.get("country"))]),
+        title=j["title"],
+        employer=employer,
+        url=j.get("url") or j["shortlink"],
+        places=[joined(j.get("city"), j.get("country"))],
         remote=bool(j.get("telecommuting")) or None,
         date=day(j.get("published_on")),
     )
 
 
 def remoterocketship(j):
-    where = joined(*(j.get("locationCountries") or [])) or j.get("location") or ""
     return Posting(
-        *(j["roleTitle"], (j.get("company") or {}).get("name", ""), j["url"], [where] if where else []),
+        title=j["roleTitle"],
+        employer=(j.get("company") or {}).get("name", ""),
+        url=j["url"],
+        places=each(joined(*(j.get("locationCountries") or [])) or j.get("location")),
         remote=j.get("locationType", "remote") == "remote",
         date=day(j.get("created_at")),
     )
 
 
 def himalayas(j):
-    link, ends = j.get("applicationLink") or j["guid"], j.get("expiryDate")
     return Posting(
-        *(j["title"], j.get("companyName", ""), link, [joined(*(j.get("locationRestrictions") or [])) or "Worldwide"]),
+        title=j["title"],
+        employer=j.get("companyName", ""),
+        url=j.get("applicationLink") or j["guid"],
+        places=[joined(*(j.get("locationRestrictions") or [])) or "Worldwide"],
         remote=True,
         date=day(j.get("pubDate")),
         text=text_of(j.get("description")),
-        ends=day(ends),
+        ends=day(j.get("expiryDate")),
     )
 
 
 def jobicy(j):
     return Posting(
-        *(j["jobTitle"], j.get("companyName", ""), j["url"], [j["jobGeo"]] if j.get("jobGeo") else []),
+        title=j["jobTitle"],
+        employer=j.get("companyName", ""),
+        url=j["url"],
+        places=each(j.get("jobGeo")),
         remote=True,
         date=day(j.get("pubDate")),
         text=text_of(j.get("jobDescription")),  # jobExcerpt is a summary
@@ -209,40 +234,50 @@ def jobicy(j):
 def parse(search, text):
     """The postings of one answer in the source's own words. Another shape is a ValueError, KeyError or TypeError."""
     source, employer = search["source"], employer_of(search)
-    if source == "remoterocketship":
+    if source == "remoterocketship":  # a web page: its data is in a script of it
         data = json.loads(re.search(r'(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>|$', text)[1] or "null")
         if "query" in data and not data["query"].get("jobsInput"):
             raise Generic("no page for this title")
-        return [
-            remoterocketship(j) for j in data["props"]["pageProps"]["initialJobOpenings"] if not j.get("dateDeleted")
-        ]
+        listed = data["props"]["pageProps"]["initialJobOpenings"]
+        return [remoterocketship(j) for j in listed if not j.get("dateDeleted")]
     data = json.loads(text)
+    if source == "lever":
+        return [lever(j, employer) for j in data]
     if source == "smartrecruiters":
         return [smartrecruiters(j, employer, search["board"]) for j in data["content"]]
     if source == "ashby":
         return [ashby(j, employer) for j in data["jobs"] if j.get("isListed", True)]
-    if source == "workable":
-        return [workable(j, employer) for j in data["jobs"]]
     if source == "greenhouse":
         return [greenhouse(j, employer) for j in data["jobs"]]
-    if source == "lever":
-        return [lever(j, employer) for j in data]
-    return [{"himalayas-search": himalayas, "jobicy": jobicy}[source](j) for j in data["jobs"]]
+    if source == "workable":
+        return [workable(j, employer) for j in data["jobs"]]
+    if source == "himalayas-search":
+        return [himalayas(j) for j in data["jobs"]]
+    return [jobicy(j) for j in data["jobs"]]
 
 
 def of_lines(search, lines):
     """The postings an agent copied from a page, a line each, with tabs: title, employer, place, others (; between),
     remote (yes, no, or nothing), day, link, the employer's own page of it (or nothing)."""
-    out = []
+    out, feed = [], search["source"] in FEEDS
     for cells in ([c.strip() for c in line.split("\t")] for line in lines):
         if len(cells) < 7 or not cells[0] or not web.web_link(cells[6]):
             continue
-        name, employer, place, others, remote, posted, link, *own = cells
-        feed = search["source"] in FEEDS
-        says = {"yes": True, "no": False if feed else None}.get(remote.lower(), feed or None)
-        named = [p for p in dict.fromkeys([place, *(o.strip() for o in others.split(";"))]) if p]
-        apply_url = own[0] if own and web.web_link(own[0]) and own[0] != link else ""
-        out.append(Posting(name, employer or employer_of(search), link, named, says, day(posted), apply_url=apply_url))
+        title, employer, place, others, remote, posted, link, *more = cells
+        own = more[0] if more else ""
+        # A feed lists remote jobs. On a board only a "yes" says something: a "no" may be an empty field of its page.
+        works = {"yes": True, "no": False if feed else None}.get(remote.lower(), feed or None)
+        out.append(
+            Posting(
+                title=title,
+                employer=employer or employer_of(search),
+                url=link,
+                places=each(place, *(other.strip() for other in others.split(";"))),
+                remote=works,
+                date=day(posted),
+                apply_url=own if web.web_link(own) and own != link else "",
+            )
+        )
     return out
 
 
@@ -263,33 +298,31 @@ class Web:
         self.held = {}
 
     def read(self, page, search, oldest):
-        if page.key not in self.held:
-            self.held[page.key] = self._read(page.url, search, oldest)
-        return self.held[page.key]
+        key = (page.key, oldest)  # a search that looks further back reads more of a feed
+        if key not in self.held:
+            self.held[key] = self._read(page.url, search, oldest)
+        return self.held[key]
 
     def _read(self, url, search, oldest):
-        out, n = Answer([]), 1
-        while url:
+        """The page and the ones after it. One that fails ends the reading, and what came before it is kept."""
+        found = []
+        for _ in range(MORE_PAGES.get(search["source"], 1)):
             try:
                 text = web.get(url)[0]
                 new = parse(search, text)
             except Generic as fault:
                 return Answer([], str(fault), "gone")
             except OSError as fault:
-                kind = {404: "gone", 429: "refused"}.get(getattr(fault, "code", 0), "fail")
-                out.lack, out.kind = (
-                    web.why(fault),
-                    kind if not out.postings else "refused" if kind == "refused" else "fail",
-                )
-                break
+                code = getattr(fault, "code", 0)
+                kind = "refused" if code == 429 else "gone" if code == 404 and not found else "fail"
+                return Answer(found, web.why(fault), kind)
             except (ValueError, KeyError, TypeError, AttributeError) as fault:
-                out.lack, out.kind = f"not the source's answer ({type(fault).__name__})", "fail"
+                return Answer(found, f"not the source's answer ({type(fault).__name__})", "fail")
+            found += new
+            url = further(search["source"], url, text, new, oldest)
+            if not url:
                 break
-            out.postings += new
-            url, n = further(search["source"], url, text, new, oldest), n + 1
-            if url and n > MORE_PAGES[search["source"]]:
-                break
-        return out
+        return Answer(found)
 
 
 def further(source, url, text, postings, oldest):
@@ -346,7 +379,7 @@ def read(search, words, reader, oldest):
         for p in answer.postings:
             p.term = p.term or page.term
             if search["source"] == "remoterocketship":
-                p.listed_in = p.listed_in or str(search["board"]).replace("-", " ").title()
+                p.listed_in = str(search["board"]).replace("-", " ").title()
         out += answer.postings
         if answer.lack:
             lacks[answer.kind].append((page, answer.lack))

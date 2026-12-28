@@ -30,7 +30,8 @@ import links
 import model
 import store
 from filters import all_links
-from sources import BOARDS, SOURCES, board_of, words_of
+from places import terms
+from sources import BOARDS, SOURCES, board_of
 
 KEYS = ("query", "every", "board", "region", "place", "geo", "mode", "tech", "tag", "employer", "gmail", "note")
 WEEK = 7
@@ -58,11 +59,16 @@ def named(row):
     return f"search {row['id']} {row['site']}{source}"
 
 
+def terms_of(rec, row):
+    """The titles a search asks for: its own, else ROLE_TERMS."""
+    return terms(row.get("query")) or terms(rec.env.get("ROLE_TERMS"))
+
+
 def words(rec):
     """The terms of every live search a script reads, with ROLE_TERMS: what a title must hold one of. All of them, so it
     is the same whichever searches are due today."""
-    own = [w for row in rows(rec) if live(row) and by_script(row) for w in words_of(row.get("query"))]
-    return list(dict.fromkeys(words_of(rec.env.get("ROLE_TERMS")) + own))
+    own = [word for row in rows(rec) if live(row) and by_script(row) for word in terms(row.get("query"))]
+    return list(dict.fromkeys(terms(rec.env.get("ROLE_TERMS")) + own))
 
 
 # --- when a search is read ---

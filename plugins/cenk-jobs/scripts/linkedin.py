@@ -30,7 +30,7 @@ import places
 import searches
 import store
 from posting import Posting, day
-from sources import MIN_TEXT, Answer, words_of
+from sources import MIN_TEXT, Answer
 
 PAGES, TEXTS = 10, 60  # a run: a signed-in account is read like a person reads
 GAP = (8.0, 20.0)
@@ -72,7 +72,7 @@ def plan(rec, folder, done):
     for row in today:
         place = " ".join(str(row.get("place") or "").split())
         if row.get("geo"):
-            words = words_of(row.get("query")) or words_of(rec.env.get("ROLE_TERMS"))
+            words = searches.terms_of(rec, row)
             file = slashed(os.path.join(folder, f"{row['id']}.hand.json"))
             lines.append(f"{row['id']} | {row['site']} | {address(row, words)} | {file} | {place}")
         else:
@@ -140,7 +140,7 @@ class Chrome:
 def same_place(wanted, shown):
     """Whether a page's place is the search's: "Rome, Lazio, Italy" for "Rome", never "Milan, Lombardy, Italy" for
     "Italy"."""
-    asked = [places.english(p).strip() for p in words_of(wanted)]
+    asked = [places.english(p).strip() for p in places.terms(wanted)]
     return not asked or places.english(shown.split(",")[0]).strip() in asked
 
 

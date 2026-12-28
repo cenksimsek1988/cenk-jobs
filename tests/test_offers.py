@@ -44,6 +44,13 @@ def test_a_brief_for_an_offer_already_sent_is_refused(cli, ad, brief, employer, 
     assert ("no brief: N1 is the same offer as J2" in answer) if same else ("no brief" not in answer)
 
 
+def test_a_renamed_job_is_still_the_offer_it_was_posted_as(cli, ad, brief):
+    cli("track.py", "role", "J2", "Java Architect")
+    ad("N1", "Globex", "Tech Lead")
+    ad("N2", "Globex", "Java Architect")
+    assert "no brief" in brief("N1") and "no brief" in brief("N2")
+
+
 def test_the_persons_word_beats_every_rule(cli, ad, brief):
     ad("N1", "Globex", "Tech Lead")
     ad("N2", "Globex", "Data Scientist")

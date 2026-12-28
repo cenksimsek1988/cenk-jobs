@@ -326,6 +326,14 @@ def test_a_title_the_site_has_no_page_for_is_named_and_does_not_hold_the_search(
     assert "no page for backend engineer" in collect.said and stored()["last_checked"]
 
 
+def test_a_title_with_no_page_beside_one_with_no_posting_is_not_a_search_that_is_gone(searches, collect, stored):
+    searches({"source": "remoterocketship", "board": "italy"})
+    base = "remoterocketship-country-italy-jobs-"
+    for _ in range(2):
+        collect({base + "tech-lead": rocket(), base + "backend-engineer": rocket(title_page=False)}, "--searches", "1")
+        assert stored()["last_checked"] and not stored().get("gone")
+
+
 def test_a_board_not_found_twice_is_gone(searches, collect, stored):
     searches({})
     collect({"greenhouse-acme": "#fail 404"})
@@ -554,6 +562,17 @@ def test_a_feed_is_read_on_while_its_postings_are_new(net):
     net({page: json.dumps(new), page + "&page=2": json.dumps(old)})
     found, lacks = read({"source": "himalayas-search", "board": "Italy"}, oldest=ago(14))
     assert [p.title for p in found] == ["A", "B"] and not lacks and len(net.asked) == 2
+
+
+def test_a_search_that_looks_further_back_reads_more_of_a_feed_another_one_read(net):
+    page = "https://himalayas.app/jobs/api/search?q=tech%20lead&country=Italy&sort=recent"
+    first, second = (json.dumps(SOURCES["himalayas-search"](t, f"https://a.example/{t}")) for t in "AB")
+    net({page: first, page + "&page=2": second, page + "&page=3": second})
+    import sources
+
+    reader, search = sources.Web(), {"source": "himalayas-search", "board": "Italy"}
+    short = sources.read(search, ["tech lead"], reader, ago(0))[0]
+    assert len(short) == 1 and len(sources.read(search, ["tech lead"], reader, ago(14))[0]) == 3
 
 
 def test_a_board_of_many_pages_is_read_to_its_end_or_said_to_be_cut(net):
