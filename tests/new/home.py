@@ -62,10 +62,12 @@ CV = {"name": "Jane Doe", "title": "Backend Engineer", "keywords": "Java, Kafka"
                    "groups": [{"title": "Payments", "items": ["Moved payments to Kafka"]}]},
       "other_jobs": [], "skills": [["Java", "9 years"]], "education": ["BSc Mathematics"], "certificates": [],
       "volunteering": [], "notes": [], "history": []}
-SEARCHES = [{"id": 1, "site": "Acme board", "query": "backend engineer", "alert": False, "every_days": 1,
-             "added": "2026-11-01", "method": "script", "source": "greenhouse", "board": "acme"},
+SEARCHES = [{"id": 1, "site": "Acme board", "query": "backend engineer, tech lead", "alert": False, "every_days": 1,
+             "added": "2026-11-01", "last_checked": None, "method": "script", "source": "greenhouse",
+             "board": "acme", "employer": "Acme"},
             {"id": 2, "site": "LinkedIn Italy", "query": "backend engineer", "alert": False, "every_days": 1,
-             "added": "2026-11-01", "method": "script", "source": "linkedin", "board": "Italy"}]
+             "added": "2026-11-01", "last_checked": None, "method": "script", "source": "linkedin",
+             "board": "Italy"}]
 LOGINS = [{"id": "workday-wonka", "name": "Workday · Wonka", "kind": "site", "status": "signed-out",
            "checked": "2026-11-18T10:00:00"}]
 
@@ -154,4 +156,4 @@ def read(folder, job):
     held = json.loads(prep.read_text(encoding="utf-8"))["prep"] if prep.exists() else {}
     if isinstance(detail.get("note"), int):
         detail["note"] = detail["history"][detail["note"]].get("note", "")
-    return {**detail, **{k: v for k, v in row.items() if not k.endswith("_hash")}, **({"prep": held} if held else {})}
+    return {"id": job, **detail, **{k: v for k, v in row.items() if not k.endswith("_hash")}, **({"prep": held} if held else {})}

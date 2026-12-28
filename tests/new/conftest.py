@@ -15,9 +15,15 @@ SCRIPTS = PLUGIN / "scripts"
 CENK_BASE = os.environ.get("CENK_BASE") or str(ROOT.parent / "cenk-base")
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "may_ask(host): the script under test may ask this host; the answer is a refusal")
+
+
 @pytest.fixture
-def web():
-    """A proxy that refuses every request and remembers it: a script that swallows a failed fetch is caught too."""
+def web(request):
+    """A proxy that refuses every request and remembers it: a script that swallows a failed fetch is caught too.
+    A test whose script may ask one host says so: @pytest.mark.may_ask("jobs.example.com"); it is refused all the same."""
+    asked = request.node.get_closest_marker("may_ask")
     seen, server = [], socket.create_server(("127.0.0.1", 0))
 
     def answer():
@@ -32,6 +38,7 @@ def web():
     threading.Thread(target=answer, daemon=True).start()
     yield f"http://127.0.0.1:{server.getsockname()[1]}"
     server.close()
+    seen = [line for line in seen if not (asked and f" {asked.args[0]}:443 " in line)]
     assert not seen, f"a script opened the web: {seen}"
 
 
