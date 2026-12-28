@@ -1,0 +1,68 @@
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import threading
+
+import pytest
+
+import home as jane
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PLUGIN = pathlib.Path(os.environ.get("PLUGIN", ROOT / "plugins" / "cenk-jobs"))
+SCRIPTS = PLUGIN / "scripts"
+CENK_BASE = os.environ.get("CENK_BASE") or str(ROOT.parent / "cenk-base")
+
+
+@pytest.fixture
+def web():
+    """A proxy that refuses every request and remembers it: a script that swallows a failed fetch is caught too."""
+    seen, server = [], socket.create_server(("127.0.0.1", 0))
+
+    def answer():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                seen.append(conn.recv(2048).split(b"\r\n")[0].decode("latin-1"))
+                conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+    threading.Thread(target=answer, daemon=True).start()
+    yield f"http://127.0.0.1:{server.getsockname()[1]}"
+    server.close()
+    assert not seen, f"a script opened the web: {seen}"
+
+
+@pytest.fixture
+def home(tmp_path):
+    """Jane Doe's made-up job search in a folder of its own."""
+    jane.write(tmp_path / "search")
+    return tmp_path / "search"
+
+
+@pytest.fixture
+def cli(home, web, tmp_path):
+    """Runs one script of the plugin on Jane's records: cli("track.py", "show", "J1") -> what it printed.
+    code: the exit code it must end with; None when the test reads the answer from the words."""
+    def run(script, *args, code=0, stdin=""):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+            ("CLAUDE", "CENK", "JOB_SEARCH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"))}
+        user = str(tmp_path / "user")
+        env.update(CENK_BASE=CENK_BASE, CENK_HOME=str(home / "profile"), HOME=user, USERPROFILE=user,
+                   CLAUDE_CONFIG_DIR=str(tmp_path / "claude"), JOB_SEARCH_ENV=str(home / "job-search.env"),
+                   HTTP_PROXY=web, HTTPS_PROXY=web, NO_PROXY="", PYTHONDONTWRITEBYTECODE="1")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SCRIPTS / script), *map(str, args)], env=env,
+                              input=stdin, capture_output=True, text=True, encoding="utf-8", cwd=home)
+        out = done.stdout + done.stderr
+        assert "Traceback" not in out, out
+        assert code is None or done.returncode == code, f"exit {done.returncode}, expected {code}: {out}"
+        return out
+    return run
+
+
+@pytest.fixture
+def job(home):
+    """One job as stored now: job("J1")["status"]."""
+    return lambda job_id: jane.read(home, job_id)
