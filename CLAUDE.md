@@ -17,12 +17,16 @@ changes the plugin; `README.md` is for whoever uses it.
 - `.claude-plugin/marketplace.json`: the catalog. `plugins/cenk-jobs/.claude-plugin/plugin.json`: the manifest.
 - Under `plugins/cenk-jobs/`:
   - `skills/<name>/SKILL.md`: one job each. `RULES.md`: what every skill reads first, with its parts in `RULES/`.
-  - `agents/`, `workflows/screen-and-prepare.js`: the model steps that screen a posting and prepare an application.
+  - `scripts/screen.py`: the screening of found postings and the application papers of the fits, one step after another.
+    What a model is asked is in `prompts/*.md`; `workflows/run-tasks.js` only runs the tasks it writes, and `agents/`
+    says what an agent of a task may use.
   - `references/`: what an agent reads only when it needs it. `references/sites/<site>.md`: one job site each.
   - `scripts/`: Python, standard library only; every path comes from the person's `job-search.env`.
   - `cloud/` with `references/cloud-run.md`: a run without the person's computer. A change of coordinate's "Each run"
     fails `tests/test_cloud.py` until the reference is read against it and gets the mark the failure prints.
   - `templates/`: the pages, the settings and the schemas. `hooks/`: no full-page screenshots.
+- `evals/run.py`: labelled postings against the screening's code-only rules. Run it after any change to `rules.py`,
+  `grade.py` or `vectors.py`; a person's own labelled cases stay outside the repository.
 - `tests/`: the tests, on Jane Doe's made-up records (`tests/home.py`).
 
 ## Every change

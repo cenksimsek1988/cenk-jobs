@@ -6,96 +6,19 @@ commands or the workflow that breaks the day fails here, whichever part it is in
 
 import json
 import re
-import shutil
-import subprocess
 
-import pytest
-from conftest import PLUGIN
+from agents import fit_job, gap, page, screening
 from test_search import TEXT, ago
 
-FITS = {"Backend Engineer": [], "Tech Lead": [{"kind": "hard", "what": "an Italian work permit"}]}
+
+def judged(text, ids):
+    """The made-up fit check: the lead role asks something nobody of Jane's record can give."""
+    permit = [gap("speak to insurers on the phone", "hard")]
+    leads = set(re.findall(r'id="(\w+)">\nTitle: Tech Lead', text))
+    return {"jobs": [fit_job(i, asks=permit) if i in leads else fit_job(i) for i in ids]}
 
 
-def answer(task, home):
-    """What a made-up agent writes for one task file of flow.mjs."""
-    label = re.match(r"# (.*?) \(role", task).group(1)
-    ids = sorted(set(re.findall(r"\bP[0-9a-f]{8}\b", task)))
-    if label.startswith("fit-cheap"):
-        return {"jobs": [{"id": i, "place": "in", "title": "go", "why": ""} for i in ids]}
-    if label.startswith("fit-req"):
-        return {"jobs": [{"id": i, "verdict": "go", "gaps": [], "must_haves": ["Java"]} for i in ids]}
-    if label.startswith("prep-fit"):
-        rows = json.loads((home / "out" / "jobs" / "Acme.json").read_text(encoding="utf-8"))
-        rows = rows if isinstance(rows, list) else rows["jobs"]
-        return {
-            "company": "Acme",
-            "jobs": [
-                {
-                    "id": j["id"],
-                    "title": j["title"],
-                    "apply_url": j["url"],
-                    "open": "yes",
-                    "action": "apply",
-                    "reason": "",
-                    "platform": "Greenhouse",
-                    "variant": "Backend",
-                    "salary": 0,
-                    "letter_field": "no",
-                    "questions": [],
-                    "must_haves": ["Java"],
-                    "hires_in": [],
-                    "read": "full",
-                    "gaps": FITS[j["title"]],
-                    "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}],
-                }
-                for j in rows
-                if j["id"] in ids
-            ],
-        }
-    if label.startswith("prep-jobs"):
-        path = str(home / "out" / "acme-1.json")
-        job = next(i for i in ids if i in task)
-        prep = {
-            "company": "Acme",
-            "jobs": [
-                {
-                    "id": job,
-                    "title": "Backend Engineer",
-                    "apply_url": f"https://boards.example.com/acme/{job}",
-                    "action": "apply",
-                    "platform": "Greenhouse",
-                    "platform_key": "greenhouse",
-                    "variant": "Backend",
-                    "salary": 0,
-                    "setup": "",
-                    "cv_pdf": "CVs/Jane-Doe-CV-Backend.pdf",
-                    "letter_pdf": "",
-                    "letter_txt": "",
-                    "needs": [],
-                    "answers": [{"question": "Notice period?", "answer": "Two weeks", "key": "notice_period"}],
-                    "notes": "",
-                    "review": "due",
-                }
-            ],
-        }
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(prep, f)
-        return f"wrote {path}"
-    if label.startswith("review-jobs"):
-        path = str(home / "out" / "acme-1.json")
-        prep = json.loads(open(path, encoding="utf-8").read())
-        for j in prep["jobs"]:
-            j["review"] = "done"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(prep, f)
-        return {"file": path, "jobs_checked": 1, "fixes": [], "open_issues": []}
-    if "excl-" in label:
-        return {"verdict": "allow", "hits": [], "ties": [], "checks": [], "notes": "nothing found"}
-    raise AssertionError(f"no answer for {label}")
-
-
-@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
-def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
+def test_a_day_from_the_search_to_the_answer(home, cli, job):
     lead = "<p>" + "You plan the roadmap of the claims product and speak to insurers on the phone. " * 6 + "</p>"
     board = [
         ("Backend Engineer", "Rome, Italy", TEXT),
@@ -126,29 +49,15 @@ def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
     )
     cli("track.py", "end", "J1", "location")
     cli("collect_postings.py", "--rows", "1", "--from", web, "--out", out / "search.json", "--add")
-    cli("workflow_args.py", "--search", out / "search.json", "--script", out / "run.js")
+    form = {"answers": [{"question": "Notice period?", "answer": "Two weeks", "key": "notice_period"}], "needs": []}
+    asked = page("https://boards.example.com/acme/0", questions=[{"question": "Notice period?", "kind": "fact"}])
+    screening(home, cli, {"fit": judged, "page": asked, "form": form}, "--search", out / "search.json")
 
-    flow = out / "flow"
-    for _ in range(8):
-        done = subprocess.run(
-            ["node", str(PLUGIN / "cloud" / "flow.mjs"), str(out / "run.js"), str(flow)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        if done.returncode != 3:
-            break
-        for task in (flow / "tasks").glob("*.md"):
-            said = answer(task.read_text(encoding="utf-8"), home)
-            (flow / "answers" / f"{task.stem}.json").write_text(json.dumps(said), encoding="utf-8")
-    assert done.returncode == 0, done.stdout + done.stderr
-
-    cli("track.py", "sync", flow / "journal.jsonl", "--result", flow / "result.json")
     held = [json.loads((home / "apply" / f"{n}.json").read_text(encoding="utf-8"))["jobs"] for n in ("jobs", "ended")]
     new = {j["title"]: {"id": i, **j} for part in held for i, j in part.items() if i.startswith("P")}
     fit = new["Backend Engineer"]
     assert (fit["status"], fit["grade"]) == ("pending", "high")
-    assert new["Tech Lead"]["status"] == "skipped" and "Italian work permit" in new["Tech Lead"]["note"]
+    assert new["Tech Lead"]["status"] == "skipped" and "insurers on the phone" in new["Tech Lead"]["note"]
     assert fit["id"] in cli("track.py", "queue")
 
     cli("track.py", "brief", fit["id"], "--out", out)
