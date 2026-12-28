@@ -33,7 +33,7 @@ The urgent faults of the whole-plugin review, before the refactor. No new featur
   longer ends in a NameError. `flow.mjs` names the model the run asks for.
 
 ### Changed
-- `data/blacklist.json` is gone. `data/employer-research.json` keeps the research: 104 published facts about 85
+- `data/blacklist.json` is gone. `data/employer-research.json` keeps the research: 99 published facts about 82
   employers, each with its source and day; no verdict, level or mark. `employer.py check` shows them as `research`, a
   lead. No verdict changed for any of the 287 employers of the old list in the records it was tried on.
 

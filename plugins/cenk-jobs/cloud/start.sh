@@ -19,6 +19,9 @@ if ! (set -C; echo "started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running") 2>/dev
     echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). It counts as broken off after 6 hours."; exit 1
 fi
 trap '[ "$?" = 0 ] || rm -f "$CLOUD/scans/.running"' EXIT
+if [ -f "$W/before.sha" ] && [ ! -f "$W/saved" ]; then  # a run that broke off: its records are in no other place
+    mv "$W" "$W.unsaved-$(date +%s)"; echo "NOTE: a run before this one never saved its records: $(ls -d "$W".unsaved-* | tail -1)"
+fi
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
 B=${CENK_BASE:-}
 if [ ! -f "$B/lib/profile.py" ]; then

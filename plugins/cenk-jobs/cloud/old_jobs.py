@@ -52,30 +52,30 @@ def swap(path, hashes):
 
 
 def take_back(jobs, prep, note):
-    """Removes the stand-ins the note names and gives their rows the real hash again; 1 when one could not be."""
+    """Removes the stand-ins the note names and gives their rows the real hash again."""
     if not os.path.isfile(note):
-        return 0
+        return
     with open(note, encoding="utf-8") as f:
         held = json.load(f)
     back = {}
     for job, real in held.items():
         path, raw = os.path.join(prep, job + ".json"), stand_in(job)
-        if os.path.exists(path) and open(path, "rb").read() != raw:
+        if os.path.exists(path) and os.path.getsize(path) and open(path, "rb").read() != raw:
             print(f"{job}: the command wrote into its stand-in prep file: kept; merge it with the real one later")
             continue
-        back[hashlib.sha256(raw).hexdigest()[:12]] = real
+        back[job] = (hashlib.sha256(raw).hexdigest()[:12], real)
     with open(jobs, encoding="utf-8", newline="") as f:
         text = f.read()
     # A row that holds the real hash already was put right before a kill, or never changed.
-    left = swap(jobs, {fake: real for fake, real in back.items() if f'"prep_hash": "{real}"' not in text})
-    for fake in left:
-        print(f"a stand-in's row was not found again ({fake}): look at jobs.json before going on")
+    left = swap(jobs, {fake: real for fake, real in back.values() if f'"prep_hash": "{real}"' not in text})
+    for job, (fake, real) in back.items():
+        if fake in left:  # the command took the row out of jobs.json, or its prep from it
+            print(f"{job}: its row no longer names its prep file ({real}): an archived line naming {fake} needs {real}")
     for job in held:
         path = os.path.join(prep, job + ".json")
-        if os.path.exists(path) and open(path, "rb").read() == stand_in(job):
+        if os.path.exists(path) and open(path, "rb").read() in (stand_in(job), b""):
             os.remove(path)
     os.remove(note)
-    return 1 if left else 0
 
 
 def main():
@@ -83,9 +83,9 @@ def main():
     if not repair and (len(sys.argv) < 2 or not sys.argv[1].endswith(".py") or sys.argv[1:3] == ["run.py", "finish"]):
         sys.exit(__doc__)
     jobs, prep, note = places()
-    bad = take_back(jobs, prep, note)  # an earlier command's, killed before its own end
-    if repair or bad:
-        sys.exit(bad)
+    take_back(jobs, prep, note)  # an earlier command's, killed before its own end
+    if repair:
+        return
     with open(jobs, encoding="utf-8") as f:
         held = json.load(f)["jobs"]
     rows = held.items() if isinstance(held, dict) else [(r["id"], r) for r in held]

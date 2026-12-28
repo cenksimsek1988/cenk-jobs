@@ -74,11 +74,22 @@ def folder():
         os.path.join(shared, "records", "CVs", "versions", "1 Backend.json"))
     assert read(shared, "records", "apply", "jobs.json") == read(work, "records", "apply", "jobs.json")
     assert read(shared, "records", "job-search.env") == first and not os.path.exists(os.path.join(shared, "scans", ".running"))
+    assert "saved before" in inside('sh "$C/finish.sh"')
+    call(start, env)
+    inside("echo lost > notes/new.txt")
+    os.remove(os.path.join(shared, "scans", ".running"))  # the run broke off; the next start keeps what it had
+    assert "never saved its records" in call(start, env)
+    aside = [d for d in os.listdir(os.path.dirname(work)) if d.startswith("work.unsaved-")]
+    assert read(os.path.dirname(work), aside[0], "records", "notes", "new.txt") == "lost\n"
+    # A save that was cut short is only repeated: the half that was written is the run's own.
+    inside("echo half > notes/new.txt && echo two > notes/two.txt")
+    write(shared, "records/notes/two.txt", "two\n")
+    assert "2 files saved" in inside('sh "$C/finish.sh"') and read(shared, "records", "notes", "new.txt") == "half\n"
     call(start, env)
     inside("echo mine > notes/new.txt")
     write(shared, "records/notes/new.txt", "theirs\n")
     assert "STOP: the shared records changed" in inside('sh "$C/finish.sh"', 1)
-    assert read(shared, "records", "notes", "new.txt") == "theirs\n" and len(os.listdir(os.path.join(shared, "scans"))) == 2
+    assert read(shared, "records", "notes", "new.txt") == "theirs\n" and len(os.listdir(os.path.join(shared, "scans"))) == 3
     kept = [d for d in os.listdir(os.path.join(shared, "scans")) if "unsaved" in os.listdir(os.path.join(shared, "scans", d))]
     assert read(shared, "scans", kept[0], "unsaved", "notes", "new.txt") == "mine\n"  # the run's own work is not lost
     mark = os.path.join(shared, "scans", ".running")

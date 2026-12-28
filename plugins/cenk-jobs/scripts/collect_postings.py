@@ -656,8 +656,9 @@ ASK_PLUS = re.compile(r"\b(?:plus|nice[- ]to[- ]have|advantage\w*|bonus|preferre
                       r"welcome|von vorteil|wunschenswert|un atout|gradit\w*|valorable\w*|se valora\w*|"
                       r"deseable\w*)\b")
 # A part that says the language is not needed ("German is not required", "kein Deutsch erforderlich"). "not only" and
-# "non-negotiable" say the opposite.
-ASK_NOT = re.compile(r"\b(?:not(?! only)|no(?! less)|cannot|without|nicht(?! nur)|keine?|ohne|senza|sin|pas|"
+# "non-negotiable" say the opposite. A doubtful one counts as not asked: a wrong pass costs one fit check, a wrong stop
+# loses the job.
+ASK_NOT = re.compile(r"\b(?:not(?! only| optional)|no(?! less)|cannot|without|nicht(?! nur| verhandelbar)|keine?|ohne|senza|sin|pas|"
                      r"non(?=[ -](?:e|richiest\w*|necessari\w*|required|mandatory|obbligatori\w*)\b))\b|n't\b")
 # A language's name that only says where something is from: "a German bank", "our German clients", "the French market".
 ASK_ORIGIN = re.compile(r"\s+(?:(?!and\b|or\b|for\b|with\b|to\b|as\b|in\b|is\b|at\b|level\b|language\b|speak)[\w-]+\s+)?"

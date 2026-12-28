@@ -1,5 +1,5 @@
 {
- "_about": "Published facts about employers, collected while their postings were checked: a starting point for a check, never its result. No verdict and no level, and an employer that is not here was not found clean, only not written down. What goes in: a statement about the employer itself, its owner or its group, with the page it was read on and the day. What stays out: customers, partners, suppliers and an investor's other holdings, anything about a private person, and every rule or choice of the person who searches. Facts age: read the source again before you use one.",
+ "_about": "Published facts about employers, collected while their postings were checked: a starting point for a check, never its result. No verdict and no level, and an employer that is not here was not found clean, only not written down. What goes in: a statement about the employer itself, its owner or its group, with the page it was read on and the day. What stays out: a tie that runs only through a customer, partner, supplier or an investor's other holdings, anything about a private person, and every rule or choice of the person who searches. Facts age: read the source again before you use one.",
  "employers": [
   {
    "name": "ABN AMRO Bank",
@@ -58,6 +58,11 @@
   },
   {
    "name": "Amazon (AWS)",
+   "aliases": [
+    "Amazon",
+    "Amazon Web Services",
+    "AWS"
+   ],
    "facts": [
     {
      "topic": "israel",
@@ -153,6 +158,9 @@
   },
   {
    "name": "Capgemini Engineering",
+   "aliases": [
+    "Capgemini"
+   ],
    "facts": [
     {
      "topic": "defence",
@@ -173,7 +181,7 @@
    "facts": [
     {
      "topic": "defence",
-     "fact": "Celonis's defence page names the US Department of Defense, Navy and Air Force as users (finance and audit readiness, procure-to-pay, logistics, depot maintenance). 'Celonis for Defense & Security' launched on 2 Feb 2026 (customers KNDS, Navantia).",
+     "fact": "Celonis's defence page names the US Department of Defense, Navy and Air Force as users (finance and audit readiness, procure-to-pay, logistics, depot maintenance). 'Celonis for Defense & Security' launched on 2 Feb 2026.",
      "source": "https://www.celonis.com/solutions/defense",
      "read": "2026-11-24"
     }
@@ -256,7 +264,7 @@
    "facts": [
     {
      "topic": "israel",
-     "fact": "SAP, which completed its purchase of Dremio in July 2026, houses its Israeli R&D centre, SAP Labs (about 800 staff), in a NIS 240m Ra'anana building; SAP Israel's local customers include the government and the Israeli army (Times of Israel, 28 May 2017).",
+     "fact": "SAP, which completed its purchase of Dremio in July 2026, houses its Israeli R&D centre, SAP Labs (about 800 staff), in a building in Ra'anana (Times of Israel, 28 May 2017).",
      "source": "https://www.timesofisrael.com/sap-sets-up-new-67-million-hq-in-raanana/",
      "read": "2026-11-24"
     },
@@ -454,12 +462,6 @@
      "fact": "BOSS is the official fashion partner of Maccabi Tel Aviv FC through a collaboration with FACTORY 54, in its third year in Jan 2023, and has a flagship store at Ramat Aviv mall, Tel Aviv (Maccabi Tel Aviv, 10 Jan 2023).",
      "source": "https://www.maccabi-tlv.co.il/?p=276768",
      "read": "2026-11-24"
-    },
-    {
-     "topic": "human rights",
-     "fact": "BuzzFeed News (2021) reported HUGO BOSS shipments from Esquel, which spins cotton in Xinjiang, after the US ban on Xinjiang cotton. HUGO BOSS later cut ties with Esquel and denies having suppliers in Xinjiang.",
-     "source": "https://www.buzzfeednews.com/article/alison_killing/hugo-boss-removes-esquel-xinjiang-forced-labor",
-     "read": "2026-11-06"
     }
    ]
   },
@@ -695,7 +697,7 @@
    "facts": [
     {
      "topic": "defence",
-     "fact": "Next Engineering is one of Prime Group's 14 brands. Prime Group lists Defense & Naval among its sectors, offering consulting, engineering, nearshore and R&D services there, with Thales among its references.",
+     "fact": "Next Engineering is one of Prime Group's 14 brands. Prime Group lists Defense & Naval among its sectors, offering consulting, engineering, nearshore and R&D services there.",
      "source": "https://www.weareprimegroup.com/sectors/defense-naval/",
      "read": "2026-11-06"
     }
@@ -730,23 +732,6 @@
      "topic": "israel",
      "fact": "OutSystems has offered a Developer Cloud region in Israel since 31 Jan 2024.",
      "source": "https://www.outsystems.com/product-updates/odc-cloud-region-israel",
-     "read": "2026-11-24"
-    },
-    {
-     "topic": "defence",
-     "fact": "A US Army system built by a partner runs on the OutSystems platform (OutSystems case study).",
-     "source": "https://www.outsystems.com/case-studies/bam-technologies-us-army",
-     "read": "2026-11-24"
-    }
-   ]
-  },
-  {
-   "name": "Prima",
-   "facts": [
-    {
-     "topic": "israel",
-     "fact": "AXA has owned 51% of Prima since 28 Nov 2025.",
-     "source": "https://www.axa.com/press/press-releases/axa-completes-the-acquisition-of-a-majority-stake-in-prima",
      "read": "2026-11-24"
     }
    ]
@@ -842,17 +827,6 @@
      "fact": "The BDS movement lists Siemens among its consumer-boycott targets as the main contractor for the Euro-Asia Interconnector, a planned undersea power cable between Israel and the EU.",
      "source": "https://bdsmovement.net/get-involved/what-to-boycott",
      "read": "2026-11-24"
-    }
-   ]
-  },
-  {
-   "name": "SIXT",
-   "facts": [
-    {
-     "topic": "israel",
-     "fact": "Shlomo SIXT, SIXT's franchise in Israel and the country's largest vehicle leasing and rental company, belonged to the Israeli S. Shlomo Holdings, whose controlling shareholder also owned Israel Shipyards (Globes, 8 Jul 2014).",
-     "source": "https://en.globes.co.il/en/article-shlomo-shmeltzer-dies-1000952800",
-     "read": "2026-11-06"
     }
    ]
   },
@@ -991,17 +965,6 @@
      "topic": "israel",
      "fact": "CyberProof, a subsidiary of UST, runs offices and security operations centres in Israel, India, Spain, Singapore and the US, and had about 85 employees in Israel (Calcalist, 10 Jul 2024).",
      "source": "https://www.calcalistech.com/ctechnews/article/h1nrv0odr",
-     "read": "2026-11-06"
-    }
-   ]
-  },
-  {
-   "name": "Vectra AI",
-   "facts": [
-    {
-     "topic": "defence",
-     "fact": "Curtiss-Wright's Defense Solutions division announced on 12 Sep 2023 that it supports the Vectra AI Platform on its rugged PacStar 400-Series tactical systems, used by the U.S. DoD and coalition partners, for national-security cyber operations.",
-     "source": "https://www.vectra.ai/about/news/curtiss-wright-collaborates-with-vectra-ai-to-bring-ai-ml-threat-detection-to-natsec-cyber-tactical-edge-communications",
      "read": "2026-11-06"
     }
    ]

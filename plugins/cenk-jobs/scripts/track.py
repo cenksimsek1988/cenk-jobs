@@ -3152,10 +3152,13 @@ elif cmd == "brief":
             sys.exit(f"brief: an earlier brief is held open: {', '.join(stuck)} in {out_dir}: no brief written; close it "
                      "and run the same command again")
         # A job already ended, or one at an employer the person's rules exclude, gets none either.
-        for row in st.jobs("live"):
-            if row.get("id") in wanted and row.get("status") in ENDED_STATUS:
+        rows = [r for r in st.jobs("live") if r.get("id") in wanted]
+        if st.layout == "new":
+            rows += [r for r in (st.job(i) for i in set(wanted) - known) if r]
+        for row in rows:
+            if row.get("status") in ENDED_STATUS:
                 refused[row["id"]] = f"{row['id']} is {row['status']}: {no_pay(str(row.get(NOTE) or ''))[:120]}"
-            elif row.get("id") in wanted and el.excluding(env, row.get("company") or ""):
+            elif el.excluding(env, row.get("company") or ""):
                 refused[row["id"]] = f"{row['id']}: the person's rules exclude {row.get('company')}"
         ended, (refused, sent_numbers) = refused, offers.gate(env, [i for i in wanted if i not in refused], bool(out_dir))
         refused.update(ended)

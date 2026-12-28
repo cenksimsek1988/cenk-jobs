@@ -504,6 +504,7 @@ def checked(env, writes, indent=2):
     """save_many's check phase, for a caller that holds the lock of every file of writes (locked) and writes files of
     its own before the records (0.84.0: jobstore's save_with, the prep files): each base (STALE, exit 3), each change
     (REFUSED, exit 1), each text's encoding, file by file; nothing is written. Returns the plans written takes."""
+    at_home(env)  # before a caller's own side files
     plans = []
     for kind, data, base, ids, *was in writes:
         file = path(env, kind)
@@ -576,11 +577,11 @@ def written(env, plans, script, before=()):
             _replace(env, by_file[file], file, written)
             written.append(file)
             _log(env, script, file, every)
-            for old_file in gone:  # a record no row names now (an archived job: its month line holds the row)
+            for old_file in gone:  # an archived job's: its month line holds the row
                 try:
                     _remove(old_file)
                 except OSError:
-                    pass  # records.py check names it; the next write removes it
+                    pass  # it stays; records.py check names it
             done.append(hashlib.sha256(text.encode("utf-8")).hexdigest())
     finally:
         _drop_tmps([tmp for file, tmp in by_file.items() if file not in written])

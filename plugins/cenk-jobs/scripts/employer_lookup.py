@@ -276,7 +276,7 @@ def judge(env, name, found, rule_set, signs=""):
         return "undecided", f"Wikidata ({label}): " + "; ".join(unnamed)[:250], checks
     if not checks:
         return "go on", f"Wikidata ({label}): nothing that touches a rule", checks
-    why = "; ".join(f"{c}: {k['fact']}" for c, k in checks.items())[:300]
+    why = "; ".join([f"{c}: {k['fact']}" for c, k in checks.items()] + ([hint] if hint else []))[:300]
     if el.decide(env, name, checks, rule_set)[0] == "exclude":
         return "exclude", why, checks
     # Not excluded by the settings, but the person's own notes for that category may exclude it: a model reads them.

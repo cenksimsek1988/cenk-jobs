@@ -437,8 +437,8 @@ const gradeOf = j => {
   const other = otherLanguage(j) || hiresElsewhere(j)
   if (other) return ['', 'a hard gap: ' + other]
   const reqs = (Array.isArray(j.requirements) ? j.requirements : []).filter(r => r && typeof r === 'object')
-  // A title requirement of JavaScript or TypeScript alone decides nothing here: its gap counts as any stack gap.
-  const webOnly = r => titleTechnology(r) && titleTechnology(r).split(' ').every(w => WEB.some(x => x.toLowerCase() === w))
+  // An absent JavaScript or TypeScript in the title decides nothing here: its gap counts as any stack gap.
+  const webOnly = r => r.level === 'absent' && titleTechnology(r) && titleTechnology(r).split(' ').every(w => WEB.some(x => x.toLowerCase() === w))
   const titleAsks = reqs.filter(r => r.place === 'title' && String(r.text || '').trim() && !webOnly(r))
   const titleAbsent = titleAsks.filter(r => r.level === 'absent').map(r => String(r.text).trim())
   // No technology the job title names is held: a hard gap, as for a title of other languages (choices.py grade,

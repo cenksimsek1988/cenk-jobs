@@ -511,10 +511,10 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     if other:
         return "", "a hard gap: " + other
     reqs = [r for r in job.get("requirements") or [] if isinstance(r, dict)]
-    # A title requirement of JavaScript or TypeScript alone decides nothing here: its gap counts as any stack gap.
+    # An absent JavaScript or TypeScript in the title decides nothing here: its gap counts as any stack gap.
     web = {x.lower() for x in WEB_LANGUAGES}
     title_asks = [r for r in reqs if r.get("place") == "title" and str(r.get("text") or "").strip()
-                  and not (title_technology(r) and set(title_technology(r).split()) <= web)]
+                  and not (r.get("level") == "absent" and title_technology(r) and set(title_technology(r).split()) <= web)]
     title_absent = [str(r["text"]).strip() for r in title_asks if r.get("level") == "absent"]
     # No technology the job title names is held: a hard gap, as for a title of other languages (0.52.0; seen 24 Nov:
     # a role whose title technology the record does not show was graded a long-shot and reached the batch). The

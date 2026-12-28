@@ -537,6 +537,8 @@ def main():
             entry["questions_files"] = forms
         if view["verdict"] and not view["never_checked"]:
             entry["verdict"] = view["verdict"]
+        if view.get("research"):  # published facts: a lead for whichever check runs
+            known[name] = {"research": view["research"]}
         if view["recheck"]:
             entry.update(screen=True, known=True, own=view["recheck"])
             known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
