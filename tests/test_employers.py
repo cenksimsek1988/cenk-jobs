@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from conftest import SCRIPTS
 
 SOURCE = "source=https://news.example.com/1"
 
@@ -101,3 +102,38 @@ def test_an_unchecked_category_is_unknown_never_clear(verdict):
 def test_published_facts_are_a_lead_and_no_finding(verdict):
     seen = verdict("Datadog")
     assert seen["research"] and seen["checks"] == {} and seen["verdict"] == "allow"
+
+
+def wikidata(**claims):
+    """What Wikidata answers of one item named Acme: wikidata(industry="arms industry", country="Italy")."""
+    codes = {"industry": "P452", "country": "P17"}
+    item = {
+        "labels": {"en": {"value": "Acme"}},
+        "descriptions": {"en": {"value": "a company"}},
+        "claims": {"P856": [{"mainsnak": {"datavalue": {"value": "https://www.acme.example/"}}}]},
+    }
+    for key, name in claims.items():
+        item["claims"][codes[key]] = [{"mainsnak": {"datavalue": {"value": {"id": name}}}}]
+    items = {"Q1": item, **{name: {"labels": {"en": {"value": name}}} for name in claims.values()}}
+    return lambda **params: {"query": {"search": [{"title": "Q1"}]}, "entities": items}
+
+
+@pytest.mark.parametrize(
+    "claims, link, expected",
+    [
+        ({"industry": "arms industry"}, "https://jobs.acme.example/1", "exclude"),
+        ({"industry": "arms industry"}, "https://other.example/acme", "undecided"),  # its name alone proves nothing
+        ({"industry": "software"}, "https://jobs.acme.example/1", "go on"),
+    ],
+)
+def test_a_free_look_excludes_only_the_same_employer(home, monkeypatch, claims, link, expected):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import employer_lookup as lookup
+    import employers
+    import jsenv
+    import store
+
+    monkeypatch.setattr(lookup, "ask", wikidata(**claims))
+    book = employers.of(store.read(jsenv.load(str(home / "job-search.env"))))
+    verdict, _, findings = lookup.look(book, "Acme", link, {})
+    assert (verdict, bool(findings)) == (expected, expected == "exclude")

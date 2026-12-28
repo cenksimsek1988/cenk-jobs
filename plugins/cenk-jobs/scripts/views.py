@@ -267,7 +267,7 @@ def sign_ins(view):
     waits = logins.waiting(view.rec)
     rows = [(r, len(waits.pop(r["id"], ()))) for r in view.logins]
     return [
-        (logins.name_of(r), r.get("kind") or "site", r.get("status"), n, cut(r.get("note"), 60))
+        (logins.name_of(r), r.get("kind", "site"), r["status"], n, cut(r.get("note"), 60))
         for r, n in rows
         if logins.needs_person(r, n)
     ] + [(site, "site", "no row", len(ids), "") for site, ids in waits.items()]

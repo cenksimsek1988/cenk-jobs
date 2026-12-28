@@ -50,7 +50,7 @@ def key_of(name):
 
 def find(rows, ref):
     """The row a name means: by id, then name or alias, then the same site under another name; sites come first."""
-    ref = str(ref or "").strip()
+    ref = ref.strip()
     rows = sorted(rows, key=lambda r: (not is_site(r), len(name_of(r))))
     tests = (
         lambda r: r["id"] == ref,
@@ -65,11 +65,15 @@ def waiting(rec):
     rows, out = rows_of(rec), {}
     on_host = {links.workday_host(name_of(r), r.get("link")): r["id"] for r in rows if is_site(r)}
     for job_id, job in rec.jobs.items():
-        if job["status"] == "account-needed" and links.login_of(job):
-            host = links.workday_host(*links.job_links(job))
-            row = find(rows, links.login_of(job))
-            known = host and on_host.get(host) or row and row["id"]
-            out.setdefault(known or links.login_of(job), []).append(job_id)
+        site = links.login_of(job)
+        if job["status"] != "account-needed" or not site:
+            continue
+        host, row = links.workday_host(*links.job_links(job)), find(rows, site)
+        if host and host in on_host:
+            known = on_host[host]
+        else:
+            known = row["id"] if row else site
+        out.setdefault(known, []).append(job_id)
     return out
 
 
@@ -86,13 +90,9 @@ def set_state(rec, ref, status, note="", **more):
     rows = rows_of(rec)
     row = find(rows, ref)
     if row is None:
-        connector = more.get("kind") == "connector"
-        row = {"id": ref if connector else new_id(ref), "name": ref, "kind": "site"}
-        first = next(iter(waiting(rec).get(ref, ())), None)
-        if first:
-            row["link"] = links.sign_in_link(rec.jobs[first], ref)
+        row = _new_row(rec, ref, more.get("kind", "site"))
         rows.append(row)
-    if "status" in row and (row["status"], row.get("note", "")) != (status, note):
+    elif (row["status"], row.get("note", "")) != (status, note):
         before = {k: row[k] for k in ("checked", "status", "note", "origin") if k in row}
         row.setdefault("history", []).append(before)
     now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -100,12 +100,23 @@ def set_state(rec, ref, status, note="", **more):
     return row
 
 
+def _new_row(rec, name, kind):
+    row = {"id": new_id(name) if kind == "site" else name, "name": name, "kind": kind}
+    jobs = waiting(rec).get(name)
+    if jobs:
+        row["link"] = links.sign_in_link(rec.jobs[jobs[0]], name)
+    return row
+
+
 # --- the commands ---
 
 
 def needs_person(row, jobs):
-    """Example: a site signed out of long ago, with no job waiting on it, needs nobody."""
-    return row.get("status") not in (*OK, "excluded") and (not is_site(row) or jobs or row.get("status") == "expired")
+    """Whether the person has to sign in; jobs: how many wait for it. Example: a site they were never signed in to, with
+    no job waiting on it, needs nobody."""
+    if row["status"] in (*OK, "excluded"):
+        return False
+    return not is_site(row) or bool(jobs) or row["status"] == "expired"
 
 
 def show(rec, a):
@@ -115,19 +126,24 @@ def show(rec, a):
         jobs = held.pop(row["id"], [])
         if not a.open or needs_person(row, jobs):
             more = f", {len(jobs)} job(s) wait" if jobs else ""
-            lines.append(f"{row['id']}: {row.get('status')}{more} | {name_of(row)} | {row.get('note') or ''}")
+            lines.append(f"{row['id']}: {row['status']}{more} | {name_of(row)} | {row.get('note') or ''}")
     return lines + [f"{site}: no row yet, {len(jobs)} job(s) wait" for site, jobs in held.items()] or ["none"]
 
 
 def set_(rec, a):
-    pairs = [w.partition("=") for w in a.words if w.partition("=")[0] in KEYS and "=" in w]
-    notes = [w for w in a.words if not (w.partition("=")[0] in KEYS and "=" in w)]
+    pairs, notes = {}, []
+    for word in a.words:
+        key, eq, value = word.partition("=")
+        if eq and key in KEYS:
+            pairs[key] = value
+        else:
+            notes.append(word)
     if len(notes) > 1:
         sys.exit(f"one text for what was seen, and {', '.join(k + '=' for k in KEYS)}: got {notes[1]!r}")
-    note = notes[0] if notes else ""
-    if len(note) > model.CAPS["login note"]:
-        sys.exit(f"what was seen takes {model.CAPS['login note']} characters, this has {len(note)}: nothing written")
-    row = set_state(rec, a.site, a.status, note, **{k: v for k, _, v in pairs})
+    note, cap = "".join(notes), model.CAPS["login note"]
+    if len(note) > cap:
+        sys.exit(f"what was seen takes {cap} characters, this has {len(note)}: nothing written")
+    row = set_state(rec, a.site, a.status, note, **pairs)
     return [f"{row['id']} -> {a.status}"]
 
 
@@ -139,16 +155,18 @@ def seen(rec, a):
         sys.exit(f"no connector is named {', '.join(unknown)} (known: {have}). A new one: "
                  "logins.py set <name> connected kind=connector")  # fmt: skip
     for row in found.values():
-        set_state(rec, row["id"], "connected", row.get("note", "") if row.get("status") == "connected" else "answered")
+        set_state(rec, row["id"], "connected", row["note"] if row["status"] == "connected" else "answered")
     return [f"connected: {', '.join(a.names)}"]
 
 
 def daily(rec, a):
-    today = datetime.date.today().isoformat()
-    due = [r for r in rows_of(rec) if is_site(r) and r.get("status") in CHECKED_DAILY
-           and str(r.get("checked") or "")[:10] != today]  # fmt: skip
-    bare = [name_of(r) for r in due if not r.get("link")]
-    lines = [f"{r['id']} | {r['link']}" for r in due if r.get("link")]
+    due = [
+        row
+        for row in rows_of(rec)
+        if is_site(row) and row["status"] in CHECKED_DAILY and row["checked"][:10] != model.today()
+    ]
+    bare = [name_of(row) for row in due if not row.get("link")]
+    lines = [f"{row['id']} | {row['link']}" for row in due if row.get("link")]
     return [*lines, f"{len(lines)} to open today" + (f"; no link known: {', '.join(bare)}" if bare else "")]
 
 
@@ -159,7 +177,7 @@ def daily_done(rec, a):
         row = find([r for r in rows_of(rec) if is_site(r)], name)
         if not row or word not in ("in", "out", "blocked"):
             sys.exit(f"<site>=in|out|blocked: got {pair!r}: nothing written")
-        was_in = row.get("status") in ("signed-in", "expired")
+        was_in = row["status"] in ("signed-in", "expired")
         status = {"in": "signed-in", "blocked": "blocked"}.get(word, "expired" if was_in else "needs-sign-in")
         set_state(rec, row["id"], status, "daily check")
         out.append(f"{row['id']} -> {status}")

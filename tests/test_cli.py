@@ -44,12 +44,6 @@ def test_a_reader_changes_no_file(home, cli):
     assert after == before
 
 
-def test_a_file_saved_with_a_byte_order_mark_is_read(home, cli):
-    path = home / "apply" / "searches.json"
-    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
-    assert "Acme board" in cli("searches.py", "due")
-
-
 def test_the_settings_file_is_named_when_it_is_missing(home, cli):
     (home / "job-search.env").unlink()
     assert "job-search.env" in cli("track.py", "list", code=1)

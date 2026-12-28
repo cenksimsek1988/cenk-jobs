@@ -80,10 +80,13 @@ def head(env, private):
 def text(job_id, job, whole, numbers=()):
     """One job's part. whole: nothing cut (a file); else a compact view for the screen."""
     prep = job.get("prep") or {}
-    cut = (lambda value, n: str(value)) if whole else (lambda value, n: str(value)[:n])
+
+    def cut(value, n):
+        return str(value) if whole else str(value)[:n]
+
     cv = str(job.get("cv") or prep.get("cv_pdf") or "").replace("\\", "/")
     letter = str(job.get("letter") or prep.get("letter_pdf") or "").replace("\\", "/")
-    pay = next((prep[k] for k in ("salary_eur", "salary") if prep.get(k) is not None), job.get("salary_note"))
+    pay = prep.get("salary", job.get("salary_note"))
     lines = [
         f"== {job_id} {job['employer']} | {job['title']} | {prep.get('action')} | {prep.get('platform')}",
         f"   url: {model.apply_url(job)}",

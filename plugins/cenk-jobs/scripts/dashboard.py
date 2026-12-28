@@ -33,17 +33,18 @@ LINKS = {"dashboard": "DASHBOARD_URL", "questions": "QUESTIONS_PAGE"}  # each pa
 
 
 def events_in(answer):
-    """The events of a list_events answer, however it is wrapped; None when it holds none."""
+    """The events of a list_events answer, however it is wrapped; None when it holds no list of them."""
     if isinstance(answer, str) and answer.lstrip()[:1] in ("[", "{"):
         answer = json.loads(answer)
     if isinstance(answer, dict):
-        answer = [answer["events"]] if isinstance(answer.get("events"), list) else list(answer.values())
+        answer = list(answer.values())
     if not isinstance(answer, list):
         return None
     events = [part for part in answer if isinstance(part, dict) and isinstance(part.get("start"), dict)]
     if events or not answer:
         return events
-    return next((found for part in answer if (found := events_in(part)) is not None), None)
+    found = [events for part in answer if (events := events_in(part)) is not None]
+    return max(found, key=len, default=None)  # an answer has other, empty lists too
 
 
 def calendar_file(raw):

@@ -60,8 +60,6 @@ ARCHIVE = {
 }
 CHECKS = {
     "Stark Arms": {
-        "verdict": "exclude",
-        "verdict_date": "2026-11-18",
         "checks": {
             "defence": {
                 "status": "flagged",
@@ -73,8 +71,6 @@ CHECKS = {
         },
     },
     "Globex": {
-        "verdict": "allow",
-        "verdict_date": "2026-11-18",
         "checks": {"defence": {"status": "clear", "checked": "2026-11-18"}},
     },
 }
@@ -215,7 +211,6 @@ def write(folder):
     _put(apply / "jobs.json", text({"version": 3, "jobs": {i: _job(i, *row) for i, row in JOBS.items()}}))
     ended = {i: {**_job(i, *row), "outcome": {"kind": kind, "date": day}} for i, (*row, kind, day) in ARCHIVE.items()}
     _put(apply / "ended.json", text({"version": 3, "jobs": ended}))
-    _put(apply / "employers.json", text({"employers": {row[0]: {} for row in JOBS.values()}}))
     _put(apply / "employer-checks.json", text({"version": 1, "employers": CHECKS}))
     _put(apply / "questions.json", text({"version": 1, "questions": {}}))
     _put(apply / "logins.json", text({"version": 1, "logins": LOGINS}))

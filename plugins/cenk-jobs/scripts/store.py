@@ -272,7 +272,7 @@ class Records:
                 continue
             before = self._jobs_as_read(name)
             for job_id, job in self._data[name]["jobs"].items():
-                fault = model.fault(job_id, job) if before.get(job_id) != job else ""
+                fault = model.fault(job) if before.get(job_id) != job else ""
                 if fault:
                     sys.exit(f"REFUSED: {job_id}: {fault}: nothing written")
 
