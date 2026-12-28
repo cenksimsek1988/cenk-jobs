@@ -173,6 +173,8 @@ LANGUAGES = {
     "Perl": [r"\bperl\b", "i"],
     "Lua": [r"\bLua\b", ""],
 }
+# Named beside almost any backend stack: alone they never make an ad an other-language role (the person's choice).
+WEB_LANGUAGES = ("JavaScript", "TypeScript")
 # The platforms a job title can name (0.47.0), in the same form: a title that names only platforms or languages the
 # person has not used at work is an other-language role too. The title only: a must-have that names a platform
 # ("integrations with Salesforce") never counts. Seen 23 Nov: 12 Android, SAP, Salesforce and frontend titles graded
@@ -429,7 +431,8 @@ def other_language(job, settings=None):
     list. A hands-on must-have ("Go or similar") never counts: the fit check found the person meets it. Nice-to-haves
     never count. Example: "Lead Golang Engineer" for work_languages ["Java"] -> "other-language role (title: Go): no
     work use in the record"; "Senior Android Engineer" -> "... (title: Android) ..."; a Java role whose must-haves
-    also ask Python -> ""."""
+    also ask Python -> "". JavaScript and TypeScript (WEB_LANGUAGES) alone never count: "TypeScript" as the one
+    must-have language -> ""."""
     settings = settings or FIT_DEFAULTS
     langs, plats = settings.get("languages") or {}, settings.get("platforms") or {}
     named = ", ".join(str(x) for x in settings.get("work_languages") or [])
@@ -439,6 +442,7 @@ def other_language(job, settings=None):
     reqs = [r for r in job.get("requirements") or [] if isinstance(r, dict)]
     title_text = " | ".join([str(job.get("title") or "")] + [str(r.get("text") or "") for r in reqs
                                                               if r.get("place") == "title"])
+    langs = {name: rule for name, rule in langs.items() if name in work or name not in WEB_LANGUAGES}
     title = languages_in(title_text, langs) + languages_in(title_text, plats, "platforms")
     parts = ["title: " + ", ".join(title)] if title and not work & set(title) else []
     ok, asked = bool(work & set(title)), []
@@ -507,7 +511,10 @@ def grade(job, apply_fits="normal", settings=None, long_shots=0, weak=0):
     if other:
         return "", "a hard gap: " + other
     reqs = [r for r in job.get("requirements") or [] if isinstance(r, dict)]
-    title_asks = [r for r in reqs if r.get("place") == "title" and str(r.get("text") or "").strip()]
+    # A title requirement of JavaScript or TypeScript alone decides nothing here: its gap counts as any stack gap.
+    web = {x.lower() for x in WEB_LANGUAGES}
+    title_asks = [r for r in reqs if r.get("place") == "title" and str(r.get("text") or "").strip()
+                  and not (title_technology(r) and set(title_technology(r).split()) <= web)]
     title_absent = [str(r["text"]).strip() for r in title_asks if r.get("level") == "absent"]
     # No technology the job title names is held: a hard gap, as for a title of other languages (0.52.0; seen 24 Nov:
     # a role whose title technology the record does not show was graded a long-shot and reached the batch). The

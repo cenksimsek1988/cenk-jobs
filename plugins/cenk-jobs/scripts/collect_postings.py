@@ -655,6 +655,16 @@ ASK_NEED = re.compile(r"\b(?:business[- ]level|required|mandatory|must|essential
 ASK_PLUS = re.compile(r"\b(?:plus|nice[- ]to[- ]have|advantage\w*|bonus|preferred|desirable|ideally|beneficial|asset|"
                       r"welcome|von vorteil|wunschenswert|un atout|gradit\w*|valorable\w*|se valora\w*|"
                       r"deseable\w*)\b")
+# A part that says the language is not needed ("German is not required", "kein Deutsch erforderlich"). "not only" and
+# "non-negotiable" say the opposite.
+ASK_NOT = re.compile(r"\b(?:not(?! only)|no(?! less)|cannot|without|nicht(?! nur)|keine?|ohne|senza|sin|pas|"
+                     r"non(?=[ -](?:e|richiest\w*|necessari\w*|required|mandatory|obbligatori\w*)\b))\b|n't\b")
+# A language's name that only says where something is from: "a German bank", "our German clients", "the French market".
+ASK_ORIGIN = re.compile(r"\s+(?:(?!and\b|or\b|for\b|with\b|to\b|as\b|in\b|is\b|at\b|level\b|language\b|speak)[\w-]+\s+)?"
+                        r"(?:banks?|banking|clients?|customers?|markets?|offices?|compan(?:y|ies)|subsidiar(?:y|ies)|"
+                        r"entit(?:y|ies)|startups?|start-ups?|teams?|laws?|tax(?:es)?|regulations?|regulators?|"
+                        r"authorit(?:y|ies)|partners?|suppliers?|industry|sector|economy|gmbh|holidays?|citizens?\w*|"
+                        r"residents?|residency|passport|payroll)\b")
 # A language's own label before the plus (0.126.1): "Spanish Fluency: a significant advantage".
 ASK_LABEL = re.compile(rf"[^.;|\n,:]*:\s*(?:an?\s+)?(?:[\w-]+\s+){{0,2}}{ASK_PLUS.pattern}")
 
@@ -671,12 +681,13 @@ def cut_around(flat, m, cut):
 def asked_languages(text):
     """The languages an ad's text asks for, by their English names (language_words). Example: "Sehr gute
     Deutschkenntnisse" -> {"german"}; "Fluent English; Spanish is a plus" -> {"english"}; "Native German speaker"
-    -> {"german"}."""
+    -> {"german"}; "German is not required" and "a German bank" -> nothing."""
     flat = jsenv.plain(text or "")
     out = set()
     for m in LANGUAGE_NAME.finditer(flat):
         name, part = m.group(1), cut_around(flat, m, ASK_PART)
-        if ASK_PLUS.search(part) or ASK_LABEL.match(flat, m.end()):
+        if ASK_PLUS.search(part) or ASK_NOT.search(part) or ASK_LABEL.match(flat, m.end()) \
+                or ASK_ORIGIN.match(flat, m.end()):
             continue
         if ASK_STRONG.search(part if name in AMBIGUOUS else cut_around(flat, m, ASK_SENTENCE)) \
                 or (name not in AMBIGUOUS and ASK_NEED.search(part)):
@@ -1282,6 +1293,8 @@ def location_out(p, from_dir, regions):
     """Why the posting's own page puts it outside the person's places, or "": every place it names is outside them
     (Ashby, Greenhouse, "Remote - Poland" in its text), it must be based in another country, or it works US hours.
     A page that cannot be read leaves the posting in: the fit check reads it."""
+    if linkedin(p["url"]) or chrome_only(p["url"]):
+        return ""  # never opened by a script: only the person's Chrome reads it
     try:
         places, text = own_page(p["url"], from_dir, p["id"])
     except (Refused, OSError, ValueError):

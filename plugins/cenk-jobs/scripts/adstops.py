@@ -27,7 +27,7 @@ SWITCHES = ("AD_STOPS", "AD_CODE_STOP", "AD_TRADE_STOP")
 PAY_SHARE = 0.75  # 25 to 28 Dec 2026: at 0.90 one of 44 good ads was lost, at 0.75 none
 # Names that say a work language without its own name.
 KIN = {"Java": re.compile(r"(?i)(?<!\w)(jvm|kotlin|spring(?: ?boot)?|jakarta|j2ee|quarkus|micronaut)(?!\w)")}
-WEB = ("JavaScript", "TypeScript")
+WEB = choices.WEB_LANGUAGES
 ASKS = re.compile(r"(?i)\b(experience|proficien\w*|expert\w*|strong|fluent|knowledge|years?|skills?|hands-on|mastery|"
                   r"command|solid|deep|background|commercial|production|required|must)\b")
 PLUS = re.compile(r"(?i)\b(advantage\w*|plus|bonus|nice[- ]to[- ]have|prefer\w*|ideal\w*|desir\w*|optional|welcome|"
