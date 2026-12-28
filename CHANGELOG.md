@@ -6,6 +6,15 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.133.0] - 2026-12-29
+
+### Changed
+- The rules every cenk plugin shares are read from cenk-base (`rules/common.md`, 0.8.0) and no longer repeated in
+  `RULES.md`, which keeps what a job search needs. An older cenk-base: `/plugin update cenk-base@cenk`.
+- A cloud run takes cenk-base's newest version that this plugin's tests passed with (its branch `stable`), tries it on a
+  made-up profile first (`cloud/base_fits.py`), and falls back to the last commit known to fit. Until now one commit was
+  fixed by hand, so a change in cenk-base never reached a run.
+
 ## [0.132.0] - 2026-12-29
 
 The refactor: the same daily run on a much smaller plugin. **The records change shape**: `apply/jobs.json` and

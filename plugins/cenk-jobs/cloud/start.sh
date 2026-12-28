@@ -24,15 +24,21 @@ if [ -f "$W/before.sha" ] && [ ! -f "$W/saved" ]; then  # a run that broke off: 
     mv "$W" "$W.unsaved-$(date +%s)"; echo "NOTE: a run before this one never saved its records: $(ls -d "$W".unsaved-* | tail -1)"
 fi
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
+PY=$(command -v python3 || command -v python)
 B=${CENK_BASE:-}
 if [ ! -f "$B/lib/profile.py" ]; then
-    # One known commit: a change of cenk-base reaches a run only when this line is moved.
-    git init -q "$W/cenk-base" && git -C "$W/cenk-base" fetch -q --depth 1 https://github.com/cenksimsek1988/cenk-base \
-        a0140ca833a31fe99152876f235c116cedd7a214 2>/dev/null && git -C "$W/cenk-base" checkout -q FETCH_HEAD || true
+    # "stable" is the newest cenk-base this plugin's tests passed with. One that does not fit all the same, or cannot be
+    # fetched, stops no run: then the commit below, known to fit.
     B=$W/cenk-base
+    for ref in stable 2b69f9d2a302d5ec25f6f0b241ba8f66f1994f68; do
+        rm -rf "$B"
+        if ! { git init -q "$B" && git -C "$B" fetch -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$ref" &&
+            git -C "$B" checkout -q FETCH_HEAD; } 2>/dev/null; then why="cannot be fetched"
+        elif why=$("$PY" -I "$C/base_fits.py" "$B" 2>&1); then break; fi
+        echo "NOTE: cenk-base $ref not used: $why"
+    done
 fi
 [ -f "$B/lib/profile.py" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
-PY=$(command -v python3 || command -v python)
 if [ -f "$CLOUD/python-libs.tgz" ]; then
     tar -xzf "$CLOUD/python-libs.tgz" -C "$W"
     "$PY" -m venv --without-pip "$W/venv"

@@ -80,6 +80,8 @@ def person(env):
     if profile.get("no_base"):
         yield "FAIL", "the plugin cenk-base, which reads the profile", "", "install or update it, then a new session"
         return
+    common = os.path.isfile(os.path.join(os.environ["CENK_BASE"], "rules", "common.md"))
+    yield "FAIL", "the rules all cenk plugins share", common and "in cenk-base", "update cenk-base: 0.8.0 or later"
     if not profile["exists"]:
         yield "WARN", "the profile", "", f"none yet: profilelib.py create {profile['suggested']}"
         return
