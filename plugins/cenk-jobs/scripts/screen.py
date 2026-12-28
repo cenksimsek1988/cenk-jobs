@@ -12,7 +12,7 @@ Both end with exit 3 while something waits, and say what: tasks (each is <folder
 then next with --journal <its journal>. Else hand each task file to an agent. A task nobody can do gets the word null as
 its answer. Then the same call of next again, until exit 0: everything is in the records and the queue is printed.
 
-The steps: free rules and cheap check, fit check, employer check, the form's page, its answers, the letter, the review.
+The steps: free rules, the texts nobody saved yet, cheap check, fit check, employer check, the form's page, its answers, the letter, the review.
 What a failed task was about is never lost: it waits for the next run.
 Example: screen.py start $RUN/screen --search $RUN/search.json
 --env <job-search.env> before the command names another settings file."""
@@ -141,13 +141,14 @@ class Run:
 class Stage(typing.NamedTuple):
     name: str
     plan: typing.Callable  # run -> [Task]; it also decides what needs no task
-    take: typing.Callable  # run, {task key: answer, or None for a task that failed}
+    take: typing.Callable = lambda run, held: None  # run, {task key: answer, or None for a task that failed}
     waits: typing.Callable = lambda run: ""  # what somebody must do before the plan
 
 
 STAGES = (
-    Stage("cheap", sift.cheap_plan, sift.cheap_take),
-    Stage("fit", sift.fit_plan, sift.fit_take, sift.texts_wait),
+    Stage("free", sift.free_plan),
+    Stage("cheap", sift.cheap_plan, sift.cheap_take, sift.texts_wait),
+    Stage("fit", sift.fit_plan, sift.fit_take),
     Stage("employer", vet.employer_plan, vet.employer_take),
     Stage("second", vet.second_plan, vet.second_take),
     Stage("page", prepare.page_plan, prepare.page_take),

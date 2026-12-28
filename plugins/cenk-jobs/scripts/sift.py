@@ -24,6 +24,7 @@ import questions
 import read_text
 import rules
 import runlog
+import searches
 import settings
 import store
 import tasks
@@ -144,6 +145,15 @@ def title_gate(run):
     gate.close()
 
 
+def free_plan(run):
+    """What needs no model and no text goes before anybody reads a page."""
+    before = len(to_read(run))
+    free_rules(run)
+    title_gate(run)
+    run.count("free", before, len(to_read(run)))
+    return []
+
+
 # --- cheap ---
 
 CHEAP = obj(drop=[obj(id=str, kind=("place", "title", "requirement"), quote=str, why=str)])
@@ -154,28 +164,21 @@ def evidence(run, job_id):
     job, text = run.rec.jobs[job_id], ad_text(run.env, job_id)
     where = [job.get("location"), *(found[1].strip(" *_.") for found in LOCATION.finditer(text))]
     where = "; ".join(dict.fromkeys(filter(None, where))) or "not named"
-    mark = " [place?]" if job_id in run.state["unclear"] else ""
-    lines = f"Requirement lines:\n{requirement_lines(text)}" if text else "(no text yet)"
+    mark = " [check the place]" if job_id in run.state["unclear"] else ""
+    lines = f"Requirement lines:\n{requirement_lines(text)}" if text else "(nobody could read its text)"
     return f"Title: {job['title']}\nPlace{mark}: {where}\n{lines}"
 
 
 def cheap_plan(run):
-    before = len(to_read(run))
-    free_rules(run)
-    title_gate(run)
-    run.count("free", before, len(to_read(run)))
+    free_rules(run)  # once more: the texts read since the first time say more than the titles
     scope = places.scope(run.env)
-    searches = run.rec["searches"].get("searches") or []
-    roles = [term for held in (run.env.get("ROLE_TERMS"), *(row.get("query") for row in searches))
-             for term in places.terms(held)]  # fmt: skip
     slots = {
         "person": run.who,
-        "roles": ", ".join(dict.fromkeys(roles)) or "the titles below",
+        "roles": ", ".join(searches.words(run.rec)) or "the titles below",
         "places": ", ".join(scope.office) or "any",
         "regions": ", ".join(scope.remote) or "anywhere",
         "not_places": ", ".join(scope.never) or "none",
         "spoken": ", ".join(sorted(rules.languages_held(run.env))) or "not recorded: drop none for a language",
-        "work": ", ".join(sorted(run.rules.work)) or "not recorded",
     }
     out = []
     for n, ids in enumerate(batches(list(titles_to_judge(run)), CHEAP_BATCH), 1):
