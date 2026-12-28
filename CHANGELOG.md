@@ -18,6 +18,11 @@ hand-written list of steps outside the plugin, which had lost the mail step and 
   `read_pages.py` (the due searches' pages and the postings' texts, read by the session's agents, through the plugin's
   own collector), `flow.mjs` (the plugin's workflow script, unchanged, through task files), `old_jobs.py` (a script
   where old jobs' prep files are not in the copy), `print_page.py` (a letter's PDF by LibreOffice).
+- The computer's weekly round (`references/pc-round.md`, `cloud/for_pc.py`): the cloud run lists what needs the person's
+  Chrome (LinkedIn, sites that refuse the cloud browser, the mail's hidden folders); a session on their computer does
+  only that and hands one answer back, which the next cloud run records.
+- `RECORDS_HOME`: a computer whose records live elsewhere writes none (track.py, searches.py, run.py start and every
+  other writer of the record files), so two copies never part ways.
 - `tests/cloud_cases.py`: a change of "Each run" fails until the cloud reference is read against it.
 
 ## [0.128.0] - 2026-12-28

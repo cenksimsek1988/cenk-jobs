@@ -341,7 +341,8 @@ folder>/job-search.env"`.
   a cause with every id; lines the last run logged unchanged are one standing row ("5 standing warnings: ..."); every
   row has its fix.
 - `cloud/` (0.129.0), beside `scripts/`, only for a run on a machine that is not the person's: start.sh, finish.sh,
-  read_pages.py, flow.mjs, old_jobs.py, print_page.py; each step and call: `references/cloud-run.md`.
+  read_pages.py, flow.mjs, old_jobs.py, print_page.py; each step and call: `references/cloud-run.md`. for_pc.py: what
+  that run left for the person's computer and its answer (add, list, drop, make, take): `references/pc-round.md`.
 - `check_setup.py`: the setup check: its WARN and FAIL lines, then the count (`--all`: every line; `--needs`: what
   the next run waits on).
 - `init_career_folder.py`: the main folder and its `job-search.env` (never overwrites).

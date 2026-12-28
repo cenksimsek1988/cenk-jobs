@@ -487,6 +487,7 @@ def start(env, sid, how, waited=0):
     # The usage log first, before any lock: a log nobody can read (a folder), or a run that is still going, starts
     # nothing. It is read without its unreadable lines; they are moved out below, under the lock. Then the lock, one
     # step (sessions.py: of the starts of two sessions in the same moment one goes on, the other is refused).
+    recordlib.at_home(env)
     NOW["held"] = []  # the FAILED lines met before this start's own row
     try:
         last = last_run(env)

@@ -481,10 +481,21 @@ BARE_TMP_AGE = 60.0  # see _sweep
 REPLACE_TRIES = 20  # Windows: a reader, a scanner or Drive's sync holding the file open makes os.replace fail a moment
 
 
+def at_home(env):
+    """0.129.0: RECORDS_HOME names a machine the records live on when it is not this one (references/pc-round.md): no
+    script writes a record here, so two copies never part ways. One line, exit 1."""
+    where = str(env.get("RECORDS_HOME") or "").strip()
+    if where:
+        sys.stderr.write(f"REFUSED: the records live in {where} (RECORDS_HOME): nothing written here; "
+                         "what this computer did goes back by references/pc-round.md\n")
+        raise SystemExit(1)
+
+
 def save_many(env, writes, script, indent=2):
     """writes: [(kind, data, base, ids)] or [(kind, data, base, ids, was)] (was: as save's). Every base and every
     change is checked before the first write. Each file's lock is held from the base check to its log line (0.81.0:
     two writers that overlapped both passed the check)."""
+    at_home(env)
     with locked(env, *(path(env, kind) for kind, *_ in writes)):
         return written(env, checked(env, writes, indent), script)
 

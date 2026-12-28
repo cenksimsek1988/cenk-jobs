@@ -984,6 +984,7 @@ def save(env, base, old, new, preps, script, ids=(), was=None, others=(), held=N
     (cut_short). A command that writes the job with the prep content the file already holds takes the file, whoever
     was cut: it cannot be told from the cut command run again; the file's content is never lost, the cut command's
     row change (a status, a note, a history line) can be."""
+    recordlib.at_home(env)
     path = recordlib.path(env, "jobs")
     # One writer at a time (0.81.0): the base check and the last file are one step; another writer waits, then STALE.
     with recordlib.locked(env, path, *(recordlib.path(env, kind) for kind, *_ in others)):

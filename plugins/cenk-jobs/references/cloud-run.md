@@ -15,6 +15,7 @@ The records live in one folder every run can reach, never on the machine itself:
 - `records/`: a main folder in the new layout, with its `job-search.env`; changed only by the plugin's scripts.
 - `cloud.env` (optional): `KEY=value` lines that win over `job-search.env` in the copy, and `TZ=<the person's zone>`.
   Example: `TZ=Europe/Rome`, `LONG_SHOTS_PER_DAY=0`.
+- `home/` (optional): the cenk folder with the person's `profile.json`, read only.
 - `python-libs.tgz` (optional): `lib/` (numpy, onnxruntime, tokenizers) and `model/` for the vector gate; without it, or
   under another Python version, the gate is off and the start says so.
 - `scans/<day>/`: a folder a run writes; `scans/.running` while one is open.
@@ -47,7 +48,7 @@ line of the report, or a row on the Questions page.
 **2** Left out: there is no older coordinator.
 **3** Mail with the Gmail connector, every label and record as `/cenk-jobs:prepare` says. An answer a mail needs is text in
 the report. Before a mail becomes a task or a question for the person, its thread, their sent mail and the calendar are
-read: what waits on the employer is a `waiting` to-do. LinkedIn messages: not read, said so.
+read: what waits on the employer is a `waiting` to-do. LinkedIn messages: on the computer's list (`pc-round.md`).
 **4** `run.py checks $ID`. No problem here: Chrome, Google Drive for desktop, pypdf, a main folder without the CV and
 certificate folders.
 **5** `needs:` lines go into the report; no sign-in round.
@@ -80,7 +81,8 @@ apply. On Monday `references/weekly.md`, the parts that need no Chrome.
 8. The person's facts the workflow wrote into `$RUN` (`facts.json`, `fit.json`, `form.json`, `letter.json`, `review.json`,
    `screen.json`) are deleted before the end.
 
-LinkedIn stays due: only the person's own Chrome reads it. Over about 400 pages or 150 texts: the newest first, the rest
+LinkedIn stays due: only the person's own Chrome reads it. What this run could not do goes on the computer's list, and the
+computer's last answer is taken before the search: `pc-round.md`, "The cloud's side". Over about 400 pages or 150 texts: the newest first, the rest
 stays due and is counted in the report. A letter's PDF is printed by LibreOffice (`cloud/print_page.py`, set as `CHROME`).
 
 ## The report

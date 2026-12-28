@@ -3,7 +3,7 @@
 # machine and writes the settings every later shell call begins with. Prints the lines to use after it.
 # usage: sh start.sh <shared folder>        (WORK_DIR: where the copy goes, default /tmp/cenk-jobs-run)
 # The shared folder: records/ (a main folder in the new layout); optional: cloud.env (KEY=value lines that win over
-# job-search.env here), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
+# job-search.env here), home/ (the cenk folder: the person's profile.json, read only), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
 set -e
 CLOUD=${1:?usage: sh start.sh <shared folder>}
 W=${WORK_DIR:-/tmp/cenk-jobs-run}
@@ -15,11 +15,11 @@ fi
 if [ -e "$W" ] && [ ! -f "$W/run.env" ]; then echo "STOP: $W is not a run's folder: name another as WORK_DIR"; exit 1; fi
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
 B=${CENK_BASE:-}
-if [ ! -d "$B/lib" ]; then
+if [ ! -f "$B/lib/profile.py" ]; then
     git clone -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$W/cenk-base" 2>/dev/null || true
     B=$W/cenk-base
 fi
-[ -d "$B/lib" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
+[ -f "$B/lib/profile.py" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
 PY=$(command -v python3 || command -v python)
 if [ -f "$CLOUD/python-libs.tgz" ]; then
     tar -xzf "$CLOUD/python-libs.tgz" -C "$W"
@@ -31,7 +31,8 @@ if [ -f "$CLOUD/python-libs.tgz" ]; then
 fi
 [ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
 cp -r "$CLOUD/records" "$W/records"
-"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" "PYTHON=$PY" \
+[ ! -d "$CLOUD/home" ] || cp -r "$CLOUD/home/." "$W/home/"
+"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" "PYTHON=$PY" RECORDS_HOME= \
     "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
 import os
 import re

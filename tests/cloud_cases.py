@@ -3,7 +3,7 @@ gate_cases.py), no model and no network; run by tests/run.sh.
 
     python -I tests/cloud_cases.py <scripts folder> <empty work folder> <case> new
 
-cases: steps, folder, pages, flow, old.
+cases: steps, folder, pages, flow, old, pc.
 """
 import hashlib
 import json
@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_cases as gc  # noqa: E402  (the search's made-up run)
-from fault_cases import DAY, ok, write  # noqa: E402
+from fault_cases import DAY, ok, script, write  # noqa: E402
 
 PLUGIN = os.path.dirname(os.path.abspath(sys.argv[1]))
 CLOUD = os.path.join(PLUGIN, "cloud")
@@ -53,6 +53,7 @@ def folder():
     what changed and takes away what moved; records another session changed meanwhile are never written over."""
     home, shared = gc.home_of(), os.path.join(os.path.abspath(sys.argv[2]), "shared")
     shutil.copytree(home, os.path.join(shared, "records"))
+    write(shared, "home/profile.json", "{}")
     write(shared, "cloud.env", "TZ=Europe/Rome\nLONG_SHOTS_PER_DAY=0\n# a note\n")
     work = os.path.join(os.path.abspath(sys.argv[2]), "work")
     env = {**os.environ, "WORK_DIR": work, "SAVE_WAIT": "0"}
@@ -61,7 +62,7 @@ def folder():
     got = read(work, "records", "job-search.env").splitlines()
     assert "LONG_SHOTS_PER_DAY=0" in got and f"JOB_SEARCH_HOME={work}/records" in got, got
     assert len([x for x in got if x.startswith("LONG_SHOTS_PER_DAY=")]) == 1 and not [x for x in got if "TZ=" in x], got
-    assert "STOP: a run is open" in call(start, env, 1)
+    assert "STOP: a run is open" in call(start, env, 1) and os.path.isfile(os.path.join(work, "home", "profile.json"))
 
     def inside(line, code=0):
         return call(["sh", "-c", f'. "{work}/run.env" && {line}'], env, code)
@@ -161,5 +162,52 @@ def old():
     assert done.returncode == 1 and "Never for run.py finish" in done.stderr
 
 
+def pc():
+    """What the cloud left goes to the computer in one list and comes back once: a row once, its brief with no pay, the
+    LinkedIn addresses; the answer's lines and pages recorded, done rows out, a second or an older answer nothing; with
+    RECORDS_HOME no script writes a record."""
+    home, run = gc.home_of(), None
+    run = os.path.join(home, "run", "pc")
+    env = {**os.environ, "JOB_SEARCH_ENV": os.path.join(home, "job-search.env")}
+    tool = [sys.executable, "-I", os.path.join(CLOUD, "for_pc.py")]
+    ok(home, "searches.py", "add", "LinkedIn", "backend engineer", "source=linkedin", "board=Italy")
+    row = re.search(r'"id": "?(\d+)', read(home, "apply", "searches.json")).group(1)
+    ok(home, "searches.py", "set", row, "geo=103350119")
+    out = call([*tool, "add", "apply", "Acme refuses the cloud browser", "job=R3", "link=https://acme.example/jobs/3"], env)
+    key = out.split(":")[0]
+    assert "on the list already" in call([*tool, "add", "apply", "again", "job=R3"], env)
+    assert "the person's word" in call([*tool, "add", "apply", "again", "job=R3", "go=2026-12-28"], env)
+    other = call([*tool, "add", "site", "Mercor: any invitation?"], env).split(":")[0]
+    assert "2 wait for the computer" in call([*tool, "list"], env)
+    call([*tool, "add", "apply", "no job"], env, 1)
+    call([*tool, "make", run], env)
+    made = json.loads(read(run, "for-pc.json"))
+    assert [r["id"] for r in made["rows"]] == [key, other] and made["rows"][0]["go"] == "2026-12-28", made
+    assert "brief" in made["rows"][0] and [p["row"] for p in made["linkedin"]] == [row], made
+    page = {"row": int(row), "place": "Italy", "geo": "103350119", "postings": [
+        {"id": "4123456789", "title": "Backend Engineer, Ovens", "company": "Umbrella", "place": "Rome, Italy",
+         "date": DAY(1), "text": "Title: Backend Engineer. Requirements: - Java"}]}
+    answer = {"version": 1, "list": made["list"], "done": [key], "left": [{"id": other, "why": "signed out"}],
+              "linkedin": [page], "lines": ['set R3 skipped "made up: the posting ended"']}
+    write(home, "from-pc.json", dict(answer, list="2026-01-01T00:00:00"))
+    take = [*tool, "take", os.path.join(home, "from-pc.json"), run]
+    assert "nothing done" in call(take, env) and "2 wait" in call([*tool, "list"], env)
+    write(home, "from-pc.json", answer)
+    out = call(take, env)
+    assert "applied 1" in out and "saved: " in out and "1 done by the computer, 1 stay" in out, out
+    assert json.loads(read(home, "apply", "jobs.json"))["jobs"]["R3"]["status"] == "skipped"
+    out = ok(home, "collect_postings.py", "--linkedin", os.path.join(run, "linkedin"), "--out", os.path.join(run, "s.json"))
+    assert "4123456789" in read(run, "s.json"), out
+    assert "taken before" in call(take, env)
+    before = read(home, "apply", "jobs.json")
+    with open(os.path.join(home, "job-search.env"), "a", encoding="utf-8") as fh:
+        fh.write("RECORDS_HOME=the cloud run\n")
+    for args in (("track.py", "set", "R1", "skipped", "x"), ("searches.py", "set", row, "geo=1"),
+                 ("run.py", "start", "local_1", "by-hand")):
+        code, _, err = script(home, *args)
+        assert code == 1 and "REFUSED: the records live in the cloud run" in err and "Traceback" not in err, (args, err)
+    assert read(home, "apply", "jobs.json") == before
+
+
 if __name__ == "__main__":
-    {"steps": steps, "folder": folder, "pages": pages, "flow": flow, "old": old}[sys.argv[3]]()
+    {"steps": steps, "folder": folder, "pages": pages, "flow": flow, "old": old, "pc": pc}[sys.argv[3]]()

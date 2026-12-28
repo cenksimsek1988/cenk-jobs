@@ -47255,6 +47255,7 @@ MINGW* | MSYS*) echo "SKIP 0.129.0 folder: start.sh and finish.sh are for a clou
 *) check "0.129.0 folder: the shared records copied and saved, one run at a time, another session's change kept" \
     cloud1290 folder ;;
 esac
+check "0.129.0 pc: what the cloud left goes to the computer and comes back once; RECORDS_HOME writes nothing" cloud1290 pc
 check "0.129.0 docs: coordinate, the rules and tools.md point to the cloud run" \
     sh -c 'grep -q "references/cloud-run.md" "$1/skills/coordinate/SKILL.md" && grep -q "references/cloud-run.md" "$1/RULES.md" &&
     grep -q "^- .cloud/. (0.129.0)" "$1/RULES/tools.md"' _ "$S/.."
