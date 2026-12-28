@@ -338,6 +338,38 @@ def gate(env, st, postings):
     return f"left out by the fitscore gate (FITSCORE_GATE=on): {len(marked)} of {len(postings)} new postings"
 
 
+def ad_stops(env, st, postings):
+    """The ad stops (adstops.py, AD_STOPS or AD_CODE_STOP=on, 0.126.0), after the fitscore gate: each posting not
+    marked yet (a link the person sent and one that waits with its answers left out) whose kept text meets a rule
+    gets gate, the why, and gate_by "ad stop"; the workflow and the sync treat it as the fitscore gate's. Returns the
+    run report's line. Example: {"id": "P3", ..., "gate": "the pay it states is far under yours", "gate_by": "ad
+    stop"}; "left out by the ad stops: 4 of 40 new postings (3 language, 1 pay)"."""
+    import adstops
+    import collect_postings as cp
+    import fetch_jd
+    from trackerlib import shorten
+    cp.ENV, fit = env, choices.fit_settings(env)
+    rows, scanned, marks, seen = {str(j.get("id")): j for j in st.jobs("all") if j.get("id")}, {}, {}, set()
+    for p in postings:
+        if p.get("person") or p.get("gate") or p.get("answers") or p["id"] in seen:
+            continue
+        seen.add(p["id"])
+        try:
+            path = fetch_jd.kept_text(env, p["id"], rows.get(p["id"]), st.layout, scanned)
+            got = adstops.stop(env, fit, fetch_jd.body(path), p["title"]) if path else None
+        except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the stops off
+            print(f"{p['id']}: kept, not stopped ({type(problem).__name__})", file=sys.stderr)
+            continue
+        if got:
+            marks[p["id"]] = got
+    marked = [p for p in postings if p["id"] in marks and not p.get("person")]
+    for p in marked:
+        p.update(gate=shorten(marks[p["id"]][1], GATE_CHARS), gate_by="ad stop")
+    rules = [marks[p["id"]][0] for p in marked]
+    each = ", ".join(f"{rules.count(r)} {r}" for r in dict.fromkeys(sorted(rules)))
+    return f"left out by the ad stops: {len(marked)} of {len(postings)} new postings" + (f" ({each})" if each else "")
+
+
 def vector_gate(env, st, postings):
     """The vector gate on the ads (vectors.py, VECTOR_GATE=on, 0.125.0), after the fitscore gate: each posting not
     marked yet (a link the person sent and one that waits with its answers left out) whose kept text's requirement
@@ -560,6 +592,7 @@ def main():
         sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
                  "again; args.json not written")
     vector_gating, vector_line = False, ""  # 0.125.0: the vector gate on the ads
+    stopping, stop_line = False, ""  # 0.126.0: the ad stops
     gating, gate_line = False, ""  # 0.119.2: the fitscore gate on a daily run with the model stages; a bad value
     # ends the run here, before a file is written
     if cascading and not listed:
@@ -567,6 +600,11 @@ def main():
         gating = fitscore.gate_on(env)
         import vectors
         vector_gating = vectors.gate_on(env) and choices.value(env, "VECTOR_PROBE") is not None  # a bad value ends it
+        import adstops
+        stopping = [adstops.on(env, key) for key in ("AD_STOPS", "AD_CODE_STOP")]  # both read: a bad value ends it
+        if stopping[0]:
+            adstops.least_pay(env)
+        stopping = any(stopping)
         try:  # the master record as the gate reads it (fitscore.Held): a fault ends the run before a file is written
             if gating:
                 fitscore.Held(env, record)
@@ -597,6 +635,7 @@ def main():
         # 0.89.0: the model stages (b-model, c-model, d) before the full check, which takes at most MAX_NEW_PER_RUN.
         result["cascade"] = cascade_args(env, found, passed, result["fit"])
         gate_line = gate(env, st, result["cascade"]["postings"]) if gating else ""
+        stop_line = ad_stops(env, st, result["cascade"]["postings"]) if stopping else ""
         vector_line = vector_gate(env, st, result["cascade"]["postings"]) if vector_gating else ""
         limit = choices.value(env, "MAX_NEW_PER_RUN")[0]  # a number of decimal digits, or unlimited (choices.problem)
         if limit != "unlimited":
@@ -615,7 +654,7 @@ def main():
         # The count and the reason only: a pay figure is private and is in no printed line.
         print(f"pay_typed not set for {len(no_typed)} job{'s' if len(no_typed) != 1 else ''}: the pay figure is "
               "not one amount, one currency and one period; the form step rounds it with fx.py")
-    for line in (gate_line, vector_line):
+    for line in (gate_line, stop_line, vector_line):
         if line:
             print(line)
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")

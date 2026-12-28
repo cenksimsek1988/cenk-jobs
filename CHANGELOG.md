@@ -6,6 +6,29 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.126.0] - 2026-12-28
+
+A search can now leave out an ad for what its own text plainly asks, before the vector gate and the model stages. The
+rules only leave out, need an explicit sentence, and are off by default.
+
+Measured on one person's records, 28 Dec 2026, on the saved text of 141 ads that had passed the place and the title
+(44 worth applying to, 97 not): the language and pay rules leave out 8 of the 97 and none of the 44; the programming
+language rule 29 more, and one of the 44. The place, checked before on the listing, takes far more: of 95 bad titles
+that pass the vector gate about 37 are left after it. An office or hybrid sentence in the text is no rule: past the
+place check it left out 3 bad ads and one good one ("hybrid" as a benefit).
+
+### Added
+- `scripts/adstops.py`, called by `workflow_args.py` after the fitscore gate. `AD_STOPS=off|on`: a spoken language
+  the records do not list, or a stated pay under three quarters of `AD_PAY_MIN` (a yearly gross and its currency, in
+  job-search.env alone; private, so `choices.py` neither shows nor sets it). `AD_CODE_STOP=off|on`: programming
+  languages asked, none of them one used at work; a switch of its own, since it also loses a wanted change of
+  language. A dropped posting is recorded skipped, `(ad stop)` in its note, and the run says how many by which rule.
+
+### Changed
+- The vector gate never leaves out a title that names a language the person has used at work (`Application
+  Developer, Java/Python` stood beside a dropped `Python Developer`). On 402 read titles, the average of 20 random
+  splits, it loses 3.6 of the 161 worth reading, was 4.3, and leaves out 142 of the 241 others, was 143.
+
 ## [0.125.0] - 2026-12-28
 
 The search's title rules left out titles worth reading for one topic word, and the script score of an ad ranks at

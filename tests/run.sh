@@ -47444,6 +47444,20 @@ check "0.125.0 docs: the rules, tools.md, choices.md, the search skill and the e
     sh -c 'grep -q "The vector gate (.VECTOR_GATE=on" "$1/RULES.md" && grep -q "vectors.py. (0.125.0)" "$1/RULES/tools.md" &&
     grep -q "VECTOR_PROBE" "$1/references/choices.md" && grep -q "by the vector gate" "$1/skills/search/SKILL.md" &&
     grep -q "^VECTOR_GATE=off" "$1/templates/job-search.env.template"' _ "$S/.."
+# 0.126.0: the ad stops: plain rules on a kept ad's text that only leave out ------------------------------------------
+ADSTOP_CASES=$(win "$HERE/adstop_cases.py")
+adstop1260() { mkdir -p "$T/r1260-$1-$2"; "$PY" -I -B "$ADSTOP_CASES" "$S" "$T/r1260-$1-$2" "$1" "$2"; }
+for l1260 in old new; do
+    check "0.126.0 ($l1260) value: off, the args of before; a bad value one line, exit 1; the private pay never shown" \
+        adstop1260 value "$l1260"
+    check "0.126.0 ($l1260) run: the marks and the report's line; never the person's link; the drop's note" \
+        adstop1260 run "$l1260"
+done
+check "0.126.0 rules: language, pay and programming language, each only on an explicit sentence" adstop1260 rules new
+check "0.126.0 docs: the rules, tools.md, choices.md, the search skill and the env template name the ad stops" \
+    sh -c 'grep -q "The ad stops (.AD_STOPS=on" "$1/RULES.md" && grep -q "adstops.py. (0.126.0)" "$1/RULES/tools.md" &&
+    grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
+    grep -q "^AD_STOPS=off" "$1/templates/job-search.env.template"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

@@ -278,6 +278,12 @@ class Judge:
         self.env, self.model = env, model or Model(model_dir(env))
         self.np, self.jobs = self.model.np, graded(st)
         self.title_off, self.ad_off, self.log = "", "", []
+        try:
+            fit = choices.fit_settings(env)
+        except SystemExit:  # the search says it: without the settings no title is kept by a language's name
+            fit = {}
+        self.langs = fit.get("languages") or {}
+        self.work = set(choices.languages_in(", ".join(map(str, fit.get("work_languages") or [])), self.langs))
         for part in ("titles", "ads"):
             try:
                 getattr(self, "read_" + part)()
@@ -308,8 +314,14 @@ class Judge:
         good = np.sort(self.title_own[self.dropped == 0])
         self.title_limit = float(good[min(len(good) - 1, int(np.ceil(TITLE_KEEP * len(good))) - 1)])
 
+    def names_work(self, title):
+        """Whether a title names a language the person has used at work: it is never left out by meaning (0.126.0;
+        seen 28 Dec: "Application Developer, Java/Python" beside "Python Developer", which was left out)."""
+        return bool(self.work and self.work & set(choices.languages_in(title, self.langs)))
+
     def titles_out(self, titles):
-        """{title: (score, the nearest title left out)} of the titles above the limit."""
+        """{title: (score, the nearest title left out)} of the titles above the limit, one that names a work language
+        never."""
         titles = list(dict.fromkeys(t for t in titles if t.strip()))
         if self.title_off or not titles:
             return {}
@@ -317,7 +329,7 @@ class Judge:
         score, _ = vote(self.np, near, self.dropped)
         like = (near - 2 * (self.dropped == 0)).argmax(1)
         return {t: (round(float(s), 2), self.titles[i]) for t, s, i in zip(titles, score, like)
-                if s > self.title_limit}
+                if s > self.title_limit and not self.names_work(t)}
 
     # ads
     def read_ads(self):
@@ -493,7 +505,8 @@ def bench(env, got):
     else:
         import cascade
         import collect_postings as cp
-        bad, out = got.dropped == 1, got.title_own > got.title_limit
+        bad = got.dropped == 1
+        out = (got.title_own > got.title_limit) & ~np.array([got.names_work(t) for t in got.titles])
         rules, software = cp.title_rules(env), cascade.software_profile(env, choices.fit_settings(env))
         words = np.array([bool(cp.title_out(t, rules, software)) for t in got.titles])
         print(f"titles: {(~bad).sum()} open, {bad.sum()} drop, AUC {auc(np, got.title_own, bad):.2f}; keeps "
@@ -528,7 +541,9 @@ def show(env, got, what, title):
         sys.exit(f"titles: off, {got.title_off}")
     near = got.model([what]) @ got.tv.T
     score = float(vote(got.np, near, got.dropped)[0][0])
-    print(f"score {score:.2f}, limit {got.title_limit:.2f}: {'left out' if score > got.title_limit else 'goes on'}")
+    kept = " (it names a work language)" if got.names_work(what) else ""
+    print(f"score {score:.2f}, limit {got.title_limit:.2f}: "
+          f"{'left out' if score > got.title_limit and not kept else 'goes on' + kept}")
     for i in got.np.argsort(-near[0])[:5]:
         print(f"{near[0][i]:.2f} | {'drop' if got.dropped[i] else 'open'} | {got.titles[i]}")
 

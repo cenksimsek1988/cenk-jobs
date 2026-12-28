@@ -172,6 +172,8 @@ folder>/job-search.env"`.
   word on each new title is added by `track.py sync` while the gate is on), `apply/vector-drops.jsonl`. Example:
   `titles: 230 open, 256 drop, AUC 0.90; keeps 226 of 230, leaves out 146 of 256; the title rules keep 123 of 230,
   leave out 229 of 256`.
+- `adstops.py` (0.126.0): a library, no command: the ad stops (RULES.md, "The fit check"), rules on a kept ad's
+  text. `AD_PAY_MIN` (job-search.env, private) is read there alone and never printed.
 - `prefilter.py`: a library, no command: the search's cheap stops before the fit check (employer, place, place
   unclear, other language, language, then title by the title rules and the discipline rule), moved from
   `evaluate.py` in 0.113.0; `evaluate.py ungraded` and `fitbench.py run --scorer fitscore` call it.
@@ -249,6 +251,9 @@ folder>/job-search.env"`.
   The vector gate in the same step (0.125.0): with `VECTOR_GATE=on` it marks `gate` and `gate_by` on a posting with a
   kept ad text whose lines are like ones the person lacked, never a link the person sent; dropped and recorded the
   same way, its note `(vector gate)`. Example: `left out by the vector gate (VECTOR_GATE=on): 5 of 40 new postings`.
+  The ad stops in the same step, before it (0.126.0): with `AD_STOPS=on` or `AD_CODE_STOP=on` a posting whose kept ad
+  text meets a rule of `adstops.py` is marked and dropped the same way, its note `(ad stop)`. Example: `left out by
+  the ad stops: 4 of 40 new postings (3 language, 1 pay)`.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
   submits. Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a job
   whose review is not `done`. Its script check only reports: an answer that equals the record under its key may

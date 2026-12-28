@@ -1719,7 +1719,7 @@ def cascade_skips(data, done, part):
     read it; each job that waits keeps its answers (stage_answers: {date, gaps?, must_haves?}, cascade.answers_of),
     which the next run reuses. Prints one line of the count. Example: "cheap fit stages: 3 jobs skipped (a place, a
     title, a requirement or a gate)", the fitscore gate's since 0.119.2, the vector gate's since
-    0.125.0. Without --result, a journal of the model stages records none: one line says so."""
+    0.125.0, the ad stops' since 0.126.0. Without --result, a journal of the model stages records none: one line says so."""
     if part is None:
         if any(label.startswith(("fit-cheap:", "fit-req:")) for label, _ in done):
             print("the model stages' drops are not recorded: run track.py sync <journal> --result <the workflow's "
