@@ -41,11 +41,10 @@ def test_git_ignores_the_records(home):
     out = subprocess.run(
         ["git", "check-ignore", "--no-index", "--stdin"],
         cwd=ROOT,
-        input="\n".join(sorted(names)),
+        input="\n".join(sorted(names)).encode(),  # bytes: on Windows a text would end each name with \r
         capture_output=True,
-        text=True,
-    ).stdout.splitlines()
-    assert sorted(names - set(out)) == []
+    ).stdout.decode()
+    assert sorted(names - set(out.splitlines())) == []
 
 
 def test_no_file_of_the_repository_holds_a_card_or_a_token():

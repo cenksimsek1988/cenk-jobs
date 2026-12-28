@@ -274,7 +274,8 @@ def unread(run, job_id):
 
 
 def fit_schema(cvs):
-    ask = obj(quote=str, held=("yes", "near", "no"), fact=str, kind_=grade.KINDS)
+    kinds = tuple(kind for kind in grade.KINDS if kind != "pay_below")  # that one is worked out from the pay it states
+    ask = obj(quote=str, held=("yes", "near", "no"), fact=str, kind_=kinds)
     pay = obj(top=float, currency=str, per=fx.PERIODS)
     return obj(jobs=[obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=cvs, closed=str, reason=str)])
 
