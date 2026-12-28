@@ -5,7 +5,7 @@ for_pc.py add <kind> "<what>" [link=<address>] [job=<id>] [go=<YYYY-MM-DD>]
                          one thing left over; kinds: apply (an application at a site that refuses the cloud browser, or
                          one that asks for the person), site (a page or account only their Chrome reads), other. go: the
                          day the person said to send it; without it the form is filled, never sent. The same kind and
-                         link (or job) again changes nothing.
+                         job (or link) again changes nothing.
 for_pc.py list           what waits for the computer
 for_pc.py drop <id>      one row out: done here after all, or closed
 for_pc.py make <dir>     <dir>/for-pc.json: the rows, the due LinkedIn searches' addresses (linkedin.py plan), LinkedIn
@@ -13,176 +13,196 @@ for_pc.py make <dir>     <dir>/for-pc.json: the rows, the due LinkedIn searches'
 for_pc.py take <from-pc.json> <dir>
                          the computer's answer to a list: its lines through track.py batch, its LinkedIn pages
                          through linkedin.py save into <dir>/linkedin (then the collect.py line it prints), the
-                         rows it did out of the list. An answer to an older list counts as well, once.
+                         rows it did out of the list. An answer to an older list counts as well, once. Exit 1 when a
+                         line was refused: they are in <dir>/refused.md, to be put right and given to track.py batch
 """
 
+import argparse
 import datetime
 import hashlib
-import json
 import os
 import subprocess
 import sys
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 sys.path.insert(0, SCRIPTS)
+import brief
 import jsenv
+import linkedin
+import model
+import settings
 import store
 from privacy import no_pay
 
 KINDS = ("apply", "site", "other")
-FILE = "for-pc.json"  # beside the tracker: {version, made: the last list's mark, taken: the lists answered, rows}
+FILE = "for-pc.json"  # beside the records {version, taken: the lists answered, rows}; and the list the computer gets
+TAKEN = 20  # answered lists that are remembered
+
+
+def path(env):
+    return os.path.join(store.folder(env), FILE)
 
 
 def held(env):
-    path = os.path.join(store.folder(env), FILE)
-    data = json.load(open(path, encoding="utf-8")) if os.path.isfile(path) else {"version": 1, "rows": []}
-    return path, data
+    return {"version": 1, "rows": [], "taken": [], **(store.read_json(path(env)) or {})}
 
 
-def write(path, data):
-    store.write_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+def save(env, data):
+    store.at_home(env)
+    store.write_file(path(env), store.to_text(data))
 
 
-def script(*args):
-    return subprocess.run(
-        [sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:]],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-
-
-def add(env, kind, what, *pairs):
-    extra = dict(p.split("=", 1) for p in pairs)
-    if kind not in KINDS or not set(extra) <= {"link", "job", "go"}:
-        sys.exit(__doc__)
-    if "go" in extra:
-        datetime.date.fromisoformat(extra["go"])
-    if kind == "apply" and "job" not in extra:
+def add(env, a):
+    given = {}
+    for word in a.words:
+        key, sep, value = word.partition("=")
+        if not sep or key not in ("link", "job", "go"):
+            sys.exit(f"{word[:40]!r}: it takes link=, job= and go=")
+        given[key] = value
+    if "go" in given and not model.is_day(given["go"]):
+        sys.exit("go= is the day the person said to send it, YYYY-MM-DD")
+    if a.kind == "apply" and "job" not in given:
         sys.exit("an apply row needs job=<id>")
-    path, data = held(env)
-    key = "pc-" + hashlib.sha1(f"{kind} {extra.get('job') or extra.get('link') or what}".encode()).hexdigest()[:8]
-    row = {"id": key, "kind": kind, "what": what[:200], **extra, "added": datetime.date.today().isoformat()}
-    old = next((r for r in data["rows"] if r["id"] == key), None)
-    if old:
-        if extra.get("go") and not old.get("go"):  # the person's word came after the row
-            old["go"] = extra["go"]
-            write(path, data)
-            return print(f"{key}: to be sent, the person's word of {extra['go']}")
-        return print(f"{key}: on the list already")
-    data["rows"].append(row)
-    write(path, data)
-    print(f"{key}: on the computer's list")
+    about = f"{a.kind} {given.get('job') or given.get('link') or a.what}"
+    row_id = "pc-" + hashlib.sha1(about.encode()).hexdigest()[:8]
+    data = held(env)
+    old = next((row for row in data["rows"] if row["id"] == row_id), None)
+    if not old:
+        data["rows"].append({"id": row_id, "kind": a.kind, "what": a.what[:200], **given, "added": model.today()})
+        said = "on the computer's list"
+    elif given.get("go") and not old.get("go"):  # the person's word came after the row
+        old["go"] = given["go"]
+        said = f"to be sent, the person's word of {given['go']}"
+    else:
+        said = "on the list already"
+    save(env, data)
+    print(f"{row_id}: {said}")
 
 
-def show(env):
-    _, data = held(env)
-    for r in data["rows"]:
-        print(
-            " | ".join(
-                [
-                    r["id"],
-                    r["kind"],
-                    r.get("job", "-"),
-                    r["what"],
-                    r.get("link", "-"),
-                    f"go {r['go']}" if r.get("go") else "no go yet",
-                ]
-            )
-        )
-    print(f"{len(data['rows'])} wait for the computer")
+def show(env, a):
+    rows = held(env)["rows"]
+    for row in rows:
+        go = f"go {row['go']}" if row.get("go") else "no go yet"
+        print(" | ".join([row["id"], row["kind"], row.get("job", "-"), row["what"], row.get("link", "-"), go]))
+    print(f"{len(rows)} wait for the computer")
 
 
-def drop(env, key):
-    path, data = held(env)
-    rows = [r for r in data["rows"] if r["id"] != key]
+def drop(env, a):
+    data = held(env)
+    rows = [row for row in data["rows"] if row["id"] != a.id]
     if len(rows) == len(data["rows"]):
-        sys.exit(f"no row {key}")
-    write(path, dict(data, rows=rows))
-    print(f"{key}: off the list")
+        sys.exit(f"no row {a.id}")
+    save(env, {**data, "rows": rows})
+    print(f"{a.id}: off the list")
 
 
-def brief(job, folder):
-    """The applier's brief with no pay figure: the person's own job-search.env on the computer has it."""
-    done = script("track.py", "brief", job, "--out", folder)
-    path = os.path.join(folder, job + ".txt")
-    if done.returncode or not os.path.isfile(path):
-        print(f"{job}: no brief ({(done.stdout + done.stderr).strip()[:150]})")
-        return ""
-    return "\n".join(no_pay(line) for line in open(path, encoding="utf-8").read().splitlines())
+def briefs(env, job_ids, folder):
+    """{job id: its brief}. No pay figure is in one: the computer has the person's own files."""
+    try:
+        brief.brief(env, job_ids, folder)
+    except SystemExit as refused:  # the other briefs are written
+        print(refused)
+    out = {}
+    for job_id in job_ids:
+        file = os.path.join(folder, f"{job_id}.txt")
+        text = (store.read_bytes(file) or b"").decode("utf-8")
+        out[job_id] = "\n".join(no_pay(line) for line in text.splitlines())
+    return out
 
 
-def make(env, folder):
-    os.makedirs(folder, exist_ok=True)
-    path, data = held(env)
-    rows = [
-        dict(r, **({"brief": brief(r["job"], os.path.join(folder, "briefs"))} if r["kind"] == "apply" else {}))
-        for r in data["rows"]
-    ]
-    plan = script("linkedin.py", "plan", "--dir", os.path.join(folder, "linkedin")).stdout.splitlines()
-    pages = []
-    for cells in (line.split(" | ") for line in plan):
-        if len(cells) == 5 and cells[2].startswith("https://"):
-            pages.append({"row": cells[0], "address": cells[2], "place": cells[4]})
-        elif len(cells) == 4 and cells[1] == "needs geo":
-            pages.append({"row": cells[0], "lookup": cells[2], "place": cells[3]})
-    made = datetime.datetime.now().isoformat(timespec="seconds")
-    roles = [w.strip() for w in str(env.get("ROLE_TERMS") or "").split(",") if w.strip()]
+def make(env, a):
+    rows = held(env)["rows"]
+    texts = briefs(env, [row["job"] for row in rows if row["kind"] == "apply"], os.path.join(a.folder, "briefs"))
+    pages, _ = linkedin.pages(store.read(env))
     out = {
         "version": 1,
-        "list": made,
-        "rows": rows,
+        "list": datetime.datetime.now().isoformat(timespec="seconds"),
+        "rows": [{**row, "brief": texts[row["job"]]} if row["kind"] == "apply" else row for row in rows],
         "linkedin": pages,
-        "roles": roles,
+        "roles": settings.words(env, "ROLE_TERMS"),
         "messages": True,
         "hidden_mail": True,
     }
-    with open(os.path.join(folder, FILE), "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
-    write(path, dict(data, made=made))
-    print(f"{os.path.join(folder, FILE)}: {len(rows)} rows, {len(pages)} LinkedIn pages")
+    file = os.path.join(a.folder, FILE)
+    store.write_file(file, store.to_text(out))
+    print(f"{file}: {len(rows)} rows, {len(pages)} LinkedIn pages")
 
 
-def take(env, answer, folder):
-    path, data = held(env)
-    got = json.load(open(answer, encoding="utf-8-sig"))
-    taken = data.get("taken") or []
-    taken = taken if isinstance(taken, list) else [taken]  # one mark before 0.130.0
+def take(env, a):
+    data, got = held(env), store.read_json(a.answer) or {}
     if not got.get("list"):
         sys.exit("the answer names no list: nothing done")
-    if got["list"] in taken:
-        return print("taken before: nothing done")
-    os.makedirs(os.path.join(folder, "linkedin"), exist_ok=True)
-    lines, bad = os.path.join(folder, "from-pc.md"), 0
-    if got.get("lines"):
-        with open(lines, "w", encoding="utf-8") as f:
-            f.write("\n".join([*got["lines"], "done"]) + "\n")
-        done = script("track.py", "batch", lines)
-        print((done.stdout + done.stderr).strip())
-        bad += done.returncode != 0
-    for page in got.get("linkedin") or []:
-        file = os.path.join(folder, "linkedin", f"{int(page['row'])}.hand.json")
-        with open(file, "w", encoding="utf-8") as f:
-            json.dump(page, f, ensure_ascii=False)
-        done = script("linkedin.py", "save", file, "--dir", os.path.join(folder, "linkedin"))
-        print((done.stdout + done.stderr).strip())
+    if got["list"] in data["taken"]:
+        print("taken before: nothing done")
+        return 0
+    refused = record(env, got.get("lines") or [], a.folder)
+    done = {row["id"] for row in data["rows"]} & set(got.get("done") or [])
+    data["rows"] = [row for row in data["rows"] if row["id"] not in done]
+    data["taken"] = [*data["taken"], got["list"]][-TAKEN:]
+    save(env, data)  # the lines are written: from here on this answer is taken
     if got.get("linkedin"):
-        print(
-            f'next: python -I "$S/collect.py" --searches linkedin --linkedin {folder}/linkedin '
-            f"--out {folder}/search.json"
-        )
-    if bad:  # a refused line is looked at by hand: the rows and the list's mark stay
-        return print("lines refused: the list stays as it was; correct them and take the answer again")
-    ended = set(got.get("done") or [])
-    for r in got.get("left") or []:
-        print(f"left: {r['id']} {r.get('why', '')}")
-    write(path, dict(data, taken=[*taken, got["list"]][-20:], rows=[r for r in data["rows"] if r["id"] not in ended]))
-    print(f"{len(ended)} done by the computer, {len(data['rows']) - len(ended & {r['id'] for r in data['rows']})} stay")
+        save_pages(env, got["linkedin"], a.folder)
+    for row in got.get("left") or []:
+        print(f"left: {row['id']} {row.get('why', '')}")
+    print(f"{len(done)} done by the computer, {len(data['rows'])} stay")
+    return 1 if refused else 0
+
+
+def record(env, lines, folder):
+    """The computer's lines through track.py batch. Returns the ones it left out, which are kept in refused.md."""
+    if not lines:
+        return []
+    file = os.path.join(folder, "from-pc.md")
+    store.write_file(file, "\n".join(lines) + "\n")
+    command = [sys.executable, "-I", os.path.join(SCRIPTS, "track.py"), "--env", env.file, "batch", file]
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+    print((done.stdout + done.stderr).strip())
+    if done.returncode:
+        sys.exit("the lines could not be written: nothing taken, take the answer again")
+    refused = [line for line in lines if f"left out: {no_pay(line.strip()[:80])}" in done.stdout]
+    if refused:
+        store.write_file(os.path.join(folder, "refused.md"), "\n".join(refused) + "\n")
+        print(f"refused: {len(refused)} line(s), in {folder}/refused.md: put them right, then track.py batch that file")
+    return refused
+
+
+def save_pages(env, pages, folder):
+    folder = os.path.join(folder, "linkedin")
+    rec = store.read(env)
+    for page in pages:
+        file = os.path.join(folder, f"{int(page['row'])}.hand.json")
+        store.write_file(file, store.to_text(page))
+        try:
+            print("\n".join(linkedin.save(rec, file, folder)))
+        except SystemExit as fault:
+            print(fault)
+    out = os.path.join(os.path.dirname(folder), "search.json")
+    print(f'next: python -I "$S/collect.py" --searches linkedin --linkedin {folder} --out {out}')
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--env")
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def command(name, run):
+        sub = commands.add_parser(name)
+        sub.set_defaults(run=run)
+        return sub
+
+    p = command("add", add)
+    p.add_argument("kind", choices=KINDS)
+    p.add_argument("what")
+    p.add_argument("words", nargs="*", metavar="key=value")
+    command("list", show)
+    command("drop", drop).add_argument("id")
+    command("make", make).add_argument("folder")
+    p = command("take", take)
+    p.add_argument("answer")
+    p.add_argument("folder")
+    a = parser.parse_args(argv)
+    return a.run(jsenv.load(a.env, __file__), a)
 
 
 if __name__ == "__main__":
-    calls = {"add": (add, 2, 5), "list": (show, 0, 0), "drop": (drop, 1, 1), "make": (make, 1, 1), "take": (take, 2, 2)}
-    call, least, most = calls.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, 0, 0))
-    if not call or not least <= len(sys.argv) - 2 <= most:
-        sys.exit(__doc__)
-    call(jsenv.load(None), *sys.argv[2:])
+    sys.exit(main(sys.argv[1:]))

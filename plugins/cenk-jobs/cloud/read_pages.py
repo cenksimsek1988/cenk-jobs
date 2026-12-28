@@ -54,8 +54,7 @@ def plan(env, folder):
         if row["source"] == "linkedin" or waits(row):
             computer.append(str(row["id"]))
             continue
-        words = sources.words_of(row.get("query")) or sources.words_of(env.get("ROLE_TERMS"))
-        for page in sources.pages(row, words):
+        for page in sources.pages(row, searches.terms_of(rec, row)):
             found.setdefault(page.key, (page.url, []))[1].append(str(row["id"]))
     left = {k: v for k, v in sorted(found.items()) if not is_read(folder, k)}
     os.makedirs(os.path.join(folder, "raw"), exist_ok=True)

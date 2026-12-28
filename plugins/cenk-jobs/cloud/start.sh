@@ -2,8 +2,9 @@
 # Opens a run without the person's computer (references/cloud-run.md): copies the records of a shared folder to this
 # machine and writes the settings every later shell call begins with. Prints the lines to use after it.
 # usage: sh start.sh <shared folder>        (WORK_DIR: where the copy goes, default /tmp/cenk-jobs-run)
-# The shared folder: records/ (a main folder in the new layout); optional: cloud.env (KEY=value lines that win over
-# job-search.env here), home/ (the cenk folder: the person's profile.json, read only), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
+# The shared folder: records/ (a main folder), and what may be there: cloud.env (KEY=value lines that win over
+# job-search.env here), home/ (the cenk folder with the person's profile.json, read only), python-libs.tgz (lib/ and
+# model/ of the vector gate). Its scans/ gets one folder a run.
 set -e
 [ -d "${1:?usage: sh start.sh <shared folder>}" ] || { echo "STOP: $1 is no folder"; exit 1; }
 CLOUD=$(cd "$1" && pwd)
@@ -43,23 +44,21 @@ fi
 [ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
 cp -r "$CLOUD/records" "$W/records"
 [ ! -d "$CLOUD/home" ] || cp -r "$CLOUD/home/." "$W/home/"
-"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" RECORDS_HOME= \
+"$PY" -I - "$P/scripts" "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" RECORDS_HOME= \
     "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
 import os
-import re
 import sys
-path, extra, *sets = sys.argv[1:]
-if os.path.isfile(extra):
-    sets += [line.strip() for line in open(extra, encoding="utf-8") if re.match(r"(?!TZ=)[A-Z_]+=", line)]
-text = open(path, encoding="utf-8").read()
-for key, value in (line.split("=", 1) for line in sets):
-    row = f"{key}={value}"
-    text, n = re.subn(rf"^{key}=.*$", lambda m: row, text, flags=re.M)
-    text += "" if n else ("" if text.endswith("\n") else "\n") + row + "\n"
-open(path, "w", encoding="utf-8", newline="").write(text)
+scripts, file, extra, *own = sys.argv[1:]
+sys.path.insert(0, scripts)
+import jsenv
+import settings
+cloud = jsenv.Env(extra) if os.path.isfile(extra) else None
+pairs = [pair.split("=", 1) for pair in own] + [(key, cloud[key]) for key in (cloud.own if cloud else []) if key != "TZ"]
+settings.write(jsenv.Env(file), pairs)
 PY
-[ -d "$W/model" ] && [ -x "$W/venv/bin/python" ] || sed -i.bak 's/^VECTOR_GATE=.*/VECTOR_GATE=off/' "$W/records/job-search.env"
-rm -f "$W/records/job-search.env.bak"
+if [ ! -d "$W/model" ] || [ ! -x "$W/venv/bin/python" ]; then
+    "$PY" -I "$P/scripts/settings.py" --env "$W/records/job-search.env" set VECTOR_GATE=off >/dev/null
+fi
 (cd "$W/records" && find . -type f ! -name '*.lock' ! -name job-search.env -exec sha256sum {} + | sort -k2) >"$W/before.sha"
 Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null | tr -d '\r' || true); Z=${Z:-${TZ:-UTC}}
 DAY=$(TZ=$Z date +%F); RUN=$DAY; n=2

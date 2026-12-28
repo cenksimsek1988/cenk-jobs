@@ -6,9 +6,8 @@ What a rule cannot say for certain it leaves to the model stages: a doubtful pos
 """
 
 import dataclasses
-import json
-import os
 import re
+import sys
 
 import employers
 import grade
@@ -18,6 +17,7 @@ import model
 import offers
 import places
 import settings
+import store
 
 PERSON = offers.PERSON
 TITLE_KEYS = ("forms_out", "low", "no", "soft_no", "need")  # of apply/search-rules.json
@@ -35,48 +35,57 @@ def title_rules(env):
     """The person's title rules, {key: [patterns]}: each a regular expression, matched whatever the case and accents.
     forms_out: another language's title form; low: a level too low; no: a word they drop; soft_no: one they drop unless
     the title holds a need word; need: a word every title holds. A file that is none ends the command."""
-    file = env.path("SEARCH_RULES") if env.get("SEARCH_RULES") else os.path.join(env.home, "apply", "search-rules.json")
+    file = env.path("SEARCH_RULES")
+    held = store.read_json(file) or {}
     try:
-        with open(file, encoding="utf-8-sig") as f:
-            held = json.load(f)
-        out = {}
-        for key in TITLE_KEYS:
-            given = held.get(key) or []
-            given = [
-                g.get("pattern") if isinstance(g, dict) else g for g in ([given] if isinstance(given, str) else given)
-            ]
-            out[key] = [(re.compile(g, re.I), re.compile(jsenv.fold(g), re.I)) for g in given]
-        return out
-    except FileNotFoundError:
-        return dict.fromkeys(TITLE_KEYS, ())
-    except (ValueError, TypeError, AttributeError, re.error) as fault:
-        raise SystemExit(
-            f"{file} holds no title rules (regular expressions under {', '.join(TITLE_KEYS)}): {fault}"
-        ) from fault
+        return {key: [_pattern(rule) for rule in _listed(held.get(key))] for key in TITLE_KEYS}
+    except (TypeError, AttributeError, re.error) as fault:
+        keys = ", ".join(TITLE_KEYS)
+        sys.exit(f"{file} holds no title rules (regular expressions under {keys}): {fault}")
+
+
+def _listed(rules):
+    """The rules of a key: a list of them, or one alone."""
+    return [rules] if isinstance(rules, str) else rules or []
+
+
+def _pattern(rule):
+    """(the rule as written, the rule without accents). A rule is a text, or {"pattern": <text>, ...}."""
+    text = rule["pattern"] if isinstance(rule, dict) else rule
+    return re.compile(text, re.I), re.compile(jsenv.fold(text), re.I)
 
 
 def holds(rules, title):
     """The word of a title one of the patterns names, "" for none."""
-    hits = (w.search(title) or plain.search(jsenv.plain(title)) for w, plain in rules)
-    return next((hit[0] for hit in hits if hit), "")
+    for pattern, without_accents in rules:
+        hit = pattern.search(title) or without_accents.search(jsenv.plain(title))
+        if hit:
+            return hit[0]
+    return ""
 
 
 def words_out(rules, title):
     """Why the person's words leave a title out, "" when they do not."""
-    need = holds(rules["need"], title)
-    word = holds(rules["no"], title) or ("" if need else holds(rules["soft_no"], title))
-    return f"a word you drop: {word}" if word else "no word you need" if rules["need"] and not need else ""
+    needed = holds(rules["need"], title)
+    dropped = holds(rules["no"], title) or ("" if needed else holds(rules["soft_no"], title))
+    if dropped:
+        return f"a word you drop: {dropped}"
+    return "no word you need" if rules["need"] and not needed else ""
 
 
 class Given:
-    """What the rules of one run know: the terms a title must hold one of (words; none: any), the found jobs of
-    earlier runs that are not judged yet (waiting), and whether titles are judged by meaning after this (gate)."""
+    """What the rules of one run know."""
 
     def __init__(self, rec, words, waiting=()):
         env = rec.env
-        self.words, self.waiting, self.gate = words, set(waiting), settings.value(env, "VECTOR_GATE") == "on"
-        self.scope, self.titles, self.work = places.scope(env), title_rules(env), grade.work_languages(env)
-        self.employers, self.offers = employers.of(rec), offers.Offers(rec)
+        self.words = words  # a title must hold one of these terms; none: any title
+        self.waiting = set(waiting)  # the found jobs of earlier runs that nobody judged yet
+        self.gate = settings.value(env, "VECTOR_GATE") == "on"  # titles are judged by meaning after this
+        self.scope = places.scope(env)
+        self.titles = title_rules(env)
+        self.work = grade.work_languages(env)
+        self.employers = employers.of(rec)
+        self.offers = offers.Offers(rec)
         self.seen = {links.link_key(u): i for i, job in rec.all.items() for u in all_links(job)}
 
 
@@ -88,8 +97,10 @@ def all_links(job):
 
 
 def seen(p, given):
+    if p.job:
+        return ""
     old = next((given.seen[k] for k in map(links.link_key, p.links) if k in given.seen), "")
-    return "" if p.job else old and f"the link of {old}"
+    return f"the link of {old}" if old else ""
 
 
 def terms(p, given):
@@ -129,6 +140,7 @@ def employer(p, given):
 
 
 def applied(p, given):
+    """(why, the earlier job), as `recorded` too."""
     old, why = given.offers.repeat(p, offers.sent)
     return (f"{why} as {offers.named(old)}", old.id) if old else ""
 
@@ -142,16 +154,16 @@ def limit(p, given):
     return given.employers.full(p.employer)
 
 
-# (its name, the stage of the funnel it counts for, the rule, the reason code of a job it ends)
+# (its name, the rule, the reason code of a job it ends)
 FILTERS = (
-    ("seen before", "a", seen, "duplicate"),
-    ("no term", "c", terms, "fit-hard"),
-    ("title rule", "c", title, "fit-hard"),
-    ("place", "b", place, "location"),
-    ("employer excluded", "a", employer, "employer-excluded"),
-    ("applied to before", "a", applied, "repost"),
-    ("in the records", "a", recorded, "duplicate"),
-    ("employer's limit", "a", limit, "employer-limit"),
+    ("seen before", seen, "duplicate"),
+    ("no term", terms, "fit-hard"),
+    ("title rule", title, "fit-hard"),
+    ("place", place, "location"),
+    ("employer excluded", employer, "employer-excluded"),
+    ("applied to before", applied, "repost"),
+    ("in the records", recorded, "duplicate"),
+    ("employer's limit", limit, "employer-limit"),
 )
 # Out for what it is, not for how it reads: these become jobs of the records, ended with their reason.
 ENDED = ("employer excluded", "applied to before", "in the records", "employer's limit")
@@ -160,22 +172,24 @@ ENDED = ("employer excluded", "applied to before", "in the records", "employer's
 @dataclasses.dataclass
 class Out:
     name: str
-    stage: str
     code: str
     why: str
-    detail: str = ""  # the earlier job it repeats
+    repeats: str = ""  # the earlier job
 
 
 def leave_out(p, given):
     """The first rule that leaves a posting out, None when it goes on. A link the person sent passes them all but an
     excluded employer."""
-    for name, stage, rule, code in FILTERS:
-        why = rule(p, given) if p.found_by != PERSON or rule is employer else ""
+    for name, rule, code in FILTERS:
+        if p.found_by == PERSON and rule is not employer:
+            continue
+        why = rule(p, given)
         if why:
-            return Out(name, stage, code, *([why] if isinstance(why, str) else why))
+            return Out(name, code, *([why] if isinstance(why, str) else why))
     given.waiting.discard(p.id)
     return None
 
 
 def note(out):
+    """The note of the job it ends."""
     return model.shorten(f"{out.name}: {out.why}" if out.name != "employer excluded" else out.why, model.CAPS["note"])

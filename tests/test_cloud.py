@@ -1,6 +1,7 @@
 """A run without the person's computer: the records copied out and back, one run at a time, nothing lost."""
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -26,7 +27,7 @@ def shared(tmp_path):
 @pytest.fixture
 def start(shared, tmp_path):
     def run(code=0, work="work"):
-        env = {**os.environ, "WORK_DIR": str(tmp_path / work), "SAVE_WAIT": "0", "CENK_BASE_SRC": CENK_BASE}
+        env = {**os.environ, "WORK_DIR": str(tmp_path / work), "SAVE_WAIT": "0", "CENK_BASE": CENK_BASE}
         done = subprocess.run(["sh", str(CLOUD / "start.sh"), str(shared)], capture_output=True, text=True, env=env)
         assert done.returncode == code, done.stdout + done.stderr
         return done.stdout
@@ -53,6 +54,7 @@ def inside(tmp_path):
 
 def test_a_run_saves_what_it_changed_and_what_it_took_away(shared, start, inside, tmp_path):
     start()
+    kept = inside('python -I "$S/settings.py" show')
     inside(
         'python -I "$S/track.py" set J1 skipped "made up" && mkdir -p notes && echo x > notes/new.txt '
         '&& rm "CVs/versions/1 Backend.json" && sh "$C/finish.sh"'
@@ -60,6 +62,7 @@ def test_a_run_saves_what_it_changed_and_what_it_took_away(shared, start, inside
     records = shared / "records"
     assert jane.read(records, "J1")["status"] == "skipped" and (records / "notes" / "new.txt").read_text() == "x\n"
     assert not (records / "CVs" / "versions" / "1 Backend.json").exists()
+    assert "LONG_SHOTS_PER_DAY=2" in kept
     assert "LONG_SHOTS_PER_DAY=0" in (records / "job-search.env").read_text()  # the cloud's settings stay the cloud's
     assert not (shared / "scans" / ".running").exists()
 
@@ -102,3 +105,37 @@ def test_the_cloud_text_follows_the_coordinators_list():
     steps = steps.split("\n## Each run\n")[1].split("\n## ")[0]
     mark = hashlib.sha256(steps.encode()).hexdigest()[:12]
     assert f'Checked with "Each run": {mark}' in (PLUGIN / "references" / "cloud-run.md").read_text(encoding="utf-8")
+
+
+# --- what goes to the person's computer and comes back ---
+
+
+def test_the_computers_list_holds_each_thing_once_and_no_pay(home, cli):
+    jobs = home / "apply" / "jobs.json"
+    jobs.write_text(jobs.read_text(encoding="utf-8").replace("Two weeks", "60000 EUR a year"), encoding="utf-8")
+    cli("../cloud/for_pc.py", "add", "apply", "Vandelay refuses the cloud browser", "job=J6")
+    assert "on the list already" in cli("../cloud/for_pc.py", "add", "apply", "again", "job=J6")
+    assert "to be sent" in cli("../cloud/for_pc.py", "add", "apply", "again", "job=J6", "go=2026-12-01")
+    cli("../cloud/for_pc.py", "make", home / "pc")
+    made = json.loads((home / "pc" / "for-pc.json").read_text(encoding="utf-8"))
+    (row,) = made["rows"]
+    assert row["go"] == "2026-12-01" and "Vandelay" in row["brief"] and "60000" not in row["brief"]
+    assert [page["row"] for page in made["linkedin"]] == ["2"] and made["roles"] == ["backend engineer", "tech lead"]
+
+
+def test_the_computers_answer_is_taken_once_and_a_refused_line_is_kept(home, cli, job):
+    row = cli("../cloud/for_pc.py", "add", "apply", "Vandelay refuses the cloud browser", "job=J6").split(":")[0]
+    card = {"id": "4012345678", "title": "Tech Lead", "company": "Acme", "place": "Rome, Italy"}
+    answer = {
+        "version": 1,
+        "list": "2026-12-05T10:00:00",
+        "lines": ['sent J6 cv="Backend" letter=none "sent on Greenhouse"', "sent J99 cv=Backend letter=none x"],
+        "done": [row],
+        "linkedin": [{"row": 2, "place": "Italy", "postings": [card]}],
+    }
+    (home / "from-pc.json").write_text(json.dumps(answer), encoding="utf-8")
+    said = cli("../cloud/for_pc.py", "take", home / "from-pc.json", home / "pc", code=1)
+    assert job("J6")["status"] == "submitted" and "1 done by the computer, 0 stay" in said
+    assert (home / "pc" / "refused.md").read_text(encoding="utf-8") == answer["lines"][1] + "\n"
+    assert (home / "pc" / "linkedin" / "2.json").is_file() and "collect.py" in said
+    assert "taken before" in cli("../cloud/for_pc.py", "take", home / "from-pc.json", home / "pc")

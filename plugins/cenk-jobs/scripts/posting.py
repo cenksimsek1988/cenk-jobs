@@ -67,10 +67,19 @@ def of_job(job_id, job):
     """A found job of an earlier run, as the posting it was."""
     found = job.get("found") or {}
     return Posting(
-        *(job["title"], job["employer"], job.get("url", ""), [job["location"]] if job.get("location") else []),
-        **{"date": job.get("posted", ""), "apply_url": job.get("apply_url", ""), "ends": job.get("ends", "")},
-        **{"id": job_id, "found_by": found.get("by", ""), "search": found.get("search", ""), "job": job},
-        **{"term": found.get("term", ""), "fit": bool((job.get("stage_answers") or {}).get("reader_fit"))},
+        title=job["title"],
+        employer=job["employer"],
+        url=job.get("url", ""),
+        places=[job["location"]] if job.get("location") else [],
+        date=job.get("posted", ""),
+        apply_url=job.get("apply_url", ""),
+        ends=job.get("ends", ""),
+        fit=bool((job.get("stage_answers") or {}).get("reader_fit")),
+        id=job_id,
+        found_by=found.get("by", ""),
+        search=found.get("search", ""),
+        term=found.get("term", ""),
+        job=job,
     )
 
 
@@ -83,12 +92,9 @@ def new_id(url, taken):
 def day(value):
     """A day as YYYY-MM-DD from an ISO text, seconds or milliseconds; "" for anything else."""
     if isinstance(value, (int, float)):
+        seconds = value if value < 1e11 else value / 1000
         try:
-            return (
-                datetime.datetime.fromtimestamp(value if value < 1e11 else value / 1000, datetime.UTC)
-                .date()
-                .isoformat()
-            )
+            return datetime.datetime.fromtimestamp(seconds, datetime.UTC).date().isoformat()
         except (OverflowError, OSError, ValueError):
             return ""
     return (re.match(r"\d{4}-\d{2}-\d{2}|", str(value or "")))[0]

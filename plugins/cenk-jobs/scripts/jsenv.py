@@ -12,10 +12,23 @@ import os
 import pathlib
 import unicodedata
 
-from settings import PATHS
-
 ENV_NAME = "job-search.env"
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+# Folders and files that a line of the file may put elsewhere. The records themselves are always in apply/ (store.py).
+PATHS = {
+    "MASTER_RECORD": "career-records/career.json",
+    "EMPLOYER_RULES": "career-records/employer-rules.json",
+    "CVS_DIR": "CVs",
+    "CV_VERSIONS_DIR": "CVs/versions",
+    "APPLICATIONS_DIR": "job-applications",
+    "LETTERS_DIR": "apply/letters",
+    "LETTER_BODIES_DIR": "apply/bodies",
+    "POSTINGS_DIR": "apply/postings",
+    "PAY_TABLE": "apply/pay-by-city.json",
+    "SEARCH_RULES": "apply/search-rules.json",
+    "USAGE_LOG": "apply/usage-log.jsonl",
+    "VECTOR_MODEL_DIR": "",  # empty: in the user's cache folder
+}
 
 
 def _up(folder):

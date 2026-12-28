@@ -18,12 +18,13 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv
 import model
+import settings
 import store
 from searches import live, rows
 
 WORDS = ("interview", "availability", "application", "assessment")
 SUBJECTS = ("job matches", "new vacancies", "new offers", "job alert", "jobs for you")
-LABELS = (("GMAIL_DONE_LABEL", "Done"), ("GMAIL_WAITING_LABEL", "Waiting"), ("GMAIL_READ_LABEL", "Read"))
+LABELS = ("GMAIL_DONE_LABEL", "GMAIL_WAITING_LABEL", "GMAIL_READ_LABEL")
 SENDER = re.compile(r"(?i)(?<![-\w])from:(\([^)]*\)|[^\s()]+)")  # "from:a@x", "from:(a@x OR b@y)"; never "-from:me"
 MAIL_ID = re.compile(r"[A-Za-z0-9_-]{6,64}")
 
@@ -36,21 +37,39 @@ def domain(link):
     return ".".join(parts[-3 if long else -2 :]) if len(parts) > 1 else ""
 
 
+def senders(rec):
+    """The addresses the saved alerts come from."""
+    out = []
+    for row in rows(rec):
+        if row.get("alert") and live(row):
+            for named in SENDER.findall(str(row.get("gmail") or "")):
+                out += [word for word in named.strip("()").lower().split() if word != "or"]
+    return out
+
+
+def sites(rec):
+    """The mail domains of the sites the person has an account at."""
+    logins = rec["logins"].get("logins") or []
+    found = [domain(login.get("link")) for login in logins if login.get("kind", "site") != "connector"]
+    return [name for name in found if name]
+
+
+def since(rec):
+    """The first day to ask for, "" for none. The day before the last check: Gmail counts days in Pacific time."""
+    first, last = settings.value(rec.env, "GMAIL_SINCE"), (rec["searches"].get("mail") or {}).get("last")
+    if not model.is_day(last):
+        return first
+    before = datetime.date.fromisoformat(last) - datetime.timedelta(days=1)
+    return max(first, before.isoformat())
+
+
 def query(rec):
-    env, last = rec.env, (rec["searches"].get("mail") or {}).get("last")
-    since = [env["GMAIL_SINCE"]] if model.is_day(env.get("GMAIL_SINCE")) else []
-    if model.is_day(last):  # the day before: Gmail counts days in Pacific time
-        since.append((datetime.date.fromisoformat(last) - datetime.timedelta(days=1)).isoformat())
-    senders = [s for r in rows(rec) if r.get("alert") and live(r) for found in SENDER.findall(str(r.get("gmail") or ""))
-               for s in found.strip("()").lower().split() if s != "or"]  # fmt: skip
-    sites = [domain(r.get("link")) for r in rec["logins"].get("logins") or [] if r.get("kind", "site") != "connector"]
-    asked = [*WORDS, *(f'subject:"{s}"' for s in SUBJECTS), *(f"from:{s}" for s in (*senders, *sites) if s)]
-    return " ".join([
-        "-from:me",
-        *(f'-label:"{env.get(key) or "cenk-jobs/" + name}"' for key, name in LABELS),
-        *(["after:" + max(since).replace("-", "/")] if since else []),
-        "(" + " OR ".join(dict.fromkeys(asked)) + ")",
-    ])  # fmt: skip
+    subjects = [f'subject:"{subject}"' for subject in SUBJECTS]
+    froms = [f"from:{sender}" for sender in senders(rec) + sites(rec)]
+    parts = ["-from:me", *(f'-label:"{settings.value(rec.env, key)}"' for key in LABELS)]
+    if since(rec):
+        parts.append("after:" + since(rec).replace("-", "/"))
+    return " ".join([*parts, "(" + " OR ".join(dict.fromkeys([*WORDS, *subjects, *froms])) + ")"])
 
 
 def done(rec, day, pending):

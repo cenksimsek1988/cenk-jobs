@@ -95,6 +95,16 @@ def test_only_a_cv_that_is_printed_can_be_sent(home, cli):
     assert "no PDF of Backend" in said and "[]" in said
 
 
+def test_a_cheat_sheet_shows_the_next_steps_keywords_and_no_markup_of_theirs(home, cli):
+    cli("track.py", "step", "J3", "add", "name=Tech call", "date=2099-01-10", "link=https://meet.example.com/x")
+    (folder,) = home.glob("job-applications/J3 */01 *")
+    (folder / "keywords.md").write_text("# Kafka\n- **Lag**: consumer <groups>\n$5 a day", encoding="utf-8")
+    cli("cheat_sheet.py", "J3", "--columns", "2")
+    page = (folder / "cheat-sheet-wide.html").read_text(encoding="utf-8")
+    assert "<h2>Kafka</h2><p><b>Lag</b>: consumer &lt;groups&gt;</p><p>$5 a day</p>" in page
+    assert "Tech call" in page and 'href="https://meet.example.com/x"' in page and "column-count: 2;" in page
+
+
 @pytest.mark.parametrize(
     "args, said",
     [

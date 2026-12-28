@@ -29,10 +29,12 @@ import os
 import re
 import sys
 import textwrap
+import typing
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import documents
 import jsenv
+import places
 import profilelib
 import store
 import stories
@@ -72,8 +74,7 @@ def edit(env):
         yield data
         if json.dumps(data) == before:
             return
-        if env.get("RECORDS_HOME"):
-            sys.exit(f"REFUSED: the records live in {env['RECORDS_HOME']} (RECORDS_HOME): nothing written here")
+        store.at_home(env)
         store.write_file(env.path("MASTER_RECORD"), json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -127,18 +128,24 @@ def chosen(value, wanted):
 def _merged(one, two):
     """Two selections as one: a key that either names whole is whole."""
     out = {**one, **two}
-    out.update({k: _merged(one[k], two[k]) if one[k] and two[k] else {} for k in out if k in one and k in two})
+    for key in one.keys() & two.keys():
+        out[key] = _merged(one[key], two[key]) if one[key] and two[key] else {}
     return out
 
 
+class Part(typing.NamedTuple):
+    show: dict  # the record's keys, as `fields` gives them
+    person: list  # the keys of the profile's person
+    also: list  # the lists _made makes
+
+
 def part_of(name):
-    """(the keys shown, the profile's person keys, the made lists, the budget) of a part."""
-    part = PARTS[name]
-    show, person, also = fields(" ".join(part.get("show", []))), [*part.get("person", [])], [*part.get("also", [])]
-    for other in part.get("of", []):
-        more, people, lists, _ = part_of(other)
-        show, person, also = _merged(show, more), person + people, also + lists
-    return show, list(dict.fromkeys(person)), list(dict.fromkeys(also)), part["budget"]
+    """A part as templates/career-parts.json describes it, with the parts it joins."""
+    said = PARTS[name]
+    show, person, also = fields(" ".join(said.get("show", []))), said.get("person", []), said.get("also", [])
+    for other in map(part_of, said.get("of", [])):
+        show, person, also = _merged(show, other.show), person + other.person, also + other.also
+    return Part(show, list(dict.fromkeys(person)), list(dict.fromkeys(also)))
 
 
 def lines(name, value, deep=0):
@@ -207,26 +214,29 @@ def _made(env, kind, data, profile):
     return profilelib.form_facts(profile)
 
 
-def view(env, name, data=None, profile=None):
+def view(env, name, data, profile):
     """A part as {key: value}: what the person is first, then the record's keys, then the made lists."""
-    show, person, also, _ = part_of(name)
-    clean = settled(record(env) if data is None else data)
-    profile = profile or (profilelib.load(env) if person else {})
+    wanted, clean = part_of(name), settled(data)
     own = (profile.get("data") or {}).get("person") or {}
     return {
-        "person": {k: settled(own[k]) for k in person if k in own},
-        **chosen(clean, show),
-        **{kind: _made(env, kind, clean, profile) for kind in also},
+        "person": {key: settled(own[key]) for key in wanted.person if key in own},
+        **chosen(clean, wanted.show),
+        **{kind: _made(env, kind, clean, profile) for kind in wanted.also},
     }
 
 
 def part(env, name, data=None, profile=None):
-    """The text of a part. No pay figure is in one: the code compares pay and fills it in. A line with no figure stays
-    as it is: a rule about pay is no pay."""
+    """The text of a part. No pay figure is in one: the code compares pay and fills it in."""
+    held = view(env, name, data or record(env), profile or profilelib.load(env))
     out = [f"The {name} part of the person's career record. Facts only; what is not here is not in the record."]
-    out += [line for key, value in view(env, name, data, profile).items() for line in lines(key, value)]
-    clean = (" " * (len(o) - len(o.lstrip())) + no_pay(o) if re.search(r"\d", o) else o for o in out)
-    return "\n".join(clean) + "\n"
+    out += [line for key, value in held.items() for line in lines(key, value)]
+    return "\n".join(_without_pay(line) for line in out) + "\n"
+
+
+def _without_pay(line):
+    """A line with no figure stays as it is: a rule about pay is no pay."""
+    lead = line[: len(line) - len(line.lstrip())]
+    return lead + no_pay(line) if re.search(r"\d", line) else line
 
 
 def sizes(env):
@@ -320,18 +330,24 @@ def set_value(env, key, text, old):
         held = _step(holder, name)
         if held is None or isinstance(holder, list):
             sys.exit(f"no such value: {key}: career.py add makes a new one")
-        answer = key.startswith("form_answers.") and isinstance(held, dict) and "answer" in held
-        if old is not None and not any(_same(_parsed(old), h) for h in (held, held["answer"] if answer else held)):
+        answer = held["answer"] if key.startswith("form_answers.") and _is_dated(held) else held
+        if old is not None and not (_same(_parsed(old), held) or _same(_parsed(old), answer)):
             print(f"refused: {key} holds another value: {json.dumps(held, ensure_ascii=False)}", file=sys.stderr)
             sys.exit(3)
         value = _parsed(text)
-        if answer and not isinstance(value, (dict, list)):
+        if answer is not held and not isinstance(value, (dict, list)):
             kept = {k: v for k, v in held.items() if k not in ("status", "typed", "source", "words")}
             value = {**kept, "answer": value, "date": datetime.date.today().isoformat()}
         holder[name] = value
-    if not _same(held, value):
-        _kept(env, key, held)
-    print(f"ok {key}" if not _same(held, value) else f"unchanged {key}")
+    if _same(held, value):
+        print(f"unchanged {key}")
+        return
+    _kept(env, key, held)
+    print(f"ok {key}")
+
+
+def _is_dated(held):
+    return isinstance(held, dict) and "answer" in held
 
 
 def _kept(env, key, held):
@@ -351,7 +367,9 @@ def add(env, key, text):
             if isinstance(value, dict) and value.get("id") in taken:
                 sys.exit(f"{key} holds an item {value['id']} already: career.py set changes it")
             held += [] if value in held else [value]
-        elif held is not None or isinstance(holder, list):
+        elif isinstance(holder, list):
+            sys.exit(f"{key} would be an item of a list: career.py add {key.rpartition('.')[0]} '{{\"id\": ...}}'")
+        elif held is not None:
             sys.exit(f"{key} is there already: career.py set changes it")
         else:
             holder[name] = value
@@ -364,16 +382,25 @@ LEARNING_MAX = 200
 NOT_A_FACT = re.compile(
     r"\b(I'm|I've|I'd|I'll|[Mm]y|[Mm]yself|[Ww]e|[Oo]ur)\b|(?<![/\w])I\b(?!/|-\w)|[\"“][^\"”]+[\"”]"
 )
-PAY = re.compile(r"(?i)\b(salary|salaries|wages?|compensation|RAL)\b|[$€£]\s?\d|\d\s?k?\s?(EUR|USD|GBP|CHF|TRY)\b|"
-                 r"\b(EUR|USD|GBP|CHF|TRY)\s?\d")  # fmt: skip
+
+
+def not_a_fact(text):
+    """Why a text is no fact to keep, "" when it is one."""
+    if not text:
+        return "an empty fact"
+    if len(text) > LEARNING_MAX:
+        return f"over {LEARNING_MAX} characters"
+    if NOT_A_FACT.search(text):
+        return "it is told in the first person or quotes: write it as a fact"
+    if "[private]" in no_pay(text):
+        return "pay is no fact of a career: it goes into preferences.pay"
+    return ""
 
 
 def learn(env, fact, source):
     """One more line of what was learned. It reaches a letter through find, never whole."""
     fact = " ".join(fact.split())
-    why = ("an empty fact" if not fact else f"over {LEARNING_MAX} characters" if len(fact) > LEARNING_MAX
-           else "it is told in the first person or quotes: write it as a fact" if NOT_A_FACT.search(fact)
-           else "pay is no fact of a career: it goes into preferences.pay" if PAY.search(fact) else "")  # fmt: skip
+    why = not_a_fact(fact)
     if why:
         sys.exit(f"refused: {why}: nothing written")
     with edit(env) as data:
@@ -388,86 +415,85 @@ def learn(env, fact, source):
 
 
 def pay(env, place, figure):
-    file = env.path("PAY_TABLE")
-    try:
-        with open(file, encoding="utf-8-sig") as f:
-            table = dict(json.load(f))
-    except FileNotFoundError:
-        table = {}
-    except (OSError, ValueError, TypeError):
-        sys.exit(f"{store.shown(env, file)} is no {{city: figure}}: put it right first, nothing written")
-    held = next((k for k in table if jsenv.plain(k) == jsenv.plain(place)), place)
+    table = places.pay_table(env)
+    held = next((name for name in table if jsenv.plain(name) == jsenv.plain(place)), place)
     if figure is not None:
         table[held] = figure
-        store.write_file(file, store.to_text(table))
+        store.write_file(env.path("PAY_TABLE"), store.to_text(table))
     print(table.get(held) or f"no figure for {place}: work it out from preferences.pay, then --set it")
 
 
-# --- the command ---
+# --- the commands: each gets (env, the arguments) and returns its exit code, None for 0 ---
 
 
-def show_stories(env, topics, check):
-    if check:
+def show_part(env, a):
+    text, budget = part(env, a.name), PARTS[a.name]["budget"]
+    if len(text) > budget:
+        print(f"{a.name}: {len(text):,} characters, over its {budget:,}", file=sys.stderr)
+    if a.out:
+        store.write_file(os.path.abspath(a.out), text)
+        print(f"{a.out}: {len(text):,} characters")
+    else:
+        print(text, end="")
+
+
+def show_found(env, a):
+    found = find(env, a.words)
+    print("\n".join(found[:FOUND]) or "the record names none of them")
+    if len(found) > FOUND:
+        print(f"... {len(found) - FOUND} more: use a narrower word")
+
+
+def show_stories(env, a):
+    if a.check:
         faults = stories.check(env)
-        print(
-            "\n".join(faults or [f"{len(stories.cards(env))} card(s), {len(stories.references(env))} reference(s): ok"])
-        )
+        good = f"{len(stories.cards(env))} card(s), {len(stories.references(env))} reference(s): ok"
+        print("\n".join(faults) or good)
         return 1 if faults else 0
-    found = [stories.shown(env, c) for c in stories.matching(env, topics.split(","))] if topics else stories.index(env)
-    print("\n\n".join(found) if topics else "\n".join(found) or "no story cards yet (templates/story.example.md)")
+    if a.topic:
+        print("\n\n".join(stories.shown(env, card) for card in stories.matching(env, a.topic.split(","))))
+    else:
+        print("\n".join(stories.index(env)) or "no story cards yet (templates/story.example.md)")
     return 0
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env", help="the job-search.env to use")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+    commands = parser.add_subparsers(required=True, metavar="command")
 
-    def command(name, *words, **options):
-        p = commands.add_parser(name)
-        for word in words:
-            p.add_argument(word.strip("?"), nargs="?" if word.endswith("?") else None)
-        for option, settings in options.items():
-            p.add_argument(f"--{option}", **settings)
+    def command(name, run):
+        sub = commands.add_parser(name)
+        sub.set_defaults(run=run)
+        # --env reads the same before and after the command
+        sub.add_argument("--env", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        return sub
 
-    command("part", out={})
-    commands.choices["part"].add_argument("name", choices=PARTS)
-    command("find", "words")
-    command("stories", topic={}, check={"action": "store_true"})
-    command("answers", "key?")
-    command("get", "key")
-    command("set", "key", "value", old={})
-    command("add", "key", "value")
-    command("learn", "fact", source={"required": True})
-    command("cvs")
-    command("pay", "place", set={"metavar": "FIGURE"})
-    for p in commands.choices.values():  # --env reads the same before and after the command
-        p.add_argument("--env", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p = command("part", show_part)
+    p.add_argument("name", choices=PARTS)
+    p.add_argument("--out")
+    command("find", show_found).add_argument("words")
+    p = command("stories", show_stories)
+    p.add_argument("--topic")
+    p.add_argument("--check", action="store_true")
+    command("answers", lambda env, a: answers(env, a.key)).add_argument("key", nargs="?")
+    command("get", lambda env, a: get(env, a.key)).add_argument("key")
+    p = command("set", lambda env, a: set_value(env, a.key, a.value, a.old))
+    p.add_argument("key")
+    p.add_argument("value")
+    p.add_argument("--old")
+    p = command("add", lambda env, a: add(env, a.key, a.value))
+    p.add_argument("key")
+    p.add_argument("value")
+    p = command("learn", lambda env, a: learn(env, a.fact, a.source))
+    p.add_argument("fact")
+    p.add_argument("--source", required=True)
+    command("cvs", lambda env, a: print(json.dumps(documents.cvs(env), ensure_ascii=False, indent=1)))
+    p = command("pay", lambda env, a: pay(env, a.place, a.set))
+    p.add_argument("place")
+    p.add_argument("--set", metavar="FIGURE")
     a = parser.parse_args(argv)
-    env = jsenv.load(a.env, __file__)
-    if a.command == "part":
-        text = part(env, a.name)
-        if len(text) > PARTS[a.name]["budget"]:
-            print(f"{a.name}: {len(text):,} characters, over its {PARTS[a.name]['budget']:,}", file=sys.stderr)
-        if a.out:
-            store.write_file(os.path.abspath(a.out), text)
-            print(f"{a.out}: {len(text):,} characters")
-        else:
-            print(text, end="")
-    elif a.command == "find":
-        found = find(env, a.words)
-        more = [f"... {len(found) - FOUND} more: use a narrower word"] if len(found) > FOUND else []
-        print("\n".join(found[:FOUND] + more) or "the record names none of them")
-    elif a.command == "cvs":
-        print(json.dumps(documents.cvs(env), ensure_ascii=False, indent=1))
-    elif a.command == "stories":
-        return show_stories(env, a.topic, a.check)
-    else:
-        calls = {"answers": lambda: answers(env, a.key), "get": lambda: get(env, a.key),
-                 "set": lambda: set_value(env, a.key, a.value, a.old), "add": lambda: add(env, a.key, a.value),
-                 "learn": lambda: learn(env, a.fact, a.source), "pay": lambda: pay(env, a.place, a.set)}  # fmt: skip
-        calls[a.command]()
-    return 0
+    return a.run(jsenv.load(a.env, __file__), a)
 
 
 if __name__ == "__main__":

@@ -214,6 +214,17 @@ def test_the_persons_title_rules(home, passes, rules, title, wanted):
     assert passes(title) == wanted
 
 
+def test_the_career_records_scope_wins_wherever_the_record_lies(home, passes):
+    record = home / "career-records" / "career.json"
+    career = json.loads(record.read_text(encoding="utf-8"))
+    career["preferences"]["locations"]["search_scope"] = {"any_mode_places": ["Oslo"]}
+    record.unlink()
+    (home / "me.json").write_text(json.dumps(career), encoding="utf-8")
+    with open(home / "job-search.env", "a", encoding="utf-8") as f:
+        f.write("MASTER_RECORD=me.json\n")
+    assert not passes(place="Rome, Italy") and passes(place="Oslo, Norway")
+
+
 def test_a_board_is_read_whole_and_an_old_posting_is_taken_once(home, searches, collect):
     answer = greenhouse(("Backend Engineer", "Rome, Italy", "https://boards.example.com/acme/1"))
     answer["jobs"][0]["first_published"] = ago(90)
@@ -313,6 +324,14 @@ def test_a_title_the_site_has_no_page_for_is_named_and_does_not_hold_the_search(
     page, general = rocket(("Tech Lead", ["Italy"], "https://acme.example/1")), rocket(title_page=False)
     collect({base + "tech-lead": page, base + "backend-engineer": general})
     assert "no page for backend engineer" in collect.said and stored()["last_checked"]
+
+
+def test_a_title_with_no_page_beside_one_with_no_posting_is_not_a_search_that_is_gone(searches, collect, stored):
+    searches({"source": "remoterocketship", "board": "italy"})
+    base = "remoterocketship-country-italy-jobs-"
+    for _ in range(2):
+        collect({base + "tech-lead": rocket(), base + "backend-engineer": rocket(title_page=False)}, "--searches", "1")
+        assert stored()["last_checked"] and not stored().get("gone")
 
 
 def test_a_board_not_found_twice_is_gone(searches, collect, stored):
@@ -455,6 +474,17 @@ def test_a_board_only_the_computer_can_read_whole_is_left_to_it_for_a_week(searc
 # --- the texts agents read ---
 
 
+def test_a_board_that_answers_something_else_leaves_the_text_to_chrome(home, net, monkeypatch, capsys):
+    link = "https://apply.workable.com/acme/j/ABCDEF1234"
+    net({"https://apply.workable.com/api/v3/accounts/acme/jobs/ABCDEF1234": "[]"})
+    import jsenv
+    import read_text
+
+    job = {"employer": "Acme", "title": "Tech Lead", "url": link}
+    assert read_text.read(jsenv.load(str(home / "job-search.env")), "J1", job) == ""
+    assert "not read (" in capsys.readouterr().out
+
+
 def test_the_texts_agents_read_are_taken(home, cli, job):
     folder = home / "texts"
     folder.mkdir()
@@ -483,6 +513,14 @@ def test_a_page_only_chrome_reads_is_named(home, cli):
 def test_a_board_has_one_search_however_it_is_written(cli):
     link = "https://boards.greenhouse.io/ACME/jobs/1234567"
     assert "reads that board already" in cli("searches.py", "add", "Acme", "engineer", f"link={link}", code=1)
+
+
+def test_a_search_gets_only_its_own_keys_and_one_with_a_mail_query_is_an_alert(cli, stored):
+    cli("searches.py", "add", "Acme", "engineer")
+    assert "it takes query=" in cli("searches.py", "set", "3", "link=https://acme.example", code=1)
+    assert not stored(3)["alert"]
+    cli("searches.py", "set", "3", "gmail=from:jobs@acme.example")
+    assert stored(3)["alert"] and "from:jobs@acme.example" in cli("mail.py", "query")
 
 
 def test_a_source_that_refuses_waits_for_the_person(cli, home, searches, collect):
@@ -533,6 +571,14 @@ def read(search, words=("tech lead",), oldest="2000-01-01"):
     return sources.read(search, list(words), sources.Web(), oldest)
 
 
+def test_two_terms_that_differ_by_a_sign_are_two_pages(net):
+    net({})
+    import sources
+
+    pages = sources.pages({"source": "himalayas-search", "board": "Italy"}, ["c++ developer", "c# developer"])
+    assert [page.term for page in pages] == ["c++ developer", "c# developer"]
+
+
 def test_a_feed_is_read_on_while_its_postings_are_new(net):
     page = "https://himalayas.app/jobs/api/search?q=tech%20lead&country=Italy&sort=recent"
     new, old = (
@@ -543,6 +589,17 @@ def test_a_feed_is_read_on_while_its_postings_are_new(net):
     net({page: json.dumps(new), page + "&page=2": json.dumps(old)})
     found, lacks = read({"source": "himalayas-search", "board": "Italy"}, oldest=ago(14))
     assert [p.title for p in found] == ["A", "B"] and not lacks and len(net.asked) == 2
+
+
+def test_a_search_that_looks_further_back_reads_more_of_a_feed_another_one_read(net):
+    page = "https://himalayas.app/jobs/api/search?q=tech%20lead&country=Italy&sort=recent"
+    first, second = (json.dumps(SOURCES["himalayas-search"](t, f"https://a.example/{t}")) for t in "AB")
+    net({page: first, page + "&page=2": second, page + "&page=3": second})
+    import sources
+
+    reader, search = sources.Web(), {"source": "himalayas-search", "board": "Italy"}
+    short = sources.read(search, ["tech lead"], reader, ago(0))[0]
+    assert len(short) == 1 and len(sources.read(search, ["tech lead"], reader, ago(14))[0]) == 3
 
 
 def test_a_board_of_many_pages_is_read_to_its_end_or_said_to_be_cut(net):

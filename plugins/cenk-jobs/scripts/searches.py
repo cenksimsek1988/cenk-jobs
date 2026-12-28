@@ -30,7 +30,8 @@ import links
 import model
 import store
 from filters import all_links
-from sources import BOARDS, SOURCES, board_of, words_of
+from places import terms
+from sources import BOARDS, SOURCES, board_of
 
 KEYS = ("query", "every", "board", "region", "place", "geo", "mode", "tech", "tag", "employer", "gmail", "note")
 WEEK = 7
@@ -58,11 +59,16 @@ def named(row):
     return f"search {row['id']} {row['site']}{source}"
 
 
+def terms_of(rec, row):
+    """The titles a search asks for: its own, else ROLE_TERMS."""
+    return terms(row.get("query")) or terms(rec.env.get("ROLE_TERMS"))
+
+
 def words(rec):
     """The terms of every live search a script reads, with ROLE_TERMS: what a title must hold one of. All of them, so it
     is the same whichever searches are due today."""
-    own = [w for row in rows(rec) if live(row) and by_script(row) for w in words_of(row.get("query"))]
-    return list(dict.fromkeys(words_of(rec.env.get("ROLE_TERMS")) + own))
+    own = [word for row in rows(rec) if live(row) and by_script(row) for word in terms(row.get("query"))]
+    return list(dict.fromkeys(terms(rec.env.get("ROLE_TERMS")) + own))
 
 
 # --- when a search is read ---
@@ -84,9 +90,11 @@ def due(rec):
 
 
 def start(row):
-    """The moment a search's window starts: its last read; LOOK_BACK days back for a new one or one with new terms."""
+    """The moment a search's window starts: its last read; LOOK_BACK days back for a new one. One with new terms goes
+    back to `since`, so that the older postings of a new term are read once."""
     back = (datetime.datetime.now() - datetime.timedelta(days=LOOK_BACK)).isoformat()
-    return datetime.datetime.fromisoformat(min(filter(None, (row.get("since"), row.get("last_checked") or back)))[:16])
+    last = row.get("last_checked") or back
+    return datetime.datetime.fromisoformat(min(last, row.get("since") or last)[:16])
 
 
 def was_read(row, found):
@@ -99,11 +107,10 @@ def was_read(row, found):
 def not_found(row):
     """Its address answers "not found": after the second time it is gone, and no longer due."""
     row["fails"] = row.get("fails", 0) + 1
-    if row["fails"] > 1:
-        row["gone"] = model.today()
-    return f"{named(row)}: not found, " + (
-        "the second time: it is gone and no longer read" if row.get("gone") else "it stays due"
-    )
+    if row["fails"] == 1:
+        return f"{named(row)}: not found, it stays due"
+    row["gone"] = model.today()
+    return f"{named(row)}: not found, the second time: it is gone and no longer read"
 
 
 def find(rec, which):
@@ -115,6 +122,10 @@ def find(rec, which):
 # --- the commands ---
 
 
+def held_lines(rec):
+    return [f"held: {s} since {h['since']}: {h['cause']} (searches.py release {s})" for s, h in holds(rec).items()]
+
+
 def shown(row):
     how = "alert" if row.get("alert") else f"every {row.get('every_days') or 1} days"
     more = [f"{k} {row[k]}" for k in ("board", "place", "geo", "gone", "off", "note") if row.get(k)]
@@ -124,18 +135,16 @@ def shown(row):
 
 def listed(rec, a):
     """one line a search"""
-    held = [f"held: {s} since {h['since']}: {h['cause']} (searches.py release {s})" for s, h in holds(rec).items()]
-    return held + [shown(r) for r in rows(rec) if a.off or live(r)] or ["no saved search: searches.py add"]
+    return held_lines(rec) + [shown(r) for r in rows(rec) if a.off or live(r)] or ["no saved search: searches.py add"]
 
 
 def due_now(rec, a):
     """the searches to read today"""
     if a.json:
         return [json.dumps(due(rec))]
-    held = [f"held: {s} since {h['since']}: {h['cause']} (searches.py release {s})" for s, h in holds(rec).items()]
     script = collections.Counter(r["source"] for r in due(rec) if by_script(r))
     counts = [f"read by collect.py: {', '.join(f'{s} {n}' for s, n in script.items())}"] if script else []
-    return held + counts + [shown(r) for r in due(rec)] or ["no search is due"]
+    return held_lines(rec) + counts + [shown(r) for r in due(rec)] or ["no search is due"]
 
 
 def results(rec, a):
@@ -151,19 +160,19 @@ def results(rec, a):
     return [f"{n['jobs']:4} jobs {n['fits']:3} fits {n['sent']:3} sent | {named(r)}" for n, r in lines]
 
 
-def options(pairs):
-    out = dict(p.split("=", 1) for p in pairs if "=" in p)
-    wrong = [p for p in pairs if p.partition("=")[0] not in (*KEYS, "source", "link", "alert") or "=" not in p]
-    if wrong:
-        sys.exit(f"{wrong[0][:40]!r}: it takes {', '.join(k + '=' for k in KEYS)}")
+def options(pairs, keys):
+    out = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or key not in keys:
+            sys.exit(f"{pair[:40]!r}: it takes {', '.join(k + '=' for k in keys)}")
+        out[key] = value
     if out.get("every") and not (out["every"].isdecimal() and int(out["every"])):
         sys.exit("every= is a number of days")
     if out.get("geo") and not out["geo"].isdecimal():
         sys.exit("geo= is LinkedIn's number of a place (geoId)")
     if out.get("mode", "any") not in ("remote", "any"):
         sys.exit("mode= is remote or any")
-    if out.pop("alert", "no") == "yes" and not out.get("gmail"):
-        sys.exit('an alert is read from its mails: gmail="from:<its sender>"')
     return out
 
 
@@ -175,27 +184,32 @@ def new(rec, site, terms, source="", board="", every=0, **more):
         sys.exit(f"source={source} needs board=: its name in the board's address, or the country")
     if source and not terms and not rec.env.get("ROLE_TERMS"):
         sys.exit("a search needs terms: a title must hold one (or set ROLE_TERMS in job-search.env)")
-    twin = [
-        r
-        for r in rows(rec)
-        if source in BOARDS and (r.get("source"), str(r.get("board")).lower()) == (source, board.lower())
-    ]
-    if twin:
-        sys.exit(f"{named(twin[0])} reads that board already (searches.py on|set {twin[0]['id']})")
+    if source in BOARDS:
+        for row in rows(rec):
+            if (row.get("source"), str(row.get("board")).lower()) == (source, board.lower()):
+                sys.exit(f"{named(row)} reads that board already (searches.py on|set {row['id']})")
     row = {
         "id": max((r["id"] for r in rows(rec)), default=0) + 1,
-        "site": site, "query": terms, "alert": bool(more.get("gmail")) and not source, "gmail": "",
-        "every_days": int(every or (WEEK if source in BOARDS else 1)), "added": model.today(), "last_checked": "",
-        "last_found": None, "method": "script" if source else "agent",
+        "site": site,
+        "query": terms,
+        "alert": bool(more.get("gmail")) and not source,
+        "gmail": "",
+        "every_days": int(every or (WEEK if source in BOARDS else 1)),
+        "added": model.today(),
+        "last_checked": "",
+        "last_found": None,
+        "method": "script" if source else "agent",
         **{k: v for k, v in (("source", source), ("board", board), *more.items()) if v},
-    }  # fmt: skip
+    }
     rows(rec).append(row)
     return row
 
 
 def add(rec, a):
     """a search more"""
-    more = options(a.words)
+    more = options(a.words, (*KEYS, "source", "link", "alert"))
+    if more.pop("alert", "no") == "yes" and not more.get("gmail"):
+        sys.exit('an alert is read from its mails: gmail="from:<its sender>"')
     link = more.pop("link", "")
     if link:
         board = board_of(link) or sys.exit(f"{link[:80]} is on no board read here ({', '.join(BOARDS)})")
@@ -205,16 +219,17 @@ def add(rec, a):
 
 def change(rec, a):
     """a search's keys; an empty value takes a key out"""
-    row, given = find(rec, a.id)[0], options(a.words)
-    if "query" in given:  # the older postings of a new term are read once
+    row, given = find(rec, a.id)[0], options(a.words, KEYS)
+    if "query" in given:
         row["since"] = (datetime.date.today() - datetime.timedelta(days=LOOK_BACK)).isoformat() + "T00:00"
-        row.pop("terms", None)
     if given.get("every"):
         row["every_days"] = int(given.pop("every"))
     for key, value in given.items():
         row.pop(key, None)
         if value or key == "query":
             row[key] = value
+    if "gmail" in given:
+        row["alert"] = bool(row.get("gmail")) and not by_script(row)
     return [shown(row)]
 
 
@@ -267,11 +282,10 @@ def boards(rec, a):
     """the employers' boards no search reads yet"""
     have = {(r.get("source"), str(r.get("board")).lower()) for r in rows(rec)}
     book, out = employers.of(rec), []
-    told = (
-        [("", u) for u in in_file(a.file)]
-        if a.file
-        else [(j["employer"], u) for j in rec.all.values() for u in all_links(j)]
-    )
+    if a.file:
+        told = [("", url) for url in in_file(a.file)]
+    else:
+        told = [(job["employer"], url) for job in rec.all.values() for url in all_links(job)]
     for name, url in told:
         source, board, region = board_of(url) or ("", "", "")
         if not source or (source, board.lower()) in have or name and book.excluded(name):
@@ -280,11 +294,8 @@ def boards(rec, a):
         out.append(f"new: {source} {board} | {name or 'its employer: see'} {url[:120]}")
         if a.add:
             new(rec, name or board, rec.env.get("ROLE_TERMS", ""), source, board, region=region, employer=name)
-    return [
-        *out,
-        f"{len(out)} new board(s)"
-        + (" added" if a.add else ': add one with searches.py add "<employer>" "" link=<link>'),
-    ]
+    more = " added" if a.add else ': add one with searches.py add "<employer>" "" link=<link>'
+    return [*out, f"{len(out)} new board(s)" + more]
 
 
 def seen(rec, a):

@@ -113,7 +113,9 @@ def test_an_answer_nobody_gave_or_confirmed_is_never_a_guess(cli):
         assert "not in the records" in cli("career.py", "answers", key, code=1)
 
 
-@pytest.mark.parametrize("fact", ["I led Acme's team", "Earned 75000 EUR at Acme", "x" * 201, 'Said "never again"'])
+@pytest.mark.parametrize(
+    "fact", ["I led Acme's team", "Earned 75000 EUR at Acme", "Had the top salary", "x" * 201, 'Said "never again"']
+)
 def test_a_learned_fact_is_one_plain_line_without_pay(cli, career, fact):
     cli("career.py", "learn", fact, "--source", "chat", code=1)
     cli("career.py", "learn", "Led the move to Java 21", "--source", "chat")

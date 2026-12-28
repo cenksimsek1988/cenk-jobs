@@ -7,26 +7,22 @@ import pytest
 from conftest import PLUGIN, SCRIPTS
 
 sys.path.insert(0, str(SCRIPTS))
+import jsenv  # noqa: E402
 import settings  # noqa: E402
-
-# Keys that scripts not rewritten yet still ask for. This list only ever gets shorter.
-OLD = {
-    *("GMAIL_DONE_LABEL", "GMAIL_READ_LABEL", "GMAIL_WAITING_LABEL", "LOCATION_CHECKS", "ROW_TERMS", "FITSCORE_GATE"),
-    *("TRACKER_SETTINGS", "LOGINS", "QUESTIONS", "SEARCHES", "EMPLOYER_CHECKS", "SESSIONS", "OFFERS"),
-}
 
 
 def code():
+    """Every script that reads a key, without the two files whose tables name them all."""
     files = [*SCRIPTS.glob("*.py"), *(PLUGIN / "cloud").glob("*.*"), *(PLUGIN / "workflows").glob("*.js")]
-    return "\n".join(f.read_text(encoding="utf-8") for f in files if f.name != "settings.py")
+    return "\n".join(f.read_text(encoding="utf-8") for f in files if f.name not in ("settings.py", "jsenv.py"))
 
 
 def test_every_key_a_script_reads_is_in_the_table_and_every_key_of_the_table_is_read():
     text = code()
     asked = set(re.findall(r"""env(?:\.get|\.path)?[(\[]\s*["']([A-Z][A-Z_]+)["']""", text))
     asked |= set(re.findall(r"""settings\.(?:value|words)\((?:rec\.)?env, ["']([A-Z_]+)["']""", text))
-    assert asked - OLD - set(settings.SETTINGS) - set(settings.PATHS) == set()
-    known = set(settings.SETTINGS) | set(settings.PATHS)
+    known = set(settings.SETTINGS) | set(jsenv.PATHS)
+    assert not asked - known
     assert not {key for key in known if not re.search(rf"\b{key}\b", text)}
 
 
@@ -62,3 +58,9 @@ def test_the_setup_check_lists_a_key_nothing_reads(home, cli):
         f.write("PIPELINE=apply/pipeline.json\nLETTERS=sometimes\n")
     said = cli("check_setup.py", code=1)
     assert "PIPELINE" in said and "LETTERS takes asked|always|never" in said
+
+
+def test_a_gmail_label_of_the_persons_own_is_a_known_setting(home, cli):
+    cli("settings.py", "set", "GMAIL_DONE_LABEL=Jobs/Handled")
+    assert "GMAIL_DONE_LABEL" not in cli("check_setup.py", code=None)
+    assert '-label:"Jobs/Handled"' in cli("mail.py", "query")
