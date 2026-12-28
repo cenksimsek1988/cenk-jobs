@@ -194,8 +194,8 @@ def drop(quote, kind="requirement"):
         (drop("a licence to fly"), {}, False),  # words that are not in the ad
         (drop("Kotlin Backend Engineer", "title"), {}, False),
         (drop("Backend Engineer", "title"), {}, True),
-        (drop("Remote, Italy", "place"), {}, False),  # a place nobody asked about
-        (drop("Remote, Italy", "place"), {"place": "unclear"}, True),
+        (drop("Remote, Italy", "place"), {}, False),  # one of the person's own places
+        (drop("Toronto, Canada", "place"), {"text": AD + "\nLocation: Toronto, Canada\n"}, True),
         (drop("Java"), {}, False),  # a programming language never ends a job
         ({"cheap": None}, {}, False),  # an agent that failed
         ({"cheap": {"drop": "all of them"}}, {}, False),

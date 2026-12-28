@@ -164,9 +164,8 @@ def evidence(run, job_id):
     job, text = run.rec.jobs[job_id], ad_text(run.env, job_id)
     where = [job.get("location"), *(found[1].strip(" *_.") for found in LOCATION.finditer(text))]
     where = "; ".join(dict.fromkeys(filter(None, where))) or "not named"
-    mark = " [check the place]" if job_id in run.state["unclear"] else ""
     lines = f"Requirement lines:\n{requirement_lines(text)}" if text else "(nobody could read its text)"
-    return f"Title: {job['title']}\nPlace{mark}: {where}\n{lines}"
+    return f"Title: {job['title']}\nPlace: {where}\n{lines}"
 
 
 def cheap_plan(run):
@@ -188,12 +187,12 @@ def cheap_plan(run):
 
 
 def believed(run, job_id, row):
-    """Whether a drop of the cheap check holds: it shows words of this posting, and names no place nobody asked about,
+    """Whether a drop of the cheap check holds: it shows words of this posting, and names none of the person's places,
     no programming language, no plus and nothing the ad does not require."""
     if not quotes(row["quote"], evidence(run, job_id)):
         return False
     if row["kind"] == "place":
-        return job_id in run.state["unclear"]
+        return not places.scope(run.env).takes(row["quote"])
     if row["kind"] == "title":
         return True
     plain = jsenv.plain(row["quote"])

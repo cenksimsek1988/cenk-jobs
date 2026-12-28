@@ -12,7 +12,8 @@ Both end with exit 3 while something waits, and say what: tasks (each is <folder
 then next with --journal <its journal>. Else hand each task file to an agent. A task nobody can do gets the word null as
 its answer. Then the same call of next again, until exit 0: everything is in the records and the queue is printed.
 
-The steps: free rules, the texts nobody saved yet, cheap check, fit check, employer check, the form's page, its answers, the letter, the review.
+The steps: free rules, the texts nobody saved yet, cheap check, fit check, employer check, the form's page, its
+answers, the letter, the review.
 What a failed task was about is never lost: it waits for the next run.
 Example: screen.py start $RUN/screen --search $RUN/search.json
 --env <job-search.env> before the command names another settings file."""
@@ -71,7 +72,7 @@ class Run:
     records while a step reads or changes them. The state:
         stage    the number of the step it is at
         tasks    that step's tasks, null before it is planned
-        ids      the postings of the search file; unclear: those whose place nobody could tell
+        ids      the postings of the search file
         check    the employers to check in full, as asked; checked: every employer checked in this run; unchecked: those
                  whose check failed
         prepare  the listed fits the person wants all the same"""
@@ -216,7 +217,7 @@ def start(env, a):
     unknown = [i for i in a.prepare if ((store.read(env).jobs.get(i) or {}).get("prep") or {}).get("review") != "due"]
     if unknown:
         sys.exit(f"no fit that waits to be prepared: {', '.join(unknown)}")
-    state = {"stage": 0, "tasks": None, "ids": [], "unclear": [], "check": a.check, "checked": [],
+    state = {"stage": 0, "tasks": None, "ids": [], "check": a.check, "checked": [],
              "unchecked": [], "prepare": a.prepare}  # fmt: skip
     if a.search:
         state.update(found(env, a.search))
@@ -224,15 +225,14 @@ def start(env, a):
 
 
 def found(env, file):
-    """The postings of a search file, the new ones added to the records: the state's ids and unclear."""
+    """The postings of a search file, the new ones added to the records: the state's ids."""
     with open(file, encoding="utf-8-sig") as f:
         search = json.load(f)
     with store.edit(env) as rec:
         added, said = jobs.add_found(rec, search, os.path.basename(file))
         rows = [row for company in search["companies"] for row in company["jobs"] if row["id"] in rec.jobs]
     print("\n".join([*(line for line in said if line.startswith("left out")), f"{len(added)} new in the records"]))
-    unclear = [row["id"] for row in rows if row.get("place") == "unclear"]
-    return {"ids": [row["id"] for row in rows], "unclear": unclear}
+    return {"ids": [row["id"] for row in rows]}
 
 
 def go_on(env, a):

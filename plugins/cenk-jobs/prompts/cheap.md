@@ -7,8 +7,8 @@ Remote work is fine when the job hires in one of: {regions}
 Spoken languages: {spoken}
 
 DROP A POSTING ONLY FOR ONE OF THESE, and copy the words that show it:
-- place: only where the place line is marked [check the place]. Its lines put the job elsewhere: an office in another city, or remote only from countries that are not theirs. A list that is cut off ("+2 more"), or no word about the place, is no reason.
-- title: another profession, also when it holds one of the words above: sales, accounting, teaching, an artist, a buyer, a mechanical, civil or energy engineer. A software role for an unusual product (accounting, mining, law) stays.
+- place: its place or its lines put the job elsewhere: an office in another city, or remote only from countries that are not theirs ("Located in Poland, working remotely"). A list that is cut off ("+2 more"), or no word about the place, is no reason.
+- title: another profession or no job at all (an event, a course), also when it holds one of the words above: sales, accounting, teaching, an artist, a buyer, a mechanical, civil or energy engineer. A software role for an unusual product (accounting, mining, law) stays.
 - requirement: its lines plainly require something that cannot be learned on the way and is not above: a spoken language, a licence, a clearance, a citizenship, a degree in another field.
 
 NEVER A REASON: a programming language, framework, database or cloud; years or seniority; an industry; anything the ad calls a plus, optional or not required; the language the ad is written in.
