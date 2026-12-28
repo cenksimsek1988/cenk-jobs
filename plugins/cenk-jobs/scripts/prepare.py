@@ -25,6 +25,7 @@ import questions
 import settings
 import sift
 import store
+import stories
 import tasks
 import web
 from privacy import no_pay
@@ -252,6 +253,12 @@ def essays(prep):
 LETTER = obj(letter=str, drafts=[obj(question=str, answer=str)])
 
 
+def record_for(run, part, job_id):
+    """The part of the career record, and the story cards that match this ad."""
+    told = stories.for_ad(run.env, sift.ad(run, job_id))
+    return "\n\n".join([run.facts(part), *(f"STORY CARD {card}" for card in told)])
+
+
 def letter_plan(run):
     out, drafting = [], setting(run.env, "draft_answers") is True
     for job_id, prep in preps(run):
@@ -263,7 +270,7 @@ def letter_plan(run):
             continue
         gaps = [f"{gap['what']} (closest: {gap['closest']})" for gap in prep["gaps"] if gap["kind"] != "pay_below"]
         prompt = tasks.fill(
-            "letter", **slots(run, job_id), facts=run.facts("review" if asked else "letter"),
+            "letter", **slots(run, job_id), facts=record_for(run, "review" if asked else "letter", job_id),
             wanted="write it" if letter else 'none is wanted: answer ""',
             essays=tasks.quoted({job_id: "\n".join(asked)}) if asked else "none",
             gaps=no_pay("; ".join(gaps)) or "nothing", ad=tasks.quoted({job_id: sift.ad(run, job_id)}),
@@ -323,7 +330,8 @@ def review_plan(run):
         written = letter or any(a["answer"].startswith("draft: ") for a in prep["answers"])
         shown = [(a["question"], "[private]" if a.get("pay") else no_pay(a["answer"])) for a in prep["answers"]]
         prompt = tasks.fill(
-            "review", **slots(run, job_id), cv=prep["variant"], facts=run.facts("review"), letter=letter or "none",
+            "review", **slots(run, job_id), cv=prep["variant"], facts=record_for(run, "review", job_id),
+            letter=letter or "none",
             answers="\n".join(f"- {question}\n  {answer}" for question, answer in shown) or "none",
             ad=tasks.quoted({job_id: sift.ad(run, job_id)}),
             needs="; ".join(prep["needs"]) or "nothing",

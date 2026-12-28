@@ -401,6 +401,29 @@ def test_a_letter_is_written_where_the_form_takes_one(home, cli, search, job):
     assert prep["needs"][0] == "review: the start date" and "no PDF" in prep["needs"][1]
 
 
+def test_a_letter_draws_on_the_cards_its_ad_names(home, cli, search):
+    folder = home / "career-records" / "stories"
+    folder.mkdir()
+    card = "---\ntitle: {0}\ntopics: [{1}]\nuse: {2}\n---\n## Result\nDone (to fill: when).\n## Today\nLater.\n"
+    for title, topic, use in (
+        ("Cluster", "kubernetes", ""),
+        ("Talk", "kubernetes", "interview"),
+        ("Sea", "sailing", ""),
+    ):
+        (folder / f"{title}.md").write_text(card.format(title, topic, use), encoding="utf-8")
+    seen = {}
+
+    def keep(step, answer):
+        return lambda text, ids: seen.update({step: text}) or answer
+
+    answers = {step: keep(step, agents.DEFAULT[step]) for step in ("letter", "review")}
+    screening(home, cli, {**on_form(letter_field="yes"), **answers}, *search("J1"))
+    for text in seen["letter"], seen["review"]:
+        told = text.partition("STORY CARD ")[2]
+        assert told.startswith("# Cluster ()\nResult: Done.") and "Later" not in told
+        assert "# Talk" not in text and "# Sea" not in text
+
+
 # --- the run ---
 
 

@@ -206,9 +206,6 @@ def _made(env, kind, data, profile):
         return never_claims(data)
     if kind == "employer_decisions":
         return [chosen(d, fields("date text")) for d in data.get("decisions") or [] if d.get("scope") == "employer"]
-    if kind == "stories":
-        found = stories.index(env)
-        return ["read one with: career.py stories --topic <a must-have>,<another>", *found] if found else []
     if kind == "employment":
         return settled((profile.get("data") or {}).get("employment"))
     return profilelib.form_facts(profile)

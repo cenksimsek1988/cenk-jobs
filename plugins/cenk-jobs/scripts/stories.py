@@ -6,6 +6,7 @@ career-records/stories/<slug>.md:
     topics: [kafka, migration, leadership]
     when: 2021 - 2022
     sources: [R1, R2]
+    use: interview                       only on a card that no letter may tell
     ---
     ## Situation / ## Task / ## Action / ## Result / ## Today        Today: what the person would do today
 
@@ -43,7 +44,7 @@ def _card(file):
     listed = {k: [x for x in re.split(r"\s*,\s*", pairs.get(k, "").strip("[] ")) if x] for k in ("topics", "sources")}
     parts = re.split(r"(?m)^##[ \t]+(.+?)[ \t]*$", body)
     slug = os.path.splitext(os.path.basename(file))[0]
-    return {"slug": slug, "title": pairs.get("title", ""), "when": pairs.get("when", ""), **listed,
+    return {"slug": slug, **{key: pairs.get(key, "") for key in ("title", "when", "use")}, **listed,
             "sections": {name: said.strip() for name, said in zip(parts[1::2], parts[2::2], strict=True)}}  # fmt: skip
 
 
@@ -80,6 +81,18 @@ def matching(env, topics):
     """The cards of any of these topics, by whole words: "kafka" finds a card of "kafka streams"."""
     wanted = [_words(t) for t in topics if _words(t)]
     return [c for c in cards(env) if any(f" {w} " in f" {_words(t)} " for w in wanted for t in c["topics"])]
+
+
+def for_ad(env, ad, most=3):
+    """The cards a letter for this ad may draw on, as text: the ones with the most topics in the ad's own words, without
+    what the person would do today and what they still have to fill in, "(to fill: the year)"."""
+    words, scored = f" {_words(ad)} ", []
+    for card in cards(env):
+        named = sum(f" {_words(topic)} " in words for topic in card["topics"])
+        if named and card["use"] != "interview":
+            card["sections"].pop("Today", None)
+            scored.append((-named, card["slug"], re.sub(r" ?\(to fill\b[^)]*\)", "", shown(env, card))))
+    return [text for *_, text in sorted(scored)[:most]]
 
 
 def _words(text):

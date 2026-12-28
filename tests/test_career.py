@@ -142,8 +142,8 @@ def test_a_citys_pay_is_kept_under_any_spelling(cli):
 # --- the story cards ---
 
 
-def test_a_letter_reads_the_matching_card_without_its_sources(cli, story):
-    assert "kafka: Moved payments to Kafka" in cli("career.py", "part", "letter")
+def test_a_topic_finds_its_card_without_the_sources(cli, story):
+    assert "kafka: Moved payments to Kafka" in cli("career.py", "stories")
     said = cli("career.py", "stories", "--topic", "Kafka,cobol")
     assert "None lost since." in said and "payments-core" not in said and "3f2a9bc" not in said and "R1" not in said
     assert "None lost" not in cli("career.py", "stories", "--topic", "cobol")

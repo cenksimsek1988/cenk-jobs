@@ -47,7 +47,7 @@
    "skills{rule,levels{level,items},not_known{items},statistics{text},kept_off}",
    "cv_rules{kind,text}"
   ],
-  "also": ["never_claim", "employment", "stories"]
+  "also": ["never_claim", "employment"]
  },
  "review": {"budget": 40000, "of": ["letter", "form"]}
 }
