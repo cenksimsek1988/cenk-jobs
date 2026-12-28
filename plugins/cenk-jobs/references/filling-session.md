@@ -116,5 +116,5 @@ does the steps below. What an applier does on the page is in `filling-applier.md
   that takes it over; say so, do not look for the tab.
 - Tabs: the opener closes a tab as soon as its own work ends (0.116.0): a confirmation tab right after its Submit;
   a held tab passes to the session when its applier returns, and the session closes it once its to-do is gone. The end
-  step only checks (`run.py tabs`; `chrome.md`, "Tabs": held tabs named with their link, strays named); a tab group that
+  step only checks (`chrome.md`, "Tabs": held tabs named with their link, strays named); a tab group that
   holds filled forms is never closed.

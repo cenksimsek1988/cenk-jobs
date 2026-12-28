@@ -225,9 +225,9 @@ def render(env, out_dir, now, given_calendar):
     events, cal_line = calendar_events(env, given_calendar)
     # 0.101.0: the export checks steps against the calendar it was given, never the kept snapshot: an event whose id a
     # step recorded after it was kept is not in it (false "calendar: no event for ..." lines before).
-    import variants
+    import runlog
     # This render ends finish's "behind" problem; the run may have ended by now (force).
-    variants.note(env, "pages", "", key="pages", force=True)
+    runlog.note(env, "pages", "", key="pages", force=True)
     files, checks, summary = ed.build(env, now, given_calendar, log=True)
     broken = next((line for line in checks if line.startswith("the records' view failed")), "")
     if broken:  # a page with no applications is never published over a good one

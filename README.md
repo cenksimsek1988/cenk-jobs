@@ -42,7 +42,7 @@ choose another. The profile is a plain JSON file: Google stores it, and whoever 
   these first: on the first run Claude lists what is missing and installs it from the official source, unless you
   say no.
 - Connectors in Claude: **Gmail** and **Google Calendar** (claude.ai > Settings > Connectors).
-- The plugin: this GitHub repository, or its file **cenk-jobs.plugin** for an upload in the Claude desktop app.
+- The plugin: this GitHub repository.
 
 ## Install
 
@@ -65,9 +65,6 @@ open the **Code** tab and type:
 The first line adds the `cenk` catalog, which holds the base plugin cenk-base that cenk-jobs installs with it.
 
 - For a clone, give its folder instead of the address: your edits then load at the next session, with no new version.
-
-**Way 3, from the single file**: drop **cenk-jobs.plugin** into a chat in the Claude desktop app and press install on
-its preview. A new version is a new file to drop in again.
 
 Write the addresses with `https://`: the short form `owner/name` clones over SSH when a GitHub SSH key is found, and
 an install from `/plugin` does not fall back to HTTPS. Install one way only: to switch, first uninstall the other copy,
@@ -118,7 +115,7 @@ anything is sent.
 
 - It applies only with true facts from your record, and asks before anything it doesn't know.
 - It never creates accounts, types passwords, verification codes or ID numbers, solves CAPTCHAs, or sends an email
-  or message without your go-ahead. Setup asks each cost choice with its token cost (letters, employer check, applying, which fits, what
+  or message without your go-ahead. Setup asks each cost choice (letters, employer check, applying, which fits, what
   waits for you), kept in `job-search.env`: change one by saying so.
 - It ticks the consent a form needs to send your application only when you said yes to that (`consent.required_to_apply`);
   optional consents (talent pools, marketing) stay off.
@@ -146,7 +143,7 @@ you asked for. `profilelib.py list` shows them all; `profilelib.py full --common
 
 In `job-search.env`, `CHROME_PROFILE` names the Chrome profile your job search uses, when you have more than one.
 `PREP_ONLY_FROM` keeps a reserve of your Claude plan's weekly limit for interviews: from that percent of the week's use
-(90 when not set), search, screening, applying and tuning stop, and only interview preparation goes on. Change it by
+(90 when not set), search, screening and applying stop, and only interview preparation goes on. Change it by
 saying so (`PREP_ONLY_FROM=85`, or `off`); "go on anyway" lets one run go on.
 
 ## Employer rules
@@ -166,30 +163,10 @@ rules for a category (its notes) get a second check on each finding there.
 - What **employee reviews** say about an employer (rating, number of reviews, repeated complaints, source, date) is
   kept in your records, so Claude looks it up once. It never decides anything.
 
-## Usage reports (only with your yes)
-
-On the first run Claude asks whether it may prepare a weekly usage report for the plugin's developer. It holds no
-name, contact, CV, pay or address. It has:
-- how many applications you sent each week, the hiring steps they reached and the first "yes" answers;
-- which job sites and steps worked;
-- the employers checked, with each category's finding and what employee reviews say (rating, number of reviews,
-  complaint topics, source).
-
-Claude shows you each report and puts it in a Gmail draft to `cenk.plugins.reports@gmail.com`, an address only for
-these reports; you send it yourself. Privacy: a report lists, per application, the employer, the role, the dates and
-the hiring steps reached, and the findings and employee reviews of the employers checked; never your name, contact
-details, CV, letters, pay or address. Say "no" and nothing is prepared; you can change your answer at any time.
-
-**Token use, if you want to help make the plugin cheaper:** `python -I S/token_report.py --json tokens.json` counts,
-on your computer only, how many tokens each run and each kind of agent used (numbers only: no text, no names) and
-sends nothing. To share them, attach `tokens.json` to an email to the address above, or paste its numbers into an
-issue on GitHub.
-
 ## Updates
 
 Way 1: type `/plugin marketplace update cenk`, then `/reload-plugins` (or start a new session).
 Way 2: the same with `cenk-jobs`; an install from a clone's folder needs no update.
-Way 3: drop the newer **cenk-jobs.plugin** in again.
 
 Upgrading from this repository's old catalog `cenk` (before 0.4.1) or a Google Drive install (marketplace folder
 `cenk-jobs-plugin`): `/plugin marketplace remove cenk`, then install one way above. From the first version (plugin `job-search`, marketplace `cenk-job-search`):
@@ -204,11 +181,7 @@ plugins/cenk-jobs/RULES.md               the router every skill reads first, wit
 plugins/cenk-jobs/RULES/                 the parts of the rules, by audience
 plugins/cenk-jobs/agents/                one short tool list and model per workflow stage
 plugins/cenk-jobs/skills/<name>/SKILL.md setup, coordinate, search, plan, apply, prepare, cheat-sheet, schedule, write
-plugins/cenk-jobs/scripts/               check_setup, init_career_folder, build_cv, make_letter_pdf, track,
-                                         logins, build_app_folders, fetch_jd, export_dashboard, jsenv (reads
-                                         job-search.env), trackerlib (shared tracker reading), employer and
-                                         employerlib (employer rules and checks), usage (usage log and report),
-                                         profilelib (your profile), move_to_profile (moves your facts there once)
+plugins/cenk-jobs/scripts/               the work a model is not needed for: records, search, pages, CV and letter files
 plugins/cenk-jobs/workflows/             screen-and-prepare.js: screens new employers under your own employer
                                          rules (one check per category) and prepares the cleared jobs
 plugins/cenk-jobs/templates/             job-search.env.template, employer-rules.json (the default rules), an
@@ -224,31 +197,7 @@ Optional keys for such older records: `TRACKER_SETTINGS` (CV nicknames in notes,
 sent before the current ones). `build_app_folders.py` never deletes anything you or Claude wrote: when a job moves on,
 its files move with it.
 
-```
-Main commands (S = this skill's scripts folder, run from your job-search folder or with --env <job-search.env>):
-  python -I S/check_setup.py                         health check (read-only)
-  python -I S/track.py set <id> <status> "<note>" [cv=<path> letter=<path>|none]
-  python -I S/track.py show|brief|list|summary ...   read the tracker
-  python -I S/build_app_folders.py                   rebuild the applications folders
-  python -I S/fetch_jd.py <id> [...]                 save the full posting as job-description.md
-  python -I S/make_letter_pdf.py --company .. --role .. --body .. --variant "<CV variant>"
-  python -I S/build_cv.py [--no-photo]               build the CV PDFs
-  python -I S/export_dashboard.py <out dir>          the dashboard's files, then what disagrees with the records
-  python -I S/export_dashboard.py --check            only those "check:" lines; writes nothing
-  python -I S/sessions.py show                       your open sessions, in the order to answer them
-  python -I S/searches.py due                        the saved searches due today
-  python -I S/collect_postings.py --add              new postings from the searches a script can read
-  python -I S/token_report.py                        tokens per run and per agent kind (numbers only)
-  python -I S/track.py sync <journal.jsonl> [...]    merge a screen-and-prepare run into the tracker
-  python -I S/employer.py check "<name>" [...]       what is known about an employer, and the verdict by your rules
-  python -I S/employer.py decide "<name>" <exclude|allow> [<category>]
-  python -I S/run.py limit <session id> <percent>|none [go-on]   may this run still search and apply this week
-  python -I S/usage.py log <step> <ok|failed|stopped> ["<note>"]
-  python -I S/usage.py due | report | mark-drafted   the weekly usage report (only with USAGE_SHARING=yes)
-  python -I S/usage.py stats                         jobs turned down by your employer rules (for you; sends nothing)
-  python -I S/profilelib.py home | path | get [<topic>] <key> | list [<topic>] | set <key> <value|-> [--old <value>] [--yes] [--common|--here] | erase <key> [--yes] [--common|--here] | full [--off] [--yes] [--common|--here] | create [<folder>] | pin <folder> --yes
-  python -I S/move_to_profile.py [--apply [--confirm <key>] | --remove-old]   once: your facts into the profile
-```
+Every script says what it does with `--help`. Example: `python -I plugins/cenk-jobs/scripts/track.py --help`.
 
 ## Licence
 

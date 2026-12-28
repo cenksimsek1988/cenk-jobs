@@ -466,14 +466,6 @@ def swapped(row, both=False):
     return row
 
 
-def history_note(stored_row):
-    """The note of a stored history row: its note, or, when it holds both note and outcome, its outcome (the form's
-    names are kept for such a row). Example: {"outcome": "the note", "note": "a second text"} -> "the note"."""
-    if not isinstance(stored_row, dict):
-        return None
-    return stored_row.get("outcome") if "outcome" in stored_row and "note" in stored_row else stored_row.get("note")
-
-
 def _history(value):
     return [swapped(copy.deepcopy(h)) for h in value] if isinstance(value, list) else copy.deepcopy(value)
 
@@ -658,44 +650,6 @@ def added_codes(job, variants):
         out[key] = trackerlib.platform_key(text) if key == "platform_key" else trackerlib.mode_key(text) \
             if key == "mode_key" else trackerlib.cv_variant(text, variants)
     return out
-
-
-def key_report(st_old):
-    """[(part, key, place, count)] of every key an old-layout store holds, sorted, as convert places it: part job (a
-    job's keys in the {companies} form: a {jobs} row's note is its outcome there, its company the employer), company
-    (a company's own keys), tracker (the file's top keys), pipeline (an entry's keys; the file's "_" lines); place:
-    row, prep (the prep file's prep), job (the prep file's job part), employer, employers (jobs.json's employers
-    part), process, top (jobs.json's top), not carried (PIPELINE's "_" lines: in its .bak only), none (no place:
-    convert refuses it). Key names and counts only, never a value."""
-    counts = collections.Counter()
-    tracker = st_old.tracker()
-    shape = st_old.company_shape
-    for key in tracker:
-        counts[("tracker", key, "top" if key in (("companies", "_about") if shape else ("jobs", "_about"))
-                else "none")] += 1
-    if shape:
-        path = recordlib.path(st_old.env, "tracker")
-        for company in tracker.get("companies") or []:
-            if isinstance(company, dict):
-                full = trackerlib.expand_company(path, company)
-                for key in full:
-                    if key not in ("name", "jobs", trackerlib.DETAILS):
-                        counts[("company", key, "employers")] += 1
-    for _, row in st_old.pairs("all"):
-        job = {k: v for k, v in st_old.full(row).items() if k != trackerlib.DETAILS}
-        if not shape:
-            job = swapped(job, both=True)
-        for key in job:
-            place = "employer" if not shape and key == "company" else "prep" if key == "prep" else \
-                "row" if key in PLACED else "job"
-            counts[("job", key, place)] += 1
-    for key, entry in (st_old.pipeline("all") or {}).items():
-        if key.startswith("_"):
-            counts[("pipeline", key, "not carried")] += 1
-            continue
-        for part in entry if isinstance(entry, dict) else []:  # an entry that is no object: convert's own refusal
-            counts[("pipeline", part, "process" if part in ENTRY_KEYS else "none")] += 1
-    return sorted((part, key, place, n) for (part, key, place), n in counts.items())
 
 
 def convert(st_old, target, codes=None):

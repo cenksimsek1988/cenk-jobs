@@ -55,7 +55,7 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   Example: Acme Cloud holds its own held; `decide Acme allow --group` leaves it excluded; `decide "Acme Cloud" allow`
   lifts it.
 - **A held exclusion** (`held` in the entry): an exclusion no check carries, a screen's on the master record or the
-  part of the tracker's exclude the records do not carry (`employer.py one-verdict`). It stands until the person
+  part of the tracker's exclude the records do not carry. It stands until the person
   allows the employer as a whole, or every category it names (none named: only the whole allow), and never goes into
   a report that leaves the folder. Example: `check Acme`: `"reasons": ["held: exclude from the screen of
   2026-12-05"]`; `decide Acme allow defence` keeps it, `decide Acme allow` lifts it. A held of verdict `discuss`
@@ -93,16 +93,11 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
 - **Records, top-down:** `names.json` (every lookup key of every saved name and alias, one entry each) refers to the
   summary `EMPLOYER_CHECKS` (verdict, decisions, a held exclusion, a status per category, links), which refers to
   files per employer and scope in `EMPLOYERS_DIR/<name>/`: `checks.json`, `environment.json`, `history.json`. A
-  question about ties opens only `checks.json`. Only `employerlib.py` knows this; `employer.py split --apply` moves an
-  older file into it.
+  question about ties opens only `checks.json`. Only `employerlib.py` knows this.
 - A category not checked stays "unknown"; never write "clear" without having looked.
 - Record every finding as found, direct, indirect or undecided, whatever the person decides: a decision never turns a
   finding into "clear", and never changes its category or level. Decisions, settings and `own_level` stay
-  in the person's own files. `employer.py outgoing [--since <date>]` writes them alone as
-  a file the developer merges (`employer.py merge <file>`): every flagged, sourced finding with a settled level, quick
-  ones included, masked as the usage report is (one whose source link holds private text, or of
-  an employer named after the person, stays home). Example: `outgoing --since 2026-11-01` -> `12 employers, 15
-  findings (defence 6, israel 9), 6 from a quick check`.
+  in the person's own files.
 - A finding of the quick check alone (`excl-quick:`, at most 2 searches) is saved with `"quick": true` (`track.py
   sync`; by hand `employer.py record ... --quick`) and shown as "from a quick check" on the shared list. In the
   records a full screen's check of that category replaces it (the same finding keeps its second check); on the shared
@@ -120,11 +115,3 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   employer's own site (example: `careers@` on its FAQ page), else the privacy contact on the posting; check each on
   its page, never guess an address. An employer kept only for practice, or one that already rejected the person,
   gets none.
-
-## One verdict (0.85.0)
-
-- After `employer.py one-verdict --apply` (`references/migrate.md`) a company's verdict is the records' alone, which
-  `track.py` and the folders read too. One it listed keeps its word until the person's `employer.py decide` settles
-  it: a whole decision always; a category one an allow, clear or discuss, or an exclude whose own cause it lifts,
-  never a `verifying`. A listed `override` is never settled (a whole exclude typed on it excludes at once by the
-  records; its keys wait): the override out of TRACKER_SETTINGS, one `track.py sync`, then decide.

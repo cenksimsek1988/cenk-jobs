@@ -23,15 +23,10 @@ Read by the coordinator (/cenk-jobs:coordinate) at the line that names a heading
 
 ## A fresh coordinator
 
-- A fresh coordinator is the person's choice: the `context:` line of `run.py turn` (`cost.py context`) says "hand
-  off" (its context is over `COORDINATOR_CONTEXT`, 200k by default; by size alone since 0.94.0) with its cost, a
-  call's W now and in the same session while fresh: one line at the end of that turn's answer, then go on as
-  usual. Example: `context: 245k since 2026-11-23: hand off (30k W a call; fresh 14k)` becomes "This coordinator
-  holds 245k tokens since 23 Nov: each call costs about 30k W, a fresh one about 14k. Hand off?" A line with no
-  cost (the transcript gave none) is asked without it. `context: no coordinator transcript`: no session of this
-  folder has the title yet (/cenk-jobs:coordinate, "First: the main folder and the title").
+- A fresh coordinator is the person's choice: when this one's context is large, one line at the end of a turn's answer
+  offers it.
 - Asked once a day; never start one alone. Example: a one-line answer is no reason for a fresh coordinator: the
-  person keeps a coordinator until they open a new one. Today's run (`usage.py run-due` says "due") needs none
+  person keeps a coordinator until they open a new one. Today's run (`runlog.py run-due` says "due") needs none
   either: this coordinator runs it (/cenk-jobs:coordinate, "The coordinator session").
 - On the person's yes: `records.py state --write` (the hand-off, from the records), `sessions.py unlock`, start a
   fresh session in the main folder whose brief holds the person's request, so it runs at once ("Run
@@ -93,10 +88,3 @@ After `records.py apply <file> --session <its own id>`, by printed line:
   one `Draft:` line per email draft (its to-do; with no thread named, `search_threads` with
   `in:sent to:<recipient> after:<the draft's date>`), `Weak answers:` lines (the study notes).
 - `already applied`: nothing is left to record.
-
-## The usage report
-
-The `usage report:` word of `run.py finish` (`usage.py due`), after the run's report: "ask" asks the usage-report
-question once; "due" shows the person the report text and, on their yes, drafts the email (they send it) with
-the report file attached (the `Report file:` line; a mail tool that takes no file: `usage.py report
---print-json`, whose text holds the JSON), then `usage.py mark-drafted`.

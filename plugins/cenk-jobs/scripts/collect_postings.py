@@ -192,9 +192,9 @@ from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
 from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, postings_dir  # noqa: E402
 from fetch_jd import save_form, to_text  # noqa: E402
 import recordlib  # noqa: E402
-import variants  # noqa: E402
+import runlog  # noqa: E402
 import vectors  # noqa: E402
-from variants import runs, usage_rows  # noqa: E402
+from runlog import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
 import web  # noqa: E402
 
@@ -1042,7 +1042,7 @@ def no_page_titles(rows_read):
     page; the rest are one problem row, every search id named. Outside a run nothing is counted or logged."""
     begun = ""
     try:
-        started = variants.open_run(variants.usage_rows(ENV)[1])
+        started = runlog.open_run(runlog.usage_rows(ENV)[1])
         begun = str(started.get("time") or "") if started else ""
     except (OSError, ValueError) as fault:
         print(f"the usage log not read ({type(fault).__name__}): no Remote Rocketship title counted in this run",
@@ -1769,10 +1769,10 @@ def refused(row, refusals):
 
 
 def note_problem(what, do, key=""):
-    """A problem of the open run (variants.note, step "search"), with its fix (0.88.0: every row has one); none
+    """A problem of the open run (runlog.note, step "search"), with its fix (0.88.0: every row has one); none
     outside a run, and a log that cannot take it is one stderr line, never a stop."""
     if "ENV" in globals():  # set once the env file is read
-        variants.note(ENV, "search", what, do, key=key)
+        runlog.note(ENV, "search", what, do, key=key)
 
 
 def job_id(url):
@@ -2012,7 +2012,7 @@ def collect():
         print(f"the engineering-discipline title rule is off this run: {problem}")
         software = False
     if vectors.gate_on(ENV):
-        VECTORS[0] = vectors.judge(ENV, jobstore.open(ENV), "titles")
+        VECTORS[0] = vectors.judge(ENV, jobstore.open(ENV))
     # ROW_TERMS=filter: every row's terms stay its title filter (0.48.0; seen 23 Nov: rows tuned with their terms as
     # filters got 93 more fit checks a week and no more high fits when their terms only searched).
     row_terms = (ENV.get("ROW_TERMS") or "").strip().lower()

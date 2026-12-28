@@ -44,7 +44,7 @@ PROFILE_KEYS = ("person", "private", "contacts")  # the profile's own: never a p
 # These three print the record as stored while the person has no file of their own: their output before 0.61.0.
 OLD_PARTS = ("screen", "fit", "facts")
 # career_view.py's own words: no part's name
-COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence", "migrate", "learn")
+COMMANDS = ("sizes", "get", "answer", "set", "cvs", "pay", "scope", "check", "evidence", "learn")
 TOP = ("version", "drop_keys", "drop_key_patterns", "parts")
 SET_2 = "schema 2"  # a parts file's set of parts for a record at schema 2, shaped as "parts"
 SCHEMAS = (1, 2)  # the shapes of the master record this plugin reads
@@ -667,7 +667,6 @@ def size_line(name, size, budget):
 # --- career learnings (0.95.0): a career fact with no key of its own, {date, source, fact} in "learnings" -----------
 LEARNINGS = "learnings"
 LEARNING_MAX = 200  # characters of one fact: one line a fact, never narrative
-LEARNING_KEYS = ("date", "source", "fact")
 # A pay figure stays out of the record's learnings (RULES.md, "Honesty and what Claude never does"): a pay word, or
 # an amount next to a currency sign or code. Never "net" (.NET) or "pay" (payments).
 PAY_WORDS = re.compile(r"(?i)\b(salary|salaries|wage|wages|compensation|RAL)\b")
@@ -713,7 +712,3 @@ def add_learning(rec, fact, source, today=None):
     held.append({"date": today or datetime.date.today().isoformat(), "source": source, "fact": fact})
     return "ok"
 
-
-def is_learning(item):
-    """An item of today's learnings shape, {date, source, fact} (the schema 1-to-2 migration keeps these)."""
-    return isinstance(item, dict) and isinstance(item.get("fact"), str) and set(item) <= set(LEARNING_KEYS)

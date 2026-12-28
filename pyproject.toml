@@ -1,10 +1,10 @@
 [tool.pytest.ini_options]
-testpaths = ["tests/new"]
+testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-# The old tests and release.py go next; each part of the plugin joins when it is rewritten.
-include = ["tests/new/**/*.py"]
+# Each part of the plugin joins when it is rewritten.
+include = ["tests/**/*.py"]
 line-length = 120
 target-version = "py311"
 

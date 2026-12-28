@@ -8,8 +8,8 @@ judge, a finding to record, a decision (one verdict too) or a withdrawal: `RULES
 
 - **A new employer, cheapest first:** the list (`employer.py check "<name>"`), then the free public-data lookup
   (`employer_lookup.py`: founding, headquarters, owners, industry; no model; cached), then, where it cannot decide,
-  the cheap check (the `checker` agent, at most 2 web searches; cached in the records). Whether the fit check or the
-  cheap check runs first is the person's own numbers' choice (`variants.py order`). Example: Acme Arms AG, an arms
+  the cheap check (the `checker` agent, at most 2 web searches; cached in the records). The cheap check runs
+  before the fit check. Example: Acme Arms AG, an arms
   maker, with a note that excludes Western arms producers: the lookup finds the industry, the cheap check applies
   the note and excludes it.
 - `employer.py check "<name>"` shows what the person's earlier checks know, the verdict, and `research`: published facts the
@@ -56,21 +56,6 @@ judge, a finding to record, a decision (one verdict too) or a withdrawal: `RULES
   are up to 6 topics of a few words that reviews repeat; never review text, never a person's name. Details go in the
   job's `notes.md`.
 
-## Shared list updates
-
-`EMPLOYERS_DIR/shared-seen.json` keeps a fingerprint per employer and category of the shared list the person last
-took in (example: `"defence": "flagged direct 1a2b3c4d5e6f"`). Each run, in this order: `employer.py shared-update`
-(a dry run; nothing to do while the plugin's list is the same), each `ask` item's `question` to the Questions page
-(`questions.py add decision`, with its employer, category, fact and source), then `employer.py shared-update
---apply`, so a stopped run loses no question. The first time `--apply` only saves the fingerprints. An employer the
-person never gave an opinion on follows the new version: the new check replaces their own one in that category, a
-retraction too (flagged to clear), the old one goes to the history, and each `updated` item is one line in the run
-report. An employer with their `opinion` (a decision, or a finding they stated: `employer.py record ... --person`)
-gets one question for all its changed categories; a change their record holds, or with its level unchanged, needs
-none; changes judged together that keep it excluded are `updated` items; a finding they stated is always asked. Then
-`recheck-running`.
-Example: "Shared list update for Acme Corp: Defence industry: flagged indirect -> flagged direct. Your setting: allow
-since 2026-11-10. Allow, or exclude?"
 
 ## Running applications
 

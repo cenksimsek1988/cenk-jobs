@@ -27,7 +27,6 @@ one problem row of the run (step cascade).
 The run report's line (line): "cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6 (2 high)".
 """
 import datetime
-import glob
 import html
 import json
 import os
@@ -376,20 +375,20 @@ def log_stage(env, stage, n_in, counts, samples, tokens=None, more=None, waits=0
     """The stage's row in the usage log, only while a run is open (once a stage a run: a second is not written), and
     the problem row of a stage a to d that drops more than SHARE of more than MANY postings for one reason. Returns
     the row, or None when no run is open or the stage has its row already."""
-    import variants
-    rows = variants.usage_rows(env)[1]
-    start = variants.open_run(rows)
+    import runlog
+    rows = runlog.usage_rows(env)[1]
+    start = runlog.open_run(rows)
     if start is None or stage_rows(rows, start.get("time")).get(stage):
         return None
     row = dict({"time": datetime.datetime.now().replace(microsecond=0).isoformat(), "run": start.get("time")},
                **stage_row(stage, n_in, counts, samples, tokens, more, waits))
     if start.get("session"):
         row["session"] = start["session"]
-    variants.append_row(env, row)
+    runlog.append_row(env, row)
     top = max(counts, key=lambda r: (counts[r], r), default="")
     if stage in PROBLEM_STAGES and n_in > MANY and top and counts[top] > SHARE * n_in:
         shown = "; ".join(f"{i} {t[:40]}" for i, t in samples.get(top, [])[:EXAMPLES])
-        variants.note(env, "cascade", f"stage {stage} dropped {counts[top]} of {n_in} for one reason: {top} "
+        runlog.note(env, "cascade", f"stage {stage} dropped {counts[top]} of {n_in} for one reason: {top} "
                       f"(examples: {shown})", f"check the {stage} rule's reason on these examples",
                       key=f"cascade: {stage} {top}")
     return row
@@ -424,60 +423,5 @@ def line(by_stage):
 
 def run_line(env, run_start):
     """line() of the run started at run_start, from the usage log."""
-    import variants
-    return line(stage_rows(variants.usage_rows(env)[1], run_start))
-
-
-def tokens_since(env, since, session=""):
-    """{stage: W} of the model stages' agents (KINDS) whose messages are from since on (a run's start, local time),
-    as token_report.py weighs them; {} when the transcripts folder is not there. session: the run's session id (its
-    transcript's name), whose agents alone count (0.101.0: another session's fitters were counted too); without it
-    every session's. Example: <projects_dir>/<session>/subagents/agent-1.meta.json."""
-    import token_report as tr
-    folder = tr.projects_dir(env)
-    of_kind = {kind: stage for stage, kind in KINDS.items()}
-    try:
-        start = datetime.datetime.fromisoformat(str(since)[:19])
-    except ValueError:
-        return {}
-    out = {}
-    for meta in glob.glob(os.path.join(folder, "*", "subagents", "**", "agent-*.meta.json"), recursive=True) \
-            if os.path.isdir(folder) else []:
-        if session and os.path.relpath(meta, folder).split(os.sep)[0] != session:
-            continue
-        try:
-            with open(meta, encoding="utf-8-sig") as fh:
-                stage = of_kind.get(json.load(fh).get("agentType"))
-            if stage:
-                for t, model, usage in tr.messages(meta[:-10] + ".jsonl"):
-                    when = tr.local(t) if t else None
-                    if when and when >= start:
-                        out[stage] = out.get(stage, 0) + tr.weight(usage, model)
-        except (OSError, ValueError):
-            continue
-    return {k: round(v) for k, v in out.items()}
-
-
-def log_workflow(env, stages, session=""):
-    """The model stages' rows (b-model, c-model, d, e) of a workflow's counts (its cascade part: {stage: {in, dropped:
-    {reason: n}, examples: {reason: [[id, title], ...]}, high, waiting}}), with each stage's tokens since the run's
-    start (session: that session's agents alone, tokens_since). Returns the stages logged."""
-    import variants
-    start = variants.open_run(variants.usage_rows(env)[1])
-    if start is None or not isinstance(stages, dict):
-        return []
-    tokens = tokens_since(env, start.get("time"), session)
-    done = []
-    for stage in STAGES[3:]:
-        part = stages.get(stage)
-        if not isinstance(part, dict) or not isinstance(part.get("in"), int):
-            continue
-        counts = {str(k): v for k, v in (part.get("dropped") or {}).items() if isinstance(v, int) and v > 0}
-        samples = {str(k): [(str(x[0]), str(x[1])) for x in v if isinstance(x, list) and len(x) == 2]
-                   for k, v in (part.get("examples") or {}).items() if isinstance(v, list)}
-        keys = ("high", "waiting") if stage == "e" else ("reused",) if stage == "d" else ()
-        more = {k: part[k] for k in keys if isinstance(part.get(k), int)}
-        tok = tokens.get(stage, 0) if stage in KINDS else None
-        if log_stage(env, stage, part["in"], counts, samples, tok, more):
-            done.append(stage)
-    return done
+    import runlog
+    return line(stage_rows(runlog.usage_rows(env)[1], run_start))

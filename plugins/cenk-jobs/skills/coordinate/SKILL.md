@@ -49,10 +49,8 @@ not the person's (a cloud session, no Chrome, no Workflow tool): read `../../ref
 2. The handoff check (above).
 3. Gmail, then the LinkedIn messages (`/cenk-jobs:prepare`, "Mail and calendar"; with a Mail session, its
    digest's `draft` tasks): first, never dropped for other work. Example: a day of applying still reads the day's rejections and invitations first.
-4. `run.py checks <own id>`, one call: the shared-list update's dry run, `check_setup.py --needs` and
-   `check_setup.py`, of each only the lines that need action. Each `ask` line's question to the Questions page
-   (`questions.py add decision`), then `employer.py shared-update --apply` when a `shared list:` line
-   names it; each `updated` line one line of the report (RULES/employers.md, "Shared list updates").
+4. `run.py checks <own id>`, one call: `check_setup.py --needs` and `check_setup.py`, of each only the lines that need
+   action.
 5. Its `needs:` lines (`check_setup.py --needs`): a program or connector the run cannot go on without, asked at
    once. Its `sign in to` lines wait for the sign-in round, its other lines for the last list (RULES.md, "Apply
    order"). Example: "needs: sign in to Workday · Acme: 2 planned" comes after the applications that need
@@ -75,14 +73,13 @@ not the person's (a cloud session, no Chrome, no Workflow tool): read `../../ref
     "Small cases").
 11. `run.py finish <own id> ok|failed|stopped`, one call, after the run's last record write: it logs the end,
     writes the hand-off, frees the lock (one left holds the next coordinator 30 minutes), prints the `problems:`
-    and the `usage.py due` word ("Ending"). "Run finished at 21:40.", then the report's last line: its `tokens:`
-    line (after the end row, so the run is in its own report), its `cascade:` line (RULES.md, "The fit check") and
-    each `counted:` line. Its last: `hand-off written; lock freed; usage report: not due`. Exit 1: `lock not held`
+    ("Ending"). "Run finished at 21:40.", then the report's last line: its
+    `cascade:` line (RULES.md, "The fit check"). Its last: `hand-off written; lock freed`. Exit 1: `lock not held`
     (another coordinator took it meanwhile): the end row is logged, no hand-off, the lock theirs: say so; or
     `FAILED pages:` (0.101.0: the dashboard is behind its records, the mail check included): refresh both pages now
     and name it in the report's Problems.
 
-`run.py` logs its own steps; each other step: `usage.py log <step> <ok|failed|stopped> "<note>"` (the dashboard
+`run.py` logs its own steps; each other step: `runlog.py log <step> <ok|failed|stopped> "<note>"` (the dashboard
 header reads these rows). A `FAILED <script> <step>: <line>` line of `run.py`: that script failed or hit its limit
 (`timed out after 300 s`), the others ran; a logged problem: run it alone, fix it.
 A step that fails, is skipped, cut short, retried or done another way, a tool that does not answer:
@@ -107,11 +104,10 @@ waits" why="a scheduled run" job=J7`.
   Italy, so "resident in Spain: Yes" stays.
 - A turn the person's message started begins with `run.py turn <own id>`, one call, never inside a run nor in
   the turn that starts one: at most five lines, then the day's new `check:` lines (RULES/run.md, "Dashboard").
-  It only reads: it takes no lock and logs no row. Example: `run: not due: today's run is at 19:00`, `context:
-  140k since 2026-11-29: keep`, `pages: current`, `checks: 2 new, 9 unchanged`. A `handoffs: N waiting` line (a
+  It only reads: it takes no lock and logs no row. Example: `run: not due: today's run is at 19:00`, `pages: current`, `checks: 2 new, 9 unchanged`. A `handoffs: N waiting` line (a
   report the coordinator did not accept, 0.99.0): the handoff check records them in this turn.
 - At each turn on a search day: the `run:` line of `run.py turn`; in a turn `run.py turn` did not start (a message
-  from another session, a trigger): `usage.py run-due`. "due" (example: the scheduled run did not start): this
+  from another session, a trigger): `runlog.py run-due`. "due" (example: the scheduled run did not start): this
   session runs today's run itself, at once (0.101.0: the scheduled task's text only wakes this session, so a fresh
   session with it would only message back).
 - An apply session is never started from an automated turn (a message from another session or a trigger): it is
@@ -139,10 +135,6 @@ waits" why="a scheduled run" job=J7`.
   category, the dashboard and the Questions page (a refresh session, below, writes only the pages) are the
   coordinator's alone: sub-sessions report, the coordinator records. Why: the files sync through Google Drive, and
   two sessions writing one file lose each other's changes.
-- The person asks to move the records to the new layout (`migrate_records.py`): read `../../references/migrate.md`.
-- The person asks to move jobs.json to version 2 (`normalize_records.py`) or the employer checks to their one home
-  (`employer.py checks-home`), or to read one job's record or a status from the files themselves: read
-  `../../references/layout-v2.md`.
 - Never changes the plugin and never starts a session in its repository (RULES.md, "The plugin's own files"). When
   a lesson comes (its own or a sub-session's), and at a coordinator's start when `plugin-lessons.md` holds lines
   marked `(not sent)`: read `../../references/coordinator-cases.md`, "The lesson route". A setting choice of the
@@ -199,11 +191,9 @@ waits" why="a scheduled run" job=J7`.
   record's state comes first; `sessions.py show` names each title to set.
 - Essays and study stay in their own session, never answered in this chat.
 - New sessions start with the `SESSION_MODEL` that `choices.py show` prints (`start_session`'s `model`; default
-  `sonnet`, also when empty), except an essays round, which takes the main session's model, and a study or practice
-  session, which takes `STUDY_MODEL` (`main`: the main session's model; `sonnet`). The app takes the main session's
+  `sonnet`, also when empty), except an essays round, which takes the main session's model. The app takes the main session's
   model or a cheaper one and ignores a higher one: then say so to the person.
-- A fresh coordinator is the person's choice: this one never starts one alone. When the `context:` line of
-  `run.py turn` says "hand off" or names no coordinator transcript, when the person says yes to a fresh one, and
+- A fresh coordinator is the person's choice: this one never starts one alone. When the person says yes to a fresh one, and
   when a coordinator this one started waits at a prompt: read `../../references/coordinator-cases.md`, "A fresh
   coordinator".
 

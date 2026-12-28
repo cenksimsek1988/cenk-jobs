@@ -1707,7 +1707,6 @@ def local_day(value):
     return text[:10] if is_day(text[:10]) else ""
 
 
-FOUND_SOURCES = ("row", "found", "history", "sent", "none")  # found_day's sources, in its order
 
 
 def found_day(job, full=None):

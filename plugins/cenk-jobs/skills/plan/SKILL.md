@@ -45,7 +45,7 @@ Read `../../RULES.md` first. This skill writes the plan into the tracker; it sen
 
 The batch, by company and role: the CV, the letter, the sign-in it needs, and what waits on the person. Then its
 Problems (RULES.md). Example: "regrade: Acme, Engineer held (a hiring step open); left out of the batch; say its
-real role." Log it: `usage.py log plan ok "<n planned>"`.
+real role." Log it: `runlog.py log plan ok "<n planned>"`.
 
 Its to-dos and the log line, where it has several, go in one file of lines: `records.py apply <file>`.
 Example: `todo J7 add click "sign in to Workday" link=<form>` (its closes: `login:<site>` once `login=` names it).

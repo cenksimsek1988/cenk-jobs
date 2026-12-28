@@ -38,7 +38,7 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 - A form held for the person's step (a code, a CAPTCHA, a sign-in) is a task item with its link and a line of the
   evening's report, both saying "do it tonight, or it is filled again": held tabs do not survive the night. A held
   form whose tab is gone the next morning is filled again from the records by the next run, with no question, and
-  its task item stays with its link: the page its tab was navigated to (`run.py tabs` counts that tab as held).
+  its task item stays with its link: the page its tab was navigated to.
   Example: `run.py held <own id> "held form" "type the emailed code in the held
   Acme form tonight, or it is filled again" why="an emailed code" task=other link=<the form> job=J7`.
 - A search source found signed out (LinkedIn, Himalayas, another board) is in the run's first list to the person,
@@ -130,8 +130,6 @@ person, say the page's own words. Example: "It is under For you on your dashboar
   a run, at the handoff check: /cenk-jobs:coordinate), then publish each page it names and `pages.py published`.
   Once per turn that changed a record, never per record. A publish that failed is left out of `published`, and the
   next render names that page again.
-- `build_app_folders: a folder move is under way`: a step that failed (`run.py problem`, do="finish the folder move:
-  references/migrate.md"); a run never runs `move_folders.py --apply`, which is the person's own step.
 - `build_app_folders.py` exit 3 (`folder keys: not written (STALE: another session wrote the records)`): its folders,
   READMEs and index are written; the next build writes the keys: no problem, unless the run's next build ends 3
   again. Exit 1 after its lines (`folder keys: not written (REFUSED ...)`): a step that failed (`run.py problem`).

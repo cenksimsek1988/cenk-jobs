@@ -239,24 +239,6 @@ def removed_terms(rows, source):
     return {k for r in rows if r.get("source") == source for k, e in states(r).items() if e["state"] == "removed"}
 
 
-def winner_rows(candidates, rows):
-    """tune.py winner's candidate rows with no term the person removed in a saved row of their source (rows), and a
-    line for each term or row left out: a row whose every term he removed is dropped (with none it would search
-    ROLE_TERMS). Example: 'a remotive row (Remotive) left out: the person removed each of its terms'."""
-    kept, said = [], []
-    for r in candidates:
-        removed = removed_terms(rows, r.get("source"))
-        given = [t.strip() for t in str(r.get("query") or "").split(",") if key(t)]
-        out = [t for t in given if key(t) in removed]
-        said += [f'"{key(t)}" left out of a {r.get("source")} row: the person removed it' for t in out]
-        if out and len(out) == len(given):
-            said.append(f"a {r.get('source')} row ({r.get('site') or r.get('board') or r.get('place') or 'no name'}) "
-                        "left out: the person removed each of its terms")
-            continue
-        kept.append(dict(r, query=", ".join(t for t in given if key(t) not in removed)) if out else r)
-    return kept, said
-
-
 def blocked(entry, today):
     """A term the generator never adds now: on already, removed by the person, or retired within RETIRED_DAYS."""
     if not entry:

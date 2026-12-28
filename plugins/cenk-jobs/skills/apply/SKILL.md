@@ -131,9 +131,9 @@ RULES.md, "Claude in Chrome").
   from the master record's form answers; never a profile, private, guarded or pay value), the next step seen.
 - Before the report, the end step (`../../references/chrome.md`, "Tabs") only checks: each applier closed its tab as
   it returned, a confirmation tab right after its Submit, the session's own as each piece ended. The session's tab
-  list, each applier's `tab:` line added, and `run.py tabs`: a tab it names is closed then and named in Problems;
+  list, each applier's `tab:` line added;
   the report names each held tab with its link and each stray. Example: `Stray tab: "Senior Engineer - Acme",
   acme.example`.
 - Then its Problems (RULES.md). Example: "fill: Acme's Workday form timed out twice at the review page; held in its
   tab; press Submit there."
-- Log it: `usage.py log apply ok "<n sent>"`.
+- Log it: `runlog.py log apply ok "<n sent>"`.

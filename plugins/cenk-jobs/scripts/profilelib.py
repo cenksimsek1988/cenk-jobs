@@ -1,7 +1,7 @@
 """cenk-jobs' door to the person's profile. The profile and its lookup belong to the base plugin cenk-base: this file
 loads its lib/profile.py by path from CENK_BASE (set by cenk-base's SessionStart hook for Bash tool commands; the
 standard library has a module named profile) and adds only what cenk-jobs needs: its settings, a job-search.env
-PROFILE line of an old install, and move_to_profile.py's backups.
+PROFILE line of an old install.
 
 Settings (0.88.0; cenk-base 0.3.0 or later, 0.92.0): every read goes through cenk-base's read_setting with
 cenk-jobs' key list (setting-keys/cenk-jobs.json: draft_answers, form_facts) and the job-search folder named, so the
@@ -29,7 +29,6 @@ python -I profilelib.py [--env <job-search.env>] <command>
 Exit: cenk-base's (0 done, 1 refused, 2 bad arguments, 3 the file holds another value than --old says); 1 when
 cenk-base is not found.
 """
-import glob
 import importlib.util
 import os
 import re
@@ -39,9 +38,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsenv  # noqa: E402
 
 PLUGIN = "cenk-jobs"
-# The guarded items a form may answer from the profile only when the person lists them in the setting form_facts
-# (its key list's allowed words; default none). ID numbers, passwords and card numbers: never, and no key.
-FORM_FACTS = ("birth_date", "address", "references", "criminal_record", "relatives", "health")
 KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setting-keys")
 MISSING = ("cenk-base is not loaded (CENK_BASE is not set or has no lib/profile.py): cenk-jobs cannot read the "
            "person's profile. Either cenk-base is not installed or enabled (a plain plugin update does not install "
@@ -217,17 +213,6 @@ def person(env):
             "contact_line": env.get("CONTACT_LINE") or contact_line(own)}
 
 
-def identity(env):
-    """(names, contact lines): every spelling of the person's name and contact, job-search.env's lines and the
-    profile's facts together, for a masker. Redaction reads this, never person(): the two may differ ("Jane Doe" in
-    job-search.env, "Jane A. Doe" in the profile), and a mask must cover every spelling where a letter shows one."""
-    data = load(env).get("data") or {}
-    own = data.get("person") if isinstance(data.get("person"), dict) else {}
-    names = sorted({n for n in (env.get("PERSON_NAME"), env.get("NAME_ON_CV"), str(own.get("name") or "").strip())
-                    if n})
-    return names, sorted({c for c in (env.get("CONTACT_LINE"), contact_line(own)) if c})
-
-
 def contact_line(own):
     """The letters' contact line from the profile's person facts (see person)."""
     where = own.get("location")
@@ -235,16 +220,6 @@ def contact_line(own):
     links = own.get("links") if isinstance(own.get("links"), dict) else {}
     linkedin = re.sub(r"^https?://(www\.)?", "", str(links.get("linkedin") or "")).rstrip("/")
     return " · ".join(str(x) for x in (city, own.get("phone"), own.get("email"), linkedin) if x)
-
-
-def move_backups(env):
-    """The backups move_to_profile.py --remove-old left beside the old records: they may still hold an erased value."""
-    if env is None:
-        return []
-    sources = [env.path("MASTER_RECORD")] if env.get("MASTER_RECORD") else []
-    sources.append(env.path("PERSONAL_RECORD") if env.get("PERSONAL_RECORD")
-                   else os.path.join(env.home, "career-records", "personal.json"))
-    return sorted(p for s in sources for p in glob.glob(glob.escape(s) + ".before-move-*.json"))
 
 
 def env_of(argv):
@@ -277,11 +252,6 @@ def main(argv):
     if argv[:1] == ["create"] and env is not None and env.get("PROFILE"):
         print(f"Remove the PROFILE line from {env.file} after the person's yes: cenk-jobs no longer reads it, and "
               "CENK_PROFILE above means that line.")
-    backups = move_backups(env) if argv[:1] == ["erase"] else []
-    if backups:
-        print("These backups from move_to_profile.py may still hold the value; after the person's yes, delete them:")
-        for backup in backups:
-            print(f"  {backup}")
 
 
 if __name__ == "__main__":

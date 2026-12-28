@@ -8,7 +8,7 @@ import threading
 import home as jane
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = pathlib.Path(os.environ.get("PLUGIN", ROOT / "plugins" / "cenk-jobs"))
 SCRIPTS = PLUGIN / "scripts"
 CENK_BASE = os.environ.get("CENK_BASE") or str(ROOT.parent / "cenk-base")

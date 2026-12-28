@@ -2,11 +2,6 @@
 
 Read by the search session at the first run of the week.
 
-## Reply clues
-
-`feedback.py silent --add`, `feedback.py clues` (the fit check reads it next run), and `feedback.py analyse`. Its
-proposals go to the Questions page; FIT_SETTINGS changes only on the person's yes. Scripts only, no model.
-
 ## Remote Rocketship rows
 
 `searches.py suggest`: the rows' titles with no title page, and the fits' titles and the scope's countries the rows

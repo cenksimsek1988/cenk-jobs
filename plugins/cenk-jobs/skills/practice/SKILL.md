@@ -6,17 +6,16 @@ description: "Practise for a hiring step: coding tasks as a task class and a tes
 # Practice: coding tasks and a quiz
 
 A practice session is its own session: the coordinator starts it on `/cenk-jobs:prepare`'s request, with the step
-and its question list, on `STUDY_MODEL` (`choices.py show`). It reads `../../references/practice.md` before its
+and its question list. It reads `../../references/practice.md` before its
 first task, and `../../RULES.md` only when it writes its hand-off. It writes no career record, no tracker row and
 no file outside the practice project and its hand-off.
 
 ## Where
 
-- Every task and every quiz note lives in the practice project, never in the project that is open: `practice.py
-  where <job>` prints the project, the job's package and folder, and the test command. Example: `practice.py where
-  acme` -> `folder: C:/dev/practice/src/test/java/io/github/janedoe/practice/acme`.
-- "PRACTICE_PROJECT is not set": ask the person once for the folder of their practice project and its base
-  package, then `practice.py set project=<folder> package=<base package>`. The plugin never creates the project.
+- Every task and every quiz note lives in the practice project, never in the project that is open: `PRACTICE_PROJECT`
+  (its folder) and `PRACTICE_PACKAGE` (its base package) in job-search.env, then the job's own package. Example:
+  `C:/dev/practice/src/test/java/io/github/janedoe/practice/acme`.
+- Neither is set: ask the person once for both and write the two lines. The plugin never creates the project.
 
 ## Order
 

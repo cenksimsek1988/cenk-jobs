@@ -87,9 +87,6 @@ What an application needs and the records do not answer is asked once, on the pe
   stays open until it is answered; a discussed one gets the note "<company · role> was skipped: still needed?".
 - A plugin version that changes `templates/questions/index.html` changes the rendered page: the next `pages.py
   render` prints `publish: questions`, and the page is published as every refresh does; the answers stay.
-- From 0.96.0 the page's `questions` and `status` collections are no longer read: the questions are in the page.
-  The first refresh after the update deletes their documents once (references/migrate.md, "The rules": its
-  Records 2 line).
 - Every handled or dropped question gets a note saying what happened and stays on the page under Done until the
   first build after 7 days. When its
   job moves on, a new note: `questions.py note <id> "Submitted on 8 Nov; the confirmation is in Gmail."`.

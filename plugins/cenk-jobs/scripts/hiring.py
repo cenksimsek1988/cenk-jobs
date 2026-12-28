@@ -31,7 +31,6 @@ import appview as av
 import fetch_jd
 import trackerlib as tl
 
-LABELS = ("accepted", "rejected", "withdrawn", "closed", "other", "no answer", "waiting")
 PERSON = ("call", "interview", "task", "offer")  # the step kinds a person takes part in ("by a person")
 STEP_FOLDER = re.compile(r"^(\d{2})\s+(?:(\d{4}-\d{2}-\d{2})\s+)?(\S.*)$")
 Came = collections.namedtuple("Came", "label depth by_person steps folder_only withdrawn dates")

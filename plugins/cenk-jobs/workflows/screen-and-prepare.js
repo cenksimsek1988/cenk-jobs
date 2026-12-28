@@ -45,20 +45,16 @@
 //                 known + verdict "allow" skips the screen; own: the categories whose second check is due
 //                 (`employer.py check` recheck): known + own runs that check only. An excluded employer is never
 //                 passed in.
-//   order         "employer-first" or "fit-first" (`variants.py order`, from the person's own numbers): which of the
-//                 fit check and the cheap employer check runs first for a company with quick: true
 //   companies[].lookup  the free lookup's line for that employer (employer_lookup.py), what the cheap check starts from
 //   companies[].quick  true when the free lookup (employer_lookup.py) could not decide the employer: the cheap
-//                 check (excl-quick:, Sonnet, at most 2 web searches) runs for it, before or after the fit check by order
+//                 check (excl-quick:, Sonnet, at most 2 web searches) runs for it
 //   fit, longShots, weak  the fit settings (weights, grade bands, channel notes, languages and platforms, the
 //                 person's places as scope), LONG_SHOTS_PER_DAY and WEAK_PER_DAY (choices.py)
-//   fitClues      optional: the earlier replies' clues file (feedback.py clues), read by the fit check (the fit
-//                 prompt's first version only)
 //   searchFile jobs[].text_file  optional: a posting's saved text (fetch_jd.py --posting), read before the web
 //   searchFile jobs[].questions_file  optional: a posting's saved form ({open, letter_field, questions}); the fit
 //                 prompt's second version copies it and fetches no API for that job
 //   models        optional {step: {model, effort}} for fit, quick, screen, verify, judge, form, writer, review, review_plain
-//                 (`variants.py models` prints them for this run's variant); a step left out uses its default below.
+//                 a step left out uses its default below.
 //                 models.fit.prompt: "v2" builds the fit prompt's second version (fitPromptV2); anything else, or
 //                 none, the first, which is the default
 //   draftAnswers  true when the person's setting draft_answers is true: the writer drafts open free-text answers for
@@ -86,12 +82,12 @@
 //   known         optional {name: result of `employer.py check`} - what the person's own checks already say
 //                 (checks) and published facts as leads (research), so the agents confirm or update it instead of starting from nothing
 //   countsOnly    optional: return the counts only (employers, fit_ran, failed names, grades); each result stays in
-//                 the journal (workflow_args.py --script writes it, for tune-search and the daily search); without
+//                 the journal (workflow_args.py --script writes it, for the daily search); without
 //                 it the list of employers, the same counts its last item (counts: true)
 //   cascade       optional (0.89.0; workflow_args.py, from a collector's search file): {postings: [{id, company, title,
 //                 date, location: [lines], place?: "unclear", person?: true, requirements, answers?: {gaps?,
 //                 must_haves?, date, reader_fit?} (the stages' answers of a run it waited in, or a reader's fit),
-//                 gate?: "<why>" (0.119.2: left out by the fitscore gate, FITSCORE_GATE=on: no stage, a drop)}],
+//                 gate?: "<why>" (left out by a script's rule: no stage, a drop)}],
 //                 places, regions, roles,
 //                 fitShort, software}: the model stages before the full check (b-model, c-model, d; CASCADE below)
 //   fitLimit      optional (0.89.0): the most postings the full check takes a run (MAX_NEW_PER_RUN); none: all
@@ -113,7 +109,7 @@ export const meta = {
   phases: [
     { title: 'Sift', detail: 'unclear places and every title, one cheap call per 50 postings' },
     { title: 'Requirements', detail: 'each posting\'s requirement lines against the short fit record' },
-    { title: 'Fit', detail: 'the fit check and the cheap employer check, in the order the person\'s numbers give' },
+    { title: 'Fit', detail: 'the cheap employer check, then the fit check' },
     { title: 'Screen', detail: 'employer check, only where the coordinator asks for it' },
     { title: 'Verify', detail: 'second check only on a hit or an unknown; judge on disagreement' },
     { title: 'Prepare', detail: 'the easy form answers from the record; one JSON file per company' },
@@ -547,13 +543,11 @@ JOBS: ${c.jobs_file ? `${c.jobs_file} (jobs[]): this employer's postings only` :
 ${WHO.toUpperCase()}'S PREFERENCES AND FACTS: read ${FIT_RECORD} (JSON) once, whole (no offset or limit): preferences (locations, work_modes, pay, availability), the profile, employment timeline, education, skills and languages. Pay figures stay in this check: never in a reason a letter could use.
 ${SCOPED}Already applied at this company: ${(c.applied_jobs || []).length ? c.applied_jobs.join('; ') : 'nothing'}. Every role that fits is proposed: an application already running there is no reason to skip.
 CV versions (pick by each one's use, as written; a job's domain alone never picks a variant): ${(A.cvs || []).map(v => v.variant + ' = ' + v.file + (v.use ? ' (' + v.use + ')' : '')).join('; ')}.
-A job with text_file: read that file first, it is the posting's saved text (read "full" when it holds the posting). A job with apply_note: find the role on the employer's own careers page and return that page's link as apply_url; none found: apply_url "" and open "check in browser". A job whose link is on a board whose Apply needs a paid plan (remoteok.com, freelancermap.de or .com; never buy or start one): find the role on the employer's or client's own careers page or board and return that link as apply_url; none found: action "skip", reason "applies only through <the board> (paid plan)". A job whose link is on dover.com with no text_file: its page is drawn by script and cannot be read here, so read "none" without fetching it. A job whose link is a LinkedIn job (linkedin.com/jobs/view/...<number>) with no text_file: never fetch LinkedIn (its pages are read only in the person's Chrome); read "none" and open "check in browser".${A.fitClues ? `
-EARLIER REPLIES: ${A.fitClues} (read once): outcomes of earlier applications by role type and requirement. Clues for the reason line, never a reason to skip a job.` : ''}
+A job with text_file: read that file first, it is the posting's saved text (read "full" when it holds the posting). A job with apply_note: find the role on the employer's own careers page and return that page's link as apply_url; none found: apply_url "" and open "check in browser". A job whose link is on a board whose Apply needs a paid plan (remoteok.com, freelancermap.de or .com; never buy or start one): find the role on the employer's or client's own careers page or board and return that link as apply_url; none found: action "skip", reason "applies only through <the board> (paid plan)". A job whose link is on dover.com with no text_file: its page is drawn by script and cannot be read here, so read "none" without fetching it. A job whose link is a LinkedIn job (linkedin.com/jobs/view/...<number>) with no text_file: never fetch LinkedIn (its pages are read only in the person's Chrome); read "none" and open "check in browser".
 FOR EACH JOB: is it open (the board's public API: Greenhouse boards-api.greenhouse.io/v1/boards/<board>/jobs/<id>?questions=true, Lever api.lever.co/v0/postings/<company>/<id>, Ashby api.ashbyhq.com/posting-api/job-board/<board>, else the page); does it fit (location and work mode, eligibility, required languages, posted pay against the pay rule, the role against the profile): action "apply" or "skip" with a one-line reason; the CV variant; salary by the pay rule for THIS job's own city and work mode, never another job's (${PAY_PLACE}), in the currency and period of the job's pay figure when it has one (0 when the form asks none); the CV variant and its file exactly as in the list below; the platform; must_haves: the posting's must-haves (experience, skills, languages, degree, seniority), each in the posting's own words; hires_in: the countries a remote worker must live in when the posting limits them, in its own words (example: ["Poland"]), [] when it names none, hires across a region or worldwide, or is an office or hybrid role; from the posting's text only, never from the place label of its listing (a lead listed as "Remote, Portugal" whose text names no limit: []); read: "full" when you read the posting's whole text (its API, its page, or its saved text file), "summary" when only a listing's summary, "none" when nothing; requirements: every requirement of the posting, for every job, a skip too, each with text (the posting's words), place ("title": the skill or role in the job title; "must_years": a must-have that asks years; "must": another must-have; "nice": a nice-to-have, plus or bonus), years_asked and years_held (numbers, from the employment timeline; 0 when the posting asks none), level ("hands_on": held in real work; "adjacent": awareness, or a neighbouring skill; "absent"; a language, framework or platform the job title names that the record shows no hands-on use of is "absent", never "adjacent": example, C#/.NET in the title for a Java record), and for an industry-domain requirement closest (${WHO}'s closest real fact, or "none"); the role's level is a requirement too, against the record's own largest scope (the teams ${WHO} led, whether managers reported to ${WHO}): the same scope is hands_on, a scope above it "adjacent"; gaps: every gap, one per requirement that misses, of its most specific kind: hard (an excluded place, remote only from countries outside ${WHO}'s places (the ones in hires_in), a work mode or eligibility ${WHO} lacks, a required language ${WHO} lacks (one the posting asks for, never the one it is written in), a security clearance, pay more than 10% under the pay rule, a listing that is no job (teaching or tutoring students on a lessons marketplace, a course, a referral scheme), an other-language role at every level: the job title names only main programming languages such as Go, C#, Python or Rust, or only the platforms Android, iOS, Flutter, SAP, Salesforce, ServiceNow or Frontend (a web framework such as React, and React Native, is no platform here), that the record shows no work use of${WORK.length ? ` (${WHO}'s work languages: ${WORK.join(', ')})` : ''}, or the must-haves name only such languages while neither the title nor another must-have names one ${WHO} has used at work), stack (a language, framework, platform or tool the posting requires and the record shows no hands-on use of; a cloud or Kubernetes one too, with "warning" in what, never hard), domain (an industry or product area the posting requires; closest: ${WHO}'s closest real fact, or "none"), scope (a scope above the record's own: a senior or group EM or a manager of managers above one team led; staff, principal, head and director roles always; never hard), relocation (the role needs ${WHO} to move), seniority (more years asked than held), pay_below (pay under the pay rule by up to 10%), missing_must_have (any other must-have ${WHO} lacks); a nice-to-have, plus or bonus item is never a gap; [] when none; action "skip" only for a hard gap or a closed posting (the grade is computed from the gaps, never by you); the reason line names each gap and, for a domain one, its closest fact or "no adjacent fact"${CHANNEL_NOTES ? `, and the channel note for the job's place when one matches (${CHANNEL_NOTES})` : ''}; whether the form has a letter or cover-letter field${LETTERS === 'always' ? ', or a file field that takes one (for example "Additional documents")' : ''} (yes or no only when you read the form's fields, and yes for an application by email; unknown otherwise, never a guess); for a posting found on LinkedIn, follow its apply link to the employer's own form and read that form's questions from its board's API when it has one; and the form's questions from the API, each with its kind (fact: answered from the record; select: with its options; free_text: an essay or motivation answer; pledge: a statement to tick).
 RETURN the schema, one item per job.`
 
-// The fit prompt's second version (0.62.0), built only for a variant whose fit step carries "prompt": "v2"
-// (variants.py models). The first version above is the default and keeps its words. What differs here: every file is
+// The fit prompt's second version (0.62.0), built only for a variant whose fit step carries "prompt": "v2". The first version above is the default and keeps its words. What differs here: every file is
 // read in one first message (companies[].text_files and questions_files name them); a job with a saved form
 // (questions_file) copies it, so no API is fetched for it and an employer whose texts and forms are saved loads no
 // web tool; a hard gap or a closed posting is answered short (a job to apply to still carries its requirements); the
@@ -646,8 +640,8 @@ const opts = (step, kind, name, phase, more) => ({ label: label(kind, name), pha
 // e, the full check below, takes at most A.fitLimit of the rest a run, the best first (the person's own links, then
 // no gap, then newest); the rest wait for the next run with their answers, and that run asks neither stage again for
 // them (p.answers). A call that fails drops nothing. A link the person sent (person) skips b-model, c-model and d.
-// Before b-model, the fitscore gate (0.119.2, FITSCORE_GATE=on, no token): a posting workflow_args.py marked gate goes
-// to no stage and is a drop, stage gate. Example: {"P3": {stage: 'gate', reason: 'fitscore gate', why: 'stack: go'}}.
+// Before b-model, no token: a posting workflow_args.py marked gate (an ad stop) goes to no stage and is a drop, stage
+// gate. Example: {"P3": {stage: 'gate', reason: 'ad stop', why: 'language: German'}}.
 // Without A.cascade (a
 // search file of before 0.89.0, a list run, screens alone) every posting goes to the full check, as before.
 const C = A.cascade
@@ -678,10 +672,7 @@ ${batch.map(p => `### ${p.id} | ${p.title}\n${p.requirements || '(no requirement
 RETURN the schema, one item per posting.`
 const cascadeRun = async () => {
   const all = C.postings || []
-  // 0.119.2: a posting the fitscore gate left out (p.gate, workflow_args.py, FITSCORE_GATE=on) goes to no stage; it is
-  // one of the drops (stage gate, its reason and gaps), which track.py sync records skipped.
-  // 0.125.0: the vector gate's (p.gate_by 'vector gate', VECTOR_GATE=on) the same, under its own name.
-  // 0.126.0: an ad stop's (p.gate_by 'ad stop', adstops.py's switches) too.
+  // An ad stop (p.gate, p.gate_by 'ad stop': adstops.py's switches) goes to no stage: one of the drops, recorded skipped.
   const rest = all.filter(p => !p.person && !p.gate)
   // A posting that waited with its answers (p.answers, from its job's stage_answers): no sift again; with its gaps
   // too, no requirements call again (reused). A LinkedIn reader's fit (answers.reader_fit, 0.97.0) comes with answers
@@ -699,7 +690,7 @@ const cascadeRun = async () => {
     drops[p.id] = { stage: s, reason, why: String(why || '').slice(0, 200) }
   }
   for (const p of all.filter(q => q.gate && !q.person)) {
-    drops[p.id] = { stage: 'gate', reason: p.gate_by || 'fitscore gate', why: String(p.gate).slice(0, 200) }
+    drops[p.id] = { stage: 'gate', reason: p.gate_by || 'ad stop', why: String(p.gate).slice(0, 200) }
   }
   const sifts = chunks(fresh, SIFT_BATCH)
   const items = [...sifts.map(x => ({ ...x, sift: true })), ...(toReq.length ? [{ i: sifts.length, batch: toReq, sift: false }] : [])]
@@ -767,9 +758,7 @@ const cascadeNote = c => {
 
 const results = await pipeline(
   A.companies,
-  // 1. The fit check and the cheap employer check, in the order the person's own numbers give (args.order): the one
-  // that stops the most per token first. An exclusion from the cheap check stops the company before any fit check;
-  // with fit first, a company with no fitting posting costs no employer check.
+  // 1. The cheap employer check, then the fit check: an exclusion stops the company before any fit check.
   async c => {
     // An employer with no new posting, at its first hiring step: only the full check below runs.
     if (c.screen_only) return { c, screenOnly: true, fits: 0 }
@@ -778,7 +767,7 @@ const results = await pipeline(
     const quick = async () => {
       if (!c.quick || A.employerCheck === 'free' || A.apply === 'list') return null
       const q = await agent(quickPrompt(c), opts('quick', 'excl-quick', c.name, 'Fit', { schema: EXCL_SCHEMA, agentType: 'cenk-jobs:checker' }))
-      // A failed cheap check settled nothing: it counts as a run (variants.py), never as "not needed".
+      // A failed cheap check settled nothing: it counts as a run, never as "not needed".
       return q ? decide(c.name, q) : { verdict: '', hits: [], ties: [], checks: [], notes: 'cheap check failed', failed: true }
     }
     const fitOf = async () => {
@@ -789,17 +778,10 @@ const results = await pipeline(
       const fit = { ...raw, jobs: (raw.jobs || []).filter(j => !CASCADE || CASCADE.chosen.has(j.id)).map(graded) }
       return { fit, fits: fit.jobs.filter(j => j.action === 'apply').length }
     }
-    if (A.order === 'employer-first') {
-      const q = await quick()
-      if (q && q.verdict === 'exclude') return { c, final: q, route: 'quick-excluded' }
-      const f = await fitOf()
-      return f ? { c, ...f, quick: q } : { c, quick: q, final: null, route: 'fit-failed', fitFailed: true }
-    }
-    const f = await fitOf()
-    if (!f) return { c, final: null, route: 'fit-failed', fitFailed: true }
-    if (!f.fits) return { c, ...f }
     const q = await quick()
-    return q && q.verdict === 'exclude' ? { c, ...f, final: q, route: 'quick-excluded' } : { c, ...f, quick: q }
+    if (q && q.verdict === 'exclude') return { c, final: q, route: 'quick-excluded' }
+    const f = await fitOf()
+    return f ? { c, ...f, quick: q } : { c, quick: q, final: null, route: 'fit-failed', fitFailed: true }
   },
   // 2. The employer check, only where the coordinator asks for it and a posting fits.
   async r => {
@@ -879,15 +861,15 @@ const results = await pipeline(
 )
 // The run's counts (0.64.0: in every return): employers, fit_ran, quick_ran, fit_stops, quick_stops, failed (the
 // names of the employers no fit check, no cheap exclusion and no screen-only check settled) and grades (a count per raw grade, "skip" for
-// a job not to apply to). A run script with its args written in (workflow_args.py --script, for tune-search and
+// a job not to apply to). A run script with its args written in (workflow_args.py --script, for
 // the daily search) returns these only, since the results of hundreds of employers do not fit its notification;
 // each fit result is in the run's journal (0.49.0). Any other call returns the list of employers as before, with
-// these counts as its last item, marked counts: true (variants.py funnel reads either).
+// these counts as its last item, marked counts: true.
 // cascade (0.89.0, a run with the model stages): per stage (b-model, c-model, d, e) its in, dropped by reason and up to
 // three examples a reason ([id, title]); e's dropped are its skips by raw grade (and the jobs of a fit check that
 // failed), with high (its high fits) and waiting (the postings left for the next run); d's reused (the postings whose
-// earlier answers it took). variants.py funnel logs them. drops ({id: {stage, reason, why}}: reason place, title or
-// the gap's kind; fitscore gate, stage gate, 0.119.2) and answers ({id: {gaps?, must_haves?, date?}} of the postings
+// earlier answers it took). drops ({id: {stage, reason, why}}: reason place, title or
+// the gap's kind; ad stop, stage gate) and answers ({id: {gaps?, must_haves?, date?}} of the postings
 // that wait): track.py sync --result records exactly these.
 const cascadeCounts = () => {
   const e = { in: CASCADE.chosen.size, dropped: {}, examples: {}, high: 0, waiting: CASCADE.waiting }

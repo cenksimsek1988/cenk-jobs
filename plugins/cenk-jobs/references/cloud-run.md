@@ -4,10 +4,10 @@ Read by a session on a machine that is not the person's (a cloud session, Claude
 Workflow tool, no plugin agents, often no network in the shell. The run stays the plugin's own: `/cenk-jobs:coordinate`,
 "Each run", is the list. This file holds only what differs in each of its steps; a step or rule it does not name is
 done as the plugin says, never left out. Example: a hand-written list of steps ran for days without the mail step and
-the saved searches, and nobody saw it. A change of that list is checked here too: `tests/cloud_cases.py steps` fails
+the saved searches, and nobody saw it. A change of that list is checked here too: `tests/test_cloud.py` fails
 until the line `Checked with "Each run":` below holds the list's new mark.
 
-Checked with "Each run": 445587c5934b
+Checked with "Each run": 5c988099a788
 
 ## The shared folder
 

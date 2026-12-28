@@ -67,7 +67,6 @@ import json
 import math
 import os
 import re
-import shutil
 import unicodedata
 
 import jsenv
@@ -90,18 +89,14 @@ OWN_LEVELS = ("direct", "indirect", "none")
 # A check as found; a change makes a history item. quick: true when the cheap check (excl-quick:, at most 2 searches)
 # found it and no full screen of that category has run since; a full screen's check replaces it.
 FOUND_FIELDS = ("status", "level", "fact", "source_url", "basis", "quick")
-# What a check takes to the shared list: merge, employer.py outgoing, the usage report.
-SHARED_FIELDS = FOUND_FIELDS + ("checked",)
 OWN_FIELDS = ("own_level", "own_why", "own_checked", "own_rules")  # the second check's: the person's only, never shared
 ENDED = ("rejected", "closed", "declined")  # PIPELINE stages after which an application no longer runs
 ACTIONS = ("exclude", "discuss", "allow")
 INDIRECT_ACTIONS = ("exclude", "discuss", "warn", "allow")
 DECISIONS = ("exclude", "allow")
-ENVIRONMENT_FIELDS = ("rating", "scale", "reviews", "complaints", "source_url", "checked")
 MAX_COMPLAINTS = 6
 MAX_COMPLAINT_LENGTH = 60  # a topic of a few words: the shared list never holds review text
 SOURCE_URL = re.compile(r"https?://\S{1,500}")
-DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 LEGAL = re.compile(r"\b(inc|incorporated|ltd|limited|llc|plc|gmbh|ag|bv|nv|sa|spa|srl|sas|sarl|oy|oyj|ab|as|asa|"
                    r"aps|kg|co|corp|corporation|company|se|group|holding|holdings)\b")
 # A board search's site name ends in its source in brackets ("Examplia (ashby)"): never part of the employer's name.
@@ -127,10 +122,6 @@ def load_json(path, default):
     if isinstance(default, dict) and not isinstance(data, dict):
         raise SystemExit(f"{path} is no JSON object")
     return data
-
-
-def save_json(path, data):
-    recordlib.write_file(path, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def _words(text):
@@ -789,16 +780,6 @@ def entry_environment(env, entry):
     return expand_entry(env, entry, ("environment",)).get("environment") or None
 
 
-def merged_entries(env, scopes=("checks", "environment")):
-    """[(name, merged entry)] of every entry, for a command that needs all of them (the usage report, merge). Opens the
-    detail files of every entry: nothing else should."""
-    out = [(n, expand_entry(env, e, scopes)) for n, e in checks_file(env).get("employers", {}).items()]
-    for _, entry in out:
-        if isinstance(entry.get("checks"), dict):
-            entry["checks"] = {c: as_read(k) for c, k in entry["checks"].items()}
-    return out
-
-
 def _folder_of(entry):
     for rel in (entry.get("details") or {}).values():
         if isinstance(rel, str) and DETAIL_PATH.match(rel):
@@ -876,95 +857,6 @@ def save_entries(env, data, base, entries, ids, first=None):
                 save_names(env, merged, not_same)
                 done.append(names_path(env))
         return recordlib.written(env, plans, recordlib.caller(), before=done)[0]
-
-
-def plan_split(env, data):
-    """(summary file content, {rel: detail}, names, stats) for the entries not split yet that have something to move
-    (checks or an environment). Writes nothing."""
-    employers = data.get("employers", {})
-    used = _folders_used(employers)
-    summaries, files, moved = {}, {}, 0
-    for name, entry in employers.items():
-        if entry.get("details") or not (entry.get("checks") or entry.get("environment")):
-            summaries[name] = entry
-            continue
-        folder = "employers/" + file_name(name, used)
-        summary, parts = split_entry(entry)
-        summary["details"] = {scope: f"{folder}/{scope}.json" for scope in parts}
-        files.update({f"{folder}/{scope}.json": part for scope, part in parts.items()})
-        summaries[name] = summary
-        moved += 1
-    names, pairs = load_names(env)
-    names = dict(names)
-    collisions = 0
-    for name, entry in summaries.items():
-        for k in entry_keys(name, entry):
-            if names.setdefault(k, name) != name:
-                collisions += 1
-    out = dict(data, employers=summaries)
-    size = lambda d: len(json.dumps(d, ensure_ascii=False, indent=1).encode("utf-8"))
-    stats = {"entries": len(employers), "moved": moved, "files": len(files), "keys": len(names),
-             "collisions": collisions, "detail_bytes": sum(size(d) for d in files.values()),
-             "before_bytes": size(data), "after_bytes": size(out)}
-    return out, files, names, pairs, stats
-
-
-def split_proof(env, original, summaries):
-    """The name of the first entry moved by this run whose merged view (read back from disk) is not the original
-    entry, else None. Entries that already had details are skipped."""
-    for name, entry in original.items():
-        if entry.get("details"):  # split by an earlier run: this run did not move it
-            continue
-        if expand_entry(env, summaries[name], SCOPES) != entry:
-            return name
-    return None
-
-
-def backup_checks(path, kind):
-    """Copy a file to '<path>.before-<kind>-<today>.json' (numbered when that exists); returns the backup's path."""
-    backup, n = f"{path}.before-{kind}-{today()}.json", 1
-    while os.path.exists(backup):
-        n += 1
-        backup = f"{path}.before-{kind}-{today()}-{n}.json"
-    shutil.copy2(path, backup)
-    return backup
-
-
-def apply_split(env, path, data, base):
-    """Split the summary as plan_split plans it, under the summary's lock (0.101.0: names.json read again there): the
-    base and the change checked first (STALE, REFUSED: nothing written), then a backup, the detail files, the proof
-    read back from disk, and only then names.json and the summary. On a mismatch SystemExit names the entry and the
-    summary is left as it was. Returns the backup. base: the summary's fingerprint as read (recordlib)."""
-    with recordlib.locked(env, recordlib.path(env, "employer-checks")):
-        summaries, files, names, pairs, _ = plan_split(env, data)
-        plans = recordlib.checked(env, [("employer-checks", summaries, base, ())], indent=1)
-        backup = backup_checks(path, "split")
-        done = []
-        for rel, detail in files.items():
-            done.append(detail_path(env, rel, rel.rsplit("/", 1)[1][:-5]))
-            write_detail(done[-1], detail)
-        _FILES.clear()
-        bad = split_proof(env, data["employers"], summaries["employers"])
-        if bad is not None:
-            raise SystemExit(f"the merged view of {bad!r} differs from the original: the summary and names.json are "
-                             f"unchanged (detail files were written beside it; the backup is {backup})")
-        save_names(env, names, pairs)
-        recordlib.written(env, plans, recordlib.caller(), before=done + [names_path(env)])
-    return backup
-
-
-def apply_repair(env, path, data, changed, base):
-    """Write repair-clear's changed merged entries ({name: entry}) in one save_entries: after its checks, the summary
-    backed up, and each split employer's checks.json beside itself, then the entries and the summary. base: as in
-    apply_split."""
-    olds = [detail_path(env, data["employers"][name]["details"]["checks"], "checks") for name in changed
-            if (data["employers"][name].get("details") or {}).get("checks")]
-
-    def backups():
-        backup_checks(path, "repair")  # numbered: a second run on one day keeps the first run's copy
-        for old in olds:
-            backup_checks(old, "repair")
-    save_entries(env, data, base, changed, list(changed), first=backups)
 
 
 def _decision_lists(env, name):
@@ -1374,11 +1266,6 @@ def recheck_running(env, jobs, pipeline, write=True):
     return out
 
 
-# --- shared list updates: the fingerprints of the list the person last took in, and what a new version changes -------
-SHARED_SEEN = "shared-seen.json"  # in EMPLOYERS_DIR: the fingerprints of the shared list the person last took in
-SHARED_SEEN_ABOUT = ("The shared employer blacklist as the person last took it in (employer.py shared-update): per "
-                     "employer and category the check's status and a fingerprint of its fields as found (sha256, 12 "
-                     "hex). A new version is compared with it; the findings themselves stay in the plugin's list.")
 
 
 def has_opinion(entry):
@@ -1398,177 +1285,6 @@ def fingerprint(check):
     a refreshed date alone keeps it."""
     found = json.dumps(_found(check), sort_keys=True, ensure_ascii=False)
     return f"{status_text(check)} {hashlib.sha256(found.encode('utf-8')).hexdigest()[:12]}"
-
-
-def shared_fingerprints(shared):
-    """What shared-seen.json keeps of a version of the shared list: {_about, employers: {name: {aliases, checks:
-    {category: fingerprint}}}}."""
-    return {"_about": SHARED_SEEN_ABOUT,
-            "employers": {e.get("name", ""): {"aliases": list(e.get("aliases") or []),
-                                               "checks": {c: fingerprint(k) for c, k in (e.get("checks") or {}).items()}}
-                          for e in shared.get("employers", [])}}
-
-
-def shared_changes(seen, new):
-    """[(name, aliases, category, status text before ('none' when there was none), check now or None)] for every
-    category check whose fingerprint differs between the kept fingerprints (seen) and a version of the shared list."""
-    before = (seen or {}).get("employers") or {}
-    out = []
-    for e in new.get("employers", []):
-        name = e.get("name", "")
-        old = (before.get(name) or {}).get("checks") or {}
-        for cat in sorted(set(e.get("checks") or {}) | set(old)):
-            was, now = old.get(cat), (e.get("checks") or {}).get(cat)
-            if was != (fingerprint(now) if now else None):
-                out.append((name, list(e.get("aliases") or []), cat, _was_text(was), now))
-    names = {e.get("name", "") for e in new.get("employers", [])}
-    for name, old in before.items():
-        if name not in names:
-            out += [(name, list(old.get("aliases") or []), cat, _was_text(was), None)
-                    for cat, was in (old.get("checks") or {}).items()]
-    return out
-
-
-def _was_text(print_):
-    return print_.rsplit(" ", 1)[0] if print_ else "none"
-
-
-def _check_text(check):
-    return status_text(check) if check else "none"
-
-
-def valid_shared(cat, check):
-    """Whether a shared-list check may enter the person's records, by the rules merge applies: a shared category,
-    flagged or clear; a flagged one with a known level and its source link."""
-    if cat not in CATEGORIES or not isinstance(check, dict) or check.get("status") not in ("flagged", "clear"):
-        return False
-    return check["status"] == "clear" or (check.get("level") in LEVELS
-                                          and bool(first_link(check.get("source_url"))))  # as counts() reads it
-
-
-def shared_check(now):
-    """A shared-list check as the person's record takes it: its fields as found, dated."""
-    return dict(_found(now), checked=now.get("checked") or today())
-
-
-def still_excluded(env, name, changes, rule_set):
-    """True when the employer's verdict is exclude now and stays exclude with all these changes of one shared-list
-    version applied together ([(category, the new check, or None: the list dropped it and their own stays)]): such
-    changes cannot move it, so nothing is asked. Example: two flagged categories both cleared: allow after: asked."""
-    checks = lookup(env, name, facts="flagged")
-    if decide(env, name, checks, rule_set)[0] != "exclude":
-        return False
-    after = dict(checks, **{cat: shared_check(now) for cat, now in changes if now is not None})
-    return decide(env, name, after, rule_set)[0] == "exclude"
-
-
-def stated(entry, check):
-    """Whether a check of the person's record is a finding they stated themselves (employer.py record --person): it
-    says so (by: person), or the entry's opinion comes from no decision (an older record --person)."""
-    return check.get("by") == "person" or bool(entry.get("opinion") and not entry.get("decisions"))
-
-
-def shared_update(env, new=None, apply=False):
-    """Take in a version of the shared list (new; default data/blacklist.json) against the fingerprints of the one the
-    person last took in (EMPLOYERS_DIR/shared-seen.json, shared_fingerprints). The first time there are none: only
-    they are saved. Then, per changed check of an employer in the person's records:
-      no opinion of theirs: the new check replaces their own one in that category, a retraction (flagged to clear)
-        too; the old one goes to the history and each updated item is one line in the run report. A check the
-        shared list dropped leaves theirs as it is (dropped);
-      their opinion: one ask item per employer (every changed category in it), with their setting and a question for
-        the Questions page; a change their record already holds needs no question, nor one whose level is unchanged
-        (0.82.0), and one that keeps an excluded employer excluded is applied as an update, never asked.
-    Changes for employers not in their records, or (with no opinion of theirs) in a category they have no own check
-    in, need nothing: lookup reads the shared list (shared_only). An employer with their opinion is asked about a
-    change in any category. A check that fails valid_shared is left out (invalid). apply: write the
-    updates (EMPLOYER_CHECKS backed up first) and the new fingerprints. Returns {first, unchanged, updated, ask,
-    dropped, shared_only, invalid}."""
-    path, base = env_path(env, "EMPLOYER_CHECKS"), employers_dir(env)
-    if not path or not base:
-        raise SystemExit("EMPLOYER_CHECKS is not set in job-search.env")
-    seen_path = os.path.join(base, SHARED_SEEN)
-    new = blacklist() if new is None else new
-    seen, prints = load_json(seen_path, None), shared_fingerprints(new)
-    out = {"first": seen is None, "unchanged": seen == prints, "updated": [], "ask": [], "dropped": 0,
-           "shared_only": 0, "invalid": 0}
-    if seen is None or seen == prints:
-        if apply and seen is None:
-            save_json(seen_path, prints)
-        return out
-    rule_set = rules(env)
-    labels = {c: s.get("label", c) for c, s in rule_set["categories"].items()}
-    employers = checks_file(env).get("employers", {})
-    updates, asks, pending = {}, {}, {}  # pending: an opinion employer's changes, judged together below
-    for name, aliases, cat, was, now in shared_changes(seen, new):
-        if now is not None and not valid_shared(cat, now):
-            out["invalid"] += 1  # never enters the records: no source, an unknown level or status, another category
-            continue
-        entry_name, entry = None, None
-        for n in [name] + aliases:
-            # Only the employer's own entry: a group entry covering a unit ("Acme" for "Acme Cloud") keeps its record.
-            entry_name, entry, how, _ = own_match(env, n, employers)
-            if how != "exact":
-                entry_name, entry = None, None
-            if entry:
-                break
-        if not entry:
-            out["shared_only"] += 1
-            continue
-        item = {"employer": entry_name, "category": cat, "was": was, "now": _check_text(now),
-                "fact": (now or {}).get("fact", ""), "source": (now or {}).get("source_url", "")}
-        if (now or {}).get("quick"):
-            item["quick"] = True  # shown as "from a quick check": one research pass, a second check is due
-        own = entry_checks(env, entry).get(cat)
-        if own and _found(own) == _found(now):
-            continue  # their record holds this version already: nothing to update or ask
-        if has_opinion(entry):
-            if now is not None and was == item["now"]:
-                continue  # the level is unchanged (0.82.0: "flagged direct -> flagged direct" was asked each run)
-            if own and stated(entry, own):
-                asks.setdefault(entry_name, (entry, []))[1].append(item)  # their own finding: never replaced unasked
-                continue
-            pending.setdefault(entry_name, (entry, []))[1].append((cat, item, now))
-            continue
-        if not own:
-            out["shared_only"] += 1
-            continue
-        if now is None:
-            out["dropped"] += 1  # the shared list says nothing now: their own check stays
-            continue
-        updates.setdefault(entry_name, {})[cat] = shared_check(now)
-        out["updated"].append(item)
-    # An employer with their opinion, judged once with all its changes (0.82.0): excluded now and still excluded
-    # after every one of them, they are applied, never asked; else each is asked.
-    for entry_name, (entry, changes) in pending.items():
-        if still_excluded(env, entry_name, [(cat, now) for cat, _, now in changes], rule_set):
-            for cat, item, now in changes:
-                if now is None:
-                    out["dropped"] += 1  # the shared list says nothing now: their own check stays
-                    continue
-                updates.setdefault(entry_name, {})[cat] = shared_check(now)
-                out["updated"].append(item)
-        else:
-            asks.setdefault(entry_name, (entry, []))[1].extend(item for _, item, _ in changes)
-    # One question per employer with their opinion, naming every changed category: the page keeps one per employer.
-    for entry_name, (entry, items) in asks.items():
-        last = (entry.get("decisions") or [None])[-1]
-        setting = (f"{last.get('verdict')} since {last.get('date', '?')}" + (
-            f" ({last['category']})" if last.get("category") else "") if last
-                   else f"a finding you stated on {entry.get('opinion', '?')}")
-        changes = "; ".join(f"{labels.get(i['category'], i['category'])}: {i['was']} -> {i['now']}"
-                            + (" (from a quick check)" if i.get("quick") else "") for i in items)
-        out["ask"].append({"employer": entry_name, "category": items[0]["category"],
-                           "categories": list(dict.fromkeys(i["category"] for i in items)), "changes": items,
-                           "setting": setting, "fact": items[0]["fact"], "source": items[0]["source"],
-                           "question": f"Shared list update for {entry_name}: {changes}. Your setting: {setting}. "
-                                       f"Allow, or exclude?"})
-    if apply:
-        if updates:
-            backup_checks(path, "shared-update")
-        for entry_name, checks in updates.items():
-            record(env, entry_name, checks)
-        save_json(seen_path, prints)
-    return out
 
 
 def whole_keys(name):
@@ -1642,17 +1358,6 @@ def environment_finding(reviews, rating=None, scale=5, complaints="", source_url
         raise ValueError(f"complaints are at most {MAX_COMPLAINTS} topics of a few words, never review text")
     finding = {"rating": rating, "scale": scale, "reviews": int(reviews), "source_url": source_url}
     return dict(finding, complaints=topics) if topics else finding
-
-
-def environment_from_report(block):
-    """A usage report's environment block, held to environment_finding's limits, with its date. Raises ValueError,
-    TypeError or AttributeError when it does not pass: a report is foreign text that reaches every person's Claude."""
-    checked = block.get("checked")
-    if not (isinstance(checked, str) and DATE.fullmatch(checked) and checked <= today()):
-        raise ValueError("its date is not a date up to today")
-    finding = environment_finding(block.get("reviews", ""), block.get("rating"), block.get("scale", 5),
-                                  block.get("complaints") or [], block.get("source_url") or "")
-    return dict(finding, checked=checked)
 
 
 def replaces_environment(old, new):
@@ -2022,16 +1727,6 @@ TRACKER_KEYS = ("verdict", "decided", "rule_reasons", "override", "verdict_found
 # uncertain): its own run attaches nothing, a later run attaches it unless the records say exclude (sync's stopped).
 ATTACHED_WORDS = ("clear", "allow", "discuss")
 KINDS = ("equal", "held", "found again", "never checked", "one entry", "override", "differ")
-LINE_ORDER = ("held", "found again", "override", "one entry", "differ")
-
-
-def shared_verdict(env, name, entry):
-    """The verdict a report that leaves the folder carries (the usage report, merge --from-checks): the entry's stored
-    one; where a held counts for the name (its own or its group's, either kind), decide's without any (a held never
-    leaves the folder)."""
-    if not (entry or {}).get("held") and not held_of(env, name):
-        return (entry or {}).get("verdict")
-    return decide(env, name, lookup(env, name), held=False)[0]
 
 
 def word_of(verdict):
@@ -2259,68 +1954,6 @@ def override_fault(overrides):
     return ""
 
 
-# --- checks home (0.121.0): employer.py checks-home ---------------------------------------------------------------------
-# Before 0.121.0 track.py sync wrote each screened employer's checks twice: into EMPLOYER_CHECKS (el.record, dated, with
-# history) and into the company in jobs.json (no date, read by nothing). EMPLOYER_CHECKS is their one home; a folder that
-# sets it gets no company checks from sync, and checks-home moves what an older sync left there.
-HOME_FIELDS = tuple(f for f in FOUND_FIELDS if f != "quick")  # quick alone is no other finding (as record compares)
-
-
-def as_recorded(check):
-    """A company check as record would keep it, for a comparison: no empty value, no origin, a level only on a
-    flagged check, no date."""
-    return {k: v for k, v in check.items() if k in HOME_FIELDS and v not in (None, "")
-            and (k != "level" or check.get("status") == "flagged")}
-
-
-def checks_home_plan(env, companies, employers):
-    """employer.py checks-home's plan for jobs.json's companies that hold checks: one row a company, {name, add:
-    {category: check} (it moves: the records lack the category, or hold an unknown where the company holds a result),
-    same, older (counts: the records hold it, or hold it as an earlier history item), differ: [(category, the
-    company's status, the records' status)] (the records keep theirs: they are dated, the company's checks are not),
-    other: [category] (no category of the person's rules now: dropped)}. A company whose name a group entry covers
-    gets its own entry, as record writes one."""
-    known = set(categories(env))
-    rows = []
-    for company in companies:
-        name = company.get("name", "")
-        found, summary, how, _ = own_match(env, name, employers)
-        held = entry_checks(env, summary, history=True) if summary and how == "exact" else {}
-        row = {"name": name, "add": {}, "same": 0, "older": 0, "differ": [], "other": []}
-        for cat, check in sorted((company.get("checks") or {}).items()):
-            if not isinstance(check, dict):
-                continue
-            if cat not in known:
-                row["other"].append(cat)
-                continue
-            mine, theirs = as_recorded(check), held.get(cat)
-            if not isinstance(theirs, dict) or (theirs.get("status") == "unknown" and mine.get("status") != "unknown"):
-                # Missing there, or a result where the records found none: it moves (record keeps the unknown as an
-                # earlier history item).
-                row["add"][cat] = {k: v for k, v in check.items() if k != "origin"}
-            elif mine == as_recorded(theirs):
-                row["same"] += 1
-            elif any(mine == as_recorded(h) for h in theirs.get("history") or [] if isinstance(h, dict)):
-                row["older"] += 1
-            else:
-                row["differ"].append((cat, mine.get("status", ""), theirs.get("status", "")))
-        rows.append(row)
-    return rows
-
-
-def checks_home_lines(rows):
-    """The dry run's lines: the counts, then one line per company that moves or differs (names, categories and
-    status words only). Example: "differ | Acme | climate | jobs.json unknown | records clear"."""
-    add = sum(len(r["add"]) for r in rows)
-    lines = [f"{len(rows)} companies with checks in jobs.json: {sum(r['same'] for r in rows)} same, "
-             f"{sum(r['older'] for r in rows)} older, {add} move, {sum(len(r['differ']) for r in rows)} differ "
-             f"(the records keep theirs), {sum(len(r['other']) for r in rows)} of no category now"]
-    for r in rows:
-        if r["add"]:
-            lines.append(f"move | {r['name']} | {', '.join(sorted(r['add']))}")
-        for cat, mine, theirs in r["differ"]:
-            lines.append(f"differ | {r['name']} | {cat} | jobs.json {mine or '-'} | records {theirs or '-'}")
-    return lines
 
 
 def override_word(overrides, excluded, name):
@@ -2329,120 +1962,6 @@ def override_word(overrides, excluded, name):
         return "exclude"
     given = overrides.get(name)
     return given[0] if isinstance(given, list) and given else None
-
-
-def one_verdict_plan(env, companies, overrides=None, excluded=None, marked=False):
-    """employer.py one-verdict's plan for jobs.json's companies (the form's, each with its own keys): one row a company
-    (one for every company of one entry): {kind, names, words (the tracker's), records (check_view's word, "none" for
-    an employer nobody checked), drop (its tracker keys go), held: {name: held exclusion to write}, decide: {} (round
-    5: nothing is recorded for an override)}. Kinds: equal (one word, clear as allow), held (a tracker exclude whose
-    own cause may_take_out keeps as held), found again (no tracker word, the records have one), never checked (a
-    tracker word, no record: kept), one entry (two or more companies on one entry whose words differ: kept, listed),
-    override (an override touches it: override_touched; or the settings name one of no company: listed, kept, nothing
-    recorded), differ (else: kept, listed). why: may_take_out's reason for a dropped exclude. marked (jobs.json
-    holds the marker): a company that holds no tracker word is merged already and has no row. A company with no
-    tracker word and no record has no row. Nothing is written here."""
-    overrides = overrides if isinstance(overrides, dict) else {}
-    excluded = excluded if isinstance(excluded, dict) else {}
-    rule_set = rules(env)
-    own = checks_file(env)
-    employers = own.get("employers", {})
-    rows, views, entry_of, how_of = [], {}, {}, {}
-    names = [c.get("name", "") for c in companies]
-    named = [n for n in list(excluded) + list(overrides) if n not in names]  # an override of no company (yet)
-    with files_once(env, own=own):
-        for name in names + named:
-            views[name] = check_view(env, name, rule_set, employers=employers)
-            entry_of[name], _, how_of[name], _ = own_match(env, name, employers)
-    groups = {}
-    for c in companies:
-        if "verdict" in c and entry_of[c.get("name", "")] and c.get("name", "") not in overrides \
-                and c.get("name", "") not in excluded:
-            groups.setdefault(entry_of[c["name"]], []).append(c)
-    joined = {e: cs for e, cs in groups.items() if len(cs) > 1 and len({word_of(c["verdict"]) for c in cs}) > 1}
-    done = set()
-    for c in list(companies) + [{"name": n} for n in dict.fromkeys(named)]:
-        name = c.get("name", "")
-        view = views[name]
-        records = "none" if view["never_checked"] else view["verdict"]
-        holds = "verdict" in c
-        # Words that say what is: no company, merged (a marked folder), no word.
-        word = word_of(c.get("verdict")) if holds else "no company" if name in named else \
-            "merged" if marked else "no word"
-        row = {"names": [name], "words": [word], "records": records, "drop": False, "held": {}, "decide": {}}
-        if holds and entry_of[name] in joined:
-            if entry_of[name] in done:
-                continue
-            done.add(entry_of[name])
-            cs = joined[entry_of[name]]
-            rows.append(dict(row, kind="one entry", names=[x["name"] for x in cs],
-                             words=[word_of(x["verdict"]) for x in cs]))
-            continue
-        if override_touched(c, overrides, excluded):
-            # A company an override touches (the settings name it, or its keys hold override) is never
-            # merged and nothing is recorded for it: listed, it keeps every tracker key and works as before the
-            # merge; an override of no company is listed too.
-            rows.append(dict(row, kind="override"))
-            continue
-        if marked and not holds:
-            continue  # merged already: no row, no line
-        if not holds or c.get("verdict") in (None, ""):
-            if records != "none":
-                rows.append(dict(row, kind="found again", drop=holds))
-            elif holds:
-                rows.append(dict(row, kind="never checked"))
-            continue
-        if c["verdict"] == "exclude":
-            # The one rule (may_take_out): out only where the employer stays excluded for every reason the tracker's
-            # exclude had; its own cause kept as held first. Else it keeps its word: differ (a whole allow too).
-            out, found, why = may_take_out(env, rule_set, name, c)
-            # the open case writes its discuss kind and stays an equal row (the records exclude by findings)
-            rows.append(dict(row, kind="held", drop=True, held={name: found}, why=why)
-                        if out and found and why != "open case" else
-                        dict(row, kind="equal", drop=True, why=why, held={name: found} if found else {}) if out else
-                        dict(row, kind="differ"))
-            continue
-        if word_of(c["verdict"]) == records:
-            rows.append(dict(row, kind="equal", drop=True))
-            continue
-        if records == "none":
-            rows.append(dict(row, kind="never checked"))  # nothing written: no entry, no report row
-            continue
-        rows.append(dict(row, kind="differ"))
-    # One held per entry: the causes of every company of one entry widened into one, written once.
-    # The row that holds it may be an equal one (a discuss kind).
-    first = {}
-    for r in rows:
-        for n, h in list(r["held"].items()):
-            key = entry_of[n] if how_of[n] == "exact" else n  # where the apply writes it
-            if key not in first:
-                first[key] = (r, n)
-                continue
-            r0, n0 = first[key]
-            # each kind widened apart (a carried category is the entry's discuss kind, never its exclude)
-            r0["held"][n0] = merge_held(r0["held"][n0], h)
-            del r["held"][n]
-    return rows
-
-
-def one_verdict_lines(rows, companies, marked=False):
-    """The dry run's lines: the counts, then one line per listed company (names and verdict words only). The counts
-    line names the companies (marked: how many are merged), the override names of no company, and the rows, whose
-    kinds add up to it. Example: "one verdict: 8 companies (4 merged); 4 rows: 0 equal, ..., 1 differ"."""
-    counts = {k: 0 for k in KINDS}
-    for r in rows:
-        counts["override" if r["kind"].startswith("override") else r["kind"]] += len(r["names"])
-    names = {c.get("name", "") for c in companies}
-    alone = len({n for r in rows for n in r["names"] if n not in names})
-    head = f"one verdict: {len(companies)} companies" \
-        + (f" ({sum(1 for c in companies if 'verdict' not in c)} merged)" if marked else "") \
-        + (f" and {alone} override name{'s' if alone != 1 else ''} with no company" if alone else "") \
-        + f"; {sum(counts.values())} rows: "
-    out = [head + ", ".join(f"{counts[k]} {k}" for k in KINDS)]
-    for kind in LINE_ORDER:
-        out += [f"{kind} | {', '.join(r['names'])} | tracker {', '.join(r['words'])} | records {r['records']}"
-                for r in rows if r["kind"] == kind]
-    return out
 
 
 # Older trackers kept free-text screening hits; these map them to categories (for employer.py import-tracker).
@@ -2455,23 +1974,4 @@ WORDS = [("israel", re.compile(r"(?i)israel|\bidf\b|settlement|who profits|\bbds
          ("sexism", re.compile(r"(?i)sexis|gender pay|sexual harass|sex discrim")),
          ("human_rights", re.compile(r"(?i)human rights|forced labou?r|uyghur|surveillance")),
          ("working_conditions", re.compile(r"(?i)union.bust|unpaid wage|labou?r abuse|unsafe work|sweatshop"))]
-NOT_A_FLAG = re.compile(r"(?i)\b(not met|not the|borderline|possible|allegation|past|closed|eu level|sister|"
-                        r"unverified|no tie|none found|not found)\b")
 
-
-def classify(criterion, finding):
-    """(category, level) for an older free-text hit, or (None, None) when it names no category or is not a flag."""
-    head = (criterion or "").strip()
-    if NOT_A_FLAG.search(head):
-        return None, None
-    m = re.match(r"([ABU])(\d)?(?![\w/-])", head)  # a code as a whole token: "Animal testing", "A/B" are words
-    if m:
-        code = m.group(1) + (m.group(2) or "") if m.group(1) == "U" else m.group(1)
-        if code in CODES:
-            return CODES[code]
-    text = head + " " + (finding or "")
-    for cat, pattern in WORDS:
-        if pattern.search(text):
-            indirect = re.search(r"(?i)minority|investor|other holdings|partner|customer|lender|creditor", text)
-            return cat, "indirect" if indirect else "direct"
-    return None, None

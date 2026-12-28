@@ -301,4 +301,4 @@ Creating or refreshing the dashboard: read `RULES/run.md`.
 
 ## Tools
 
-Which script does what: read `RULES/tools.md`.
+What a script does, and every option of it: `python -I <script> --help`.

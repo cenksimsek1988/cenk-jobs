@@ -19,8 +19,8 @@ parts file that cannot be used, or a CAREER_PARTS that names no file, is a FAIL 
 master record can be read. A master record at schema 2 (meta.schema 2) is measured by the parts file's "schema 2"
 set and its budgets (career_view.py --help); a meta.schema this plugin does not read is a FAIL, and no part is
 measured.
-The stage folders under APPLICATIONS_DIR are required, each a FAIL when missing; where a folder move ended
-(move_folders.py's done marker, 0.88.0) only not-applied/ is, which the build keeps for its list.
+The stage folders under APPLICATIONS_DIR are required, each a FAIL when missing; where
+the folders are filed by month only not-applied/ is, which the build keeps for its list.
 Logins and connectors (Gmail, Google Calendar, Google Drive, Claude in Chrome, job sites) cannot be seen from a
 script: every run checks those with its own tools (RULES/run.md, "The setup check").
 """
@@ -126,7 +126,7 @@ def needs():
 # catch-up ran the writer by hand, draft_answers unset. (topic, key, what off means, what on means).
 ASKED = (("cenk-jobs", "draft_answers", "no essay is drafted", "Claude drafts each essay from the records for their "
           "approval"),
-         # The on-text is short: the line's fix is a problem row's do, cut at 200 characters (variants.PROBLEM_CUT).
+         # The on-text is short: the line's fix is a problem row's do, cut at 200 characters (runlog.PROBLEM_CUT).
          ("consent", "required_to_apply", "a form with a consent it requires waits for the person", "Claude ticks "
           "a form's required consent to send it, never an optional one"))
 SETTING_TOPICS = ("cenk-jobs", "contact", "consent", "common")  # the sections whose problems are cenk-jobs' reads
@@ -211,10 +211,6 @@ def profile_checks():
             out.append(("WARN", "job-search.env repeats the profile", f"{', '.join(copied)}: remove the line; "
                         "letters and file names read the profile (profilelib.person)"))
         out += setting_checks(prof)
-    old = env.path("PERSONAL_RECORD") if env.get("PERSONAL_RECORD") else         os.path.join(env.home, "career-records", "personal.json")
-    if os.path.exists(old):
-        out.append(("WARN", "Old private record", f"still there ({old}): run move_to_profile.py, then --remove-old "
-                    "after the person's OK"))
     try:
         master = recordlib.read_json(env.path("MASTER_RECORD"))  # a read during a write waits for it (0.90.0)
     except (OSError, ValueError, SystemExit):
@@ -226,8 +222,8 @@ def profile_checks():
               if profile.get(k)] + (["references"] if master.get("references") and
                                     any(k != "_about" for k in master["references"]) else [])
     if copies:
-        out.append(("WARN", "Master record holds facts the profile keeps", f"{', '.join(copies)}: run "
-                    "move_to_profile.py, then --remove-old after the person's OK"))
+        out.append(("WARN", "Master record holds facts the profile keeps", f"{', '.join(copies)}: keep each in "
+                    "the profile alone"))
     return out
 
 
@@ -382,8 +378,6 @@ if env.get("EMPLOYER_RULES"):
 else:
     report("WARN", "EMPLOYER_RULES", "not set, so the plugin's defaults apply, every category warned and asked: set "
            "the person's own rules with them (/cenk-jobs:setup)")
-if env.get("USAGE_SHARING", "").lower() not in ("yes", "no"):
-    report("WARN", "USAGE_SHARING", "not set: ask the person once whether usage reports may go to the developer")
 # The other-language rule (0.46.8) runs in code only with the person's work languages (or platforms, 0.47.0).
 try:
     fit = choices.fit_settings(env)
@@ -510,7 +504,7 @@ if env.get("LOGINS") and env.get("TRACKER"):
     # row it refuses, is one FAIL line, as a broken file is, and the report goes on.
     def live_jobs():
         """The jobs a version 2 file files: the tracker's rows on today's layout, as before; on the new layout
-        (0.80.0) the store's live rows, as usage.py's report gives them (jobs.json's own rows are no job rows). A
+        (0.80.0) the store's live rows (jobs.json's own rows are no job rows). A
         tracker that is no object, or a store that cannot be read, gives loginlib.UNKNOWN."""
         if not NEW_LAYOUT:
             return flat_jobs(tracker) if isinstance(tracker, dict) else loginlib.UNKNOWN
@@ -548,15 +542,6 @@ if os.path.isdir(handoffs):
            f"{len(other)} other ({', '.join(other[:SHOWN])}{' ...' if len(other) > SHOWN else ''}): move each out of "
            "handoffs/, which the coordinator reads whole at every hand-off check; example: a folder old-reports/ to "
            "the main folder's archive/" if other else "")
-# Records 2 (0.96.0): live records still to move to the fields the pages read.
-try:
-    import migrate_records  # noqa: E402
-    changes = sum(migrate_records.records_2_changes(env, jobstore.open(env))[3].values())
-except (SystemExit,) + jobstore.UNREADABLE:  # a records' fault has its own line above
-    changes = 0
-report("WARN" if changes else "OK", "Records 2 (the fields the pages read, 0.96.0)",
-       f"{changes} change(s) left: run migrate_records.py --records-2, then with --apply on the person's yes "
-       "(references/migrate.md)" if changes else "")
 # The dashboard always exists: a run that finds no link creates it (RULES.md, "Dashboard").
 report("OK" if env.get("DASHBOARD_URL") else "FAIL", "Dashboard",
        env.get("DASHBOARD_URL") or "not created yet: create it now, then offer to pin it")

@@ -1221,11 +1221,11 @@ def log_funnel(journals, counts):
     """The run's funnel row in the usage log, once per journal (0.64.0), as variants.py funnel writes it, with the
     journal's path: the whole row, so variants.py funnel <result> of the same run adds nothing. The log is only
     appended to. A journal with no fit or cheap check (an employer check alone, a tune run's) logs none."""
-    import variants
+    import runlog
     if not (counts["fit_runs"] or counts["quick_runs"]):
         return
     journal = " ".join(os.path.abspath(j).replace(os.sep, "/") for j in journals)
-    log_path, rows = variants.usage_rows(env)
+    log_path, rows = runlog.usage_rows(env)
     if any(r.get("step") == "funnel" and r.get("journal") == journal for r in rows):
         print(f"funnel row: logged for {os.path.basename(journals[0])} already: no second row")
         return
@@ -1623,12 +1623,12 @@ RUNS = {}
 
 
 def run_ids():
-    """(this run's id, the run before's id): the start times of the open run in the usage log (variants.open_run) and
+    """(this run's id, the run before's id): the start times of the open run in the usage log (runlog.open_run) and
     of the last run started before it; ("", "") outside a run, so a sync by hand counts no second run. Read once."""
     if "ids" not in RUNS:
-        import variants
-        rows = variants.usage_rows(env)[1]
-        now = variants.open_run(rows)
+        import runlog
+        rows = runlog.usage_rows(env)[1]
+        now = runlog.open_run(rows)
         starts = [r for r in rows if r.get("step") == "run" and r.get("result") == "started"
                   and isinstance(r.get("time"), str)]
         at = next((n for n, r in enumerate(starts) if r is now), None)
@@ -1653,15 +1653,15 @@ def unread_problem(found, journals, asked=()):
     counts and ids): "not read in full: P1 https://www.linkedin.com/jobs/view/4012345678/ (no text, linkedin)", its
     fix the Chrome read, or for a job asked (asked: its id) the question. Keyed by the journals and the id: the same
     journal synced twice in a run gives no second row (0.82.0). A row that cannot be logged: one stderr line
-    (variants.note), and the sync goes on."""
-    import variants
+    (runlog.note), and the sync goes on."""
+    import runlog
     # The journals as the messages name them (a journal outside the main folder: the home folder as "~").
     journal = " ".join(recordlib.hide(env, recordlib.shown(env, os.path.abspath(j))) for j in journals)
     for job_id, cause, source, link, _, _ in found:
         do = ("asked on the Questions page: prepare it unread, or skip it" if job_id in asked else
               f"read it in Chrome and save its text (fetch_jd.py {job_id} --posting --text <file>), or it waits for "
               "the next run")
-        variants.note(env, "screen", f"not read in full: {job_id} {link or 'no link'} ({cause}, {source})", do,
+        runlog.note(env, "screen", f"not read in full: {job_id} {link or 'no link'} ({cause}, {source})", do,
                       key=f"unread {job_id}: {journal}")
 
 
@@ -2789,10 +2789,10 @@ elif cmd == "sent":
     if not any(p.startswith("letter=") for p in pairs):
         # Never a refusal (0.88.0): the application is out. The letter is a fact the records lack: one problem of the
         # open run, or one stderr line outside a run.
-        import variants
+        import runlog
         what = f"{args[1]}: sent with no letter= named: the letter is not on record"
         fix = f'track.py set {args[1]} submitted "" letter=<the letter file>, or letter=none when none went out'
-        if variants.note(env, "apply", what, fix, key=f"letter: {args[1]}") is None:
+        if runlog.note(env, "apply", what, fix, key=f"letter: {args[1]}") is None:
             print(f"{what} -> {fix}", file=sys.stderr)
     print(PAGES_BEHIND)
 elif cmd == "queue":

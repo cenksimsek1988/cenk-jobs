@@ -18,9 +18,9 @@ language of yours named"."""
 import re
 import sys
 
+import cascade
 import choices
 import collect_postings as cp
-import fitparse
 import jsenv
 
 SWITCHES = ("AD_STOPS", "AD_CODE_STOP", "AD_TRADE_STOP")
@@ -56,7 +56,7 @@ NOT_PAY = re.compile(r"(?i)budget|bonus|stipend|allowance|equity|fund|raised|rev
 # Another trade (0.127.0). A title with one of these words is a software or IT job, whatever else it says: kept.
 IT_WORDS = re.compile(
     r"(?i)\b(software|develop(?:er|ers)|devops|devsecops|data(?:base)?|platforms?|back-?end|front-?end|full[- ]?stack|"
-    r"sre|cloud|firmware|embedded|web|machine learning|ml|ai|gen-?ai|llm|agentic|(?:cyber)?security|infosec|qa|"
+    r"sre|cloud|solutions?|firmware|embedded|web|machine learning|ml|ai|gen-?ai|llm|agentic|(?:cyber)?security|infosec|qa|"
     r"automation|network|systems?|infrastructure|technical|tech|technology|cto|cio|digital|digiti[sz]ation|api|"
     r"integrations?|applications?|analytics?|sap|erp|salesforce|scrum|agile|test(?:er|ing)?|reliability|linux|"
     r"kubernetes|java|python|golang|\.net|c\+\+|php|ruby|node|react|blockchain|robotics|observability|computer|"
@@ -155,6 +155,10 @@ def code_asked(line, langs):
     return [] if len(others) < len(names) and re.search(r"(?i)\bor\b|\b(?:one|any) of\b", line) else others
 
 
+def must_lines(text):
+    return [line.strip(" -*\u2022\t") for line in cascade.requirement_lines(text, 6000).splitlines() if line.strip()]
+
+
 def code_out(fit, text, title=""):
     langs = fit.get("languages") or {}
     work = choices.languages_in(", ".join(str(x) for x in fit.get("work_languages") or []), langs)
@@ -162,7 +166,7 @@ def code_out(fit, text, title=""):
     if not work or set(work) & set(choices.languages_in(whole, langs)) or \
             any(KIN[w].search(whole) for w in work if w in KIN):
         return ""
-    lines = [r["text"] for r in fitparse.parse(text, title) if r["place"] != "nice"]
+    lines = must_lines(text)
     naming = [t for t in lines if choices.languages_in(t, langs)]
     asked = [t for t in naming if ASKS.search(t) and not PLUS.search(t) and code_asked(t, langs)]
     if not asked or any(OPEN.search(t) for t in naming):
@@ -196,7 +200,7 @@ def trade_out(text, title=""):
     if found:
         return f"another trade: its title names {found.group(0)}"
     named, lines = {}, set()
-    for row in [r["text"] for r in fitparse.parse(text, title) if r["place"] not in ("nice", "title")] + duties(text):
+    for row in must_lines(text) + duties(text):
         for word in trades.findall(row):
             named.setdefault(re.sub(r"\W+", " ", jsenv.low(word))[:7], word)  # one trade, however it ends
             lines.add(row)

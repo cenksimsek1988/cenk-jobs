@@ -38,14 +38,7 @@ Keys (default first):
                                              sign-in and sign-up codes, CAPTCHAs and passwords stay the person's
     OPTIONAL_FIELDS off | fill               fill: salutation, gender, demographics and EEO from the profile; off:
                                              blank, or "prefer not to say" where required. Mail opt-ins stay off
-    TITLE_STOP      on | off                 the fit check's cheap stops (prefilter.py, evaluate.py ungraded) drop a
-                                             title the person's title rules drop (0.118.0); off: the sample keeps
-                                             it, to judge the title rules. Example: TITLE_STOP=off
-    FITSCORE_GATE   off | on                 on: evaluate.py ungraded's fit check sample leaves out a job fitscore.py
-                                             puts in skip with every must row named, and so does the search's fit
-                                             step (workflow_args.py, 0.119.2); turned on only when fitbench.py run
-                                             --scorer fitscore's gate line shows "accepted in skip 0" (0.119.0)
-    VECTOR_GATE     off | on                 on: the search leaves out titles and ads by meaning, against what was
+    VECTOR_GATE     off | on                 on: the search leaves out titles by meaning, against what was
                                              read before (vectors.py, 0.125.0); needs vectors.py setup once a
                                              computer; without it the search runs as with off, with one line
     VECTOR_PROBE    5 | <0-50>               the percent of those that go on all the same, to measure the gate's error
@@ -66,9 +59,6 @@ Keys (default first):
                                              run.py limit); off: never
     SESSION_MODEL   sonnet | opus | haiku | (empty)   the model new sub-sessions start with; empty: sonnet
                                              (an essays round always takes the main session's model)
-    STUDY_MODEL     main | sonnet            the model a study or practice session starts with: the main session's,
-                                             or Sonnet (about 40% less a turn)
-    PLAN            pro | max5 | max20 | other   only to suggest defaults; never decides alone (max: an older max5)
 Essays (`show` names it): "auto" is ASK_FIRST without free_text, "ask" with it; no key of its own.
 Example: `choices.py set APPLY_FITS=high LETTERS=never` writes both lines, each replacing the key's old line.
 Add --env <job-search.env> anywhere to pick the env file.
@@ -85,7 +75,7 @@ from trackerlib import OWN_CODES, REASONS, place_has, place_names, reason_code, 
 from trackerlib import scope_in, search_scope  # noqa: E402  (0.118.0: the scope in force on a day)
 import cli  # noqa: E402
 
-FIT_TOKENS = 60000  # one employer's fit check on Sonnet: the help above and tune.py's estimate read it here
+FIT_TOKENS = 60000  # one employer's fit check on Sonnet: the help above reads it here
 __doc__ = __doc__.replace("{FIT_TOKENS}", f"{FIT_TOKENS // 1000}k")
 
 if __name__ == "__main__":
@@ -105,20 +95,15 @@ KEYS = {
     "LONG_SHOTS_PER_DAY": (None, "0"),
     "WEAK_PER_DAY": (None, "0"),
     "SESSION_MODEL": (("sonnet", "opus", "haiku", ""), "sonnet"),
-    "STUDY_MODEL": (("main", "sonnet"), "main"),
     "FIT_MODEL": (("sonnet", "opus", "opus-max"), "sonnet"),
     "EMAILED_CODES": (("off", "on"), "off"),
     "OPTIONAL_FIELDS": (("off", "fill"), "off"),
-    "TITLE_STOP": (("on", "off"), "on"),
-    "FITSCORE_GATE": (("off", "on"), "off"),
     "VECTOR_GATE": (("off", "on"), "off"),
     "VECTOR_PROBE": (None, "5"),
     "AD_STOPS": (("off", "on"), "off"),
     "AD_CODE_STOP": (("off", "on"), "off"),
     "AD_TRADE_STOP": (("off", "on"), "off"),
-    "PLAN": (("pro", "max5", "max20", "max", "other", ""), ""),
 }
-SUGGEST = {"pro": {"APPLY": "list", "LETTERS": "never", "SEARCH_DAYS": "Mon"}, "max5": {}, "max20": {}, "max": {}, "other": {}}
 # The gap kinds that never skip a job (0.46.0); any other kind ("hard") does. One list: the workflow gets it as
 # args.fit.soft (workflow_args), so the two graders never drift.
 SOFT = ("missing_must_have", "pay_below", "seniority", "stack", "domain", "scope", "relocation")
@@ -238,7 +223,7 @@ def ask_first(env):
 
 
 # The fit settings' defaults: a requirement's weight by its place in the posting (the score, kept as information
-# since 0.46.0), the score bands (read by feedback.py's analysis only), the channel notes, the soft gap kinds, the
+# since 0.46.0), the channel notes, the soft gap kinds, the
 # main programming languages and platforms, and the person's work languages (empty: the fit check's hands-on levels
 # tell). The person's own values: FIT_SETTINGS (default apply/fit-settings.json), as in
 # templates/fit-settings-example.json. fit_settings adds "scope", the person's places (place_scope), never a file key.
@@ -282,7 +267,7 @@ def set_work_languages(env, value):
 
 
 def fit_settings(env, path=None):
-    """The fit settings: the person's file (or the file at path: fitbench.py's copy) over the defaults, key by key,
+    """The fit settings: the person's file (or the file at path) over the defaults, key by key,
     and "scope": the person's places (place_scope), for the hires_in rule."""
     path = path or fit_path(env)
     own = {}
@@ -569,8 +554,7 @@ OWN_SKIP = re.compile(r"^(fit:\s*)?(a hard gap: |unread: |(long-shot|weak): \d+ 
 
 
 def regraded(prep, apply_fits="normal", settings=None, long_shots=0, weak=0, code=""):
-    """A stored fit (a tracker row's prep) graded again under today's rules (track.py regrade, reopen; tune-search
-    reuses it): the grade's own cut undone, then graded. A skip the fit check made itself (a closed posting) stays.
+    """A stored fit (a tracker row's prep) graded again under today's rules (track.py regrade, reopen): the grade's own cut undone, then graded. A skip the fit check made itself (a closed posting) stays.
     A fit from before 0.46.0 has no gap kinds: only the other-language rule grades it again, its grade stays.
     Example: a fit stored "normal" on 21 Nov whose title asks Go, for a Java record -> action "skip", reason "a hard
     gap: other-language role (title: Go): no work use in the record"."""
@@ -688,13 +672,6 @@ def main():
                      f"{wrong[0]}=<value>")
     elif cmd == "workflow":
         print(json.dumps(workflow_args(env)))
-    elif cmd == "suggest":
-        if not rest or rest[0] not in SUGGEST:
-            sys.exit("suggest takes pro, max5, max20 or other")
-        # SEARCH_DAYS is set through /cenk-jobs:schedule, with the task itself, never with `set`.
-        merged = {k: KEYS[k][1] for k in KEYS if k != "PLAN"} | SUGGEST[rest[0]] | {"PLAN": rest[0]}
-        for key, val in merged.items():
-            print(f"{key}={val}")
     elif cmd == "set":
         pairs = []
         for item in rest:

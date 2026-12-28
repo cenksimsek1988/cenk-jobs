@@ -5,7 +5,7 @@ language when the person names one.
 
 ## Two classes, in the test folder
 
-- Both in the folder `practice.py where <job>` prints, `src/test/java/<package as folders>/`, never in `src/main`.
+- Both in the practice project's folder `src/test/java/<package as folders>/<job>/`, never in `src/main`.
   Example: `io/github/janedoe/practice/acme/MergeIntervals.java` and `MergeIntervalsTest.java`.
 - The task class: the task, one example and the time target in its Javadoc; one public method `solve` that returns
   `null` or `0`, with `// TODO`. Never a line of the solution.

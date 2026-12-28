@@ -5,14 +5,12 @@ import subprocess
 import pytest
 from conftest import ROOT
 
-PRIVATE = ("jane@example.com", "+39 06 555 0100", "Jane Doe", "1990-04-01")
 
-
-def test_the_usage_report_names_no_person_and_no_employer(home, cli):
+def test_a_problem_is_logged_without_the_pay_figure(home, cli):
     cli("run.py", "start", "local_1", "by-hand")
-    cli("run.py", "problem", "local_1", "search", "Jane Doe called +39 06 555 0100, jane@example.com about the call")
-    text = cli("usage.py", "report")
-    assert not [p for p in PRIVATE if p in text]
+    cli("run.py", "problem", "local_1", "search", "the form asks for 75000 EUR a year")
+    log = (home / "apply" / "usage-log.jsonl").read_text(encoding="utf-8")
+    assert "the form asks" in log and "75000" not in log
 
 
 @pytest.mark.parametrize("part", ["fit", "letter", "form", "review", "screen", "facts"])

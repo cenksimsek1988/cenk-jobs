@@ -1,18 +1,13 @@
-"""The vector gate (0.125.0): between the search's scripts and the model stages, short texts compared by meaning, to
-leave out only. It never picks or ranks a job: what it lets through is read and graded by the model stages as before.
+"""The title gate: a posting's title compared by meaning with titles read before, to leave out only. It never picks or
+ranks a job: what it lets through is read and graded by the model stages.
 
-Two places, both only with VECTOR_GATE=on (choices.py, default off):
-  titles  collect_postings.py's stage c. The title rules' sure keys stay words (forms_out, low, the discipline rule);
-          their topic words (no, soft_no, need, level, senior) no longer decide: a title is left out when the titles
-          nearest to it were left out by a reader (title-verdicts.jsonl, and the records' graded and sent jobs).
-  ads     workflow_args.py, after the fitscore gate. Each requirement line of the ad (fitparse.parse, nice-to-haves
-          left out) is one small text; its nearest lines in the kept fit checks say whether the person lacked it. The
-          three worst lines are the ad's score.
-A line or title is judged by its K nearest examples (cosine, weighted). The limits are not chosen by hand: each run
-works them out from the person's own examples, each example judged without itself (an ad: without its employer's):
-titles keep TITLE_KEEP of the ones worth opening; ads lose none of the kept fits graded high or normal. Too few
-examples, no model or no onnxruntime: that part is off for the run, with one line, and everything goes on to the
-model stages (titles: the title rules as before). A text far from every example (another language) is never left out.
+Only with VECTOR_GATE=on (choices.py, default off). The title rules' sure keys stay words (forms_out, low, the
+discipline rule); their topic words (no, soft_no, need, level, senior) no longer decide: a title is left out when the
+titles nearest to it were left out by a reader (title-verdicts.jsonl, and the records' graded and sent jobs). A title
+is judged by its K nearest examples (cosine, weighted). The limit is not chosen by hand: each run works it out from the
+person's own examples, each judged without itself, so that TITLE_KEEP of the ones worth opening stay. Too few examples,
+no model or no onnxruntime: the gate is off for the run, with one line, and the title rules decide. A title far from
+every example (another language), or one that names a language the person works in, is never left out.
 VECTOR_PROBE percent of what would be left out goes on all the same, picked by the id: what the fit check says of
 those is the gate's real error (probe).
 
@@ -28,8 +23,8 @@ python -I vectors.py seed <file>
 python -I vectors.py bench
     Read only: how well the gate does on the person's own examples, counts only. Example: titles: 230 open, 256 drop,
     AUC 0.90; keeps 226 of 230, leaves out 146 of 256; the title rules keep 123 of 230, leave out 229 of 256
-python -I vectors.py show "<title>" | show <text file> [--title <job title>]
-    The score, the limit and the nearest examples of one title or one saved ad.
+python -I vectors.py show "<title>"
+    The score, the limit and the nearest examples of one title.
 python -I vectors.py probe
     What the fit check said of the probed jobs. Example: probed 20, graded 14, high or normal 1
 Add --env <job-search.env> anywhere to pick the env file.
@@ -39,7 +34,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import sys
 import unicodedata
 import zipfile
@@ -65,9 +59,7 @@ MAX_TOKENS = 160  # a line or a title is far shorter; a longer one is cut
 K, HEAT = 15, 0.05  # the neighbours read, and how fast a farther one counts less
 FAR = 0.35  # a text whose nearest example is farther than this cosine is judged by none
 TITLE_KEEP = 0.98
-# titles of each verdict; ads graded high or normal (a limit no kept one passes is passed by about one new one in as
-# many: 50 ads, 2%); requirement lines
-MIN_TITLES, MIN_GOOD_ADS, MIN_LINES = 40, 50, 300
+MIN_TITLES = 40  # read titles of each verdict
 GOOD = ("high", "normal")
 SURE = ("forms_out", "low")  # the title rules that stay words
 
@@ -265,11 +257,6 @@ def verdict_of(row, prep):
     return ""
 
 
-# A gap about the place, the pay or the papers is the scripts' and the model's to judge, never a line's meaning.
-ELSEWHERE = re.compile(r"(?i)\bpay\b|salar|\bEUR\b|gross|remote|hybrid|on-?site|office|locat|based in|visa|permit|"
-                       r"citizen|resid|countr|closed|time ?zone|hires in")
-
-
 class Judge:
     """The gate for one run: Judge(env, st) reads the examples and works out the limits. title_off and ad_off: why a
     part is off, "" when it is on."""
@@ -277,18 +264,17 @@ class Judge:
     def __init__(self, env, st, model=None):
         self.env, self.model = env, model or Model(model_dir(env))
         self.np, self.jobs = self.model.np, graded(st)
-        self.title_off, self.ad_off, self.log = "", "", []
+        self.title_off, self.log = "", []
         try:
             fit = choices.fit_settings(env)
         except SystemExit:  # the search says it: without the settings no title is kept by a language's name
             fit = {}
         self.langs = fit.get("languages") or {}
         self.work = set(choices.languages_in(", ".join(map(str, fit.get("work_languages") or [])), self.langs))
-        for part in ("titles", "ads"):
-            try:
-                getattr(self, "read_" + part)()
-            except Off as why:
-                setattr(self, "title_off" if part == "titles" else "ad_off", str(why))
+        try:
+            self.read_titles()
+        except Off as why:
+            self.title_off = str(why)
         self.model.keep()
 
     # titles
@@ -331,66 +317,6 @@ class Judge:
         return {t: (round(float(s), 2), self.titles[i]) for t, s, i in zip(titles, score, like)
                 if s > self.title_limit and not self.names_work(t)}
 
-    # ads
-    def read_ads(self):
-        np, texts, marks, owner, ads = self.np, [], [], [], []
-        for row, prep in self.jobs:
-            verdict = verdict_of(row, prep)
-            rows = [r for r in prep.get("requirements") or [] if isinstance(r, dict) and r.get("text")
-                    and r.get("level") and r.get("place") != "nice"]
-            if not verdict or not (rows or verdict == "bad"):
-                continue
-            boss = jsenv.plain(str(row.get("employer") or row.get("company") or row["id"]))
-            if rows:
-                ads.append((len(texts), len(rows), boss, verdict))
-            for r in rows:
-                # A line the person lacked in an ad worth applying to is no reason to leave another one out.
-                texts.append(str(r["text"]))
-                marks.append(1 if r["level"] == "absent" and verdict == "bad" else 0 if verdict == "good"
-                             or r["level"] != "absent" else -1)
-                owner.append(boss)
-            for g in prep.get("gaps") or [] if verdict == "bad" else []:
-                what = str(g.get("what") or "") if isinstance(g, dict) else ""
-                if what and g.get("kind") in ("hard", "stack", "domain") and not jsenv.low(what).startswith("warning") \
-                        and not ELSEWHERE.search(what):
-                    texts.append(what)
-                    marks.append(1)
-                    owner.append(boss)
-        goods = sum(v == "good" for *_, v in ads)
-        if goods < MIN_GOOD_ADS or len(texts) < MIN_LINES:
-            raise Off(f"{goods} kept fits graded high or normal ({MIN_GOOD_ADS} needed), {len(texts)} lines "
-                      f"({MIN_LINES} needed)")
-        vectors, marks, owner = self.model(texts), np.array(marks), np.array(owner)
-        use = marks >= 0  # a long shot's missing line says neither
-        self.lines = [t for t, u in zip(texts, use) if u]
-        self.lv, self.lacked, bosses = vectors[use], marks[use].astype(np.float32), owner[use]
-        self.ad_own, self.ad_verdict = [], [v for *_, v in ads]
-        for start, count, boss, _ in ads:  # each ad judged without its employer's examples
-            near = vectors[start:start + count] @ self.lv.T
-            near[:, bosses == boss] = -1
-            self.ad_own.append(self.worst(vote(np, near, self.lacked)[0]))
-        self.ad_limit = max(s for s, v in zip(self.ad_own, self.ad_verdict) if v == "good")
-
-    def worst(self, shares):
-        return float(self.np.sort(shares)[::-1][:3].mean())
-
-    def ad(self, lines):
-        """(score, [(share, line, the nearest line the person lacked)] of the three worst) of an ad's lines."""
-        near = self.model(lines) @ self.lv.T
-        share, _ = vote(self.np, near, self.lacked)
-        like = (near - 2 * (self.lacked == 0)).argmax(1)
-        order = self.np.argsort(-share)[:3]
-        return self.worst(share), [(round(float(share[i]), 2), lines[i], self.lines[like[i]]) for i in order]
-
-    def ad_out(self, text, title=""):
-        """(score, the worst lines) of a saved ad above the limit, else None. An ad with fewer than three lines read
-        is never left out."""
-        lines = ad_lines(text, title)
-        if self.ad_off or len(lines) < 3:
-            return None
-        score, worst = self.ad(lines)
-        return (score, worst) if score > self.ad_limit else None
-
     def note(self, job_id, part, title, score, like):
         """True when the job is to be left out; False for a probe, which goes on. Both are logged (close)."""
         probe = probed(self.env, job_id)
@@ -409,12 +335,6 @@ class Judge:
         self.model.keep()
 
 
-def ad_lines(text, title=""):
-    import fitparse
-    return list(dict.fromkeys(" ".join(r["text"].split()) for r in fitparse.parse(text, title)
-                              if r["place"] != "nice" and r["text"].strip()))
-
-
 def probed(env, job_id):
     """The same answer for a job in every run and both parts: a posting let through once is not left out later."""
     return int(hashlib.sha1(str(job_id).encode()).hexdigest()[:8], 16) % 100 < int(choices.value(env, "VECTOR_PROBE")[0])
@@ -425,20 +345,20 @@ def gate_on(env):
     return choices.value(env, "VECTOR_GATE")[0] == "on"
 
 
-def judge(env, st, part):
-    """The run's Judge when the gate is on and its part ("titles" or "ads") can judge, else None, with one line that
-    says why when the gate is on. A fault never stops a search."""
+def judge(env, st):
+    """The run's Judge when the gate is on and has enough read titles, else None, with one line that says why when the
+    gate is on. A fault never stops a search."""
     if not gate_on(env):
         return None
     try:
         got = Judge(env, st)
-        off = got.title_off if part == "titles" else got.ad_off
+        off = got.title_off
     except Off as why:
         got, off = None, str(why)
     except Exception as problem:  # noqa: BLE001 - the gate only saves work: without it the model stages read all
         got, off = None, f"a fault ({type(problem).__name__})"
     if off:
-        print(f"the vector gate's {part} part is off this run: {off}")
+        print(f"the vector gate is off this run: {off}")
     return None if off else got
 
 
@@ -512,31 +432,9 @@ def bench(env, got):
         print(f"titles: {(~bad).sum()} open, {bad.sum()} drop, AUC {auc(np, got.title_own, bad):.2f}; keeps "
               f"{(~bad & ~out).sum()} of {(~bad).sum()}, leaves out {(bad & out).sum()} of {bad.sum()}; the title "
               f"rules keep {(~bad & ~words).sum()} of {(~bad).sum()}, leave out {(bad & words).sum()} of {bad.sum()}")
-    if got.ad_off:
-        print(f"ads: off, {got.ad_off}")
-    else:
-        score, verdict = np.array(got.ad_own), np.array(got.ad_verdict)
-        good, out = verdict == "good", score > got.ad_limit
-        print(f"ads: {good.sum()} high or normal, {(verdict == 'cut').sum()} long shots or weak, "
-              f"{(verdict == 'bad').sum()} skipped, AUC {auc(np, score, ~good):.2f}; leaves out "
-              f"{(out & (verdict == 'cut')).sum()} and {(out & (verdict == 'bad')).sum()}, of the high or normal "
-              f"{(out & good).sum()}")
 
 
-def show(env, got, what, title):
-    if os.path.isfile(what):
-        if got.ad_off:
-            sys.exit(f"ads: off, {got.ad_off}")
-        import fetch_jd
-        lines = ad_lines(fetch_jd.body(what), title)
-        if not lines:
-            sys.exit("no requirement line read: the gate never leaves this ad out")
-        score, worst = got.ad(lines)
-        print(f"score {score:.2f}, limit {got.ad_limit:.2f}: "
-              f"{'left out' if len(lines) >= 3 and score > got.ad_limit else 'goes on'}")
-        for share, line, like in worst:
-            print(f"{share:.2f} | {line} | like: {like}")
-        return
+def show(got, what):
     if got.title_off:
         sys.exit(f"titles: off, {got.title_off}")
     near = got.model([what]) @ got.tv.T
@@ -551,16 +449,15 @@ def show(env, got, what, title):
 def probe(env, st):
     rows = [r for r in lines_of(drops_file(env)) if r.get("probe")]
     jobs = {str(j.get("id")): j for j in st.jobs("all")}
-    for part in ("title", "ad"):
-        ids = [r["id"] for r in rows if r.get("part") == part]
-        said = [verdict_of(jobs[i], st.held_prep(jobs[i], quiet=True) or {}) for i in ids if i in jobs]
-        print(f"{part}s: probed {len(ids)}, graded {sum(map(bool, said))}, high or normal {said.count('good')}")
+    ids = [r["id"] for r in rows if r.get("part") == "title"]
+    said = [verdict_of(jobs[i], st.held_prep(jobs[i], quiet=True) or {}) for i in ids if i in jobs]
+    print(f"probed {len(ids)}, graded {sum(map(bool, said))}, high or normal {said.count('good')}")
 
 
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    args, opts = sys.argv[1:], {"--env": None, "--title": ""}
+    args, opts = sys.argv[1:], {"--env": None}
     for key in opts:
         while key in args:
             i = args.index(key)
@@ -583,7 +480,7 @@ def main():
         got = Judge(env, st)
     except Off as why:
         sys.exit(f"the vector gate cannot run: {why}")
-    bench(env, got) if args[0] == "bench" else show(env, got, args[1], opts["--title"])
+    bench(env, got) if args[0] == "bench" else show(got, args[1])
 
 
 if __name__ == "__main__":

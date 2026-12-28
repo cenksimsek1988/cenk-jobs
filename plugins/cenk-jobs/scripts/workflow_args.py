@@ -44,13 +44,11 @@
     workflow_args.py --search <file> [--lookup <file>] --script <run.js>
         the daily search's run (0.64.0): --script without --list, with the lookup's verdicts, as above; the
         Workflow tool runs <run.js> by scriptPath. args.json is written as before, for a call that passes it.
-        With FITSCORE_GATE=on (0.119.2) and the model stages, a posting fitscore.py puts in skip, every must row
-        named, gets gate (gate()): the workflow leaves it out of the fit step and track.py sync --result records it
-        skipped; one line: "left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings".
+
 
 Per employer of the search file it runs employer.py check's view: "exclude" leaves it out; a second check due passes
 it with screen, known and own (those categories); its verdict goes with it. The rest comes from the scripts the
-coordinator ran by hand before: choices.py workflow, variants.py order and models, career_view.py cvs, the setting
+coordinator ran by hand before: choices.py workflow, career_view.py cvs, the setting
 draft_answers. The full rules go to the agents as a file; the args keep only what the script itself decides with
 (each category's label, action, indirect, custom flag and notes). Example: 102 employers make about 8 KB, where the
 args with the rules and every known check inline made 45 KB.
@@ -294,54 +292,9 @@ def cascade_args(env, found, passed, fit):
             "fitShort": cascade.fit_short(env, fit), "software": cascade.software_profile(env, fit)}
 
 
-def gate(env, st, postings):
-    """The fitscore gate in the search's fit step (0.119.2, FITSCORE_GATE=on): each posting of the model stages (a
-    link the person sent left out) whose kept ad text (fetch_jd.kept_text) fitscore.gated puts in skip, every must row
-    named, gets gate: the skip's reason and its gaps, at most GATE_CHARS. The workflow leaves it out of every model
-    stage and the full check, and returns it among its drops; track.py sync --result records it skipped. A posting
-    with no kept text, or graded unknown, stays; so does one whose check fails, with one stderr line: "R4: kept, not
-    gated (ValueError)". An id listed twice (two employers' copies) is judged once, by its first copy, and each copy
-    marked. Returns the run report's line. Example: {"id": "P3", ..., "gate": "the title asks Senior Go Engineer,
-    absent from the record; stack: backend, go"}."""
-    import fetch_jd
-    import fitscore
-    from trackerlib import shorten
-    rows, scanned, judged = {str(j.get("id")): j for j in st.jobs("all") if j.get("id")}, {}, {}
-    for p in postings:
-        if not p.get("person"):
-            judged.setdefault(p["id"], p)
-
-    def judge(part):
-        preps = {}
-        texts = {i: fetch_jd.kept_text(env, i, rows.get(i), st.layout, scanned) for i in part}
-        return fitscore.gated(env, part, texts, preps), preps
-    try:
-        gated, preps = judge(judged)
-    except Exception:  # noqa: BLE001 - a fault on one posting: each judged alone, the faulty one kept, named
-        gated, preps = {}, {}
-        for job_id, p in judged.items():
-            try:
-                one, its = judge({job_id: p})
-            except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the gate off
-                print(f"{job_id}: kept, not gated ({type(problem).__name__})", file=sys.stderr)
-                continue
-            gated.update(one)
-            preps.update(its)
-    marks = {}
-    for job_id, why in gated.items():
-        said = re.sub(r"^fitscore gate: (a hard gap: )?", "", why)
-        gaps = [f"{g.get('kind')}: {g.get('what')}" for g in preps[job_id].get("gaps") or [] if isinstance(g, dict)]
-        marks[job_id] = shorten("; ".join(dict.fromkeys([said] + gaps)), GATE_CHARS)
-    marked = [p for p in postings if p["id"] in marks and not p.get("person")]
-    for p in marked:
-        p["gate"] = marks[p["id"]]
-    return f"left out by the fitscore gate (FITSCORE_GATE=on): {len(marked)} of {len(postings)} new postings"
-
-
 def ad_stops(env, st, postings):
-    """The ad stops (adstops.py, one of its SWITCHES on, 0.126.0), after the fitscore gate: each posting not
-    marked yet (a link the person sent and one that waits with its answers left out) whose kept text meets a rule
-    gets gate, the why, and gate_by "ad stop"; the workflow and the sync treat it as the fitscore gate's. Returns the
+    """The ad stops (adstops.py, one of its SWITCHES on, 0.126.0): each posting (a link the person sent and one that waits with its answers left out) whose kept text meets a rule
+    gets gate, the why, and gate_by "ad stop"; the workflow leaves it out of every stage and names it a drop. Returns the
     run report's line. Example: {"id": "P3", ..., "gate": "the pay it states is far under yours", "gate_by": "ad
     stop"}; "left out by the ad stops: 4 of 40 new postings (3 language, 1 pay)"."""
     import adstops
@@ -370,40 +323,7 @@ def ad_stops(env, st, postings):
     return f"left out by the ad stops: {len(marked)} of {len(postings)} new postings" + (f" ({each})" if each else "")
 
 
-def vector_gate(env, st, postings):
-    """The vector gate on the ads (vectors.py, VECTOR_GATE=on, 0.125.0), after the fitscore gate: each posting not
-    marked yet (a link the person sent and one that waits with its answers left out) whose kept text's requirement
-    lines are nearest to lines the person lacked gets gate, the worst line, and gate_by "vector gate"; the workflow
-    and the sync treat it as the fitscore gate's. A probed one goes on. Returns the run report's line, "" when the
-    part is off. Example: {"id": "P3", ..., "gate": "lines like ones you lack: Production Terraform", "gate_by":
-    "vector gate"}."""
-    import vectors
-    judge = vectors.judge(env, st, "ads")
-    if judge is None:
-        return ""
-    import fetch_jd
-    from trackerlib import shorten
-    rows, scanned, marks, seen = {str(j.get("id")): j for j in st.jobs("all") if j.get("id")}, {}, {}, set()
-    for p in postings:
-        if p.get("person") or p.get("gate") or p.get("answers") or p["id"] in seen:
-            continue
-        seen.add(p["id"])
-        try:
-            path = fetch_jd.kept_text(env, p["id"], rows.get(p["id"]), st.layout, scanned)
-            got = judge.ad_out(fetch_jd.body(path), p["title"]) if path else None
-        except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the gate off
-            print(f"{p['id']}: kept, not gated ({type(problem).__name__})", file=sys.stderr)
-            continue
-        if got and judge.note(p["id"], "ad", p["title"], got[0], got[1][0][1]):
-            marks[p["id"]] = shorten("lines like ones you lack: " + got[1][0][1], GATE_CHARS)
-    judge.close()
-    marked = [p for p in postings if p["id"] in marks and not p.get("person")]
-    for p in marked:
-        p.update(gate=marks[p["id"]], gate_by="vector gate")
-    return f"left out by the vector gate (VECTOR_GATE=on): {len(marked)} of {len(postings)} new postings"
-
-
-GATE_CHARS = 87  # a gate's why: with track.py sync's "fit: a hard gap: " and " (fitscore gate)", a note's 120
+GATE_CHARS = 87  # an ad stop's why: with track.py sync's words around it, a note's 120
 
 
 def main():
@@ -593,26 +513,13 @@ def main():
     if not cvs and not listed and any(not e.get("screen_only") for e in passed):
         sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
                  "again; args.json not written")
-    vector_gating, vector_line = False, ""  # 0.125.0: the vector gate on the ads
-    stopping, stop_line = False, ""  # 0.126.0: the ad stops
-    gating, gate_line = False, ""  # 0.119.2: the fitscore gate on a daily run with the model stages; a bad value
-    # ends the run here, before a file is written
+    stopping, stop_line = False, ""
     if cascading and not listed:
-        import fitscore
-        gating = fitscore.gate_on(env)
-        import vectors
-        vector_gating = vectors.gate_on(env) and choices.value(env, "VECTOR_PROBE") is not None  # a bad value ends it
         import adstops
-        stopping = [adstops.on(env, key) for key in adstops.SWITCHES]  # each read: a bad value ends it
+        stopping = [adstops.on(env, key) for key in adstops.SWITCHES]  # each read: a bad value ends the run here
         if stopping[0]:
             adstops.least_pay(env)
         stopping = any(stopping)
-        try:  # the master record as the gate reads it (fitscore.Held): a fault ends the run before a file is written
-            if gating:
-                fitscore.Held(env, record)
-        except Exception as problem:  # noqa: BLE001 - one line, as the record parts' fault above
-            sys.exit(f"the master record: not read for the fitscore gate ({type(problem).__name__}): fix it, or "
-                     "run with FITSCORE_GATE=off; args.json not written")
     write_pending()  # every check above passed: rules.json, the record parts and the jobs files
     tag = opts.get("--tag") or datetime.datetime.now().strftime("r%m%d%H%M")
     result = {
@@ -623,22 +530,16 @@ def main():
         "bodiesDir": slash(env.path("LETTER_BODIES_DIR")), "lettersDir": slash(env.path("LETTERS_DIR")), "tag": tag,
         **{scope + "Record": slash(parts[scope]) for scope in PARTS},
         "rulesFile": slash(rules_file), "employerRules": compact, "known": known,
-        "cvs": cvs, "order": (run(env, "variants.py", "order").split() or ["employer-first"])[0],
-        "models": json.loads(run(env, "variants.py", "models") or "{}"),
+        "cvs": cvs, "models": {},
         "draftAnswers": draft_answers(env), "currentSalary": current_salary(env), **choices.workflow_args(env),
         "companies": passed,
     }
-    clues = env.path("FIT_CLUES") if env.get("FIT_CLUES") else os.path.join(env.home, "apply", "fit-clues.md")
-    if os.path.isfile(clues):
-        result["fitClues"] = slash(clues)  # feedback.py clues: earlier replies, read by the fit check
     if unread_ok:
         result["unreadOk"] = unread_ok  # the person answered "Prepare it unread": the grade lets these on
     if cascading and not listed:
         # 0.89.0: the model stages (b-model, c-model, d) before the full check, which takes at most MAX_NEW_PER_RUN.
         result["cascade"] = cascade_args(env, found, passed, result["fit"])
-        gate_line = gate(env, st, result["cascade"]["postings"]) if gating else ""
         stop_line = ad_stops(env, st, result["cascade"]["postings"]) if stopping else ""
-        vector_line = vector_gate(env, st, result["cascade"]["postings"]) if vector_gating else ""
         limit = choices.value(env, "MAX_NEW_PER_RUN")[0]  # a number of decimal digits, or unlimited (choices.problem)
         if limit != "unlimited":
             result["fitLimit"] = int(limit)
@@ -656,9 +557,8 @@ def main():
         # The count and the reason only: a pay figure is private and is in no printed line.
         print(f"pay_typed not set for {len(no_typed)} job{'s' if len(no_typed) != 1 else ''}: the pay figure is "
               "not one amount, one currency and one period; the form step rounds it with fx.py")
-    for line in (gate_line, stop_line, vector_line):
-        if line:
-            print(line)
+    if stop_line:
+        print(stop_line)
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")
     if opts.get("--script"):
         with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8-sig") as fh:

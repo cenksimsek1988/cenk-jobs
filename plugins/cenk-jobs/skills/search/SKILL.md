@@ -128,15 +128,11 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    <outDir>/search.json --lookup <outDir>/lookup.json --script <outDir>/run.js`, then the Workflow tool with
    `scriptPath` `<outDir>/run.js` (the args written in; it leaves out each excluded employer and names it; one jobs
    file per employer; the record parts, deleted after `track.py sync`; it returns the run's counts). With
-   `FITSCORE_GATE=on` (0.119.2), a posting `fitscore.py` puts in skip, every must row named, goes to no model stage
-   and the sync records it skipped, `(fitscore gate)` in its note; the line goes into the run report as printed:
-   `left out by the fitscore gate (FITSCORE_GATE=on): 3 of 40 new postings`. With `VECTOR_GATE=on` (0.125.0) the
-   same for an ad `vectors.py` finds like the ones the person lacked, `(vector gate)`: `left out by the vector gate
-   (VECTOR_GATE=on): 5 of 40 new postings`; a line that it is off this run goes into the report too. With
-   `AD_STOPS`, `AD_CODE_STOP` or `AD_TRADE_STOP=on` (0.126.0) the same for an ad that meets a rule of `adstops.py`, `(ad stop)`:
+   `AD_STOPS`, `AD_CODE_STOP` or `AD_TRADE_STOP=on`, an ad that meets a rule of `adstops.py` goes to no model stage and the
+   sync records it skipped, `(ad stop)` in its note; the line goes into the run report as printed:
    `left out by the ad stops: 4 of 40 new postings (3 language, 1 pay)`. The funnel: the
-   model stages b-model, c-model and d (RULES.md, "The fit check"), then the fit check and the cheap employer check
-   (for a company with `quick: true`, from its lookup line) in the order `variants.py order` gives; the full
+   model stages b-model, c-model and d (RULES.md, "The fit check"), then the cheap employer check
+   (for a company with `quick: true`, from its lookup line), then the fit check; the full
    employer check only for one with `screen: true`; then the form answers, the letter and the review. Then
    `track.py sync <journal>` with `--result <the workflow's result>` (saved as a JSON file; a fit's skip becomes
    `skipped` with its reason, each model-stage drop the result names too, a waiting job keeps its answers, an apply
@@ -145,11 +141,7 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    per grade and this run's jobs only, `--all` every pending job; each `ask:` line it prints, a skill's years the
    record lacks, is run as printed, so the person answers before the application, 0.100.0; a `years not asked:` line:
    read that job's form, then one such question per skill),
-   `variants.py funnel <the workflow's result> --session "$CLAUDE_CODE_SESSION_ID"` (in Bash, in the session that
-   ran the workflow: only its agents' tokens count; after
-   that row it writes nothing: never a second row; it logs the model stages' rows, `cascade rows logged: b-model,
-   c-model, d, e`; a `cascade` problem names a stage a to d that dropped over 80% for one reason: check that stage's
-   rule on its examples), and `employer.py recheck-running` (RULES/employers.md, "Running applications").
+   and `employer.py recheck-running` (RULES/employers.md, "Running applications").
    Then `searches.py refine --apply`: each line it prints goes into the run report as printed, and nothing is
    asked; a proposed title rule waits for the person's yes. Example: `title rule proposed: "sales" (20 judged, none
    good, p 0.0089, domain): yes: searches.py rules learn "sales"; no: searches.py rules remove "sales"`.
@@ -162,7 +154,7 @@ reports to the coordinator by message (`../../references/standing-sessions.md`).
    --rows <ids> --out ... --add`), and the widening stops after 3 rounds in a row below the best round's real fits
    (high and normal). Example: real fits 12, 5, 3, 2: stop after the fourth round.
 6. `build_app_folders.py` and the dashboard refresh.
-7. The first run of the week: `../../references/weekly.md` (reply clues, board discovery).
+7. The first run of the week: `../../references/weekly.md` (board discovery).
 
 ## Saved searches
 
@@ -178,9 +170,8 @@ source; then each job to apply to, by company and role, with its fit and the acc
 applications running is shown with them, as information. Every fitting role at one employer is proposed at the
 same time: a running application there never holds another back. Example: "Acme, Staff Engineer · running there:
 Engineer (interview 18 Nov), Analyst (sent 10 Nov)". Then: "/cenk-jobs:plan puts the cleared ones in order."
-`run.py tabs` first (`../../references/chrome.md`, "Tabs"): each tab it names is closed then and is a problem.
 Then its Problems (RULES.md). Example: "collect: search 12 Acme Board not read (HTTP 503); it stays due." Log it:
-`usage.py log search ok "<n found, n cleared>"`.
+`runlog.py log search ok "<n found, n cleared>"`.
 
 The session's writes, where it has several, go in one file of lines: `records.py apply <file>`. Example: `set J9
 closed "the posting closed"`, then the log line. A sub-session then writes its hand-off by

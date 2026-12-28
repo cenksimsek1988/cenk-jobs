@@ -144,7 +144,7 @@ OK_LOGIN = ("connected", "signed-in")
 NO_ACTION = OK_LOGIN + ("excluded",)
 LOGIN_CHECK_DAYS = 3  # a sign-in older than this is a check line; with no run recorded it also reads "not checked since"
 IDLE_DAYS = 7  # Moving forward with nothing done, coming or awaited for this long is a check line
-from variants import RUN_HOURS  # noqa: E402  (a run started this long ago with no end row did not finish)
+from runlog import RUN_HOURS  # noqa: E402  (a run started this long ago with no end row did not finish)
 # Do now's kinds, in their order: (group, rank in the group). Urgent (it expires), the sessions to answer, working
 # (the person waits), everything else by deadline and age, then Claude's own queue. Every kind is counted.
 KINDS = {"urgent": (0, 0), "session": (1, 0), "working": (2, 0), "late": (3, 0), "task": (3, 1), "click": (3, 2),
@@ -219,10 +219,10 @@ def employer_view(env):
 
 
 def run_rows(env):
-    """The usage log's "run" rows (started, then ok|failed|stopped), oldest first, read by variants.usage_rows (0.81.1:
+    """The usage log's "run" rows (started, then ok|failed|stopped), oldest first, read by runlog.usage_rows (0.81.1:
     a line cut while written ended the export in a traceback)."""
-    import variants
-    return [r for r in variants.usage_rows(env)[1] if r.get("step") == "run" and isinstance(r.get("time"), str)]
+    import runlog
+    return [r for r in runlog.usage_rows(env)[1] if r.get("step") == "run" and isinstance(r.get("time"), str)]
 
 
 def last_run_start(env):
@@ -289,9 +289,9 @@ def run_line(env, now=None):
 
 
 def run_problems(env):
-    """The last run's problems (variants.run_problems), oldest first."""
-    import variants
-    return variants.run_problems(variants.usage_rows(env)[1])
+    """The last run's problems (runlog.run_problems), oldest first."""
+    import runlog
+    return runlog.run_problems(runlog.usage_rows(env)[1])
 
 
 JOB_ID = re.compile(r"[A-Z][0-9A-Za-z]*\d[0-9A-Za-z]*")  # a job id: J3, P1a2b3c4d (a records.py line "J3: ...")
@@ -303,35 +303,35 @@ CHECK_STANDING = "check standing"  # the key of the one row of the standing kind
 
 
 def log_checks(env, lines, calendar=True):
-    """The export's check lines as problems of the open run (0.88.0, variants.log_lines): one row a kind ("check
+    """The export's check lines as problems of the open run (0.88.0, runlog.log_lines): one row a kind ("check
     lines: no owner 6", keyed "check: no owner"), each with the fix CHECK_FIX; a kind the last run logged with the
     same text is standing, all of them one row ("check lines: 2 standing kinds: no owner 6; records 1"); a kind gone
     since an earlier export of this run is cleared. calendar False: this export read no calendar, so the run's
     calendar kind stays as it is (0.101.0: a render without --calendar cleared it). A row that cannot be logged: one
-    stderr line (variants.note)."""
-    import variants
+    stderr line (runlog.note)."""
+    import runlog
     kinds = sorted(kinds_of(lines).items(), key=lambda kv: (-kv[1], kv[0]))
     parts = [(f"check: {k}", f"check lines: {k} {n}", CHECK_FIX) for k, n in kinds]
     held = "" if calendar else calendar_kept(env)
     if held and "check: calendar" not in [key for key, _, _ in parts]:
         parts.append(("check: calendar", held, CHECK_FIX))
-    variants.log_lines(env, "dashboard", parts, CHECK_STANDING, lambda stand: f"check lines: {len(stand)} standing "
+    runlog.log_lines(env, "dashboard", parts, CHECK_STANDING, lambda stand: f"check lines: {len(stand)} standing "
                        "kinds: " + "; ".join(text[len("check lines: "):] for _, text in stand), CHECK_FIX)
     try:
-        earlier = {r["key"] for r in variants.run_problems(variants.usage_rows(env)[1])
+        earlier = {r["key"] for r in runlog.run_problems(runlog.usage_rows(env)[1])
                    if str(r.get("key") or "").startswith("check: ")}
     except (OSError, ValueError) as fault:
         earlier = set()
         print(f"check kinds of this run not read ({type(fault).__name__}): a kind gone stays logged", file=sys.stderr)
     for key in sorted(earlier - {key for key, _, _ in parts}) + ["check lines"]:  # and the one row before 0.88.0
-        variants.note(env, "dashboard", "", key=key)
+        runlog.note(env, "dashboard", "", key=key)
 
 
 def calendar_kept(env):
     """The text of the open run's calendar check lines, from its own row or the standing one, or ""."""
-    import variants
+    import runlog
     try:
-        rows = variants.run_problems(variants.usage_rows(env)[1])
+        rows = runlog.run_problems(runlog.usage_rows(env)[1])
     except (OSError, ValueError):
         return ""  # log_checks says it on stderr
     for row in reversed(rows):
@@ -1351,9 +1351,9 @@ def build(env, now, calendar=None, log=False):
                "label": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(), "n": 0}]
     # The last run's problems (0.82.0), one row each under the header's run line, masked when they were logged; the
     # page groups them by step and shows the fix apart (0.86.0: step, what and do beside the label).
-    import variants
-    index += [dict({"key": f"problem:{n}", "group": "problem", "label": variants.problem_line(row), "n": n},
-                   **variants.problem_parts(row))
+    import runlog
+    index += [dict({"key": f"problem:{n}", "group": "problem", "label": runlog.problem_line(row), "n": n},
+                   **runlog.problem_parts(row))
               for n, row in enumerate(run_problems(env), 1)]
 
     files = list(zip(FILES, (index, apps, steps, actions, login_rows, excluded, session_rows)))

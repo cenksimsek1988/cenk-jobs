@@ -14,8 +14,7 @@ Since 0.94.0.
   `local_ab12`.
 - A standing session is never archived, never set done and never asked for a hand-off (`sessions.py
   stale-handoffs` leaves it out). It keeps its context; auto-compact keeps it usable (below).
-- Told apart by role, keyed by the session id, never by title; its context too (0.98.0: cost.py opens the transcript
-  whose id its own `sessions.py` calls stored on its row).
+- Told apart by role, keyed by the session id, never by title.
 
 ## The daily run
 
@@ -48,8 +47,7 @@ messages the coordinator, which starts the run and wakes Mail, Search and Apply,
    A digest or report the coordinator did not accept: Mail or Search writes it as a handoff,
    `handoffs/mail-<YYYY-MM-DD>.md` or `search-<YYYY-MM-DD>.md` (references/handoff.md's lines); the coordinator's
    next `run.py turn` names it.
-6. `cost.py context`: the coordinator's and each standing session's context. A line over the limit ("hand off",
-   "over"): one problem row, `run.py problem <own id> context "search context 260k: over" do="say /compact in
+6. A session whose context grew too large for its work: one problem row, `run.py problem <own id> context "search" do="say /compact in
    that session, or recreate it"`. Never blocks, never asks the person to type anything.
 
 ## The coordinator's turns
@@ -76,7 +74,7 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 | Mail | Mail | The coordinator |
 |---|---|---|
 | Receipt | `track.py received`, then Done | nothing |
-| Rejection, closed post | `track.py outcome`, `feedback.py add`, then Done | nothing |
+| Rejection, closed post | `track.py outcome`, then Done | nothing |
 | A code or confirmation Apply needs | forwarded to Apply by message | nothing |
 | Invitation, availability, booking link | Waiting, a `draft` task with the dates or slots | step, calendar, booking (`run.py held` when `interview` is in `ASK_FIRST`), then `close` |
 | A question to answer, a reply to the person's mail | Waiting, a `draft` task with the answer | the final text, then `close <id> send` |
@@ -124,5 +122,3 @@ keeps `by`; 0.97.0). Example: `run.py problem local_ab12 mail "Gmail search answ
 - Auto-compact for the folder's sessions: `"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "35"}` in the main folder's
   `.claude/settings.local.json`, set once by the person (the plugin never writes settings); 35 is a share of the
   auto-compact window. A running session takes it at its next start.
-- `cost.py context` judges by size alone (`COORDINATOR_CONTEXT`): the coordinator and the standing sessions are kept
-  for days.

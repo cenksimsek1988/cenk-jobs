@@ -152,10 +152,7 @@ title forms, low levels and other roles out, an engineering word needed, no leve
 to the person's roles and `forms_out` to the languages they read, with their yes; `searches.py rules` checks the
 file. With `need` set, a row that searches by its terms (LinkedIn, Himalayas, Remotive and Workable search, Remote
 Rocketship, Jobicy tags) needs none of them in the title, unless `ROW_TERMS=filter`. The work languages:
-`choices.py fit --set work_languages=Java` (a title naming only others is skipped with no fit check). Then ask once
-about the weekly usage report ("It holds no
-name, contact, CV, pay or address; you read each one and send it yourself") and write `USAGE_SHARING=yes|no` in
-`job-search.env`.
+`choices.py fit --set work_languages=Java` (a title naming only others is skipped with no fit check).
 
 ## 7. CV versions
 

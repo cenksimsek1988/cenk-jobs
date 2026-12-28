@@ -470,37 +470,6 @@ def store(rows, convert=False):
     return out
 
 
-def _checked_v1(rows):
-    """Refuse, by name, a version 1 row with no place in version 2."""
-    for n, row in enumerate(rows, 1):
-        if not isinstance(row, dict):
-            sys.exit(f"to_v2: row {n} is no object: nothing converted")
-        if not isinstance(row.get("id"), str) or not row["id"].strip():
-            sys.exit(f"to_v2: row {n} has no id: nothing converted")
-        for key in ("site", "listed"):
-            if key in row:
-                sys.exit(f"to_v2: {row['id']!r} has a key {key}, which version 2 makes itself: nothing converted")
-        for key, what in (("aliases", "names"), ("jobs", "job ids")):
-            if key in row and not (isinstance(row[key], list) and all(isinstance(a, str) for a in row[key])):
-                sys.exit(f"to_v2: {row['id']!r} has {key} that are no list of {what}: nothing converted")
-    return rows
-
-
-def to_v2(content_):
-    """The version 2 content of a version 1 file's content or of its rows: {"version": 2, the file's other keys,
-    "logins": [one row per site]}. A row's id becomes its site's stored id, its name stays ("name": the old id when
-    it had none), the old id goes into aliases when it is not the name, its jobs into listed, every other key stays
-    as it is; the rows of one site are one row (store, _merge). Version 2 content comes back as it is, so to_v2
-    twice equals once. Writes no file."""
-    if isinstance(content_, dict) and version(None, content_) == 2:
-        return copy.deepcopy(content_)
-    top = {k: v for k, v in content_.items() if k not in ("version", "logins")} if isinstance(content_, dict) else {}
-    rows = content_.get("logins") or [] if isinstance(content_, dict) else content_
-    if not isinstance(rows, list):
-        sys.exit("to_v2: the logins are no list: nothing converted")
-    return dict({"version": 2}, **copy.deepcopy(top), logins=store(_checked_v1(rows), convert=True))
-
-
 def _content(env, rows, base, default):
     """What save writes: the file's other keys as they are, the rows in the file's own version. A missing file:
     default with the rows (version 1). A file that moved since base: recordlib refuses it (STALE) after this."""
