@@ -174,7 +174,7 @@ PART_HOLDS.review = PART_HOLDS.facts
 PART_HOLDS.letter = PART_HOLDS.facts.filter(k => k !== 'answers')
 PART_HOLDS.form = PART_HOLDS.facts.filter(k => !['experience', 'cv_rules'].includes(k))
 const NEVER_INVENT = `Never invent experience, numbers, skills or answers. Anything the record does not answer truthfully goes into needs. Never answer an ID number. Guarded items: date of birth (birth_date), street address (address), references, criminal record (criminal_record), relatives at the company (relatives), health. One that form_facts names gets the answer "from the profile" and no value (the session that fills the form types ${WHO}'s own); every other one goes into needs.`
-const factsOf = (record, part) => `${WHO.toUpperCase()}'S FACTS: read ${record || FACTS_RECORD} (JSON): ${PART_HOLDS[record ? part : 'facts'].map(k => HELD[k]).join(', ')}, and every list of things never to claim (such as never_claim) or claims marked "pending" (never used).
+const factsOf = (record, part) => `${WHO.toUpperCase()}'S FACTS: read ${record || FACTS_RECORD} (JSON) to its end, in parts when one read stops before it: ${PART_HOLDS[record ? part : 'facts'].map(k => HELD[k]).join(', ')}, and every list of things never to claim (such as never_claim) or claims marked "pending" (never used).
 ${NEVER_INVENT}`
 const FORM_FACTS = factsOf(A.formRecord, 'form')
 // 0.103.0: a job remote from one country was given the pay figure of the person's own country.

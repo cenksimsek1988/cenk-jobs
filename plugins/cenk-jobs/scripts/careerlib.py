@@ -641,8 +641,10 @@ def build(parts, name, data, profile=None):
 
 
 def text_of(view):
-    """A part as it is printed and written: JSON in one line."""
-    return json.dumps(view, ensure_ascii=False, separators=(",", ":"))
+    """A part as it is printed and written: JSON with a line for each value (a reading tool cuts a long line), what
+    the person is (languages, citizenship, permits) first."""
+    first = {key: view[key] for key in ("_about", "person") if key in view}
+    return json.dumps({**first, **view}, ensure_ascii=False, indent=1)
 
 
 def sizes(env, parts=None, data=None, profile=None):

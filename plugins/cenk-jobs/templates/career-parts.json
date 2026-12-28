@@ -12,9 +12,9 @@
   },
   "fit": {
    "budget": null,
-   "paths": ["profile", "employment_timeline", "education", "skills", "languages", "preferences.locations",
-             "preferences.work_modes", "preferences.pay", "preferences.availability",
-             "learnings[]{date,fact}"],
+   "paths": ["profile.title", "profile.availability", "profile.location", "profile.experience_span",
+             "employment_timeline", "education", "skills", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
    "person": ["languages", "location", "nationality", "work_authorisation"],
    "extra": []
   },
@@ -67,9 +67,9 @@
   },
   "fit": {
    "budget": 10000,
-   "paths": ["profile", "employment_timeline", "education", "skills", "scope", "languages", "preferences.locations",
-             "preferences.work_modes", "preferences.pay", "preferences.availability",
-             "learnings[]{date,fact}"],
+   "paths": ["profile.title", "profile.availability", "profile.location", "profile.experience_span",
+             "employment_timeline", "education", "skills", "scope", "languages", "preferences.locations",
+             "preferences.work_modes", "preferences.pay", "preferences.availability"],
    "person": ["languages", "location", "nationality", "work_authorisation"],
    "extra": []
   },
