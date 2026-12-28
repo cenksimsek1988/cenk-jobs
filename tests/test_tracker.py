@@ -125,3 +125,10 @@ def test_a_write_to_an_archived_job_brings_it_back_whole(home, cli, job):
 def test_a_new_role_keeps_the_old_title_in_the_history(cli, job):
     cli("track.py", "role", "J1", "Staff Engineer")
     assert job("J1")["title"] == "Staff Engineer" and "Backend Engineer" in json.dumps(job("J1")["history"])
+
+
+def test_the_queue_names_the_sign_in_a_prepared_form_needs(cli):
+    cli("logins.py", "set", "Greenhouse", "needs-sign-in")
+    assert "| Greenhouse: needs sign-in |" in next(
+        line for line in cli("track.py", "queue").splitlines() if "| J6 |" in line
+    )

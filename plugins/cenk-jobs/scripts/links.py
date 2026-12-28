@@ -116,8 +116,9 @@ def login_of(job):
     waits = job.get("waits_on") or {}
     if waits.get("login") or job.get("login"):
         return waits.get("login") or job["login"]
-    platform = re.split(r"[(;,]", job.get("platform") or "")[0].strip()
-    employer = str(job.get("company") or job.get("employer") or "").split(" (")[0].strip()
+    platform = job.get("platform") or (job.get("prep") or {}).get("platform") or ""
+    platform = re.split(r"[(;,]", platform)[0].strip()
+    employer = str(job.get("employer") or "").split(" (")[0].strip()
     if platform and PER_EMPLOYER.search(platform):
         shared = re.search(r"(?i)company site|careers site", platform)
         return f"{'company site' if shared else platform} · {employer}"
