@@ -276,7 +276,8 @@ LOWERED = {
     "newlayout.py": 9, "paylib.py": 1, "practice.py": 3, "profilelib.py": 1, "questions.py": 1, "reposts.py": 1,
     "run.py": 4, "searches.py": 21, "searchterms.py": 1, "sessions.py": 4, "track.py": 6, "trackerlib.py": 16,
     "tune.py": 4, "usage.py": 2, "views.py": 2, "web.py": 2, "workflow_args.py": 2, "screen-and-prepare.js": 12,
-    "index.html": 3}  # web.py (0.109.0): a link's scheme, ASCII as a host
+    "index.html": 6}  # index.html (0.128.0): the page's own English labels
+#                       web.py (0.109.0): a link's scheme, ASCII as a host
 
 
 def own_lowering():
