@@ -12,8 +12,8 @@ for_pc.py make <dir>     <dir>/for-pc.json: the rows, the due LinkedIn searches'
                          messages and the mail's hidden folders; an apply row with its brief, no pay figure in it
 for_pc.py take <from-pc.json> <dir>
                          the computer's answer to a list: its lines through track.py batch, its LinkedIn pages
-                         through linkedin.py save into <dir>/linkedin (then the collect_postings.py line it prints), the
-                         rows it did out of the list. An answer to an older list counts as well; one taken before does nothing.
+                         through linkedin.py save into <dir>/linkedin (then the collect.py line it prints), the
+                         rows it did out of the list. An answer to an older list counts as well, once.
 """
 import datetime
 import hashlib
@@ -143,7 +143,8 @@ def take(env, answer, folder):
         done = script("linkedin.py", "save", file, "--dir", os.path.join(folder, "linkedin"))
         print((done.stdout + done.stderr).strip())
     if got.get("linkedin"):
-        print(f'next: python -I "$S/collect_postings.py" --linkedin {folder}/linkedin --out {folder}/search.json --add')
+        print(f'next: python -I "$S/collect.py" --searches linkedin --linkedin {folder}/linkedin '
+              f"--out {folder}/search.json")
     if bad:  # a refused line is looked at by hand: the rows and the list's mark stay
         return print("lines refused: the list stays as it was; correct them and take the answer again")
     ended = set(got.get("done") or [])
