@@ -247,9 +247,10 @@ def decode(data, records, faults=None):
     return join(data, details, employers)
 
 
-def encode(data, records):
+def encode(data, records, stored=None):
     """(the index, [(path, bytes)] of the side files whose bytes change, [paths of jobs/<id>.json to remove]) of
-    version 1's data, for a folder whose jobs.json is version 2."""
+    version 1's data, for a folder whose jobs.json is version 2 and now `stored`: only a job that index names and
+    data does not (archived) loses its file. A file nobody names stays: it can be a job of another machine's."""
     index, details, employers = split(data)
     side = []
     if employers is not None:
@@ -269,7 +270,7 @@ def encode(data, records):
     except OSError:
         names = []
     gone = [os.path.join(folder, n) for n in sorted(names)
-            if n.endswith(".json") and n not in keep and ID.fullmatch(n[:-5])]
+            if n.endswith(".json") and n not in keep and n[:-5] in ((stored or {}).get("jobs") or {})]
     return index, side, gone
 
 
@@ -294,5 +295,6 @@ def side_faults(records, raw_index):
         names = []
     for n in sorted(names):
         if n.endswith(".json") and n[:-5] not in named:
-            faults.append(f"{DETAIL_DIR}/{n}: no row of jobs.json names it: the next write of jobs.json removes it")
+            faults.append(f"{DETAIL_DIR}/{n}: no row of jobs.json names it: the record of a job lost from the index, or left by a write "
+                          "cut short; look at it before it is deleted")
     return faults

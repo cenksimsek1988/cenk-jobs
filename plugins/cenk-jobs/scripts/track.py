@@ -465,7 +465,7 @@ from trackerlib import ends_at, ends_kind, ends_text, sign_in_asks  # noqa: E402
 from trackerlib import CLAUDE_PREFIX, TODO_OWNERS  # noqa: E402  (0.96.0: a to-do's owner is a field)
 from trackerlib import STEP_KINDS, STEP_RESULTS, step_closed, step_kind_of  # noqa: E402  (0.96.0: a step's kind)
 from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
-from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
+from trackerlib import CLOSED_WORDS, sent_day  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 from trackerlib import CLOSES_ON, closes_fault, closes_of, process_owner  # noqa: E402  (0.115.0: what closes a to-do)
 import cli  # noqa: E402
 import vectors  # noqa: E402  (0.125.0)
@@ -2877,8 +2877,8 @@ elif cmd == "signed-in":
                 row = st.find(job_id)[1]
                 job = st.full(row)
                 job["status"] = back  # one left account-needed after its sending, before 0.101.0, too
-                if not job.get("applied") and trackerlib.sent_day(job, NOTE):
-                    job["applied"] = trackerlib.sent_day(job, NOTE)  # a sent job needs its day (recordlib.rules)
+                if not job.get("applied") and sent_day(job, NOTE):
+                    job["applied"] = sent_day(job, NOTE)  # a sent job needs its day (recordlib.rules)
                 job.setdefault("history", []).append(dict(
                     {"date": today, "status": back, NOTE: over, **{k: job.pop(k) for k in ("waits_on",) if k in job}},
                     **({"todo_dropped": gone} if gone else {})))
@@ -3151,7 +3151,14 @@ elif cmd == "brief":
         if stuck:
             sys.exit(f"brief: an earlier brief is held open: {', '.join(stuck)} in {out_dir}: no brief written; close it "
                      "and run the same command again")
-        refused, sent_numbers = offers.gate(env, wanted, bool(out_dir))
+        # A job already ended, or one at an employer the person's rules exclude, gets none either.
+        for row in st.jobs("live"):
+            if row.get("id") in wanted and row.get("status") in ENDED_STATUS:
+                refused[row["id"]] = f"{row['id']} is {row['status']}: {no_pay(str(row.get(NOTE) or ''))[:120]}"
+            elif row.get("id") in wanted and el.excluding(env, row.get("company") or ""):
+                refused[row["id"]] = f"{row['id']}: the person's rules exclude {row.get('company')}"
+        ended, (refused, sent_numbers) = refused, offers.gate(env, [i for i in wanted if i not in refused], bool(out_dir))
+        refused.update(ended)
     # The settings that change how a form is filled, once, so every applier's brief carries them.
     # The first name titles a tab that waits on the person: ">>> Jane: Acme type the code <<<".
     filling = ("filling: " + " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES",
@@ -3159,7 +3166,7 @@ elif cmd == "brief":
                + f" first_name={profilelib.person(env)['first']}")
     # A file holds every answer whole; a value that is no text (an answer 8, a need that is an object) as it is.
     cut = (lambda text, n: str(text)) if out_dir else (lambda text, n: str(text)[:n])
-    head = [filling] + years_lines(env)
+    head = [filling, f"sending: {'ask first' if 'send' in choices.ask_first(env) else 'alone'}"] + years_lines(env)
     if out_dir:
         # The contact values a form asks for go into the file, for the applier, never onto the session's screen;
         # the address, the birth date and every private value stay in the profile (the session types those).

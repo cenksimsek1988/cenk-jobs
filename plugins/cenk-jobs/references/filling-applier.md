@@ -37,10 +37,10 @@ applier never needs it.
     blank, or "prefer not to say" where
     required. Opt-ins that bring mail stay off.
   - `EMAILED_CODES`: the session's; return the code field.
-- Sending, from the brief: "alone" submits a form whose answers all come from the brief; "ask first" stops at the
-  review page. Both stop where Claude cannot act: a CAPTCHA, a password, a sign-up, an emailed code, an ID number,
-  an essay or self-rating the brief does not answer, pay below the brief's figure, or a question the brief does not
-  answer.
+- Sending, from the brief's `sending:` line (none: "ask first"): "alone" submits a form whose answers all come from
+  the brief; "ask first" stops at the review page. Both stop where Claude cannot act: a CAPTCHA, a password, a
+  sign-up, an emailed code, an ID number, an essay or self-rating the brief does not answer, pay below the brief's
+  figure, or a question the brief does not answer.
 - A site that sends a one-time code on Submit (example: Greenhouse's emailed security code): fill everything and
   return before Submit, also when the brief says "alone"; the session presses it while the person is there.
 - A number of years comes only from a `Q:` line or the `years:` line, never from `reason:`, the letter or the CV;

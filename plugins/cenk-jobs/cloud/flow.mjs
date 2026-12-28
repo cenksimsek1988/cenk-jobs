@@ -87,7 +87,8 @@ const agent = (prompt, opts = {}) => {
     fs.renameSync(answer, answer + '.bad')
   }
   const r = role(opts.agentType)
-  const model = r.model ? `; the plugin's model for it: ${r.model}` : ''
+  const chosen = [opts.model || r.model, opts.effort && `${opts.effort} effort`].filter(Boolean).join(', ')
+  const model = chosen ? `; the plugin's model for it: ${chosen}` : ''
   const how = opts.schema
     ? `Write one JSON value, nothing else, to ${answer} with the Write tool. It must follow this JSON schema:\n\n` +
       JSON.stringify(opts.schema)

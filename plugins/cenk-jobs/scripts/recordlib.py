@@ -525,7 +525,7 @@ def checked(env, writes, indent=2):
         if kind == "jobs" and isinstance(stored, dict) and stored.get("version") == 2:
             # Version 2 (0.120.0): jobs.json is the index; the side files are written before it, under its lock.
             import layoutv2  # noqa: E402
-            index, writes, gone = layoutv2.encode(data, os.path.dirname(os.path.abspath(file)))
+            index, writes, gone = layoutv2.encode(data, os.path.dirname(os.path.abspath(file)), stored)
             for side_file, side_raw in writes:
                 utf8(side_raw.decode("utf-8-sig"), shown(env, side_file))
             side, data = (writes, gone), index
@@ -539,6 +539,7 @@ def written(env, plans, script, before=()):
     """save_many's write phase, under the same lock as checked (which gave plans): every tmp first, then the replaces
     one after another, each with its change-log line. Returns each file's new fingerprint, in plans' order. before:
     the files this write wrote already (the prep files): a fault names them, never "nothing written" (0.84.0)."""
+    at_home(env)
     # Every tmp first, then the replaces one after another: a fault before the first replace writes nothing.
     writing = [(file, text, f"{file}.{os.getpid()}.tmp") for file, text, *_ in plans if text is not None]
     made = []

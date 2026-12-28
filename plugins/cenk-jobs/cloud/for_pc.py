@@ -11,9 +11,9 @@ for_pc.py drop <id>      one row out: done here after all, or closed
 for_pc.py make <dir>     <dir>/for-pc.json: the rows, the due LinkedIn searches' addresses (linkedin.py plan), LinkedIn
                          messages and the mail's hidden folders; an apply row with its brief, no pay figure in it
 for_pc.py take <from-pc.json> <dir>
-                         the computer's answer to the last list: its lines through records.py apply, its LinkedIn pages
+                         the computer's answer to a list: its lines through records.py apply, its LinkedIn pages
                          through linkedin.py save into <dir>/linkedin (then the collect_postings.py line it prints), the
-                         rows it did out of the list. An answer taken before, or to an older list: one line, nothing done.
+                         rows it did out of the list. An answer to an older list counts as well; one taken before does nothing.
 """
 import datetime
 import hashlib
@@ -29,7 +29,7 @@ import recordlib  # noqa: E402
 import trackerlib  # noqa: E402
 
 KINDS = ("apply", "site", "other")
-FILE = "for-pc.json"  # beside the tracker: {version, made: the last list's mark, taken: the last answer's, rows}
+FILE = "for-pc.json"  # beside the tracker: {version, made: the last list's mark, taken: the lists answered, rows}
 
 
 def held(env):
@@ -122,9 +122,11 @@ def make(env, folder):
 def take(env, answer, folder):
     path, data = held(env)
     got = json.load(open(answer, encoding="utf-8-sig"))
-    if got.get("list") != data.get("made"):
-        return print(f"an answer to the list of {got.get('list')}, the last one is {data.get('made')}: nothing done")
-    if data.get("taken") == got["list"]:
+    taken = data.get("taken") or []
+    taken = taken if isinstance(taken, list) else [taken]  # one mark before 0.130.0
+    if not got.get("list"):
+        sys.exit("the answer names no list: nothing done")
+    if got["list"] in taken:
         return print("taken before: nothing done")
     os.makedirs(os.path.join(folder, "linkedin"), exist_ok=True)
     lines, bad = os.path.join(folder, "from-pc.md"), 0
@@ -147,7 +149,7 @@ def take(env, answer, folder):
     ended = set(got.get("done") or [])
     for r in got.get("left") or []:
         print(f"left: {r['id']} {r.get('why', '')}")
-    write(path, dict(data, taken=got["list"], rows=[r for r in data["rows"] if r["id"] not in ended]))
+    write(path, dict(data, taken=[*taken, got["list"]][-20:], rows=[r for r in data["rows"] if r["id"] not in ended]))
     print(f"{len(ended)} done by the computer, {len(data['rows']) - len(ended & {r['id'] for r in data['rows']})} stay")
 
 

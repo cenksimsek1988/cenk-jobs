@@ -245,8 +245,9 @@ def judge(env, name, found, rule_set, signs=""):
     qid, label, description, facts, exact = found
     source = f"https://www.wikidata.org/wiki/{qid}"
     checks = {}
-    defence = [x for x in facts.get("industry", []) if DEFENCE.search(x)] or (
-        [description] if DEFENCE.search(description) else [])
+    defence = [x for x in facts.get("industry", []) if DEFENCE.search(x)]
+    # The description is free text ("software for fire arms registries"): a word in it is a lead, never a finding.
+    hint = f"defence? its description: {description[:150]}" if not defence and DEFENCE.search(description) else ""
     if defence:
         checks["defence"] = {"status": "flagged", "level": "direct", "source_url": source,
                              "fact": f"Wikidata ({label}): {'; '.join(defence)[:200]}"}
@@ -266,8 +267,11 @@ def judge(env, name, found, rule_set, signs=""):
     if not exact or not confirmed(facts, signs):
         # Only a prefix match ("Gamma" and "Gamma Defence Systems"), or the same name and no second sign (0.103.0):
         # never a finding of its own, only a lead.
-        lead = "; ".join(f"{c}: {k['fact']}" for c, k in checks.items()) or "nothing that touches a rule"
+        lead = "; ".join([f"{c}: {k['fact']}" for c, k in checks.items()] + ([hint] if hint else [])) \
+            or "nothing that touches a rule"
         return "undecided", f"not certain it is the same employer: Wikidata {qid} ({label}): {lead}"[:300], {}
+    if not checks and hint:
+        return "undecided", f"Wikidata ({label}): {hint}", checks
     if not checks and unnamed:
         return "undecided", f"Wikidata ({label}): " + "; ".join(unnamed)[:250], checks
     if not checks:

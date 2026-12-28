@@ -229,6 +229,9 @@ def render(env, out_dir, now, given_calendar):
     # This render ends finish's "behind" problem; the run may have ended by now (force).
     variants.note(env, "pages", "", key="pages", force=True)
     files, checks, summary = ed.build(env, now, given_calendar, log=True)
+    broken = next((line for line in checks if line.startswith("the records' view failed")), "")
+    if broken:  # a page with no applications is never published over a good one
+        sys.exit(f"{broken}: nothing rendered, nothing to publish")
     dash = {name[:-5]: rows for name, rows in files}
     dash["calendar"] = {"events": events}
     qdata, qlines = questions_data(env)
