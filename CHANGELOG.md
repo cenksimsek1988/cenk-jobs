@@ -6,6 +6,32 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.132.0] - 2026-12-29
+
+The refactor: the same daily run on a much smaller plugin. **The records change shape**: `apply/jobs.json` and
+`apply/ended.json` in version 3. An older plugin refuses them, and this one refuses version 2.
+
+### Added
+- Story cards: one experience a file, with references to what proves it (`career.py stories`).
+- `docs/architecture.md`, `docs/decisions.md`, `CONTRIBUTING.md` and a pull request template.
+- `track.py add` makes the job's id itself and refuses a link that is there already.
+
+### Changed
+- One file for the open jobs and one for the ended ones; a command writes all of a change or none of it.
+- The search is one command (`collect.py`) with an ordered list of named filters, and the screening one
+  (`screen.py start`, then `next`): Python plans the tasks, agents answer them, Python decides.
+- An employer's verdict is worked out from the findings and the person's rules at each reading, never stored.
+- Settings come from one table (`settings.py show`).
+- Nine short skills and one rules file, in place of the coordinator and its standing sessions.
+- The employer rules in `templates/` are a neutral example; each person's own are in their folder.
+
+### Fixed
+- Pay figures no longer reach the review's prompt or the problem log.
+- A question about health or disability is never answered from the records, also when the form offers a list.
+- An employer whose check failed waits for the next run instead of going on unchecked.
+- A renamed job is still seen as the offer it was posted as, so nobody applies twice.
+- A run on another machine saves the person's profile too.
+
 ## [0.131.0] - 2026-12-29
 
 The first half of the refactor: what goes. No record changes, and nothing the daily run uses is lost.
