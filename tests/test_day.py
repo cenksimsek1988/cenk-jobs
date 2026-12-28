@@ -8,10 +8,24 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 
+import home as jane
 import pytest
-from conftest import PLUGIN
+from conftest import PLUGIN, SCRIPTS
 from test_search import TEXT, ago
+
+
+@pytest.fixture(params=["Jane's folder", "a new person's"])
+def home(request, tmp_path):
+    folder = tmp_path / "search"
+    if request.param == "Jane's folder":
+        jane.write(folder)
+    else:
+        subprocess.run([sys.executable, "-I", str(SCRIPTS / "init_career_folder.py"), str(folder)], check=True)
+        jane.fill(folder)
+    return folder
+
 
 FITS = {"Backend Engineer": [], "Tech Lead": [{"kind": "hard", "what": "an Italian work permit"}]}
 
@@ -124,7 +138,8 @@ def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
         ),
         encoding="utf-8",
     )
-    cli("track.py", "end", "J1", "location")
+    if job("J1"):
+        cli("track.py", "end", "J1", "location")
     cli("collect_postings.py", "--rows", "1", "--from", web, "--out", out / "search.json", "--add")
     cli("workflow_args.py", "--search", out / "search.json", "--script", out / "run.js")
 

@@ -6,15 +6,16 @@ import os
 import re
 import sys
 
-import careerlib
-import choices
+import career
 import employers
 import model
 import offers
 import profilelib
+import settings
 import store
 from privacy import no_pay
 
+YEARS = re.compile(r"^years_|_years$")  # an answer's key: years_kotlin, kotlin_years
 TOTAL_YEARS = re.compile(r"(?i)\btotal\b\D{0,12}\d")
 
 
@@ -37,12 +38,12 @@ def refused(env, rec, wanted, out):
 def years(env):
     """The person's years as their record says them, and a line when it has no total."""
     try:
-        given = careerlib.answers_given(careerlib.record(env))
+        given = career.answers_given(career.record(env))
     except (SystemExit, OSError, ValueError):
         return ["NEED: total years (the career record cannot be read)"]
     total = str(given.get("years_of_experience") or "").strip()
-    skills = [f"{k[6:]} {v} ({k})" for k, v in sorted(given.items()) if k.startswith("years_") and v]
-    skills = [s for s in skills if not s.endswith("(years_of_experience)")]
+    keys = [k for k in sorted(given) if YEARS.search(k) and k != "years_of_experience"]
+    skills = [f"{YEARS.sub('', k)} {given[k]} ({k})" for k in keys]
     lines = ["years: " + " | ".join(x for x in (total, *skills) if x)] if total or skills else []
     if not TOTAL_YEARS.search(total):
         lines.append("NEED: total years (form_answers.years_of_experience has no total)")
@@ -51,11 +52,11 @@ def years(env):
 
 def head(env, private):
     """The lines every brief starts with: the filling settings, the years and, for a file, the contact."""
-    settings = " ".join(f"{k}={choices.value(env, k)[0]}" for k in ("LETTERS", "EMAILED_CODES", "OPTIONAL_FIELDS"))
+    said = " ".join(f"{k}={settings.value(env, k)}" for k in ("LETTERS", "EMAILED_CODES", "OPTIONAL_FIELDS"))
     person = profilelib.person(env)
     lines = [
-        f"filling: {settings} first_name={person['first']}",
-        f"sending: {'ask first' if 'send' in choices.ask_first(env) else 'alone'}",
+        f"filling: {said} first_name={person['first']}",
+        f"sending: {'ask first' if 'send' in settings.words(env, 'ASK_FIRST') else 'alone'}",
         *years(env),
     ]
     if private:
