@@ -1,5 +1,5 @@
 """Questions for the person: what the applications need and the records do not answer. Each is asked once on the
-Questions page, and its answer goes where it belongs: the career record, the profile, the job, or the employer's decision.
+Questions page, and its answer goes where it belongs: the career record, the profile, the job, the employer.
 
 questions.py add fact "<question>" key=<answer key> [job=<id> ...] [personal=yes] [detail=] [placeholder=] [--replace]
     a fact forms ask for. personal=yes: health, family, identity; kept only in the profile. A key that is answered is
@@ -14,14 +14,15 @@ questions.py add task "<what>" link=<url> kind=sign-in|sign-up|ai-interview|test
     [mail=<id>]   something only the person does, with its link and a Done button
 questions.py list
 questions.py record <folder>                      the page's answers, saved as <folder>/answers/<id>.json
-questions.py answer <id> "<answer>"|--file <file> [typed="<their own words>"] [replace=yes]
-    an answer given in the chat, or typed on the page and read by Claude (typed= keeps their words)
+questions.py answer <id> "<answer>"|--file <file> [--typed "<their own words>"] [--replace]
+    an answer given in the chat, or typed on the page and read by Claude (--typed keeps their words)
 questions.py note <id> "<text>"                   what became of an answer, shown on the page
 
 A button on the page is recorded at once. Typed text is printed under "read first": Claude reads it, then records it
 with answer. --env <job-search.env> names another settings file.
 """
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -31,15 +32,14 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import career  # noqa: E402
-import cli  # noqa: E402
-import employers  # noqa: E402
-import jobs as events  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import offers  # noqa: E402
-import profilelib  # noqa: E402
-import store  # noqa: E402
+import career
+import employers
+import jobs as events
+import jsenv
+import model
+import offers
+import profilelib
+import store
 
 KINDS = ("fact", "job", "decision", "general", "task")
 TASKS = ("sign-in", "sign-up", "ai-interview", "test", "message", "other")
@@ -499,67 +499,67 @@ def saved_answers(folder):
 # --- the command ---
 
 
-def pairs(words):
-    """The key=value words of add, as add takes them."""
-    out, ids = {}, []
-    for word in words:
-        key, eq, value = word.partition("=")
-        if not eq or key not in KEYS:
-            sys.exit(f"add takes {', '.join(k + '=' for k in KEYS)} and --replace: got {word[:40]!r}")
-        if key == "job":
-            ids.append(value)
-        else:
-            out[key] = value
-    return {**out, "jobs": ids}
-
-
 def main(argv):
-    env_file = None
-    if "--env" in argv[:-1]:
-        at = argv.index("--env")
-        env_file, argv = argv[at + 1], argv[:at] + argv[at + 2 :]
-    command, *words = argv or [""]
-    env, wrong = jsenv.load(env_file, __file__), cli.usage(__doc__, __file__)
-    if command == "list" and not words:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--env")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+    commands.add_parser("list")
+    p = commands.add_parser("add")
+    p.add_argument("kind", choices=KINDS)
+    p.add_argument("text")
+    p.add_argument("more", nargs="*", metavar="key=value")
+    p.add_argument("--replace", action="store_true")
+    p = commands.add_parser("answer")
+    p.add_argument("question")
+    p.add_argument("text", nargs="?")
+    p.add_argument("--file")
+    p.add_argument("--typed", default="")
+    p.add_argument("--replace", action="store_true")
+    p = commands.add_parser("note")
+    p.add_argument("question")
+    p.add_argument("text")
+    commands.add_parser("record").add_argument("file")
+    for p in commands.choices.values():  # --env reads the same before and after the command
+        p.add_argument("--env", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    a = parser.parse_args(argv)
+    env = jsenv.load(a.env, __file__)
+    if a.command == "list":
         for qid, question in all_of(store.read(env)).items():
             if question["status"] == "open":
                 print(f"{qid:44} {question['kind']:8} {question['text']}  [{', '.join(question.get('jobs') or [])}]")
         return
-    if command == "add" and len(words) >= 2 and words[0] in KINDS:
-        rest = [w for w in words[2:] if w != "--replace"]
-        with store.edit(env) as rec:
-            said = add(rec, words[0], words[1], replace="--replace" in words, **pairs(rest))[1]
-    elif command == "note" and len(words) == 2:
-        with store.edit(env) as rec:
-            if words[0] not in all_of(rec):
-                sys.exit(f"no question {words[0]}")
-            all_of(rec)[words[0]].update(note=words[1], noted_at=now())
-        said = [f"{words[0]}: noted"]
-    elif command == "record" and len(words) == 1:
-        with store.edit(env) as rec:
+    with store.edit(env) as rec:
+        if a.command == "add":
+            keys = [w.partition("=")[::2] for w in a.more]
+            if any(key not in KEYS for key, _ in keys):
+                parser.error(f"add takes {', '.join(k + '=' for k in KEYS)}")
+            jobs_ = [value for key, value in keys if key == "job"]
+            more = {key: value for key, value in keys if key != "job"}
+            said = add(rec, a.kind, a.text, replace=a.replace, jobs=jobs_, **more)[1]
+        elif a.command == "note":
+            if a.question not in all_of(rec):
+                sys.exit(f"no question {a.question}")
+            all_of(rec)[a.question].update(note=a.text, noted_at=now())
+            said = [f"{a.question}: noted"]
+        elif a.command == "record":
             answers = Round(rec, "Questions page")
-            for qid, answer in saved_answers(words[0]):
+            for qid, answer in saved_answers(a.file):
                 answers.take(qid, answer)
             said = answers.finish()
-    elif command == "answer" and len(words) >= 2:
-        qid, text, more = words[0], words[1], words[2:]
-        if text == "--file" and more:
-            text, more = pathlib.Path(more[0]).read_text(encoding="utf-8-sig"), more[1:]
-        typed = next((w.partition("=")[2] for w in more if w.startswith("typed=")), "")
-        with store.edit(env) as rec:
-            source = "Questions page, read by Claude" if typed else "chat"
-            answers = Round(rec, source, typed, "replace=yes" in more)
-            answers.take(qid, text)
+        else:
+            text = pathlib.Path(a.file).read_text(encoding="utf-8-sig") if a.file else a.text
+            if text is None:
+                parser.error("answer takes the text, or --file")
+            source = "Questions page, read by Claude" if a.typed else "chat"
+            answers = Round(rec, source, a.typed, a.replace)
+            answers.take(a.question, text)
             said = answers.finish()
-    else:
-        sys.exit(wrong)
     print("\n".join(said))
     if said != ["no answers"]:
         print("the pages show the records as they were: dashboard.py render")
 
 
 if __name__ == "__main__":
-    cli.helped(__doc__, __file__)
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
     main(sys.argv[1:])

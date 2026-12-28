@@ -27,12 +27,12 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import profilelib  # noqa: E402
-import settings  # noqa: E402
-import store  # noqa: E402
-import stories  # noqa: E402
+import jobs
+import jsenv
+import profilelib
+import settings
+import store
+import stories
 
 CHROME_PLACES = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -120,14 +120,9 @@ def print_pdf(env, page, out):
             sys.exit(f"{program} printed nothing ({type(fault).__name__}): {os.path.basename(out)} not written")
     if printed[:4] != b"%PDF":
         sys.exit(f"{program} printed no PDF: {os.path.basename(out)} not written")
-    beside = f"{out}.{os.getpid()}.tmp"
-    os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
-        with open(beside, "wb") as f:
-            f.write(printed)
-        store._retried(lambda: os.replace(beside, out))
+        store.write_file(out, printed)
     except OSError:
-        store.remove(beside)
         sys.exit(f"{out} is open in another program: close it there and run this again")
     print(out)
 

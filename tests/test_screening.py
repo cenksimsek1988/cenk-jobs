@@ -91,7 +91,7 @@ def gaps(*kinds, closest="a neighbouring fact"):
     ],
 )
 def test_the_gaps_give_the_grade(grade, found, title, word):
-    rules = grade.Rules("normal", 1, 1, frozenset({"Java"}), ["rome"], [])
+    rules = grade.Rules("normal", 1, frozenset({"Java"}), ["rome"], [])
     prep = {"action": "apply", "title": title, "read": "full", "gaps": found, "must_haves": ["Java"]}
     assert grade.graded(prep, rules)["grade"] == word
 
@@ -99,12 +99,11 @@ def test_the_gaps_give_the_grade(grade, found, title, word):
 @pytest.mark.parametrize(
     "kinds, settings, goes",
     [
-        (["domain"], ("normal", 0, 0), True),
-        (["domain"], ("high", 0, 0), False),
-        (["stack", "domain"], ("normal", 0, 0), False),
-        (["stack", "domain"], ("normal", 2, 0), True),
-        (["stack", "domain", "seniority"], ("normal", 2, 0), False),
-        (["stack", "domain", "seniority"], ("normal", 0, 1), True),
+        (["domain"], ("normal", 0), True),
+        (["domain"], ("high", 0), False),
+        (["stack", "domain"], ("normal", 0), False),
+        (["stack", "domain"], ("normal", 2), True),
+        (["stack", "domain", "seniority"], ("normal", 2), False),
     ],
 )
 def test_the_persons_settings_say_how_far_down_to_go(grade, kinds, settings, goes):
@@ -118,7 +117,7 @@ def test_the_persons_settings_say_how_far_down_to_go(grade, kinds, settings, goe
     [([], False), (["Poland"], True), (["Poland", "Italia"], False), (["Europe"], False), (["US"], True)],
 )
 def test_a_posting_that_hires_only_elsewhere(grade, hires_in, out):
-    rules = grade.Rules("normal", 0, 0, frozenset(), ["rome", "italy", "eu"], [])
+    rules = grade.Rules("normal", 0, frozenset(), ["rome", "italy", "eu"], [])
     assert bool(grade.hires_elsewhere(hires_in, rules)) == out
 
 

@@ -25,13 +25,13 @@ import unicodedata
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import choices  # noqa: E402
-import grade  # noqa: E402
-import jsenv  # noqa: E402
-import model as words  # noqa: E402
-import places  # noqa: E402
-import store  # noqa: E402
-import web  # noqa: E402
+import grade
+import jsenv
+import model as words
+import places
+import settings
+import store
+import web
 
 MODEL = "all-minilm-l6-v2"
 URL = ("https://repo1.maven.org/maven2/dev/langchain4j/langchain4j-embeddings-all-minilm-l6-v2/1.25.0-beta35/"
@@ -44,7 +44,6 @@ FAR = 0.35  # a title whose nearest example is farther than this cosine is judge
 TITLE_KEEP = 0.98
 MIN_TITLES = 40  # read titles of each verdict
 LEVELS = ("lead", "senior", "staff", "principal", "head", "director", "manager")  # a rank, no role of its own
-SURE = ("forms_out", "low")  # the title rules whose word still decides while the gate is on (collect_postings.py)
 
 
 class Off(Exception):
@@ -256,7 +255,7 @@ class Judge:
     def note(self, job_id, part, title, score, like):
         """True when the posting is left out; False for a probe, which goes on: what the fit check says of those is the
         gate's real error. Both are logged. The same posting gets the same answer in every run."""
-        share = int(choices.value(self.env, "VECTOR_PROBE")[0])
+        share = int(settings.value(self.env, "VECTOR_PROBE"))
         probe = int(hashlib.sha1(job_id.encode()).hexdigest()[:8], 16) % 100 < share
         row = {"date": words.today(), "id": job_id, "part": part, "title": title[:160], "score": score}
         self.log.append({**row, "like": like[:160], "probe": probe})
@@ -272,13 +271,13 @@ class Judge:
 
 
 def gate_on(env):
-    return choices.value(env, "VECTOR_GATE")[0] == "on"
+    return settings.value(env, "VECTOR_GATE") == "on"
 
 
 def judge(env, rec):
     """The run's Judge; None when the gate is off, or cannot run, with one line that says why."""
     try:
-        return Judge(env, getattr(rec, "rec", rec)) if gate_on(env) else None
+        return Judge(env, rec) if gate_on(env) else None
     except Off as why:
         print(f"the title gate is off this run: {why}")
         return None

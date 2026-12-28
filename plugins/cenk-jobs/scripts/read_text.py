@@ -19,14 +19,14 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import links  # noqa: E402
-import model  # noqa: E402
-import sources  # noqa: E402
-import store  # noqa: E402
-import web  # noqa: E402
-from sources import MIN_TEXT  # noqa: E402
+import jobs
+import jsenv
+import links
+import model
+import sources
+import store
+import web
+from sources import MIN_TEXT
 
 CHROME_ONLY = (
     "linkedin.com",

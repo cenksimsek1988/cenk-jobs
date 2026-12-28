@@ -1,0 +1,19 @@
+{"id": "german-required", "want": "drop", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Fluent German is required\n"}
+{"id": "german-a-plus", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nNice to have:\n- German is a plus\n"}
+{"id": "german-not-required", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- German is not required, the team speaks English\n"}
+{"id": "one-of-two-languages", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Fluent Italian or Spanish required\n"}
+{"id": "pay-far-under", "want": "drop", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nSalary: €25,000 - €30,000 gross per year\n"}
+{"id": "pay-near", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nSalary: €45,000 - €55,000 gross per year\n"}
+{"id": "a-budget-is-no-pay", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nA learning budget of €1,500 per year\n"}
+{"id": "accountant", "want": "drop", "title": "Senior Accountant"}
+{"id": "civil-engineer", "want": "drop", "title": "Civil Engineer"}
+{"id": "accounting-software", "want": "keep", "title": "Accounting Platform Engineer"}
+{"id": "all-held", "want": "high", "title": "Backend Engineer", "gaps": [], "must_haves": ["Java"]}
+{"id": "go-alone-is-one-gap", "want": "normal", "title": "Backend Engineer (Go)", "gaps": [{"kind": "stack", "what": "Go", "held": "no"}], "must_haves": ["Go"]}
+{"id": "go-only-in-the-title", "want": "normal", "title": "Senior Golang Engineer", "gaps": [], "must_haves": ["SQL"]}
+{"id": "java-or-go-title", "want": "high", "title": "Java/Go Engineer", "gaps": [], "must_haves": ["Java"]}
+{"id": "two-kinds-of-gaps", "want": "drop", "title": "Backend Engineer", "gaps": [{"kind": "stack", "what": "Rust", "held": "no"}, {"kind": "domain", "what": "trading", "held": "near", "closest": "payments"}], "must_haves": ["Rust"]}
+{"id": "a-licence", "want": "drop", "title": "Backend Engineer", "gaps": [{"kind": "hard", "what": "a security clearance", "held": "no"}], "must_haves": ["Java"]}
+{"id": "hires-only-in-the-us", "want": "drop", "title": "Backend Engineer", "gaps": [], "must_haves": ["Java"], "hires_in": ["United States"]}
+{"id": "hires-in-europe", "want": "high", "title": "Backend Engineer", "gaps": [], "must_haves": ["Java"], "hires_in": ["Europe"]}
+{"id": "read-in-part", "want": "unread", "title": "Backend Engineer", "gaps": [], "must_haves": ["Java"], "read": "partial"}

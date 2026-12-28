@@ -14,7 +14,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jsenv  # noqa: E402
+import jsenv
 
 KEYS = str(jsenv.SCRIPTS.parent / "setting-keys")
 MISSING = (

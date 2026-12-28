@@ -10,14 +10,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import career  # noqa: E402
-import documents  # noqa: E402
-import employers  # noqa: E402
-import jsenv  # noqa: E402
-import profilelib  # noqa: E402
-import settings  # noqa: E402
-import store  # noqa: E402
-import stories  # noqa: E402
+import career
+import documents
+import employers
+import jsenv
+import profilelib
+import settings
+import store
+import stories
 
 FOLDERS = ("CVS_DIR", "CV_VERSIONS_DIR", "LETTERS_DIR", "LETTER_BODIES_DIR")
 GOOD_COPY = "put it back from its last good copy (Drive's version history)"

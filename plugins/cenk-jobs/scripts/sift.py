@@ -7,35 +7,34 @@
 A doubt, a failed task or an answer that shows no words of the ad keeps the posting. A link the person sent themselves
 goes straight to the fit check."""
 
-import json
 import os
 import re
 
-import choices
+import documents
 import employers
+import fx
 import grade
 import jobs
 import jsenv
 import links
 import model
-import paylib
 import places
 import questions
+import read_text
 import rules
 import runlog
+import settings
 import store
 import tasks
 import vectors
 from tasks import obj
 
 CHEAP_BATCH, FIT_BATCH, FIT_SIZE = 15, 4, 30_000  # postings a task; characters of ads in one fit task
-MIN_TEXT = 300  # a shorter text is a page's menu, no ad
 PERSON = "person"  # found by the person
 
 
 # --- the ad's text ---
 
-SAVED_HEAD = re.compile(r"\A# Job description:[^\n]*\n\s*(?:- \*\*[^\n]*\n)*")
 REQUIRES = (
     r"(?:minimum qualifications|basic qualifications|preferred qualifications|qualifications|requirements|"
     r"required skills|must[- ]haves?|what you(?:.ll)? bring|what we(?:.re| are) looking for|your profile|"
@@ -53,13 +52,9 @@ LOCATION = re.compile(
 
 
 def ad_text(env, job_id):
-    """A posting's saved text (apply/postings/<id>.md) without its head, "" when nobody read it in full."""
-    file = os.path.join(store.folder(env), "postings", f"{job_id}.md")
-    if not os.path.isfile(file):
-        return ""
-    with open(file, encoding="utf-8-sig", errors="replace") as f:
-        text = SAVED_HEAD.sub("", f.read()).strip()
-    return text if len(text) >= MIN_TEXT else ""
+    """A posting's saved text, "" when nobody read it in full."""
+    text = read_text.saved(env, job_id)
+    return text if len(text) >= read_text.MIN_TEXT else ""
 
 
 def requirement_lines(text, limit=1500):
@@ -227,19 +222,21 @@ def cheap_take(run, held):
 
 
 def texts_wait(run):
-    """The postings that go on with no text, written for whoever reads pages; "" when there is none, or they were asked
-    for already: what is still missing then is a posting nobody could read."""
-    lacking = [i for i in to_read(run) if not ad_text(run.env, i)]
-    if not lacking or run.state.get("texts_asked"):
+    """The postings that go on with no text, written for whoever reads pages. "" when there is none, or they were asked
+    for before: then the texts read since are taken, and what is still missing is a posting nobody could read."""
+    where = os.path.join(run.folder, "texts")
+    if os.path.isdir(where):
+        read_text.take(run.env, where)
         return ""
-    run.state["texts_asked"] = True
-    folder = os.path.dirname(run.folder)
-    where = os.path.join(folder, "texts")
-    rows = [f"{i}\t{model.apply_url(run.rec.jobs[i])}\t{os.path.join(where, i + '.txt')}" for i in lacking]
-    store.write_file(os.path.join(folder, "texts.tsv"), "".join(row.replace(os.sep, "/") + "\n" for row in rows))
+    lacking = [i for i in to_read(run) if not ad_text(run.env, i)]
+    if not lacking:
+        return ""
+    rows = [f"{i}\t{model.apply_url(run.rec.jobs[i])}\t{os.path.join(where, i + '.txt')}\n" for i in lacking]
+    store.write_file(os.path.join(where, "texts.tsv"), "".join(rows).replace(os.sep, "/"))
+    store.write_file(os.path.join(where, "ask.md"), tasks.fill("read-postings") + "\n")
     return (
-        f"{len(lacking)} posting(s) have no saved text: read those of {folder}/texts.tsv (id, address, file) and save "
-        "each (fetch_jd.py), then screen.py next. What cannot be read goes on as unread"
+        f"{len(lacking)} posting(s) have no saved text: read those of {where}/texts.tsv (id, address, file) as "
+        f"{where}/ask.md says, then screen.py next. What cannot be read goes on as unread"
     )
 
 
@@ -263,30 +260,16 @@ def unread(run, job_id):
         questions.add(run.rec, "job", f"{label}: {UNREAD_ASK}", [job_id], options=f"apply:{PREPARE}|skip:Skip it")
         asked = True
     job["unread"] = now
-    do = "asked on the Questions page" if asked else f"read it in a browser and save its text (fetch_jd.py {job_id})"
+    do = "asked on the Questions page" if asked else "read it in a browser and save its text (read_text.py take)"
     runlog.note(run.env, "screen", f"not read in full: {job_id} {job['url']}", do, key=f"unread {job_id}")
 
 
 # --- fit ---
 
 
-def versions(env):
-    """{CV version: (its PDF, the work it is for)} of those with a PDF."""
-    names, out, folder = jobs.cv_names(env), {}, os.path.join(env.home, "CVs")
-    pdfs = sorted(f for f in os.listdir(folder) if f.endswith(".pdf")) if os.path.isdir(folder) else []
-    for file in sorted(os.listdir(os.path.join(folder, "versions"))) if names else []:
-        name = file[:-5].split(" ", 1)[-1]
-        pdf = next((p for p in pdfs if jobs.cv_name(p, [name]) == name), "")
-        if name in names and pdf:
-            with open(os.path.join(folder, "versions", file), encoding="utf-8-sig") as f:
-                data = json.load(f)
-            out[name] = (f"CVs/{pdf}", data.get("use") or data.get("title") or "")
-    return out
-
-
 def fit_schema(names):
     ask = obj(quote=str, kind=grade.KINDS, held=("yes", "near", "no"), fact=str)
-    pay = obj(top=float, currency=str, per=paylib.PERIODS)
+    pay = obj(top=float, currency=str, per=fx.PERIODS)
     job = obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=names, closed=str, reason=str)
     return obj(jobs=[job])
 
@@ -294,7 +277,7 @@ def fit_schema(names):
 def fit_plan(run):
     """At most MAX_NEW_PER_RUN postings: the person's own links first, then the newest. The rest wait for the next run
     and skip the cheap check there."""
-    unread_ok, limit = unread_asked(run.rec, prepare=True), choices.value(run.env, "MAX_NEW_PER_RUN")[0]
+    unread_ok, limit = unread_asked(run.rec, prepare=True), settings.value(run.env, "MAX_NEW_PER_RUN")
     ready = []
     for job_id in to_read(run):
         if ad_text(run.env, job_id) or job_id in unread_ok:
@@ -308,9 +291,9 @@ def fit_plan(run):
         run.rec.jobs[job_id]["stage_answers"] = {"date": model.today()}
     if rest:
         run.say(f"{len(rest)} posting(s) wait for the next run (MAX_NEW_PER_RUN={limit})")
-    cvs = versions(run.env)
+    cvs = {cv["variant"]: cv for cv in documents.cvs(run.env)}
     if ready and not cvs:
-        raise SystemExit("no CV version has a PDF: build one with build_cv.py, then screen.py next")
+        raise SystemExit("no CV version has a PDF: documents.py cv, then screen.py next")
     batches, size = [], FIT_SIZE + 1
     for job_id in ready:
         length = len(ad_text(run.env, job_id))
@@ -319,7 +302,7 @@ def fit_plan(run):
             size = 0
         batches[-1].append(job_id)
         size += length
-    shown = "\n".join(f"- {name}: {use}" for name, (_, use) in cvs.items())
+    shown = "\n".join(f"- {name}: {cv['use']}" for name, cv in cvs.items())
     return [
         run.task("fit", n, " ".join(ids), fit_schema(tuple(cvs)), "fit",
                  tasks.fill("fit", facts=run.facts("fit"), cvs=shown, ads=tasks.quoted([(i, ad(run, i)) for i in ids])))
@@ -368,10 +351,10 @@ def to_prep(run, job_id, row):
         "platform_key": links.platform_key(links.site(link)),
         "variant": row["cv"],
         "cv_variant": row["cv"],
-        "cv_pdf": versions(run.env)[row["cv"]][0],
+        "cv_pdf": next(cv["file"] for cv in documents.cvs(run.env) if cv["variant"] == row["cv"]),
         "setup": row["setup"][:160],
         "mode_key": places.mode_key(row["setup"]),
-        "salary": paylib.typed_of(figure) or 0 if figure else 0,
+        "salary": fx.typed_of(figure) or 0 if figure else 0,
         "letter_field": "unknown",
         "hires_in": [c for c in row["hires_in"] if places.in_place(text, [c])],
         "must_haves": [a["quote"][:160] for a in asks],
@@ -417,6 +400,5 @@ def attach(run, job_id, prep):
         code, detail = model.fit_reason(prep["reason"])
         jobs.end(run.rec, job_id, code, detail, model.shorten(f"fit: {prep['reason']}", model.CAPS["note"]))
     else:
-        if choices.value(run.env, "APPLY")[0] == "auto":
-            prep["review"] = "due"
+        prep["review"] = "due"
         jobs.change(run.rec, job_id, "pending", "fit: apply")

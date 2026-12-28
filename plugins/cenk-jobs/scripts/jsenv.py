@@ -16,12 +16,6 @@ from settings import PATHS
 
 ENV_NAME = "job-search.env"
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-RECORD_KEYS = {  # store.py names these files; the scripts not moved to it yet ask for them by key
-    "LOGINS": "apply/logins.json",
-    "QUESTIONS": "apply/questions.json",
-    "SEARCHES": "apply/searches.json",
-    "EMPLOYER_CHECKS": "apply/employer-checks.json",
-}
 
 
 def _up(folder):
@@ -47,7 +41,7 @@ class Env(dict):
     """The keys of the file, and each path the file does not name at its usual place. own: the file's keys."""
 
     def __init__(self, file):
-        super().__init__({**RECORD_KEYS, **PATHS})
+        super().__init__(PATHS)
         self.file, self.own = file, []
         try:
             with open(file, encoding="utf-8-sig") as f:

@@ -20,13 +20,13 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import names  # noqa: E402
-import places  # noqa: E402
-import posting  # noqa: E402
-import store  # noqa: E402
+import employers
+import jsenv
+import model
+import names
+import places
+import posting
+import store
 
 PERSON = "person"  # found_by of a link the person sent
 WORDS = ("same", "another", "again")

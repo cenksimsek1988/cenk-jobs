@@ -20,10 +20,10 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jsenv  # noqa: E402
-import links  # noqa: E402
-import model  # noqa: E402
-import store  # noqa: E402
+import jsenv
+import links
+import model
+import store
 
 STATUSES = ("connected", "signed-in", "needs-sign-up", "expired", "needs-sign-in", "needs-reconnect", "blocked",
             "excluded", "unknown")  # fmt: skip

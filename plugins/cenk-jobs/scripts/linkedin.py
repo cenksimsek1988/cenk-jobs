@@ -25,13 +25,12 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jsenv  # noqa: E402
-import places  # noqa: E402
-import recordlib  # noqa: E402
-import searches  # noqa: E402
-import store  # noqa: E402
-from posting import Posting, day  # noqa: E402
-from sources import MIN_TEXT, Answer, words_of  # noqa: E402
+import jsenv
+import places
+import searches
+import store
+from posting import Posting, day
+from sources import MIN_TEXT, Answer, words_of
 
 PAGES, TEXTS = 10, 60  # a run: a signed-in account is read like a person reads
 GAP = (8.0, 20.0)
@@ -199,7 +198,7 @@ def messages(rec, pairs):
 
 
 def handled(rec, name, when):
-    recordlib.at_home(rec.env)
+    store.at_home(rec.env)
     file, held = conversations(rec)
     held[name] = {
         "last": max(moment(when), (held.get(name) or {}).get("last", "")),

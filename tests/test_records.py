@@ -65,7 +65,6 @@ def test_a_file_saved_with_a_byte_order_mark_is_read(home, cli):
     cli("questions.py", "list")
 
 
-
 def test_records_that_live_elsewhere_are_never_written_here(home, cli):
     env = home / "job-search.env"
     env.write_text(env.read_text(encoding="utf-8") + "RECORDS_HOME=the cloud\n", encoding="utf-8")
@@ -78,7 +77,6 @@ def test_records_that_live_elsewhere_are_never_written_here(home, cli):
     ):
         assert "the cloud" in cli(*args, code=1)
     assert files(home) == before
-
 
 
 def test_the_made_up_records_pass_the_plugins_own_check(cli):

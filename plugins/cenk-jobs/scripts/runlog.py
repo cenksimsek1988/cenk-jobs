@@ -7,8 +7,7 @@ import json
 import os
 import sys
 
-import recordlib
-from privacy import no_pay
+from privacy import no_home, no_pay
 
 RESULTS = ("started", "ok", "failed", "stopped")
 RUN_HOURS = 6  # a run this old with no end did not finish
@@ -62,10 +61,18 @@ def open_run(held):
 
 def problems(held):
     """What went wrong in the newest run, oldest first; of one key the last line only."""
-    start = max((n for n, r in enumerate(held) if r.get("step") == "run" and r.get("result") == "started"), default=None)
+    start = max(
+        (n for n, r in enumerate(held) if r.get("step") == "run" and r.get("result") == "started"), default=None
+    )
     found = [r for r in held[start + 1 :] if r.get("event") == "problem"] if start is not None else []
     last = {r.get("key") or n: n for n, r in enumerate(found)}
     return [r for n, r in enumerate(found) if last[r.get("key") or n] == n and r.get("what")]
+
+
+def count(env, stage, came, left, **more):
+    """How many postings a step of the open run took and let on."""
+    if open_run(rows(env)):
+        append(env, {"event": "funnel", "stage": stage, "in": came, "out": left, **more})
 
 
 def funnel(held):
@@ -80,7 +87,7 @@ def funnel(held):
 
 def text(env, words):
     """A text as the log keeps it: one line, no pay figure, no account folder."""
-    words = no_pay(recordlib.hide(env, " ".join(str(words or "").split())))
+    words = no_pay(no_home(" ".join(str(words or "").split())))
     return words if len(words) <= TEXT_CAP else words[: TEXT_CAP - 3].rstrip() + "..."
 
 

@@ -4,25 +4,21 @@
     grade.graded(prep, rules)              # the prep with its grade; a skip with its reason when it does not go on
 
 A gap of kind "hard" ends the job. Else the kinds of the other gaps count, however many gaps one kind has: 0 high,
-1 normal, 2 long-shot, 3 or more weak; an industry with nothing near it in the record counts twice. APPLY_FITS,
-LONG_SHOTS_PER_DAY and WEAK_PER_DAY say how far down the person goes. A programming language alone never ends a job: it
-is one gap."""
+1 normal, 2 long-shot, 3 or more weak; an industry with nothing near it in the record counts twice. A weak fit never
+goes on; APPLY_FITS and LONG_SHOTS_PER_DAY say how far down the person goes. A programming language alone never ends a
+job: it is one gap."""
 
-import json
-import os
 import re
 import typing
 
-import choices
+import fx
 import model
-import paylib
 import places
-import store
+import settings
 
 SOFT = ("missing_must_have", "pay_below", "seniority", "stack", "domain", "scope", "relocation")
 KINDS = (*SOFT, "hard")
 GRADES = ("high", "normal", "long-shot", "weak")  # by how many kinds of gaps: 0, 1, 2, 3 or more
-CUTS = {"long-shot": "LONG_SHOTS_PER_DAY", "weak": "WEAK_PER_DAY"}
 WIDE = re.compile(  # a region, not one country: a posting that hires there always passes
     r"(?i)\b(worldwide|anywhere|global(ly)?|international(ly)?|europe(an union)?|eu|eea|emea|latam|apac|americas|"
     r"north america|asia|africa|middle east)\b"
@@ -44,14 +40,17 @@ STACKS = {
 class Rules(typing.NamedTuple):
     fits: str  # APPLY_FITS: normal, or high (only fits with no gap)
     long: int  # LONG_SHOTS_PER_DAY
-    weak: int  # WEAK_PER_DAY
     work: frozenset  # the languages and platforms the person has used at work
     wanted: list  # the places and remote regions they take
     banned: list  # the places they do not
 
 
 def rules(env):
-    return Rules(choices.value(env, "APPLY_FITS")[0], *choices.per_day(env), work_languages(env), *scope(env))
+    return Rules(settings.value(env, "APPLY_FITS"), long_shots(env), work_languages(env), *scope(env))
+
+
+def long_shots(env):
+    return int(settings.value(env, "LONG_SHOTS_PER_DAY"))
 
 
 def stacks_in(text):
@@ -59,12 +58,7 @@ def stacks_in(text):
 
 
 def work_languages(env):
-    """The person's own list: {"work_languages": ["Java"]} in the fit settings file."""
-    file = env.path("FIT_SETTINGS") if env.get("FIT_SETTINGS") else os.path.join(store.folder(env), "fit-settings.json")
-    if not os.path.isfile(file):
-        return frozenset()
-    with open(file, encoding="utf-8-sig") as f:
-        return frozenset(stacks_in(", ".join(json.load(f).get("work_languages") or [])))
+    return frozenset(stacks_in(settings.value(env, "WORK_LANGUAGES")))
 
 
 def scope(env):
@@ -114,7 +108,7 @@ def pay_gap(stated, figure):
     """The gap between an ad's highest pay ({"top": 50000, "currency": "EUR", "per": "year"}) and the person's figure
     for its place ("75000 EUR gross a year"): more than 10% under is hard. None when there is no gap or no comparison;
     its words hold no figure."""
-    own = paylib.figure(figure)
+    own = fx.figure(figure)
     if not own or not stated or not stated.get("top") or stated.get("currency", "").upper() != own[1]:
         return None
     share = stated["top"] * A_YEAR.get(stated.get("per"), 1) / (own[0] * A_YEAR[own[2]])
@@ -149,8 +143,8 @@ def grade(prep, rules):
     if not n and prep.get("must_haves") == [] and not prep.get("requirements"):
         n, what = 1, "no must-haves read"  # nothing was checked: never high
     word = GRADES[min(n, 3)]
-    if word in CUTS and not {"long-shot": rules.long, "weak": rules.weak}[word]:
-        return word, f"{word}: {n} soft gap kinds ({CUTS[word]}=0): {what}"
+    if word == "weak" or word == "long-shot" and not rules.long:
+        return word, f"{word}: {n} soft gap kinds{' (LONG_SHOTS_PER_DAY=0)' * (word == 'long-shot')}: {what}"
     if word == "normal" and rules.fits == "high":
         return word, f"not a high fit (APPLY_FITS=high): {what}"
     return word, ""
@@ -194,9 +188,6 @@ def setting_cut(job, env):
     if not code:  # an older job has only its note
         code, detail = model.fit_reason(job.get("note"))
     if code == "fit-cut-apply-fits":
-        return "APPLY_FITS" if choices.value(env, "APPLY_FITS")[0] != "high" else ""
-    if code != "fit-cut-long-shots":
-        return ""
-    if detail not in CUTS.values():
-        detail = CUTS["weak" if re.match(r"(fit:\s*)?weak", str(job.get("note") or "")) else "long-shot"]
-    return detail if int(choices.value(env, detail)[0]) > 0 else ""
+        return "APPLY_FITS" if settings.value(env, "APPLY_FITS") != "high" else ""
+    weak = detail == "WEAK_PER_DAY" or re.match(r"(fit:\s*)?weak", str(job.get("note") or ""))
+    return "LONG_SHOTS_PER_DAY" if code == "fit-cut-long-shots" and not weak and long_shots(env) else ""

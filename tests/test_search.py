@@ -434,7 +434,7 @@ def test_the_cloud_plans_each_page_once_and_only_what_is_missing(home, cli, sear
     run = home / "run"
 
     def plan():
-        said = cli("../cloud/read_pages.py", "plan", run)
+        said = cli("../cloud/read_pages.py", run)
         return said, [line.split("\t") for line in (run / "plan.tsv").read_text(encoding="utf-8").splitlines()]
 
     said, rows = plan()

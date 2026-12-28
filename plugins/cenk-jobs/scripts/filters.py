@@ -10,14 +10,14 @@ import json
 import os
 import re
 
-import choices
 import employers
+import grade
 import jsenv
 import links
 import model
 import offers
 import places
-from sources import SEARCHING
+import settings
 
 PERSON = offers.PERSON
 TITLE_KEYS = ("forms_out", "low", "no", "soft_no", "need")  # of apply/search-rules.json
@@ -70,15 +70,14 @@ def words_out(rules, title):
 
 class Given:
     """What the rules of one run know: the terms a title must hold one of (words; none: any), the found jobs of
-    earlier runs that are not judged yet (waiting), and the title gate by meaning (judge: vectors.py, None: off)."""
+    earlier runs that are not judged yet (waiting), and whether titles are judged by meaning after this (gate)."""
 
-    def __init__(self, rec, words, waiting=(), judge=None):
+    def __init__(self, rec, words, waiting=()):
         env = rec.env
-        self.words, self.waiting, self.judge = words, set(waiting), judge
-        self.scope, self.titles, self.fit = places.scope(env), title_rules(env), choices.fit_settings(env)
+        self.words, self.waiting, self.gate = words, set(waiting), settings.value(env, "VECTOR_GATE") == "on"
+        self.scope, self.titles, self.work = places.scope(env), title_rules(env), grade.work_languages(env)
         self.employers, self.offers = employers.of(rec), offers.Offers(rec)
         self.seen = {links.link_key(u): i for i, job in rec.all.items() for u in all_links(job)}
-        self.asked = env.get("ROW_TERMS") != "filter" and bool(self.titles["need"])
 
 
 def all_links(job):
@@ -94,27 +93,23 @@ def seen(p, given):
 
 
 def terms(p, given):
-    """No word of the person's searches in the title. A source that was asked for the words finds them anywhere in the
-    posting: there the "need" words judge instead, unless ROW_TERMS=filter."""
-    source = p.found_by.split(":")[1] if p.found_by.startswith("script:") else ""
-    if p.job or p.fit or not given.words or given.asked and source in SEARCHING:
+    """No word of the person's searches in the title."""
+    if p.job or p.fit or not given.words:
         return ""
     return "" if places.has_words(p.title, given.words) else "no word of your searches"
 
 
 def title(p, given):
-    """The person's words, and what no software search wants. With the gate by meaning on, only the sure ones count."""
+    """The person's words, and what no software search wants. With the title gate on, only the sure ones count."""
     if p.fit:  # a reader read the text itself
         return ""
     if holds(given.titles["forms_out"], p.title):
         return "a title in another language"
     if holds(given.titles["low"], p.title):
         return "a level too low"
-    if given.fit.get("work_languages") and DISCIPLINE.search(p.title) and not SOFTWARE.search(p.title):
+    if given.work and DISCIPLINE.search(p.title) and not SOFTWARE.search(p.title):
         return "another engineering"
-    return choices.other_language({"title": p.title}, given.fit) or (
-        "" if given.judge else words_out(given.titles, p.title)
-    )
+    return "" if given.gate else words_out(given.titles, p.title)
 
 
 def place(p, given):
@@ -127,12 +122,6 @@ def place(p, given):
     else:
         return "outside your places: " + "; ".join(p.labels[:3])
     return ""
-
-
-def meaning(p, given):
-    """The titles nearest to it are ones the person's readers left out (VECTOR_GATE=on)."""
-    near = {} if not given.judge or p.fit else given.judge.titles_out([p.title])
-    return "near the titles you left out" if near and given.judge.note(p.id, "title", p.title, *near[p.title]) else ""
 
 
 def employer(p, given):
@@ -159,7 +148,6 @@ FILTERS = (
     ("no term", "c", terms, "fit-hard"),
     ("title rule", "c", title, "fit-hard"),
     ("place", "b", place, "location"),
-    ("title by meaning", "c", meaning, "fit-hard"),
     ("employer excluded", "a", employer, "employer-excluded"),
     ("applied to before", "a", applied, "repost"),
     ("in the records", "a", recorded, "duplicate"),

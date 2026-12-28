@@ -32,7 +32,11 @@ def sent(rec):
         i for i, j in rec.jobs.items()
         if model.is_sent(j) and j["applied"] >= since and not (j.get("cv") or (j.get("prep") or {}).get("cv_pdf"))
     ]  # fmt: skip
-    return [f"{len(no_cv)} sent with no CV named: {named(no_cv)} -> track.py set <id> submitted cv=<file>"] if no_cv else []
+    return (
+        [f"{len(no_cv)} sent with no CV named: {named(no_cv)} -> track.py set <id> submitted cv=<file>"]
+        if no_cv
+        else []
+    )
 
 
 def waits(rec):
@@ -42,7 +46,9 @@ def waits(rec):
     nowhere = [i for i, j in rec.jobs.items() if j["status"] == "account-needed" and not links.login_of(j)]
     out = [f"{len(lost)} wait on the person with no to-do: {named(lost)} -> track.py wait <id> ..."] if lost else []
     if nowhere:
-        out.append(f"a sign-in with no site: {named(nowhere)} -> track.py wait <id> account-needed \"<what>\" login=<site>")
+        out.append(
+            f'a sign-in with no site: {named(nowhere)} -> track.py wait <id> account-needed "<what>" login=<site>'
+        )
     return out
 
 
@@ -54,7 +60,9 @@ def dangling(rec):
     """Names of jobs that are not in the records."""
     known, out = rec.all, []
     for key in ("process_of", "repeat_of"):
-        out += [f"{i}: its {key} names no job: {j[key]}" for i, j in rec.jobs.items() if j.get(key) and j[key] not in known]
+        out += [
+            f"{i}: its {key} names no job: {j[key]}" for i, j in rec.jobs.items() if j.get(key) and j[key] not in known
+        ]
     for qid, q in questions(rec).items():
         lost = [i for i in q.get("jobs") or [] if i not in known]
         if lost and q.get("status") == "open":
@@ -79,7 +87,9 @@ def late(rec):
         for n, step in enumerate(job.get("steps") or [] if not job.get("outcome") else [], 1):
             day = step.get("due") or step.get("date") or ""
             if day and day < model.today() and not model.step_end(step):
-                out.append(f"{job_id} step {n} \"{step['name']}\" was {day} -> track.py step {job_id} done|cancel|not-held {n}")
+                out.append(
+                    f'{job_id} step {n} "{step["name"]}" was {day} -> track.py step {job_id} done|cancel|not-held {n}'
+                )
     return out
 
 

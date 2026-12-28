@@ -15,11 +15,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import documents  # noqa: E402
-import folders  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import store  # noqa: E402
+import documents
+import folders
+import jsenv
+import model
+import store
 
 TEMPLATE = jsenv.SCRIPTS.parent / "templates" / "cheat-sheet" / "index.html"
 

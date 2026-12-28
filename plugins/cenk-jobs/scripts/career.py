@@ -31,12 +31,12 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import documents  # noqa: E402
-import jsenv  # noqa: E402
-import profilelib  # noqa: E402
-import store  # noqa: E402
-import stories  # noqa: E402
-from privacy import no_pay  # noqa: E402
+import documents
+import jsenv
+import profilelib
+import store
+import stories
+from privacy import no_pay
 
 PARTS = json.loads((jsenv.SCRIPTS.parent / "templates" / "career-parts.json").read_text(encoding="utf-8"))
 PARTS.pop("_about")

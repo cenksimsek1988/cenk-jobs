@@ -120,15 +120,6 @@ def in_place(text, places):
     return has_words(english(text), [english(p) for p in places])
 
 
-def all_names(places):
-    """Each place with its other names, in lower case, for a check that compares words alone."""
-    out = []
-    for place in places:
-        key = english(place).strip()
-        out += [jsenv.low(str(place)), key, *COUNTRY_NAMES.get(key, ()), *(c for c, e in CITIES.items() if e == key)]
-    return list(dict.fromkeys(x for x in out if x))
-
-
 def terms(text):
     """The terms of a comma-separated setting, in lower case."""
     return [jsenv.low(t.strip()) for t in str(text or "").split(",") if t.strip()]

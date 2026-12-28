@@ -15,7 +15,7 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import store  # noqa: E402
+import store
 
 ON = "off|on"
 NUMBER, NUMBER_OR_NONE, UP_TO_50 = r"\d+", r"\d+|unlimited", r"[0-4]?\d|50"
@@ -53,12 +53,12 @@ GROUPS = {
         "SEARCH_TIME": ("19:00", TIME, "the hour of the run"),
     },
     "Screening": {
+        "WORK_LANGUAGES": ("", TEXT, "the programming languages and platforms used at work: Java, Android"),
         "FIT_MODEL": ("sonnet", "sonnet|opus|opus-max", "the model of the full fit check"),
         "WRITER_MODEL": ("opus", "opus|sonnet", "the model that writes letters and free text"),
         "MAX_NEW_PER_RUN": ("30", NUMBER_OR_NONE, "the full fit checks of one run"),
         "AD_STOPS": ("off", ON, "on: an ad that asks a language not spoken, or pays far under AD_PAY_MIN, is left out"),
         "AD_PAY_MIN": ("", TEXT, "the least gross pay a year and its currency (40000 EUR). Private: never printed"),
-        "AD_CODE_STOP": ("off", ON, "on: an ad that asks only programming languages not used at work is left out"),
         "AD_TRADE_STOP": ("off", ON, "on: an ad of another trade than software is left out"),
         "VECTOR_GATE": ("off", ON, "on: a title near the ones left out before is left out (vectors.py setup first)"),
         "VECTOR_PROBE": ("5", UP_TO_50, "how many of those in a hundred are read all the same, to measure the gate"),
@@ -90,7 +90,6 @@ PATHS = {
     "LETTER_BODIES_DIR": "apply/bodies",
     "POSTINGS_DIR": "apply/postings",
     "PAY_TABLE": "apply/pay-by-city.json",
-    "FIT_SETTINGS": "apply/fit-settings.json",
     "SEARCH_RULES": "apply/search-rules.json",
     "USAGE_LOG": "apply/usage-log.jsonl",
     "VECTOR_MODEL_DIR": "",  # empty: in the user's cache folder

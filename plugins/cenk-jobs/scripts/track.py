@@ -9,15 +9,15 @@ import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import folders  # noqa: E402
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import logins  # noqa: E402
-import model  # noqa: E402
-import store  # noqa: E402
-import views  # noqa: E402
-from privacy import no_pay  # noqa: E402
+import employers
+import folders
+import jobs
+import jsenv
+import logins
+import model
+import store
+import views
+from privacy import no_pay
 
 PAGES = "the pages show the records as they were: dashboard.py render"
 
@@ -142,7 +142,7 @@ def todo(rec, a):
         return jobs.todo_add(rec, a.id, a.words[0], a.words[1], **options(a.words[2:], keys))
     if a.do == "done" and len(a.words) == 1:
         return jobs.todo_done(rec, a.id, a.words[0])
-    sys.exit("todo <id> add <kind> \"<text>\" [key=value ...] | done <n>|all|kind=<kind> | list")
+    sys.exit('todo <id> add <kind> "<text>" [key=value ...] | done <n>|all|kind=<kind> | list')
 
 
 # --- after it is sent ---
@@ -307,13 +307,17 @@ READS = {
 
 
 def build():
-    parser = argparse.ArgumentParser(prog="track.py", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="track.py", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     parser.add_argument("--env", help="the job-search.env to use")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     def command(name, *words):
         act = {**EVENTS, **READS}[name]
-        p = commands.add_parser(name, help=" ".join(act.__doc__.split()), description=act.__doc__, epilog=EPILOG.get(name))
+        p = commands.add_parser(
+            name, help=" ".join(act.__doc__.split()), description=act.__doc__, epilog=EPILOG.get(name)
+        )
         for word in words:
             p.add_argument(word, nargs="*" if word == "words" else None)
         return p

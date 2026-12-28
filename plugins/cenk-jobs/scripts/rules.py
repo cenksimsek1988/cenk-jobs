@@ -14,10 +14,10 @@ job, so each rule needs an explicit sentence."""
 import re
 import sys
 
-import careerlib
-import choices
+import career
 import jsenv
 import profilelib
+import settings
 
 # --- the spoken languages ---
 
@@ -87,7 +87,7 @@ def languages_asked(text):
 def languages_held(env):
     """The person's languages, of their profile and their career record; empty when neither lists one."""
     person = (profilelib.load(env).get("data") or {}).get("person") or {}
-    rows = [*(person.get("languages") or []), *(careerlib.record(env).get("languages") or [])]
+    rows = [*(person.get("languages") or []), *(career.record(env).get("languages") or [])]
     names = {jsenv.plain(row.get("language") or row.get("name") if isinstance(row, dict) else row) for row in rows}
     codes = {word: name for name, words in LANGUAGES.items() for word in (name, *words.split())}
     return {codes[word] for name in names for word in re.findall(r"[a-z]+", name) if word in codes}
@@ -218,7 +218,7 @@ RULES = (("AD_STOPS", language), ("AD_STOPS", pay), ("AD_TRADE_STOP", trade))
 def drop(env, title, text):
     """(the rule's name, why) of the first rule that leaves the ad out; None when it goes on."""
     for switch, rule in RULES:
-        why = rule(env, title, text) if choices.value(env, switch)[0] == "on" else ""
+        why = rule(env, title, text) if settings.value(env, switch) == "on" else ""
         if why:
             return rule.__name__, why
     return None

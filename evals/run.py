@@ -32,13 +32,13 @@ def title_gate(env, titles):
     return {**out, **dict.fromkeys(held, "near titles left out")}
 
 
-def verdict(case, env, settings, near):
+def verdict(case, env, given, near):
     """(keep, drop or the grade, why)."""
     import grade
     import rules
 
     if "gaps" in case:
-        held = grade.graded({"action": "apply", **case}, settings)
+        held = grade.graded({"action": "apply", **case}, given)
         waits = held["grade"] == "unread"  # not a no: its text is read again
         return ("drop" if held["action"] == "skip" and not waits else held["grade"]), held.get("reason", "")
     found = rules.drop(env, case["title"], case.get("ad", ""))
@@ -64,10 +64,10 @@ def main(argv):
     with open(args.cases, encoding="utf-8") as f:
         cases = [json.loads(line) for line in f if line.strip()]
     near = title_gate(env, [c["title"] for c in cases if "ad" not in c and "gaps" not in c])
-    settings, wrong = grade.rules(env), []
+    given, wrong = grade.rules(env), []
     count = {"kept": [0, 0], "stopped": [0, 0]}
     for case in cases:
-        got, why = verdict(case, env, settings, near)
+        got, why = verdict(case, env, given, near)
         ok, side = right(case["want"], got), count["stopped" if case["want"] == "drop" else "kept"]
         side[0], side[1] = side[0] + ok, side[1] + 1
         if not ok:

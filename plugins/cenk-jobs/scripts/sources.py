@@ -21,11 +21,6 @@ from posting import Posting, day, requisition
 
 BOARDS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable")  # one employer's, with every open posting
 FEEDS = ("remoterocketship", "himalayas-search", "jobicy")  # many employers', remote jobs only
-SEARCHING = (
-    "linkedin",
-    "remoterocketship",
-    "himalayas-search",
-)  # asked for the search's words; the others are filtered
 SOURCES = (*BOARDS, *FEEDS, "linkedin")
 ADDRESS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",

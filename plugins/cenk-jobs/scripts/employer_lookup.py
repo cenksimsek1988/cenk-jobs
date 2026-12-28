@@ -24,13 +24,12 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import names  # noqa: E402
-import recordlib  # noqa: E402
-import store  # noqa: E402
-import web  # noqa: E402
+import employers
+import jsenv
+import model
+import names
+import store
+import web
 
 API = "https://www.wikidata.org/w/api.php?"
 AGENT = {"User-Agent": "cenk-jobs (employer lookup; one request every 2 seconds)"}
@@ -89,7 +88,9 @@ def item_of(name):
     ids = [hit["title"] for hit in hits.get("query", {}).get("search", [])]
     if not ids:
         return None
-    items = ask(action="wbgetentities", ids="|".join(ids), props="labels|descriptions|claims", languages="en")["entities"]
+    items = ask(action="wbgetentities", ids="|".join(ids), props="labels|descriptions|claims", languages="en")[
+        "entities"
+    ]
     exact = [i for i in ids if plain(label(items.get(i, {}))) == base]
     starts = [i for i in ids if f"{names.words(label(items.get(i, {})))} ".startswith(base + " ")]
     pick = exact or starts
@@ -103,7 +104,9 @@ def item_of(name):
 
     refs = {key: [value["id"] for value in values(claim)] for key, claim in CLAIMS.items()}
     wanted = sorted({i for held in refs.values() for i in held})[:50]
-    said = ask(action="wbgetentities", ids="|".join(wanted), props="labels", languages="en")["entities"] if wanted else {}
+    said = (
+        ask(action="wbgetentities", ids="|".join(wanted), props="labels", languages="en")["entities"] if wanted else {}
+    )
     facts = {key: [label(said.get(i, {})) or i for i in held] for key, held in refs.items()}
     description = (item.get("descriptions", {}).get("en") or {}).get("value", "")
     return {"id": pick[0], "label": label(item), "description": description, "website": values("P856"),
@@ -147,12 +150,16 @@ def judge(book, name, item, signs):
             found[category] = "; ".join(ties)
     said = "; ".join(f"{c}: {fact}" for c, fact in found.items()) or "nothing that touches a rule"
     # A word in the free description ("software for arms registries") is a lead, never a finding.
-    lead = f"; its description: {item['description'][:120]}" if not industry and DEFENCE.search(item["description"]) else ""
+    lead = (
+        f"; its description: {item['description'][:120]}"
+        if not industry and DEFENCE.search(item["description"])
+        else ""
+    )
     why = f"Wikidata ({item['label']}): {said}{lead}"[:300]
     if not item["exact"] or not confirmed(item["website"], signs):
         return "undecided", f"not certain it is the same employer: {why}"[:300], {}
-    checks = {c: {"status": "flagged", "level": "direct", "source_url": source, "fact": f"Wikidata ({item['label']}): {fact}"}
-              for c, fact in found.items()}  # fmt: skip
+    flag = {"status": "flagged", "level": "direct", "source_url": source}
+    checks = {c: {**flag, "fact": f"Wikidata ({item['label']}): {fact}"} for c, fact in found.items()}
     if any(book.rules["categories"][c]["action"] == "exclude" for c in found):
         return "exclude", why, checks
     if lead or any(book.notes_key(c) for c in found):
@@ -193,12 +200,12 @@ def main(argv):
     parser.add_argument("--env")
     a = parser.parse_args(argv)
     env = jsenv.load(a.env, __file__)
-    companies = recordlib.read_json(a.file).get("companies") or [] if a.file else []
+    companies = (store.read_json(a.file) or {}).get("companies") or [] if a.file else []
     signs = {name: a.site for name in a.names} | {c["name"]: signs_of(c) for c in companies}
     if not signs or a.site and len(signs) != 1:
         parser.error("give names or --file <search file>; --site goes with one name")
     cache_file = os.path.join(store.folder(env), "public-lookup.json")
-    cache = recordlib.read_json(cache_file) if os.path.isfile(cache_file) else {}
+    cache = store.read_json(cache_file) or {}
     book, out, findings, queue, pauses = employers.of(store.read(env)), {}, {}, list(signs), 0
     while queue:
         name = queue.pop(0)

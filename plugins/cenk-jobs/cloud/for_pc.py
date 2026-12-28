@@ -15,6 +15,7 @@ for_pc.py take <from-pc.json> <dir>
                          through linkedin.py save into <dir>/linkedin (then the collect.py line it prints), the
                          rows it did out of the list. An answer to an older list counts as well, once.
 """
+
 import datetime
 import hashlib
 import json
@@ -24,9 +25,9 @@ import sys
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 sys.path.insert(0, SCRIPTS)
-import jsenv  # noqa: E402
-import store  # noqa: E402
-from privacy import no_pay  # noqa: E402
+import jsenv
+import store
+from privacy import no_pay
 
 KINDS = ("apply", "site", "other")
 FILE = "for-pc.json"  # beside the tracker: {version, made: the last list's mark, taken: the lists answered, rows}
@@ -43,8 +44,12 @@ def write(path, data):
 
 
 def script(*args):
-    return subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:]], capture_output=True,
-                          text=True, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-I", os.path.join(SCRIPTS, args[0]), *args[1:]],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
 
 
 def add(env, kind, what, *pairs):
@@ -73,8 +78,18 @@ def add(env, kind, what, *pairs):
 def show(env):
     _, data = held(env)
     for r in data["rows"]:
-        print(" | ".join([r["id"], r["kind"], r.get("job", "-"), r["what"], r.get("link", "-"),
-                          f"go {r['go']}" if r.get("go") else "no go yet"]))
+        print(
+            " | ".join(
+                [
+                    r["id"],
+                    r["kind"],
+                    r.get("job", "-"),
+                    r["what"],
+                    r.get("link", "-"),
+                    f"go {r['go']}" if r.get("go") else "no go yet",
+                ]
+            )
+        )
     print(f"{len(data['rows'])} wait for the computer")
 
 
@@ -100,8 +115,10 @@ def brief(job, folder):
 def make(env, folder):
     os.makedirs(folder, exist_ok=True)
     path, data = held(env)
-    rows = [dict(r, **({"brief": brief(r["job"], os.path.join(folder, "briefs"))} if r["kind"] == "apply" else {}))
-            for r in data["rows"]]
+    rows = [
+        dict(r, **({"brief": brief(r["job"], os.path.join(folder, "briefs"))} if r["kind"] == "apply" else {}))
+        for r in data["rows"]
+    ]
     plan = script("linkedin.py", "plan", "--dir", os.path.join(folder, "linkedin")).stdout.splitlines()
     pages = []
     for cells in (line.split(" | ") for line in plan):
@@ -111,8 +128,15 @@ def make(env, folder):
             pages.append({"row": cells[0], "lookup": cells[2], "place": cells[3]})
     made = datetime.datetime.now().isoformat(timespec="seconds")
     roles = [w.strip() for w in str(env.get("ROLE_TERMS") or "").split(",") if w.strip()]
-    out = {"version": 1, "list": made, "rows": rows, "linkedin": pages, "roles": roles, "messages": True,
-           "hidden_mail": True}
+    out = {
+        "version": 1,
+        "list": made,
+        "rows": rows,
+        "linkedin": pages,
+        "roles": roles,
+        "messages": True,
+        "hidden_mail": True,
+    }
     with open(os.path.join(folder, FILE), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     write(path, dict(data, made=made))
@@ -143,8 +167,10 @@ def take(env, answer, folder):
         done = script("linkedin.py", "save", file, "--dir", os.path.join(folder, "linkedin"))
         print((done.stdout + done.stderr).strip())
     if got.get("linkedin"):
-        print(f'next: python -I "$S/collect.py" --searches linkedin --linkedin {folder}/linkedin '
-              f"--out {folder}/search.json")
+        print(
+            f'next: python -I "$S/collect.py" --searches linkedin --linkedin {folder}/linkedin '
+            f"--out {folder}/search.json"
+        )
     if bad:  # a refused line is looked at by hand: the rows and the list's mark stay
         return print("lines refused: the list stays as it was; correct them and take the answer again")
     ended = set(got.get("done") or [])

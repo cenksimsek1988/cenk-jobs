@@ -6,9 +6,9 @@ import datetime
 import json
 import os
 
-import folders
-import choices
 import employers
+import folders
+import grade as grading
 import links
 import logins
 import model
@@ -63,7 +63,11 @@ class View:
         return [i for i, q in self.questions.items() if q.get("status") == "open" and job_id in (q.get("jobs") or [])]
 
     def folder(self, job_id):
-        return folders.folder(self.env, job_id, self.rec.job(job_id) or {}).replace("\\", "/") if self.rec.job(job_id) else ""
+        return (
+            folders.folder(self.env, job_id, self.rec.job(job_id) or {}).replace("\\", "/")
+            if self.rec.job(job_id)
+            else ""
+        )
 
 
 def cv_and_letter(job):
@@ -142,10 +146,10 @@ def counts(view):
 
 def queue(view, only=None):
     """(lines, held lines, ids to send) of the fits not sent yet. Three rounds: 1 needs nothing from the person, 2 a
-    sign-in first, 3 anything else of theirs; the best grade first in each. Long shots and weak fits over the day's room,
-    an employer at its limit, a fit nobody made ready yet and a job whose fit says no are held. only: these jobs alone."""
+    sign-in first, 3 anything else of theirs; the best grade first in each. Long shots and weak fits over the day's
+    room, an employer at its limit, a fit nobody made ready yet and a job whose fit says no are held. only: of these."""
     env, today = view.env, model.today()
-    room = dict(zip(("long-shot", "weak"), choices.per_day(env), strict=True))
+    room = {"long-shot": grading.long_shots(env), "weak": 0}
     for job in view.jobs.values():
         if model.is_sent(job) and job.get("applied") == today and view.grade(job) in room:
             room[view.grade(job)] -= 1
@@ -158,7 +162,11 @@ def queue(view, only=None):
         prep, grade, employer = job.get("prep") or {}, view.grade(job), job["employer"]
         fits = prep.get("action") in (None, "", "apply")
         why = employers.of(view.rec).full(employer)
-        if job["status"] in model.TO_SEND and prep.get("action") != "apply" and not (job["status"] == "to-apply" and fits):
+        if (
+            job["status"] in model.TO_SEND
+            and prep.get("action") != "apply"
+            and not (job["status"] == "to-apply" and fits)
+        ):
             if job["status"] == "pending":
                 continue
             why = "to-apply, its fit is no apply"
@@ -166,7 +174,7 @@ def queue(view, only=None):
             lacks = "; ".join(cut(x, 60) for x in prep["lacks"])
             why = f"not prepared, it lacks: {lacks}" if lacks else "not prepared yet"
         if not why and room.get(grade, 1) <= 0:
-            why = f"{grade}: over today's {'LONG_SHOTS_PER_DAY' if grade == 'long-shot' else 'WEAK_PER_DAY'}"
+            why = "long-shot: over today's LONG_SHOTS_PER_DAY" if grade == "long-shot" else "weak: listed, never sent"
         if not why and grade in room:
             room[grade] -= 1
         if only is not None and job_id not in only:
@@ -179,7 +187,9 @@ def queue(view, only=None):
         sign_in = job["status"] == "account-needed" or site and state not in (*logins.OK, "no row", "excluded")
         turn = 3 if job["status"] in ("needs-person", "needs-captcha") or needs else 2 if sign_in else 1
         cv, letter = cv_and_letter(job)
-        shown = f"{site}: {'needs sign-in' if sign_in else 'signed-in'}" if site and state != "no row" or sign_in else "-"
+        shown = (
+            f"{site}: {'needs sign-in' if sign_in else 'signed-in'}" if site and state != "no row" or sign_in else "-"
+        )
         waits = (job.get("waits_on") or {}).get("kind") or ("needs" if needs else "-")
         cells = (str(turn), job_id, grade, shown, f"cv {cv}", f"letter {letter}", f"waits {waits}", employer)
         batch.append((turn, ORDER.get(grade, 4), job_id, " | ".join((*cells, cut(job["title"], 40)))))
@@ -238,7 +248,11 @@ def stale(view):
     rows = []
     for i, j in view.jobs.items():
         days = [h.get("date") for h in j.get("history") or [] if not h.get("planned")]
-        days += [j.get("applied"), (j.get("waits_on") or {}).get("since"), *(t.get("since") for t in j.get("todo") or [])]
+        days += [
+            j.get("applied"),
+            (j.get("waits_on") or {}).get("since"),
+            *(t.get("since") for t in j.get("todo") or []),
+        ]
         last = max((d for d in days if model.is_day(d)), default="")
         if last and last < limit and j["status"] != "found" and view.waits_for_us(i):
             rows.append((last, i, j["status"], j["employer"], cut(j["title"], 50)))
@@ -250,13 +264,3 @@ LISTS = {"waiting": waiting, "steps": steps, "outcomes": outcomes, "logins": sig
 
 def table(rows):
     return ["\t".join(str(x if x not in (None, "") else "-") for x in row) for row in rows]
-
-
-def handoff(view):
-    """The state a new session starts from: what waits on the person, the steps to come."""
-    lines = [f"# Job search: state from the records, {datetime.datetime.now():%Y-%m-%d %H:%M}"]
-    for head, name in (("Waits on the person", "waiting"), ("Next steps with employers", "steps")):
-        rows = table(LISTS[name](view))
-        lines.append(f"{head} ({len(rows)}; track.py list {name}):")
-        lines += [f"- {row}" for row in rows[:10]] + ([f"- +{len(rows) - 10} more"] if len(rows) > 10 else [])
-    return "\n".join(lines)

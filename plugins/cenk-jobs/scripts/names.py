@@ -13,8 +13,8 @@ import unicodedata
 import jsenv
 
 LEGAL = set(
-    "inc incorporated ltd limited llc plc gmbh ag bv nv sa spa srl sas sarl oy oyj ab as asa aps kg co corp corporation "
-    "company se group holding holdings".split()
+    "inc incorporated ltd limited llc plc gmbh ag bv nv sa spa srl sas sarl oy oyj ab as asa aps kg co corp "
+    "corporation company se group holding holdings".split()
 )
 BOARD = re.compile(r"\s*\((greenhouse|lever|ashby|smartrecruiters|workable|linkedin)\)\s*$", re.I)
 

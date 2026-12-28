@@ -43,7 +43,7 @@ fi
 [ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
 cp -r "$CLOUD/records" "$W/records"
 [ ! -d "$CLOUD/home" ] || cp -r "$CLOUD/home/." "$W/home/"
-"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" "PYTHON=$PY" RECORDS_HOME= \
+"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" RECORDS_HOME= \
     "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
 import os
 import re

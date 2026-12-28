@@ -9,7 +9,7 @@ collect.py --out <search file>              from the web; LinkedIn only from the
 
 The steps: the due searches, their pages, the postings, the filters (filters.py), the texts. Then one write: the jobs
 first, the searches' marks after, so a search counts as read only when its postings are kept. A search with a page that
-was not read whole stays due. The search file holds the postings that go on, for workflow_args.py:
+was not read whole stays due. The search file holds the postings that go on, for screen.py:
 {"cascade": true, "companies": [{"name", "jobs": [{"id", "title", "url", "location", "date", ...}]}]}.
 """
 
@@ -23,27 +23,25 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cascade  # noqa: E402
-import filters  # noqa: E402
-import jobs  # noqa: E402
-import jobstore  # noqa: E402
-import jsenv  # noqa: E402
-import linkedin  # noqa: E402
-import links  # noqa: E402
-import model  # noqa: E402
-import offers  # noqa: E402
-import places  # noqa: E402
-import posting  # noqa: E402
-import read_text  # noqa: E402
-import runlog  # noqa: E402
-import searches  # noqa: E402
-import sources  # noqa: E402
-import store  # noqa: E402
-import vectors  # noqa: E402
-import web  # noqa: E402
+import filters
+import jobs
+import jsenv
+import linkedin
+import links
+import model
+import offers
+import places
+import posting
+import read_text
+import runlog
+import searches
+import sources
+import store
+import web
 
 REFUSALS = 2  # refused calls in a row: the source is held until the person says otherwise
 ANSWER_DAYS = 30  # a waiting job's answers of the model stages are asked again after this
+MANY, SHARE = 50, 0.8  # a filter that takes more than this share of so many postings is looked at
 DROP_DAYS = 90  # drops.jsonl keeps a posting that became no job this long
 # The apply page of these is the employer's own: their posting pages are closed to a script.
 APPLY_NOTE = "apply on the employer's own careers page (this site's posting pages are blocked)"
@@ -129,11 +127,11 @@ def waiting_jobs(rec):
     return out
 
 
-def sift(rec, found, judge):
+def sift(rec, found):
     """(postings that go on, [(posting, why it is out)]). What goes on becomes a job at once, so the next posting is
     compared with it too; one out for its employer or its offer becomes an ended job, any other a drop."""
     waiting = waiting_jobs(rec)
-    given = filters.Given(rec, searches.words(rec), {p.id for p in waiting}, judge)
+    given = filters.Given(rec, searches.words(rec), {p.id for p in waiting})
     kept, left, taken = [], [], set(rec.all)
     found = [p for p in found if p.title and web.web_link(p.url)]
     fresh = sorted(posting.one_each(found), key=lambda p: p.date, reverse=True)
@@ -176,7 +174,7 @@ def record(rec, given, p, out):
 
 
 def search_file(rec, kept):
-    """The postings that go on, by employer, as workflow_args.py, employer.py and employer_lookup.py read them."""
+    """The postings that go on, by employer, as screen.py, employer.py and employer_lookup.py read them."""
     pays, companies = places.pay_table(rec.env), collections.defaultdict(list)
     fresh = (datetime.date.today() - datetime.timedelta(days=ANSWER_DAYS)).isoformat()
     for p in kept:
@@ -247,15 +245,14 @@ def keep_drops(env, left):
     store.write_file(file, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows.values()))
 
 
-def funnel(env, kept, left):
-    """The line of the run report: how many each stage let through (a: known, employer, offer; b: place; c: title)."""
-    n, rows = len(kept) + len(left), {}
-    for stage in ("a", "b", "c"):
-        counts, samples = cascade.tally([(out.name, p.id, p.title) for p, out in left if out.stage == stage])
-        rows[stage] = cascade.stage_row(stage, n, counts, samples)
-        cascade.log_stage(env, stage, n, counts, samples)
-        n = rows[stage]["out"]
-    return cascade.line(rows)
+def funnel(env, kept, names):
+    """How many the filters let through, for the end of the run; one that leaves out nearly all is a problem."""
+    n = len(kept) + names.total()
+    runlog.count(env, "search", n, len(kept))
+    for name, left in names.items():
+        if n > MANY and left > SHARE * n and name != "seen before":
+            what = f"the filter '{name}' left out {left} of {n} postings"
+            runlog.note(env, "search", what, "look at its lines in apply/drops.jsonl", key=f"filter {name}")
 
 
 def told(p, more):
@@ -270,20 +267,18 @@ def collect(env, a):
     rows = chosen(rec, a.searches)
     chrome = linkedin.Chrome(a.linkedin)
     readings, held = read_searches(rec, rows, sources.Folder(a.pages) if a.pages else sources.Web(), chrome)
-    judge = vectors.judge(env, jobstore.Store(env, rec))
     with contextlib.nullcontext(store.read(env)) if a.dry else store.edit(env) as rec:
         before = set(rec.all)
-        kept, left = sift(rec, [p for r in readings for p in r.postings], judge)
+        kept, left = sift(rec, [p for r in readings for p in r.postings])
         found_n = collections.Counter(p.search for p in kept if p.id not in before)
         lines = mark(rec, readings, held, found_n, bool(a.pages))
-    if judge:
-        judge.close(write=not a.dry)
+    names = collections.Counter(out.name for _, out in left)
     if not a.dry:
+        funnel(env, kept, names)
         for p in kept + [p for p, _ in left if p.job]:
             read_text.save(env, p.id, p.employer, p.title, p.url, p.text)
         keep_drops(env, left)
         store.write_file(a.out, store.to_text(search_file(rec, kept)))
-        lines.append(funnel(env, kept, left))
     if a.list:
         for p, said in [(p, "taken") for p in kept] + [(p, f"out: {out.name}: {out.why}") for p, out in left]:
             print(told(p, said))
@@ -291,7 +286,6 @@ def collect(env, a):
         if p.found_by == filters.PERSON:
             print(told(p, f"your link stays out: {out.why}"))
     read_n = collections.Counter(r.row["source"] for r in readings if r.whole)
-    names = collections.Counter(out.name for _, out in left)
     lines.append("searches read: " + (", ".join(f"{source} {n}" for source, n in read_n.items()) or "none"))
     lines.append(f"left out {len(left)}: " + (", ".join(f"{n} {name}" for name, n in names.most_common()) or "none"))
     where = "nothing written" if a.dry else f"-> {a.out}"

@@ -7,26 +7,26 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check  # noqa: E402
-import cli  # noqa: E402
-import dashboard  # noqa: E402
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import recordlib  # noqa: E402
-import runlog  # noqa: E402
-import settings  # noqa: E402
-import store  # noqa: E402
-from privacy import no_pay  # noqa: E402
+import check
+import dashboard
+import jobs
+import jsenv
+import model
+import runlog
+import settings
+import store
+from privacy import no_pay
 
 LIMIT = 600  # seconds a script the run calls may take
 
 
 def call(env, script, *words):
     """(what a script of the plugin printed, whether it ended well)."""
-    command = cli.child(str(jsenv.SCRIPTS / script), *words, "--env", env.file)
+    command = [sys.executable, "-I", "-B", "-X", "utf8", str(jsenv.SCRIPTS / script), *words, "--env", env.file]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=LIMIT)
+        done = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=LIMIT
+        )
     except subprocess.TimeoutExpired:
         return [f"it took over {LIMIT} s"], False
     said = (done.stdout or "") + (done.stderr if done.returncode else "")
@@ -34,13 +34,13 @@ def call(env, script, *words):
 
 
 def problem(env, step, what, do="", key=""):
-    print("PROBLEM " + no_pay(recordlib.hide(env, what)) + (f" -> {do}" if do else ""))
+    print("PROBLEM " + runlog.text(env, what) + (f" -> {do}" if do else ""))
     runlog.note(env, step, what, do, key)
 
 
 def start(env, how):
     """open a run; refused while another one is open"""
-    recordlib.at_home(env)
+    store.at_home(env)
     held = runlog.rows(env)
     if runlog.open_run(held):
         sys.exit(f"a run started {held and runlog.open_run(held)['time'][:16]} has no end: no new run started")
@@ -85,7 +85,9 @@ def finish(env, result):
         for job_id, job in rec.jobs.items():
             if any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
                 do = f'screen.py start <folder> --check "{job["employer"]}"'
-                runlog.note(env, "employer check", f"{job_id}: a hiring step with no full employer check", do, f"full {job_id}")
+                runlog.note(
+                    env, "employer check", f"{job_id}: a hiring step with no full employer check", do, f"full {job_id}"
+                )
     print(f"{len(moved)} ended job(s) put away")
     behind = dashboard.behind(env)
     if behind:

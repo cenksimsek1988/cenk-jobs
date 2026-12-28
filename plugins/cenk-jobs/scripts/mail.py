@@ -16,10 +16,10 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import store  # noqa: E402
-from searches import live, rows  # noqa: E402
+import jsenv
+import model
+import store
+from searches import live, rows
 
 WORDS = ("interview", "availability", "application", "assessment")
 SUBJECTS = ("job matches", "new vacancies", "new offers", "job alert", "jobs for you")

@@ -16,12 +16,14 @@ reach other work.
 Input: the hook's JSON on stdin (tool_name, tool_input, cwd). Output: nothing (allow), or the deny JSON.
 A guardrail for a cooperating session, not an adversary control. It fails closed: a call whose input names a
 screenshot or a zoom and cannot be read is denied by the same rule as a readable one: the cwd its text names, or the
-hook's own current folder when it names none, and CLAUDE_PROJECT_DIR; another project's passes. A python that cannot start is a hook error, which Claude Code lets
-through: hooks.json sets no "onFailure": "block", since the matcher takes every click and keystroke of the computer
-tool too, and one broken interpreter would then stop every form. check_setup.py checks python.
+hook's own current folder when it names none, and CLAUDE_PROJECT_DIR; another project's passes. A python
+that cannot start is a hook error, which Claude Code lets through: hooks.json sets no "onFailure": "block", since the
+matcher takes every click and keystroke of the computer tool too, and one broken interpreter would then stop every form.
+check_setup.py checks python.
 Example: {"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {"action": "screenshot"}, "cwd": "<main
 folder>"} is denied; the same with "left_click" is allowed.
 """
+
 import json
 import os
 import re
@@ -29,8 +31,10 @@ import sys
 
 BLOCKED = ("screenshot", "zoom")
 JOB = "Job search \u00b7 "  # the plugin's prefix, as its calendar events carry it
-READ_INSTEAD = ("read the page with find, read_page (filter: interactive, max_chars 5000) or javascript_tool "
-                "returning JSON (RULES.md, \"Claude in Chrome\").")
+READ_INSTEAD = (
+    "read the page with find, read_page (filter: interactive, max_chars 5000) or javascript_tool "
+    'returning JSON (RULES.md, "Claude in Chrome").'
+)
 
 
 def asks_image(node):
@@ -95,15 +99,27 @@ def readable_folder(raw):
 def reason_for(tool):
     """The deny text, after the plugin's own prefix (JOB): the desktop's tools have no page to read."""
     if is_desktop(tool):
-        return (JOB + "no screenshot or zoom of the desktop in a job-search session: read the app's text with its own "
-                "tool or files, or ask the person (RULES.md, \"Claude in Chrome\").")
+        return (
+            JOB + "no screenshot or zoom of the desktop in a job-search session: read the app's text with its own "
+            'tool or files, or ask the person (RULES.md, "Claude in Chrome").'
+        )
     return JOB + "no screenshot or zoom in a job-search session: " + READ_INSTEAD
 
 
 def deny(reason):
     """The deny line, its text as it is (the prefix's middle dot itself, no escape): main set the output to UTF-8."""
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason,
+                }
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 def main():
@@ -115,13 +131,16 @@ def main():
         return  # most calls are clicks and typing: no parse
     try:
         data = json.loads(raw)
-        if (is_image_tool(data.get("tool_name")) or asks_image(data.get("tool_input"))) \
-                and in_main_folder(data.get("cwd")):
+        if (is_image_tool(data.get("tool_name")) or asks_image(data.get("tool_input"))) and in_main_folder(
+            data.get("cwd")
+        ):
             deny(reason_for(data.get("tool_name")))
     except Exception:  # noqa: BLE001 - fails closed in a job-search session: what could be read says it is one
         if in_main_folder(readable_folder(raw)):
-            deny(JOB + "this call names a screenshot or zoom and could not be read, so it is denied in a job-search "
-                 "session: read the page's or the app's text instead (RULES.md, \"Claude in Chrome\").")
+            deny(
+                JOB + "this call names a screenshot or zoom and could not be read, so it is denied in a job-search "
+                "session: read the page's or the app's text instead (RULES.md, \"Claude in Chrome\")."
+            )
 
 
 if __name__ == "__main__":

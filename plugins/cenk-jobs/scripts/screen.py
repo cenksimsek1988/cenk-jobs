@@ -1,7 +1,7 @@
 """The screening: from the search file to applications ready to send. Agents answer tasks; every decision is made here.
 
 screen.py start <folder> [--search <file>] [--check "<employer>"] [--prepare <id>]
-    opens a screening in an empty folder. --search: the postings of a search file (collect_postings.py --out). --check:
+    opens a screening in an empty folder. --search: the postings of a search file (collect.py --out). --check:
     the full check of an employer before its first hiring step. --prepare: a listed fit the person wants although it
     lacks something the ad asks. --check and --prepare may be given more than once.
 screen.py next <folder> [--journal <file>]
@@ -26,22 +26,21 @@ import sys
 import typing
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import card  # noqa: E402
-import careerlib  # noqa: E402
-import choices  # noqa: E402
-import grade  # noqa: E402
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import offers  # noqa: E402
-import prepare  # noqa: E402
-import profilelib  # noqa: E402
-import runlog  # noqa: E402
-import sift  # noqa: E402
-import store  # noqa: E402
-import tasks  # noqa: E402
-import vet  # noqa: E402
-import views  # noqa: E402
+import career
+import grade
+import jobs
+import jsenv
+import model
+import offers
+import prepare
+import profilelib
+import runlog
+import settings
+import sift
+import store
+import tasks
+import vet
+import views
 
 WAITS = 3  # the exit code while something waits
 MODELS = {  # step: (model, effort); the person's settings below win
@@ -61,8 +60,8 @@ FIT_MODELS = {"opus": ("opus", "medium"), "opus-max": ("opus", "max")}
 
 def model_of(env, step):
     if step == "fit":
-        return FIT_MODELS.get(choices.value(env, "FIT_MODEL")[0], MODELS["fit"])
-    if step in ("letter", "review") and choices.value(env, "WRITER_MODEL")[0] == "sonnet":
+        return FIT_MODELS.get(settings.value(env, "FIT_MODEL"), MODELS["fit"])
+    if step in ("letter", "review") and settings.value(env, "WRITER_MODEL") == "sonnet":
         return "sonnet", MODELS[step][1]
     return MODELS[step]
 
@@ -84,11 +83,11 @@ class Run:
 
     @functools.cache  # noqa: B019 (one Run a call)
     def facts(self, part):
-        return card.text(self.env, part)
+        return career.part(self.env, part)
 
     def career(self, *keys):
         """A value of the career record, None when it has none. Example: career("preferences", "employer_rules")."""
-        value = careerlib.record(self.env)
+        value = career.record(self.env)
         for key in keys:
             value = value.get(key) if isinstance(value, dict) else None
         return value
@@ -110,9 +109,7 @@ class Run:
     def count(self, stage, came, left, **more):
         """How many postings a step took and let on: a line now, and a row for the end of the run (run.py finish)."""
         self.say(f"{stage}: {came} > {left}")
-        if runlog.open_run(runlog.rows(self.env)):
-            row = {"event": "funnel", "stage": stage, "in": came, "out": left, **more}
-            runlog.append(self.env, row)
+        runlog.count(self.env, stage, came, left, **more)
 
     def save(self):
         store.write_file(os.path.join(self.folder, "state.json"), store.to_text(self.state))
@@ -134,8 +131,7 @@ def nothing_twice(run):
     ids = [i for i in prepare.fits(run) if "questions" not in run.rec.jobs[i]["prep"]]
     others = [i for i, job in run.rec.jobs.items() if job["status"] in model.TO_SEND and i not in ids]
     if ids:
-        run.rec.save()  # offers.py reads the files
-        for job_id, (code, old, why) in offers.settle(run.env, ids, others)[0].items():
+        for job_id, (code, old, why) in offers.settle(run.rec, ids, others).items():
             jobs.end(run.rec, job_id, code, old, model.shorten(f"{code} of {old}: {why}", model.CAPS["note"]))
             run.say(f"same offer, left out: {job_id}: {code} of {old}: {why}")
     return []
@@ -172,7 +168,7 @@ def advance(run):
             run.save()
             tasks.write(run.folder, planned)
         run.rec = store.read(run.env)
-        held, waits = tasks.answers(run.folder, run.asked, lambda *a: stage.check(run, *a))
+        held, waits = tasks.answers(run.folder, run.asked, functools.partial(stage.check, run))
         if waits:
             tasks.write(run.folder, [task for task in run.asked if task.key in waits], waits)
             told(run, stage, waits)

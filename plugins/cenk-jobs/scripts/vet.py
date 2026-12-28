@@ -1,7 +1,6 @@
 """The employer checks of a screening: for the employers of the fits, and for one that answered (--check).
 
-    employer   a cheap check of a fit's employer nobody checked before (EMPLOYER_CHECK=cheap), or the full check before
-               a first hiring step
+    employer   a cheap check of a fit's employer nobody checked before, or the full check before a first hiring step
     second     another agent tries to prove a finding wrong, only where it would exclude the employer, or where the
                person's own notes on its category have not been held against it
 
@@ -9,7 +8,6 @@ What the checks mean is worked out by employers.py from the person's rules; an a
 
 import json
 
-import choices
 import employers
 import jobs
 import model
@@ -27,10 +25,8 @@ DEPTH = {
 
 def wanted(run):
     """{employer: whether the full check is due} of this run."""
-    book, out = employers.of(run.rec), {}
-    if choices.value(run.env, "EMPLOYER_CHECK")[0] == "cheap":
-        fits = {run.rec.jobs[i]["employer"] for i in prepare.fits(run)}
-        out = {name: False for name in sorted(fits) if book.judge(name)["never_checked"]}
+    book, fits = employers.of(run.rec), {run.rec.jobs[i]["employer"] for i in prepare.fits(run)}
+    out = {name: False for name in sorted(fits) if book.judge(name)["never_checked"]}
     for name in run.state["check"]:
         if book.screened(name):
             run.say(f"{name}: its full check of {book.entry(name)['screened']} still counts")

@@ -1,8 +1,8 @@
 """The application folders: one folder a job, for the files that belong to it. Example: "J7 Acme - Backend Engineer".
 
-    folders.folder(env, "J7", job)      its path, "" when it is not there
-    folders.make(env, rec, "J7")        its path, made at the first need; its name is kept on the job
-    folders.step_folder(path, 1, step)  one hiring step's own folder in it, with an empty feedback.md
+folders.folder(env, "J7", job)      its path, "" when it is not there
+folders.make(env, rec, "J7")        its path, made at the first need; its name is kept on the job
+folders.step_folder(path, 1, step)  one hiring step's own folder in it, with an empty feedback.md
 """
 
 import os
@@ -38,7 +38,7 @@ def safe(name, limit=NAME):
 def name_of(job_id, job):
     """The folder's name: the one kept on the job, else the id, the employer and the title."""
     kept = str(job.get("folder") or "")
-    own = kept.startswith(job_id + " ") and not re.search(r'[/\\:]', kept)
+    own = kept.startswith(job_id + " ") and not re.search(r"[/\\:]", kept)
     return kept if own else safe(f"{job_id} {job['employer']} - {job['title']}")
 
 

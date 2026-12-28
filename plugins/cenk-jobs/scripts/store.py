@@ -44,7 +44,7 @@ def shown(env, file):
 # --- one file ---
 
 
-def _retried(act):
+def retried(act):
     for _ in range(TRIES - 1):
         try:
             return act()
@@ -53,7 +53,7 @@ def _retried(act):
     return act()
 
 
-def _bytes(file):
+def read_bytes(file):
     """A file's bytes, None when it is not there."""
 
     def read():
@@ -61,20 +61,20 @@ def _bytes(file):
             return f.read()
 
     try:
-        return _retried(read)
+        return retried(read)
     except FileNotFoundError:
         return None
 
 
-def write_file(file, text):
-    """A text file written whole: a temporary file beside it, then a replace, so a reader never sees half of it."""
-    raw = text.encode("utf-8")  # before any file is touched
+def write_file(file, data):
+    """A file written whole, a text or bytes: a file beside it, then a replace, so a reader never sees half of it."""
+    raw = data.encode("utf-8") if isinstance(data, str) else data  # before any file is touched
     os.makedirs(os.path.dirname(file) or ".", exist_ok=True)
     temporary = f"{file}.{os.getpid()}.tmp"
     try:
         with open(temporary, "wb") as f:
             f.write(raw)
-        _retried(lambda: os.replace(temporary, file))
+        retried(lambda: os.replace(temporary, file))
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.remove(temporary)
@@ -82,11 +82,26 @@ def write_file(file, text):
 
 def remove(file):
     with contextlib.suppress(FileNotFoundError):
-        _retried(lambda: os.remove(file))
+        retried(lambda: os.remove(file))
 
 
 def to_text(data):
     return json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+
+
+def read_json(file):
+    """A JSON file's value, None when it is not there. One that is no JSON ends the command."""
+    raw = read_bytes(file)
+    try:
+        return None if raw is None else json.loads(raw.decode("utf-8-sig"))
+    except ValueError as fault:
+        sys.exit(f"{file} is no JSON ({fault})")
+
+
+def at_home(env):
+    """Records that live on another machine are never written here (RECORDS_HOME)."""
+    if env.get("RECORDS_HOME"):
+        sys.exit(f"REFUSED: the records live in {env['RECORDS_HOME']} (RECORDS_HOME): nothing written here")
 
 
 # --- one writer at a time ---
@@ -182,13 +197,13 @@ class Records:
         if name not in NAMES:
             raise KeyError(name)
         file = path(self.env, name)
-        raw = _bytes(file)
+        raw = read_bytes(file)
         if raw is None and not _held.get(folder(self.env)) and os.path.isdir(folder(self.env)):
             with lock(self.env):  # on a synced disk a file is gone for the moment another command replaces it
-                raw = _bytes(file)
+                raw = read_bytes(file)
         versioned = name in ("jobs", "ended")
         if raw is None:
-            if versioned and _bytes(path(self.env, "ended" if name == "jobs" else "jobs")) is not None:
+            if versioned and read_bytes(path(self.env, "ended" if name == "jobs" else "jobs")) is not None:
                 sys.exit(f"{shown(self.env, file)} is missing: put it back from its last good copy")
             return {"version": VERSION, "jobs": {}} if versioned else {}
         said = f"{shown(self.env, file)} cannot be read"
@@ -219,10 +234,7 @@ class Records:
                         sys.exit(f"REFUSED: {job_id}: {fault}: nothing written")
         if not changed:
             return []
-        if self.env.get("RECORDS_HOME"):
-            sys.exit(
-                f"REFUSED: the records live in {self.env.get('RECORDS_HOME')} (RECORDS_HOME): nothing written here"
-            )
+        at_home(self.env)
         grew = "ended" in self._was and len(self.ended) > len(json.loads(self._was["ended"])["jobs"])
         order = {"ended": 0 if grew or "ended" not in self._was else 2, "jobs": 1}
         for name in sorted(changed, key=lambda name: order.get(name, 3)):

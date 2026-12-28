@@ -15,17 +15,18 @@ import re
 import subprocess
 import sys
 
-import careerlib
-import choices
+import career
+import documents
 import employers
+import fx
 import jobs
 import jsenv
 import links
 import model
-import paylib
 import places
 import profilelib
 import questions
+import settings
 import sift
 import store
 import tasks
@@ -119,7 +120,7 @@ def page_take(run, held):
 # --- form ---
 
 FORM = obj(needs=[str], answers=[obj(question=str, answer=str, key_=str, pay_=("expected", "current"), currency_=str,
-                                     per_=paylib.PERIODS)])  # fmt: skip
+                                     per_=fx.PERIODS)])  # fmt: skip
 GUARDED = re.compile(
     r"(?i)birth|\bage\b|home address|street|postal address|passport|identity (?:card|number)|social security|"
     r"tax (?:id|code)|national id|references?\b|criminal|convict|relatives?\b|health|disab|medical|pregnan"
@@ -176,7 +177,7 @@ def form_check(run, task, value, last):
 
 
 def form_take(run, held):
-    given = careerlib.answers_given(careerlib.record(run.env))
+    given = career.answers_given(career.record(run.env))
     for task in run.asked:
         job_id, got = task.about, held[task.key]
         prep = run.rec.jobs[job_id]["prep"]
@@ -229,7 +230,7 @@ def typed_pay(run, job_id, row):
     """The figure for a form's pay question, in its currency and period, rounded as forms get it (fx.py); "" when the
     records hold none, and the question stays the person's."""
     env, currency = run.env, (row.get("currency") or "").upper()
-    own = paylib.figure(places.pay_for(places.pay_table(env), run.rec.jobs[job_id].get("location")))
+    own = fx.figure(places.pay_for(places.pay_table(env), run.rec.jobs[job_id].get("location")))
     more = []
     if row["pay"] == "current" and setting(env, "current_salary") == "last_salary":
         last = run.career("preferences", "pay", "last_salary") or {}
@@ -252,9 +253,9 @@ def typed_pay(run, job_id, row):
 def wants_letter(run, prep):
     """Whether a job gets a letter: a form with a field for one; with LETTERS=always also a form nobody could read, but
     never a LinkedIn Easy Apply."""
-    setting = choices.value(run.env, "LETTERS")[0]
+    wish = settings.value(run.env, "LETTERS")
     unread = prep.get("letter_field") == "unknown" and not prep.get("questions") and "linkedin" not in prep["platform"]
-    return setting != "never" and prep.get("letter_field") == "yes" or setting == "always" and unread
+    return wish != "never" and prep.get("letter_field") == "yes" or wish == "always" and unread
 
 
 def essays(prep):
@@ -295,27 +296,27 @@ def letter_check(run, task, value, last):
     return "" if last or "THE LETTER" not in task.prompt else letter_fault(value["letter"])
 
 
+NO_PDF = "the letter's PDF was not built: documents.py letter makes it before sending"
+
+
 def build_letter(run, job_id, letter):
     """The letter's text and its PDF, both named in the job. With no PDF the letter stays, and a need says so."""
-    job, name = run.rec.jobs[job_id], f"{os.path.basename(os.path.dirname(run.folder))}-{job_id}"
-    apply = store.folder(run.env)
-    body = os.path.join(apply, "bodies", f"{name}.txt")
+    job = run.rec.jobs[job_id]
+    prep, body = job["prep"], run.env.path("LETTER_BODIES_DIR", f"{job_id}.txt")
     store.write_file(body, letter.strip() + "\n")
-    job["prep"]["letter_txt"] = body.replace(os.sep, "/")
-    words = {"--env": run.env.file, "--company": job["employer"], "--role": job["title"], "--body": body,
-             "--variant": job["prep"]["variant"], "--out-dir": os.path.join(apply, "letters", name)}  # fmt: skip
-    done = script("make_letter_pdf.py", *(word for pair in words.items() for word in pair))
-    pdf = (done.stdout.strip().splitlines() or [""])[-1]
-    fault = "the letter's PDF was not built: build it (make_letter_pdf.py) before sending"
-    job["prep"]["needs"] = [n for n in job["prep"]["needs"] if n != fault]
-    if done.returncode:
-        run.say(f"{job_id}: {fault}: {(done.stderr.strip().splitlines() or ['no word'])[-1][:160]}")
-        job["prep"]["needs"].append(fault)
-    job["prep"]["letter_pdf"] = "" if done.returncode else pdf.replace(os.sep, "/")
+    prep["letter_txt"] = body.replace(os.sep, "/")
+    prep["needs"] = [n for n in prep["needs"] if n != NO_PDF]
+    try:
+        pdf = documents.letter(run.env, job["employer"], job["title"], body, prep["variant"], job_id)
+    except SystemExit as fault:
+        run.say(f"{job_id}: {NO_PDF}: {fault}")
+        prep["needs"].append(NO_PDF)
+        pdf = ""
+    prep["letter_pdf"] = pdf.replace(os.sep, "/")
 
 
 def letter_take(run, held):
-    ask_first = "free_text" in choices.ask_first(run.env)
+    ask_first = "free_text" in settings.words(run.env, "ASK_FIRST")
     for task in run.asked:
         got, prep = held[task.key], run.rec.jobs[task.about]["prep"]
         if not got:

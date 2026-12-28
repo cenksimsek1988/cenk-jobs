@@ -24,13 +24,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import jsenv  # noqa: E402
-import links  # noqa: E402
-import model  # noqa: E402
-import store  # noqa: E402
-from filters import all_links  # noqa: E402
-from sources import BOARDS, SOURCES, board_of, words_of  # noqa: E402
+import employers
+import jsenv
+import links
+import model
+import store
+from filters import all_links
+from sources import BOARDS, SOURCES, board_of, words_of
 
 KEYS = ("query", "every", "board", "region", "place", "geo", "mode", "tech", "tag", "employer", "gmail", "note")
 WEEK = 7

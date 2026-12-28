@@ -73,7 +73,7 @@ def fields(env, pairs, happened, command):
         if not eq or key not in FIELDS:
             wrong(f"{no_pay(key)[:30]} is no key of {command} (it takes {', '.join(FIELDS)})")
         elif key in lists and value not in lists[key]:
-            wrong(f"{key} is one of {', '.join(lists[key])}: got {value[:40]!r}")
+            wrong(f"{key} is one of {', '.join(lists[key])}: got {value[:30]!r}")
         elif key in ("applied", "posted") and value and not model.is_day(value):
             wrong(f"{key} is a day, YYYY-MM-DD: got {no_pay(value)[:30]!r}")
         elif key == "applied" and value > model.today():
@@ -362,9 +362,7 @@ def todo_add(rec, job_id, kind, text, **more):
     if any(more.get(k) and not model.is_day(more[k]) for k in ("due", "since")):
         sys.exit("due and since are days, YYYY-MM-DD")
     if more.get("closes") and not model.CLOSES.fullmatch(more["closes"]):
-        sys.exit(
-            f"closes is step, answer, status, login:<site>, question:<id>, check, event or hand: got {more['closes'][:40]!r}"
-        )
+        sys.exit("closes: step, answer, status, login:<site>, question:<id>, check, event or hand")
     item = {"kind": kind, "text": text, "since": model.today(), **{k: v for k, v in more.items() if v}}
     if kind == "working":
         item["owner"] = "claude"

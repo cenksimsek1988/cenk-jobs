@@ -22,7 +22,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import web  # noqa: E402
+import web
 
 ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-{}.xml"  # daily, or hist: every day since 1999
 UNIT = {"year": 1000, "month": 100, "day": 10, "hour": 1}

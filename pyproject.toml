@@ -3,10 +3,12 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-# Each part of the plugin joins when it is rewritten.
-include = ["tests/**/*.py"]
 line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# A script finds its neighbours once its own folder is on the path.
+"{plugins,evals}/**" = ["E402"]

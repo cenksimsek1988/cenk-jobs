@@ -7,8 +7,8 @@ dashboard.py check                                   whether the published pages
 --calendar: the calendar's events for the next 60 days, as Google Calendar's list_events answers (JSON), or one line
 an event: id<TAB>title<TAB>start<TAB>color id<TAB>job id. The job-search ones are kept for the next render.
 
-The page itself decides what depends on the reader's day: what is late, urgent or tomorrow. Here every row says only what
-the records say. Pay figures never go into a page.
+The page itself decides what depends on the reader's day: what is late, urgent or tomorrow. A row says only what the
+records say. Pay figures never go into a page.
 """
 
 import argparse
@@ -21,18 +21,18 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import folders  # noqa: E402
-import jsenv  # noqa: E402
-import links  # noqa: E402
-import logins as sign_ins  # noqa: E402
-import model  # noqa: E402
-import offers  # noqa: E402
-import questions  # noqa: E402
-import runlog  # noqa: E402
-import settings  # noqa: E402
-import store  # noqa: E402
-from privacy import no_pay  # noqa: E402
+import employers
+import folders
+import jsenv
+import links
+import logins as sign_ins
+import model
+import offers
+import questions
+import runlog
+import settings
+import store
+from privacy import no_pay
 
 TEMPLATES = jsenv.SCRIPTS.parent / "templates"
 EVENT_COLOR, EVENT_PREFIX = "3", "Job search ·"  # how the search's events look in Google Calendar (3: Grape)
@@ -171,7 +171,8 @@ def applications(rec, steps):
                 "ended": "yes" if stage in ("Rejected", "Closed", "Declined") else "",
                 "folder": no_pay(os.path.basename(folders.folder(rec.env, job_id, job))),
                 "warn": "; ".join(
-                    short(f"{w['label']} ({w['level']}): {w['fact']}", 150) for w in employers.of(rec).asks(job["employer"], "warn")[:2]
+                    short(f"{w['label']} ({w['level']}): {w['fact']}", 150)
+                    for w in employers.of(rec).asks(job["employer"], "warn")[:2]
                 ),
             }
         )
@@ -258,9 +259,10 @@ def actions(rec, apps, steps, logins, waits):
                 continue
             mine = todo.get("owner") == "claude" and todo["kind"] not in ("urgent", "working")
             kind = "queued" if mine else todo["kind"]
-            rows.append(row_of(f"{job_id}:{n}", kind, todo["text"], job_id, where=todo.get("where"), due=todo.get("due"),
-                               link=todo.get("link") or link(job_id), since=todo.get("since"), login=todo.get("login"),
-                               ends=end_of(rec, [job_id]) if model.sign_in_todo(todo) else ""))  # fmt: skip
+            ends = end_of(rec, [job_id]) if model.sign_in_todo(todo) else ""
+            rows.append(row_of(f"{job_id}:{n}", kind, todo["text"], job_id, where=todo.get("where"),
+                               due=todo.get("due"), link=todo.get("link") or link(job_id), since=todo.get("since"),
+                               login=todo.get("login"), ends=ends))  # fmt: skip
         if job.get("waits_on") and job_id not in owned and job["status"] != "account-needed":
             owned.add(job_id)
             rows.append(row_of(f"{job_id}:wait", "todo", "Waits on you: " + job["waits_on"].get("what", ""), job_id,
@@ -354,7 +356,11 @@ def job_events(rec, events):
     for event in events:
         tag = re.search(r"\[job-search:[^\]]*\]", str(event.get("description") or ""))
         tag = tag[0] if tag else f"[job-search: {named[event.get('id')]}]" if event.get("id") in named else ""
-        if tag or str(event.get("colorId") or "") == EVENT_COLOR or str(event.get("summary") or "").startswith(EVENT_PREFIX):
+        if (
+            tag
+            or str(event.get("colorId") or "") == EVENT_COLOR
+            or str(event.get("summary") or "").startswith(EVENT_PREFIX)
+        ):
             keys = ("id", "summary", "colorId", "start", "end", "location", "hangoutLink", "htmlLink")
             out.append({**{k: event[k] for k in keys if event.get(k)}, **({"description": tag} if tag else {})})
             entries = (event.get("conferenceData") or {}).get("entryPoints") or []
@@ -428,7 +434,9 @@ def dashboard(rec, now, events):
         "steps": steps,
         "actions": actions(rec, apps, steps, logins, waits),
         "logins": logins,
-        "excluded": [{k: no_pay(v) for k, v in row.items() if k not in ("names", "n")} for row in employers.of(rec).exclusions()],
+        "excluded": [
+            {k: no_pay(v) for k, v in row.items() if k not in ("names", "n")} for row in employers.of(rec).exclusions()
+        ],
         "calendar": {"events": events},
     }
 

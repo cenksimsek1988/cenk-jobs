@@ -35,3 +35,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
+
+# The made-up person of the evals is no one's record.
+!evals/**

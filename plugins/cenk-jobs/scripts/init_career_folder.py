@@ -11,9 +11,9 @@ import sys
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jsenv  # noqa: E402
-import settings  # noqa: E402
-import store  # noqa: E402
+import jsenv
+import settings
+import store
 
 TEMPLATES = jsenv.SCRIPTS.parent / "templates"
 CAREER = {  # the shape career.py names, empty

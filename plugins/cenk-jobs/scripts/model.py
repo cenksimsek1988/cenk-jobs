@@ -3,7 +3,7 @@
 A job is one plain dict, kept under its id. Example:
 
     "J7": {"employer": "Acme", "title": "Backend Engineer", "url": "https://...", "status": "submitted",
-           "applied": "2026-11-20", "note": "sent on Greenhouse", "history": [{"date": ..., "status": ..., "note": ...}],
+           "applied": "2026-11-20", "note": "sent on Greenhouse", "history": [{"date": .., "status": .., "note": ..}],
            "steps": [{"name": "Tech call", "date": "2026-12-04", "kind": "interview"}], "todo": [...], "prep": {...}}
 """
 
@@ -390,5 +390,7 @@ def fit_reason(text):
         return "fit-hard", ""
     if text.startswith("not a high fit (APPLY_FITS=high)"):
         return "fit-cut-apply-fits", "APPLY_FITS"
-    cut = re.match(r"(?:long-shot|weak): \d+ soft gap.*\((LONG_SHOTS_PER_DAY|WEAK_PER_DAY)=0\)", text)
-    return ("fit-cut-long-shots", cut[1]) if cut else ("fit-skip", "")
+    cut = re.match(r"(long-shot|weak): \d+ soft gap", text)
+    return (
+        ("fit-cut-long-shots", "LONG_SHOTS_PER_DAY" if cut[1] == "long-shot" else "weak") if cut else ("fit-skip", "")
+    )

@@ -22,12 +22,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employers  # noqa: E402
-import jobs  # noqa: E402
-import jsenv  # noqa: E402
-import model  # noqa: E402
-import recordlib  # noqa: E402
-import store  # noqa: E402
+import employers
+import jobs
+import jsenv
+import model
+import store
 
 
 def pairs(words, keys):
@@ -64,14 +63,16 @@ def check(rec, a):
             sys.exit("check takes names, or --file <search file>")
         return [json.dumps([view(book, name) for name in a.names], ensure_ascii=False, indent=1)]
     ids = {}
-    for company in recordlib.read_json(a.file).get("companies") or []:
+    for company in (store.read_json(a.file) or {}).get("companies") or []:
         ids.setdefault(company["name"], []).extend(j["id"] for j in company.get("jobs") or [])
     seen = [book.judge(name) for name in ids]
     look = [s for s in seen if s["verdict"] == "exclude" or s["possible"] or s["due"]]
     lines = [f"{s['name']} | {s['verdict']} | {'; '.join(book.why(s['name']))[:240]}" for s in look]
     excluded = [s["name"] for s in seen if s["verdict"] == "exclude"]
     never = sum(s["never_checked"] for s in seen)
-    lines.append(f"checked {len(seen)}: {len(excluded)} excluded, {len(look) - len(excluded)} to look at, {never} never checked")
+    lines.append(
+        f"checked {len(seen)}: {len(excluded)} excluded, {len(look) - len(excluded)} to look at, {never} never checked"
+    )
     if a.record:
         ends = [(i, name) for name in excluded for i in ids[name] if model.is_open(rec.jobs.get(i) or {})]
         for job_id, name in ends:
@@ -160,7 +161,13 @@ def main(argv):
     command(check, ("names", {"nargs": "*"}), ("--file", {}), ("--record", flag), looks=True)
     command(record, name, category, ("status", {"choices": employers.STATUSES}), words)
     command(own, name, category, ("level", {"choices": employers.OWN_LEVELS}), words)
-    command(decide, name, ("verdict", {"choices": employers.DECISIONS}), ("category", {"nargs": "?", "default": ""}), ("--group", flag))
+    command(
+        decide,
+        name,
+        ("verdict", {"choices": employers.DECISIONS}),
+        ("category", {"nargs": "?", "default": ""}),
+        ("--group", flag),
+    )
     command(alias, name, ("other", {}), ("--not", {"action": "store_true", "dest": "apart"}))
     command(limit, name, ("most", {"type": int}), ("days", {"type": int, "nargs": "?", "default": 0}))
     command(reviews, name, words)

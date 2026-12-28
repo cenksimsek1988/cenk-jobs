@@ -7,22 +7,6 @@ changes, these two change and the tests stay.
 import json
 
 ENV = {
-    "LOGINS": "apply/logins.json",
-    "QUESTIONS": "apply/questions.json",
-    "SEARCHES": "apply/searches.json",
-    "SESSIONS": "apply/sessions.json",
-    "EMPLOYER_CHECKS": "apply/employer-checks.json",
-    "EMPLOYER_RULES": "career-records/employer-rules.json",
-    "MASTER_RECORD": "career-records/career.json",
-    "SEARCH_RULES": "apply/search-rules.json",
-    "FIT_SETTINGS": "apply/fit-settings.json",
-    "POSTINGS_DIR": "apply/postings",
-    "LETTERS_DIR": "apply/letters",
-    "LETTER_BODIES_DIR": "apply/bodies",
-    "APPLICATIONS_DIR": "job-applications",
-    "CV_VERSIONS_DIR": "CVs/versions",
-    "CVS_DIR": "CVs",
-    "RECORDS_DIR": "career-records",
     "ROLE_TERMS": "backend engineer, tech lead",
     "PLACES": "Rome, Italy",
     "NOT_PLACES": "Naples",
@@ -31,7 +15,7 @@ ENV = {
     "ASK_FIRST": "send,free_text",
     "APPLY_FITS": "normal",
     "LONG_SHOTS_PER_DAY": "0",
-    "WEAK_PER_DAY": "0",
+    "WORK_LANGUAGES": "Java",
     "DASHBOARD_URL": "",
 }
 
@@ -236,7 +220,6 @@ def write(folder):
     _put(apply / "questions.json", text({"version": 1, "questions": {}}))
     _put(apply / "logins.json", text({"version": 1, "logins": LOGINS}))
     _put(apply / "searches.json", text({"version": 1, "searches": SEARCHES}))
-    _put(apply / "fit-settings.json", text({"work_languages": ["Java"]}))
     _put(folder / "CVs" / "versions" / "1 Backend.json", text(CV))
     _put(folder / "CVs" / "Jane-Doe-CV-Backend.pdf", "%PDF-1.4 made up\n")
     _put(folder / "career-records" / "career.json", text(CAREER))
