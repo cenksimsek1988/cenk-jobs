@@ -13,7 +13,7 @@ vectors.py show "<title>"      the score, the limit and the nearest examples of 
 vectors.py probe               what the fit check said of the titles let through on purpose (VECTOR_PROBE percent)
 
 apply/title-verdicts.jsonl holds the read titles, apply/vector-drops.jsonl each title left out or probed. The model
-and the vectors already worked out stay on this computer (VECTOR_MODEL_DIR)."""
+stays on this computer (VECTOR_MODEL_DIR)."""
 
 import argparse
 import hashlib
@@ -39,6 +39,7 @@ URL = ("https://repo1.maven.org/maven2/dev/langchain4j/langchain4j-embeddings-al
 SHA256 = "bdd7aac13a90ab2b07a0d2be33b4f6a25855165b6e7206435811969d2e3d810e"
 PARTS = {"model.onnx": MODEL + ".onnx", "tokenizer.json": MODEL + "-tokenizer.json"}  # our name: the jar's
 MAX_TOKENS = 160
+BATCH = 64  # texts worked out together
 K, HEAT = 15, 0.05  # the neighbours read, and how fast a farther one counts less
 FAR = 0.35  # a title whose nearest example is farther than this cosine is judged by none
 TITLE_KEEP = 0.98
@@ -97,7 +98,7 @@ class Words:
 
 
 class Model:
-    """Texts to unit vectors, each worked out once a computer (vectors.npz beside the model, by the text's hash)."""
+    """Texts to unit vectors: two texts mean about the same when their vectors' product is near 1."""
 
     def __init__(self, folder):
         try:
@@ -115,45 +116,29 @@ class Model:
             self.words = Words(files[1])
         except Exception as fault:  # noqa: BLE001 (onnxruntime's own classes: a damaged file)
             raise Off(f"its model cannot be read ({type(fault).__name__}): vectors.py setup") from None
-        self.file, self.known, self.new = os.path.join(folder, "vectors.npz"), {}, False
-        try:
-            with numpy.load(self.file, allow_pickle=False) as kept:
-                self.known = dict(zip(kept["keys"].tolist(), kept["vectors"], strict=True))
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
-            pass  # none kept yet, or a file cut short: worked out again
 
     def __call__(self, texts):
-        keys = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest() for t in texts]
-        new = {k: t for k, t in zip(keys, texts, strict=True) if k not in self.known}
-        todo = sorted(new.items(), key=lambda kt: len(kt[1]))
-        for at in range(0, len(todo), 64):
-            self._work_out(todo[at : at + 64])
-        return self.np.array([self.known[k] for k in keys], self.np.float32).reshape(len(keys), -1)
+        """A row for each text. Texts of about one length go through together: a short one costs what the longest of its
+        batch does."""
+        rows = [self.words.ids(text) for text in texts]
+        order = sorted(range(len(rows)), key=lambda i: len(rows[i]))
+        out = [None] * len(rows)
+        for at in range(0, len(order), BATCH):
+            batch = order[at : at + BATCH]
+            for i, vector in zip(batch, self._vectors([rows[i] for i in batch]), strict=True):
+                out[i] = vector
+        return self.np.array(out, self.np.float32)
 
-    def _work_out(self, part):
-        np, rows = self.np, [self.words.ids(text) for _, text in part]
-        wide = max(map(len, rows))
+    def _vectors(self, rows):
+        """The mean of the model's vectors for a text's word pieces, as a unit vector."""
+        np, wide = self.np, max(map(len, rows))
         ids = np.array([row + [0] * (wide - len(row)) for row in rows], np.int64)
         mask = np.array([[1] * len(row) + [0] * (wide - len(row)) for row in rows], np.int64)
         feed = {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)}
-        takes = {i.name for i in self.run.get_inputs()}
-        hidden = self.run.run(None, {k: v for k, v in feed.items() if k in takes})[0]
+        takes = {wanted.name for wanted in self.run.get_inputs()}
+        hidden = self.run.run(None, {name: value for name, value in feed.items() if name in takes})[0]
         mean = (hidden * mask[..., None]).sum(1) / mask.sum(1, keepdims=True)
-        mean = (mean / np.linalg.norm(mean, axis=1, keepdims=True)).astype(np.float32)
-        self.known.update(zip([key for key, _ in part], mean, strict=True))
-        self.new = True
-
-    def keep(self):
-        """The vectors of this run, kept for the next; a folder that cannot be written costs time only."""
-        temporary = f"{self.file}.{os.getpid()}.npz"
-        if self.new:
-            try:
-                keys, rows = list(self.known), list(self.known.values())
-                self.np.savez(temporary, keys=self.np.array(keys), vectors=self.np.array(rows))
-                os.replace(temporary, self.file)
-                self.new = False
-            except OSError:
-                pass
+        return mean / np.linalg.norm(mean, axis=1, keepdims=True)
 
 
 def vote(np, near, marks):
@@ -263,10 +248,9 @@ class Judge:
         return not probe
 
     def close(self):
-        """The run's drops and probes written, one line a posting ever, and its new vectors kept."""
+        """The run's drops and probes written, one line a posting ever."""
         seen = {row["id"] for row in lines_of(drops_file(self.env))}
         add_lines(drops_file(self.env), [row for row in self.log if row["id"] not in seen])
-        self.model.keep()
 
 
 def gate_on(env):

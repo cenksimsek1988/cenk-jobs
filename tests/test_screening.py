@@ -158,9 +158,6 @@ class Letters:
                 rows[n, self.seen.setdefault(word, len(self.seen))] = 1
         return rows / self.np.linalg.norm(rows, axis=1, keepdims=True)
 
-    def keep(self):
-        pass
-
 
 def test_the_title_gate_leaves_out_by_meaning_and_never_a_role_the_person_wants(home):
     np = pytest.importorskip("numpy")

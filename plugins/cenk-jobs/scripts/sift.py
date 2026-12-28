@@ -197,27 +197,30 @@ def believed(run, job_id, row):
     return not (rules.PLUS.search(plain) or rules.NOT.search(plain) or grade.stacks_in(row["quote"]))
 
 
+def about(run):
+    """The postings the step's tasks are about, those still to judge."""
+    left = to_read(run)
+    return [job_id for task in run.asked for job_id in task.about.split() if job_id in left]
+
+
 def cheap_take(run, held):
-    kept, dropped = [], []  # titles, as examples for the title gate
-    came = sum(len(task.about.split()) for task in run.asked)
-    for task in run.asked:
-        if not held[task.key]:
-            continue
-        rows = {row["id"]: row for row in held[task.key]["drop"]}
-        for job_id in [i for i in task.about.split() if i in to_read(run)]:
-            title, row = run.rec.jobs[job_id]["title"], rows.get(job_id)
-            if not row:
-                kept.append(title)
-            elif believed(run, job_id, row):
-                code = "location" if row["kind"] == "place" else "fit-hard"
-                leave_out(run, job_id, row["why"] or row["quote"], f"{row['kind']} check", code)
-                if row["kind"] == "title":
-                    dropped.append(title)
-    if vectors.gate_on(run.env):
-        vectors.learn_titles(run.env, dropped, "drop", "sift")
+    said = [answer["drop"] for answer in held.values() if answer]
+    drops = {row["id"]: row for rows in said for row in rows}
+    asked, titles = about(run), []
+    for job_id in asked:
+        row = drops.get(job_id)
+        if row and believed(run, job_id, row):
+            if row["kind"] == "title":
+                titles.append(run.rec.jobs[job_id]["title"])
+            code = "location" if row["kind"] == "place" else "fit-hard"
+            leave_out(run, job_id, row["why"] or row["quote"], f"{row['kind']} check", code)
+    if vectors.gate_on(run.env):  # a title read here is an example for the title gate
+        answered = [i for task in run.asked if held[task.key] for i in task.about.split()]
+        kept = [run.rec.jobs[i]["title"] for i in asked if i in answered and i not in drops]
+        vectors.learn_titles(run.env, titles, "drop", "sift")
         vectors.learn_titles(run.env, kept, "open", "sift")
-    if came:
-        run.count("cheap", came, len([i for task in run.asked for i in task.about.split() if i in to_read(run)]))
+    if asked:
+        run.count("cheap", len(asked), len(about(run)))
 
 
 # --- the texts nobody read yet ---
@@ -356,18 +359,16 @@ def to_prep(run, job_id, row):
 
 def fit_take(run, held):
     rows = {row["id"]: row for answer in held.values() if answer for row in answer["jobs"]}
-    asked = [i for task in run.asked for i in task.about.split() if i in to_read(run)]
+    asked = about(run)
     for job_id in asked:
         if job_id in rows:
             prep = to_prep(run, job_id, rows[job_id])
             attach(run, job_id, grade.graded(prep, run.rec.jobs[job_id]["title"], run.rules))
-    unanswered = [i for i in asked if i in to_read(run)]
-    fits = [i for i in asked if i in run.rec.jobs and run.rec.jobs[i]["status"] == "pending"]
-    fits = nothing_twice(run, fits)
+    fits = nothing_twice(run, [i for i in asked if run.rec.jobs[i]["status"] == "pending"])
     if asked:
         run.count("fit", len(asked), len(fits), high=sum(run.rec.jobs[i]["grade"] == "high" for i in fits))
-    if unanswered:
-        run.say(f"{len(unanswered)} posting(s) got no fit check: they stay found for the next run")
+    if about(run):
+        run.say(f"{len(about(run))} posting(s) got no fit check: they stay found for the next run")
 
 
 def attach(run, job_id, prep):
