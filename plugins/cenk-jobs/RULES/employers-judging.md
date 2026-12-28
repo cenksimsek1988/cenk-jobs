@@ -97,10 +97,8 @@ established outlets, a court ruling, a fine, a sanctions listing or an official 
   older file into it.
 - A category not checked stays "unknown"; never write "clear" without having looked.
 - Record every finding as found, direct, indirect or undecided, whatever the person decides: a decision never turns a
-  finding into "clear", and never changes its category or level. The shared list holds findings only (category,
-  level, fact, source); decisions, settings and `own_level` stay in the person's own files. The shared blacklist
-  keeps every sourced finding, so each person's own rules decide. Findings reach it
-  through the weekly usage report, with the person's yes. `employer.py outgoing [--since <date>]` writes them alone as
+  finding into "clear", and never changes its category or level. Decisions, settings and `own_level` stay
+  in the person's own files. `employer.py outgoing [--since <date>]` writes them alone as
   a file the developer merges (`employer.py merge <file>`): every flagged, sourced finding with a settled level, quick
   ones included, masked as the usage report is (one whose source link holds private text, or of
   an employer named after the person, stays home). Example: `outgoing --since 2026-11-01` -> `12 employers, 15

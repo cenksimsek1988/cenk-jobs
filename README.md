@@ -149,7 +149,7 @@ In `job-search.env`, `CHROME_PROFILE` names the Chrome profile your job search u
 (90 when not set), search, screening, applying and tuning stop, and only interview preparation goes on. Change it by
 saying so (`PREP_ONLY_FROM=85`, or `off`); "go on anyway" lets one run go on.
 
-## Employer rules and the shared blacklist
+## Employer rules
 
 Before anything is prepared, each employer is checked in eight categories: ties to the state of Israel, defence
 industry, animal cruelty, climate and environmental harm, sexism, human rights, working conditions and sanctions. A
@@ -161,13 +161,10 @@ rules for a category (its notes) get a second check on each finding there.
 - The default for every category is **discuss**: Claude shows you what it found and you decide, allow or exclude.
   You can set any category to **exclude** or **allow**, and say how to treat indirect ties (an investor's other
   holdings, partners, customers): discuss, warn only, or allow. Your settings live in `employer-rules.json` in your folder.
-- The plugin ships a **shared blacklist** (`plugins/cenk-jobs/data/blacklist.json`): employers with
-  sourced findings per category, checked by Claude before each new screen. It grows from users' usage reports.
-  When a new version changes it, the employers you never gave an opinion on follow it; for each one you gave an
-  opinion on (a decision, or a finding you stated), Claude asks you on the Questions page whether to change your
-  setting.
-- The same list keeps what **employee reviews** say about an employer (rating, number of reviews, repeated complaints,
-  source, date), so Claude looks it up once. You see it in the application's `company.md`; it never decides anything.
+- The plugin holds **published facts** about some employers (`plugins/cenk-jobs/data/employer-research.json`), each
+  with its source and the day it was read. They are a lead for Claude's check and decide nothing.
+- What **employee reviews** say about an employer (rating, number of reviews, repeated complaints, source, date) is
+  kept in your records, so Claude looks it up once. It never decides anything.
 
 ## Usage reports (only with your yes)
 
@@ -217,7 +214,7 @@ plugins/cenk-jobs/workflows/             screen-and-prepare.js: screens new empl
 plugins/cenk-jobs/templates/             job-search.env.template, employer-rules.json (the default rules), an
                                          example CV version, an example tracker-settings file, the withdrawal
                                          email, the dashboard page and its store documents
-plugins/cenk-jobs/data/blacklist.json    the shared blacklist: employers with sourced findings per category
+plugins/cenk-jobs/data/employer-research.json   published facts about employers, each with its source and date
 ```
 
 The scripts are the same for everyone: every folder, file and setting comes from your `job-search.env`. They also
@@ -251,7 +248,6 @@ Main commands (S = this skill's scripts folder, run from your job-search folder 
   python -I S/usage.py stats                         jobs turned down by your employer rules (for you; sends nothing)
   python -I S/profilelib.py home | path | get [<topic>] <key> | list [<topic>] | set <key> <value|-> [--old <value>] [--yes] [--common|--here] | erase <key> [--yes] [--common|--here] | full [--off] [--yes] [--common|--here] | create [<folder>] | pin <folder> --yes
   python -I S/move_to_profile.py [--apply [--confirm <key>] | --remove-old]   once: your facts into the profile
-For the developer: python -I S/employer.py merge <report.json> [...]   users' reports into data/blacklist.json
 ```
 
 ## Licence

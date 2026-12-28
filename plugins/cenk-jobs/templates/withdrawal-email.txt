@@ -13,7 +13,7 @@ Fields:
   ": Technical Lead, and AI Engineer". With one, nothing.
 - {next_step}: the step they invited to, with the role when known. Example: do the one-way interview for the Team
   Lead position. No step yet: leave out ", and I will not {next_step}".
-- {fact}: from the employer's check (EMPLOYER_CHECKS or data/blacklist.json), never stronger than its source, and
+- {fact}: from the employer's check (EMPLOYER_CHECKS), never stronger than its source, and
   naming the source. One sentence; two findings in one category may share it, joined by "and". With the reason only.
 - {subject_reason} and {rule_line}: from the table below, for the category that excluded the employer. With the
   reason only.

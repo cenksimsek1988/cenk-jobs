@@ -26,9 +26,9 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - Develop by the workbench rules: skills, docs, CHANGELOG and the records the scripts write into the person's folder
   are fact lines with an example, never narrative or quoted chat. Example: `exclude, defence, 2026-11-06`, not a
   quote of what the person said.
-- The one exception is `plugins/cenk-jobs/data/blacklist.json`: real employers with public, sourced
-  findings per category, merged from usage reports with `employer.py merge`. It holds no person's data: never who
-  checked an employer or why they looked at it. A flagged check always has its source link.
+- The one exception is `plugins/cenk-jobs/data/employer-research.json`: published facts about real employers, each
+  with its source and the day it was read. No verdict, no level, no mark, nobody's rules or choices, no private person,
+  and never who looked at an employer or why. Its `_about` says what goes in.
 - Commit only when Cenk asks. Local git identity: Cenk Simsek <35446555+cenksimsek1988@users.noreply.github.com>.
   The pre-commit hook runs the workbench secret scan.
 
@@ -45,7 +45,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   and the tab ledger (`tab_ledger.py`, 0.116.0: `tabs.jsonl` beside the tracker, read by `run.py tabs`).
 - `plugins/cenk-jobs/scripts/` (Python; every path comes from the person's `job-search.env`),
   `workflows/screen-and-prepare.js`, `templates/` (including `employer-rules.json`, the default rules),
-  `data/blacklist.json` (the shared blacklist).
+  `data/employer-research.json` (published facts about employers).
 - `plugins/cenk-jobs/cloud/` and `references/cloud-run.md` (0.129.0): a run without the person's computer. A change of
   coordinate's "Each run" fails `tests/cloud_cases.py steps` until the reference is read against it and gets the mark
   the failure prints.

@@ -83,8 +83,8 @@
 //   person        the person's name, for the prompts
 //   employerRules the person's rules as they apply (`employer.py rules`): categories with action, indirect, what,
 //                 levels, lists, notes (their own rules); trigger; the general levels
-//   known         optional {name: result of `employer.py check`} - what the shared blacklist and the person's own
-//                 checks already say, so the agents confirm or update it instead of starting from nothing
+//   known         optional {name: result of `employer.py check`} - what the person's own checks already say
+//                 (checks) and published facts as leads (research), so the agents confirm or update it instead of starting from nothing
 //   countsOnly    optional: return the counts only (employers, fit_ran, failed names, grades); each result stays in
 //                 the journal (workflow_args.py --script writes it, for tune-search and the daily search); without
 //                 it the list of employers, the same counts its last item (counts: true)
@@ -518,7 +518,7 @@ const label = (kind, name) => kind + ':' + name
 
 const screenPrompt = c => `Exclusion check for the employer "${c.name}", for ${WHO}'s job applications.
 ${RULES}
-${(A.known || {})[c.name] ? 'ALREADY KNOWN (shared blacklist and earlier checks; confirm, update or add to it): ' + JSON.stringify((A.known || {})[c.name]).slice(0, 3000) + '\n' : ''}${TOOLS} At most 1 WebSearch query (the limit is shared by many agents); WebFetch freely for the lists the rules name and the company's own pages. Identify the corporate group and the majority owner first. A staffing agency's or consultancy's unnamed client cannot be screened: screen the agency itself and say so in ties.
+${(A.known || {})[c.name] ? 'ALREADY KNOWN (checks: earlier findings, confirm or update them; research: published facts, leads only, read the source again before you use one): ' + JSON.stringify((A.known || {})[c.name]).slice(0, 3000) + '\n' : ''}${TOOLS} At most 1 WebSearch query (the limit is shared by many agents); WebFetch freely for the lists the rules name and the company's own pages. Identify the corporate group and the majority owner first. A staffing agency's or consultancy's unnamed client cannot be screened: screen the agency itself and say so in ties.
 RETURN the schema: verdict exclude only with an exclude-level hit and its source; every weaker tie as one line in ties.`
 
 const ownPrompt = (c, due) => `Second check of the employer "${c.name}" under ${WHO}'s OWN rules, for these findings only. Each was judged by the plugin's general levels; judge the level it has under ${WHO}'s rules for its category.

@@ -19,8 +19,11 @@ checked}, apart from the categories: it is shown to the person and never changes
 looked and found none, so nobody looks again.
 
 Files:
-  data/blacklist.json   in the plugin: the shared list, {employers: [{name, aliases, checks: {category: check}}]},
-                        built by the developer from users' reports (employer.py merge). Users only read it.
+  data/employer-research.json  in the plugin: published facts about employers, {employers: [{name, facts: [{topic,
+                        fact, source, read}]}]}. A lead for a check (check_view's "research"), never a finding: no
+                        verdict reads it.
+  data/blacklist.json   a shared list of findings, {employers: [{name, aliases, checks: {category: check}}]}, for a
+                        plugin that ships one; this one ships none.
   EMPLOYER_RULES        the person's settings, a copy of templates/employer-rules.json (defaults when not set).
   EMPLOYER_CHECKS       the person's own summary: {employers: {name: entry}}. Their own checks win over the shared
                         list's. A decision is a value and a date, never a quote (older entries may hold "words"; they
@@ -73,6 +76,7 @@ from trackerlib import BOARD_NAME, PER_EMPLOYER, file_name, write_detail, write_
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLACKLIST = os.path.join(PLUGIN, "data", "blacklist.json")
+RESEARCH = os.path.join(PLUGIN, "data", "employer-research.json")
 DEFAULT_RULES = os.path.join(PLUGIN, "templates", "employer-rules.json")
 # The shared categories; only these go into the shared blacklist. A person's own filters add to them in their rules.
 CATEGORIES = ("israel", "defence", "animal_cruelty", "climate", "sexism", "human_rights", "working_conditions",
@@ -365,6 +369,12 @@ def employers_of(data, empty):
 
 def blacklist():
     return employers_of(load_json(BLACKLIST, {"employers": []}), [])
+
+
+def research(name):
+    """The published facts the plugin holds about an employer, [] when none: leads to read again at their source."""
+    found = find_entry(employers_of(_read_cached(RESEARCH) or {}, []).get("employers") or [], name)[1]
+    return list((found or {}).get("facts") or [])
 
 
 def checks_file(env):
@@ -1219,6 +1229,9 @@ def check_view(env, name, rule_set=None, full=False, employers=None):
            "unknown": [c for c in rule_set["categories"] if checks.get(c, {}).get("status", "unknown") == "unknown"],
            "recheck": recheck, "opinion": has_opinion(entry),
            "has_environment": saved or bool(shared.get("environment")), "possible": possible}
+    leads = research(name)
+    if leads:
+        out["research"] = leads
     if full:
         out["environment"] = environment_of(env, name, own={"employers": employers})
     return out

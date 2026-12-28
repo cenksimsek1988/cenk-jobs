@@ -12,7 +12,8 @@ judge, a finding to record, a decision (one verdict too) or a withdrawal: `RULES
   cheap check runs first is the person's own numbers' choice (`variants.py order`). Example: Acme Arms AG, an arms
   maker, with a note that excludes Western arms producers: the lookup finds the industry, the cheap check applies
   the note and excludes it.
-- `employer.py check "<name>"` shows what the shared blacklist and the person's earlier checks know, and the verdict;
+- `employer.py check "<name>"` shows what the person's earlier checks know, the verdict, and `research`: published facts the
+  plugin holds (`data/employer-research.json`), leads to read again at their source, never a finding;
   `--full` adds `environment` and `history`. `match`: exact, group (a group entry covers it), possible or none.
 
 ## A possible match

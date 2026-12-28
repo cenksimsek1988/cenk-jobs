@@ -539,7 +539,7 @@ def main():
             entry["verdict"] = view["verdict"]
         if view["recheck"]:
             entry.update(screen=True, known=True, own=view["recheck"])
-            known[name] = {"checks": view["checks"]}
+            known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
         if free.get("verdict") == "undecided":
             entry.update(quick=True, lookup=str(free.get("why", ""))[:240])
         titles = sorted({t for company, t in applied if t and el.same(name, company)})  # a job with no title: none
@@ -569,7 +569,7 @@ def main():
             else:
                 entry = {"name": name, "screen": True, "screen_only": True, "known": True, "own": view["recheck"]}
                 passed.append(entry)
-            known[name] = {"checks": view["checks"]}
+            known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
             continue
         if entry:
             # Its new postings are fit-checked first, then the full check runs: without "known", a due second check
@@ -582,8 +582,8 @@ def main():
         entry = {"name": name, "screen": True, "screen_only": True}
         if view["verdict"] and not view["never_checked"]:
             entry["verdict"] = view["verdict"]
-        if view["checks"]:
-            known[name] = {"checks": view["checks"]}
+        if view["checks"] or view.get("research"):
+            known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
         passed.append(entry)
 
     # A run that prepares applications needs a CV version built (0.81.1: it started with "cvs": [], and the fit prompt
