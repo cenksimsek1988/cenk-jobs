@@ -88,10 +88,12 @@ changes settings). That session becomes your main session: ask there for anythin
 4. builds your CV versions and asks which job sites need an account (you create the accounts; Claude never types
    passwords);
 5. creates your two private pages on claude.ai and gives you their links:
-   - the **dashboard**: what you can do now (sign-ins, clicks, tasks such as online tests or AI interviews), your
-     open sessions with Claude in the order to answer them, your interviews and deadlines (live from Google
-     Calendar, where job-search events get their own color), which logins work and which need you, the employers
-     you excluded and why, the hiring steps ahead of you and every application;
+   - the **dashboard**, a page made for a phone, in four tabs. **Overview**: what you sent in the last 7 days and per
+     week, how much of it is positive, negative or awaiting an answer, and your next interviews and deadlines (from
+     your records and Google Calendar, where job-search events get their own color); a tap on a number opens its
+     applications. **For you**: the questions and tasks that wait on you (sign-ins, online tests, AI interviews,
+     sessions with Claude). **Applications**: every one, by status. **More**: which logins work, the employers you
+     excluded and why, all hiring steps, what Claude does next;
    - the **Questions page**: what your applications need and your records don't hold. Answer there, press **Send my
      answers to Claude**, and a note under each question shows what happened. Each is asked once.
 

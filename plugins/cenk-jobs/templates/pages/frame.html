@@ -5,20 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
 <style>
-/* The page tokens the dashboard's page code reads (0.96.0: a plain page, no Data type runtime). */
+/* The page tokens the dashboard's page code reads (0.96.0: a plain page, no Data type runtime). Light, or dark by the
+   device's setting or the viewer's own choice (data-theme). A tone has three: its solid (bars, signs; --color-on is the
+   text on it), its tint (a card, a pill) and its ink (text on the tint): pos positive, wait awaiting an answer, neg
+   negative, go in progress, off withdrawn or none, warn to look at. */
 :root {
+  color-scheme: light;
   --font-anthropic-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-anthropic-serif: Georgia, "Times New Roman", serif;
-  --cds-font-size-caption: 12px; --cds-font-size-title: 16px; --cds-font-size-heading: 22px;
-  --cds-font-weight-medium: 500; --cds-dur-slow: 240ms; --cds-radius: 8px;
-  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 12px; --cds-gap-lg: 20px;
-  --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 20px;
-  --color-bg: #ffffff; --color-panel: #f6f5f2; --color-fg: #1f1e1d; --color-fg-muted: #6b6a66;
-  --color-border-line: #e3e1db; --color-ok: #2f7d4f; --color-warn: #a86a00; --color-bad: #b3261e;
+  --color-bg: #f5f2ec; --color-panel: #ffffff; --color-track: #ebe6dd; --color-fg: #23211e; --color-fg-muted: #5f5a52;
+  --color-border-line: #e4ded3; --color-edge: #8d867b; --color-on: #ffffff;
+  --color-accent: #5a45c9; --color-on-accent: #ffffff; --color-accent-tint: #eeebfb;
+  --color-pos: #1a7f45; --color-pos-tint: #e3f3e8; --color-pos-ink: #125c31;
+  --color-wait: #2a6bc7; --color-wait-tint: #e5eefb; --color-wait-ink: #1c4f9a;
+  --color-neg: #c9353a; --color-neg-tint: #fbe8e6; --color-neg-ink: #9c2127;
+  --color-go: #0f7c7c; --color-go-tint: #dff3f1; --color-go-ink: #0a5a5a;
+  --color-off: #6f6a62; --color-off-tint: #eeeae3; --color-off-ink: #544f48;
+  --color-warn: #a86400; --color-warn-tint: #fbf0d9; --color-warn-ink: #7a4a00;
+  --shadow: 0 1px 2px rgba(60, 45, 20, 0.06), 0 4px 14px rgba(60, 45, 20, 0.05);
 }
-@media (prefers-color-scheme: dark) {
-  :root { --color-bg: #1f1e1d; --color-panel: #2a2927; --color-fg: #f2f0eb; --color-fg-muted: #a8a6a0;
-          --color-border-line: #3a3936; --color-ok: #6cc08b; --color-warn: #e0a640; --color-bad: #f08a80; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --color-bg: #1b1a18; --color-panel: #292724; --color-track: #383530; --color-fg: #f3f0ea; --color-fg-muted: #b5afa5;
+  --color-border-line: #3d3a35; --color-edge: #8a8479; --color-on: #141311;
+  --color-accent: #a596f5; --color-on-accent: #16131f; --color-accent-tint: #322e4a;
+  --color-pos: #35a566; --color-pos-tint: #1f3a2a; --color-pos-ink: #8fdcae;
+  --color-wait: #4d8fe6; --color-wait-tint: #23344f; --color-wait-ink: #a6c8fa;
+  --color-neg: #e5605e; --color-neg-tint: #46272a; --color-neg-ink: #f7aaa6;
+  --color-go: #2fa8a6; --color-go-tint: #1b3b3b; --color-go-ink: #86d9d5;
+  --color-off: #969086; --color-off-tint: #393631; --color-off-ink: #cbc5ba;
+  --color-warn: #d19a2e; --color-warn-tint: #40341b; --color-warn-ink: #efc878;
+  --shadow: none;
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #1b1a18; --color-panel: #292724; --color-track: #383530; --color-fg: #f3f0ea; --color-fg-muted: #b5afa5;
+  --color-border-line: #3d3a35; --color-edge: #8a8479; --color-on: #141311;
+  --color-accent: #a596f5; --color-on-accent: #16131f; --color-accent-tint: #322e4a;
+  --color-pos: #35a566; --color-pos-tint: #1f3a2a; --color-pos-ink: #8fdcae;
+  --color-wait: #4d8fe6; --color-wait-tint: #23344f; --color-wait-ink: #a6c8fa;
+  --color-neg: #e5605e; --color-neg-tint: #46272a; --color-neg-ink: #f7aaa6;
+  --color-go: #2fa8a6; --color-go-tint: #1b3b3b; --color-go-ink: #86d9d5;
+  --color-off: #969086; --color-off-tint: #393631; --color-off-ink: #cbc5ba;
+  --color-warn: #d19a2e; --color-warn-tint: #40341b; --color-warn-ink: #efc878;
+  --shadow: none;
 }
 body { margin: 0; padding: 16px; background: var(--color-bg); color: var(--color-fg);
        font-family: var(--font-anthropic-sans); }
@@ -36,8 +65,9 @@ body { margin: 0; padding: 16px; background: var(--color-bg); color: var(--color
   const data = (id) => {
     if (id in memo) return memo[id];
     if (calcs[id]) {
-      const c = calcs[id];
-      memo[id] = ok(c.fn(...(c.inputs || []).map((i) => data(i).data)));
+      const from = (calcs[id].inputs || []).map((i) => data(i));
+      // A calculation of data the page lacks says so too: it never reads as an empty list.
+      memo[id] = from.find((d) => d.status !== 'ok') || ok(calcs[id].fn(...from.map((d) => d.data)));
     } else if (loaders[id]) {
       memo[id] = ok(loaders[id].fn({answer: raw[id]}));
     } else if (id in raw) {
@@ -54,19 +84,12 @@ body { margin: 0; padding: 16px; background: var(--color-bg); color: var(--color
       try { fn(el); } catch (e) { el.textContent = '—'; console.error(name, e); }
     });
   };
-  const pad = (n) => String(n).padStart(2, '0');
-  const format = (f) => (d) => f.replace(/%([YmdHM])/g, (m, k) => ({Y: d.getFullYear(), m: pad(d.getMonth() + 1),
-    d: pad(d.getDate()), H: pad(d.getHours()), M: pad(d.getMinutes())})[k]);
-  window.d3 = {timeFormat: format,
-               timeDay: {offset: (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; }}};
   window.dash = {
     data,
     calc: (id, c) => { calcs[id] = c; },
     loader: (id, l) => { loaders[id] = l; },
     draw: (name, fn) => { if (fn) draws[name] = fn; run(name); },
-    onData: (fn) => fn(),
     setLink: (id) => { try { history.replaceState(null, '', '#' + id); } catch (e) { /* a sandboxed frame */ } },
-    setParams: () => {}, params: () => ({}), resetParams: () => {}, refresh: () => {}, colors: [],
   };
 })();
 </script>

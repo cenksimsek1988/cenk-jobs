@@ -6,6 +6,69 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.129.0] - 2026-12-28
+
+A run without the person's computer (a cloud session, Claude on a phone) is the plugin's own run. Before: a
+hand-written list of steps outside the plugin, which had lost the mail step and the saved searches.
+
+### Added
+- `references/cloud-run.md`: what differs in each step of `/cenk-jobs:coordinate`, "Each run", where there is no Chrome
+  of the person's, no Workflow tool, no plugin agents and no network in the shell. It ends at the list: nothing is sent.
+- `cloud/`: `start.sh` and `finish.sh` (the records copied from a shared folder and saved back, one run at a time),
+  `read_pages.py` (the due searches' pages and the postings' texts, read by the session's agents, through the plugin's
+  own collector), `flow.mjs` (the plugin's workflow script, unchanged, through task files), `old_jobs.py` (a script
+  where old jobs' prep files are not in the copy), `print_page.py` (a letter's PDF by LibreOffice).
+- The computer's weekly round (`references/pc-round.md`, `cloud/for_pc.py`): the cloud run lists what needs the person's
+  Chrome (LinkedIn, sites that refuse the cloud browser, the mail's hidden folders); a session on their computer does
+  only that and hands one answer back, which the next cloud run records.
+- `RECORDS_HOME`: a computer whose records live elsewhere writes none (track.py, searches.py, run.py start and every
+  other writer of the record files), so two copies never part ways.
+- `tests/cloud_cases.py`: a change of "Each run" fails until the cloud reference is read against it.
+
+## [0.128.0] - 2026-12-28
+
+The dashboard is a phone page in four tabs, with its numbers first: Overview, For you, Applications, More. Cards,
+status colours, two charts drawn in CSS, no library. Before: count cards nobody pressed and wide tables.
+
+### Changed
+- Overview: applications sent in the last 7 days with their results (positive, awaiting an answer, negative, and
+  withdrawn when there is one) as a number, a percent and a bar; In progress, Awaiting reply and Questions for you;
+  the next steps with the calendar's events in them ("in 11 days"); applications per week for 8 weeks; all applications
+  with the reply rate. The parts add up to their whole, and a tap on any of them opens exactly those applications.
+- For you, with a count on its tab: the open questions first with one button to the Questions page, then the tasks, a
+  card each with its button. Not there any more: sign-ins at sites no application waits for (More, Logins: "10 sites
+  signed out; nothing waits on them") and Claude's own work (More, Claude's next).
+- Applications: a search, one filter a status with its count, then a card a row (company, role, status, day; a process:
+  its next step, or what is awaited since when). It opens on Open (sent and undecided), newest first, 30 at a time. A
+  list opened from Overview has a chip that names it and takes it off. A tap opens the status text, place, CV, folder,
+  warning, the first of two applications to one offer, and the steps; place, CV and folder were hidden on a phone. A
+  search counts every status and offers the matches outside the pressed one.
+- More: Logins, Excluded employers (with a search), All hiring steps, Sessions, Claude's next and Last run, a card each
+  that unfolds, its line said before it does. The top names the last run only when it did not finish.
+- Days in words ("Fri 8 Jan", "in 11 days"); a status is a sign and a word, never a colour alone; 44 px targets. Light
+  and dark by the device or the viewer's own choice (`data-theme`), text 4.5:1 or more in both.
+- The addresses of the old tabs still work: `#logins` opens Logins, `#calendar` leads to Next up.
+- A list worked out from data the page lacks says so ("Could not load this"), never "Nothing".
+
+### Removed
+- `d3`'s two stand-in functions, and the calls nothing used, from the page's frame.
+
+### Added
+- `tests/page_cases.js`: the page run whole in node on made-up data (frame, script, taps, search, addresses, colours).
+- The dashboard's "Waiting after a step": a process whose last step is over a week old and that has no next one,
+  apart from "Moving forward", which now holds only the ones with a step ahead (coming, proposed, or past and not
+  marked) or one held in the last 7 days. The records keep one stage, `approved`. Example: a
+  test sent on 22 Nov, no word since: Waiting after a step; a call agreed for 8 Jan: Moving forward.
+
+## [0.127.1] - 2026-12-28
+
+### Fixed
+- `fitparse.py` read an ad's offer as requirements when its heading was one the table lacks ("Life at Acme": private
+  health insurance, a lunch budget), so `fitscore.py` and the vector gate on the ads counted them as gaps. A line set
+  as a heading (`#`, bold, a closing colon) now ends the requirements when it opens the offer, the company or the
+  process, goes on for a skill ("Soft skills"), turns them nice ("An added bonus if you have") and opens them when it
+  asks ("What we are looking for in you").
+
 ## [0.127.0] - 2026-12-28
 
 ### Added

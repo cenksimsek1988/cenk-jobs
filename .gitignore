@@ -19,6 +19,8 @@ regrades.jsonl
 title-verdicts.jsonl
 vector-drops.jsonl
 tabs.jsonl
+for-pc.json
+from-pc.json
 **/prep/*.json
 **/archive/*.jsonl
 **/archive/index.tsv

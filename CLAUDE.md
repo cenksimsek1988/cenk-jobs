@@ -46,6 +46,9 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `plugins/cenk-jobs/scripts/` (Python; every path comes from the person's `job-search.env`),
   `workflows/screen-and-prepare.js`, `templates/` (including `employer-rules.json`, the default rules),
   `data/blacklist.json` (the shared blacklist).
+- `plugins/cenk-jobs/cloud/` and `references/cloud-run.md` (0.129.0): a run without the person's computer. A change of
+  coordinate's "Each run" fails `tests/cloud_cases.py steps` until the reference is read against it and gets the mark
+  the failure prints.
 - Usage reports from users arrive by email at the developer's address in `scripts/usage.py`; merge their employers
   with `python -I plugins/cenk-jobs/scripts/employer.py merge <report.json> ...`, and Cenk's own findings with
   `employer.py merge --from-checks`, both run here, never from a job-search session.
@@ -65,7 +68,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 
 - `claude plugin validate .`
 - `claude plugin validate plugins/cenk-jobs`
-- `python -I -m py_compile plugins/cenk-jobs/scripts/*.py`
+- `python -I -m py_compile plugins/cenk-jobs/scripts/*.py plugins/cenk-jobs/cloud/*.py`
 - `python -I "$CENK_BASE/lib/datamap.py" lint plugins/cenk-jobs/data-map.json`: the data map (cenk-base 0.6.0). A new
   record file or a key a record file holds changes `data-map.json` in the same commit, after the five questions of
   `$CENK_BASE/references/data-design.md` → "Choosing a structure that lasts". `records.py datamap` checks a folder.
@@ -107,6 +110,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - A test on a copy of a job-search folder: a short path; a deep one breaks `shutil.copytree` on Windows path length.
 - `tests/run.sh` covers `export_dashboard.py`, `sessions.py`, `searches.py` and `track.py todo` on a made-up folder,
   and parses both page scripts with `node --check` on the extracted `<script>` (without node: one line, skipped).
+- The dashboard page alone: `node tests/page_cases.js plugins/cenk-jobs/templates <case>` (0.128.0; the cases are its
+  `CASES`; `problems` takes an export's `index.json` too). Example: `... plugins/cenk-jobs/templates needs`.
 - `export_dashboard.py --check` writes nothing: safe on a copy of a real folder, and on the real one.
 - A plugin script run by hand always gets `--env <copy or throwaway>`: `JOB_SEARCH_ENV` in the user's settings names
   the person's real `job-search.env`. Example: `python -I track.py list --env C:/t/r1/job-search.env`.
@@ -131,7 +136,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   only), written only while something fails.
 - A dev version is checked on the live pages by a sub-session the Job search coordinator starts, never by the
   coordinator itself: it publishes the worktree's templates, exports with the worktree's scripts and checks every
-  tab, chip and count against its records. This session sends it no values. Example: 0.42.0, 19 Nov 2026, three
+  part, filter and count against its records. This session sends it no values. Example: 0.42.0, 19 Nov 2026, three
   rounds.
 - A scheduled run is read with the scheduled-tasks tools: `list_task_runs` gives each run's session and one-line
   summary, `list_events` its transcript, and the task's prompt is `~/.claude/scheduled-tasks/<task id>/SKILL.md`,

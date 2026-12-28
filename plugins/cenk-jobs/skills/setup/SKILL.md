@@ -77,7 +77,7 @@ Show the defaults and ask: "Use these defaults? You can change any of them later
   is asked once. To write one with Claude: `/cenk-jobs:write`.
 - Emails and messages are drafts; one goes out only after your yes on its final text, on your Questions page.
 - Applications: by your cost choices below (`APPLY`, `ASK_FIRST`); you hear what was sent after each run. Only what
-  Claude cannot do waits for you in Do now: CAPTCHAs, passwords, sign-ups, emailed codes, ID numbers, essays, pay below your
+  Claude cannot do waits for you on the dashboard (For you): CAPTCHAs, passwords, sign-ups, emailed codes, ID numbers, essays, pay below your
   target, answers your records do not hold.
 - Every job-search mail Claude reads gets one Gmail label: `cenk-jobs/Done` (`GMAIL_DONE_LABEL`) once handled;
   `cenk-jobs/Waiting` (`GMAIL_WAITING_LABEL`) while it waits on you or the coordinator, with its item on your
@@ -177,7 +177,8 @@ and put its link in `QUESTIONS_PAGE`, then `pages.py published <out dir> questio
 
 Then tell the person, in these words, what the two pages are and how to find them again; a new person has never
 opened an artifact:
-- "Your **dashboard**: <link>. What to do now, your interviews, logins, excluded employers and every application."
+- "Your **dashboard**: <link>. Your numbers and next interviews, what waits on you, every
+  application, logins and excluded employers."
 - "Your **Questions page**: <link>. What your applications need and your records don't hold: answer, then press
   Send my answers to Claude. Each page links to the other."
 - "Both are private pages on claude.ai, only for you, pinned in your sidebar as cenk-jobs · Job applications and

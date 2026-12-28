@@ -49,7 +49,7 @@ the person's yes, delete the event".
 0.96.0: the page's template is part of the page, so a plugin update that changes it makes the page behind too.
 Writes, in <out dir>:
   index.json         the root: one row per headline count (stages, actions by kind, logins needing action) and the
-                     export time. The page's tiles read only this, so it opens fast. 0.82.0: the run line names the
+                     export time. The page counts the rows it shows itself (0.128.0). 0.82.0: the run line names the
                      last run's problems ("finished, 5 problems"), and each is a row, group "problem" ("problem:1",
                      its label "<step>: <what> -> <do>", and 0.86.0 its parts step, what and do: "" for no do);
                      inside a run the check lines are one problem a kind (0.88.0: "check lines: no owner 6", fix
@@ -133,6 +133,8 @@ if __name__ == "__main__":
 # sent, never answered, its last word over 2 weeks old (trackerlib.no_answer; the stage no-answer in the records).
 STAGES = {"approved": "Moving forward", "pending": "Waiting for reply", "no-answer": "No answer",
           "rejected": "Rejected", "closed": "Closed", "declined": "Declined", "not-applied": "Not sent"}
+# A process with no next step (0.128.0): the page's own split of Moving forward, never a stage in the records.
+HELD = "Waiting after a step"
 FIELD = re.compile(r"^- \*\*(.+?):\*\*\s*(.*)$")
 STEP = re.compile(r"^\d+\.\s+\*\*(.+?)\*\*\s*-\s*(.+)$")
 # A markdown link; a target in <...> may hold spaces and parentheses (step folders such as "01 ... (45 min)").
@@ -523,7 +525,7 @@ def session_checks(record, ranked, jobs, pipeline, today, now):
 
 def merge_logins(rows):
     """(rows, {merged id: kept id}, check lines): the job-site rows of one site (site_key) as one row, so a site is
-    never twice in the tab or in Do now. The row checked last gives the status, of the rows someone checked: a row
+    never twice under Logins or in Do now. The row checked last gives the status, of the rows someone checked: a row
     logins.py sync made only says a job waits, so it gives its jobs, never its state. Jobs and fixes are summed.
     Each merge is a check line, so LOGINS gets one row too. Example: "LinkedIn" signed-in (checked) and "linkedin"
     made by sync later: one row, signed-in, with the jobs of both."""
@@ -573,15 +575,33 @@ def repeat_flags(jobs, pipeline, env=None):
     return {j["id"]: f"re-application of {first}" for first, j in repeat_pairs(jobs, pipeline, held)}
 
 
+def steps_of(app, steps):
+    """A job's steps; a shared process's steps are on the job that owns them: they count for every job of it."""
+    return [s for s in steps if s["app"] == app["id"] or app["id"] in (s.get("also") or [])]
+
+
+def split_forward(apps, steps, today):
+    """Moving forward keeps the processes with a step ahead of them: one coming, proposed or past and not marked, or
+    one held in the last IDLE_DAYS days. The others wait for the employer's word after a step: HELD (0.128.0; seen
+    28 Dec 2026: 8 "Moving forward", 2 of them with a next step). Example: a test sent on 22 Nov and nothing since
+    is HELD; a call agreed for 8 Jan is Moving forward."""
+    limit = (datetime.date.fromisoformat(today) - datetime.timedelta(days=IDLE_DAYS)).isoformat()
+    for a in apps:
+        if a["stage"] == STAGES["approved"] and not any(
+                s["state"] in ("upcoming", "proposed", "past")
+                or s["state"] == "done" and limit <= str(s["done"] or s["date"])[:10] <= today
+                for s in steps_of(a, steps)):
+            a["stage"] = HELD
+
+
 def idle_checks(apps, steps, today):
     """Moving forward with nothing done, coming or awaited for IDLE_DAYS days."""
     out = []
     limit = (datetime.date.fromisoformat(today) - datetime.timedelta(days=IDLE_DAYS)).isoformat()
     for a in apps:
-        if a["stage"] != "Moving forward":
+        if a["stage"] not in ("Moving forward", HELD):
             continue
-        # A shared process's steps are on the job that owns them: they count for every job of the process.
-        mine = [s for s in steps if s["app"] == a["id"] or a["id"] in (s.get("also") or [])]
+        mine = steps_of(a, steps)
         if any(s["state"] in ("upcoming", "proposed", "waiting") or s.get("awaits") for s in mine):
             continue
         # Only dates count: an overview's "undated" (sent with no applied date) sorts after every ISO date.
@@ -871,7 +891,7 @@ def build(env, now, calendar=None, log=False):
     today = now.date().isoformat()
     run_start = last_run_start(env)
 
-    # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
+    # Every job, ended ones too: the ended applications, the excluded employers and the repeats read them.
     st = jobstore.open(env)  # PIPELINE unset or missing: {}
     tracker = st.tracker(scope="all")
     st.one_verdict()  # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker: one line, nothing written
@@ -961,7 +981,7 @@ def build(env, now, calendar=None, log=False):
     on_site = {}  # login id -> the employers of the tracker's jobs on it
     for job in jobs:
         on_site.setdefault(aka.get(login_of(job), login_of(job)), set()).add(job.get("company", ""))
-    # An excluded employer's site needs no sign-in, whatever its last state: not in the tab, in Do now or in a count.
+    # An excluded employer's site needs no sign-in, whatever its last state: not under Logins, in Do now or in a count.
     logins = [r for r in all_logins if r.get("status") != "excluded" and r.get("kind") != "employer"
               and not (r.get("kind", "site") == "site" and el.excluded_site(r, excluded_rows, on_site.get(r["id"], ())))]
     logins, login_alias, merged = merge_logins(logins)
@@ -1291,6 +1311,7 @@ def build(env, now, calendar=None, log=False):
     if cold:
         checks.append(f"connectors not checked in this run: {', '.join(cold)} -> one cheap call each, then logins.py seen <id> ...")
     checks += session_checks(record, ranked, jobs, pipeline, today, now)
+    split_forward(apps, steps, today)
     checks += idle_checks(apps, steps, today)
     if calendar is not None:
         checks += calendar_checks(env, calendar, jobs, pipeline, today)
@@ -1311,9 +1332,9 @@ def build(env, now, calendar=None, log=False):
                                 KINDS.get(a["kind"], (3, 5))[1], a["key"]))  # 0.96.0: the key last, a total order
 
     # The page works each row's kind out again from its due date and the viewer's own day (a page opened on Monday
-    # after a Friday export), and counts Do now from the rows; these counts are the export's, for a first paint.
+    # after a Friday export), and counts Do now from the rows; these counts are the export's.
     index = [{"key": f"stage:{s}", "group": "stage", "label": s, "n": sum(1 for a in apps if a["stage"] == s)}
-             for s in STAGES.values()]
+             for s in (STAGES["approved"], HELD, *list(STAGES.values())[1:])]
     index += [{"key": f"actions:{k}", "group": "actions", "label": k, "n": sum(1 for a in actions if a["kind"] == k)}
               for k in KINDS]
     index += [{"key": "actions:waiting", "group": "actions", "label": "waiting", "n": len(waits)},
@@ -1324,7 +1345,7 @@ def build(env, now, calendar=None, log=False):
               {"key": "meta:run", "group": "meta", "label": run_line(env, now), "n": 0},
               # The person's own Questions page (QUESTIONS_PAGE), linked from Do now.
               {"key": "meta:questions", "group": "meta", "label": env.get("QUESTIONS_PAGE") or "", "n": 0},
-              # The page's Calendar tab keeps the events in the person's job-search colour or with this prefix.
+              # The page keeps the calendar events in the person's job-search colour or with this prefix.
               {"key": "meta:calendar_color", "group": "meta", "label": str(env.get("CALENDAR_COLOR") or "3"), "n": 0},
               {"key": "meta:calendar_prefix", "group": "meta",
                "label": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(), "n": 0}]

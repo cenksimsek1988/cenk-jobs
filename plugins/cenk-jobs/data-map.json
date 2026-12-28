@@ -188,6 +188,14 @@
       "load": "append",
       "optional": true
     },
+    "for-pc": {
+      "path": "for-pc.json",
+      "format": "json",
+      "version": 1,
+      "role": "store",
+      "load": "lazy",
+      "optional": true
+    },
     "title-verdicts": {
       "path": "title-verdicts.jsonl",
       "format": "jsonl",

@@ -34,7 +34,7 @@ a form was), needs-sign-in, needs-reconnect (a connector that did not answer: th
 needs-reconnect "<what was seen>"`), blocked (a bot check or terms page waiting on the person), excluded (the
 site of an employer the person's rules exclude: no sign-in needed; sync sets it, whatever the site's last state, by
 its name, the part after "·" or the employers of the jobs on it; the employers themselves are in the dashboard's
-Excluded tab, not in this file), unknown (older rows only; the dashboard shows it as "not signed
+Excluded employers, not in this file), unknown (older rows only; the dashboard shows it as "not signed
 in"). sync makes new site rows needs-sign-in; Claude sets needs-sign-up and expired with `set`. A row's origin says
 who made its state: sync, claude (a check in a session) or person; a sync row no job waits on any more goes.
 sync files each job under the row of its site, one row per site (a job board by the board's name: "LinkedIn Easy
@@ -42,7 +42,7 @@ Apply" waits under "LinkedIn"); a job whose site is not named yet (a board that 
 A site no job waits on keeps its last state: signed-in with its own note, any other state with the note "no
 application waits on it (since <date>)", the earlier note kept in its history.
 Example: `set "Acme Jobs" signed-in "no open job: the offer closed, 6 Nov 2026"`.
-The file (LOGINS in job-search.env) is the one place login state lives: the dashboard's Logins tab and its "Do now"
+The file (LOGINS in job-search.env) is the one place login state lives: the dashboard's Logins and its "Do now"
 list read it, and each job-site row points at the tracker's jobs by id instead of repeating them. Claude writes it at
 every session's setup check: a connector's status from one cheap call, a site's from what the person or the browser
 showed. Add --env <job-search.env> anywhere to pick the env file. Every write goes through recordlib.py (STALE, exit
@@ -241,7 +241,7 @@ elif args[0] == "sync":
     for site, ids in waiting.items():
         rows[site] = {"id": site, "name": site, "kind": "site", "status": "needs-sign-in", "origin": "sync",
                       "checked": now, "note": SYNC_NOTE, "jobs": sorted(ids), "link": links.get(site, "")}
-    # Excluded employers are listed in the dashboard's Excluded tab (employerlib.excluded_list), not here: rows of
+    # Excluded employers are listed in the dashboard's Excluded employers (employerlib.excluded_list), not here: rows of
     # kind "employer" from older versions go, and a job site of an excluded employer is marked excluded.
     for rid in [k for k, r in rows.items() if r.get("kind") == "employer"]:
         del rows[rid]
@@ -254,7 +254,7 @@ elif args[0] == "sync":
     for site in [r for r in rows.values() if r.get("kind", "site") == "site" and not r.get("jobs")]:
         # Whatever its last state: "Workday · Acme", expired, is Acme's own site (employerlib.excluded_site).
         hit = el.excluded_site(site, excluded, on_site.get(site["id"], ()))
-        note = f"employer excluded: {hit['employer']}, see the Excluded tab" if hit else ""
+        note = f"employer excluded: {hit['employer']}, see the dashboard's Excluded employers" if hit else ""
         if hit and (site.get("status"), site.get("note")) != ("excluded", note):
             site.setdefault("history", []).append({k: site[k] for k in ("checked", "status", "note") if k in site})
             site.update(status="excluded", note=note, checked=now)

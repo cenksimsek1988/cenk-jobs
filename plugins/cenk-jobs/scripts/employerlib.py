@@ -1687,7 +1687,7 @@ def excluding(env, name, rule_set=None):
 
 
 def excluded_list(env, jobs, pipeline=None):
-    """The person's one list of excluded employers, one row each, for the dashboard's Excluded tab: every employer
+    """The person's one list of excluded employers, one row each, for the dashboard's Excluded employers: every employer
     their rules or decisions exclude, and every employer of a job the tracker excluded or the person withdrew from on
     their rules. jobs: the tracker's flat job list; pipeline: PIPELINE's {job id: entry}.
     Row: {id, employer, how (Excluded|Withdrawn), by, why, fact, source, since, jobs, n, names (every name the

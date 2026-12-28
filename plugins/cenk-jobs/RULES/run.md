@@ -63,8 +63,31 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 
 ## Dashboard
 
-A private page: **Do now**, **Sessions**, **Calendar** (live from Google Calendar), **Logins**, **Excluded
-employers**, **Hiring steps** and **All applications**, under the total count and the split by outcome.
+A private page for a phone (0.128.0), in four tabs: **Overview**, **For you**, **Applications**, **More**. To the
+person, say the page's own words. Example: "It is under For you on your dashboard".
+- The header: when the page was made and when mail was checked, and that the last run did not finish, when so.
+- Overview, the numbers; each opens Applications on exactly its rows, named on a chip that takes the list off:
+  - Last 7 days: sent from six days ago to today, by result. Positive: Moving forward, Waiting after a step. Awaiting:
+    Waiting for a reply, No answer. Negative: Rejected, Closed. Withdrawn: Declined, only when there is one. The parts
+    add up to the number.
+  - In progress (Moving forward); Awaiting reply (Waiting for a reply, Waiting after a step; No answer is its small
+    line); Questions for you (the tasks are its small line).
+  - Next up: each step or job-search calendar event ahead, the nearest first, the event on its job's step; a step whose
+    day passed and nobody marked. Applications per week: eight times seven days, the last one ends today, so it is the
+    first card's number; a tap shows a week's numbers, a second one its list. All applications: the same parts, and the
+    reply rate (positive and negative of all sent).
+- For you holds only what waits on the person: the open questions, with one button to the Questions page, then the
+  tasks, a card each with its button. The tab's number is their count. Not there: a sign-in at a site no application
+  waits for (Logins, "10 sites signed out; nothing waits on them"), Claude's own rows (Claude's next, under More), what
+  an employer owes (Overview, Applications).
+- Applications: a search, then one filter a status with its count; it opens on Open (sent and undecided: Moving
+  forward, Waiting after a step, Waiting for a reply, No answer), newest first, 30 at a time. A process names its next
+  step, or what is awaited since when. A tap opens the row's status, place, CV, folder, warning and steps. A search
+  counts every status.
+- More, a card each that unfolds: Logins, Excluded employers, All hiring steps, Sessions, Claude's next, Last run (its
+  line and its problems).
+- An address opens its tab or part: `#overview`, `#for-you`, `#applications`, `#more`, `#logins`, `#excluded`,
+  `#steps`, `#sessions`, `#claude`, `#last-run`; `#do-now` leads to For you, `#active` and `#calendar` to Next up.
 - Do now, in this order: Urgent (a step only the person can do that expires); Answer first (one numbered row per
   session that waits on the person); In progress (Claude or a session is on it); then sign-ins, things to do, the
   Questions page's task items (each with its own link) and open questions (with the page's link), and tasks, a
@@ -99,7 +122,7 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   behind (<files>)` for the same refresh, then `checks: <k> new, <m> unchanged` and each new `check:` line.
   Example: `pages: behind (dashboard page: behind the records; Questions page: 2 file(s))`.
 - Every completed mail check is followed by one refresh of both pages (0.101.0), also one that recorded nothing:
-  `searches.py mail-done` prints `pages behind`, the dashboard shows `Mail checked: <time>`, and `--check` names it
+  `searches.py mail-done` prints `pages behind`, the dashboard shows `mail checked <time>`, and `--check` names it
   (`mail check 14:05 not on the page`) until that page is published. `run.py finish` with the dashboard behind its
   records: `FAILED pages: ...`, a problem of the run, exit 1. The coordinator refreshes, never Mail. The page has no
   Refresh button; "refresh the dashboard" in the chat is a render with a fresh calendar read (/cenk-jobs:coordinate).
@@ -159,9 +182,9 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   `usage-log.broken.jsonl` beside it (under the lock), kept there, and is a problem of the run; the run starts,
   also when the move fails (that is the problem then). A log that is a
   folder stops the start in one line (`FAILED usage log: not readable (IsADirectoryError)`): move it away.
-- Logins: each person's own sites and connectors live in their `LOGINS` file; the Logins tab groups them in this
-  order: Needs you (a connector, or a site jobs wait on, and not signed in; a site no job waits on is Not signed
-  in), Signed in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and
+- Logins: each person's own sites and connectors live in their `LOGINS` file; the page groups them in this
+  order: Needs you (a connector, or a site jobs wait on, and not signed in), Signed out with nothing waiting on them, Signed
+  in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and
   "linkedin"), with a check line to merge them in `LOGINS`; its state is the latest check, never a row `sync` made.
   A job board is the login only for its own form (Easy Apply, Indeed Apply): a job found on a board and applied on
   the employer's site waits with `track.py wait <id> account-needed "<what>" login="<platform> · <employer>"`.
@@ -174,27 +197,28 @@ employers**, **Hiring steps** and **All applications**, under the total count an
 - The daily sign-in check (0.99.0): once a day Search opens each site row `logins.py daily` lists (signed-in,
   expired or needs-sign-in, with a link), one page each, read only: no click, form or retry. `logins.py daily-done`
   records it: in signed-in; out expired (was signed in or expired) or needs-sign-in; blocked. An expired site is in Do now
-  whether or not a job waits on it. Example: "Sign in again to LinkedIn".
+  whether or not a job waits on it; the page has it under For you only when one does. Example: "Sign in again to
+  LinkedIn".
 - A row's status alone is its state; its note is free text, never read for it (0.97.0). Example: `signed-in` with
   the note "Signed in by a login link (9 Dec)".
 - A site no job waits on keeps its last state, with the reason in its note: signed in, or not signed in. Never
   "unknown". Example: a site whose offer closed: `signed-in`, note "no open job: the offer closed".
-- Excluded employers have their own tab, one row each, rebuilt at every export from the person's decisions, findings
-  and tracker (`employerlib.excluded_list`): employer, Excluded or Withdrawn, why (category, by their decision or
-  their rules), what was found, the source, the jobs, since when. Example: "Acme · Defence industry, your rules ·
+- Excluded employers have their own part of the page, one row each, rebuilt at every export from the person's
+  decisions, findings and tracker (`employerlib.excluded_list`): employer, Excluded or Withdrawn, why
+  (category, by their decision or their rules), what was found, the source, the jobs, since when. Example: "Acme · Defence industry, your rules ·
   supplies drone parts to a national army (news, 2025) · Source".
-  The tab shows the person's own decisions, which can reveal their views: the dashboard is shared only with people
+  It shows the person's own decisions, which can reveal their views: the dashboard is shared only with people
   they choose, and Claude says so when they share it.
 - A job's own to-do items: `todo` in the tracker, written with `track.py todo <id> add <kind> "<text>"` and
   `todo <id> done <n>`, never by hand: `[{kind, text, where, link, due, since, session}]`. Kinds: `urgent`,
   `working`, `task`, `click`, `todo`, `waiting`; no kind, or an older "info", counts as `todo`.
-  - `waiting`: the next move is the employer's. Never in Do now; in Hiring steps as "waiting since <date>".
+  - `waiting`: the next move is the employer's. Never in Do now; in the job's steps as "Awaiting: ..., since <date>".
     Example: `track.py todo J1 add waiting "feedback on the take-home"`.
   - `working`: Claude is on it inside the main session; set when the work starts, removed when it is recorded. A
     piece in a sub-session is in the sessions record instead. Always Claude's: `track.py` stores it owner claude.
   - Every to-do names its owner: `owner=claude` for Claude's own work (search, a fit check, apply, prepare, mail, an
-    employer check), `owner=person` for what only the person does. The page lists them under For you and For
-    Claude. Example: `track.py todo J1 add todo "read the posting's saved text" owner=claude`.
+    employer check), `owner=person` for what only the person does. The page lists the person's under For you
+    and Claude's under More, Claude's next. Example: `track.py todo J1 add todo "read the posting's saved text" owner=claude`.
   - A to-do names its session by id (`session=<id>`), never by a title in its text: titles change. It is then on
     that session's row, not a row of its own (an urgent or past-due one stays).
   - A job that is sent or ends loses its to-dos: `track.py set` drops and prints them. A to-do for after the end
@@ -214,7 +238,7 @@ employers**, **Hiring steps** and **All applications**, under the total count an
   Example: `J7: pending -> no-answer (last word 2026-11-01)`.
 - A hiring step that is done: `track.py step <id> done <n> <date>` (n: its number, 1, 2, ...; a step that will not
   happen: `step <id> cancel <n>`), its result `waiting` (RULES/hiring-steps.md). It leaves Do now and the README's
-  next steps, and Hiring steps says Done. What is awaited next is a `waiting` to-do. Example: a take-home handed in
+  next steps, and the page's steps say Done. What is awaited next is a `waiting` to-do. Example: a take-home handed in
   on 13 Nov: `track.py step J1 done 2 2026-11-13`, then `track.py todo J1 add waiting "feedback on the take-home"`.
 - Sessions: `SESSIONS` (`sessions.py`) holds every open sub-session: its state (`you`, `ready`, `done`), what it
   waits on, its jobs (the one in hand first), a date, `tab` (it holds a filled form open in a browser tab) and

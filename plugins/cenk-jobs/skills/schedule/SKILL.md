@@ -42,6 +42,9 @@ Read `../../RULES.md` first.
   coordinator and its standing sessions do the work. A coordinator it cannot reach gets `handoffs/run-<date>.md` and the
   person a Questions page item (`run.py wake ... refused`), so no day is lost unseen.
 
+- Two machines (0.129.0): the weekday runs in the cloud, a weekly round on this computer for what needs the person's
+  Chrome: `../../references/pc-round.md`, "Setting it up on the computer, once".
+
 ## What each run does
 
 The task's session: `../../references/standing-sessions.md`, "The daily run", steps 1 to 3, then it ends. The
