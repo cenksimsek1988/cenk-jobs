@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: pip install -r requirements-dev.txt
-      - run: ruff check .
+      - run: ruff check . --exclude cenk-base
       - run: python -m pytest -n auto --durations=10
         env:
           CENK_BASE: ${{ github.workspace }}/cenk-base
