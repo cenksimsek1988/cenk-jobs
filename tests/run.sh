@@ -34247,8 +34247,8 @@ if (btn) {
 }
 // 0.86.0: No answer: its tile beside Waiting for a reply, its part of the bar in the seventh color, its chip, its pill.
 const tileRow = (html.match(/<section class="ja-tiles" aria-label="Headline counts">([\s\S]*?)<\/section>/) || [])[1] || ''
-out.push('tiles: ' + [...tileRow.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].slice(0, 3).map((m) => m[2] + '=' + m[1]).join(', '))
-data.index = { status: 'ok', data: ['Moving forward', 'Waiting for reply', 'No answer', 'Not sent', 'Rejected', 'Closed', 'Declined'].map((s, i) => ({ key: 'stage:' + s, group: 'stage', label: s, n: i + 1 })) }
+out.push('tiles: ' + [...tileRow.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].slice(0, 4).map((m) => m[2] + '=' + m[1]).join(', '))
+data.index = { status: 'ok', data: ['Moving forward', 'Waiting after a step', 'Waiting for reply', 'No answer', 'Not sent', 'Rejected', 'Closed', 'Declined'].map((s, i) => ({ key: 'stage:' + s, group: 'stage', label: s, n: i + 1 })) }
 const split = new El('div')
 if (draws.split) draws.split(split)
 out.push('bar: ' + split.querySelectorAll('.ja-seg').map((s) => s.className.split(' ')[1] + ' ' + s.title).join('; '))
@@ -34337,10 +34337,10 @@ div.ja-run
 -- clicked: true, shown, Hide the 3 problems
 -- redrawn: true, Hide the 3 problems
 -- clicked again: false, hidden, Show the 3 problems
-tiles: t-forward=Moving forward, t-waiting=Waiting for a reply, t-noanswer=No answer (2+ weeks)
-bar: s1 Moving forward: 1 (4%); s2 Waiting for reply: 2 (7%); s7 No answer: 3 (11%); s3 Not sent: 4 (14%); s4 Rejected: 5 (18%); s5 Closed: 6 (21%); s6 Declined: 7 (25%)
+tiles: t-forward=Moving forward, t-held=Waiting after a step, t-waiting=Waiting for a reply, t-noanswer=No answer (2+ weeks)
+bar: s1 Moving forward: 1 (3%); s8 Waiting after a step: 2 (6%); s2 Waiting for reply: 3 (8%); s7 No answer: 4 (11%); s3 Not sent: 5 (14%); s4 Rejected: 6 (17%); s5 Closed: 7 (19%); s6 Declined: 8 (22%)
 seg 7: light 1, dark 2, class 1
-chips: all, Moving forward, Waiting for reply, No answer, Not sent, Rejected, Closed, Declined
+chips: all, Moving forward, Waiting after a step, Waiting for reply, No answer, Not sent, Rejected, Closed, Declined
 pill: ja-pill muted No answer
 EOF
     check "0.86.0 page: the counts as cards in their order, a zero one greyed; the run's problems folded, by step, the fix in grey; No answer's tile, bar part, chip, pill" \
@@ -41788,7 +41788,8 @@ def taxonomy(home, env, base):
         if kind not in step_kinds:
             bad.append(f"no step of kind {kind}: {sorted(k or '' for k in step_kinds)}")
     stages = {r["label"] for r in data["index"] if r["group"] == "stage"}
-    for label in ("Moving forward", "Waiting for reply", "No answer", "Rejected", "Closed", "Declined", "Not sent"):
+    for label in ("Moving forward", "Waiting after a step", "Waiting for reply", "No answer", "Rejected", "Closed",
+                  "Declined", "Not sent"):
         if label not in stages:
             bad.append(f"no stage row {label}")
     statuses = {r["status"] for r in data["logins"]}
@@ -44628,6 +44629,18 @@ if CASE == "idle":  # F5
     said = x.idle_checks(apps, steps, day(0))
     done(len(said) == 1 and f"nothing since {day(-30)}: J5" in said[0], f"{said}")
 
+if CASE == "held":  # 0.128.0: a process with no next step is apart from one that has it
+    import export_dashboard as x
+    states = {"J1": ("upcoming", "", day(5)), "J2": ("done", day(-30), day(-30)), "J3": ("done", day(-3), day(-3)),
+              "J4": ("proposed", "", ""), "J5": ("not held", "", day(-2)), "J6": ("past", "", day(-9)),
+              "J7": ("done", "", "")}
+    apps = [{"id": j, "stage": "Moving forward"} for j in [*states, "J8", "J9"]] + [{"id": "J10", "stage": "Rejected"}]
+    steps = [{"app": j, "state": s, "done": d, "date": w, "also": ["J8"] if j == "J1" else []}
+             for j, (s, d, w) in states.items()]
+    x.split_forward(apps, steps, day(0))
+    held = [a["id"] for a in apps if a["stage"] == x.HELD]
+    done(held == ["J2", "J5", "J7", "J9"] and apps[-1]["stage"] == "Rejected", f"held: {held}")
+
 if CASE == "calendar":  # F6
     bad = []
     for answer in ([{"id": "e1", "start": {"dateTime": "tomorrow 10:00"}}],
@@ -44669,6 +44682,7 @@ check "0.101.0 G7: sessions.py order with no argument prints the order and keeps
 check "0.101.0 G7: applications.json keeps an employer named with \" - \" whole; a REDACT_FILE rule without spaces masks" g7 names
 check "0.101.0 G7: a REDACT_FILE not in UTF-8 is one line; a signed-in job is no \"no row\" line on top" g7 redact-cp1252
 check "0.101.0 G7: the idle check names a Moving forward job sent with no applied date" g7 idle
+check "0.128.0: a process with no step ahead and none held for a week is Waiting after a step" g7 held
 check "0.101.0 G7: a --calendar file with a bad start or a non-event item is one line, never a traceback" g7 calendar
 check "0.101.0 G7: an urgent to-do whose due passed ranks no session urgent; a dated to-do due tomorrow does" g7 urgent
 check "0.101.0 G7: records.py q steps lists coming and undated steps, not past ones" g7 steps

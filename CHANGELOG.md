@@ -6,6 +6,15 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.128.0] - 2026-12-28
+
+### Added
+- The dashboard's "Waiting after a step": a process whose last step is over a week old and that has no next one,
+  apart from "Moving forward", which now holds only the ones with a step ahead (coming, proposed, or past and not
+  marked) or one held in the last 7 days. A tile, a chip, a part of the bar and the pill; the records keep one stage,
+  `approved`. Example: a test sent on 22 Nov, no word since: Waiting after a step; a call agreed for 8 Jan: Moving
+  forward.
+
 ## [0.127.0] - 2026-12-28
 
 ### Added

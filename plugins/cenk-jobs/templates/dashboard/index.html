@@ -51,9 +51,9 @@
 #dash-root .ja-problems ul { margin: var(--cds-gap-xs) 0 0; padding-left: 1.2em; }
 #dash-root .ja-problems li { margin-top: var(--cds-gap-xs); }
 #dash-root .ja-fix { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
-#dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; --ja-seg-7: #6250d6; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; } }
-:root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; }
+#dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; --ja-seg-7: #6250d6; --ja-seg-8: #14a8a4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; --ja-seg-8: #15aaa8; } }
+:root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; --ja-seg-8: #15aaa8; }
 #dash-root .ja-split-total { font-family: var(--font-anthropic-sans); font-size: 3rem; font-weight: 600; line-height: 1; }
 #dash-root .ja-split { display: flex; gap: 2px; height: 28px; margin: var(--cds-gap-sm) 0; }
 #dash-root .ja-seg { flex: 1 1 0; min-width: 2px; border-radius: 4px; display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap; font-size: var(--cds-font-size-caption); font-weight: 600; }
@@ -62,7 +62,7 @@
 #dash-root .ja-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 #dash-root .s1 { background: var(--ja-seg-1); } #dash-root .s2 { background: var(--ja-seg-2); } #dash-root .s3 { background: var(--ja-seg-3); }
 #dash-root .s4 { background: var(--ja-seg-4); } #dash-root .s5 { background: var(--ja-seg-5); } #dash-root .s6 { background: var(--ja-seg-6); }
-#dash-root .s7 { background: var(--ja-seg-7); }
+#dash-root .s7 { background: var(--ja-seg-7); } #dash-root .s8 { background: var(--ja-seg-8); }
 </style>
 
 <div class="ja">
@@ -87,6 +87,7 @@
 
   <section class="ja-tiles" aria-label="Headline counts">
     <div class="ja-tile forward"><div class="ja-label">Moving forward</div><div class="ja-num" data-draw="t-forward" data-source="index" data-field="n" data-where="key=stage:Moving forward">—</div></div>
+    <div class="ja-tile"><div class="ja-label">Waiting after a step</div><div class="ja-num" data-draw="t-held" data-source="index" data-field="n" data-where="key=stage:Waiting after a step">—</div></div>
     <div class="ja-tile"><div class="ja-label">Waiting for a reply</div><div class="ja-num" data-draw="t-waiting" data-source="index" data-field="n" data-where="key=stage:Waiting for reply">—</div></div>
     <div class="ja-tile"><div class="ja-label">No answer (2+ weeks)</div><div class="ja-num" data-draw="t-noanswer" data-source="index" data-field="n" data-where="key=stage:No answer">—</div></div>
     <div class="ja-tile"><div class="ja-label">Not sent yet</div><div class="ja-num" data-draw="t-notsent" data-source="index" data-field="n" data-where="key=stage:Not sent">—</div></div>
@@ -209,6 +210,7 @@
     <div class="ja-tools">
       <button type="button" class="ja-chip ja-stage" data-stage="all" aria-pressed="true">All</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Moving forward" aria-pressed="false">Moving forward</button>
+      <button type="button" class="ja-chip ja-stage" data-stage="Waiting after a step" aria-pressed="false">Waiting after a step</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Waiting for reply" aria-pressed="false">Waiting for a reply</button>
       <button type="button" class="ja-chip ja-stage" data-stage="No answer" aria-pressed="false">No answer</button>
       <button type="button" class="ja-chip ja-stage" data-stage="Not sent" aria-pressed="false">Not sent</button>
@@ -395,7 +397,7 @@ const KIND = {urgent: 'Urgent', working: 'In progress', task: 'Task', click: 'Si
 const SESSION_GROUPS = [{name: 'Wait on you', state: 'you'}, {name: 'Work alone', state: 'ready'}, {name: 'Done', state: 'done'}];
 // Closed and Declined are over, like Rejected: muted, never the amber "needs action".
 // No answer (0.86.0) is a wait, not the amber "needs action": muted.
-const PILL = {'Moving forward': 'forward', 'Waiting for reply': '', 'No answer': 'muted', 'Not sent': 'notsent',
+const PILL = {'Moving forward': 'forward', 'Waiting after a step': '', 'Waiting for reply': '', 'No answer': 'muted', 'Not sent': 'notsent',
               'Rejected': 'rejected', 'Closed': 'muted', 'Declined': 'muted',
               connected: 'ok', 'signed-in': 'ok', 'needs-sign-up': 'warn', expired: 'warn', 'needs-sign-in': 'warn',
               'needs-reconnect': 'bad', blocked: 'bad', unknown: 'muted', 'not-signed-in': 'muted',
@@ -409,8 +411,8 @@ const LOGIN_LABEL = {'needs-sign-up': 'needs sign-up', expired: 'expired', 'need
                      'needs-reconnect': 'reconnect', blocked: 'blocked', 'signed-in': 'signed in', connected: 'connected',
                      unknown: 'not checked', 'not-signed-in': 'not signed in'};
 const loginGroup = (r) => (r.needs === 'yes' ? 'needs' : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
-const STAGE_ORDER = {'Moving forward': 0, 'Waiting for reply': 1, 'No answer': 2, 'Not sent': 3, 'Rejected': 4, 'Closed': 5,
-                     'Declined': 6};
+const STAGE_ORDER = {'Moving forward': 0, 'Waiting after a step': 1, 'Waiting for reply': 2, 'No answer': 3, 'Not sent': 4,
+                     'Rejected': 5, 'Closed': 6, 'Declined': 7};
 
 // A count card of the header (.ja-count) is greyed while its number is 0; the number still says 0. Setting a class
 // outside the drawing is allowed; a card moved or deleted is passed over.
@@ -434,7 +436,8 @@ const kindCount = (kind) => (el) => {
 [['h-urgent', 'urgent'], ['h-session', 'session'], ['h-working', 'working'], ['t-working', 'working'],
  ['h-click', 'click'], ['h-todo', 'todo'], ['h-info', 'info'], ['h-task', 'task'], ['t-task', 'task'],
  ['h-late', 'late'], ['h-queued', 'queued']].forEach(([name, kind]) => dash.draw(name, kindCount(kind)));
-[['t-forward', 'stage:Moving forward'], ['t-waiting', 'stage:Waiting for reply'], ['t-noanswer', 'stage:No answer'],
+[['t-forward', 'stage:Moving forward'], ['t-held', 'stage:Waiting after a step'],
+ ['t-waiting', 'stage:Waiting for reply'], ['t-noanswer', 'stage:No answer'],
  ['t-notsent', 'stage:Not sent'],
  ['t-rejected', 'stage:Rejected'], ['t-closed', 'stage:Closed'], ['t-declined', 'stage:Declined'],
  ['h-waiting', 'actions:waiting'], ['t-logins', 'logins:action']].forEach(([name, key]) => dash.draw(name, indexValue(key, 'n')));
@@ -523,8 +526,9 @@ dash.draw('h-questions', questionsLink('Questions waiting on you: ', 'open your 
 
 // One whole split into its outcomes: a tall segmented bar, parts side by side in a fixed order and fixed colors. No
 // answer (0.86.0) sits beside the wait it grew from, in the seventh color (the palette's violet, validated with its
-// neighbours in light and dark), so no other part changes color.
-const SPLIT = [['Moving forward', 1], ['Waiting for reply', 2], ['No answer', 7], ['Not sent', 3], ['Rejected', 4],
+// neighbours in light and dark), so no other part changes color. Waiting after a step (0.128.0): the eighth, validated
+// the same way; a process with no next step, apart from one that has it.
+const SPLIT = [['Moving forward', 1], ['Waiting after a step', 8], ['Waiting for reply', 2], ['No answer', 7], ['Not sent', 3], ['Rejected', 4],
                ['Closed', 5], ['Declined', 6]];
 const inkFor = (el) => {
   const [r, g, b] = (getComputedStyle(el).backgroundColor.match(/\d+/g) || [0, 0, 0]).map(Number)

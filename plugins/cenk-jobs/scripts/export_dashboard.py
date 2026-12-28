@@ -133,6 +133,8 @@ if __name__ == "__main__":
 # sent, never answered, its last word over 2 weeks old (trackerlib.no_answer; the stage no-answer in the records).
 STAGES = {"approved": "Moving forward", "pending": "Waiting for reply", "no-answer": "No answer",
           "rejected": "Rejected", "closed": "Closed", "declined": "Declined", "not-applied": "Not sent"}
+# A process with no next step (0.128.0): the page's own split of Moving forward, never a stage in the records.
+HELD = "Waiting after a step"
 FIELD = re.compile(r"^- \*\*(.+?):\*\*\s*(.*)$")
 STEP = re.compile(r"^\d+\.\s+\*\*(.+?)\*\*\s*-\s*(.+)$")
 # A markdown link; a target in <...> may hold spaces and parentheses (step folders such as "01 ... (45 min)").
@@ -573,15 +575,33 @@ def repeat_flags(jobs, pipeline, env=None):
     return {j["id"]: f"re-application of {first}" for first, j in repeat_pairs(jobs, pipeline, held)}
 
 
+def steps_of(app, steps):
+    """A job's steps; a shared process's steps are on the job that owns them: they count for every job of it."""
+    return [s for s in steps if s["app"] == app["id"] or app["id"] in (s.get("also") or [])]
+
+
+def split_forward(apps, steps, today):
+    """Moving forward keeps the processes with a step ahead of them: one coming, proposed or past and not marked, or
+    one held in the last IDLE_DAYS days. The others wait for the employer's word after a step: HELD (0.128.0; seen
+    28 Dec 2026: 8 "Moving forward", 2 of them with a next step). Example: a test sent on 22 Nov and nothing since
+    is HELD; a call agreed for 8 Jan is Moving forward."""
+    limit = (datetime.date.fromisoformat(today) - datetime.timedelta(days=IDLE_DAYS)).isoformat()
+    for a in apps:
+        if a["stage"] == STAGES["approved"] and not any(
+                s["state"] in ("upcoming", "proposed", "past")
+                or s["state"] == "done" and limit <= str(s["done"] or s["date"])[:10] <= today
+                for s in steps_of(a, steps)):
+            a["stage"] = HELD
+
+
 def idle_checks(apps, steps, today):
     """Moving forward with nothing done, coming or awaited for IDLE_DAYS days."""
     out = []
     limit = (datetime.date.fromisoformat(today) - datetime.timedelta(days=IDLE_DAYS)).isoformat()
     for a in apps:
-        if a["stage"] != "Moving forward":
+        if a["stage"] not in ("Moving forward", HELD):
             continue
-        # A shared process's steps are on the job that owns them: they count for every job of the process.
-        mine = [s for s in steps if s["app"] == a["id"] or a["id"] in (s.get("also") or [])]
+        mine = steps_of(a, steps)
         if any(s["state"] in ("upcoming", "proposed", "waiting") or s.get("awaits") for s in mine):
             continue
         # Only dates count: an overview's "undated" (sent with no applied date) sorts after every ISO date.
@@ -1291,6 +1311,7 @@ def build(env, now, calendar=None, log=False):
     if cold:
         checks.append(f"connectors not checked in this run: {', '.join(cold)} -> one cheap call each, then logins.py seen <id> ...")
     checks += session_checks(record, ranked, jobs, pipeline, today, now)
+    split_forward(apps, steps, today)
     checks += idle_checks(apps, steps, today)
     if calendar is not None:
         checks += calendar_checks(env, calendar, jobs, pipeline, today)
@@ -1313,7 +1334,7 @@ def build(env, now, calendar=None, log=False):
     # The page works each row's kind out again from its due date and the viewer's own day (a page opened on Monday
     # after a Friday export), and counts Do now from the rows; these counts are the export's, for a first paint.
     index = [{"key": f"stage:{s}", "group": "stage", "label": s, "n": sum(1 for a in apps if a["stage"] == s)}
-             for s in STAGES.values()]
+             for s in (STAGES["approved"], HELD, *list(STAGES.values())[1:])]
     index += [{"key": f"actions:{k}", "group": "actions", "label": k, "n": sum(1 for a in actions if a["kind"] == k)}
               for k in KINDS]
     index += [{"key": "actions:waiting", "group": "actions", "label": "waiting", "n": len(waits)},
