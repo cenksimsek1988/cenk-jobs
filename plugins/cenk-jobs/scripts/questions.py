@@ -413,9 +413,9 @@ class Round:
             value = {"answer": answer, "date": model.today(), "source": self.source,
                      "words": self.typed or answer, "question": question["text"]}  # fmt: skip
         try:
-            held = profilelib.get(key)
+            held = profilelib.get(key, env)
             if not (isinstance(held, dict) and isinstance(value, dict) and held.get("answer") == answer):
-                profilelib.set_value(key, value, held if self.replace else profilelib.ABSENT)
+                profilelib.set_value(key, value, held if self.replace else profilelib.ABSENT, env)
         except profilelib.ProfileError as fault:
             if fault.code != 3:
                 self.lists["ask the person"].append(f"{qid} ({key}): {fault}")

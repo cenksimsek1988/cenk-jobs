@@ -82,7 +82,7 @@ def pages(search, words):
         return [Page(f"{source}-{board}".lower(), address.format(board=urllib.parse.quote(board)))]
     found = {}
     for url, term in feed_addresses(search, address, board, words):
-        path = urllib.parse.unquote(url.split("/", 3)[3])
+        path = urllib.parse.unquote(url.split("/", 3)[3]).replace("+", " plus ").replace("#", " sharp ")
         page = Page(f"{source}-{slug(path)}", url, term)
         found.setdefault(page.key, page)
     return list(found.values())

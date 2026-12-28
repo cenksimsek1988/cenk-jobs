@@ -571,6 +571,14 @@ def read(search, words=("tech lead",), oldest="2000-01-01"):
     return sources.read(search, list(words), sources.Web(), oldest)
 
 
+def test_two_terms_that_differ_by_a_sign_are_two_pages(net):
+    net({})
+    import sources
+
+    pages = sources.pages({"source": "himalayas-search", "board": "Italy"}, ["c++ developer", "c# developer"])
+    assert [page.term for page in pages] == ["c++ developer", "c# developer"]
+
+
 def test_a_feed_is_read_on_while_its_postings_are_new(net):
     page = "https://himalayas.app/jobs/api/search?q=tech%20lead&country=Italy&sort=recent"
     new, old = (
