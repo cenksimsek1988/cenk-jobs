@@ -48,10 +48,10 @@ The main folder is the person's. `job-search.env` in it names the settings.
 1. `collect.py` asks each due search's source (`sources.py`) and gets `Posting` objects.
 2. `filters.py` runs its table of rules. A posting that passes becomes a job with the status `found`; the run's search file lists it.
 3. `screen.py start` takes that file. Its table `STAGES` is the whole flow; each stage plans tasks, waits for the answers, checks them against a schema and takes them into the records:
-   - `sift.py`: free rules, title gate, the cheap check, then the fit check. The model quotes what the ad asks and says whether the record holds it; a quote the ad does not contain is not believed. `grade.py` turns the gaps into high, normal, long-shot or weak, or ends the job.
+   - `sift.py`: free rules and the title gate, the texts nobody saved yet, the cheap check, then the fit check. The model quotes what the ad asks and says whether the record holds it; a quote the ad does not contain is not believed. `grade.py` turns the gaps into high, normal, long-shot or weak, or ends the job.
    - `offers.py`: the same offer as an earlier application ends here.
    - `vet.py`: an employer nobody checked gets a check; a finding that would exclude it gets a second one. `employers.py` works out the verdict.
-   - `prepare.py`: the employer's page and form, the answers, the letter, and a review of all of it.
+   - `prepare.py`: the employer's page and form, the answers, the letter with the story cards its ad names, and a review of all of it.
 4. The job is now `pending` with its prepared part. `track.py queue` lists it.
 5. The person says yes. `track.py brief` writes one file for the applier agent, which fills the form.
 6. `track.py sent` records it; mails add steps and an outcome through `track.py`; `dashboard.py render` shows it.

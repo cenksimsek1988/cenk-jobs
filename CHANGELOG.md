@@ -12,7 +12,9 @@ The refactor: the same daily run on a much smaller plugin. **The records change 
 `apply/ended.json` in version 3. An older plugin refuses them, and this one refuses version 2.
 
 ### Added
-- Story cards: one experience a file, with references to what proves it (`career.py stories`).
+- Story cards: one experience a file, with references to what proves it (`career.py stories`). A letter draws on the
+  ones its ad names; a card with `use: interview` stays out of letters.
+- `INTERVIEW_TRANSCRIPT`: whether the optional permission to transcribe an interview is answered yes.
 - `docs/architecture.md`, `docs/decisions.md`, `CONTRIBUTING.md` and a pull request template.
 - `track.py add` makes the job's id itself and refuses a link that is there already.
 
@@ -31,6 +33,7 @@ The refactor: the same daily run on a much smaller plugin. **The records change 
 - An employer whose check failed waits for the next run instead of going on unchecked.
 - A renamed job is still seen as the offer it was posted as, so nobody applies twice.
 - A run on another machine saves the person's profile too.
+- A `CHROME` that is not there is said, in place of another Chrome being used.
 
 ## [0.131.0] - 2026-12-29
 

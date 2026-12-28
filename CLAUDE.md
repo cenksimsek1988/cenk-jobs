@@ -45,6 +45,6 @@ claude plugin validate plugins/cenk-jobs
 ```
 
 - A change that users should get needs an entry in `CHANGELOG.md` and a new version in `plugins/cenk-jobs/.claude-plugin/plugin.json`: installs update only when the version changes.
-- After a change to `rules.py`, `grade.py` or `vectors.py`: `python evals/run.py`.
+- After a change to `rules.py` or `grade.py`: `python evals/run.py`; to `vectors.py`: `vectors.py bench` on a copy of real records.
 - A script run by hand gets `--env <a copy>`: `JOB_SEARCH_ENV` may name the real records.
 - After a change of what a record holds, say in the pull request how an older version reads it.
