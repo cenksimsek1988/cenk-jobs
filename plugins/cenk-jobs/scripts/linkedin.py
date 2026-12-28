@@ -59,24 +59,38 @@ def address(row, words):
     )
 
 
+def pages(rec, done=0):
+    """(the pages of today, the due searches that wait), the one read longest ago first. A page is {row, place,
+    address}, or {row, place, lookup} for a search whose place has no number yet. A held site has none."""
+    due = [row for row in searches.due(rec) if row.get("source") == "linkedin"]
+    due.sort(key=lambda row: str(row.get("last_checked") or ""))
+    left = max(PAGES - done, 0)
+    today = []
+    for row in due[:left]:
+        page = {"row": str(row["id"]), "place": " ".join(str(row.get("place") or "").split())}
+        if row.get("geo"):
+            page["address"] = address(row, searches.terms_of(rec, row))
+        else:
+            page["lookup"] = LOOKUP + urllib.parse.urlencode({"location": page["place"]})
+        today.append(page)
+    return today, due[left:]
+
+
 def plan(rec, folder, done):
     held = searches.holds(rec).get("linkedin")
     if held:
         return [
             f"LinkedIn is held since {held['since']}: {held['cause']}: read nothing until searches.py release linkedin"
         ]
-    due = [r for r in searches.due(rec) if r.get("source") == "linkedin"]
-    due.sort(key=lambda r: str(r.get("last_checked") or ""))  # the one read longest ago first
-    today, later = due[: max(PAGES - done, 0)], due[max(PAGES - done, 0) :]
+    today, later = pages(rec, done)
     lines = []
-    for row in today:
-        place = " ".join(str(row.get("place") or "").split())
-        if row.get("geo"):
-            words = searches.terms_of(rec, row)
-            file = slashed(os.path.join(folder, f"{row['id']}.hand.json"))
-            lines.append(f"{row['id']} | {row['site']} | {address(row, words)} | {file} | {place}")
+    for page in today:
+        if "address" in page:
+            site = searches.find(rec, page["row"])[0]["site"]
+            file = slashed(os.path.join(folder, f"{page['row']}.hand.json"))
+            lines.append(f"{page['row']} | {site} | {page['address']} | {file} | {page['place']}")
         else:
-            lines.append(f"{row['id']} | needs geo | {LOOKUP}{urllib.parse.urlencode({'location': place})} | {place}")
+            lines.append(f"{page['row']} | needs geo | {page['lookup']} | {page['place']}")
     if later:
         lines.append(f"stay due, {PAGES} pages a run: {', '.join(str(r['id']) for r in later)}")
     os.makedirs(folder, exist_ok=True)
@@ -130,38 +144,39 @@ class Chrome:
             return Answer([], "not read in the person's Chrome", "chrome")
         except (ValueError, KeyError, TypeError) as fault:
             return Answer([], f"its page cannot be read ({type(fault).__name__})", "fail")
-        shown, geo = str(page.get("place") or ""), str(page.get("geo") or "")
-        other = geo != str(row["geo"]) if geo and row.get("geo") else shown and not same_place(row.get("place"), shown)
-        if other:
-            return Answer([], f"the page showed another place, {shown[:40]!r}", "fail")
+        if not of_place(row, page):
+            return Answer([], f"the page showed another place, {str(page.get('place'))[:40]!r}", "fail")
         return Answer([of_card(row, card) for card in cards])
 
 
-def same_place(wanted, shown):
-    """Whether a page's place is the search's: "Rome, Lazio, Italy" for "Rome", never "Milan, Lombardy, Italy" for
-    "Italy"."""
-    asked = [places.english(p).strip() for p in places.terms(wanted)]
-    return not asked or places.english(shown.split(",")[0]).strip() in asked
+def of_place(row, page):
+    """Whether a page is of the search's place: by its number, else by its name. Example: "Rome, Lazio, Italy" is for
+    "Rome", "Milan, Lombardy, Italy" is not for "Italy"."""
+    if page.get("geo") and row.get("geo"):
+        return str(page["geo"]) == str(row["geo"])
+    shown = places.english(str(page.get("place") or "").split(",")[0]).strip()
+    wanted = [places.english(name).strip() for name in places.terms(row.get("place"))]
+    return not shown or not wanted or shown in wanted
 
 
 def of_card(row, card):
     """One card as a posting. A remote search returns office jobs too: a card that names no work mode is remote when its
     text says so, an office job when the text does not, and unclear with no text."""
     text, place = str(card.get("text") or ""), str(card.get("place") or "").strip()
-    says = {"remote": True, "hybrid": False, "on-site": False}.get(places.mode_key(place))
-    asks = says is None and row.get("mode") == "remote"
-    if asks and text:
-        says = bool(REMOTE.search(text)) or None
+    remote = {"remote": True, "hybrid": False, "on-site": False}.get(places.mode_key(place))
+    unclear = remote is None and row.get("mode") == "remote" and not text
+    if remote is None and row.get("mode") == "remote" and REMOTE.search(text):
+        remote = True
     return Posting(
-        CARD.fullmatch(" ".join(str(card["title"]).split()))[1],
-        *(
-            str(card.get("company") or "").strip(),
-            f"https://www.linkedin.com/jobs/view/{card['id']}/",
-            [place] if place else [],
-        ),
-        *(says, day(card.get("date")), text if len(text) >= MIN_TEXT else ""),
+        title=CARD.fullmatch(" ".join(str(card["title"]).split()))[1],
+        employer=str(card.get("company") or "").strip(),
+        url=f"https://www.linkedin.com/jobs/view/{card['id']}/",
+        places=[place] if place else [],
+        remote=remote,
+        date=day(card.get("date")),
+        text=text if len(text) >= MIN_TEXT else "",
         fit=card.get("fit") is True and bool(text),
-        unclear=asks and not text,
+        unclear=unclear,
     )
 
 

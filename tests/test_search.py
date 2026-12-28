@@ -474,6 +474,17 @@ def test_a_board_only_the_computer_can_read_whole_is_left_to_it_for_a_week(searc
 # --- the texts agents read ---
 
 
+def test_a_board_that_answers_something_else_leaves_the_text_to_chrome(home, net, monkeypatch, capsys):
+    link = "https://apply.workable.com/acme/j/ABCDEF1234"
+    net({"https://apply.workable.com/api/v3/accounts/acme/jobs/ABCDEF1234": "[]"})
+    import jsenv
+    import read_text
+
+    job = {"employer": "Acme", "title": "Tech Lead", "url": link}
+    assert read_text.read(jsenv.load(str(home / "job-search.env")), "J1", job) == ""
+    assert "not read (" in capsys.readouterr().out
+
+
 def test_the_texts_agents_read_are_taken(home, cli, job):
     folder = home / "texts"
     folder.mkdir()
@@ -502,6 +513,14 @@ def test_a_page_only_chrome_reads_is_named(home, cli):
 def test_a_board_has_one_search_however_it_is_written(cli):
     link = "https://boards.greenhouse.io/ACME/jobs/1234567"
     assert "reads that board already" in cli("searches.py", "add", "Acme", "engineer", f"link={link}", code=1)
+
+
+def test_a_search_gets_only_its_own_keys_and_one_with_a_mail_query_is_an_alert(cli, stored):
+    cli("searches.py", "add", "Acme", "engineer")
+    assert "it takes query=" in cli("searches.py", "set", "3", "link=https://acme.example", code=1)
+    assert not stored(3)["alert"]
+    cli("searches.py", "set", "3", "gmail=from:jobs@acme.example")
+    assert stored(3)["alert"] and "from:jobs@acme.example" in cli("mail.py", "query")
 
 
 def test_a_source_that_refuses_waits_for_the_person(cli, home, searches, collect):

@@ -12,6 +12,7 @@ folder. A Greenhouse posting's form is saved beside its text, <job id>.questions
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -64,12 +65,11 @@ class Gone(ValueError):
 
 
 def file_of(env, job_id):
-    folder = env.path("POSTINGS_DIR") if env.get("POSTINGS_DIR") else os.path.join(store.folder(env), "postings")
-    return os.path.join(folder, f"{job_id}.md")
+    return env.path("POSTINGS_DIR", f"{job_id}.md")
 
 
 def form_of(env, job_id):
-    return file_of(env, job_id)[:-3] + ".questions.json"
+    return env.path("POSTINGS_DIR", f"{job_id}.questions.json")
 
 
 def saved(env, job_id):
@@ -111,45 +111,48 @@ def by_script(link):
 def fetch(link):
     """(text, end day, form) of a posting's page: from the board's public API, else the page's own data for search
     engines, else its words. Gone when it is closed."""
-    host, parts = links.site(link), [p for p in urllib.parse.urlsplit(link).path.split("/") if p]
-    eu = ".eu" if ".eu." in host else ""
+    host, path = links.site(link), [part for part in urllib.parse.urlsplit(link).path.split("/") if part]
     try:
-        if "greenhouse.io" in host and "jobs" in parts[1:-1]:
-            at = parts.index("jobs", 1)
-            data = web.json_at(
-                f"https://boards-api{eu}.greenhouse.io/v1/boards/{parts[at - 1]}/jobs/{parts[at + 1]}?questions=true"
-            )
-            return sources.greenhouse(data, "").text, "", form(data)
-        if "lever.co" in host and len(parts) > 1:
-            return (
-                sources.lever(web.json_at(f"https://api{eu}.lever.co/v0/postings/{parts[0]}/{parts[1]}"), "").text,
-                "",
-                None,
-            )
-        if "ashbyhq.com" in host and len(parts) > 1:
-            board = web.json_at(sources.ADDRESS["ashby"].format(board=parts[0]))["jobs"]
-            return (
-                next((sources.ashby(j, "").text for j in board if j["id"] == parts[1]), "")
-                or closed("not on the board"),
-                "",
-                None,
-            )
-        if "smartrecruiters.com" in host and len(parts) > 1:
-            number = parts[1].split("-")[0]
-            data = web.json_at(f"https://api.smartrecruiters.com/v1/companies/{parts[0]}/postings/{number}")
-            return sources.smartrecruiters(data, "").text, "", None
-        if "workable.com" in host and "j" in parts[1:-1]:
-            data = web.json_at(
-                f"https://apply.workable.com/api/v3/accounts/{parts[0]}/jobs/{parts[parts.index('j') + 1]}"
-            )
-            return sources.text_of(*(data.get(k) for k in ("description", "requirements", "benefits"))), "", None
+        answer = from_board(host, path)
     except OSError as fault:
         if getattr(fault, "code", 0) == 404 and "workable" not in host:
             closed("the board answers 404")
         raise
+    return answer or from_page(link)
+
+
+def from_board(host, path):
+    """What a board's API says of one posting; None for a link that is no posting of a board read here. Example: the
+    path ["acme", "jobs", "12345"] of boards.greenhouse.io."""
+    eu = ".eu" if ".eu." in host else ""
+    if "greenhouse.io" in host and "jobs" in path[1:-1]:
+        at = path.index("jobs", 1)
+        board, number = path[at - 1], path[at + 1]
+        job = web.json_at(f"https://boards-api{eu}.greenhouse.io/v1/boards/{board}/jobs/{number}?questions=true")
+        return sources.greenhouse(job, "").text, "", form(job)
+    if "workable.com" in host and "j" in path[1:-1]:
+        job = web.json_at(f"https://apply.workable.com/api/v3/accounts/{path[0]}/jobs/{path[path.index('j') + 1]}")
+        return sources.text_of(job.get("description"), job.get("requirements"), job.get("benefits")), "", None
+    if len(path) < 2:
+        return None
+    if "lever.co" in host:
+        job = web.json_at(f"https://api{eu}.lever.co/v0/postings/{path[0]}/{path[1]}")
+        return sources.lever(job, "").text, "", None
+    if "ashbyhq.com" in host:  # it has no address for one posting
+        listed = web.json_at(sources.ADDRESS["ashby"].format(board=path[0]))["jobs"]
+        job = next((j for j in listed if j["id"] == path[1]), None)
+        return (sources.ashby(job, "").text if job else closed("not on the board")), "", None
+    if "smartrecruiters.com" in host:
+        number = path[1].split("-")[0]
+        job = web.json_at(f"https://api.smartrecruiters.com/v1/companies/{path[0]}/postings/{number}")
+        return sources.smartrecruiters(job, "").text, "", None
+    return None
+
+
+def from_page(link):
     page, landed = web.get(link)
     data = web.job_posting(page)
-    text = sources.text_of(sources.html.unescape(str(data.get("description") or "")))
+    text = sources.text_of(html.unescape(str(data.get("description") or "")))
     if not text:
         text = web.to_text(page)
         if moved(link, landed):
@@ -189,20 +192,30 @@ def form(data):
     for item in data.get("questions") or []:
         fields = [f for f in item.get("fields") or [] if f.get("type") != "input_hidden"]
         label = " ".join(str(item.get("label") or "").split())
-        kinds, name = {f.get("type") for f in fields}, str(fields[0].get("name") or "") if fields else ""
-        if (
-            name.startswith("cover_letter")
-            or kinds & {"input_file", "textarea"}
-            and re.search(r"(?i)\bcover[ -]?letter\b", label)
-        ):
+        if fields and is_letter(label, fields):
             letter = "yes"
         elif fields and label:
-            choice = fields[0].get("type") in ("multi_value_single_select", "multi_value_multi_select")
-            kind = "select" if choice else "free_text" if fields[0].get("type") == "textarea" else "fact"
-            upload = " (file upload)" if "input_file" in kinds and not name.startswith("resume") else ""
-            options = [str(v["label"]) for v in fields[0].get("values") or [] if v.get("label")] if choice else []
-            asked.append({"question": label + upload, "kind": kind, "options": options})
+            asked.append(question(label, fields))
     return {"open": "yes", "letter_field": letter, "questions": asked} if asked else None
+
+
+def is_letter(label, fields):
+    if str(fields[0].get("name")).startswith("cover_letter"):
+        return True
+    takes_text = any(f.get("type") in ("input_file", "textarea") for f in fields)
+    return takes_text and bool(re.search(r"(?i)\bcover[ -]?letter\b", label))
+
+
+def question(label, fields):
+    first = fields[0]
+    options = []
+    if first.get("type") in ("multi_value_single_select", "multi_value_multi_select"):
+        kind, options = "select", [str(v["label"]) for v in first.get("values") or [] if v.get("label")]
+    else:
+        kind = "free_text" if first.get("type") == "textarea" else "fact"
+    if any(f.get("type") == "input_file" for f in fields) and not str(first.get("name")).startswith("resume"):
+        label += " (file upload)"
+    return {"question": label, "kind": kind, "options": options}
 
 
 # --- the commands ---
@@ -217,7 +230,7 @@ def read(env, job_id, job, over=False):
             text, ends, asked = fetch(link)
         except Gone as fault:
             return f"closed: {fault}"
-        except (OSError, ValueError, KeyError, TypeError) as fault:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as fault:
             print(f"{job_id}: {link[:80]} not read ({web.why(fault)})")
             continue
         if asked:
@@ -234,7 +247,7 @@ def chrome_line(job_id, job, folder):
 
 
 def get(env, ids, over, folder):
-    """Reads the jobs' texts and records what the pages say. Returns the jobs with a text now."""
+    """Reads the jobs' texts and records what the pages say. folder: where an agent puts the ones left to Chrome."""
     said, chrome = {}, []
     held = store.read(env)  # the pages take minutes: the records are opened to write only afterwards
     for job_id in ids:
@@ -263,13 +276,9 @@ def over_now(rec, job_id, why):
 def missing(env, file):
     with open(file, encoding="utf-8-sig") as f:
         found = json.load(f)
-    rows = [j for c in found["companies"] for j in c["jobs"]]
-    get(
-        env,
-        [j["id"] for j in rows if not saved(env, j["id"])],
-        False,
-        os.path.join(os.path.dirname(os.path.abspath(file)), "texts"),
-    )
+    rows = [job for company in found["companies"] for job in company["jobs"]]
+    folder = os.path.join(os.path.dirname(os.path.abspath(file)), "texts")
+    get(env, [row["id"] for row in rows], False, folder)
     for row in rows:
         row.update(files(env, row["id"]))
     store.write_file(file, store.to_text(found))
@@ -297,15 +306,20 @@ def take(env, folder):
                 print(f"unread: {job_id} {' '.join(text.split())[:100]}")
                 count["unread"] += 1
             else:
-                own = re.search(r"(?m)^Apply: (https?://\S+)\s*$", text)
-                if own and job_id in rec.jobs and links.site(own[1]) != links.site(job["url"]):
-                    job["apply_url"] = own[1]
-                if job_id in rec.jobs and not job.get("ends") and ends_in(text):
-                    job["ends"] = ends_in(text)
-                count["saved"] += save(
-                    env, job_id, job["employer"], job["title"], job.get("apply_url") or job["url"], text
-                )
+                if job_id in rec.jobs:
+                    learned(job, text)
+                link = job.get("apply_url") or job["url"]
+                count["saved"] += save(env, job_id, job["employer"], job["title"], link, text)
     print("texts: " + ", ".join(f"{n} {k}" for k, n in count.items()))
+
+
+def learned(job, text):
+    """What an agent's text says of an open job besides the ad: the way to apply, and the last day."""
+    own = re.search(r"(?m)^Apply: (https?://\S+)\s*$", text)
+    if own and links.site(own[1]) != links.site(job["url"]):
+        job["apply_url"] = own[1]
+    if not job.get("ends") and ends_in(text):
+        job["ends"] = ends_in(text)
 
 
 def main(argv):
