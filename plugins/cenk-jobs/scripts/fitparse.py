@@ -9,6 +9,8 @@ company's age, never one); years as words ("triennale", "5 yillik", "5-jahrige",
 s or a version ("Java 17", "Microservices"); ambiguous domain words (data/skills.json "ambiguous": travel,
 education) never a domain alone. An ad with no heading: a line with a word of need is a row when short or naming a
 term.
+0.127.1: a line set as a heading (#, bold, a closing colon) that the table lacks ends the requirements when it opens
+the offer or the company ("Life at Acme"), and opens them when it asks ("What we are looking for in you").
 loose(): a line's technical-looking words no term covers, for fitscore's gate; the lexicon's "common" words never.
 
 python -I fitparse.py show <text file> [--title <job title>]
@@ -101,6 +103,34 @@ HEADS = [re.compile(_HEAD.format(*("|".join(kind) for kind in (_MUST, _NICE, _OT
 # bring"); with a colon, a short tail naming no term ("for this role:", but never "with Java:").
 TAIL = re.compile(r"^\s*(?:(?:and|&|und|e|ed|ve|/)\s*\S+(?:\s+\S+){0,2}"
                   r"|[-\u2013\u2014(]\s*\S+(?:\s+\S+){0,4}\s*\)?)\s*$")
+# A line set as a heading that the table lacks (0.127.1): "### ...", a line all in bold, a short one closed by a colon.
+MARKED = re.compile(r"^\s*(#{1,6})\s+\S|^\s*(?:\*\*|__)[^*_]{2,80}(?:\*\*|__)\s*:?\s*$|"
+                    r"^\s*[^\W\d_][^.!?]{1,60}:\s*$")
+# Its words, accents dropped: the offer, the company or the process (ends the section, whatever its rank); a plus; what
+# is asked (the section goes on). Any other ends a section opened by a heading of its rank or a lower one.
+ENDS = re.compile(
+    r"^\W*(?:why(?! is this role a good fit)|warum|perche|neden|our|unser\w*|how (?:we|you.ll work|to)|about|uber|"
+    r"life at|culture|process|apply|"
+    r"next steps?|what(?:.s| is| are)? (?:in it|on offer|in for you|awaits)|what success|what we offer|what you won.t|"
+    r"what (?:you.ll|you will|do you) (?:get|receive|enjoy|work)|what this role is not|you.ll (?:get|enjoy|receive)|"
+    r"we (?:guarantee|offer)|(?:additional|further|other|more|altre|weitere) inform\w*|in this role|"
+    r"in (?:your|the) first|dut(?:y|ies)|das bieten|learn more|(?:important )?notice|cookie|explore|find similar|"
+    r"start date)\b|\b(?:benefits?|perks|compensation|salary|process|privacy|disclaimer|sorumluluklar|"
+    r"not (?:be )?(?:ideal|for you)|skip this)\b")
+GOES_ON = re.compile(
+    r"\b(?:education|certificat\w*|competenc\w*|qualit(?:y|ies)|abilities|acumen|technical|toolkit|"
+    r"(?:tech|your) ?stack|(?:great|good|perfect) (?:fit|match)|thrive in|looking for|persona ideale|kompetenz\w*|"
+    r"mitbring\w*|bringst|languages?|ideal candidate|qualifications)\b|^\W*you\W*$")
+OPENS_MUST = re.compile(  # a heading that opens a must section
+    r"\b(?:looking for|be bringing|you(?:.ll)? bring|(?:great|good|perfect) (?:fit|match)|ideal candidate|"
+    r"persona ideale|qualifications|mitbring\w*|bringst)\b")
+HELPS = re.compile(
+    r"\b(?:nice[- ]to[- ]haves|added bonus|even better|additional skills|helpful|not (?:essential|required)|"
+    r"none of these are required|strong plus|(?:it.d|would) be (?:fantastic|a bonus)|we.d love it)\b|^advantageous")
+# A line that asks by its first words: read under a heading that ended a section too (0.127.1).
+OPENS = re.compile(r"^(?:(?:at least|minimum|over) )?\d+\s?\+? years|^(?:(?:strong|solid|proven|deep|good|excellent|"
+                   r"hands-on|practical) )*(?:experience|knowledge|understanding|proficien\w+|familiarity|expertise) "
+                   r"(?:with|in|of|building|using|leading|working)\b")
 BULLET = re.compile(r"^[\s>|]*(?:[^\w\s(\"'\[]{1,2}|\(?\d{1,2}[.)]|\(?[a-z][.)])\s+")
 # A word that makes a line a plus, not a must; a word of need or experience, which makes a line outside any section
 # a requirement.
@@ -241,14 +271,50 @@ def years(text):
     return int(word) if word.isdigit() else NUMBER[word]
 
 
+def rank(raw):
+    """How high a line set as a heading stands: 1 to 6 for its # signs, 7 in bold, 8 any other, 0 for no heading (one
+    that ends a sentence is none). Example: "## Perks" -> 2; "**Perks**" -> 7; "Perks:" -> 8; "- Java" -> 0."""
+    m = MARKED.match(raw)
+    if not m or raw.rstrip(" \t*_").endswith((".", ";", ",")):
+        return 0
+    return len(m.group(1)) if m.group(1) else 7 if raw.lstrip()[:2] in ("**", "__") else 8
+
+
+def after(flat, section, higher):
+    """The section after a line set as a heading that the table lacks (0.127.1); higher: it stands as high as the
+    heading that opened the section. Example, under a must one: "why you'll love it here" -> "off" (only a line that
+    opens by asking is read under it: OPENS); "soft skills" -> "must"; "an added bonus if you have" -> "nice".
+    Outside: "what we are looking for in you" -> "must"."""
+    if PLUS.search(flat) or HELPS.search(flat):
+        return "nice"
+    if ENDS.search(flat):
+        return "off" if section in ("must", "nice") else section
+    if section not in ("must", "nice"):
+        return "must" if OPENS_MUST.search(flat) else section
+    return section if not higher or GOES_ON.search(flat) or NEED.search(flat) or terms(flat) else "off"
+
+
 def items(text):
     """(section, line) of a posting's text: each line with its bullet dropped, under the last heading read (must,
-    nice, other; "" before any); a heading's own text after its colon is a line of its section."""
-    section, out = "", []
+    nice, other; "" before any, off after one that ended it); a heading's own text after its colon is a line of its
+    section. A line set as a heading that the table lacks can end, open or turn a section (after(), 0.127.1): before,
+    "Life at Acme" left its lunch and its insurance among the requirements. One the section goes on under is a line of
+    it only when it names a term or years ("Strong knowledge of core Java:"), never "Soft skills"."""
+    section, opened, out = "", 8, []
     for raw in cascade.plain(text).splitlines():
         line = BULLET.sub("", raw).strip(" \t*_#>|")
         if not line:
             continue
+        flat = jsenv.plain(line)
+        if heading(flat):
+            opened = rank(raw) or 8
+        elif rank(raw):
+            now = after(flat, section, rank(raw) <= opened)
+            if now != section:
+                section, opened = now, rank(raw)
+                continue
+            if section and not (terms(line) or years(line)):
+                continue
         parts = SENTENCE.split(line) if len(line) > LONG else [line]
         if len(parts) > 1:  # a paragraph: a line a sentence, each read alone
             for part in parts:
@@ -333,6 +399,8 @@ def parse(text, title=""):
         # A line asking years outside a must or nice section: a row with a need word or a term only; "Acme has been
         # developing software for over 20 years" is the company's age, never a row (0.119.0).
         work = bool(years(line)) and bool(NEED.search(flat) or terms(line))
+        if section == "off":
+            work = bool(OPENS.match(flat))
         if headed and section not in ("must", "nice") and not work:
             continue
         if not headed and not (work or NEED.search(flat) and (len(flat) <= NEED_CHARS or terms(line))

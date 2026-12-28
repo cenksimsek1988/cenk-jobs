@@ -47059,6 +47059,8 @@ for l1190 in old new; do
 done
 check "0.119.0 naming: a years line under an other heading needs a need word or a term; no alias on unrelated words" \
     evals naming old
+check "0.127.1 headings: one the table lacks ends the requirements (the offer), turns them nice or opens them" \
+    evals headings old
 check "0.119.0 lexicon: each covers names a term; ambiguous is a list of words" "$PY" -I -c '
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))

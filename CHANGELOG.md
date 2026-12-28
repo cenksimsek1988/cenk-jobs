@@ -41,6 +41,15 @@ status colours, two charts drawn in CSS, no library. Before: count cards nobody 
   marked) or one held in the last 7 days. The records keep one stage, `approved`. Example: a
   test sent on 22 Nov, no word since: Waiting after a step; a call agreed for 8 Jan: Moving forward.
 
+## [0.127.1] - 2026-12-28
+
+### Fixed
+- `fitparse.py` read an ad's offer as requirements when its heading was one the table lacks ("Life at Acme": private
+  health insurance, a lunch budget), so `fitscore.py` and the vector gate on the ads counted them as gaps. A line set
+  as a heading (`#`, bold, a closing colon) now ends the requirements when it opens the offer, the company or the
+  process, goes on for a skill ("Soft skills"), turns them nice ("An added bonus if you have") and opens them when it
+  asks ("What we are looking for in you").
+
 ## [0.127.0] - 2026-12-28
 
 ### Added
