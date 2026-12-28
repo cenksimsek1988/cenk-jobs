@@ -116,7 +116,12 @@ CAREER = {
         "pay": {"private": True, "rule": "at least 60000 EUR gross a year"},
         "employer_rules": [{"id": "ARMS", "date": "2026-11-01", "text": "No arms makers"}],
     },
-    "form_answers": {"notice_period": "Two weeks", "start_date": {"answer": "2027-01-10", "status": "pending"}},
+    "cv_rules": [{"kind": "must_not", "text": "Never name the raise to 60000 EUR"}],
+    "form_answers": {
+        "notice_period": "Two weeks",
+        "pay_expectation": "60000 EUR gross",
+        "start_date": {"answer": "2027-01-10", "status": "pending"},
+    },
     "decisions": [{"id": "D1", "date": "2026-11-02", "text": "Initech stays allowed", "scope": "employer"}],
     "learnings": [{"date": "2026-11-05", "source": "chat", "fact": "Ran the Kafka on-call rota for two years"}],
     "never_claim": ["AWS certification"],

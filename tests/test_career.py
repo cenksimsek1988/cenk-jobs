@@ -88,6 +88,7 @@ def test_each_part_holds_what_its_agent_works_with(cli):
 def test_what_was_learned_is_found_by_a_word_and_never_whole_in_a_part(cli):
     assert "on-call rota" not in cli("career.py", "part", "letter") + cli("career.py", "part", "review")
     assert "on-call rota" in cli("career.py", "find", "terraform, KAFKA")
+    assert "names none" in cli("career.py", "find", "3f2a9bc")
 
 
 # --- one value ---
