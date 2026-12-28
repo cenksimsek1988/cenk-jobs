@@ -10,7 +10,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13"]
-        base: [2b69f9d2a302d5ec25f6f0b241ba8f66f1994f68]  # the commit cloud/start.sh falls back to
+        base: [64eb0baa09dcbe764aa8d5cc1b8cc598346518ac]  # the commit cloud/start.sh falls back to
         include:
           - {os: ubuntu-latest, python: "3.13", base: stable}
     runs-on: ${{ matrix.os }}

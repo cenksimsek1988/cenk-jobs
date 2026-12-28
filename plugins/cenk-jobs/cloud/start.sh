@@ -30,7 +30,7 @@ if [ ! -f "$B/lib/profile.py" ]; then
     # "stable" is the newest cenk-base this plugin's tests passed with. One that does not fit all the same, or cannot be
     # fetched, stops no run: then the commit below, known to fit.
     B=$W/cenk-base
-    for ref in stable 2b69f9d2a302d5ec25f6f0b241ba8f66f1994f68; do
+    for ref in stable 64eb0baa09dcbe764aa8d5cc1b8cc598346518ac; do
         rm -rf "$B"
         if ! { git init -q "$B" && git -C "$B" fetch -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$ref" &&
             git -C "$B" checkout -q FETCH_HEAD; } 2>/dev/null; then why="cannot be fetched"
