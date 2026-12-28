@@ -1,30 +1,10 @@
-"""The fit check, cheapest first (0.89.0): the stages a found posting passes, and one funnel row a stage.
+"""What the search reads of a posting without a model: the plugin's own title rule (discipline_out), an ad's
+requirement and location lines, its end date (JSON-LD or text), and the funnel rows of its stages in the usage log.
 
-a        the employer verdict: an employer the records exclude (employerlib.check_view, as employer.py check reads it)
-b        the place: the source's places first, then the posting's own text (its location lines, its remote mode)
-c        the title: the person's title rules (SEARCH_RULES), then the plugin's own rule: a non-software engineering
-         discipline is a no for a software profile (discipline_out, software_profile)
-b-model  b's unclear places, and c-model every title: one Haiku call per SIFT_BATCH postings (cenk-jobs:sifter;
-         SIFT_BATCH and REQ_BATCH are workflows/screen-and-prepare.js's)
-d        the requirements: the posting's requirement lines (requirement_lines), REQ_BATCH a call, Sonnet at low
-         effort (cenk-jobs:requirements), against a short form of the fit record (fit_short)
-e        the full fit check (FIT_MODEL, cenk-jobs:fitter), at most MAX_NEW_PER_RUN a run, the best by d first (no gap,
-         then newest); the rest wait for the next run, with their b-model, c-model and d answers (track.py sync
-         stores them on the job, stage_answers; the next run asks neither again for FIT_CACHE_DAYS days)
-a, b and c run in collect_postings.py, the model stages in workflows/screen-and-prepare.js. Between c and b-model,
-with FITSCORE_GATE=on (0.119.2), the fitscore gate (workflow_args.py gate, no token): a posting fitscore.py puts in
-skip, every must row named, goes to no model stage, a drop of stage gate. A link the person sent
-(found_by person, PERSON) skips b, c, b-model, c-model and d, the search's offer check and the employer's
-application limit; an employer the records exclude (a) still keeps it out, with one line. A LinkedIn reader's fit
-(collect_postings.READER_FIT, 0.97.0) skips only c and c-model: its answers carry reader_fit while it waits. A library:
-collect_postings.py, workflow_args.py, track.py, variants.py and run.py read it.
-A stage's row in the usage log (log_stage), only while a run is open: {"time", "event": "cascade", "run": <its start>,
-"stage", "in", "out", "dropped": {reason: n}, "examples": [{"id", "title", "reason"}] (three, the commonest reason
-first), "tokens": W of the stage's agents, as token_report.py weighs them}. b-model and c-model share one call: the
-b-model row holds its tokens. Example: {"stage": "b", "in": 190, "out": 120, "dropped": {"location": 70}}. A stage a
-to d (PROBLEM_STAGES; e's drops are its grades) that drops more than SHARE of more than MANY postings for one reason is
-one problem row of the run (step cascade).
-The run report's line (line): "cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6 (2 high)".
+a  the employers the records exclude
+b  the place: the source's places first, then the posting's own text
+c  the title: the person's title rules, then discipline_out for a software profile
+A library of collect_postings.py, fetch_jd.py, offers.py and searchterms.py; screen.py does what comes after.
 """
 import datetime
 import html
@@ -36,13 +16,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-STAGES = ("a", "b", "c", "b-model", "c-model", "d", "e")
-# The agent kind whose transcripts give a model stage's tokens (token_report.py reads them by kind).
-KINDS = {"b-model": "cenk-jobs:sifter", "d": "cenk-jobs:requirements", "e": "cenk-jobs:fitter"}
+STAGES = ("a", "b", "c")
 PERSON = "person"  # found_by of a link the person sent (track.py add ... found_by=person)
 REQ_CHARS = 1500
 SHARE, MANY = 0.8, 50
-PROBLEM_STAGES = STAGES[:-1]  # a to d: e drops by grade, where most skipped is an ordinary run
 EXAMPLES = 3
 
 # --- c: the plugin's title rule (lesson 277) -------------------------------------------------------------------------
@@ -63,25 +40,10 @@ def discipline_out(title):
 
 
 def software_profile(env, fit=None):
-    """True for a software profile: the fit settings name work languages (work_languages), or the master record's
-    skills hold a programming language (choices.LANGUAGES). Else the discipline rule is off. A fit settings file that
-    cannot be read ends in its one line (choices.fit_settings)."""
-    import choices
-    fit = choices.fit_settings(env) if fit is None else fit
-    if fit.get("work_languages"):
-        return True
-    skills = json.dumps((master(env) or {}).get("skills") or [], ensure_ascii=False)
-    patterns = fit.get("languages") or choices.LANGUAGES
-    return any(re.search(p, skills, re.I if "i" in f else 0) for p, f in patterns.values())
+    """Whether the person's work is software: their fit settings name a language they work in."""
+    import grade
 
-
-def master(env):
-    """The master record (MASTER_RECORD), or None when there is none or it cannot be read."""
-    import recordlib
-    try:
-        return recordlib.load(env, "career")[0]
-    except (OSError, ValueError, SystemExit):
-        return None
+    return bool(grade.work_languages(env))
 
 
 # --- d: the requirement lines -----------------------------------------------------------------------------------------
@@ -240,46 +202,7 @@ def term_of(title, words):
     return next((w for w in words if title_has(title or "", [w])), "")
 
 
-# --- the model stages' drops, as track.py sync records them -----------------------------------------------------------
-def result_part(result):
-    """The cascade part of a workflow's result, in either form (the list of employers ending with its counts, counts:
-    true; the counts of a --script run; either inside {"result": ...}), else {}."""
-    result = result.get("result", result) if isinstance(result, dict) else result
-    if isinstance(result, list):
-        result = next((r for r in result if isinstance(r, dict) and r.get("counts") is True), {})
-    part = result.get("cascade") if isinstance(result, dict) else None
-    return part if isinstance(part, dict) else {}
-
-
-CHECKS = {"b-model": ("outside your places", "place check"), "c-model": ("not a role you seek", "title check"),
-          "d": ("a requirement you do not meet", "requirements check"), "gate": ("a skip", "fitscore gate")}
-
-
-# The reason of a stage gate drop (workflow_args.py): its check's name.
-GATES = ("fitscore gate", "ad stop", "vector gate")
-
-
-def dropped_of(part):
-    """{job id: the skip's sentence} of the drops the workflow returns (its cascade part's drops: {id: {stage, reason,
-    why}}), exactly those: nothing is worked out again. Example: {"P1": "a hard gap: domain: load calculations
-    (requirements check)"}. The fitscore gate's (stage gate, 0.119.2; workflow_args.py gate) names no kind: its why
-    holds the skip's reason and gaps. Example: "a hard gap: stack: swift, ios (fitscore gate)". The vector gate's
-    (0.125.0) the same: "a hard gap: lines like ones you lack: Production Terraform (vector gate)", and an ad stop's
-    (0.126.0): "a hard gap: the pay it states is far under yours (ad stop)"."""
-    out = {}
-    drops = part.get("drops") if isinstance(part, dict) else None
-    for job_id, d in (drops if isinstance(drops, dict) else {}).items():
-        if not isinstance(d, dict) or d.get("stage") not in CHECKS:
-            continue
-        default, check = CHECKS[d["stage"]]
-        if d["stage"] == "gate" and d.get("reason") in GATES:
-            check = d["reason"]
-        why = " ".join(str(d.get("why") or default).split())[:120]
-        kind = "" if d["stage"] == "gate" else f"{str(d.get('reason') or 'hard')[:40]}: "
-        out[str(job_id)] = f"a hard gap: {kind}{why} ({check})"
-    return out
-
-
+# --- which kind of gap a requirements check named ---
 DROP_KIND = re.compile(r"(?:fit:\s*)?a hard gap: ([a-z][a-z_-]*): ")
 
 
@@ -289,55 +212,6 @@ def drop_kind(note):
     "domain"."""
     m = DROP_KIND.match(str(note or "").strip())
     return m.group(1) if m and m.group(1) not in ("place", "title", "hard") else ""
-
-
-def answers_of(part, today):
-    """{job id: stage_answers} of the postings that wait (the cascade part's answers): {date, gaps?, must_haves?,
-    reader_fit?}, the date the answer's own (a reused one) else today. Example: {"P2": {"date": "2026-12-01", "gaps":
-    [], "must_haves": ["Go"]}}."""
-    out = {}
-    answers = part.get("answers") if isinstance(part, dict) else None
-    for job_id, a in (answers if isinstance(answers, dict) else {}).items():
-        if not isinstance(a, dict):
-            continue
-        date = a.get("date") if isinstance(a.get("date"), str) and len(a["date"]) == 10 else ""
-        try:
-            date = datetime.date.fromisoformat(date).isoformat() if date else today
-        except ValueError:
-            date = today
-        row = {"date": date}
-        if isinstance(a.get("gaps"), list):
-            row["gaps"] = [g for g in a["gaps"] if isinstance(g, dict)]
-            row["must_haves"] = [str(m) for m in a.get("must_haves") or [] if m]
-        if a.get("reader_fit") is True:  # 0.97.0: a reader's fit keeps passing the title rules while it waits
-            row["reader_fit"] = True
-        out[str(job_id)] = row
-    return out
-
-
-# --- the short form of the fit record (stage d) -----------------------------------------------------------------------
-def fit_short(env, fit=None):
-    """What stage d checks requirements against: the work languages (the fit settings', else the languages the
-    master record's skills name), the level (preferences.level), the first year of work (the experience's earliest
-    year), the spoken languages (languages) and the must-haves (preferences.must_haves, else the fit settings').
-    A part with no value is left out. Example: {"work_languages": ["Rust", "Go"], "since": 2014, "languages":
-    ["English"]}."""
-    import choices
-    fit = choices.fit_settings(env) if fit is None else fit
-    record = master(env) or {}
-    skills = json.dumps(record.get("skills") or [], ensure_ascii=False)
-    work = list(fit.get("work_languages") or []) or [
-        name for name, (p, f) in (fit.get("languages") or choices.LANGUAGES).items()
-        if re.search(p, skills, re.I if "i" in f else 0)]
-    prefs = record.get("preferences") if isinstance(record.get("preferences"), dict) else {}
-    years = [y for job in record.get("experience") or [] if isinstance(job, dict)
-             for b in job.get("bullets") or [] if isinstance(b, dict)
-             for y in b.get("years") or [] if isinstance(y, int)]
-    spoken = [x.get("language") if isinstance(x, dict) else x for x in record.get("languages") or []]
-    out = {"work_languages": work, "level": prefs.get("level"), "since": min(years) if years else None,
-           "languages": [str(x) for x in spoken if x],
-           "must_haves": prefs.get("must_haves") or fit.get("must_haves") or []}
-    return {k: v for k, v in out.items() if v}
 
 
 # --- the funnel rows --------------------------------------------------------------------------------------------------
@@ -353,9 +227,8 @@ def tally(drops):
 
 def stage_row(stage, n_in, counts, samples, tokens=None, more=None, waits=0):
     """A stage's row (without time, run and session): in, out (in less the drops and waits), dropped by reason, three
-    examples from the commonest reason first, tokens where a model ran, more (e: high, waiting, of the postings after
-    its in; d: reused) and waiting: waits, the postings of its in that wait for the next run, none dropped (c: a
-    LinkedIn remote posting with no text saved)."""
+    examples from the commonest reason first, tokens where a model ran, more, and waiting: waits, the postings that wait
+    for the next run, none dropped (c: a LinkedIn remote posting with no text saved)."""
     examples = []
     for reason in sorted(counts, key=lambda r: (-counts[r], r)):
         for job_id, title in samples.get(reason, []):
@@ -373,7 +246,7 @@ def stage_row(stage, n_in, counts, samples, tokens=None, more=None, waits=0):
 
 def log_stage(env, stage, n_in, counts, samples, tokens=None, more=None, waits=0):
     """The stage's row in the usage log, only while a run is open (once a stage a run: a second is not written), and
-    the problem row of a stage a to d that drops more than SHARE of more than MANY postings for one reason. Returns
+    the problem row of a stage that drops more than SHARE of more than MANY postings for one reason. Returns
     the row, or None when no run is open or the stage has its row already."""
     import runlog
     rows = runlog.rows(env)
@@ -386,7 +259,7 @@ def log_stage(env, stage, n_in, counts, samples, tokens=None, more=None, waits=0
         row["session"] = start["session"]
     runlog.append(env, row)
     top = max(counts, key=lambda r: (counts[r], r), default="")
-    if stage in PROBLEM_STAGES and n_in > MANY and top and counts[top] > SHARE * n_in:
+    if n_in > MANY and top and counts[top] > SHARE * n_in:
         shown = "; ".join(f"{i} {t[:40]}" for i, t in samples.get(top, [])[:EXAMPLES])
         runlog.note(env, "cascade", f"stage {stage} dropped {counts[top]} of {n_in} for one reason: {top} "
                       f"(examples: {shown})", f"check the {stage} rule's reason on these examples",
@@ -405,23 +278,14 @@ def stage_rows(rows, run_start):
 
 def line(by_stage):
     """The run report's line of {stage: row}, the stages in order, those with a row only; "" with none. Example:
-    "cascade: a 412>190 | b 190>120 | c 120>45 | d 45>18 | e 18>6 (2 high)"."""
+    "cascade: a 412>190 | b 190>120 | c 120>45"."""
     parts = []
     for stage in STAGES:
         r = by_stage.get(stage)
         if not r:
             continue
         part = f"{stage} {r.get('in', 0)}>{r.get('out', 0)}"
-        if stage == "e":
-            extra = [f"{r.get('high', 0)} high"] + ([f"{r['waiting']} wait"] if r.get("waiting") else [])
-            part += f" ({'; '.join(extra)})"
-        elif r.get("waiting"):
+        if r.get("waiting"):
             part += f" ({r['waiting']} wait)"
         parts.append(part)
     return "cascade: " + " | ".join(parts) if parts else ""
-
-
-def run_line(env, run_start):
-    """line() of the run started at run_start, from the usage log."""
-    import runlog
-    return line(stage_rows(runlog.rows(env), run_start))
