@@ -1419,9 +1419,9 @@ elif cmd == "sites" and "--add" in args:
                  "terms --all --generate names what it read); set ROLE_TERMS in job-search.env first")
     jobs = jobstore.open(env).jobs("all")
     have = {(r.get("source"), r.get("board", "").lower()) for r in rows}
-    added, excluded = [], {}
-    import employerlib as el
-    rule_set = el.rules(env)
+    import employers
+    import store
+    added, book = [], employers.of(store.read(env))
     for j in jobs:
         hit = board_of(j.get("apply_url") or j.get("url") or "") or board_of(j.get("url") or "")
         if hit and (hit[0], hit[1].lower()) in have:
@@ -1429,9 +1429,7 @@ elif cmd == "sites" and "--add" in args:
         if not hit or (hit[0], hit[1].lower()) in have:
             continue
         name = j.get("company", "")
-        if name and name not in excluded:
-            excluded[name] = el.check_view(env, name, rule_set)["verdict"] == "exclude"
-        if j.get("status") == "excluded" or excluded.get(name):
+        if j.get("status") == "excluded" or name and book.excluded(name):
             continue  # an employer the person's rules exclude gets no search
         have.add((hit[0], hit[1].lower()))
         next_id = max([r["id"] for r in rows], default=0) + 1

@@ -177,7 +177,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cascade  # noqa: E402
 import choices  # noqa: E402
-import employerlib as el  # noqa: E402
+import employers  # noqa: E402
 import jobs  # noqa: E402
 import jobstore  # noqa: E402
 import model  # noqa: E402
@@ -187,7 +187,7 @@ import offers  # noqa: E402
 import reposts  # noqa: E402
 import searchterms  # noqa: E402
 from searchterms import TitleRule, rule_text  # noqa: E402  (0.101.0: one reader of a title rule)
-from trackerlib import country_named, flat_jobs, mode_key, pay_for, pay_table, place_has, terms  # noqa: E402
+from trackerlib import country_named, mode_key, pay_for, pay_table, place_has, terms  # noqa: E402
 from trackerlib import scope_in, search_scope  # noqa: E402  (0.118.0: the scope in force on a day)
 from trackerlib import scope_of  # noqa: E402,F401  (unused here: tests/run.sh's 0.38 scope check calls it here)
 from trackerlib import title_has  # noqa: E402
@@ -1783,24 +1783,10 @@ def new_job_id(url, taken):
 
 
 def excluded_employers(postings):
-    """Stage a (0.89.0): {posting id: note} of the postings whose employer the records exclude, by employer.py
-    check's rule (employerlib.check_view, its note el.exclusion_note): read only, nothing recorded here. A records
-    file that cannot be read turns this stage off for the run, with one line. Example: {"P1": "employer excluded:
-    Defence"}."""
-    out, notes = {}, {}
-    try:
-        rule_set, employers = el.check_inputs(ENV)  # employer.py check's own inputs, by one call
-        for p in postings:
-            name = p.get("company") or ""
-            if name and name not in notes:
-                view = el.check_view(ENV, name, rule_set, employers=employers)
-                notes[name] = el.exclusion_note(view, rule_set) if view["verdict"] == "exclude" else ""
-            if notes.get(name):
-                out[p["id"]] = notes[name]
-    except SystemExit as problem:
-        print(f"the employer filter is off this run: {problem}")
-        return {}
-    return out
+    """{posting id: note} of the postings whose employer the records exclude. Example: {"P1": "employer excluded:
+    Defence industry"}."""
+    book = employers.of(store.read(ENV))
+    return {p["id"]: book.exclusion_note(p["company"]) for p in postings if p.get("company") and book.excluded(p["company"])}
 
 
 def stored_answers(job):
@@ -2259,7 +2245,7 @@ def collect():
         postings = postings_dir(ENV)
         cheap = lambda: [p for p in new + backlog if p["id"] not in left and not p.get("person")]  # noqa: E731
         # Stage a (0.89.0): an employer the records exclude, before the run's limit; read only, as employer.py check
-        # reads it (employerlib.check_view): employer.py check --file --record goes on for the rest.
+        # reads it (employers.py): employer.py check --file --record goes on for the rest.
         # The person's own link too: an excluded employer keeps it out, with its line in the run's report.
         sent = [p for p in new + backlog if p.get("person") and p["id"] not in left]
         excluded = excluded_employers(cheap() + sent)
@@ -2303,11 +2289,10 @@ def collect():
                     print(f"applied to before: {p['id']} | {p['company']} | {p['title']} | {why}")
         # An employer's own application limit, once its sent jobs reach it (employer.py limit; 0.51.0). flat_jobs of
         # the store's tracker is st.jobs(); a 0.51.0 check reads this line.
-        reached = el.at_limit(ENV, flat_jobs(jobstore.open(ENV).tracker(scope="all"))) if ENV.get("EMPLOYER_CHECKS") \
-            else {}
-        if reached:
-            left.update({p["id"]: el.limit_hit(p["company"], reached) for p in new + backlog
-                         if p["id"] not in left and not p.get("person") and el.limit_hit(p["company"], reached)})
+        limits = employers.of(store.read(ENV))
+        for p in new + backlog:
+            if p["id"] not in left and not p.get("person") and limits.full(p["company"]):
+                left[p["id"]] = limits.full(p["company"])
         for p in new + backlog if listing else []:
             if p["id"] in left:
                 print(f"left out: {p['id']} | {p['company']} | {p['title']} | {left[p['id']]}")

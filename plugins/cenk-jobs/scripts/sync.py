@@ -12,11 +12,12 @@ import sys
 
 import cascade
 import choices
-import employerlib as el
+import employers
 import jobs
 import jsenv
 import links
 import model
+import names
 import offers
 import places
 import questions
@@ -87,56 +88,48 @@ def by_employer(done, *prefixes):
 # --- the employers ---
 
 
-def judge(rec, name, got, order):
-    """What a run found out about one employer, into the employer records. True when a full check was completed."""
-    env, rules = rec.env, el.rules(rec.env)
-    own = {c["category"]: c for c in got.get("excl-own:", {}).get("checks") or [] if c.get("own_level") in el.OWN_LEVELS}
+def judge(book, name, got, order):
+    """What a run found out about one employer, into its record. True when a full check was completed."""
+    own = {c["category"]: c for c in got.get("excl-own:", {}).get("checks") or []}
     best = next((got[p] for p in CHECKS if p in got), None)
-    if best is None:  # its findings are on record: only the second look at them ran
-        known = el.lookup(env, name)
-        for category, check in own.items():
-            if el.second_check_due(rules, category, known.get(category) or {}):
-                el.set_own(env, name, category, check["own_level"], check.get("why", ""))
-        el.record(env, name, verdict=el.decide(env, name, el.lookup(env, name))[0])
+    if best:
+        found = {}
+        for prefix in reversed(CHECKS[1:3]):  # the first check, then the second; the deciding one over both
+            found.update({c["category"]: c for c in got.get(prefix, {}).get("checks") or []})
+        found.update({c["category"]: c for c in best.get("checks") or []})
+        quick = not any(p in got for p in CHECKS[:3])
+        keys = ("status", "level", "fact", "source_url")
+        book.record(name, {c: {**{k: check.get(k) for k in keys}, "quick": quick} for c, check in found.items()
+                           if c in book.rules["categories"]})  # fmt: skip
+    for category in book.judge(name)["due"]:
+        if (own.get(category) or {}).get("own_level") in employers.OWN_LEVELS:
+            book.second_check(name, category, own[category]["own_level"], own[category].get("why", ""))
+    if not best:
         return False
-    found = {}
-    for prefix in reversed(CHECKS[1:3]):  # the first check, then the second; the deciding one over both
-        found.update({c["category"]: c for c in got.get(prefix, {}).get("checks") or []})
-    found.update({c["category"]: c for c in best.get("checks") or []})
-    quick = not any(p in got for p in CHECKS[:3])
-    checks = {
-        c: {f: check.get(f, "") for f in ("status", "level", "fact", "source_url")} | ({"quick": True} if quick else {})
-        for c, check in found.items()
-        if c in rules["categories"]
-    }
-    for category, check in own.items():
-        if category in checks and el.second_check_due(rules, category, checks[category]):
-            checks[category].update(el.own_fields(rules, category, check["own_level"], check.get("why", "")))
-    if checks:
-        el.record(env, name, checks, verdict=el.decide(env, name, checks)[0])
-    if best.get("verdict") == "exclude" and not el.excluding(env, name):
-        # The check says no and names no finding that does: held, so a later run cannot weaken it. Only the person can.
+    if best.get("verdict") == "exclude" and not book.excluded(name):  # it says no and names no finding that does
         why = "; ".join(str(h.get("finding", ""))[:110] for h in best.get("hits") or [] if isinstance(h, dict))
-        el.record(env, name, verdict="exclude", held={"verdict": "exclude", "date": model.today(), "from": "screen", "categories": []})  # fmt: skip
+        book.decide(name, "exclude", by="screen")
         print(f"{name}: excluded by its check: {why or 'no finding named'}")
     first, second = got.get("excl-screen:"), "excl-verify:" in got or "excl-judge:" in got
     if first is None:
         return False
     clear = {c["category"] for c in first.get("checks") or [] if c.get("status") == "clear"}
     after = max((order.index(p + name) for p in CHECKS[:2] if p in got), default=-1) > order.index("excl-screen:" + name)
-    return second and after or first.get("verdict") != "exclude" and clear >= set(rules["categories"])
+    return second and after or first.get("verdict") != "exclude" and clear >= set(book.rules["categories"])
 
 
-def employers(rec, done):
-    order = list(done)
+def checked(rec, done):
+    """The run's employer checks into the records; a full check takes its to-do out."""
+    order, book = list(done), employers.of(rec)
     for name, got in by_employer(done, *CHECKS, "excl-own:").items():
-        if judge(rec, name, got, order):
-            rec["employers"].setdefault("employers", {}).setdefault(name, {})["screened"] = model.today()
+        if judge(book, name, got, order):
+            book.full_check_done(name)
             for job_id, job in rec.jobs.items():
-                gone = [t for t in job.get("todo") or [] if model.closes(t, job) == "check" and el.same(job["employer"], name)]
-                if gone:
-                    job["todo"] = [t for t in job["todo"] if t not in gone]
-                    print(f"{job_id}: the full check of {name} is done: its to-do is out")
+                if names.same(job["employer"], name) and job.get("todo"):
+                    left = [t for t in job["todo"] if model.closes(t, job) != "check"]
+                    if len(left) < len(job["todo"]):
+                        job["todo"] = left
+                        print(f"{job_id}: the full check of {name} is done: its to-do is out")
 
 
 # --- the prepared jobs ---
@@ -159,13 +152,13 @@ def prepared(done):
     return out
 
 
-def with_keys(prep, names):
+def with_keys(prep, versions):
     """A preparation with the words of the lists beside its free ones: platform_key, cv_variant, mode_key."""
     prep = {k: v for k, v in prep.items() if k not in ("id", "company")}
     if prep.get("platform_key") not in model.PLATFORMS and ("platform" in prep or "platform_key" in prep):
         prep["platform_key"] = links.platform_key(prep.get("platform"))
     if prep.get("variant") or prep.get("cv_pdf"):
-        prep["cv_variant"] = jobs.cv_name(prep.get("variant") or prep["cv_pdf"], names)
+        prep["cv_variant"] = jobs.cv_name(prep.get("variant") or prep["cv_pdf"], versions)
     if "setup" in prep:
         prep["mode_key"] = places.mode_key(prep["setup"])
     if web.not_kept("apply_url", prep.get("apply_url")):
@@ -174,7 +167,7 @@ def with_keys(prep, names):
     return prep
 
 
-def attach(rec, job_id, prep, rules, names):
+def attach(rec, job_id, prep, rules, versions):
     """One prepared job into its record, graded by the person's settings. Returns what is left to do: "" or "unread"."""
     env, job = rec.env, rec.jobs[job_id]
     prep = choices.graded(prep, *rules)
@@ -190,7 +183,7 @@ def attach(rec, job_id, prep, rules, names):
         return ""
     job.pop("unread", None)
     job.pop("unreviewed", None)
-    old, prep = job.get("prep") or {}, with_keys(prep, names)
+    old, prep = job.get("prep") or {}, with_keys(prep, versions)
     if prep.get("grade"):
         job["grade"] = prep["grade"]
         same = {k: v for k, v in old.items() if k not in ("graded", "regraded")} == prep and old.get("graded")
@@ -317,17 +310,14 @@ def sync(env, journals, result=""):
     rules = (choices.value(env, "APPLY_FITS")[0], choices.fit_settings(env), *choices.per_day(env))
     not_read, before = {}, set()
     with store.edit(env) as rec:
-        employers(rec, done)
-        excluded = {}
+        checked(rec, done)
+        book = employers.of(rec)
         for job_id, prep in prepared(done).items():
             job = rec.jobs.get(job_id)
-            if not job or not el.same(job["employer"], prep["company"]):
+            if not job or not names.same(job["employer"], prep["company"]):
                 continue  # an agent named a job that is not its own
-            name = job["employer"]
-            if name not in excluded:
-                excluded[name] = bool(env.get("EMPLOYER_CHECKS")) and el.check_view(env, name)["verdict"] == "exclude"
-            if excluded[name]:
-                print(f"{job_id}: {name} is excluded: its preparation is not kept")
+            if book.excluded(job["employer"]):
+                print(f"{job_id}: {job['employer']} is excluded: its preparation is not kept")
             elif attach(rec, job_id, prep, rules, jobs.cv_names(env)):
                 if job.get("unread") and job["unread"] != now:
                     before.add(job_id)

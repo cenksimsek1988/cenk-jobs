@@ -32,7 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli  # noqa: E402
-import employerlib  # noqa: E402
+import employers  # noqa: E402
 import jobs as events  # noqa: E402
 import jsenv  # noqa: E402
 import model  # noqa: E402
@@ -104,7 +104,7 @@ def _fault(kind, text, more):
         return "a job question needs job=<id>"
     if kind == "decision":
         named = [c.strip() for c in more.get("category", "").split(",")]
-        known = employerlib.categories(more["env"])
+        known = list(employers.rules(more["env"])["categories"])
         if not more.get("employer") or not all(c in known for c in named):
             return f"a decision needs employer=<name> and category= of {', '.join(known)}"
     if kind == "task" and (not re.match(r"https?://\S+$", more.get("link", "")) or more.get("kind") not in TASKS):
@@ -138,7 +138,7 @@ def add(rec, kind, text, jobs=(), replace=False, **more):
             question["task"] = more["kind"]
         if kind == "decision":
             names = [c.strip() for c in more["category"].split(",")]
-            labels = employerlib.rules(rec.env)["categories"]
+            labels = employers.of(rec).rules["categories"]
             question.update(category=names[0], categories=names, manual=True,
                             category_label=(labels.get(names[0]) or {}).get("label", names[0]))  # fmt: skip
         if more.get("options"):
@@ -171,19 +171,14 @@ def _over(rec, job_id):
 def employer_asks(rec):
     """{employer: {findings, jobs}}: the ones the person's rules leave to them. An employer is asked about only once it
     answered an application that still runs; until then its jobs go on."""
-    out, seen = {}, {}
+    out = {}
     for job_id, job in rec.jobs.items():
         name = job["employer"]
         if not model.is_sent(job) or not model.answered(model.holder(rec.jobs, job_id)) or _over(rec, job_id):
             continue
-        if name not in seen:
-            found = employerlib.findings(rec.env, name)[1]
-            seen[name] = (employerlib.middle_ask(rec.env, name)[0] if found else name, found)
-        asked, found = seen[name]
+        found = employers.of(rec).asks(name)
         if found:
-            ask = out.setdefault(asked, {"findings": [], "jobs": []})
-            ask["findings"] += [f for f in found if f["cat"] not in {g["cat"] for g in ask["findings"]}]
-            ask["jobs"].append(job_id)
+            out.setdefault(name, {"findings": found, "jobs": []})["jobs"].append(job_id)
     return out
 
 
@@ -202,11 +197,11 @@ def refresh(rec):
         questions[qid].update(
             text=f"Allow {name}, or exclude?",
             employer=name,
-            category=first["cat"],
-            categories=[f["cat"] for f in ask["findings"]],
+            category=first["category"],
+            categories=[f["category"] for f in ask["findings"]],
             category_label=first["label"],
             detail=f"{first['label']} ({first['level']}): {first['fact']}{also}",
-            source=first["src"],
+            source=first["source"],
             jobs=sorted({*questions[qid]["jobs"], *ask["jobs"]}),
         )
     for question in questions.values():
@@ -342,8 +337,8 @@ class Round:
     def still_excluded(self, question, answer):
         """An allow that another category of the employer still overrides: its jobs keep waiting."""
         if question["kind"] != "decision" or answer != "allow":
-            return []
-        return employerlib.excluding(self.rec.env, question["employer"])
+            return False
+        return employers.of(self.rec).excluded(question["employer"])
 
     def end_waits(self, qid):
         """The jobs freed: every wait and to-do that stood for this question, whatever jobs it names."""
@@ -360,12 +355,12 @@ class Round:
                 and not model.is_sent(self.rec.jobs[j])]  # fmt: skip
 
     def _decision(self, qid, question, answer):
-        if answer not in employerlib.DECISIONS:
+        if answer not in employers.DECISIONS:
             self.lines.append(f"{qid}: skipped (a decision is allow or exclude)")
             return ""
         name, why = question["employer"], question.get("category_label") or question.get("category", "")
         for category in question.get("categories") or [question["category"]]:
-            employerlib.record(self.rec.env, name, verdict=answer, decided=True, category=category)
+            employers.of(self.rec).decide(name, answer, category)
         if answer == "exclude":
             note = f"employer excluded: your decision ({why})"
             for job_id in (out := self._open(question)):

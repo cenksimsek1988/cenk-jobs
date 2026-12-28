@@ -8,10 +8,11 @@ import os
 
 import folders
 import choices
-import employerlib as el
+import employers
 import links
 import logins
 import model
+import names
 import store
 
 ORDER = {"high": 0, "normal": 1, "long-shot": 2, "weak": 3}
@@ -53,6 +54,10 @@ class View:
         if not site:
             return "", ""
         return site, (logins.find(self.logins, site) or {}).get("status") or "no row"
+
+    def waits_for_us(self, job_id):
+        """Not over, and not one the employer never answered."""
+        return not model.over(self.rec.all, job_id)[0] and model.stage(self.rec.all, job_id) != "no-answer"
 
     def open_questions(self, job_id):
         return [i for i, q in self.questions.items() if q.get("status") == "open" and job_id in (q.get("jobs") or [])]
@@ -121,7 +126,7 @@ def listed(view, status="", employer=""):
         f"{i:8} {job['status']:15} {view.grade(job):9} {cut(job['employer'], 28):28} {cut(job['title'], 50)}"
         for i, job in jobs.items()
         if (not status or job["status"] == status)
-        and (not employer or el.same(job["employer"], employer))
+        and (not employer or names.same(job["employer"], employer))
         and (status or employer or not model.over(view.rec.all, i)[0])
     ]
     return rows
@@ -135,13 +140,6 @@ def counts(view):
 # --- the queue ---
 
 
-def held_by_limit(env, jobs):
-    """{employer: (limit, sent)} of the employers whose own application limit is reached."""
-    if not env.get("EMPLOYER_CHECKS"):
-        return {}
-    return el.at_limit(env, [{**job, "company": job["employer"]} for job in jobs.values()])
-
-
 def queue(view, only=None):
     """(lines, held lines, ids to send) of the fits not sent yet. Three rounds: 1 needs nothing from the person, 2 a
     sign-in first, 3 anything else of theirs; the best grade first in each. Long shots and weak fits over the day's room,
@@ -151,7 +149,6 @@ def queue(view, only=None):
     for job in view.jobs.values():
         if model.is_sent(job) and job.get("applied") == today and view.grade(job) in room:
             room[view.grade(job)] -= 1
-    reached = held_by_limit(env, view.rec.all)
     waiting = [
         (i, j) for i, j in view.jobs.items() if model.applying(j) and (j["status"] != "pending" or j.get("prep"))
     ]
@@ -160,7 +157,7 @@ def queue(view, only=None):
     for job_id, job in waiting:
         prep, grade, employer = job.get("prep") or {}, view.grade(job), job["employer"]
         fits = prep.get("action") in (None, "", "apply")
-        why = el.limit_hit(employer, reached)
+        why = employers.of(view.rec).full(employer)
         if job["status"] in model.TO_SEND and prep.get("action") != "apply" and not (job["status"] == "to-apply" and fits):
             if job["status"] == "pending":
                 continue
@@ -240,7 +237,7 @@ def stale(view):
         days = [h.get("date") for h in j.get("history") or [] if not h.get("planned")]
         days += [j.get("applied"), (j.get("waits_on") or {}).get("since"), *(t.get("since") for t in j.get("todo") or [])]
         last = max((d for d in days if model.is_day(d)), default="")
-        if last and last < limit and j["status"] != "found" and not model.over(view.rec.all, i)[0]:
+        if last and last < limit and j["status"] != "found" and view.waits_for_us(i):
             rows.append((last, i, j["status"], j["employer"], cut(j["title"], 50)))
     return sorted(rows)
 

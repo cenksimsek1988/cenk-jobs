@@ -86,14 +86,11 @@ class Store:
         return [({"name": row["company"]}, row) for row in self.jobs(scope)]
 
     def tracker(self, scope="live"):
-        """{companies: [{name, its own keys, jobs}]}: every employer, one with no job too."""
-        by_name = {name: {"name": name, **own, "jobs": []} for name, own in self.employers().items()}
+        """{companies: [{name, jobs}]}"""
+        by_name = {}
         for row in self.jobs(scope):
             by_name.setdefault(row["company"], {"name": row["company"], "jobs": []})["jobs"].append(row)
         return {"companies": list(by_name.values())}
-
-    def employers(self):
-        return self.rec["employers"].get("employers") or {}
 
     def pipeline(self, scope="live"):
         jobs = self._held(scope)
@@ -110,17 +107,6 @@ class Store:
 
     def title(self, row):
         return row.get("title_posted") or row.get("title") or ""
-
-    def one_verdict(self):
-        return True
-
-    def verdict(self, company):
-        """What the employer records say of an employer, None when nobody checked it."""
-        import employerlib
-
-        name = company if isinstance(company, str) else company.get("name", "")
-        view = employerlib.check_view(self.env, name)
-        return None if view["never_checked"] else view["verdict"]
 
 
 def open(env, **_):  # noqa: A001 (the name the callers know)

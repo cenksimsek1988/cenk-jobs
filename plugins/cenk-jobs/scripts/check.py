@@ -1,16 +1,18 @@
 """Whether the records agree with each other: a line for each thing that does not, with the command that puts it right.
 Reads only (track.py check)."""
 
+import datetime
 import re
 
 import choices
-import employerlib as el
+import employers
 import jobstore
 import links
 import model
 import reposts
 import store
 
+CV_DAYS = 14  # an older application whose CV nobody noted stays as it is
 SHOWN = 8  # ids named on one line; the rest are counted
 
 
@@ -26,8 +28,11 @@ def shape(rec):
 
 
 def sent(rec):
-    jobs = {i: j for i, j in rec.all.items() if model.is_sent(j)}
-    no_cv = [i for i, j in jobs.items() if not (j.get("cv") or (j.get("prep") or {}).get("cv_pdf"))]
+    since = (datetime.date.today() - datetime.timedelta(CV_DAYS)).isoformat()
+    no_cv = [
+        i for i, j in rec.jobs.items()
+        if model.is_sent(j) and j["applied"] >= since and not (j.get("cv") or (j.get("prep") or {}).get("cv_pdf"))
+    ]  # fmt: skip
     return [f"{len(no_cv)} sent with no CV named: {named(no_cv)} -> track.py set <id> submitted cv=<file>"] if no_cv else []
 
 
@@ -86,7 +91,7 @@ def excluded(rec):
     if not rec.env.get("EMPLOYER_CHECKS"):
         return []
     jobs = {i: j for i, j in rec.jobs.items() if model.is_open(j)}
-    no = {name: el.excluding(rec.env, name) for name in {j["employer"] for j in jobs.values()}}
+    no = {name: employers.of(rec).excluded(name) for name in {j["employer"] for j in jobs.values()}}
     return [
         f"{i}: the person's rules exclude {j['employer']} -> track.py end {i} employer-excluded"
         for i, j in jobs.items()

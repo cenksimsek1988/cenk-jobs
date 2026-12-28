@@ -19,7 +19,7 @@ import model
 
 FOLDER = "apply"
 VERSION = 3  # of jobs.json and ended.json; an older plugin refuses it by this number
-NAMES = ("jobs", "ended", "employers", "employer-checks", "questions", "logins", "searches", "offers")
+NAMES = ("jobs", "ended", "employer-checks", "questions", "logins", "searches", "offers")
 LOCK_WAIT = 10.0  # seconds a writer waits for another one
 TRIES = 20  # Windows: a reader, a scanner or Drive's sync holds a file open for a moment
 

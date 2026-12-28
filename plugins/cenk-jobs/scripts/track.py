@@ -9,6 +9,7 @@ import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import employers  # noqa: E402
 import folders  # noqa: E402
 import jobs  # noqa: E402
 import jsenv  # noqa: E402
@@ -170,18 +171,18 @@ def step(rec, a):
 
 def first_step(rec, job_id):
     """An employer that answers for the first time gets its full check before the step, unless a fresh one is there."""
-    import employerlib
-
     job = rec.jobs[model.process(rec.jobs, job_id)[0]]
-    known = (rec["employers"].get("employers") or {}).get(job["employer"]) or {}
-    if model.screen_fresh(known.get("screened")) or any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
+    book = employers.of(rec)
+    if book.screened(job["employer"]) or any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
         return []
     said = jobs.todo_add(rec, job_id, "todo", model.FULL_CHECK, owner="claude", closes="check")
-    warned = employerlib.findings(rec.env, job["employer"])[2] if rec.env.get("EMPLOYER_CHECKS") else []
     return [
         *said,
         f'{job_id}: {job["employer"]} has no full check yet: workflow_args.py --screen "{job["employer"]}" --out <dir>',
-        *(f"{job['employer']}: {w['label']} ({w['level']}): {w['fact']} {w.get('src') or ''}: tell the person" for w in warned),
+        *(
+            f"{job['employer']}: {w['label']} ({w['level']}): {w['fact']} {w['source']}: tell the person"
+            for w in book.asks(job["employer"], "warn")
+        ),
     ]
 
 

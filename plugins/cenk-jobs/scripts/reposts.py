@@ -21,7 +21,7 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import employerlib as el  # noqa: E402
+import names  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 from trackerlib import FIT_CODES, is_fit_note, reason_code  # noqa: E402
@@ -76,7 +76,7 @@ def repeat_pairs(jobs, pipeline, held=None):
     """[(first id, later job)]: a sent job (submitted, or in PIPELINE) that is the same offer as an earlier sent one,
     in applied order; the later job pairs with the first such job, a job already paired among them (0.81.1). One
     offer (0.102.0): the same offer id in held (OFFERS' rows) when both jobs have one, else the same employer
-    (employerlib.same) with the same title words; never two the person called different. jobs: trackerlib.flat_jobs
+    (names.same) with the same title words; never two the person called different. jobs: trackerlib.flat_jobs
     rows. The dashboard flags the later job ("re-application of"); records.py check (dupes) names a pair whose later
     job has no repeat_of=<first id>.
     Example: "Acme" (R1), "Acme (Globex)" (R2), "Globex" (R3), one title, no offers: (R1, R2) and (R2, R3)."""
@@ -91,7 +91,7 @@ def repeat_pairs(jobs, pipeline, held=None):
             return False
         if row(i).get("offer") and row(j).get("offer"):
             return row(i)["offer"] == row(j)["offer"]
-        return bool(company and tk and tk == tk2 and el.same(company, other))
+        return bool(company and tk and tk == tk2 and names.same(company, other))
     seen, out = [], []  # (id, employer, title key) of the sent jobs, in applied order
     sent = [j for j in jobs if j.get("id") and (j.get("status") == "submitted" or j["id"] in (pipeline or {}))]
     for j in sorted(sent, key=lambda j: (str(j.get("applied") or "")[:10], j["id"])):
@@ -103,18 +103,11 @@ def repeat_pairs(jobs, pipeline, held=None):
     return out
 
 
-def employer_keys(env, name, employers, side):
-    """The keys of an employer for an index that decides "the same employer" (employerlib.same, as key sets): side
-    "stored" (employerlib.stored_keys) for a job the index holds, "lookup" (employerlib.lookup_keys) for a posting
-    looked up in it; with the keys of the saved entry the name matches (names.json). A job applied at "Acme (Globex)"
-    is found by "Globex" and by "Acme", not by "Initech (Globex)"; "Acme Recruiting (agency)" is not found by
-    "Beta Staffing (agency)" (0.81.1)."""
-    keys = {"stored": el.stored_keys, "lookup": el.lookup_keys}[side]
-    out = keys(name or "")
-    entry, _, how, _ = el.own_match(env, name or "", employers)
-    if entry and how in ("exact", "group"):
-        out |= keys(entry)
-    return out
+def employer_keys(book, name, side):
+    """The keys an employer is filed under ("stored") or looked up by ("lookup"), with those of its saved entry."""
+    keys = {"stored": names.filed, "lookup": names.sought}[side]
+    entry, how, _ = book.match(name or "")
+    return keys(name or "") | (keys(entry) if how in ("exact", "group") else set())
 
 
 def fit_skip(job, own_note, full=None):

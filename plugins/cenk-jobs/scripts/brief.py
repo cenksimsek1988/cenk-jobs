@@ -8,7 +8,7 @@ import sys
 
 import careerlib
 import choices
-import employerlib as el
+import employers
 import model
 import offers
 import profilelib
@@ -28,7 +28,7 @@ def refused(env, rec, wanted, out):
             no[job_id] = f"no job {job_id} in the records"
         elif model.is_ended(job):
             no[job_id] = f"{job_id} is {job['status']}: {no_pay(job.get('note', ''))}"
-        elif el.excluding(env, job["employer"]):
+        elif employers.of(rec).excluded(job["employer"]):
             no[job_id] = f"{job_id}: the person's rules exclude {job['employer']}"
     twice, numbers = offers.gate(env, [i for i in wanted if i not in no], out)
     return {**no, **twice}, numbers

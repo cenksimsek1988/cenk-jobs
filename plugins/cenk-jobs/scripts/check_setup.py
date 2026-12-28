@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_cv  # noqa: E402
 import careerlib  # noqa: E402
-import employerlib  # noqa: E402
+import employers  # noqa: E402
 import jsenv  # noqa: E402
 import model  # noqa: E402
 import profilelib  # noqa: E402
@@ -50,7 +50,7 @@ def files(env):
         yield "FAIL", f"{name}.json", not fault and "read", f"{fault}: {GOOD_COPY}"
     fault = said(lambda: careerlib.record(env))
     yield "FAIL", "career.json, the career record", not fault and "read", f"{fault}: {GOOD_COPY}"
-    fault = said(lambda: employerlib.rules(env))
+    fault = said(lambda: employers.rules(env))
     yield "FAIL", "the employer rules", not fault and "read", fault
 
 

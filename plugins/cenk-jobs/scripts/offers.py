@@ -47,7 +47,7 @@ sys.path.insert(0, HERE)
 import cascade  # noqa: E402
 import choices  # noqa: E402
 import cli  # noqa: E402
-import employerlib as el  # noqa: E402
+import employers  # noqa: E402
 import fetch_jd  # noqa: E402
 import jobs  # noqa: E402
 import jobstore  # noqa: E402
@@ -265,7 +265,7 @@ class Offers:
         self.data = recordlib.load_or_exit(env, "offers", {"jobs": {}})[0]
         self.held = shaped(env, self.data)
         self.store = store or jobstore.open(env)
-        self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
+        self.book = employers.of(self.store.rec)
         self.keys = {}  # (employer, side) -> its keys
         self.posts, self.by_employer = {}, collections.defaultdict(list)
         self.by_number = collections.defaultdict(list)
@@ -297,7 +297,7 @@ class Offers:
 
     def employer_keys(self, name, side):
         if (name, side) not in self.keys:
-            self.keys[name, side] = reposts.employer_keys(self.env, name, self.employers, side) if name else set()
+            self.keys[name, side] = reposts.employer_keys(self.book, name, side) if name else set()
         return self.keys[name, side]
 
     def same_employer(self, one, two):

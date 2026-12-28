@@ -21,7 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import employerlib  # noqa: E402
+import employers  # noqa: E402
 import folders  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
@@ -148,14 +148,14 @@ def status_of(rec, job_id, job, stage):
     }.get(stage, f"{how} on {day}{reason}")
 
 
-def applications(rec, steps, view):
+def applications(rec, steps):
     old = jobstore.Store(rec.env, rec)
     again = {j["id"]: first for first, j in reposts.repeat_pairs(old.jobs("all"), old.pipeline("all"),
                                                                  rec["offers"].get("jobs") or {})}  # fmt: skip
     rows = []
     for job_id, job in rec.all.items():
         sent = model.is_sent(job)
-        if not sent and not (model.is_open(job) and view(job["employer"])[0] != "exclude"):
+        if not sent and not (model.is_open(job) and not employers.of(rec).excluded(job["employer"])):
             continue
         stage = stage_of(rec, job_id, steps) if sent else NOT_SENT
         cv = str(job.get("cv") or (job.get("prep") or {}).get("cv_pdf") or "").replace("\\", "/").split("/")[-1]
@@ -173,7 +173,7 @@ def applications(rec, steps, view):
                 "ended": "yes" if stage in ("Rejected", "Closed", "Declined") else "",
                 "folder": no_pay(os.path.basename(folders.folder(rec.env, job_id, job))),
                 "warn": "; ".join(
-                    short(f"{w['label']} ({w['level']}): {w['fact']}", 150) for w in view(job["employer"])[2][:2]
+                    short(f"{w['label']} ({w['level']}): {w['fact']}", 150) for w in employers.of(rec).asks(job["employer"], "warn")[:2]
                 ),
             }
         )
@@ -184,7 +184,7 @@ def applications(rec, steps, view):
 # --- the sign-ins ---
 
 
-def logins_of(rec, excluded):
+def logins_of(rec):
     """(rows of the page, {site: the ids of the open jobs that wait for its sign-in})."""
     held, waits = sign_ins.rows_of(rec), sign_ins.waiting(rec)
     old, rows = datetime.datetime.now() - datetime.timedelta(CHECK_DAYS), []
@@ -192,7 +192,7 @@ def logins_of(rec, excluded):
         site = row.get("kind", "site") == "site"
         if row.get("status") == "excluded" or row.get("kind") == "employer":
             continue
-        if site and employerlib.excluded_site(row, excluded, ()):
+        if site and employers.of(rec).owns_site(row.get("name") or row["id"]):
             continue
         checked, status = str(row.get("checked") or "")[:16], row.get("status", "unknown")
         n = len(waits.get(row["id"], ()))
@@ -407,18 +407,9 @@ def run_line(env, held):
 def dashboard(rec, now, events):
     """The dashboard's data: {name: rows}."""
     env = rec.env
-    rules, seen = employerlib.rules(env), {}
-
-    def view(name):
-        if name not in seen:
-            seen[name] = employerlib.findings(env, name, rules)
-        return seen[name]
-
-    old = jobstore.Store(env, rec)
-    excluded = employerlib.excluded_list(env, old.jobs("all"), old.pipeline("all"))
     steps = steps_of(rec)
-    apps = applications(rec, steps, view)
-    logins, waits = logins_of(rec, excluded)
+    apps = applications(rec, steps)
+    logins, waits = logins_of(rec)
     held = runlog.rows(env)
     mail = str((rec["searches"].get("mail") or {}).get("at") or "")[:16].replace("T", " ")
     meta = {
@@ -441,7 +432,7 @@ def dashboard(rec, now, events):
         "steps": steps,
         "actions": actions(rec, apps, steps, logins, waits),
         "logins": logins,
-        "excluded": [{k: no_pay(v) for k, v in row.items() if k not in ("names", "n")} for row in excluded],
+        "excluded": [{k: no_pay(v) for k, v in row.items() if k not in ("names", "n")} for row in employers.of(rec).exclusions()],
         "calendar": {"events": events},
     }
 

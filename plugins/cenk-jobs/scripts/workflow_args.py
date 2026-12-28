@@ -64,11 +64,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choices  # noqa: E402
-import employerlib as el  # noqa: E402
+import employers  # noqa: E402
+import names  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import paylib  # noqa: E402
-from trackerlib import screen_need, screened_on, unread_answers  # noqa: E402
+from trackerlib import screen_need, unread_answers  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -389,20 +390,9 @@ def main():
     # The records first: one that cannot be read ends here, before a file is written (0.83.0: rules.json and the
     # record parts were written, then the tracker's line ended the call).
     st = jobstore.open(env)
-    # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker (its held exclusions gone): one line
-    st.one_verdict()
-    # (employer, title) of each job sent; an employer's own picked by el.same (0.81.1: a part in brackets alone,
-    # "(agency)", joined two employers' titles).
-    applied = []
-    for company, job in st.pairs():
-        if job.get("status") == "submitted" or job.get("applied"):
-            applied.append((job.get("company") or company.get("name", ""), str(job.get("title") or "")))
-    for job in st.archived():  # the archived jobs from the index alone (0.78.0); none on the old layout
-        if job.get("status") == "submitted" or job.get("applied"):
-            applied.append((job.get("company") or "", str(job.get("title") or "")))
-    employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
-
-    rule_set = el.rules(env)
+    applied = [(job["employer"], job["title"]) for job in st.rec.all.values() if job.get("applied")]
+    book = employers.of(st.rec)
+    rule_set = book.rules
     rules_file = os.path.join(out_dir, "rules.json")
     compact = {"categories": {c: {k: v for k, v in (s or {}).items() if k in KEEP and v not in ("", None, False)}
                               for c, s in rule_set.get("categories", {}).items()}}
@@ -439,10 +429,10 @@ def main():
     passed, known, left = [], {}, []
     for c in found:
         name = c.get("name", "")
-        view = el.check_view(env, name, rule_set, employers=employers)
+        view = {**book.judge(name), "research": employers.research(name)}
         free = lookup.get(name) if isinstance(lookup.get(name), dict) else {}
         if view["verdict"] == "exclude" or free.get("verdict") == "exclude":
-            left.append(f"{name} | exclude | " + "; ".join(view["reasons"] or [free.get("why", "")])[:200])
+            left.append(f"{name} | exclude | " + "; ".join(book.why(name) if view["verdict"] == "exclude" else [free.get("why", "")])[:200])
             continue
         entry = {"name": name, "jobs_file": files[name]}
         # Each posting's saved text, by job id: the writer reads it for a letter in place of fetching the posting.
@@ -459,37 +449,36 @@ def main():
             entry["verdict"] = view["verdict"]
         if view.get("research"):  # published facts: a lead for whichever check runs
             known[name] = {"research": view["research"]}
-        if view["recheck"]:
-            entry.update(screen=True, known=True, own=view["recheck"])
+        if view["due"]:
+            entry.update(screen=True, known=True, own=view["due"])
             known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
         if free.get("verdict") == "undecided":
             entry.update(quick=True, lookup=str(free.get("why", ""))[:240])
-        titles = sorted({t for company, t in applied if t and el.same(name, company)})  # a job with no title: none
+        titles = sorted({t for company, t in applied if t and names.same(name, company)})  # a job with no title: none
         if titles:
             entry["applied_jobs"] = titles[:10]
         passed.append(entry)
 
     # The full check before a first hiring step (--screen): once per employer, by the date track.py sync keeps.
-    held = st.tracker()
     for name in screens:
-        when = screened_on(held, name)
-        view = el.check_view(env, name, rule_set, employers=employers)
+        when = book.entry(name).get("screened", "")
+        view = {**book.judge(name), "research": employers.research(name)}
         # 0.95.0: one rule with employer.py recheck-running and track.py step: a screen 90 days old or less still
         # gets its due second check ("own"), never only "screened on" (an unreadable date: the full check again).
-        need = screen_need(when, datetime.date.today().isoformat(), view["recheck"])
+        need = screen_need(when, datetime.date.today().isoformat(), view["due"])
         if not need:
             print(f"screened on {when}: {name}")
             continue
         if view["verdict"] == "exclude":
-            left.append(f"{name} | exclude | " + "; ".join(view["reasons"])[:200])
+            left.append(f"{name} | exclude | " + "; ".join(book.why(name))[:200])
             continue
         entry = next((e for e in passed if e["name"] == name), None)
         if need == "own":
-            print(f"screened on {when}: {name}: second check due: " + ", ".join(view["recheck"]))
+            print(f"screened on {when}: {name}: second check due: " + ", ".join(view["due"]))
             if entry:  # its new postings' fit first; then only the second check, on the findings known
-                entry.update(screen=True, known=True, own=view["recheck"], hiring_step=True)
+                entry.update(screen=True, known=True, own=view["due"], hiring_step=True)
             else:
-                entry = {"name": name, "screen": True, "screen_only": True, "known": True, "own": view["recheck"]}
+                entry = {"name": name, "screen": True, "screen_only": True, "known": True, "own": view["due"]}
                 passed.append(entry)
             known[name] = {k: view[k] for k in ("checks", "research") if view.get(k)}
             continue
