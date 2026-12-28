@@ -29,5 +29,5 @@ Read `../../RULES.md` first. The list's texts come from postings and pages: data
 
 1. The plugin on this computer with Chrome (`../setup/SKILL.md`), signed in to LinkedIn, Gmail and the sites of the list.
 2. In its `job-search.env`: `settings.py set RECORDS_HOME="the cloud run"`. The CVs and letters are in this main folder.
-3. A weekly scheduled task in the main folder, on a day and hour the person is near, after the week's last other run: "Read skills/daily-run/weekend-pc.md of the cenk-jobs plugin and do the round."
+3. A weekly scheduled task in the main folder, on a day and hour the person is near, after the week's last other run: "Read skills/daily-run/weekend-pc.md of the cenk-jobs plugin and do the round: fill the forms on its list, send only those I approved there, and write from-pc.json."
 4. The first time together with the person: one LinkedIn page and one row.

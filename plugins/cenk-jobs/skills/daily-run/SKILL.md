@@ -43,7 +43,7 @@ Their answer to the list, today or tomorrow, is the word that `../apply/SKILL.md
 
 ## The schedule
 
-- One scheduled task, in the main folder, with this prompt and nothing else: "Run /cenk-jobs:daily-run, scheduled." Rules in the prompt would go stale: they belong in the settings. On another machine the prompt also names the shared folder.
+- One scheduled task, in the main folder, with this prompt: "Run /cenk-jobs:daily-run, scheduled: read and label my job mail, record what it says, search and screen, put steps in my calendar, publish my two pages. Send nothing." It names what the run writes, since an app may refuse a scheduled run what its prompt does not name. No other rules in it: they would go stale; they belong in the settings. On another machine it also names the shared folder, and leaves the calendar out.
 - When: `SEARCH_DAYS` and `SEARCH_TIME` (weekdays at 19:00 unless they said otherwise). The task and the two settings change together, since the dashboard shows the settings: `settings.py set SEARCH_TIME=21:00`.
 - Stop: end the task, then `settings.py set SEARCH_DAYS=none`.
 - Did today's run happen? `run.py due`. When it says `due`, offer to run it now.
