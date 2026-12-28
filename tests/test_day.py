@@ -144,7 +144,8 @@ def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
 
     cli("track.py", "sync", flow / "journal.jsonl", "--result", flow / "result.json")
-    new = {job(p.stem)["title"]: job(p.stem) for p in (home / "apply" / "jobs").glob("P*.json")}
+    held = [json.loads((home / "apply" / f"{n}.json").read_text(encoding="utf-8"))["jobs"] for n in ("jobs", "ended")]
+    new = {j["title"]: {"id": i, **j} for part in held for i, j in part.items() if i.startswith("P")}
     fit = new["Backend Engineer"]
     assert (fit["status"], fit["grade"]) == ("pending", "high")
     assert new["Tech Lead"]["status"] == "skipped" and "Italian work permit" in new["Tech Lead"]["note"]
@@ -157,5 +158,5 @@ def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
     cli("track.py", "step", fit["id"], "add", "name=First call", "date=2030-01-10", "time=15:00")
     cli("track.py", "outcome", fit["id"], "rejected", ago(0))
     ended = job(fit["id"])
-    assert ended["status"] == "submitted" and ended["process"]["outcome"]["kind"] == "rejected"
-    assert not cli("records.py", "check").strip().startswith("fault")
+    assert ended["status"] == "submitted" and ended["outcome"]["kind"] == "rejected"
+    assert fit["id"] not in cli("track.py", "check")

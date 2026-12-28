@@ -98,29 +98,6 @@ def test_a_folder_that_is_no_runs_is_left_alone(start, tmp_path):
     assert (tmp_path / "mine" / "a.txt").read_text() == "keep"
 
 
-def test_old_jobs_lets_a_script_run_when_a_prep_file_is_not_here(home):
-    jobs = home / "apply" / "jobs.json"
-    data = json.loads(jobs.read_text(encoding="utf-8"))
-    data["jobs"]["J2"]["prep_hash"] = "0123456789ab"
-    jobs.write_text(jane.text(data), encoding="utf-8")
-    env = {
-        **os.environ,
-        "JOB_SEARCH_ENV": str(home / "job-search.env"),
-        "CENK_HOME": str(home / "profile"),
-        "CENK_BASE": CENK_BASE,
-    }
-    done = subprocess.run(
-        [sys.executable, "-I", str(CLOUD / "old_jobs.py"), "track.py", "set", "J1", "skipped", "x"],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    assert done.returncode == 0, done.stderr
-    data = json.loads(jobs.read_text(encoding="utf-8"))["jobs"]
-    assert (data["J1"]["status"], data["J2"]["prep_hash"]) == ("skipped", "0123456789ab")
-    assert not (home / "apply" / "prep" / "J2.json").exists()
-
-
 def test_the_cloud_text_follows_the_coordinators_list():
     """When "Each run" changes, cloud-run.md must be read against it; its mark says that this was done."""
     steps = (PLUGIN / "skills" / "coordinate" / "SKILL.md").read_text(encoding="utf-8")

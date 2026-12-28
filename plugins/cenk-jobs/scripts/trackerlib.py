@@ -84,6 +84,7 @@ import sys
 import urllib.parse
 
 import jsenv
+import model
 import recordlib
 
 # Pay figures and salary or rate phrases: masked in every file other people may read (dashboard, usage report).
@@ -399,10 +400,11 @@ def set_login(rows, login_id, status, note, extra, now):
     return row
 
 
-# The status groups, each listed once in tracker.schema.json ($defs status_<group>). A helper is membership only;
+# The status groups, from model.py. A helper is membership only;
 # waits_on_person also takes an older "needs-<word>" status. Example: is_ended("skipped") -> True.
-STATUS_GROUPS = {g: recordlib.vocabulary("tracker", "status_" + g)
-                 for g in ("open", "waiting", "to_send", "ready", "sent", "ended")}
+STATUS_GROUPS = {
+    "open": model.OPEN, "to_send": (*model.TO_SEND, *model.WAITING), "waiting": tuple(model.WAITING),
+    "ready": ("to-apply", *model.WAITING), "sent": (model.SENT,), "ended": model.ENDED}
 
 
 def is_open(status):
@@ -453,10 +455,10 @@ def waits_on_account(job):
 # A job's to-do kinds. "waiting": the next move is the employer's (shown in Hiring steps, never in Do now). Each
 # to-do names what takes it out (0.115.0, closes_of): waiting an answer, working hand, any other the job's next step
 # (sent) or its sending or end (not sent). Example: track.py todo J1 add waiting "feedback" closes=answer.
-TODO_KINDS = recordlib.vocabulary("tracker", "todo_kind")
-TODO_OWNERS = recordlib.vocabulary("tracker", "todo_owner")  # 0.96.0: whose the to-do is; person when absent
-STEP_KINDS = recordlib.vocabulary("tracker", "step_kind")  # 0.96.0: a hiring step's kind, a field
-STEP_RESULTS = recordlib.vocabulary("tracker", "step_result")  # 0.104.0: what came of a held step
+TODO_KINDS = model.TODO_KINDS
+TODO_OWNERS = model.OWNERS  # 0.96.0: whose the to-do is; person when absent
+STEP_KINDS = model.STEP_KINDS  # 0.96.0: a hiring step's kind, a field
+STEP_RESULTS = model.STEP_RESULTS  # 0.104.0: what came of a held step
 TASK_STEPS = ("task", "test", "ai-interview")  # the kinds that are tasks: a deadline, a Do now row when coming
 # The kind track.py step add gives a step written with no kind=, and migrate_records.py --records-2 an older step: by
 # whole words of its name, the first that matches. No reader looks at the name. Example: "AI interview" ->
@@ -495,7 +497,7 @@ def todo_text(todo):
     return CLAUDE_PREFIX.sub("", str(todo.get("text") or "")) if isinstance(todo, dict) else ""
 ENDED_STATUS = STATUS_GROUPS["ended"]  # tracker statuses: over before it was sent
 # Every tracker status the plugin knows; another one (an older "needs-<name>") is a records.py check shape line.
-STATUSES = recordlib.vocabulary("tracker", "status")
+STATUSES = model.STATUSES
 ENDED_STAGE = ("rejected", "closed", "declined")  # PIPELINE stages: over after it was sent
 # The PIPELINE stages of a sent job no employer answered yet (0.86.0): pending, then no-answer once its last word is
 # NO_ANSWER_DAYS days old (no_answer, the one rule). One tuple: whatever moves a pending job on (a hiring step, an
@@ -504,7 +506,7 @@ WAITING_STAGE = ("pending", "no-answer")
 NO_ANSWER_DAYS = 14
 
 # --- an ended job's reason code (0.67.0), beside its note -------------------------------------------------------------
-REASONS = recordlib.vocabulary("tracker", "reason")
+REASONS = tuple(model.REASONS)
 # The status track.py end sets for each code.
 REASON_STATUS = {"fit-hard": "skipped", "fit-cut-apply-fits": "skipped", "fit-cut-long-shots": "skipped",
                  "fit-skip": "skipped", "pay-band": "skipped", "duplicate": "skipped", "repost": "skipped",
@@ -571,8 +573,8 @@ def set_reason(job, code, detail=""):
 
 
 # --- three enums (0.67.0), each beside the free field it will replace ----------------------------------------------
-PLATFORM_KEYS = recordlib.vocabulary("tracker", "platform_key")
-MODES = recordlib.vocabulary("tracker", "mode_key")
+PLATFORM_KEYS = model.PLATFORMS
+MODES = model.MODES
 # In order: the first that matches the platform's first part (login_of's split) names it.
 _PLATFORM = (("linkedin-easy-apply", r"easy apply"), ("greenhouse", r"greenhouse"), ("ashby", r"\bashby"),
              ("lever", r"\blever\b"), ("workday", r"workday"), ("workable", r"\bworkable\b"),
@@ -844,7 +846,7 @@ _EVENT_TEXT = re.compile(r"calendar event for step (\d+)")  # EVENT_TODO's texts
 # step's calendar event recorded (step set event=); hand: todo done alone (a working to-do). The job's own moves
 # count, a step or an answer on any job of its process (PIPELINE same_as) too; @employer: the same move on any job
 # at its employer or one joined to it (employerlib.joined). Example: closes=step@employer. The pattern is the schema's.
-CLOSES = re.compile(recordlib.schema("tracker")["$defs"]["closes"]["pattern"])
+CLOSES = model.CLOSES
 CLOSES_ON = ("step", "answer", "status")  # the moves track.py's closer and the dashboard's to-do checks read
 
 

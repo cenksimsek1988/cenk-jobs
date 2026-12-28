@@ -277,10 +277,6 @@
       <summary data-draw="s-steps"></summary>
       <div class="ja-open" data-draw="step-rows"></div>
     </details>
-    <details class="ja-card ja-fold" id="sessions">
-      <summary data-draw="s-sessions"></summary>
-      <div class="ja-open" data-draw="session-rows"></div>
-    </details>
     <details class="ja-card ja-fold" id="claude">
       <summary data-draw="s-claude"></summary>
       <div class="ja-open" data-draw="claude-rows"></div>
@@ -359,7 +355,7 @@ dash.loader('calendar', {
 });
 
 // A list of job ids in a row: a list, or its JSON text ('["J1","J2"]'), as an older runtime handed it. Seen 19 Nov:
-// `.map` on the text emptied Do now, Sessions and Hiring steps.
+// `.map` on the text emptied Do now and Hiring steps.
 window.jaIds = (v) => {
   if (Array.isArray(v)) return v.map(String);
   const s = v == null ? '' : String(v).trim();
@@ -369,27 +365,23 @@ window.jaIds = (v) => {
   }
   return s.split(',').map((x) => x.trim()).filter(Boolean);
 };
-// The export's rule (export_dashboard.kind_by_due): a due date that passed is late, never urgent; a to-do with a
-// due date is a task; a task due today or tomorrow is urgent.
+// A due date that passed is late, never urgent; a to-do with a due date is a task; a task due today or tomorrow is
+// urgent.
 window.jaKindByDue = (kind, due, today) => {
-  if (due && due < today && kind !== 'working' && kind !== 'queued' && kind !== 'session') return 'late';
+  if (due && due < today && kind !== 'working' && kind !== 'queued') return 'late';
   if (due && kind === 'todo') kind = 'task';  // a dated to-do is a task on a deadline
   const next = new Date(today + 'T12:00:00');
   next.setDate(next.getDate() + 1);
   return kind === 'task' && due && due <= ymd(next) ? 'urgent' : kind;
 };
-// A sign-in ask whose posting ends (export_dashboard.py, 0.89.0): late once the end passed, urgent within 24 hours
-// of it, else its own kind, placed right after the Urgent rows.
+// A sign-in ask whose posting ends: late once the end passed, urgent within 24 hours of it, else its own kind, placed
+// right after the Urgent rows.
 window.jaKindByEnd = (kind, ends, now) => {
   const left = new Date(ends) - now;
   return left <= 0 ? 'late' : left <= 24 * 3600 * 1000 ? 'urgent' : kind;
 };
-// Its text once the end passed at page time, as its kind reads it: "...: posting ends today 20:00" -> "...: posting
-// ended today 20:00".
-window.jaTextByEnd = (text, ends, now) => (new Date(ends) - now <= 0
-  ? String(text).replace(': posting ends ', ': posting ended ') : text);
-// The kinds of things to do in their order: [group, rank in the group] (export_dashboard.KINDS).
-window.jaKinds = {urgent: [0, 0], session: [1, 0], working: [2, 0], late: [3, 0], task: [3, 1], click: [3, 2],
+// The kinds of things to do in their order: [group, rank in the group].
+window.jaKinds = {urgent: [0, 0], working: [2, 0], late: [3, 0], task: [3, 1], click: [3, 2],
                   todo: [3, 3], info: [3, 4], queued: [4, 0]};
 
 dash.calc('calendar_jobs', {
@@ -444,8 +436,8 @@ dash.calc('do_now', {
       const many = window.jaIds(x.apps).map((id) => app.get(id)).filter(Boolean)
         .map((j) => j.company + ' – ' + j.role);
       const kind = x.ends ? window.jaKindByEnd(x.kind, x.ends, now) : window.jaKindByDue(x.kind, x.due || '', today);
-      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', rank: Number(x.rank) || 0, where: x.where || '',
-              text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text,
+      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', where: x.where || '',
+              text: x.text,
               link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
               // A job site's own sign-in row, of no application (never a connector's): the site's name, and how many
               // applications wait on it.
@@ -457,15 +449,6 @@ dash.calc('do_now', {
   },
 });
 
-// A step's detail names its date, time and done day again ("2026-12-04 10:00-10:30, done 2026-12-04, Jane Doe"): the
-// time is read from it, the rest kept as the note ("Jane Doe").
-const AT = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?: ?[-–] ?\d\d:\d\d)?)$/;
-const stepNote = (s) => {
-  const parts = String(s.detail || '').split(', ').filter(Boolean);
-  const at = parts.map((p) => p.match(AT)).find((m) => m && m[1] === s.date);
-  const said = [s.date, at ? at[0] : '', s.due ? 'due ' + s.due : '', s.done ? 'done ' + s.done : '', s.state];
-  return {time: at ? at[2].replace(/ ?- ?/, '–') : '', note: parts.filter((p) => !said.includes(p)).join(', ')};
-};
 dash.calc('steps_view', {
   inputs: ['steps', 'applications'],
   description: 'Each hiring step with its company, looked up by the application id, and its state in words for today '
@@ -483,7 +466,8 @@ dash.calc('steps_view', {
       const last = [s.date || '', s.due || ''].sort().pop();
       let st = s.state || 'past';
       if ((st === 'upcoming' || st === 'proposed') && last && last < today) st = 'past';
-      const {time, note} = stepNote(s);
+      const time = String(s.time || '').replace(/ ?- ?/, '–');
+      const note = s.detail || '';
       const state = st === 'done' ? 'Done' + (s.done && s.done !== s.date ? ' ' + sayDay(s.done) : '')
         : st === 'proposed' && !last ? 'Proposed, no date yet'
         : st.charAt(0).toUpperCase() + st.slice(1);
@@ -498,20 +482,6 @@ dash.calc('steps_view', {
       // What is ahead, the nearest due or date first (no date last); what is behind, the latest first.
     }).sort((x, y) => x.rank - y.rank || (x.rank === 2 ? y.date.localeCompare(x.date)
       : (x.sortBy === '') - (y.sortBy === '') || x.sortBy.localeCompare(y.sortBy)));
-  },
-});
-
-dash.calc('sessions_view', {
-  inputs: ['sessions', 'applications'],
-  description: 'Each session with the applications it works on, looked up by id: the ones that wait on the person '
-    + 'first, in the order to answer them.',
-  fn: (sessions, applications) => {
-    const app = new Map(applications.map((a) => [a.id, a]));
-    return sessions.map((s) => ({id: s.id, rank: Number(s.rank) || 0, state: s.state, title: s.title,
-      waits: s.waits || '',
-      jobs: window.jaIds(s.apps).map((id) => app.get(id)).filter(Boolean)
-        .map((a) => a.company + ' – ' + a.role).join('; '),
-      why: s.why || '', since: s.since || '', link: s.link || ''}));
   },
 });
 
@@ -572,7 +542,7 @@ const PAGE = 30;  // rows of the applications shown at once
 // only: a list that came from Overview ({label, test}); week: the column of the chart whose numbers show (7: the last).
 window.jaState = {tab: 'overview', stage: 'open', only: null, week: 7, q: '', xq: '', shown: PAGE, at: {}};
 const KIND = {urgent: 'Urgent', task: 'Task', click: 'Click', todo: 'To do', info: 'Question', late: 'Past due',
-              session: 'Answer first', working: 'In progress', queued: "Claude's next"};
+              working: 'In progress', queued: "Claude's next"};
 // Each status with its word, its tone and its sign, in the filters' order.
 const STAGES = {'Moving forward': ['Moving forward', 'go', 'arrow'],
                 'Waiting after a step': ['Waiting after a step', 'pos', 'check'],
@@ -602,7 +572,6 @@ const LOGIN_GROUPS = [['Needs you', 'needs'], ['Signed out, nothing waits on the
                       ['Connected', 'connected'], ['Not signed in', 'not-signed-in']];
 const loginGroup = (r) => (r.needs === 'yes' ? (r.kind === 'connector' || Number(r.jobs) ? 'needs' : 'idle')
   : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
-const SESSION_GROUPS = [['Wait on you', 'you'], ['Work alone', 'ready'], ['Done', 'done']];
 
 // The signs, drawn as lines on 24 x 24: a status is its sign and its word, the colour only repeats them.
 const RING = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0';
@@ -908,17 +877,18 @@ drawBox('y-questions', ['do_now'], () => {
 });
 // A task: its kind as a pill, what to do, for whom and by when, and the button to where it is done.
 const taskCard = (r) => {
-  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone. A session that waits on
-  // the person carries its number: the order to answer them. A date that passed reads "was due".
+  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone.
   const place = r.kind === 'urgent' || r.kind === 'todo'
     ? {pc: 'at your PC', phone: 'from your phone'}[r.where] || '' : '';
   const signIn = r.kind === 'click' && r.login;
-  const kind = (signIn ? 'Sign in' : KIND[r.kind] || r.kind) + (r.kind === 'session' && r.rank ? ' ' + r.rank : '');
+  const kind = (signIn ? 'Sign in' : KIND[r.kind] || r.kind);
   const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
-  const rest = [r.for && !r.text.includes(r.for) ? r.for : '', place, due].filter(Boolean).join(' · ');
-  const hot = {urgent: ['neg', 'clock'], late: ['neg', 'clock'], session: ['warn', 'chat']}[r.kind]
+  const end = r.ends && new Date(r.ends);
+  const ends = end ? `posting ${end <= new Date() ? 'ended' : 'ends'} ${sayDay(ymd(end))} ${hm(end)}` : '';
+  const rest = [r.for && !r.text.includes(r.for) ? r.for : '', place, due, ends].filter(Boolean).join(' · ');
+  const hot = {urgent: ['neg', 'clock'], late: ['neg', 'clock']}[r.kind]
     || (signIn ? ['warn', 'key'] : ['off', 'pen']);
-  const word = signIn ? 'Sign in' : {session: 'Open the session', task: 'Open the task'}[r.kind] || 'Open';
+  const word = signIn ? 'Sign in' : r.kind === 'task' ? 'Open the task' : 'Open';
   return el('li', '', el('div', 'ja-task', pill(kind, ...hot), el('div', 'ja-what', r.text),
     rest ? el('div', 'ja-quiet', rest) : '',
     webLink(r.link) ? el('div', 'ja-acts', anchor(r.link, 'ja-btn wide', word)) : ''));
@@ -1137,16 +1107,6 @@ foldHead('s-steps', 'go', 'list', 'All hiring steps', () => rowsOf('steps_view')
   .filter((x) => x[0]).map((x) => x.join(' ')).join(', '));
 dash.draw('step-rows', (box) => grouped(box, dash.data('steps_view'), STEP_GROUPS, (s) => s.rank,
   (s) => el('li', '', linkRow('', ...stepLines(s, true)))));
-
-foldHead('s-sessions', 'wait', 'chat', 'Sessions', () => rowsOf('sessions_view').length, () => {
-  const n = rowsOf('sessions_view').filter((r) => r.state === 'you').length;
-  return n ? plural(n, 'waits', 'wait') + ' on you'
-    : rowsOf('sessions_view').length ? 'None waits on you' : 'None open';
-});
-dash.draw('session-rows', (box) => grouped(box, dash.data('sessions_view'), SESSION_GROUPS, (r) => r.state, (r) =>
-  el('li', '', linkRow(r.link, el('span', 'ja-what', (r.rank ? r.rank + '. ' : '') + r.title),
-    r.waits ? el('span', '', r.waits) : '',
-    el('span', 'ja-sub', [r.jobs, r.why, r.since ? 'since ' + sayDay(r.since) : ''].filter(Boolean).join(' · '))))));
 
 const claudes = () => rowsOf('do_now').filter((r) => FOR_CLAUDE.includes(r.kind));
 foldHead('s-claude', 'ask', 'spark', "Claude's next", () => claudes().length, () => (claudes().length

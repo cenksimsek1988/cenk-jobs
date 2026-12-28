@@ -376,7 +376,7 @@ def log_stage(env, stage, n_in, counts, samples, tokens=None, more=None, waits=0
     the problem row of a stage a to d that drops more than SHARE of more than MANY postings for one reason. Returns
     the row, or None when no run is open or the stage has its row already."""
     import runlog
-    rows = runlog.usage_rows(env)[1]
+    rows = runlog.rows(env)
     start = runlog.open_run(rows)
     if start is None or stage_rows(rows, start.get("time")).get(stage):
         return None
@@ -384,7 +384,7 @@ def log_stage(env, stage, n_in, counts, samples, tokens=None, more=None, waits=0
                **stage_row(stage, n_in, counts, samples, tokens, more, waits))
     if start.get("session"):
         row["session"] = start["session"]
-    runlog.append_row(env, row)
+    runlog.append(env, row)
     top = max(counts, key=lambda r: (counts[r], r), default="")
     if stage in PROBLEM_STAGES and n_in > MANY and top and counts[top] > SHARE * n_in:
         shown = "; ".join(f"{i} {t[:40]}" for i, t in samples.get(top, [])[:EXAMPLES])
@@ -424,4 +424,4 @@ def line(by_stage):
 def run_line(env, run_start):
     """line() of the run started at run_start, from the usage log."""
     import runlog
-    return line(stage_rows(runlog.usage_rows(env)[1], run_start))
+    return line(stage_rows(runlog.rows(env), run_start))

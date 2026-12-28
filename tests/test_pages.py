@@ -17,8 +17,7 @@ NOW = ("--now", "2026-12-01T12:00")
 @pytest.fixture
 def render(home, cli):
     def run(out="out", code=0):
-        cli("build_app_folders.py", code=None)
-        cli("pages.py", "render", home / out, *NOW, code=code)
+        cli("dashboard.py", "render", home / out, *NOW, code=code)
         return (home / out / "dashboard" / "index.html").read_text(encoding="utf-8")
 
     return run
@@ -51,12 +50,12 @@ def test_a_guarded_value_is_on_no_page(home, render):
 
 
 def test_a_page_that_cannot_be_right_is_not_made(home, cli):
-    (home / "apply" / "jobs" / "J2.json").write_text("{", encoding="utf-8")
-    cli("pages.py", "render", home / "out", *NOW, code=1)
+    (home / "apply" / "jobs.json").write_text("{", encoding="utf-8")
+    cli("dashboard.py", "render", home / "out", *NOW, code=1)
 
 
 def test_a_change_says_that_the_pages_are_behind(cli):
-    assert "pages behind" in cli("track.py", "set", "J1", "skipped", "no")
+    assert "the pages show" in cli("track.py", "set", "J1", "skipped", "no")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")

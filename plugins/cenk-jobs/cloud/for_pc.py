@@ -11,7 +11,7 @@ for_pc.py drop <id>      one row out: done here after all, or closed
 for_pc.py make <dir>     <dir>/for-pc.json: the rows, the due LinkedIn searches' addresses (linkedin.py plan), LinkedIn
                          messages and the mail's hidden folders; an apply row with its brief, no pay figure in it
 for_pc.py take <from-pc.json> <dir>
-                         the computer's answer to a list: its lines through records.py apply, its LinkedIn pages
+                         the computer's answer to a list: its lines through track.py batch, its LinkedIn pages
                          through linkedin.py save into <dir>/linkedin (then the collect_postings.py line it prints), the
                          rows it did out of the list. An answer to an older list counts as well; one taken before does nothing.
 """
@@ -25,21 +25,21 @@ import sys
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 sys.path.insert(0, SCRIPTS)
 import jsenv  # noqa: E402
-import recordlib  # noqa: E402
-import trackerlib  # noqa: E402
+import store  # noqa: E402
+from privacy import no_pay  # noqa: E402
 
 KINDS = ("apply", "site", "other")
 FILE = "for-pc.json"  # beside the tracker: {version, made: the last list's mark, taken: the lists answered, rows}
 
 
 def held(env):
-    path = os.path.join(os.path.dirname(recordlib.path(env, "jobs")), FILE)
+    path = os.path.join(store.folder(env), FILE)
     data = json.load(open(path, encoding="utf-8")) if os.path.isfile(path) else {"version": 1, "rows": []}
     return path, data
 
 
 def write(path, data):
-    recordlib.write_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    store.write_file(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
 
 
 def script(*args):
@@ -94,7 +94,7 @@ def brief(job, folder):
     if done.returncode or not os.path.isfile(path):
         print(f"{job}: no brief ({(done.stdout + done.stderr).strip()[:150]})")
         return ""
-    return "\n".join(trackerlib.no_pay(line) for line in open(path, encoding="utf-8").read().splitlines())
+    return "\n".join(no_pay(line) for line in open(path, encoding="utf-8").read().splitlines())
 
 
 def make(env, folder):
@@ -133,7 +133,7 @@ def take(env, answer, folder):
     if got.get("lines"):
         with open(lines, "w", encoding="utf-8") as f:
             f.write("\n".join([*got["lines"], "done"]) + "\n")
-        done = script("records.py", "apply", lines)
+        done = script("track.py", "batch", lines)
         print((done.stdout + done.stderr).strip())
         bad += done.returncode != 0
     for page in got.get("linkedin") or []:

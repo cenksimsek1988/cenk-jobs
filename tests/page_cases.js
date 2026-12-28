@@ -156,7 +156,6 @@ const EMPTY = {
   steps: [],
   logins: [],
   excluded: [],
-  sessions: [],
   calendar: { events: [] }
 }
 const page = (data, hash) => show(Object.assign({}, EMPTY, data), hash)
@@ -465,7 +464,8 @@ const CASES = {
         step('A1#1', 'Screen', 'done', {
           date: '2026-11-26',
           done: '2026-11-26',
-          detail: '2026-11-26 09:00-09:20, done 2026-11-26, Jane Doe',
+          time: '09:00-09:20',
+          detail: 'Jane Doe',
           also: ['A2']
         }),
         step('A1#2', 'Call', 'upcoming', { date: '2026-12-04', also: ['A2'] }),
@@ -676,8 +676,8 @@ const CASES = {
     p.at('o-all').all('button')[0].fire('click')
     A.equal(p.win.jaState.q, '', 'a list from Overview is never cut by an old search')
   },
-  // The tabs: one shown, by tap, arrow key and address; an address before 0.128.0 opens its part. More: every login,
-  // excluded employer and session is there.
+  // The tabs: one shown, by tap, arrow key and address; an address before 0.128.0 opens its part. More: every login
+  // and excluded employer is there.
   more() {
     const data = {
       logins: [
@@ -718,19 +718,6 @@ const CASES = {
           jobs: '',
           since: ''
         }
-      ],
-      sessions: [
-        {
-          id: 's',
-          rank: 1,
-          state: 'you',
-          title: 'Prep',
-          waits: 'an answer',
-          apps: [],
-          why: 'urgent',
-          since: '',
-          link: 'https://claude.ai/s'
-        }
       ]
     }
     const p = page(data)
@@ -754,13 +741,6 @@ const CASES = {
     ])
     p.search('xq', 'your rules')
     A.deepEqual([p.rows('excl-rows').length, p.lines('excl-count')], [1, ['1 of 2 employers']])
-    A.deepEqual(
-      [p.lines('s-sessions'), p.lines('session-rows')],
-      [
-        ['Sessions', '1 waits on you', '1'],
-        ['Wait on you 1', '1. Prep', 'an answer', 'urgent']
-      ]
-    )
     A.deepEqual(p.shown(), ['overview'])
     const key = (id, k) => p.part('tab-' + id).fire('keydown', { key: k, preventDefault() {} })
     for (const [from, k, to] of [
@@ -786,7 +766,6 @@ const CASES = {
       ['logins', 'more', 'logins'],
       ['excluded', 'more', 'excluded'],
       ['steps', 'more', 'steps'],
-      ['sessions', 'more', 'sessions'],
       ['no-such-part', 'overview']
     ]) {
       El.scrolled = undefined

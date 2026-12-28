@@ -8,7 +8,6 @@ set -e
 [ ! -f "$W/saved" ] || { echo "saved before: nothing done"; exit 0; }
 DEST=$CLOUD/scans/$RUN_NAME
 mkdir -p "$DEST"; cp -r "$RUN/." "$DEST/"
-python3 -I "$C/old_jobs.py" --repair || { echo "STOP: the stand-ins of old_jobs.py are still in: no record saved"; exit 1; }
 sums() { (cd "$1" && find . -type f ! -name '*.lock' ! -name '*.saving' ! -name job-search.env -exec sha256sum {} + | LC_ALL=C sort); }
 over() {  # the run is over: its mark goes, unless a later run took it
     echo "$1" >"$W/saved"

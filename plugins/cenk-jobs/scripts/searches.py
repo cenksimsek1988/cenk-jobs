@@ -974,12 +974,6 @@ elif cmd == "due" and "--json" in args:
     # ASCII: the caller reads it on any code page (an accented letter as its JSON escape).
     print(json.dumps([r for r in rows if (is_due(r) or again(r)) and not outside(r) and r.get("source") not in holds]))
 elif cmd == "due":
-    # 0.64.0: a "held:" or "outside the scope:" line is printed whole at the day's first due, and at a later one only
-    # when it is new or changed; the others are one counts line. The lines of the last due are kept as
-    # export_dashboard.py --check keeps its own (seen_lines, keep_seen), in searches-due.json beside the tracker.
-    # --all: every line, and nothing kept.
-    import export_dashboard as xd
-    every = "--all" in args
     if not rows:
         print("no saved search: add one per site and query (searches.py add; searches.py sites lists the tracker's sites)")
     outside = scope_check()
@@ -1001,21 +995,7 @@ elif cmd == "due":
         for t, since in sorted(held_titles(r).items()):  # 0.88.0: a title with no page in two runs, not fetched
             out.append(("held", f'held: search {r["id"]} "{t}" since {since}: no Remote Rocketship page in 2 runs in a '
                                 f'row; the Questions page asks the person (searches.py release {r["id"]} "{t}")'))
-    state = os.path.join(jobstore.records_dir(env), "searches-due.json") if env.get("TRACKER") else ""
-    now = datetime.datetime.now()
-    kept = None if every or not state else xd.seen_lines(env, today.isoformat(), state)
-    known = set(kept or [])
-    quiet = {"held": 0, "outside": 0}
-    for kind, line in out:
-        if kind and line in known:
-            quiet[kind] += 1
-        else:
-            print(line)
-    if any(quiet.values()):
-        print(", ".join(f"{label} {quiet[kind]}" for kind, label in (("held", "held"), ("outside", "outside the scope"))
-                        if quiet[kind]) + ": searches.py due --all")
-    if state and not every:
-        xd.keep_seen(env, now, [line for kind, line in out if kind], kept, state)
+    print("\n".join(line for _, line in out))
 elif cmd == "every":
     # every <id|source> <days|off>: how often a row is read; by source, every row of it (example: every greenhouse 7).
     # off: never due again, kept for its history; a number turns it back on.

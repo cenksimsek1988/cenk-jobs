@@ -14,10 +14,12 @@ current folder, then walking up from the calling script's folder.
     master = env.path("MASTER_RECORD")
 """
 import os
+import pathlib
 import re
 import unicodedata
 
 ENV_NAME = "job-search.env"
+SCRIPTS = pathlib.Path(__file__).resolve().parent
 
 
 def _walk_up(folder):

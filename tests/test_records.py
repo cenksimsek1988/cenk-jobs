@@ -1,7 +1,6 @@
 """The record files: nothing lost, nothing half written, every fault one line."""
 
 import concurrent.futures
-import json
 
 import pytest
 
@@ -10,7 +9,7 @@ def files(home):
     return {
         p.relative_to(home).as_posix(): p.read_bytes()
         for p in (home / "apply").rglob("*")
-        if p.is_file() and p.suffix != ".lock"
+        if p.is_file() and p.name != ".lock"
     }
 
 
@@ -18,20 +17,12 @@ def test_a_change_of_one_job_leaves_every_other_file_as_it_was(home, cli):
     before = files(home)
     cli("track.py", "set", "J1", "skipped", "no thanks")
     changed = {k for k, v in files(home).items() if before.get(k) != v}
-    assert changed == {"apply/jobs.json", "apply/jobs/J1.json", "apply/changes.jsonl"}
+    assert changed == {"apply/jobs.json"}
 
 
-def test_writers_at_once_are_told_to_run_again_and_lose_nothing(cli, job):
-    def write(j):
-        for _ in range(20):  # exit 3: another write came between this one's read and its write
-            try:
-                return cli("track.py", "set", j, "found", f"seen by {j}")
-            except AssertionError as fault:
-                assert "exit 3" in str(fault) and "STALE" in str(fault)
-        raise AssertionError(f"{j}: refused 20 times")
-
+def test_writers_at_once_wait_for_each_other_and_lose_nothing(cli, job):
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        list(pool.map(write, ["J1", "J8", "J6"]))
+        list(pool.map(lambda j: cli("track.py", "set", j, "found", f"seen by {j}"), ["J1", "J8", "J6"]))
     assert [job(j)["note"] for j in ("J1", "J8", "J6")] == ["seen by J1", "seen by J8", "seen by J6"]
 
 
@@ -74,12 +65,6 @@ def test_a_file_saved_with_a_byte_order_mark_is_read(home, cli):
     cli("questions.py", "list")
 
 
-def test_a_job_file_no_row_names_is_kept_and_reported(home, cli):
-    lost = home / "apply" / "jobs" / "J77.json"
-    lost.write_text(json.dumps({"version": 2, "id": "J77", "row": {}}), encoding="utf-8")
-    cli("track.py", "set", "J1", "skipped", "x")
-    assert lost.exists() and "J77.json" in cli("records.py", "check")
-
 
 def test_records_that_live_elsewhere_are_never_written_here(home, cli):
     env = home / "job-search.env"
@@ -95,11 +80,7 @@ def test_records_that_live_elsewhere_are_never_written_here(home, cli):
     assert files(home) == before
 
 
-def test_one_change_is_one_line_of_the_change_log(home, cli):
-    cli("track.py", "set", "J1", "skipped", "x")
-    rows = (home / "apply" / "changes.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(rows) == 1 and json.loads(rows[0])["ids"] == ["J1"]
-
 
 def test_the_made_up_records_pass_the_plugins_own_check(cli):
-    assert "layout" not in cli("records.py", "check")
+    said = cli("track.py", "check").strip().splitlines()
+    assert len(said) == 1 and "J8" in said[0]  # its employer is excluded, and the job is still open

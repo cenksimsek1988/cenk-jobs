@@ -856,7 +856,7 @@ def save_entries(env, data, base, entries, ids, first=None):
             if merged != names or not os.path.exists(names_path(env)):
                 save_names(env, merged, not_same)
                 done.append(names_path(env))
-        return recordlib.written(env, plans, recordlib.caller(), before=done)[0]
+        return recordlib.written(env, plans, "employer.py", before=done)[0]
 
 
 def _decision_lists(env, name):

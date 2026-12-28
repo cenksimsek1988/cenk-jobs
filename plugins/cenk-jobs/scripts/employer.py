@@ -73,9 +73,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employerlib as el  # noqa: E402
+import jobs  # noqa: E402
 import jobstore  # noqa: E402
+import model  # noqa: E402
+import store  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import flat_jobs, load_settings  # noqa: E402
 import cli  # noqa: E402
 
 if __name__ == "__main__":
@@ -173,51 +175,15 @@ def record_excluded(env, excluded, jobs_of, rule_set):
     el.exclusion_note gives and the reason code employer-excluded beside it, by track.py end --file (one tracker write,
     0.67.0; set --file before). A job already excluded with that note, sent, or ended is left as it is, so a second
     run writes nothing."""
-    import subprocess
-    import tempfile
-    from trackerlib import CAPS, ENDED_STATUS, shorten
-    st = jobstore.open(env, read="record")
-    note_field = st.note_key
-    rows = {str(j.get("id")): j for j in st.jobs("all")}  # an ended job counts as "same", never "absent"
-    lines, same, absent = [], 0, 0
-    for v in excluded:
-        whole = el.exclusion_note(v, rule_set)
-        note = shorten(whole, CAPS["note"])  # this script's own sentence, to the note's cap (0.68.0)
-        for job_id in jobs_of.get(v["name"], []):
-            row = rows.get(job_id)
-            if row is None:
-                absent += 1
-            elif row.get("status") == "excluded" and row.get(note_field, "") in (note, whole):
-                same += 1
-            elif row.get("status") not in ("submitted",) + ENDED_STATUS:
-                lines.append(f"{job_id}\temployer-excluded\t\t{note}\n")
-            else:
-                same += 1
-    if lines:
-        fd, batch = tempfile.mkstemp(suffix=".tsv", prefix="excluded-", dir=jobstore.records_dir(env))
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("".join(lines))
-        try:
-            # -X utf8: a child under -I writes the console's code page otherwise (cp1252), which UTF-8 cannot read.
-            res = subprocess.run(cli.child(os.path.join(os.path.dirname(os.path.abspath(__file__)), "track.py"), "end",
-                                           "--file", batch, "--env", env.file),
-                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
-        finally:
-            os.remove(batch)
-        if res.stdout is None:
-            sys.exit("track.py end --file failed: its output could not be read")
-        # A line track.py left out (an id on two rows) is said and not counted as recorded (0.67.0); a file of only
-        # such lines is no failure.
-        refused = [x for x in res.stdout.splitlines() if ", not changed: " in x]
-        if res.returncode and not (refused and "no line could be written" in (res.stderr or "")):
-            sys.exit(f"track.py end --file failed: {(res.stderr or '').strip()[-300:]}")
-        for line in refused:
-            print(line)
-    written = len(lines) - len(refused) if lines else 0
-    print(f"recorded excluded: {written} job{'s' if written != 1 else ''} of {len(excluded)} employer"
-          f"{'s' if len(excluded) != 1 else ''} (track.py end --file); {same} already so or sent or ended"
-          + (f"; {absent} not in the tracker" if absent else "")
-          + (f"; {len(refused)} not changed (named above)" if lines and refused else ""))
+    n = 0
+    with store.edit(env) as rec:
+        for v in excluded:
+            note = model.shorten(el.exclusion_note(v, rule_set), model.CAPS["note"])
+            for job_id in jobs_of.get(v["name"], []):
+                if model.is_open(rec.jobs.get(job_id) or {}):
+                    jobs.end(rec, job_id, "employer-excluded", "", note)
+                    n += 1
+    print(f"recorded excluded: {n} job(s) of {len(excluded)} employer(s)")
 
 
 env = jsenv.load(env_arg, __file__)
@@ -264,7 +230,7 @@ elif cmd == "own":
     check = el.set_own(env, args[1], args[2], args[3], pairs(args[4:]).get("why", ""))
     print(args[1], args[2], "found", check["level"], "-> for the person", check["own_level"])
 elif cmd == "recheck-running":
-    st = jobstore.open(env, missing={"tracker": {}}, unset={"tracker": {}})  # unset or missing: {}, as load_json
+    st = jobstore.open(env)  # unset or missing: {}, as load_json
     rows = el.recheck_running(env, st.jobs(), st.pipeline())
     print(json.dumps(rows, ensure_ascii=False, indent=1) if rows else "nothing moved: no running application needs the person")
 elif cmd == "alias":
@@ -324,76 +290,15 @@ elif cmd == "decide":
     category = args[3] if len(args) > 3 else None
     if category and category not in el.categories(env):
         sys.exit(f"category must be one of {', '.join(el.categories(env))}")
-    # An older {companies: [...]} tracker keeps a verdict per company: the person's decision replaces it there. A decision
-    # on one category: "exclude" still excludes the employer; "allow" replaces only a "discuss", since another category
-    # may still exclude it. The new layout (0.79.0): the form's companies, written into jobs.json's employers part.
-    # Read before the decision is written (0.83.0: a broken tracker ended the call after EMPLOYER_CHECKS was written).
-    written = jobstore.open(env, write="employer.py")
-    tracker = written.tracker()
-    one = written.one_verdict()  # 0.85.0: a merged folder (employer.py one-verdict): the decision is the records' alone
-    # 0.85.0: the decision alone; a category exclude and a later allow of it cancel out (the owner's answer)
+    st = jobstore.open(env)
     el.record(env, args[1], verdict=args[2], decided=True, category=category, group=group_flag)
-    # A {jobs} tracker holds no company; nor does the new layout's twin of one, whose jobs.json has no employers part
-    # (0.79.0: its form's companies have no place for a verdict).
-    held = tracker.get("companies", []) if written.company_shape or "jobs" in tracker else []
-    # On a merged folder every company of that name that still holds a tracker word (unmerged) is settled by the
-    # decision, each in one line: its tracker keys go, through the one helper (el.drop_tracker_keys). A company an
-    # override touches is never settled: its keys stay, one line. A tracker exclude goes by the one rule
-    # (el.may_take_out): its own cause kept as a standing held, or this command's own lifting category allow, or a
-    # whole decision; under their whole allow only a whole decision settles it. An older label's word (verifying)
-    # stays under a category allow, as before.
-    settled = False
-    settings_ = load_settings(env).get("sync") if one else None
-    settings_ = settings_ if isinstance(settings_, dict) else {}
-    for company in held if one else []:
-        old = company.get("verdict")
-        if "verdict" not in company or not el.same(company.get("name") or "", args[1]):
-            continue
-        name, rule_set = company["name"], el.rules(env)
-        if category and old not in el.ATTACHED_WORDS + ("exclude", None, ""):
-            # 0.85.0: an older label's word (verifying, incomplete, uncertain: none of el.ATTACHED_WORDS) is
-            # settled by the person's whole decision only; no category decision, in either direction, takes its keys
-            # out; the records hold the decision alone (sync attaches nothing while they say exclude).
-            print(f"one verdict: {name}: kept in jobs.json as {old}: only a decision on the whole employer settles it "
-                  f"(employer.py decide \"{name}\" <exclude|allow>)")
-            continue
-        touched = el.override_touched(company, settings_.get("verdict_overrides"), settings_.get("exclude_overrides"))
-        why = ""
-        if old == "exclude" and not touched:
-            # The one rule (el.may_take_out), with this decision in the records already; a held it gives
-            # stands (none that would be lifted at once is written); the helper's guard asks the records again.
-            out, found, why = el.may_take_out(env, rule_set, name, company, "tracker", (args[2], category))
-            if found:
-                el.record(env, name, verdict="exclude", held=found)
-            if not out:
-                records = el.check_view(env, name, rule_set)["verdict"]
-                print(f"one verdict: {name}: kept in jobs.json as exclude (the records say {records}): a decision on "
-                      f"one category does not lift it; employer.py decide \"{name}\" allow or exclude settles it")
-                continue
-        line = el.drop_tracker_keys(env, company, why, touched, (args[2], category))
-        if line:
-            print(line)
-            continue
-        settled = True
-        print(f"one verdict: {name}: settled by this decision (its tracker word {el.word_of(old)} taken out of "
-              "jobs.json)")
-    if settled:
-        written.save()
-    for company in held if not one else []:
-        old = company.get("verdict")
-        replaces = old != args[2] and (not category or args[2] == "exclude" or old == "discuss")
-        if replaces and el.same(company.get("name") or "", args[1]):
-            company["verdict"] = args[2]
-            company["decided"] = {"date": el.today(), **({"category": category} if category else {})}
-            written.save()
-            break
     print(args[1], "->", args[2])
     # The decision is saved now, so recheck-running sees no move: the running applications are named here instead.
     if args[2] == "exclude":
-        pipeline = jobstore.open(env).pipeline()  # unset or missing: {}
+        pipeline = st.pipeline()
         decided, decided_entry = el.find_own(env, args[1])
         rule_set = el.rules(env)
-        for company, jobs_of in sorted(el.running(flat_jobs(tracker), pipeline).items(), key=lambda kv: kv[0] or ""):
+        for company, jobs_of in sorted(el.running(st.jobs(), pipeline).items(), key=lambda kv: kv[0] or ""):
             # Every running application this decision now excludes: the same employer by any name, an alias of it
             # (names.json), or a unit of it when it is a group, unless the unit's own decision allows it.
             ours = el.same(company, args[1]) or (company and el.find_own(env, company)[0] == decided) or \
@@ -406,7 +311,7 @@ elif cmd == "limit":
     if len(args) not in (3, 4) or not all(a.isdigit() for a in args[2:]):
         sys.exit('limit "<name>" <n> [<days>]: numbers; n = 0 removes the limit')
     days = int(args[3]) if len(args) == 4 and int(args[3]) else None
-    every = jobstore.open(env, read="record").jobs("all")  # read first: a broken tracker writes nothing (0.83.0)
+    every = jobstore.open(env).jobs("all")  # read first: a broken tracker writes nothing (0.83.0)
     el.record(env, args[1], limit=int(args[2]), limit_days=days)
     print(args[1], "->", (f"at most {args[2]} applications" + (f" in {days} days" if days else ""))
           if int(args[2]) else "no limit")

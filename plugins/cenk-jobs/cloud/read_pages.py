@@ -301,7 +301,7 @@ def save(folder):
             print(f"unread: {job} {text[:120]}")
         else:
             done = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "fetch_jd.py"),
-                                   job, "--posting", "--text", path], capture_output=True, text=True, encoding="utf-8")
+                                   job, "--text", path], capture_output=True, text=True, encoding="utf-8")
             count["saved" if done.returncode == 0 else "failed"] += 1
             if done.returncode:
                 print(f"failed: {job} {(done.stdout + done.stderr).strip()[:200]}")

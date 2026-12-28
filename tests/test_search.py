@@ -241,7 +241,8 @@ def test_an_old_posting_never_seen_is_taken_once(home, search):
     }
     assert len(search(old)) == 1
     search(old, last=ago(1))
-    assert len(list((home / "apply" / "jobs").glob("P*.json"))) == 1
+    held = json.loads((home / "apply" / "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    assert len([i for i in held if i.startswith("P")]) == 1
 
 
 def test_a_link_already_known_is_not_listed_again(search):

@@ -49,11 +49,13 @@ import choices  # noqa: E402
 import cli  # noqa: E402
 import employerlib as el  # noqa: E402
 import fetch_jd  # noqa: E402
+import jobs  # noqa: E402
 import jobstore  # noqa: E402
+import store  # noqa: E402
 import jsenv  # noqa: E402
 import recordlib  # noqa: E402
 import reposts  # noqa: E402
-from trackerlib import (CAPS, CITIES, is_open, is_sent, job_urls, link_key, note_key, reason_code,  # noqa: E402
+from trackerlib import (CAPS, CITIES, is_open, is_sent, job_urls, link_key, reason_code,  # noqa: E402
                         shorten)
 
 if __name__ == "__main__":
@@ -263,21 +265,15 @@ class Offers:
         self.data = recordlib.load_or_exit(env, "offers", {"jobs": {}})[0]
         self.held = shaped(env, self.data)
         self.store = store or jobstore.open(env)
-        self.scanned = {}  # the application folders, listed once (fetch_jd.text_files)
         self.employers = el.checks_file(env).get("employers", {}) if env.get("EMPLOYER_CHECKS") else {}
         self.keys = {}  # (employer, side) -> its keys
         self.posts, self.by_employer = {}, collections.defaultdict(list)
         self.by_number = collections.defaultdict(list)
         self.repeated = {}  # employer -> {sentence: [(posting id, its title key)]}
-        pipeline = {}  # PIPELINE unset or not there: the status and the date say "sent"
-        if self.store.layout == "new" or env.get("PIPELINE") and os.path.exists(env.path("PIPELINE")):
-            try:  # one that cannot be read stops here: a job applied to could be missed
-                pipeline = self.store.pipeline("all")
-            except (OSError, ValueError) as problem:
-                sys.exit(recordlib.broken(env, recordlib.path(env, "pipeline"), problem))
+        pipeline = self.store.pipeline("all")
         # The stored rows: a flat row of an unsplit tracker holds the prepared title alone.
         self.stored = {job["id"]: job for _, job in self.store.pairs("all") if job.get("id")}
-        self.own_note = note_key(self.store.tracker(scope="all"))
+        self.own_note = self.store.note_key
         for row in self.store.jobs("all"):
             if row.get("id"):
                 sent = bool(row.get("status") == "submitted" or row.get("applied") or row["id"] in (pipeline or {}))
@@ -329,7 +325,7 @@ class Offers:
             if post.row:
                 stored = self.stored.get(post.id, post.row)
                 post.titles |= reposts.title_keys(dict(stored, prep=prep), self.store.full,
-                                                  self.store.title if self.store.layout == "new" else None)
+                                                  self.store.title)
             if prep.get("apply_url"):
                 post.numbers |= numbers_of([prep["apply_url"]])
             asks = prep.get("requirements")
@@ -343,11 +339,11 @@ class Offers:
     def files(self, post):
         """The files that may hold the posting's text (fetch_jd.text_files): the one its fit check read, then its
         application folder's, on either layout (0.106.0: an old layout's folder was never looked in)."""
-        return fetch_jd.text_files(self.env, post.id, post.row or None, self.store.layout, self.scanned)
+        return fetch_jd.text_files(self.env, post.id, post.row or None)
 
     def kept(self, post):
         """True when the job keeps an ad text (fetch_jd.kept_text): what build counts."""
-        return bool(fetch_jd.kept_text(self.env, post.id, post.row or None, self.store.layout, self.scanned))
+        return bool(fetch_jd.kept_text(self.env, post.id, post.row or None))
 
     def read(self, post):
         """Reads the posting's text once; a file that cannot be read is no text."""
@@ -681,7 +677,7 @@ def update(env, change):
         data, base = recordlib.load_or_exit(env, "offers", {"version": 1, "jobs": {}})
         data.setdefault("jobs", {})
         change(shaped(env, data))
-        recordlib.save(env, "offers", data, base, recordlib.caller())
+        recordlib.save(env, "offers", data, base, "offers.py")
 
 
 def note(env, rows):
@@ -720,16 +716,9 @@ def answered(env, job_id, word, old_id):
 
 def ask(env, post, old, why):
     """One question on the Questions page: is this the job applied to before? The job waits on it. Returns the
-    question's id, "" when it could not be asked (said in one line). The answer comes back through questions.py
-    (answer: above)."""
-    def said(script, *args):
-        res = subprocess.run(cli.child(os.path.join(HERE, script), *args, "--env", env.file), capture_output=True,
-                             text=True, encoding="utf-8", errors="replace")
-        lines = (res.stdout or "").strip().splitlines()
-        if res.returncode or not lines:
-            print(f"not asked: {post.id}: {((res.stderr or '').strip().splitlines() or ['no output'])[-1]}")
-            return ""
-        return lines[0]
+    question's id. The answer comes back through questions.py."""
+    import questions  # it imports this module
+
     day = applied_day(old)
     ending = f"is this the job you applied to{' on ' + day if day else ' before'} ({old.id})?"
     label = " · ".join(x for x in (post.company, post.title) if x)
@@ -737,13 +726,13 @@ def ask(env, post, old, why):
     link = lambda p: next(iter(p.links), "no link")  # noqa: E731
     detail = (f"You applied to: {old.title}, {old.place or 'no place'}: {link(old)} . This one: {post.title}, "
               f"{post.place or 'no place'}: {link(post)} . Why it is asked: {why}.")
-    first = said("questions.py", "add", "job", text, f"job={post.id}", "--one-job", f"same_as={old.id}",
-                 f"options={OPTIONS}", f"detail={detail}")
-    qid = first.partition(" -> ")[0].strip()
     held = post.row.get("waits_on") if isinstance(post.row.get("waits_on"), dict) else {}
-    if qid and held.get("question") != qid:
-        said("track.py", "wait", post.id, "needs-person", "is it a job applied to before? (Questions page)",
-             f"question={qid}")
+    with store.edit(env) as rec:
+        if not rec.job(post.id):
+            return ""
+        qid, _ = questions.add(rec, "job", text, [post.id], same_as=old.id, options=OPTIONS, detail=detail)
+        if held.get("question") != qid:
+            jobs.wait(rec, post.id, "needs-person", "is it a job applied to before? (Questions page)", question=qid)
     return qid
 
 
@@ -769,7 +758,7 @@ def settle(env, ids, others=()):
     lacking = {p.id for i, (answer, old, _) in found.items() if answer == UNSURE for p in (book.posts[i], old)
                if not book.full(p) and not p.fetched}
     if lacking:
-        res = subprocess.run(cli.child(os.path.join(HERE, "fetch_jd.py"), *sorted(lacking), "--posting", "--env",
+        res = subprocess.run(cli.child(os.path.join(HERE, "fetch_jd.py"), *sorted(lacking), "--env",
                                        env.file), capture_output=True, text=True, encoding="utf-8", errors="replace")
         said = (res.stdout or "").splitlines()
         # Read for good: saved, closed, or left to Chrome. A page no answer came from (no network) is tried again.

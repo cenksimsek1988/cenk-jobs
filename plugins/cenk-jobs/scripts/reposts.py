@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 import employerlib as el  # noqa: E402
 import jobstore  # noqa: E402
 import jsenv  # noqa: E402
-from trackerlib import DETAILS, FIT_CODES, is_fit_note, reason_code  # noqa: E402
+from trackerlib import FIT_CODES, is_fit_note, reason_code  # noqa: E402
 
 FIT_CACHE_DAYS = 30  # a waiting job's stage_answers this recent are not asked again (collect_postings.py)
 # The reason codes of a fit skip (0.67.0): a row with one counts as one, a row with another code does not; a row
@@ -128,7 +128,7 @@ def fit_skip(job, own_note, full=None):
     # A split tracker's summary row holds no history: its detail file is read only for a skip that can be a
     # fit skip (by its code, else its own note; with no note of its own, the history's), not for every skip.
     maybe = code in FIT_SKIP_CODES if code else (not own or is_fit_note(own))
-    if not history and job.get(DETAILS) and full is not None and maybe:
+    if not history and False and full is not None and maybe:
         try:
             history = full(job).get("history")
         except jobstore.UNREADABLE:  # a detail file that cannot be read: no history
@@ -155,7 +155,7 @@ def own_title(job, full, title):
     """The job's own title (as found): the store's title, else a summary row's through full, else the row's."""
     if title is not None:
         return title(job)
-    if job.get(DETAILS) and full is not None:
+    if False and full is not None:
         try:
             return full(job).get("title") or ""
         except jobstore.UNREADABLE:  # a detail file that cannot be read: the row's title

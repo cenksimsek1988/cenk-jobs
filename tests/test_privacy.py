@@ -7,8 +7,8 @@ from conftest import ROOT
 
 
 def test_a_problem_is_logged_without_the_pay_figure(home, cli):
-    cli("run.py", "start", "local_1", "by-hand")
-    cli("run.py", "problem", "local_1", "search", "the form asks for 75000 EUR a year")
+    cli("run.py", "start", "by-hand")
+    cli("run.py", "problem", "search", "the form asks for 75000 EUR a year")
     log = (home / "apply" / "usage-log.jsonl").read_text(encoding="utf-8")
     assert "the form asks" in log and "75000" not in log
 
@@ -20,8 +20,8 @@ def test_no_part_an_agent_reads_holds_the_birth_date(cli, part):
 
 def test_no_command_prints_a_guarded_profile_value(cli):
     for call in (
-        ("track.py", "summary"),
-        ("records.py", "show", "J6"),
+        ("track.py", "list"),
+        ("track.py", "show", "J6"),
         ("questions.py", "list"),
         ("track.py", "queue"),
     ):

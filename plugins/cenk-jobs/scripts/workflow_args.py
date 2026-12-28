@@ -308,7 +308,7 @@ def ad_stops(env, st, postings):
             continue
         seen.add(p["id"])
         try:
-            path = fetch_jd.kept_text(env, p["id"], rows.get(p["id"]), st.layout, scanned)
+            path = fetch_jd.kept_text(env, p["id"], rows.get(p["id"]))
             got = adstops.stop(env, fit, fetch_jd.body(path), p["title"]) if path else None
         except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the stops off
             print(f"{p['id']}: kept, not stopped ({type(problem).__name__})", file=sys.stderr)

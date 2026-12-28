@@ -66,51 +66,46 @@ def test_the_queue_lists_the_fits_not_sent_yet_the_ready_one_first(cli):
 
 def test_a_hiring_step_is_kept_with_its_day_and_kind(cli, job):
     cli("track.py", "step", "J3", "add", "name=Tech call", f"date={FUTURE}", "time=15:00", "kind=interview")
-    (step,) = job("J3")["process"]["steps"]
+    (step,) = job("J3")["steps"]
     assert (step["name"], step["date"], step["kind"]) == ("Tech call", FUTURE, "interview")
 
 
 @pytest.mark.parametrize("bad", [["name=Call"], ["name=Call", "date=tomorrow"], ["name=Call", "date=2030-13-40"]])
 def test_a_step_with_no_real_day_is_refused(cli, job, bad):
     cli("track.py", "step", "J3", "add", *bad, code=1)
-    assert "process" not in job("J3") or not job("J3")["process"].get("steps")
+    assert not job("J3").get("steps")
 
 
 def test_a_next_step_means_the_held_one_was_passed(cli, job):
     cli("track.py", "step", "J3", "add", "name=Call", f"date={PAST}")
     cli("track.py", "step", "J3", "done", "1", PAST)
     cli("track.py", "step", "J3", "add", "name=Interview", f"date={FUTURE}")
-    assert job("J3")["process"]["steps"][0]["result"] == "passed"
+    assert job("J3")["steps"][0]["result"] == "passed"
 
 
 def test_a_rejection_is_an_outcome_and_fails_the_last_step(cli, job):
     cli("track.py", "step", "J3", "add", "name=Call", f"date={PAST}")
     cli("track.py", "step", "J3", "done", "1", PAST)
     cli("track.py", "outcome", "J3", "rejected", "2026-12-05", "reason=another candidate")
-    process = job("J3")["process"]
-    assert (process["outcome"]["kind"], process["steps"][0]["result"]) == ("rejected", "failed")
+    held = job("J3")
+    assert (held["outcome"]["kind"], held["steps"][0]["result"]) == ("rejected", "failed")
 
 
 def test_a_second_outcome_keeps_the_first(cli, job):
     cli("track.py", "outcome", "J3", "closed", "2026-12-01")
     cli("track.py", "outcome", "J3", "rejected", "2026-12-05")
-    assert job("J3")["process"]["outcome"]["kind"] == "rejected" and "2026-12-01" in json.dumps(job("J3")["process"])
+    assert job("J3")["outcome"]["kind"] == "rejected" and "2026-12-01" in json.dumps(job("J3"))
 
 
-def test_two_weeks_with_no_word_is_no_answer(cli, job):
-    cli("track.py", "no-answer", "--apply")
-    assert {j: (job(j).get("process") or {}).get("stage") for j in ("J2", "J3")} == {
-        "J2": "no-answer",
-        "J3": "no-answer",
-    }
+def test_two_weeks_with_no_word_is_no_answer(cli):
+    assert "stage=no-answer" in cli("track.py", "get", "J3", "stage")
 
 
-def test_a_receipt_counts_as_a_word(cli, job):
+def test_a_receipt_counts_as_a_word(cli):
     import datetime
 
     cli("track.py", "received", "J3", datetime.date.today().isoformat())
-    cli("track.py", "no-answer", "--apply")
-    assert (job("J3")["process"]).get("stage") != "no-answer"
+    assert "stage=pending" in cli("track.py", "get", "J3", "stage")
 
 
 def test_a_to_do_goes_by_its_number(cli, job):
@@ -123,16 +118,10 @@ def test_a_to_do_goes_by_its_number(cli, job):
 def test_a_write_to_an_archived_job_brings_it_back_whole(home, cli, job):
     cli("track.py", "outcome", "J90", "closed", "2026-12-01")
     back = job("J90")
-    assert back["applied"] == "2026-08-01" and back["process"]["outcome"]["kind"] == "closed"
-    assert "J90" not in "".join(p.read_text(encoding="utf-8") for p in (home / "apply" / "archive").glob("2*.jsonl"))
+    assert back["applied"] == "2026-08-01" and back["outcome"]["kind"] == "closed"
+    assert "J90" not in (home / "apply" / "ended.json").read_text(encoding="utf-8")
 
 
 def test_a_new_role_keeps_the_old_title_in_the_history(cli, job):
     cli("track.py", "role", "J1", "Staff Engineer")
     assert job("J1")["title"] == "Staff Engineer" and "Backend Engineer" in json.dumps(job("J1")["history"])
-
-
-def test_the_replies_are_counted_by_grade(cli):
-    cli("track.py", "outcome", "J2", "rejected", "2026-12-01")
-    total = [line.split() for line in cli("track.py", "replies").splitlines() if line.startswith("total")][0]
-    assert total[1:4] == ["3", "0", "2"]  # sent, invited, rejected: J2, J3 and the archived J90

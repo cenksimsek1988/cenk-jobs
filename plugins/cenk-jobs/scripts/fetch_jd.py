@@ -1,43 +1,16 @@
-"""Fetch the full text of job postings and save each as job-description.md in its application's folder.
+"""Save the text of job postings, while they are live: apply/postings/<job id>.md each.
 
-Usage: python -I fetch_jd.py [--env <job-search.env>] <job id> [<job id> ...] [--force] [--posting] [--start "<text>"] [--end "<text>"]
-       python -I fetch_jd.py [--env <job-search.env>] <job id> --text <file> [--force] [--posting]
-       python -I fetch_jd.py [--env <job-search.env>] --missing <search file>
---missing <search file>: before the fit check (0.88.0), each posting of the run's search file with no full text
-saved (no text_file, no <job id>.md in POSTINGS_DIR): one a script reads is fetched and saved at once, as --posting
-saves it; one only Chrome reads (LinkedIn, the hosts below, a link that gave no text) is one line "chrome | <job id> |
-<link> | <file>", <file> the text file the reader agent writes before --posting --text. A saved posting is never
-fetched again, nor one unread in the tracker (collect_postings.py fetched it in this run): named for Chrome; and
-workflow_args.py passes a saved one as the job's text_file. Last line: "missing: 5 postings without a full
-text: 2 saved now, 3 for Chrome". A search file that cannot be read: one line, exit 1.
---text <file>: the posting's text as the session read it in the person's Chrome (`get_page_text`, written to a file):
-saved in the same form, for a page no script can read. Such a page prints "<job id> chrome | <link> | ..." instead of
-being read: BambooHR, Zoho Recruit and Dover (drawn by script), Himalayas (403), and any link that gave no text.
-Example: `fetch_jd.py J7 --posting --text C:/t/j7.txt` after "J7 chrome | https://acme.bamboohr.com/careers/12 | ...".
---posting: a job not applied to yet (an unread posting): saved as <job id>.md in POSTINGS_DIR (default
-apply/postings), where the next run's fit check reads it (collect_postings.py passes it as the job's text_file).
-A Greenhouse posting's form is saved beside it as <job id>.questions.json, from the job's JSON with ?questions=true:
-{"open": "yes", "letter_field": "yes|no", "questions": [{"question", "kind": "fact|select|free_text", "options"}]}
-(collect_postings.py passes it as the job's questions_file). A text field is a fact, a textarea free_text, a select
-a select with its labels; a cover letter field sets letter_field; another file field is a fact named "<label> (file
-upload)". A form that cannot be read writes no file and stops nothing. Example: "G1 form saved: 6 questions ->
-G1.questions.json"; "G1 form not read https://boards.greenhouse.io/acme/jobs/1 - HTTPError HTTP Error 404: x".
-For each job: the posting link comes from the tracker (its "url", then its apply link); the text comes from the job
-board's public API where there is one (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday's job JSON),
-else from the page's JSON-LD JobPosting, else from the page's text. A LinkedIn link is never read here: its text is
-read in the person's Chrome (references/sites/linkedin-search.md); the job's other link is tried instead. It is saved as
-job-description.md in the job's folder: the one APPLICATIONS_DIR/index.json names, else (no index, or a job it does
-not name) the folder whose overview.md names that job id (run build_app_folders.py first). An existing
-job-description.md is kept unless --force is given. A text under 300 characters is not the posting (a page drawn by
-script gives only its title): it is not saved, so the next run tries again; read it in the browser instead.
-A page that is no longer the posting (a redirect on the same site to an address without the link's own id, or a text
-such as "this job is no longer available") with no JobPosting JSON-LD of 300 characters or more is never saved, with
---force neither: "<job id> CLOSED: <link> (<why>): nothing saved (the existing job-description.md kept)". --missing
-sends it to no reader: it counts it and names its id. Each file is written to a temp file and replaced.
-A 429 (too many requests) waits 60 s once.
---start / --end cut a page's text to the posting itself (for pages that carry site menus or sign-in prompts); use
-them with one job id at a time.
-Postings change and close: save the text while it is live, best right after applying.
+fetch_jd.py <job id> [<job id> ...] [--force]     from each job's own link; --force replaces a saved text
+fetch_jd.py <job id> --text <file>                the text as it was read in the person's Chrome
+fetch_jd.py --missing <search file>               every posting of a run's search file that has no saved text
+    --start "<text>" --end "<text>" cut a page to the posting; one job at a time
+
+The text comes from the board's public API (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Workday), else from the
+page's JobPosting data, else from the page's text. A Greenhouse form is saved beside it as <job id>.questions.json.
+
+A page no script can read (LinkedIn, BambooHR, Zoho Recruit, Dover, Himalayas, or one that gave no text) is a line
+"<job id> chrome | <link> | ...": read it in the person's Chrome, then --text. A text under 300 characters is a page's
+menu, never the posting: it is not saved. A posting that is gone is a line "<job id> CLOSED".
 """
 import contextlib
 import datetime
@@ -54,7 +27,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import appview as av  # noqa: E402
+import folders  # noqa: E402
 import cascade  # noqa: E402
 import jobstore  # noqa: E402
 import recordlib  # noqa: E402
@@ -89,7 +62,7 @@ def postings_dir(env):
 
 
 def posting_file(env, job_id):
-    """Where a posting's text waits for the fit check, as --posting saves it and workflow_args.py passes it."""
+    """Where a posting's text waits for the fit check, as fetch_jd.py saves it and workflow_args.py passes it."""
     return os.path.join(postings_dir(env), f"{job_id}.md")
 
 
@@ -97,16 +70,10 @@ def posting_file(env, job_id):
 HEADER = re.compile(r"\A# Job description:[^\n]*\n\s*(?:- \*\*[^\n]*\n)*")
 
 
-def text_files(env, job_id, row=None, layout="new", scanned=None):
-    """The files that may keep a job's ad text, in order: its postings file, then its application folder's
-    job-description.md (folder_for: the fixed folder of its row, the index's, an overview.md's). scanned: one dict
-    for many calls, so the folders are listed once."""
-    out = [posting_file(env, job_id)]
-    if env.get("APPLICATIONS_DIR"):
-        root = env.path("APPLICATIONS_DIR")
-        folder = folder_for(root, job_id, {} if scanned is None else scanned, av.fixed(root, row, layout) if row else "")
-        out += [os.path.join(folder, "job-description.md")] if folder else []
-    return out
+def text_files(env, job_id, row=None):
+    """The files that may keep a job's ad text: its postings file, then the older one in its application folder."""
+    folder = folders.folder(env, job_id, {"title": "", **row, "employer": row.get("company", "")}) if row else ""
+    return [posting_file(env, job_id)] + ([os.path.join(folder, "job-description.md")] if folder else [])
 
 
 def body(path):
@@ -118,12 +85,9 @@ def body(path):
         return ""
 
 
-def kept_text(env, job_id, row=None, layout="new", scanned=None):
-    """The file that keeps the job's ad text, or "": the first of text_files whose text, its header left out, holds
-    MIN_TEXT characters or more (0.106.0: every count and eval asks this; recover-ad-texts.py, offers.py and
-    evaluate.py counted three ways: the bytes of either file, 40 words, a postings file of any size). Example: J7 with
-    a saved ad of 2,000 characters -> ".../apply/postings/J7.md"; one with its header alone -> ""."""
-    return next((f for f in text_files(env, job_id, row, layout, scanned) if len(body(f).strip()) >= MIN_TEXT), "")
+def kept_text(env, job_id, row=None):
+    """The file that keeps the job's ad text (MIN_TEXT characters or more), "" when none does."""
+    return next((f for f in text_files(env, job_id, row) if len(body(f).strip()) >= MIN_TEXT), "")
 
 
 def missing(env, path):
@@ -157,7 +121,7 @@ def missing(env, path):
     said = io.StringIO()
     if readable:
         with contextlib.redirect_stdout(said):  # its lines name pages: the run gets ids and counts
-            main(readable + ["--posting", "--env", env.file])
+            main(readable + ["--env", env.file])
     saved = [i for i in readable if os.path.isfile(posting_file(env, i))]
     closed = [i for i in readable if any(ln.startswith(f"{i} CLOSED: ") for ln in said.getvalue().splitlines())]
     chrome = [i for i in lacking if i not in saved and i not in untracked and i not in closed]
@@ -479,37 +443,6 @@ def save_form(folder, job_id, found):
     return path
 
 
-def folder_for(root, job_id, scanned, fixed=""):
-    """The job's application folder: its fixed one (fixed: appview.fixed of its row, 0.87.0) first; else the one the
-    build's index names (appview.py), else, with no index or one that does not name the job, the folder whose
-    overview.md names it (folders(), read once into scanned)."""
-    if fixed:
-        return fixed
-    if "index" not in scanned:
-        scanned["index"], problem = av.load_index(root)
-        if problem:
-            print(av.broken_line(problem), file=sys.stderr)
-    found = av.folder_of(root, scanned["index"], job_id)
-    if not found and "folders" not in scanned:
-        scanned["folders"] = folders(root)
-    return found or scanned["folders"].get(job_id, "")
-
-
-def folders(root):
-    """job id -> application folder, from the "Job id" line of every overview.md."""
-    out = {}
-    for stage in ("approved", "pending", "no-answer", "rejected", "closed", "declined", "not-applied"):
-        base = os.path.join(root, stage)
-        for name in os.listdir(base) if os.path.isdir(base) else []:
-            ov = os.path.join(base, name, "overview.md")
-            if os.path.isfile(ov):
-                with open(ov, encoding="utf-8-sig") as f:
-                    m = re.search(r"^- \*\*Job id:\*\* (\S+)", f.read(), re.M)
-                if m:
-                    out.setdefault(m.group(1), os.path.join(base, name))
-    return out
-
-
 def main(argv):
     args, options = list(argv), {}
     for flag in ("--env", "--start", "--end", "--text", "--missing"):
@@ -519,8 +452,8 @@ def main(argv):
                 sys.exit(f"{flag} takes a value")
             options[flag] = args[i + 1]
             del args[i:i + 2]
-    force, posting = "--force" in args, "--posting" in args
-    ids = [a for a in args if a not in ("--force", "--posting")]
+    force = "--force" in args
+    ids = [a for a in args if a != "--force"]
     if not ids and not options.get("--missing") or ids and options.get("--missing"):
         sys.exit(cli.usage(__doc__, __file__))
     for stream in (sys.stdout, sys.stderr):  # UTF-8 on any code page: a company's letter is never "?" or a fault
@@ -551,10 +484,7 @@ def main(argv):
                      "not a posting's text: nothing saved")
     env = jsenv.load(options.get("--env"), __file__)
     st = jobstore.open(env)  # a posting to prepare: the live jobs
-    if not posting and st.layout == "new" and av.move_under_way(env, "fetch_jd"):  # 0.87.0: a folder move cut short
-        sys.exit(av.move_under_way(env, "fetch_jd"))
     jobs = {j["id"]: (c.get("name", ""), j) for c, j in st.pairs("live") if j.get("id")}  # an id-less row: none
-    scanned = {}  # the index, and the folders' overviews when the index does not name a job: each read once
     postings = postings_dir(env)
     d = datetime.date.today()
     fetched = f"{d.day} {d:%b %Y}"
@@ -566,17 +496,9 @@ def main(argv):
             print(job_id, "NOT IN TRACKER")
             continue
         company, job = jobs[job_id]
-        if not posting and av.keyed(job, st.layout) and not av.fixed(env.path("APPLICATIONS_DIR"), job, st.layout):
-            # 0.87.0: its fixed folder is gone: never a stage folder in its place; the build makes it again
-            print(job_id, f"NO FOLDER (its folder {job['folder']} is not there: run build_app_folders.py first)")
-            continue
-        folder = postings if posting else folder_for(env.path("APPLICATIONS_DIR"), job_id, scanned,
-                                                     av.fixed(env.path("APPLICATIONS_DIR"), job, st.layout))
-        if not folder:
-            print(job_id, "NO FOLDER (run build_app_folders.py first)")
-            continue
+        folder = postings
         os.makedirs(folder, exist_ok=True)
-        target = os.path.join(folder, f"{job_id}.md" if posting else "job-description.md")
+        target = os.path.join(folder, f"{job_id}.md")
         if os.path.exists(target) and not force:
             print(job_id, f"kept the existing {os.path.basename(target)} (--force replaces it)")
             continue
@@ -589,7 +511,7 @@ def main(argv):
         links = [u for u in links if web.web_link(u)]
         head = body = source = ""
         hint = (f"read the posting there in Chrome (get_page_text), write its text to a file, then: fetch_jd.py "
-                f"{job_id}{' --posting' if posting else ''} --text <file>")
+                f"{job_id} --text <file>")
         if read_text is not None:
             head, body, source, links = "", read_text, (links or ["no link in the tracker"])[0], []
             fetched_how = "read in the person's Chrome"
@@ -637,19 +559,18 @@ def main(argv):
                 + f"\n{body}\n")
         recordlib.write_file(target, text)  # a temp file and a replace: a kill leaves the old file whole
         print(job_id, "saved", len(body), "chars ->", os.path.basename(folder))
-        if posting:
-            # The posting's form beside its text (0.62.0): the fit check copies it in place of fetching the board's
-            # API. A form that cannot be read writes no file and stops nothing: the fit check reads it as before.
-            for url in dict.fromkeys(u for u in [source] + links if u):
-                try:
-                    found = form(url)
-                except Exception as exc:  # noqa: BLE001 (any network or format error: try the next link)
-                    print(job_id, "form not read", url[:80], "-", type(exc).__name__, str(exc)[:80])
-                    continue
-                if found:
-                    save_form(folder, job_id, found)
-                    print(job_id, "form saved:", len(found["questions"]), "questions ->", f"{job_id}.questions.json")
-                    break
+        # The posting's form beside its text (0.62.0): the fit check copies it in place of fetching the board's
+        # API. A form that cannot be read writes no file and stops nothing: the fit check reads it as before.
+        for url in dict.fromkeys(u for u in [source] + links if u):
+            try:
+                found = form(url)
+            except Exception as exc:  # noqa: BLE001 (any network or format error: try the next link)
+                print(job_id, "form not read", url[:80], "-", type(exc).__name__, str(exc)[:80])
+                continue
+            if found:
+                save_form(folder, job_id, found)
+                print(job_id, "form saved:", len(found["questions"]), "questions ->", f"{job_id}.questions.json")
+                break
 
 
 if __name__ == "__main__":

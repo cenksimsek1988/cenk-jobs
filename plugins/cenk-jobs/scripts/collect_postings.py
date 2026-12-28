@@ -83,7 +83,7 @@ only Chrome reads". A posting left out before the tracker (the row's terms or pl
 Rocketship's level or language) has no job and no text: with --add it is one line of drops.jsonl beside TRACKER for
 DROP_DAYS days (its fields: log_drops). A Greenhouse posting's form is saved beside it as <id>.questions.json and
 passed as its questions_file (fetch_jd.py --help: its fields): from the job's own JSON the location check reads
-(with ?questions=true, no other call), or by fetch_jd.py --posting for an unread job; only a form read in this run
+(with ?questions=true, no other call), or by fetch_jd.py for an unread job; only a form read in this run
 is passed, and one that cannot be read writes no file. Example: "2 posting forms saved for the fit check
 (Greenhouse)".
 A row's own place narrows the person's places, never widens them: a posting that is not remote must also be in one
@@ -178,7 +178,10 @@ sys.path.insert(0, HERE)
 import cascade  # noqa: E402
 import choices  # noqa: E402
 import employerlib as el  # noqa: E402
+import jobs  # noqa: E402
 import jobstore  # noqa: E402
+import model  # noqa: E402
+import store  # noqa: E402
 import jsenv  # noqa: E402
 import offers  # noqa: E402
 import reposts  # noqa: E402
@@ -188,13 +191,13 @@ from trackerlib import country_named, flat_jobs, mode_key, pay_for, pay_table, p
 from trackerlib import scope_in, search_scope  # noqa: E402  (0.118.0: the scope in force on a day)
 from trackerlib import scope_of  # noqa: E402,F401  (unused here: tests/run.sh's 0.38 scope check calls it here)
 from trackerlib import title_has  # noqa: E402
-from trackerlib import CAPS, held_titles, link_key, shorten  # noqa: E402
+from trackerlib import held_titles, link_key  # noqa: E402
 from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, postings_dir  # noqa: E402
 from fetch_jd import save_form, to_text  # noqa: E402
 import recordlib  # noqa: E402
 import runlog  # noqa: E402
 import vectors  # noqa: E402
-from runlog import runs, usage_rows  # noqa: E402
+from runlog import runs  # noqa: E402
 import cli  # noqa: E402
 import web  # noqa: E402
 
@@ -1042,7 +1045,7 @@ def no_page_titles(rows_read):
     page; the rest are one problem row, every search id named. Outside a run nothing is counted or logged."""
     begun = ""
     try:
-        started = runlog.open_run(runlog.usage_rows(ENV)[1])
+        started = runlog.open_run(runlog.rows(ENV))
         begun = str(started.get("time") or "") if started else ""
     except (OSError, ValueError) as fault:
         print(f"the usage log not read ({type(fault).__name__}): no Remote Rocketship title counted in this run",
@@ -1700,7 +1703,7 @@ def run(script, *more, none_written_ok=False):
 
 
 def save_text(path, p, text):
-    """A posting's text from a board's list, in fetch_jd.py --posting's form."""
+    """A posting's text from a board's list, in fetch_jd.py's form."""
     d = datetime.date.today()
     body = re.sub(r"\n{3,}", "\n\n", text).strip()
     recordlib.write_file(path, f"# Job description: {p['company']} - {p['title']}\n\n- **Source:** {p['url']}\n"
@@ -1708,7 +1711,7 @@ def save_text(path, p, text):
 
 
 def formed_ids(printed):
-    """The job ids whose form fetch_jd.py --posting saved, from the lines it printed.
+    """The job ids whose form fetch_jd.py saved, from the lines it printed.
     Example: "G1 form saved: 6 questions -> G1.questions.json" -> {"G1"}; "G2 form not read ..." -> none."""
     return {line.partition(" form saved: ")[0] for line in printed.splitlines() if " form saved: " in line}
 
@@ -1732,18 +1735,6 @@ def row_start(row, run_start, by_hand=False):
     if start is None:
         return run_start if by_hand else min(run_start, datetime.datetime.now() - datetime.timedelta(days=LOOK_BACK))
     return min(start, run_start) if by_hand else start
-
-
-def log_rows(env):
-    """The usage log's rows for the window's start. A log that cannot be read (a half-written line, a row that is no
-    object or has no time) is said in one line, and the window takes its default: never a fault of --since."""
-    try:
-        rows = usage_rows(env)[1]
-        runs(rows)
-        return rows
-    except (OSError, ValueError, AttributeError, KeyError, TypeError) as problem:
-        print(f"usage log: not readable ({type(problem).__name__}): a search never read starts {LOOK_BACK} days back")
-        return []
 
 
 def window_start(since, rows_of_log):
@@ -1901,7 +1892,7 @@ def left_texts(new, left, live=True):
     ask = [p["id"] for p in lacking if p not in chrome][:LEFT_TEXTS] if live else []
     if ask:
         try:
-            run("fetch_jd.py", *ask, "--posting")
+            run("fetch_jd.py", *ask)
         except SystemExit as problem:
             print(f"ad texts of left-out postings: {problem}")
     read = sum(1 for i in ask if os.path.isfile(os.path.join(postings_dir(ENV), i + ".md")))
@@ -1997,7 +1988,7 @@ def collect():
     if opts.get("--from") and not os.path.isdir(opts["--from"]):
         sys.exit(f"--from: {opts['--from']} is no folder")
     ENV = jsenv.load(opts.get("--env"), __file__)
-    rows_of_log = [] if opts.get("--since") else log_rows(ENV)
+    rows_of_log = [] if opts.get("--since") else runlog.rows(ENV)
     try:
         run_start = window_start(opts.get("--since"), rows_of_log)
     except ValueError:
@@ -2378,11 +2369,11 @@ def collect():
             print(f"{unread} LinkedIn remote postings wait for the next run: no text saved from Chrome")
         companies = {}
         pays = pay_table(ENV)[1]
-        # A posting the last fit check could not read: its text is saved now (fetch_jd.py --posting) for this one.
+        # A posting the last fit check could not read: its text is saved now (fetch_jd.py) for this one.
         unread_ids = [p["id"] for p in chosen if p.get("unread")]
         formed = set()  # the postings whose form was read in this run: only these pass a questions_file
         if unread_ids and not opts.get("--from"):
-            fetched = run("fetch_jd.py", *unread_ids, "--posting").strip()
+            fetched = run("fetch_jd.py", *unread_ids).strip()
             print(fetched)
             formed |= formed_ids(fetched)
         # A board's list carried the posting text (TEXTS): saved now, so the fit check reads it whole, with no fetch
@@ -2458,31 +2449,17 @@ def collect():
             else:
                 kept.add(p["id"])
     if add:
-        for p in new:
-            ends = p.get("ends") or ENDS.get(p["url"]) or cascade.text_ends(TEXTS.get(p["url"], "")) or ""
-            run("track.py", "add", p["id"], p["company"], p["title"], p["url"], f"found_by={p['found_by']}",
-                f"search={p['search']}",
-                *([f"location={p['location']}"] if p["location"] else []),
-                *([f"date={p['date']}"] if p["date"] else []),
-                *([f"found_term={p['found_term']}"] if p.get("found_term") else []),
-                *([f"ends={ends}"] if ends else []))
-    if add and left:
-        # One tracker write for every posting left out: it is in the tracker, so it is never "new" again. Each is
-        # skipped with the reason code of its sentence (left_code, 0.67.0) beside it.
-        batch = os.path.join(jobstore.records_dir(ENV), f".collect-left.{os.getpid()}.tsv")  # a run's own
-        with open(batch, "w", encoding="utf-8", newline="\n") as fh:
-            # The sentence is this script's own: shortened to the note's cap (0.68.0), its code from the whole.
-            fh.write("".join(f"{k}\t{chr(9).join(left_code(v))}\t{shorten(v, CAPS['note'])}\n"
-                             for k, v in left.items()))
-        try:
-            said = run("track.py", "end", "--file", batch, none_written_ok=True)
-            # A line track.py left out is said, never lost unsaid (0.67.0). Example: "end --file: line 2, P1, not
-            # changed: the id is on 2 rows".
-            for line in said.splitlines():
-                if ", not changed: " in line:
-                    print(line)
-        finally:
-            os.remove(batch)
+        with store.edit(ENV) as rec:
+            for p in new:
+                ends = p.get("ends") or ENDS.get(p["url"]) or cascade.text_ends(TEXTS.get(p["url"], "")) or ""
+                source = {"by": p["found_by"], "search": str(p["search"]), "term": p.get("found_term") or ""}
+                given = {"found": source, "location": p["location"], "ends": model.ends_value(ends)}
+                given["posted"] = p["date"][:10] if model.is_day(str(p["date"])[:10]) else ""
+                jobs.add(rec, p["id"], p["company"], p["title"], p["url"], {k: v for k, v in given.items() if v})
+            for gone, why in left.items():  # in the records too, so none is ever new again
+                if gone in rec.jobs and model.is_open(rec.jobs[gone]):
+                    code, detail = left_code(why)
+                    jobs.end(rec, gone, code, detail, model.shorten(why, model.CAPS["note"]))
     if add and book:  # last: a fault here leaves no repeat recorded as found
         note_offers(book, new, left)
     if add:
