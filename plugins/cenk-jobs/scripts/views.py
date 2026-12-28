@@ -143,7 +143,7 @@ def counts(view):
 def queue(view, only=None):
     """(lines, held lines, ids to send) of the fits not sent yet. Three rounds: 1 needs nothing from the person, 2 a
     sign-in first, 3 anything else of theirs; the best grade first in each. Long shots and weak fits over the day's room,
-    an employer at its limit, and a job whose fit says no are held. only: these jobs alone."""
+    an employer at its limit, a fit nobody made ready yet and a job whose fit says no are held. only: these jobs alone."""
     env, today = view.env, model.today()
     room = dict(zip(("long-shot", "weak"), choices.per_day(env), strict=True))
     for job in view.jobs.values():
@@ -162,6 +162,9 @@ def queue(view, only=None):
             if job["status"] == "pending":
                 continue
             why = "to-apply, its fit is no apply"
+        if not why and prep.get("review") == "due" and "lacks" in prep:
+            lacks = "; ".join(cut(x, 60) for x in prep["lacks"])
+            why = f"not prepared, it lacks: {lacks}" if lacks else "not prepared yet"
         if not why and room.get(grade, 1) <= 0:
             why = f"{grade}: over today's {'LONG_SHOTS_PER_DAY' if grade == 'long-shot' else 'WEAK_PER_DAY'}"
         if not why and grade in room:

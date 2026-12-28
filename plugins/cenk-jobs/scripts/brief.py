@@ -28,6 +28,8 @@ def refused(env, rec, wanted, out):
             no[job_id] = f"no job {job_id} in the records"
         elif model.is_ended(job):
             no[job_id] = f"{job_id} is {job['status']}: {no_pay(job.get('note', ''))}"
+        elif (job.get("prep") or {}).get("review") == "due":
+            no[job_id] = f"{job_id}: nobody has reviewed its answers yet (screen.py start <folder> --prepare {job_id})"
         elif employers.of(rec).excluded(job["employer"]):
             no[job_id] = f"{job_id}: the person's rules exclude {job['employer']}"
     twice, numbers = offers.gate(env, [i for i in wanted if i not in no], out)

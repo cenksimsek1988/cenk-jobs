@@ -68,6 +68,16 @@ def problems(held):
     return [r for n, r in enumerate(found) if last[r.get("key") or n] == n and r.get("what")]
 
 
+def funnel(held):
+    """How many postings each step of the newest run's screening took and let on, in one line, "" when it had none.
+    Example: "screening: free 292 > 240 | cheap 240 > 110 | fit 60 > 9 (2 high)"."""
+    start = max((n for n, r in enumerate(held) if r.get("step") == "run" and r.get("result") == "started"), default=0)
+    steps = {r["stage"]: r for r in held[start:] if r.get("event") == "funnel"}
+    shown = [f"{name} {r.get('in', 0)} > {r.get('out', 0)}" + (f" ({r['high']} high)" if r.get("high") else "")
+             for name, r in steps.items()]  # fmt: skip
+    return "screening: " + " | ".join(shown) if shown else ""
+
+
 def text(env, words):
     """A text as the log keeps it: one line, no pay figure, no account folder."""
     words = no_pay(recordlib.hide(env, " ".join(str(words or "").split())))

@@ -178,7 +178,7 @@ def first_step(rec, job_id):
     said = jobs.todo_add(rec, job_id, "todo", model.FULL_CHECK, owner="claude", closes="check")
     return [
         *said,
-        f'{job_id}: {job["employer"]} has no full check yet: workflow_args.py --screen "{job["employer"]}" --out <dir>',
+        f'{job_id}: {job["employer"]} has no full check yet: screen.py start <folder> --check "{job["employer"]}"',
         *(
             f"{job['employer']}: {w['label']} ({w['level']}): {w['fact']} {w['source']}: tell the person"
             for w in book.asks(job["employer"], "warn")
@@ -260,7 +260,7 @@ def queue(env, a):
         with store.edit(env) as rec:
             for i in ids:
                 if rec.jobs[i]["status"] == "pending":
-                    jobs.change(rec, i, "to-apply", mark={"planned": True, "note": "planned: today's batch"})
+                    jobs.change(rec, i, "to-apply", mark={"planned": True})
         rows, held, ids = views.queue(views.View(env))
     return [*rows, *held] or ["nothing to send"]
 
@@ -270,14 +270,6 @@ def brief(env, a):
     import brief as b
 
     b.brief(env, a.ids, a.out)
-    return []
-
-
-def sync(env, a):
-    """a screening run's journal into the records, then its queue"""
-    import sync as s
-
-    s.sync(env, a.journals, a.result)
     return []
 
 
@@ -309,7 +301,7 @@ EVENTS = {
     "todo": todo, "step": step, "outcome": outcome, "received": received, "batch": batch,
 }  # fmt: skip
 READS = {
-    "show": show, "get": get, "list": listed, "queue": queue, "brief": brief, "sync": sync, "regrade": regrade,
+    "show": show, "get": get, "list": listed, "queue": queue, "brief": brief, "regrade": regrade,
     "reopen": reopen, "check": check,
 }  # fmt: skip
 
@@ -357,9 +349,6 @@ def build():
     p = command("brief")
     p.add_argument("ids", nargs="*")
     p.add_argument("--out", default="")
-    p = command("sync")
-    p.add_argument("journals", nargs="*")
-    p.add_argument("--result", default="", help="the workflow's own result, for the jobs its first stages dropped")
     for name in ("regrade", "reopen"):
         command(name).add_argument("--apply", action="store_true")
     command("check")
