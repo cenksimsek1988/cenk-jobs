@@ -6,6 +6,15 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.127.1] - 2026-12-28
+
+### Fixed
+- `fitparse.py` read an ad's offer as requirements when its heading was one the table lacks ("Life at Acme": private
+  health insurance, a lunch budget), so `fitscore.py` and the vector gate on the ads counted them as gaps. A line set
+  as a heading (`#`, bold, a closing colon) now ends the requirements when it opens the offer, the company or the
+  process, goes on for a skill ("Soft skills"), turns them nice ("An added bonus if you have") and opens them when it
+  asks ("What we are looking for in you").
+
 ## [0.127.0] - 2026-12-28
 
 ### Added

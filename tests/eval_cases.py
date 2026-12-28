@@ -1113,6 +1113,42 @@ def naming():
     assert fitparse.loose("Schnittstellen zu Fachabteilungen") == ["Schnittstellen", "Fachabteilungen"]
 
 
+def headings():
+    """fitparse.py's sections at a heading the table lacks (0.127.1): the offer's and the company's end the
+    requirements, a skill's goes on, a plus's turns them nice, an asking one opens them; a line in bold that ends a
+    sentence is no heading, and under an ended part only a line that opens by asking is read."""
+    import fitparse
+    ad = """## Requirements
+
+- 5+ years of Java
+- **Strong SQL skills.**
+
+### Soft skills
+
+- Clear writing
+
+### An added bonus if you have
+
+- Kafka
+
+### Life at Acme
+
+- Private health insurance for 3 years
+- Lunch with our Kubernetes team
+- Experience with Docker
+"""
+    rows = [(r["place"], r["text"]) for r in fitparse.parse(ad)]
+    assert rows == [("must_years", "5+ years of Java"), ("must", "Strong SQL skills."), ("must", "Clear writing"),
+                    ("nice", "Kafka"), ("must", "Experience with Docker")], rows
+    ad = ("## Your mission\n\n- Run the bakery's API\n\n**What we are looking for in you**\n\n- Java\n\n**Mindset**\n\n"
+          "- Calm\n")
+    assert [r["text"] for r in fitparse.parse(ad)] == ["Java"], fitparse.parse(ad)
+    ad = "## What you bring\n\n- Java\n\n### Mindset\n\n- Calm under pressure\n\nWhy you'll love it:\n\n- A bike\n"
+    assert [r["text"] for r in fitparse.parse(ad)] == ["Java", "Calm under pressure"], fitparse.parse(ad)
+    for line, want in (("### Perks", 3), ("**Perks**", 7), ("Perks:", 8), ("- Perks", 0), ("**Java is a must.**", 0)):
+        assert fitparse.rank(line) == want, (line, fitparse.rank(line))
+
+
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
     globals()[oc.CASE]()
