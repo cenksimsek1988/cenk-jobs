@@ -6,6 +6,15 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.127.0] - 2026-12-28
+
+### Added
+- `AD_TRADE_STOP=off|on` (default off), an ad stop of its own: an ad of another trade than software goes to no model
+  stage. Only on a positive sign: the title names the trade, or two or more must and duty lines name two. An IT word in
+  the title keeps the ad, "engineer" in it leaves only the engineering disciplines (civil, HVAC), and an ad that names
+  no technology is no sign. On two sets of old ads: 8 more of 172 not worth applying to left out, none of 88 worth it,
+  none of 136 more applied to. The second set's ads were seen when the word list was written.
+
 ## [0.126.1] - 2026-12-28
 
 `AD_CODE_STOP` (off by default) left out ads whose text did not require the language. On the same 141 ads it now leaves

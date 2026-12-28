@@ -47457,9 +47457,10 @@ for l1260 in old new; do
         adstop1260 run "$l1260"
 done
 check "0.126.0 rules: language, pay and programming language, each only on an explicit sentence" adstop1260 rules new
+check "0.127.0 trade: another trade by the title or two lines; never on silence or an IT title" adstop1260 trade new
 check "0.126.0 docs: the rules, tools.md, choices.md, the search skill and the env template name the ad stops" \
-    sh -c 'grep -q "The ad stops (.AD_STOPS=on" "$1/RULES.md" && grep -q "adstops.py. (0.126.0)" "$1/RULES/tools.md" &&
-    grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
+    sh -c 'grep -q "The ad stops (.AD_STOPS" "$1/RULES.md" && grep -q "adstops.py. (0.126.0)" "$1/RULES/tools.md" &&
+    grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "AD_TRADE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
     grep -q "^AD_STOPS=off" "$1/templates/job-search.env.template"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
