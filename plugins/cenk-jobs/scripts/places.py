@@ -3,6 +3,7 @@
 A place is compared by its English name: "Milano, Italia" is "milan, italy", "Remote - Türkiye" is in Turkey.
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -183,6 +184,47 @@ def scope_in(scope, day=None):
     periods = [p for p in scope.get("periods") or [] if isinstance(p, dict) and model.is_day(p.get("until"))]
     past = next((p for p in sorted(periods, key=lambda p: p["until"]) if day and p["until"] >= str(day)[:10]), None)
     return {"until": past["until"], **{key: of(past, key) or now[key] for key in SCOPE}} if past else now
+
+
+# A label that names no city or country, only how far a job hires: "EMEA", "Europe; Worldwide".
+REGION = re.compile(r"\b(eu|emea|europe|european union|worldwide|anywhere|global)\b")
+OFFICE = re.compile(r"\b(hybrid|office|on-?site)\b")
+# A bare "Remote", with a word of degree: "Fully remote", "100% remote".
+BARE = re.compile(r"\b(full|fully|completely|entirely|remote|remotely|100)\b|[\W_]+")
+
+
+def is_remote(label):
+    """Whether a place label is a remote one, or names only regions. "Berlin (Hybrid, 2 days remote)" is an office."""
+    text = english(label)
+    if OFFICE.search(text):
+        return False
+    return "remote" in text or bool(REGION.search(text)) and not re.sub(r"\band\b|[\W_]+", "", REGION.sub("", text))
+
+
+@dataclasses.dataclass
+class Scope:
+    """Where the person works: `office` in any work mode (none named: anywhere), `remote` the regions a remote job may
+    hire from, `never` the places ruled out, also inside an accepted country."""
+
+    office: list
+    remote: list
+    never: list
+
+    def takes(self, label):
+        """Example: with office Rome and remote EU, "Remote - EU" and "Rome (Hybrid)", never "Remote - US"."""
+        if in_place(label, self.never):
+            return False
+        if is_remote(label):
+            bare = not BARE.sub("", english(label))
+            return bare or in_place(label, [*self.office, *self.remote, "worldwide", "anywhere", "global"])
+        return not self.office or in_place(label, self.office)
+
+
+def scope(env, day=None):
+    """The person's scope on a day, today by default: the career record's, each part it lacks from job-search.env."""
+    held = scope_in(search_scope(env), day)
+    keys = zip(SCOPE, ("PLACES", "REMOTE_REGIONS", "NOT_PLACES"), strict=True)
+    return Scope(*(terms(env.get(key)) if held[name] is None else held[name] for name, key in keys))
 
 
 # --- the person's pay figure of a place, private ---
