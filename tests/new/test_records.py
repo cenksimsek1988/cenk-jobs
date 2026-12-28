@@ -1,4 +1,5 @@
 """The record files: nothing lost, nothing half written, every fault one line."""
+
 import concurrent.futures
 import json
 
@@ -6,8 +7,11 @@ import pytest
 
 
 def files(home):
-    return {p.relative_to(home).as_posix(): p.read_bytes() for p in (home / "apply").rglob("*")
-            if p.is_file() and p.suffix != ".lock"}
+    return {
+        p.relative_to(home).as_posix(): p.read_bytes()
+        for p in (home / "apply").rglob("*")
+        if p.is_file() and p.suffix != ".lock"
+    }
 
 
 def test_a_change_of_one_job_leaves_every_other_file_as_it_was(home, cli):
@@ -19,11 +23,13 @@ def test_a_change_of_one_job_leaves_every_other_file_as_it_was(home, cli):
 
 def test_writers_at_once_are_told_to_run_again_and_lose_nothing(cli, job):
     def write(j):
-        while True:  # exit 3: another write came between this one's read and its write
+        for _ in range(20):  # exit 3: another write came between this one's read and its write
             try:
                 return cli("track.py", "set", j, "found", f"seen by {j}")
             except AssertionError as fault:
                 assert "exit 3" in str(fault) and "STALE" in str(fault)
+        raise AssertionError(f"{j}: refused 20 times")
+
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         list(pool.map(write, ["J1", "J8", "J6"]))
     assert [job(j)["note"] for j in ("J1", "J8", "J6")] == ["seen by J1", "seen by J8", "seen by J6"]
@@ -36,8 +42,15 @@ def test_a_batch_line_that_changes_nothing_adds_no_history(home, cli, job):
     assert [h["note"] for h in job("J1")["history"]] == ["", "same"]
 
 
-@pytest.mark.parametrize("args", [("set", "J1", "perhaps"), ("set", "J99", "found"), ("set", "J1", "found", "", "colour=red"),
-                                  ("end", "J1", "no-such-reason")])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("set", "J1", "perhaps"),
+        ("set", "J99", "found"),
+        ("set", "J1", "found", "", "colour=red"),
+        ("end", "J1", "no-such-reason"),
+    ],
+)
 def test_an_unknown_job_status_key_or_reason_is_refused(home, cli, args):
     before = files(home)
     cli("track.py", *args, code=1)
@@ -72,8 +85,12 @@ def test_records_that_live_elsewhere_are_never_written_here(home, cli):
     env = home / "job-search.env"
     env.write_text(env.read_text(encoding="utf-8") + "RECORDS_HOME=the cloud\n", encoding="utf-8")
     before = files(home)
-    for args in (("track.py", "set", "J1", "skipped", "x"), ("searches.py", "set", "2", "geo=103350119"),
-                 ("employer.py", "record", "Acme", "defence", "clear"), ("logins.py", "set", "workday-wonka", "signed-in")):
+    for args in (
+        ("track.py", "set", "J1", "skipped", "x"),
+        ("searches.py", "set", "2", "geo=103350119"),
+        ("employer.py", "record", "Acme", "defence", "clear"),
+        ("logins.py", "set", "workday-wonka", "signed-in"),
+    ):
         assert "the cloud" in cli(*args, code=1)
     assert files(home) == before
 

@@ -34130,7 +34130,7 @@ mkdir -p "$T/k851"
 use "$T/h851"
 check "0.86.0 export: each problem row carries step, what and do beside its label, which is as before" \
     s851 export "$T/h851" "$T/k851"
-PAGE_CASES=$(win "$HERE/page_cases.js")  # 0.128.0: the page on made-up data, in a small document of its own
+PAGE_CASES=$(win "$HERE/new/page_cases.js")  # 0.128.0: the page on made-up data, in a small document of its own
 if command -v node >/dev/null 2>&1; then
     check "0.86.0 page: the run's problems, this export's too, by step under Last run, the fix in grey; a run cut short named" \
         node "$PAGE_CASES" "$S/../templates" problems "$T/k851/out/index.json"
@@ -42060,7 +42060,7 @@ mkhome "$T/h970g" old
 use "$T/h970g"
 check "0.97.0 owners: a working to-do is Claude's; every script that adds a to-do names its owner; a found job with no owner is Claude's next; a second records 2 run changes only the working to-dos" \
     r970 owners "$T/h970g"
-PAGE_CASES=$(win "$HERE/page_cases.js")
+PAGE_CASES=$(win "$HERE/new/page_cases.js")
 if command -v node >/dev/null 2>&1; then
     # G: the person's own rows, apart from Claude's; every row: what to do, kind, the application, its due date, its
     # link. 0.128.0: the questions first; Claude's own and the sign-ins nothing waits on are under More.
@@ -47224,7 +47224,7 @@ check "0.126.0 docs: the rules, tools.md, choices.md, the search skill and the e
     grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "AD_TRADE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
     grep -q "^AD_STOPS=off" "$1/templates/job-search.env.template"' _ "$S/.."
 # 0.128.0: the dashboard in four tabs: the numbers, what waits on the person, the applications, the rest ---------------
-PAGE_CASES=$(win "$HERE/page_cases.js")
+PAGE_CASES=$(win "$HERE/new/page_cases.js")
 if command -v node >/dev/null 2>&1; then
     check "0.128.0 page: the numbers and charts: parts add up to the whole, each opens exactly its applications" \
         node "$PAGE_CASES" "$S/../templates" overview

@@ -3,13 +3,13 @@
 The agents' answers are written here; everything between them is the plugin's own code. A change of the records, the
 commands or the workflow that breaks the day fails here, whichever part it is in.
 """
+
 import json
 import re
 import shutil
 import subprocess
 
 import pytest
-
 from conftest import PLUGIN
 from test_search import TEXT, ago
 
@@ -27,20 +27,57 @@ def answer(task, home):
     if label.startswith("prep-fit"):
         rows = json.loads((home / "out" / "jobs" / "Acme.json").read_text(encoding="utf-8"))
         rows = rows if isinstance(rows, list) else rows["jobs"]
-        return {"company": "Acme", "jobs": [
-            {"id": j["id"], "title": j["title"], "apply_url": j["url"], "open": "yes", "action": "apply", "reason": "",
-             "platform": "Greenhouse", "variant": "Backend", "salary": 0, "letter_field": "no", "questions": [],
-             "must_haves": ["Java"], "hires_in": [], "read": "full", "gaps": FITS[j["title"]],
-             "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}]} for j in rows if j["id"] in ids]}
+        return {
+            "company": "Acme",
+            "jobs": [
+                {
+                    "id": j["id"],
+                    "title": j["title"],
+                    "apply_url": j["url"],
+                    "open": "yes",
+                    "action": "apply",
+                    "reason": "",
+                    "platform": "Greenhouse",
+                    "variant": "Backend",
+                    "salary": 0,
+                    "letter_field": "no",
+                    "questions": [],
+                    "must_haves": ["Java"],
+                    "hires_in": [],
+                    "read": "full",
+                    "gaps": FITS[j["title"]],
+                    "requirements": [{"text": "Java", "place": "must", "level": "hands_on"}],
+                }
+                for j in rows
+                if j["id"] in ids
+            ],
+        }
     if label.startswith("prep-jobs"):
         path = str(home / "out" / "acme-1.json")
         job = next(i for i in ids if i in task)
-        prep = {"company": "Acme", "jobs": [
-            {"id": job, "title": "Backend Engineer", "apply_url": f"https://boards.example.com/acme/{job}",
-             "action": "apply", "platform": "Greenhouse", "platform_key": "greenhouse", "variant": "Backend", "salary": 0,
-             "setup": "", "cv_pdf": "CVs/Jane-Doe-CV-Backend.pdf", "letter_pdf": "", "letter_txt": "", "needs": [],
-             "answers": [{"question": "Notice period?", "answer": "Two weeks", "key": "notice_period"}],
-             "notes": "", "review": "due"}]}
+        prep = {
+            "company": "Acme",
+            "jobs": [
+                {
+                    "id": job,
+                    "title": "Backend Engineer",
+                    "apply_url": f"https://boards.example.com/acme/{job}",
+                    "action": "apply",
+                    "platform": "Greenhouse",
+                    "platform_key": "greenhouse",
+                    "variant": "Backend",
+                    "salary": 0,
+                    "setup": "",
+                    "cv_pdf": "CVs/Jane-Doe-CV-Backend.pdf",
+                    "letter_pdf": "",
+                    "letter_txt": "",
+                    "needs": [],
+                    "answers": [{"question": "Notice period?", "answer": "Two weeks", "key": "notice_period"}],
+                    "notes": "",
+                    "review": "due",
+                }
+            ],
+        }
         with open(path, "w", encoding="utf-8") as f:
             json.dump(prep, f)
         return f"wrote {path}"
@@ -60,22 +97,45 @@ def answer(task, home):
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
     lead = "<p>" + "You plan the roadmap of the claims product and speak to insurers on the phone. " * 6 + "</p>"
-    board = [("Backend Engineer", "Rome, Italy", TEXT), ("Tech Lead", "Rome, Italy", lead),
-             ("Sales Manager", "Rome, Italy", TEXT), ("Backend Engineer", "Madrid, Spain", TEXT)]
+    board = [
+        ("Backend Engineer", "Rome, Italy", TEXT),
+        ("Tech Lead", "Rome, Italy", lead),
+        ("Sales Manager", "Rome, Italy", TEXT),
+        ("Backend Engineer", "Madrid, Spain", TEXT),
+    ]
     web, out = home / "web", home / "out"
     web.mkdir()
     out.mkdir()
-    (web / "greenhouse-acme.json").write_text(json.dumps({"jobs": [
-        {"id": n, "title": title, "absolute_url": f"https://boards.example.com/acme/{n}", "content": text,
-         "location": {"name": place}, "first_published": ago(1)} for n, (title, place, text) in enumerate(board)]}), encoding="utf-8")
+    (web / "greenhouse-acme.json").write_text(
+        json.dumps(
+            {
+                "jobs": [
+                    {
+                        "id": n,
+                        "title": title,
+                        "absolute_url": f"https://boards.example.com/acme/{n}",
+                        "content": text,
+                        "location": {"name": place},
+                        "first_published": ago(1),
+                    }
+                    for n, (title, place, text) in enumerate(board)
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     cli("track.py", "end", "J1", "location")
     cli("collect_postings.py", "--rows", "1", "--from", web, "--out", out / "search.json", "--add")
     cli("workflow_args.py", "--search", out / "search.json", "--script", out / "run.js")
 
     flow = out / "flow"
     for _ in range(8):
-        done = subprocess.run(["node", str(PLUGIN / "cloud" / "flow.mjs"), str(out / "run.js"), str(flow)],
-                              capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(
+            ["node", str(PLUGIN / "cloud" / "flow.mjs"), str(out / "run.js"), str(flow)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         if done.returncode != 3:
             break
         for task in (flow / "tasks").glob("*.md"):

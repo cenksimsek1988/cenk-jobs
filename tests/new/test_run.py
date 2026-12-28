@@ -10,7 +10,7 @@ def test_a_run_starts_once_and_ends(cli):
 
 def test_a_problem_of_a_run_is_kept_and_named(home, cli):
     cli("run.py", "start", "local_1", "by-hand")
-    cli("run.py", "problem", "local_1", "search", "the board of Acme answers 503", 'do=read it by hand')
+    cli("run.py", "problem", "local_1", "search", "the board of Acme answers 503", "do=read it by hand")
     assert "503" in "".join(p.read_text(encoding="utf-8") for p in (home / "apply").glob("*.jsonl"))
 
 

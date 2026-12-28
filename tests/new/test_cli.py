@@ -1,14 +1,42 @@
 """Every script, called the way people and models call it."""
-import pytest
 
+import pytest
 from conftest import SCRIPTS
 
-LIBRARIES = {"adstops", "appview", "careerlib", "cascade", "cli", "employerlib", "fitparse", "hiring", "jobstore", "jsenv", "layoutv2",
-             "loginlib", "migratelib", "newlayout", "paylib", "prefilter", "profilelib", "recordlib", "reposts",
-             "searchterms", "trackerlib", "views", "web"}
+LIBRARIES = {
+    "adstops",
+    "appview",
+    "careerlib",
+    "cascade",
+    "cli",
+    "employerlib",
+    "fitparse",
+    "hiring",
+    "jobstore",
+    "jsenv",
+    "layoutv2",
+    "loginlib",
+    "migratelib",
+    "newlayout",
+    "paylib",
+    "prefilter",
+    "profilelib",
+    "recordlib",
+    "reposts",
+    "searchterms",
+    "trackerlib",
+    "views",
+    "web",
+}
 COMMANDS = sorted(p.name for p in SCRIPTS.glob("*.py") if p.stem not in LIBRARIES)
-READERS = [("track.py", "summary"), ("track.py", "queue"), ("records.py", "check"), ("questions.py", "list"),
-           ("searches.py", "due"), ("employer.py", "check", "Acme")]
+READERS = [
+    ("track.py", "summary"),
+    ("track.py", "queue"),
+    ("records.py", "check"),
+    ("questions.py", "list"),
+    ("searches.py", "due"),
+    ("employer.py", "check", "Acme"),
+]
 
 
 @pytest.mark.parametrize("script", COMMANDS)
@@ -24,8 +52,11 @@ def test_an_unknown_option_is_one_line_and_no_traceback(cli, script):
 @pytest.mark.parametrize("raw", ['{"version": 2, "jobs": {"J1"', "", "[]"])
 @pytest.mark.parametrize("call", READERS, ids=lambda c: " ".join(c))
 def test_a_broken_main_file_is_one_line_and_never_an_empty_list(home, cli, call, raw):
-    file = {"questions.py": "questions.json", "searches.py": "searches.json", "employer.py": "employer-checks.json"}.get(
-        call[0], "jobs.json")
+    file = {
+        "questions.py": "questions.json",
+        "searches.py": "searches.json",
+        "employer.py": "employer-checks.json",
+    }.get(call[0], "jobs.json")
     (home / "apply" / file).write_text(raw, encoding="utf-8")
     assert file in cli(*call, code=1)
 

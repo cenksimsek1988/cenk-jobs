@@ -1,4 +1,5 @@
 """One job's way: found, sent, answered, ended."""
+
 import json
 
 import pytest
@@ -7,7 +8,15 @@ PAST, FUTURE = "2026-12-02", "2030-01-10"
 
 
 def test_a_job_is_added_with_its_link_and_place(cli, job):
-    cli("track.py", "add", "J20", "Cyberdyne", "Backend Engineer", "https://jobs.example.com/new", "location=Rome, Italy")
+    cli(
+        "track.py",
+        "add",
+        "J20",
+        "Cyberdyne",
+        "Backend Engineer",
+        "https://jobs.example.com/new",
+        "location=Rome, Italy",
+    )
     assert (job("J20")["status"], job("J20")["location"]) == ("found", "Rome, Italy")
 
 
@@ -57,7 +66,7 @@ def test_the_queue_lists_the_fits_not_sent_yet_the_ready_one_first(cli):
 
 def test_a_hiring_step_is_kept_with_its_day_and_kind(cli, job):
     cli("track.py", "step", "J3", "add", "name=Tech call", f"date={FUTURE}", "time=15:00", "kind=interview")
-    step, = job("J3")["process"]["steps"]
+    (step,) = job("J3")["process"]["steps"]
     assert (step["name"], step["date"], step["kind"]) == ("Tech call", FUTURE, "interview")
 
 
@@ -90,11 +99,15 @@ def test_a_second_outcome_keeps_the_first(cli, job):
 
 def test_two_weeks_with_no_word_is_no_answer(cli, job):
     cli("track.py", "no-answer", "--apply")
-    assert {j: (job(j).get("process") or {}).get("stage") for j in ("J2", "J3")} == {"J2": "no-answer", "J3": "no-answer"}
+    assert {j: (job(j).get("process") or {}).get("stage") for j in ("J2", "J3")} == {
+        "J2": "no-answer",
+        "J3": "no-answer",
+    }
 
 
 def test_a_receipt_counts_as_a_word(cli, job):
     import datetime
+
     cli("track.py", "received", "J3", datetime.date.today().isoformat())
     cli("track.py", "no-answer", "--apply")
     assert (job("J3")["process"]).get("stage") != "no-answer"

@@ -1,4 +1,5 @@
 """An employer the person's rules exclude is never applied to, and nothing is found by a guess."""
+
 import json
 
 import pytest
@@ -14,31 +15,46 @@ def verdict(cli):
 @pytest.fixture
 def rule(home):
     """Sets the person's rule for defence: rule(action="discuss", indirect="warn")."""
-    def write(**values):
+
+    def write(category="defence", **values):
         path = home / "career-records" / "employer-rules.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        data["categories"]["defence"].update(values)
+        data["categories"].setdefault(category, {"notes": ""}).update(values)
         path.write_text(json.dumps(data), encoding="utf-8")
+
     return write
 
 
-@pytest.mark.parametrize("status, level, action, indirect, expected", [
-    ("flagged", "direct", "exclude", "discuss", "exclude"),
-    ("flagged", "direct", "discuss", "discuss", "discuss"),
-    ("flagged", "direct", "allow", "discuss", "allow"),
-    ("flagged", "indirect", "exclude", "exclude", "exclude"),
-    ("flagged", "indirect", "exclude", "discuss", "discuss"),
-    ("flagged", "indirect", "exclude", "warn", "allow"),
-    ("flagged", "indirect", "exclude", "allow", "allow"),
-    ("flagged", "undecided", "exclude", "exclude", "allow"),  # the person decides once a real answer comes
-    ("clear", None, "exclude", "exclude", "allow"),
-    ("unknown", None, "exclude", "exclude", "allow"),
-])
-def test_the_finding_and_the_persons_rule_give_the_verdict(cli, verdict, rule, status, level, action, indirect, expected):
+@pytest.mark.parametrize(
+    "status, level, action, indirect, expected",
+    [
+        ("flagged", "direct", "exclude", "discuss", "exclude"),
+        ("flagged", "direct", "discuss", "discuss", "discuss"),
+        ("flagged", "direct", "allow", "discuss", "allow"),
+        ("flagged", "indirect", "exclude", "exclude", "exclude"),
+        ("flagged", "indirect", "exclude", "discuss", "discuss"),
+        ("flagged", "indirect", "exclude", "warn", "allow"),
+        ("flagged", "indirect", "exclude", "allow", "allow"),
+        ("flagged", "undecided", "exclude", "exclude", "allow"),  # the person decides once a real answer comes
+        ("clear", None, "exclude", "exclude", "allow"),
+        ("unknown", None, "exclude", "exclude", "allow"),
+    ],
+)
+def test_the_finding_and_the_persons_rule_give_the_verdict(
+    cli, verdict, rule, status, level, action, indirect, expected
+):
     rule(action=action, indirect=indirect)
     more = [f"level={level}", "fact=Acme makes radars.", SOURCE] if status == "flagged" else []
     cli("employer.py", "record", "Acme", "defence", status, *more)
     assert verdict("Acme")["verdict"] == expected
+
+
+@pytest.mark.parametrize("first, second", [("defence", "climate"), ("climate", "defence")])
+def test_one_reason_to_exclude_is_enough(cli, verdict, rule, first, second):
+    rule("climate", action="discuss", indirect="discuss")
+    for category in (first, second):
+        cli("employer.py", "record", "Acme", category, "flagged", "level=direct", "fact=x", SOURCE)
+    assert verdict("Acme")["verdict"] == "exclude"
 
 
 @pytest.mark.parametrize("more", [["level=direct", "fact=x"], ["fact=x", SOURCE], ["level=huge", "fact=x", SOURCE]])
@@ -57,10 +73,18 @@ def test_a_decision_on_one_category_covers_that_one_alone(cli, verdict):
     assert verdict("Acme")["verdict"] == "exclude"
 
 
-@pytest.mark.parametrize("name, match", [
-    ("Stark Arms", "exact"), ("STARK ARMS", "exact"), ("Stark Arms GmbH", "exact"), ("Stärk Arms", "exact"),
-    ("Stark Arms Systems", "possible"), ("Stark", "possible"), ("Starkist", "none"),
-])
+@pytest.mark.parametrize(
+    "name, match",
+    [
+        ("Stark Arms", "exact"),
+        ("STARK ARMS", "exact"),
+        ("Stark Arms GmbH", "exact"),
+        ("Stärk Arms", "exact"),
+        ("Stark Arms Systems", "possible"),
+        ("Stark", "possible"),
+        ("Starkist", "none"),
+    ],
+)
 def test_a_name_finds_its_employer_and_no_other(verdict, name, match):
     assert verdict(name)["match"] == match
 
