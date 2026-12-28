@@ -256,17 +256,23 @@ CHECKS = {"b-model": ("outside your places", "place check"), "c-model": ("not a 
           "d": ("a requirement you do not meet", "requirements check"), "gate": ("a skip", "fitscore gate")}
 
 
+GATES = ("fitscore gate", "vector gate")  # the reason of a stage gate drop (workflow_args.py): its check's name
+
+
 def dropped_of(part):
     """{job id: the skip's sentence} of the drops the workflow returns (its cascade part's drops: {id: {stage, reason,
     why}}), exactly those: nothing is worked out again. Example: {"P1": "a hard gap: domain: load calculations
     (requirements check)"}. The fitscore gate's (stage gate, 0.119.2; workflow_args.py gate) names no kind: its why
-    holds the skip's reason and gaps. Example: "a hard gap: stack: swift, ios (fitscore gate)"."""
+    holds the skip's reason and gaps. Example: "a hard gap: stack: swift, ios (fitscore gate)". The vector gate's
+    (0.125.0) the same: "a hard gap: lines like ones you lack: Production Terraform (vector gate)"."""
     out = {}
     drops = part.get("drops") if isinstance(part, dict) else None
     for job_id, d in (drops if isinstance(drops, dict) else {}).items():
         if not isinstance(d, dict) or d.get("stage") not in CHECKS:
             continue
         default, check = CHECKS[d["stage"]]
+        if d["stage"] == "gate" and d.get("reason") in GATES:
+            check = d["reason"]
         why = " ".join(str(d.get("why") or default).split())[:120]
         kind = "" if d["stage"] == "gate" else f"{str(d.get('reason') or 'hard')[:40]}: "
         out[str(job_id)] = f"a hard gap: {kind}{why} ({check})"

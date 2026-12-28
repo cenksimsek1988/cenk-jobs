@@ -52,7 +52,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `release.py`: builds `dist/cenk-jobs.plugin` from HEAD; `dist/` is git-ignored.
 - `.gitignore` ignores the person's record names anywhere (`career.json`, `targets.json`, `pipeline.json`,
   `logins.json`, `employer-checks.json`, `offers.json`, `drops.jsonl`, `regrades.jsonl`, `apply-ledger.jsonl`,
-  `tabs.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
+  `tabs.jsonl`, `title-verdicts.jsonl`, `vector-drops.jsonl`): a template or schema takes another name. Example: `pipeline.schema.json`.
 - `CHANGELOG.md`.
 
 ## Every change

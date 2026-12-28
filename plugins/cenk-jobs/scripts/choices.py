@@ -45,6 +45,10 @@ Keys (default first):
                                              puts in skip with every must row named, and so does the search's fit
                                              step (workflow_args.py, 0.119.2); turned on only when fitbench.py run
                                              --scorer fitscore's gate line shows "accepted in skip 0" (0.119.0)
+    VECTOR_GATE     off | on                 on: the search leaves out titles and ads by meaning, against what was
+                                             read before (vectors.py, 0.125.0); needs vectors.py setup once a
+                                             computer; without it the search runs as with off, with one line
+    VECTOR_PROBE    5 | <0-50>               the percent of those that go on all the same, to measure the gate's error
     ASK_FIRST       send,free_text           the steps that wait for the person (send, free_text, interview);
                                              empty: all alone. Without the key: free_text, and send when
                                              APPLY_MODE=review (what a folder from before 0.35.0 did)
@@ -100,6 +104,8 @@ KEYS = {
     "OPTIONAL_FIELDS": (("off", "fill"), "off"),
     "TITLE_STOP": (("on", "off"), "on"),
     "FITSCORE_GATE": (("off", "on"), "off"),
+    "VECTOR_GATE": (("off", "on"), "off"),
+    "VECTOR_PROBE": (None, "5"),
     "PLAN": (("pro", "max5", "max20", "max", "other", ""), ""),
 }
 SUGGEST = {"pro": {"APPLY": "list", "LETTERS": "never", "SEARCH_DAYS": "Mon"}, "max5": {}, "max20": {}, "max": {}, "other": {}}
@@ -193,6 +199,9 @@ def problem(key, value):
     if key == "PREP_ONLY_FROM":
         return None if value == "off" or value.isdecimal() and 1 <= int(value) <= 100 else \
             f"PREP_ONLY_FROM is a percent from 1 to 100, or off: got {value!r}"
+    if key == "VECTOR_PROBE":
+        return None if value.isdecimal() and int(value) <= 50 else \
+            f"VECTOR_PROBE is a percent from 0 to 50: got {value!r}"
     return None if value == "unlimited" or value.isdecimal() else \
         f"MAX_NEW_PER_RUN is a number or unlimited: got {value!r}"
 

@@ -313,6 +313,12 @@ ROWS = [
     R("fitparse.py", ["show", "{H}/in/posting.md"], ("in/posting.md",), f=1),
     # --- fitscore.py (0.113.0): the parsed rows judged against the master record, token-free ---
     R("fitscore.py", ["show", "{H}/in/posting.md"], ("in/posting.md", MR), f=1),
+    # --- vectors.py (0.125.0): the vector gate; no model in the made-up home, so its judge ends in one line ---
+    R("vectors.py", ["setup"], skip="fetches the model from the net"),
+    R("vectors.py", ["seed", "{H}/in/titles.tsv"], ("in/titles.tsv", "apply/title-verdicts.jsonl"), w=True, f=1),
+    R("vectors.py", ["bench"], REC, x=1, why="no model on the test computer: one line"),
+    R("vectors.py", ["show", "Rust Engineer"], REC, x=1, why="no model on the test computer: one line"),
+    R("vectors.py", ["probe"], REC),
     # --- usage.py ---
     R("usage.py", ["log", "search", "ok", "by hand"], (UL,), w=True, d=2),
     R("usage.py", ["last-run"], (UL,)),
@@ -613,6 +619,9 @@ def seed(scripts, root, home):
     write(os.path.join(i, "task.md"), "Run /cenk-jobs:coordinate for today's run.\n")  # 0.88.0: another prompt
     write(os.path.join(i, "search.json"), {"companies": [{"name": "Zeta Labs", "jobs": [
         {"id": "Z1", "title": "Platform Engineer", "url": "https://example.com/z1"}]}]})
+    write(os.path.join(i, "titles.tsv"), "Baker\tdrop\nRust Engineer\topen\n")  # 0.125.0: vectors.py seed
+    write(os.path.join(home, "apply", "title-verdicts.jsonl"), json.dumps(
+        {"title": "Go Engineer", "verdict": "open", "by": "seed", "date": PAST}) + "\n")
     write(os.path.join(i, "set.tsv"), "J3\tclosed\tposting gone\n")
     write(os.path.join(i, "end.tsv"), "J3\trepost\tJ1\tthe same role\n")
     write(os.path.join(i, "journal.jsonl"), json.dumps({"type": "started", "agentId": "a1",
@@ -1592,6 +1601,9 @@ REPLACES = [  # os.replace( outside recordlib: a whole file is written through r
     ("newlayout.py", "os.replace(tmp, path)", "the store's own write of jobs.json and the prep files, under its lock"),
     ("statusline.py", "os.replace(tmp, opts[\"--out\"])",
      "the copy in the main folder runs alone, with no recordlib beside it"),
+    ("vectors.py", "os.replace(tmp, self.file)", "a cache of vectors (binary) beside the model, never a record"),
+    ("vectors.py", 'os.replace(os.path.join(folder, ours + ".tmp"), os.path.join(folder, ours))',
+     "the model's own files (binary), on this computer only"),
 ]
 UTF8 = [  # open(..., encoding="utf-8") of a file read: none since 0.88.0 (every read is utf-8-sig, a BOM or not)
 ]

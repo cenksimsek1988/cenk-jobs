@@ -675,6 +675,7 @@ const cascadeRun = async () => {
   const all = C.postings || []
   // 0.119.2: a posting the fitscore gate left out (p.gate, workflow_args.py, FITSCORE_GATE=on) goes to no stage; it is
   // one of the drops (stage gate, its reason and gaps), which track.py sync records skipped.
+  // 0.125.0: the vector gate's (p.gate_by 'vector gate', VECTOR_GATE=on) the same, under its own name.
   const rest = all.filter(p => !p.person && !p.gate)
   // A posting that waited with its answers (p.answers, from its job's stage_answers): no sift again; with its gaps
   // too, no requirements call again (reused). A LinkedIn reader's fit (answers.reader_fit, 0.97.0) comes with answers
@@ -692,7 +693,7 @@ const cascadeRun = async () => {
     drops[p.id] = { stage: s, reason, why: String(why || '').slice(0, 200) }
   }
   for (const p of all.filter(q => q.gate && !q.person)) {
-    drops[p.id] = { stage: 'gate', reason: 'fitscore gate', why: String(p.gate).slice(0, 200) }
+    drops[p.id] = { stage: 'gate', reason: p.gate_by || 'fitscore gate', why: String(p.gate).slice(0, 200) }
   }
   const sifts = chunks(fresh, SIFT_BATCH)
   const items = [...sifts.map(x => ({ ...x, sift: true })), ...(toReq.length ? [{ i: sifts.length, batch: toReq, sift: false }] : [])]

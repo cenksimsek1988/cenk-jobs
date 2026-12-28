@@ -468,6 +468,7 @@ from trackerlib import open_needs, optional_consent  # noqa: E402  (0.103.0)
 from trackerlib import CLOSED_WORDS  # noqa: E402  (0.96.0: a closed role is never recorded rejected)
 from trackerlib import CLOSES_ON, closes_fault, closes_of, process_owner  # noqa: E402  (0.115.0: what closes a to-do)
 import cli  # noqa: E402
+import vectors  # noqa: E402  (0.125.0)
 import web  # noqa: E402  (0.109.0: a link is http or https)
 
 if __name__ == "__main__":
@@ -1717,15 +1718,17 @@ def cascade_skips(data, done, part):
     its note "fit: a hard gap: ..." and its reason code fit-hard, so the offer check (reposts.fit_skip) and the term results
     read it; each job that waits keeps its answers (stage_answers: {date, gaps?, must_haves?}, cascade.answers_of),
     which the next run reuses. Prints one line of the count. Example: "cheap fit stages: 3 jobs skipped (a place, a
-    title, a requirement or the fitscore gate)", the gate's since 0.119.2. Without --result, a journal of the model
-    stages records none: one line says so."""
+    title, a requirement or a gate)", the fitscore gate's since 0.119.2, the vector gate's since
+    0.125.0. Without --result, a journal of the model stages records none: one line says so."""
     if part is None:
         if any(label.startswith(("fit-cheap:", "fit-req:")) for label, _ in done):
             print("the model stages' drops are not recorded: run track.py sync <journal> --result <the workflow's "
                   "result>")
         return
     drops, answers = cascade.dropped_of(part), cascade.answers_of(part, today)
-    n = 0
+    by_title = {str(i) for i, d in (part.get("drops") or {}).items() if isinstance(d, dict)
+                and d.get("stage") == "c-model"} if isinstance(part.get("drops"), dict) else set()
+    n, titles = 0, []
     for company in data["companies"] if drops or answers else []:
         for job in company.get("jobs", []):
             if job.get("status") != "found" or "prep" in job:
@@ -1745,9 +1748,17 @@ def cascade_skips(data, done, part):
             set_reason(job, code, detail)
             job.pop("unread", None)
             n += 1
+            if str(job.get("id")) in by_title:
+                titles.append(title_of(job))
+    if vectors.gate_on(env):  # 0.125.0: the sift's word on each title is an example for the vector gate
+        went = {str(a.get("id")) for label, got in done if label.startswith("fit-cheap:") and isinstance(got, dict)
+                for a in got.get("jobs") or [] if isinstance(a, dict) and a.get("title") == "go"} - by_title
+        vectors.learn_titles(env, titles, "drop", "sift")
+        vectors.learn_titles(env, [title_of(j) for c in data["companies"] for j in c.get("jobs", [])
+                                   if str(j.get("id")) in went], "open", "sift")
     if n:
         print(f"cheap fit stages: {n} job{'s' if n != 1 else ''} skipped (a place, a title, a requirement "
-              "or the fitscore gate)")
+              "or a gate)")
 
 
 def attach_prep(company, prep):

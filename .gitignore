@@ -16,6 +16,8 @@ changes.jsonl
 apply-ledger.jsonl
 drops.jsonl
 regrades.jsonl
+title-verdicts.jsonl
+vector-drops.jsonl
 tabs.jsonl
 **/prep/*.json
 **/archive/*.jsonl

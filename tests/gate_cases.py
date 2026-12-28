@@ -205,7 +205,7 @@ def run():
     with open(result, "w", encoding="utf-8") as fh:
         json.dump(now["result"], fh)
     out = ok(home, "track.py", "sync", journal, "--result", result)
-    counted = "cheap fit stages: 3 jobs skipped (a place, a title, a requirement or the fitscore gate)"
+    counted = "cheap fit stages: 3 jobs skipped (a place, a title, a requirement or a gate)"
     assert counted in out.splitlines(), out
     jobs = oc.rows(home)
     note = lambda j: j.get("note") or j.get("outcome") or ""  # noqa: E731 (the {companies} tracker: outcome)

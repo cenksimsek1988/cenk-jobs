@@ -74,6 +74,11 @@ week: not known yet."
    off; the coordinator sets on only after `fitbench.py run --scorer fitscore` on the person's records prints
    `gate: accepted in skip 0 of N`.
    Example: `gate: accepted in skip 0 of 27, jobs skipped 140 of 900` -> on; `accepted in skip 1 of 27` -> stays off.
+   The vector gate (0.125.0): titles and ads like ones already left out go to no model stage, compared by meaning on
+   this computer, no tokens; a topic word alone no longer drops a title. `VECTOR_GATE=off|on`, default off; on only
+   after `vectors.py bench` on the person's records keeps more titles than the title rules. `VECTOR_PROBE`, 0 to 50,
+   default 5: the percent of its drops the model stages read all the same; `vectors.py probe` says what they found.
+   Example: `titles: ... keeps 226 of 230 ...; the title rules keep 123 of 230` -> on.
 7. Interview slots: Claude books them and keeps the calendar (about 50k to 80k W an invitation, estimated), or the
    person does and Claude records the date. `CALENDAR=auto|self`, default auto.
 8. Runs: weekdays, some days, weekly or by hand (`SEARCH_DAYS`, `SEARCH_TIME`, through `/cenk-jobs:schedule`).

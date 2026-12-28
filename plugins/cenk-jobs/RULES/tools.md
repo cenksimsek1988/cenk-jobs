@@ -161,6 +161,17 @@ folder>/job-search.env"`.
   ambiguous (`Go beyond your role`, `Dein Chef`); grading the same; `preps`, a dict, takes their fits, 0.119.2).
   Example:
   `must_years | 5 | hands_on, 3 years held | 5+ years of experience with Java`; `grade: normal (gaps: seniority)`.
+- `vectors.py` (0.125.0): the vector gate (`VECTOR_GATE=on`; RULES.md, "The fit check"): setup (fetches the model,
+  90 MB, to this computer; onnxruntime is installed apart), seed (titles a reader judged, `Sales
+  Engineer<tab>drop`), bench (read only: how well it does on the person's records), show (one title's or ad's score
+  and nearest examples), probe (what the fit check said of the drops let through). It needs 40 read titles of each
+  verdict, and for ads 50 kept fits graded high or normal and 300 requirement lines; short of these, or with no
+  model or onnxruntime, that part is off for the run, in one line, and nothing is dropped by it.
+  The title limit keeps 98% of the titles worth opening, each judged without itself; the ad limit drops no kept fit
+  graded high or normal, each judged without its employer's lines. Records: `apply/title-verdicts.jsonl` (the sift's
+  word on each new title is added by `track.py sync` while the gate is on), `apply/vector-drops.jsonl`. Example:
+  `titles: 230 open, 256 drop, AUC 0.90; keeps 226 of 230, leaves out 146 of 256; the title rules keep 123 of 230,
+  leave out 229 of 256`.
 - `prefilter.py`: a library, no command: the search's cheap stops before the fit check (employer, place, place
   unclear, other language, language, then title by the title rules and the discipline rule), moved from
   `evaluate.py` in 0.113.0; `evaluate.py ungraded` and `fitbench.py run --scorer fitscore` call it.
@@ -235,6 +246,9 @@ folder>/job-search.env"`.
   (fitscore gate)`. Off, the default: args, jobs files and prompts as before. Example: `left out by the fitscore
   gate (FITSCORE_GATE=on): 3 of 40 new postings`. A posting whose check fails stays, one stderr line: `R4: kept,
   not gated (ValueError)`; a master record the gate cannot read ends the run in one line before any file.
+  The vector gate in the same step (0.125.0): with `VECTOR_GATE=on` it marks `gate` and `gate_by` on a posting with a
+  kept ad text whose lines are like ones the person lacked, never a link the person sent; dropped and recorded the
+  same way, its note `(vector gate)`. Example: `left out by the vector gate (VECTOR_GATE=on): 5 of 40 new postings`.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never
   submits. Who reviews a prepared job: the review agent, every one, as before 0.63.0; `track.py sync` holds a job
   whose review is not `done`. Its script check only reports: an answer that equals the record under its key may

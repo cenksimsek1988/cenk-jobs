@@ -258,6 +258,12 @@ A found posting passes these stages, cheapest first (`scripts/cascade.py`); a st
 - a, the employer (one the records exclude), b, the place, c, the title (the person's title rules; for a software
   profile also a non-software engineering discipline: civil, mechanical, HVAC): `collect_postings.py`, no model. A
   software profile: the fit settings name work languages, or the master record's skills hold a programming language.
+- The vector gate (`VECTOR_GATE=on`, default off; `scripts/vectors.py`, 0.125.0), between the scripts and the model
+  stages, leaves out only and never ranks. Titles: a topic word no longer drops one; a title is dropped when the
+  titles nearest to it by meaning were dropped by a reader (level and language words still drop). Ads: a posting is
+  dropped when its requirement lines are nearest to lines the person lacked. Example: `Senior Software Engineer,
+  Accounting Platform` goes on, `Regional Sales Manager` does not. `VECTOR_PROBE` percent of its drops go on, to
+  measure its error.
 - b-model, c-model: unclear places and every title, one `sifter` call (Haiku) per 50; d: the requirement lines,
   10 postings a `requirements` call; e: the full check (`fitter`), at most `MAX_NEW_PER_RUN` a run, no gap first,
   then newest; the rest wait for the next run, keeping their b-model, c-model and d answers (not asked again).
