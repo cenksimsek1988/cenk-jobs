@@ -17,13 +17,13 @@ keep() {  # the run's records stay readable in the shared folder
     mkdir -p "$DEST/unsaved"; cp -r "$W/records/." "$DEST/unsaved/"; over unsaved
     echo "the run's own records are whole in $DEST/unsaved: merge them by hand before the next run"; exit 1
 }
-LC_ALL=C sort "$W/before.sha" >"$W/b.srt"
-sums "$W/records" >"$W/a.srt"; sums "$CLOUD/records" >"$W/c.srt"
-LC_ALL=C comm -13 "$W/b.srt" "$W/a.srt" | cut -c67- >"$W/changed.txt"
+LC_ALL=C sort "$W/before.sha" >"$W/found.sha"
+sums "$W/records" >"$W/left.sha"; sums "$CLOUD/records" >"$W/shared.sha"
+LC_ALL=C comm -13 "$W/found.sha" "$W/left.sha" | cut -c67- >"$W/changed.txt"
 cut -c67- "$W/before.sha" | while read -r f; do [ -f "$W/records/$f" ] || echo "$f"; done >"$W/gone.txt"
 # Another session's: a shared file that is neither as the run found it nor as the run leaves it, or one that is gone.
-{ LC_ALL=C sort -u "$W/b.srt" "$W/a.srt" | LC_ALL=C comm -13 - "$W/c.srt" | cut -c67-
-  cut -c67- "$W/b.srt" | while read -r f; do
+{ LC_ALL=C sort -u "$W/found.sha" "$W/left.sha" | LC_ALL=C comm -13 - "$W/shared.sha" | cut -c67-
+  cut -c67- "$W/found.sha" | while read -r f; do
       [ -f "$CLOUD/records/$f" ] || grep -qxF "$f" "$W/gone.txt" || echo "$f"
   done; } >"$W/theirs.txt"
 if [ -s "$W/theirs.txt" ] && { [ -s "$W/changed.txt" ] || [ -s "$W/gone.txt" ]; }; then
