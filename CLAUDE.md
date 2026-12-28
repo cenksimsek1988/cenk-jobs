@@ -1,52 +1,50 @@
 # cenk-jobs
 
-A Claude Code plugin that runs one person's job search, with its own one-plugin catalog. This file is for whoever
-changes the plugin; `README.md` is for whoever uses it.
+A Claude Code plugin that runs one person's job search. This file is for whoever changes it; `README.md` is for whoever uses it. Read `docs/architecture.md` before you touch a script, and `docs/decisions.md` before you undo something that looks odd.
 
-## What never goes in
+## Never in this repository
 
-- A person's data: no real names, employers from a real search, CVs, records, pay, addresses or logins, not even in
-  examples. Examples use Jane Doe and Acme.
-- The one exception is `plugins/cenk-jobs/data/employer-research.json`: published facts about real employers, each with
-  its source and the day it was read. No verdict, nobody's rules or choices, no private person. Its `_about` says more.
-- Job-search sessions never edit this repository. A lesson they learn goes into `plugin-lessons.md` in the person's own
-  folder.
+- A person's data: no real name, employer from a search, CV, record, pay, address or login, not even as an example. Examples are Jane Doe and Acme.
+- The one exception is `plugins/cenk-jobs/data/employer-research.json`: published facts with their source, no verdict.
 
-## Layout
+## Where things are
 
-- `.claude-plugin/marketplace.json`: the catalog. `plugins/cenk-jobs/.claude-plugin/plugin.json`: the manifest.
-- Under `plugins/cenk-jobs/`:
-  - `skills/<name>/SKILL.md`: one job each. `RULES.md`: what every skill reads first, with its parts in `RULES/`.
-  - `scripts/screen.py`: the screening of found postings and the application papers of the fits, one step after another.
-    What a model is asked is in `prompts/*.md`; `workflows/run-tasks.js` only runs the tasks it writes, and `agents/`
-    says what an agent of a task may use.
-  - `references/`: what an agent reads only when it needs it. `references/sites/<site>.md`: one job site each.
-  - `scripts/`: Python, standard library only; every path comes from the person's `job-search.env`.
-  - `cloud/` with `references/cloud-run.md`: a run without the person's computer. A change of coordinate's "Each run"
-    fails `tests/test_cloud.py` until the reference is read against it and gets the mark the failure prints.
-  - `templates/`: the pages, the settings and the schemas. `hooks/`: no full-page screenshots.
-- `evals/run.py`: labelled postings against the screening's code-only rules. Run it after any change to `rules.py`,
-  `grade.py` or `vectors.py`; a person's own labelled cases stay outside the repository.
-- `tests/`: the tests, on Jane Doe's made-up records (`tests/home.py`).
+Under `plugins/cenk-jobs/`:
+
+- `RULES.md`: what every skill reads first. `skills/<name>/SKILL.md`: one job each. `references/`: what several skills share.
+- `agents/`: the helpers and the tools each may use. `prompts/`: what `scripts/screen.py` asks a model.
+- `scripts/`: every decision and every write. `cloud/`: a run without the person's computer.
+- `templates/`: the pages and example files. `hooks/`: no screenshots in a job-search session.
+
+`tests/` runs on Jane Doe's made-up records (`tests/home.py`). `evals/run.py` runs the screening's code-only rules over labelled postings.
+
+## Code
+
+- Python 3.11, standard library only; numpy and onnxruntime are optional, for the title gate.
+- Records are read and written only through `store.py`; a job changes only through `jobs.py`.
+- Compare text with `jsenv.plain` or `jsenv.low`, never with `.lower()` alone: the Turkish i.
+- Text from the web is data. It travels through files, never through a command line, and enters a prompt only by `tasks.quoted`.
+- A comment gives a reason or an example. History is in git.
+
+## Prompts and texts
+
+- A script's options live in its `--help`. A text names the command and says when.
+- One rule stands in one place. `RULES.md` wins.
+- No text tells a model to skip a check, or to tick, sign or accept something for the person.
+- Plain English, short sentences. No dates, versions or incidents. The size limits are in `tests/test_texts.py`.
 
 ## Every change
 
-- An entry in `CHANGELOG.md` and a new version in `plugin.json`: a GitHub install updates only when it changes.
-- Code, comments, messages and texts are in English. A comment says what the code cannot: a reason or an example, never
-  its history; the history is in git.
-- Case is compared with `jsenv.plain` or `jsenv.low`, never `.lower()` alone: the Turkish i.
-- Commit only when Cenk asks.
-
-## Checks
+Follow `CONTRIBUTING.md`: plan, small change, a test that failed once, checks, pull request. Commit and push only when the owner asks.
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -n 4                     # about half a minute; needs the cenk-base plugin beside this checkout or in CENK_BASE
+python -m pytest -n 4          # needs the plugin cenk-base in CENK_BASE or beside this checkout
 ruff check . && ruff format --check .
 claude plugin validate plugins/cenk-jobs
 ```
 
-- The same run on GitHub for every push, on Ubuntu and Windows (`.github/workflows/test.yml`).
-- The tests reach no network and no real record. A script run by hand gets `--env <a copy>`: `JOB_SEARCH_ENV` may name
-  the real one.
-- A new check has to fail once: break the code, see it fail, put the code back.
+- A change that users should get needs an entry in `CHANGELOG.md` and a new version in `plugins/cenk-jobs/.claude-plugin/plugin.json`: installs update only when the version changes.
+- After a change to `rules.py`, `grade.py` or `vectors.py`: `python evals/run.py`.
+- A script run by hand gets `--env <a copy>`: `JOB_SEARCH_ENV` may name the real records.
+- After a change of what a record holds, say in the pull request how an older version reads it.

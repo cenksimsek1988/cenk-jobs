@@ -1,60 +1,16 @@
-Withdrawal mail for an employer the person's rules exclude, once the person applied and the employer wrote beyond an
-automatic confirmation (an invitation, a task, a recruiter's mail) or offered a job (RULES/employers.md). A mail is
-optional: first ask the person whether to send one at all and whether to give the reason. Two versions below: with
-the reason and without it (facts only). Claude fills the fields, writes a Gmail draft to the sender (a no-reply
-sender: the address RULES/employers.md names) by the draft rules of RULES/hiring-steps.md, "Mail" (no links; read
-back with get_draft), and the person sends it. Everything above the first line of dashes is
-for Claude; each version starts at "Subject:".
+A mail that withdraws an application. Fill in what stands in {braces}, leave out a line that does not apply, and show
+it to the person: it goes out like any mail of theirs. The reason is optional and theirs to give; where it rests on
+something that was found, say only what the source says. No link: name the role and its reference instead.
+------------------------------------------------------------
+Subject: Withdrawal of my application: {role}
 
-Fields:
-- {greeting}: "Dear <recruiter's name>," and a blank line when the mail names a recruiter; otherwise nothing.
-- {employer}: the name the sender uses.
-- {roles}: with two or more applications at the employer, ": " and the role titles, the last after "and". Example:
-  ": Technical Lead, and AI Engineer". With one, nothing.
-- {next_step}: the step they invited to, with the role when known. Example: do the one-way interview for the Team
-  Lead position. No step yet: leave out ", and I will not {next_step}".
-- {fact}: from the employer's check (EMPLOYER_CHECKS), never stronger than its source, and
-  naming the source. One sentence; two findings in one category may share it, joined by "and". With the reason only.
-- {subject_reason} and {rule_line}: from the table below, for the category that excluded the employer. With the
-  reason only.
-- {full_name}: the person's name from the master record.
+Dear {name or "hiring team"},
 
-Per category ({subject_reason} | {rule_line}):
-- israel: I do not work for companies tied to Israel's occupation | I do not work for companies with ties to Israel's occupation or military.
-- another state category: I do not work for companies tied to the state of <state> | I do not work for companies with ties to the state of <state>.
-- defence: I do not work for suppliers of the military | I do not work for the defence industry, and I will not work for a company that sells to it.
-- animal_cruelty: I do not work for companies that harm animals | I do not work for companies with a record of animal cruelty.
-- climate: I do not work for companies that cause serious environmental harm | I do not work for companies with a record of serious environmental harm.
-- sexism: I do not work for companies with a record of sexism | I do not work for companies with a record of discrimination against women.
-- human_rights: I do not work for companies that abuse human rights | I do not work for companies with a record of human rights abuses.
-- working_conditions: I do not work for companies that abuse their workers | I do not work for companies with a record of abusing their workers.
-- sanctions: I do not work for sanctioned companies | I do not work for companies under the sanctions lists I follow.
-- a custom category: "I do not work for" plus its label | the same sentence with its `what`.
+I would like to withdraw my application for the position of {role} at {employer} ({reference}).
+{I will not take part in the {step} on {day}.}
+{My reason: {reason}.}
 
-Rules:
-- Facts only: no thanks, no softening, no story, no claim the source does not hold.
-- An employer the person keeps only for practice gets no draft.
-- A recruiter reached only on LinkedIn: tell the person to paste the same text there; Claude sends nothing.
-- Show the draft (recipient, subject, body) in the chat as well as in Gmail.
-------------------------------------------------------------------------------------------------------------------
-With the reason:
+Please close my application. Thank you for your time.
 
-Subject: I withdraw from {employer}: {subject_reason}
-
-{greeting}I withdraw my application to {employer}, for every role I applied to{roles}, and I will not {next_step}.
-
-The reason is ethical. {fact} {rule_line}
-
-Do not route me to any other role.
-
-{full_name}
-------------------------------------------------------------------------------------------------------------------
-Without the reason (facts only):
-
-Subject: I withdraw my application to {employer}
-
-{greeting}I withdraw my application to {employer}, for every role I applied to{roles}, and I will not {next_step}.
-
-Do not route me to any other role.
-
-{full_name}
+Kind regards,
+{person's name}

@@ -1,91 +1,86 @@
 {
-  "_about": "The person's employer rules (EMPLOYER_RULES in job-search.env), copied from the plugin's defaults on the first run. Each category says what happens when an employer is flagged in it. action (a direct tie): exclude = never apply; discuss = show the person the finding and let them decide, allow or exclude (the default); allow = apply and note the finding. indirect (an indirect tie): exclude = never apply; discuss = the person decides (the default); warn = allow and tell the person; allow = allow and note it. A tie's level comes from the category's levels, else the general levels below. Those levels, state_category and each shared category's what always come from the plugin, so a finding is recorded as found and the shared blacklist means the same for everyone. notes: the person's own rules for the category, as short facts (example: 'a defence product offered in a state, with no customer named, counts as sold to its armed forces'); a finding in a category with notes gets a second check against them, which may set another level for this person (own_level: direct, indirect or none) and never changes the finding. A category with a state field is a state category: its what and levels come from state_category, its lists are checked in step 1. Israel is the only default state; another is added only when the person names it, never inferred. The person's decisions per employer live in one list, EMPLOYER_CHECKS (employer.py decide), not here. The person changes any value by saying so; Claude writes it here and adds {date, field, new} to changes (field example: 'defence.notes').",
-  "version": 1,
-  "trigger": "A category counts only with a crime-level problem: credible news from established outlets, a court ruling, a regulator's fine, a sanctions listing, or an official or recognised list (UN, NGO databases). Rumours, opinion pieces and unsourced pages do not count; each finding needs its source link.",
+ "_about": "What happens when an employer is found to have a tie to a category. action (a direct tie): exclude = never apply, discuss = the person sees the finding and decides, allow = go on. indirect (an indirect tie): the same, or warn = go on and tell the person. notes: the person's own rule for a category, as a short fact; a finding there is then checked a second time against it. A category with a state is checked by state_category. A category of the person's own takes an id, a label, what, action and indirect. This file is an example: a new person's copy is career-records/employer-rules.json.",
+ "version": 1,
+ "trigger": "A finding counts only when a source shows it: a court ruling, a regulator's decision, a sanctions list, an official or recognised database, or reporting by an established news outlet. Opinion pieces and pages without a source do not count.",
+ "levels": {
+  "direct": "the employer itself, its corporate group or its majority owner",
+  "indirect": "a minority investor, an investor's other holdings, a partner, a customer, or another firm between the employer and the category"
+ },
+ "state_category": {
+  "what": "Ties of the employer, its group or its majority owner to the state named in state. First the lists. Then the company's own site, annual report or registry entry: where it was founded and has its head office, who owns it, whether it has an office or subsidiary there, whether it sells to the state's bodies. Nothing found after both is unknown, with what was looked at.",
   "levels": {
-    "direct": "the employer itself, its corporate group or its majority owner",
-    "indirect": "a minority investor, an investor's other holdings, a partner, a customer, or another firm between the employer and the category"
+   "direct": "on one of the lists; founded in the state or with its head office there; owned from there; selling to the state's own bodies or companies",
+   "indirect": "an office or subsidiary there, sales there, a minority investor from there, or another firm between the employer and the state",
+   "none": "single users from there of a product open to anyone"
+  }
+ },
+ "categories": {
+  "israel": {
+   "label": "Ties to the state of Israel",
+   "state": "Israel",
+   "lists": [
+    "the UN Human Rights Office's database of businesses in the settlements (latest edition)"
+   ],
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
   },
-  "state_category": {
-    "what": "Ties to the state named in state. Step 1, the category's lists, for the employer and its parent or majority owner. Step 2, from the company's own site, careers page or annual report, each answer with a source link: where it was founded and where it is headquartered; who owns it; whether it operates only in the state or works only for it; its own office, R&D team or subsidiary there; whether it sells to the state's bodies or state-owned companies; whether it sells there, itself or through a reseller. For a small or new brand, find the parent or majority owner first (company registry, the site's legal notice). Nothing found after both steps is status unknown with the fact 'nothing found: <what was checked>', never clear.",
-    "levels": {
-      "direct": "a hit on one of the category's lists; founded in the state or headquartered there; an owner from the state; operating only in the state or working only for it; selling to a body of the state or a state-owned company (government, ministries, armed forces, police, state companies)",
-      "indirect": "its own office, R&D team or subsidiary in the state; selling there, itself or through a reseller or partner; a minority investor, an investor's other holdings, or another firm between it and the state",
-      "none": "self-service users from the state (a portal or marketplace anyone signs up to): not a tie, not recorded as one"
-    }
+  "defence": {
+   "label": "Defence industry",
+   "what": "arms, ammunition, military systems, or a product line or service made for armed forces",
+   "levels": {
+    "direct": "such an offering of the employer, its group or its majority owner",
+    "indirect": "no such offering, but named sales to the defence industry, armed forces or a defence ministry",
+    "none": "a general product open to any customer"
+   },
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
   },
-  "categories": {
-    "israel": {
-      "label": "Ties to the state of Israel",
-      "state": "Israel",
-      "lists": [
-        "the BDS movement's current targets (bdsmovement.net, 'What to boycott'; past successes do not count)",
-        "the UN OHCHR settlement-business database (latest edition)",
-        "Who Profits (its index /companies?page=N; its search does not filter)",
-        "AFSC Investigate"
-      ],
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "defence": {
-      "label": "Defence industry",
-      "what": "arms, ammunition, military systems, or a defence product line or service; a defence ministry counts as a defence customer; police belong to a state category",
-      "levels": {
-        "direct": "a defence offering of the employer, its group or its majority owner: a defence product line, or a defence sales team or page",
-        "indirect": "no defence line, but named sales to the defence industry, armed forces or a defence ministry",
-        "none": "a general product open to anyone, in any country or industry: recorded clear with that fact, not even indirect"
-      },
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "animal_cruelty": {
-      "label": "Animal cruelty",
-      "what": "rulings, fines or credible reports of animal cruelty, for example in testing, farming, fur or entertainment",
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "climate": {
-      "label": "Climate and environmental harm",
-      "what": "rulings, fines or credible reports of serious environmental crime or climate harm, for example illegal pollution, deforestation, or climate claims ruled misleading",
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "sexism": {
-      "label": "Sexism",
-      "what": "rulings, fines or credible reports of sex discrimination, unequal pay or sexual harassment at the company",
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "human_rights": {
-      "label": "Human rights",
-      "what": "rulings, sanctions or credible reports of serious human-rights abuses, for example forced labour, surveillance used for repression, or abuses in the supply chain",
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "working_conditions": {
-      "label": "Working conditions",
-      "what": "rulings, fines or credible reports of serious labour abuses, for example unpaid wages, union busting, unsafe workplaces or exploitative contracts",
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    },
-    "sanctions": {
-      "label": "Sanctions lists",
-      "what": "the employer, its group or its owner is on a sanctions list the person follows (lists): the UN Security Council list by default, plus the lists of the country or region they live in, for example EU, UK (OFSI), US (OFAC) or a national list",
-      "lists": [
-        "UN Security Council"
-      ],
-      "action": "discuss",
-      "indirect": "discuss",
-      "notes": ""
-    }
+  "animal_cruelty": {
+   "label": "Animal cruelty",
+   "what": "rulings, fines or documented cases of animal cruelty, for example in testing, farming or entertainment",
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
   },
-  "custom": "The person's own filters go into categories too, with \"custom\": true, an id of their choice and the same fields. Example: \"gambling\": {\"label\": \"Gambling\", \"what\": \"runs or supplies gambling\", \"custom\": true, \"action\": \"exclude\", \"indirect\": \"warn\"}. Another state, only when the person names it: \"state\": \"<its name>\" and its lists, no what or levels.",
-  "changes": []
+  "climate": {
+   "label": "Climate and environmental harm",
+   "what": "rulings, fines or documented cases of serious environmental harm, for example illegal pollution or deforestation",
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
+  },
+  "sexism": {
+   "label": "Sexism",
+   "what": "rulings, fines or documented cases of sex discrimination, unequal pay or sexual harassment at the company",
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
+  },
+  "human_rights": {
+   "label": "Human rights",
+   "what": "rulings, sanctions or documented cases of serious human-rights abuses, for example forced labour, also in the supply chain",
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
+  },
+  "working_conditions": {
+   "label": "Working conditions",
+   "what": "rulings, fines or documented cases of serious labour abuses, for example unpaid wages or unsafe workplaces",
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
+  },
+  "sanctions": {
+   "label": "Sanctions lists",
+   "what": "the employer, its group or its owner is on one of the lists",
+   "lists": [
+    "UN Security Council"
+   ],
+   "action": "discuss",
+   "indirect": "discuss",
+   "notes": ""
+  }
+ }
 }

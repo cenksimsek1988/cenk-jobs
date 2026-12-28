@@ -1,8 +1,4 @@
-# Eightfold and button dropdowns: site notes for filling a form
+# Eightfold
 
-Read by the applier, and by a session that fills this site's form, with `../filling.md`.
-
-- Draft: no draft known.
-- A dropdown built from `input[type=button]` keeps the choice in its `value` while its label still reads "Select
-  one": read the value, not the label. Eightfold careers sites ignore a plain click on a dropdown option: dispatch
-  pointerdown, mousedown, pointerup, mouseup and click on the option element, in that order (`javascript_tool`).
+- A dropdown is a button that keeps its choice in its `value`, while the label still reads "Select one": read the value.
+- A plain click on an option does nothing. Send the option element pointerdown, mousedown, pointerup, mouseup and click, in that order, by script.
