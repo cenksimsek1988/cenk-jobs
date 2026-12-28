@@ -6,10 +6,9 @@ import re
 
 import choices
 import employers
-import jobstore
 import links
 import model
-import reposts
+import offers
 import store
 
 CV_DAYS = 14  # an older application whose CV nobody noted stays as it is
@@ -65,13 +64,11 @@ def dangling(rec):
 
 def twice(rec):
     """One employer and role applied to twice, and not said to be a repeat."""
-    old = jobstore.Store(rec.env, rec)
-    pairs = reposts.repeat_pairs(old.jobs("all"), old.pipeline("all"), rec["offers"].get("jobs") or {})
     return [
-        f"the same employer and role twice: {first} and {job['id']} {job['company']} -> "
-        f"track.py set {job['id']} submitted repeat_of={first}"
-        for first, job in pairs
-        if job.get("repeat_of") != first
+        f"the same employer and role twice: {first} and {again} {rec.job(again)['employer']} -> "
+        f"track.py set {again} submitted repeat_of={first}"
+        for first, again in offers.repeats(rec)
+        if rec.job(again).get("repeat_of") != first
     ]
 
 

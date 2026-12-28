@@ -2,6 +2,7 @@
 a job, <dir>/<id>.txt, which also holds the name and the contact a form asks for; the screen never shows those. A
 birth date, an address and every other private value stay in the profile: the brief only says what waits."""
 
+import contextlib
 import os
 import re
 import sys
@@ -30,7 +31,8 @@ def refused(env, rec, wanted, out):
             no[job_id] = f"{job_id} is {job['status']}: {no_pay(job.get('note', ''))}"
         elif employers.of(rec).excluded(job["employer"]):
             no[job_id] = f"{job_id}: the person's rules exclude {job['employer']}"
-    twice, numbers = offers.gate(env, [i for i in wanted if i not in no], out)
+    with store.edit(env) if out else contextlib.nullcontext(rec) as held:
+        twice, numbers = offers.gate(held, [i for i in wanted if i not in no], out)
     return {**no, **twice}, numbers
 
 

@@ -447,7 +447,7 @@ class Round:
         if question.get("same_as"):
             word = {"skip": "same", "again": "again"}.get(answer, "another")
             for job_id in question["jobs"]:
-                offers.answered(self.rec.env, job_id, word, question["same_as"])
+                offers.answered(self.rec, job_id, word, question["same_as"])
         if answer in ("skip", "decline"):
             reason, detail = ("person-declined", "") if answer == "decline" else ("other", "")
             if answer == "skip" and question.get("same_as"):

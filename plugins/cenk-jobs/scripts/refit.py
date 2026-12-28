@@ -5,6 +5,7 @@ import choices
 import jobs
 import model
 import places
+import posting
 import store
 from privacy import no_pay
 from trackerlib import graded_stamp
@@ -53,10 +54,7 @@ def regrade(env, write):
 def reopen(env, write):
     """The fits only a setting had cut, back to found, so the next run checks them again. One whose place is outside
     the person's now, or that a hard gap would end again, stays skipped; so does one posted again under a newer id."""
-    import collect_postings as search
-    import reposts
-
-    now, regions = rules(env), search.load_places(env)
+    now, scope = rules(env), places.scope(env)
     with store.edit(env) as rec:
         cut = {}
         for job_id, job in rec.all.items():
@@ -66,7 +64,7 @@ def reopen(env, write):
                 cut[job_id] = key
 
         def same(job):
-            return places.jsenv.plain(job["employer"]), reposts.title_key(job["title"])
+            return places.jsenv.plain(job["employer"]), posting.title_key(job["title"])
 
         held = {same(j) for i, j in rec.all.items() if i not in cut and j["status"] != "closed"}
         n = 0
@@ -75,7 +73,7 @@ def reopen(env, write):
             place = job.get("location")
             again = choices.regraded(job.get("prep") or {}, *now, code=job.get("reason", ""))
             hard = str(again.get("reason") or "").startswith("a hard gap")
-            if place and not search.place_ok(place, search.PLACES, regions) or hard or same(job) in held:
+            if place and not scope.takes(place) or hard or same(job) in held:
                 continue
             held.add(same(job))
             n += 1

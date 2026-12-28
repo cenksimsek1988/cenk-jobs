@@ -258,7 +258,7 @@ def unread(env, found, seen_before):
         do = (
             "asked on the Questions page: prepare it unread, or skip it"
             if job_id in asked
-            else f"read it in a browser and save its text (fetch_jd.py {job_id} --text <file>)"
+            else "read it in a browser and save its text (read_text.py --help: take)"
         )
         runlog.note(env, "screen", f"not read in full: {job_id} {job['url']}", do, key=f"unread {job_id}")
 
@@ -328,14 +328,12 @@ def sync(env, journals, result=""):
 
 
 def settle(env, preps):
-    """The jobs of this run against those applied to: a proven repeat ends, a possible one waits on a question. Then
-    what is left, as the queue lists it."""
+    """The jobs of this run against those applied to: a repeat ends. Then what is left, as the queue lists it."""
     view = views.View(env)
     ids = [i for i in views.queue(view, set(preps))[2]]
-    ends = {}
     if ids:
-        ends, _ = offers.settle(env, ids, [i for i, j in view.jobs.items() if j["status"] in model.TO_SEND])
         with store.edit(env) as rec:
+            ends = offers.settle(rec, ids, [i for i, j in rec.jobs.items() if j["status"] in model.TO_SEND])
             for job_id, (code, old, why) in ends.items():
                 jobs.end(rec, job_id, code, old, model.shorten(f"{code} of {old}: {why}", model.CAPS["note"]))
                 print(f"same offer, left out: {job_id}: {code} of {old}: {why}")

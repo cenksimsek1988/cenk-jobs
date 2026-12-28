@@ -23,13 +23,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import employers  # noqa: E402
 import folders  # noqa: E402
-import jobstore  # noqa: E402
 import jsenv  # noqa: E402
 import links  # noqa: E402
 import logins as sign_ins  # noqa: E402
 import model  # noqa: E402
+import offers  # noqa: E402
 import questions  # noqa: E402
-import reposts  # noqa: E402
 import runlog  # noqa: E402
 import store  # noqa: E402
 from privacy import no_pay  # noqa: E402
@@ -149,10 +148,7 @@ def status_of(rec, job_id, job, stage):
 
 
 def applications(rec, steps):
-    old = jobstore.Store(rec.env, rec)
-    again = {j["id"]: first for first, j in reposts.repeat_pairs(old.jobs("all"), old.pipeline("all"),
-                                                                 rec["offers"].get("jobs") or {})}  # fmt: skip
-    rows = []
+    again, rows = {later: first for first, later in offers.repeats(rec)}, []
     for job_id, job in rec.all.items():
         sent = model.is_sent(job)
         if not sent and not (model.is_open(job) and not employers.of(rec).excluded(job["employer"])):
