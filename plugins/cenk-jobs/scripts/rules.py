@@ -1,6 +1,6 @@
 """The free rules: reasons to leave an ad out that its own words state plainly, so no model reads it.
 
-    drop(env, title, text)      # -> ("language", "it asks a language the records do not list: german"), or None
+    drop(env, title, text)      # -> "it asks a language the records do not list: german", "" when the ad goes on
 
     language   the ad requires a spoken language the person does not list. The one it is written in is no requirement
     pay        its highest stated pay is far under AD_PAY_MIN ("40000 EUR", the least yearly gross the person takes;
@@ -15,6 +15,7 @@ import re
 import sys
 
 import career
+import grade
 import jsenv
 import profilelib
 import settings
@@ -61,11 +62,11 @@ PLUS_LABEL = re.compile(rf"[^.;|\n,:]*:\s*(?:an?\s+)?(?:[\w-]+\s+){{0,2}}{PLUS.p
 NEAR = 40  # characters on each side of a language's name that can speak of it
 
 
-def _around(text, found, ends):
-    """The words around a match up to the nearest sign in ends. Example: with ends ",", "fluent german" in "rome;
-    fluent german, english a plus"."""
-    left = re.split(ends, text[max(0, found.start() - NEAR) : found.start()])[-1]
-    return left + found[0] + re.split(ends, text[found.end() : found.end() + NEAR])[0]
+def _around(text, found, signs):
+    """The words around a match, up to the nearest of these signs. Example: around "german" in "rome, fluent german
+    required; english a plus", with ",;", it is " fluent german required"."""
+    left = re.split(signs, text[max(0, found.start() - NEAR) : found.start()])[-1]
+    return left + found[0] + re.split(signs, text[found.end() : found.end() + NEAR])[0]
 
 
 def languages_asked(text):
@@ -74,11 +75,16 @@ def languages_asked(text):
     [{"italian", "spanish"}]; "German is not required" and "a German bank" -> []."""
     plain, out = jsenv.plain(text), []
     for found in NAME.finditer(plain):
-        part, sentence = _around(plain, found, r"[.;:|\n,]"), _around(plain, found, r"[.;:|\n]")
-        unsure = found[1] in UNSURE
-        if PLUS.search(part) or NOT.search(part) or any(p.match(plain, found.end()) for p in (ORIGIN, PLUS_LABEL)):
+        alone, sentence = _around(plain, found, r"[.;:|\n,]"), _around(plain, found, r"[.;:|\n]")
+        if PLUS.search(alone) or NOT.search(alone):
             continue
-        if LEVEL.search(part if unsure else sentence) or not unsure and NEEDED.search(part):
+        if ORIGIN.match(plain, found.end()) or PLUS_LABEL.match(plain, found.end()):
+            continue
+        if found[1] in UNSURE:
+            required = LEVEL.search(alone)
+        else:
+            required = LEVEL.search(sentence) or NEEDED.search(alone)
+        if required:
             any_of = NAME.findall(sentence) if ONE_OF.search(sentence) else [found[1]]
             out.append({NAMED[name] for name in any_of})
     return out
@@ -93,10 +99,12 @@ def languages_held(env):
     return {codes[word] for name in names for word in re.findall(r"[a-z]+", name) if word in codes}
 
 
-def language(env, title, text):
+def language(env, text):
     asked = languages_asked(text)
     held = languages_held(env) if asked else set()
-    missing = sorted({name for any_of in asked if held and not any_of & held for name in any_of})
+    if not held:  # none asked, or the person lists none
+        return ""
+    missing = sorted({name for any_of in asked if not any_of & held for name in any_of})
     return f"it asks a language the records do not list: {', '.join(missing)}" if missing else ""
 
 
@@ -106,13 +114,13 @@ SHARE = 0.75  # of AD_PAY_MIN: at 0.90 a good ad was lost
 SIGNS = {"eur": r"€|\beuros?\b|\beur\b", "usd": r"us\$|(?<![\w$])\$|\busd\b", "gbp": r"£|\bgbp\b",
          "chf": r"\bchf\b", "pln": r"\bpln\b|\bzł", "try": r"₺|\btry\b|\btl\b"}  # fmt: skip
 NUMBER = r"\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?"
-PERIODS = (  # a period's words, and how many of it make a year
-    (r"\b(?:per|an|a)\s?(?:hour|hr)\b|/\s?h(?:ou)?r?\b|\bhourly\b", 1880),
-    (r"\b(?:per|a)\s?day\b|/\s?day\b|\bdaily rate\b", 230),
-    (r"\b(?:per|a)\s?month\b|/\s?mo(?:nth)?\b|\bmonthly\b|/\s?mese\b|\bal mese\b", 14),
-    (r"\b(?:per|a)\s?(?:year|annum)\b|/\s?y(?:ea)?r\b|\bannual\w*|\byearly\b|\bp\.?a\.|\bral\b|\bgross\b|"
-     r"\bbase salary\b|\bsalary range\b|\bbrutto\b", 1),
-)  # fmt: skip
+PERIODS = {
+    "hour": r"\b(?:per|an|a)\s?(?:hour|hr)\b|/\s?h(?:ou)?r?\b|\bhourly\b",
+    "day": r"\b(?:per|a)\s?day\b|/\s?day\b|\bdaily rate\b",
+    "month": r"\b(?:per|a)\s?month\b|/\s?mo(?:nth)?\b|\bmonthly\b|/\s?mese\b|\bal mese\b",
+    "year": r"\b(?:per|a)\s?(?:year|annum)\b|/\s?y(?:ea)?r\b|\bannual\w*|\byearly\b|\bp\.?a\.|\bral\b|\bgross\b|"
+            r"\bbase salary\b|\bsalary range\b|\bbrutto\b",
+}  # fmt: skip
 NOT_PAY = re.compile(
     r"(?i)budget|bonus|stipend|allowance|equity|fund|raised|revenue|\barr\b|valuation|million|billion|"
     r"\d\s?(?:m|bn)\b|benefit|learning|voucher|referral|equipment|customers|savings"
@@ -120,9 +128,13 @@ NOT_PAY = re.compile(
 
 
 def _amount(text, thousands):
-    text = re.sub(r"[.,\s](?=\d{3}(?!\d))", "", text.strip()).replace(",", ".")
-    value = float(text)
+    """Example: "40.000" is 40000, and so is "40" with a k after it."""
+    value = float(re.sub(r"[.,\s](?=\d{3}(?!\d))", "", text.strip()).replace(",", "."))
     return value * 1000 if thousands and value < 1000 else value
+
+
+def _period(text):
+    return next((per for per, words in PERIODS.items() if re.search(words, text, re.I)), "")
 
 
 def pays(text, currency):
@@ -134,14 +146,13 @@ def pays(text, currency):
     for shape in (before, after):
         for found in re.finditer(shape, text, re.I):
             near = text[max(0, found.start() - 70) : found.end() + 45]
-            spans = (text[found.end() : found.end() + 30], near)  # the period right after it, else anywhere near
-            times = next((n for span in spans for words, n in PERIODS if re.search(words, span, re.I)), 0)
-            if not times or NOT_PAY.search(near):
+            per = _period(text[found.end() : found.end() + 30]) or _period(near)  # right after it, else anywhere near
+            if not per or NOT_PAY.search(near):
                 continue
             low, low_k, high, high_k = found.groups()
             top = max(_amount(n, low_k or high_k) for n in (low, high) if n)
-            if times > 1 or top >= 12000:  # a smaller "year" figure is no salary
-                out.append(top * times)
+            if per != "year" or top >= 12000:  # a smaller "year" figure is no salary
+                out.append(top * grade.A_YEAR[per])
     return out
 
 
@@ -155,7 +166,7 @@ def least_pay(env):
     return int(figure), currency
 
 
-def pay(env, title, text):
+def pay(env, text):
     least = least_pay(env)
     found = pays(text, least[1]) if least else []
     return "the pay it states is far under yours" if found and max(found) < SHARE * least[0] else ""
@@ -203,7 +214,7 @@ def _one_of(words):
 TRADE, DISCIPLINE = _one_of(TRADES), _one_of(DISCIPLINES)
 
 
-def trade(env, title, text=""):
+def trade(title):
     """Example: "Senior Accountant" and "Civil Engineer" are out, "Accounting Platform Engineer" stays."""
     title = GIG.sub(" ", title)
     found = None if IT_WORDS.search(title) else (DISCIPLINE if ENGINEER.search(title) else TRADE).search(title)
@@ -212,13 +223,12 @@ def trade(env, title, text=""):
 
 # --- all of them ---
 
-RULES = (("AD_STOPS", language), ("AD_STOPS", pay), ("AD_TRADE_STOP", trade))
-
 
 def drop(env, title, text):
-    """(the rule's name, why) of the first rule that leaves the ad out; None when it goes on."""
-    for switch, rule in RULES:
-        why = rule(env, title, text) if settings.value(env, switch) == "on" else ""
-        if why:
-            return rule.__name__, why
-    return None
+    """Why the ad is left out, by the first rule that says so; "" when it goes on."""
+    why = ""
+    if settings.value(env, "AD_STOPS") == "on":
+        why = language(env, text) or pay(env, text)
+    if not why and settings.value(env, "AD_TRADE_STOP") == "on":
+        why = trade(title)
+    return why

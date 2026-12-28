@@ -1,18 +1,17 @@
 """How a fit check's gaps become a grade. The agent names each gap and its kind; the grade is worked out here alone.
 
-    rules = grade.rules(env)               # the person's settings, languages and places
-    grade.graded(prep, rules)              # the prep with its grade; a skip with its reason when it does not go on
+    rules = grade.rules(env)                      # the person's settings, languages and places
+    grade.graded(prep, "Backend Engineer", rules)   # the prep with its grade, or a skip with its reason
 
 A gap of kind "hard" ends the job. Else the kinds of the other gaps count, however many gaps one kind has: 0 high,
 1 normal, 2 long-shot, 3 or more weak; an industry with nothing near it in the record counts twice. A weak fit never
 goes on; APPLY_FITS and LONG_SHOTS_PER_DAY say how far down the person goes. A programming language alone never ends a
-job: it is one gap."""
+job: it is one gap. A posting nobody could read is graded "unread": the person asked for it all the same."""
 
 import re
 import typing
 
 import fx
-import model
 import places
 import settings
 
@@ -46,7 +45,9 @@ class Rules(typing.NamedTuple):
 
 
 def rules(env):
-    return Rules(settings.value(env, "APPLY_FITS"), long_shots(env), work_languages(env), *scope(env))
+    scope = places.scope(env)
+    fits, wanted = settings.value(env, "APPLY_FITS"), scope.office + scope.remote
+    return Rules(fits, long_shots(env), work_languages(env), wanted, scope.never)
 
 
 def long_shots(env):
@@ -54,45 +55,36 @@ def long_shots(env):
 
 
 def stacks_in(text):
-    return {name for name, words in STACKS.items() if re.search(words, str(text or ""))}
+    return {name for name, words in STACKS.items() if re.search(words, text)}
 
 
 def work_languages(env):
     return frozenset(stacks_in(settings.value(env, "WORK_LANGUAGES")))
 
 
-def scope(env):
-    """(the places and remote regions the person takes, those they do not)."""
-    held = places.scope_in(places.search_scope(env))
-
-    def of(key, setting):
-        return held[key] if held[key] is not None else places.terms(env.get(setting))
-
-    return of("any_mode_places", "PLACES") + of("remote_regions", "REMOTE_REGIONS"), of("not_places", "NOT_PLACES")
-
-
 # --- the gaps the code finds itself ---
 
 
-def with_title(gaps, title, work):
-    """The gaps, with one of kind stack for a title that names only languages or platforms the person has not worked in,
-    when the fit check gave none. Example: "Lead Golang Engineer" for Java; never "Java/Kotlin Engineer"."""
-    gaps = [g if isinstance(g, dict) else {"kind": "hard", "what": str(g)} for g in gaps or []]
+def title_gap(title, gaps, work):
+    """[a gap of kind stack] for a title that names only languages or platforms the person has not worked in, when the
+    fit check gave none. Example: "Lead Golang Engineer" for Java; never "Java/Kotlin Engineer"."""
     named = stacks_in(title)
-    if not work or not named or named & work or any(g.get("kind") == "stack" for g in gaps):
-        return gaps
-    what = f"the title asks {', '.join(sorted(named))}"
-    return [*gaps, {"kind": "stack", "what": what, "closest": "none", "held": "no"}]
+    if not work or not named or named & work or any(gap["kind"] == "stack" for gap in gaps):
+        return []
+    return [{"kind": "stack", "what": f"the title asks {', '.join(sorted(named))}", "closest": "none", "held": "no"}]
 
 
 def hires_elsewhere(countries, rules):
     """Why a remote job hires only outside the person's places, "" when it does not say so. Example: ["Poland"] for
     someone in Italy; never ["Poland", "Italy"] nor ["Europe"]."""
-    named = [str(c).strip() for c in countries or [] if str(c).strip()]
-    fits = (WIDE.search(c) or places.in_place(c, rules.wanted) and not places.in_place(c, rules.banned) for c in named)
-    if not named or not rules.wanted or any(fits):
+
+    def fine(country):
+        taken = places.in_place(country, rules.wanted) and not places.in_place(country, rules.banned)
+        return taken or WIDE.search(country)
+
+    if not countries or not rules.wanted or any(map(fine, countries)):
         return ""
-    return f"hires only in {', '.join(named)}, outside the person's places"
+    return f"hires only in {', '.join(countries)}, outside the person's places"
 
 
 def outside(location, rules):
@@ -109,85 +101,60 @@ def pay_gap(stated, figure):
     for its place ("75000 EUR gross a year"): more than 10% under is hard. None when there is no gap or no comparison;
     its words hold no figure."""
     own = fx.figure(figure)
-    if not own or not stated or not stated.get("top") or stated.get("currency", "").upper() != own[1]:
+    if not own or not stated or stated["top"] <= 0 or stated["currency"].upper() != own[1]:
         return None
-    share = stated["top"] * A_YEAR.get(stated.get("per"), 1) / (own[0] * A_YEAR[own[2]])
-    if stated.get("per") == own[2]:
-        share = stated["top"] / own[0]
+    amount, _, per = own
+    same = stated["per"] == per
+    share = stated["top"] / amount if same else stated["top"] * A_YEAR[stated["per"]] / (amount * A_YEAR[per])
     if share >= 1:
         return None
-    under = share < 0.9
-    return {"kind": "hard" if under else "pay_below", "what": "pay " + ("far " if under else "") + "under the pay rule"}
+    if share < 0.9:
+        return {"kind": "hard", "what": "pay far under the pay rule"}
+    return {"kind": "pay_below", "what": "pay under the pay rule"}
 
 
 # --- the grade ---
 
 
-def kinds(gaps):
+def kind_count(gaps):
     """How many kinds of soft gaps. Example: Go and Kubernetes missing are 1 (stack); a payments background with nothing
     near it is 2."""
-    alone = any(g.get("kind") == "domain" and str(g.get("closest") or "none").strip().lower() == "none" for g in gaps)
-    return len({g.get("kind") for g in gaps}) + alone
+    nothing_near = any(gap["kind"] == "domain" and (gap.get("closest") or "none").lower() == "none" for gap in gaps)
+    return len({gap["kind"] for gap in gaps}) + nothing_near
 
 
-def grade(prep, rules):
-    """(grade, reason): a reason means the job does not go on. "unread" waits: its text was not read in full."""
+def grade_of(prep, rules):
+    """(grade, reason): a reason means the job does not go on. model.fit_reason reads the reason's first words."""
     gaps = prep.get("gaps") or []
-    hard = [str(g.get("what", "")) for g in gaps if g.get("kind") not in SOFT]
-    hard += [why for why in [hires_elsewhere(prep.get("hires_in"), rules)] if why]
+    hard = [gap["what"] for gap in gaps if gap["kind"] not in SOFT]
+    hard += filter(None, [hires_elsewhere(prep.get("hires_in"), rules)])
     if hard:
         return "", "a hard gap: " + "; ".join(hard)
     if prep.get("read", "full") != "full":
-        return "unread", "unread: the posting was not read in full"
-    what, n = "; ".join(str(g.get("what", "")) for g in gaps), kinds(gaps)
-    if not n and prep.get("must_haves") == [] and not prep.get("requirements"):
+        return "unread", ""
+    n, what = kind_count(gaps), "; ".join(gap["what"] for gap in gaps)
+    if not n and not (prep.get("must_haves") or prep.get("requirements")):
         n, what = 1, "no must-haves read"  # nothing was checked: never high
     word = GRADES[min(n, 3)]
-    if word == "weak" or word == "long-shot" and not rules.long:
-        return word, f"{word}: {n} soft gap kinds{' (LONG_SHOTS_PER_DAY=0)' * (word == 'long-shot')}: {what}"
+    if word == "weak":
+        return word, f"weak: {n} soft gap kinds: {what}"
+    if word == "long-shot" and not rules.long:
+        return word, f"long-shot: {n} soft gap kinds (LONG_SHOTS_PER_DAY=0): {what}"
     if word == "normal" and rules.fits == "high":
         return word, f"not a high fit (APPLY_FITS=high): {what}"
     return word, ""
 
 
-def graded(prep, rules):
+def graded(prep, title, rules):
     """The prep with its grade, a skip with its reason when the person does not go that far down."""
-    if prep.get("action") != "apply" or "gaps" not in prep and "requirements" not in prep:
-        return prep
-    prep = {**prep, "gaps": with_title(prep.get("gaps"), prep.get("title"), rules.work)}
-    word, why = grade(prep, rules)
+    gaps = prep.get("gaps") or []
+    prep = {**prep, "gaps": gaps + title_gap(title, gaps, rules.work)}
+    word, why = grade_of(prep, rules)
     return {**prep, "grade": word, **({"action": "skip", "reason": why} if why else {})}
 
 
 def lacks(prep):
     """What a fit misses of what the ad plainly asks, with nothing near it: such a job is listed, and prepared only when
     the person says so. A move and a lower pay are the person's to weigh, not something they lack."""
-    gaps = [g for g in prep.get("gaps") or [] if g.get("held") == "no" and g["kind"] not in ("relocation", "pay_below")]
-    return [g["what"] for g in gaps]
-
-
-# --- a stored fit, graded again ---
-
-OWN_CODES = ("fit-hard", "fit-cut-apply-fits", "fit-cut-long-shots")  # a skip that grade() made itself
-OWN_WORDS = re.compile(r"(fit:\s*)?(a hard gap: |unread: |(long-shot|weak): \d+ soft gap|not a high fit \()")
-
-
-def regraded(prep, rules, code=""):
-    """A stored fit under today's rules: the grade's own cut undone, then graded. A skip the fit check made itself (a
-    closed posting) stays. code: the job's reason."""
-    own = code in OWN_CODES if code in model.REASONS else OWN_WORDS.match(str(prep.get("reason") or ""))
-    if prep.get("action") == "skip" and own:
-        prep = {**prep, "action": "apply", "reason": ""}
-    return graded(prep, rules)
-
-
-def setting_cut(job, env):
-    """The setting that cut a skipped fit and no longer would, "" when none. Example: "APPLY_FITS" for a job cut as "not
-    a high fit" once APPLY_FITS is normal."""
-    code, detail = model.reason(job), job.get("reason_detail") or ""
-    if not code:  # an older job has only its note
-        code, detail = model.fit_reason(job.get("note"))
-    if code == "fit-cut-apply-fits":
-        return "APPLY_FITS" if settings.value(env, "APPLY_FITS") != "high" else ""
-    weak = detail == "WEAK_PER_DAY" or re.match(r"(fit:\s*)?weak", str(job.get("note") or ""))
-    return "LONG_SHOTS_PER_DAY" if code == "fit-cut-long-shots" and not weak and long_shots(env) else ""
+    weighed = ("relocation", "pay_below")
+    return [gap["what"] for gap in prep["gaps"] if gap.get("held") == "no" and gap["kind"] not in weighed]

@@ -2,12 +2,20 @@
 {"id": "german-a-plus", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nNice to have:\n- German is a plus\n"}
 {"id": "german-not-required", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- German is not required, the team speaks English\n"}
 {"id": "one-of-two-languages", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Fluent Italian or Spanish required\n"}
+{"id": "german-level", "want": "drop", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Fluent German (C1) and English\n"}
+{"id": "german-in-german", "want": "drop", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Sehr gute Deutschkenntnisse\n"}
+{"id": "german-not-mandatory", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- German is not mandatory but English is required\n"}
+{"id": "a-german-bank", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Experience with a German bank required\n"}
+{"id": "german-clients", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Our German clients require fluent English\n"}
+{"id": "english-or-german", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- Full professional fluency in English and/or German is required\n"}
+{"id": "go-or-c-sharp", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\n- 5 years of Go or C#\n"}
 {"id": "pay-far-under", "want": "drop", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nSalary: €25,000 - €30,000 gross per year\n"}
 {"id": "pay-near", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nSalary: €45,000 - €55,000 gross per year\n"}
 {"id": "a-budget-is-no-pay", "want": "keep", "title": "Backend Engineer", "ad": "Acme builds payments software.\nRequirements:\n- Java\nA learning budget of €1,500 per year\n"}
 {"id": "accountant", "want": "drop", "title": "Senior Accountant"}
 {"id": "civil-engineer", "want": "drop", "title": "Civil Engineer"}
 {"id": "accounting-software", "want": "keep", "title": "Accounting Platform Engineer"}
+{"id": "tech-lead", "want": "keep", "title": "Tech Lead"}
 {"id": "all-held", "want": "high", "title": "Backend Engineer", "gaps": [], "must_haves": ["Java"]}
 {"id": "go-alone-is-one-gap", "want": "normal", "title": "Backend Engineer (Go)", "gaps": [{"kind": "stack", "what": "Go", "held": "no"}], "must_haves": ["Go"]}
 {"id": "go-only-in-the-title", "want": "normal", "title": "Senior Golang Engineer", "gaps": [], "must_haves": ["SQL"]}

@@ -12,12 +12,12 @@ Both end with exit 3 while something waits, and say what: tasks (each is <folder
 then next with --journal <its journal>. Else hand each task file to an agent. A task nobody can do gets the word null as
 its answer. Then the same call of next again, until exit 0: everything is in the records and the queue is printed.
 
-The steps: free rules, cheap check, fit check, employer check, the form's page, its answers, the letter, the review.
+The steps: free rules and cheap check, fit check, employer check, the form's page, its answers, the letter, the review.
+What a failed task was about is never lost: it waits for the next run.
 Example: screen.py start $RUN/screen --search $RUN/search.json
 --env <job-search.env> before the command names another settings file."""
 
 import argparse
-import datetime
 import functools
 import json
 import os
@@ -27,11 +27,11 @@ import typing
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import career
+import employers
 import grade
 import jobs
 import jsenv
 import model
-import offers
 import prepare
 import profilelib
 import runlog
@@ -67,11 +67,17 @@ def model_of(env, step):
 
 
 class Run:
-    """One screening: its folder, its state (state.json, so that every call can go on where the last one ended) and the
-    records while a step reads or changes them."""
+    """One screening: its folder, its state (state.json, so that every call goes on where the last one ended) and the
+    records while a step reads or changes them. The state:
+        stage    the number of the step it is at
+        tasks    that step's tasks, null before it is planned
+        ids      the postings of the search file; unclear: those whose place nobody could tell
+        check    the employers to check in full, as asked; checked: every employer checked in this run; unchecked: those
+                 whose check failed
+        prepare  the listed fits the person wants all the same"""
 
-    def __init__(self, env, folder, state=None):
-        self.env, self.folder, self.state, self.rec = env, os.path.abspath(folder), state or {}, None
+    def __init__(self, env, folder, state):
+        self.env, self.folder, self.state, self.rec = env, os.path.abspath(folder), state, None
 
     @functools.cached_property
     def rules(self):
@@ -85,20 +91,34 @@ class Run:
     def facts(self, part):
         return career.part(self.env, part)
 
-    def career(self, *keys):
-        """A value of the career record, None when it has none. Example: career("preferences", "employer_rules")."""
-        value = career.record(self.env)
+    def preference(self, *keys):
+        """A value of the career record's preferences, None when it has none. Example: preference("pay", "rule")."""
+        value = career.record(self.env).get("preferences")
         for key in keys:
             value = value.get(key) if isinstance(value, dict) else None
         return value
 
     @property
     def asked(self):
+        """The tasks of the step it is at."""
         return [tasks.Task(**row) for row in self.state["tasks"] or []]
 
-    def found(self, job_id):
-        """What the search file says of a posting beside its record: place "unclear", reader_fit."""
-        return self.state["found"].get(job_id) or {}
+    def unready(self):
+        """The fits still to be made ready, this run's and those an earlier run left half done. One that lacks something
+        the ad plainly asks is only listed, until the person asks for it (--prepare)."""
+        out = []
+        for job_id, job in self.rec.jobs.items():
+            prep = job.get("prep") or {}
+            wanted = not prep.get("lacks") or job_id in self.state["prepare"]
+            if job["status"] == "pending" and prep.get("review") == "due" and wanted:
+                out.append(job_id)
+        return out
+
+    def fits(self):
+        """The unready fits whose employer the person's rules allow, as far as anybody could find out."""
+        book = employers.of(self.rec)
+        names = {i: self.rec.jobs[i]["employer"] for i in self.unready()}
+        return [i for i, name in names.items() if not book.excluded(name) and name not in self.state["unchecked"]]
 
     def task(self, stage, n, about, schema, step, prompt, agent=tasks.NO_WEB):
         return tasks.Task(f"{stage}-{n}", about, prompt, schema, *model_of(self.env, step), agent)
@@ -120,34 +140,20 @@ class Run:
 
 class Stage(typing.NamedTuple):
     name: str
-    plan: typing.Callable  # run -> [Task]: also decides what needs no task
-    take: typing.Callable = lambda run, held: None  # run, {key: answer or None}
-    check: typing.Callable = lambda run, task, value, last: ""  # what a schema cannot say of an answer
+    plan: typing.Callable  # run -> [Task]; it also decides what needs no task
+    take: typing.Callable  # run, {task key: answer, or None for a task that failed}
     waits: typing.Callable = lambda run: ""  # what somebody must do before the plan
-
-
-def nothing_twice(run):
-    """The fits that repeat a job applied to end here, before anybody prepares them; a doubt becomes a question."""
-    ids = [i for i in prepare.fits(run) if "questions" not in run.rec.jobs[i]["prep"]]
-    others = [i for i, job in run.rec.jobs.items() if job["status"] in model.TO_SEND and i not in ids]
-    if ids:
-        for job_id, (code, old, why) in offers.settle(run.rec, ids, others).items():
-            jobs.end(run.rec, job_id, code, old, model.shorten(f"{code} of {old}: {why}", model.CAPS["note"]))
-            run.say(f"same offer, left out: {job_id}: {code} of {old}: {why}")
-    return []
 
 
 STAGES = (
     Stage("cheap", sift.cheap_plan, sift.cheap_take),
-    Stage("again", sift.again_plan, sift.cheap_take, waits=sift.texts_wait),
-    Stage("fit", sift.fit_plan, sift.fit_take, sift.fit_check),
-    Stage("repeats", nothing_twice),
-    Stage("employer", vet.employer_plan, vet.employer_take, vet.employer_check),
+    Stage("fit", sift.fit_plan, sift.fit_take, sift.texts_wait),
+    Stage("employer", vet.employer_plan, vet.employer_take),
     Stage("second", vet.second_plan, vet.second_take),
     Stage("page", prepare.page_plan, prepare.page_take),
-    Stage("form", prepare.form_plan, prepare.form_take, prepare.form_check),
-    Stage("letter", prepare.letter_plan, prepare.letter_take, prepare.letter_check),
-    Stage("review", prepare.review_plan, prepare.review_take, prepare.review_check),
+    Stage("form", prepare.form_plan, prepare.form_take),
+    Stage("letter", prepare.letter_plan, prepare.letter_take),
+    Stage("review", prepare.review_plan, prepare.review_take),
 )
 
 
@@ -158,20 +164,18 @@ def advance(run):
         stage = STAGES[run.state["stage"]]
         if run.state["tasks"] is None:
             with store.edit(run.env) as run.rec:
-                asked = stage.waits(run)
-                planned = [] if asked else stage.plan(run)
-            if asked:
+                first = stage.waits(run)
+                planned = [] if first else stage.plan(run)
+            if first:
                 run.save()
-                print(asked)
+                print(first)
                 return WAITS
             run.state["tasks"] = [task._asdict() for task in planned]
             run.save()
-            tasks.write(run.folder, planned)
-        run.rec = store.read(run.env)
-        held, waits = tasks.answers(run.folder, run.asked, functools.partial(stage.check, run))
-        if waits:
-            tasks.write(run.folder, [task for task in run.asked if task.key in waits], waits)
-            told(run, stage, waits)
+        held, waiting = tasks.answers(run.folder, run.asked)
+        if waiting:
+            tasks.write(run.folder, waiting)
+            told(run, stage, waiting)
             return WAITS
         with store.edit(run.env) as run.rec:
             stage.take(run, held)
@@ -181,28 +185,21 @@ def advance(run):
     return 0
 
 
-def told(run, stage, waits):
+def told(run, stage, waiting):
     folder = run.folder.replace(os.sep, "/")
-    for key, why in waits.items():
-        if why:
-            print(f"{key}: refused, asked again: {' '.join(why.split())[:300]}")
-    print(f"{len(waits)} task(s) of step {stage.name} wait: {', '.join(waits)}")
+    print(f"{len(waiting)} task(s) of step {stage.name} wait: {', '.join(task.key for task in waiting)}")
     print(f"each {folder}/tasks/<key>.md to an agent, or {folder}/run.js with the Workflow tool; then: "
           f"screen.py next {folder}")  # fmt: skip
 
 
 def finished(run):
-    """The person's facts leave the folder with the tasks; what is left is said."""
+    """The person's facts leave the folder with the tasks and the answers; the queue of this run is printed."""
     tasks.clear(run.folder)
     shutil.rmtree(os.path.join(run.folder, "answers"), ignore_errors=True)
-    run.state = {key: run.state[key] for key in ("started", "stage", "ids")}
     run.save()
     view = views.View(run.env)
-    only = {
-        *run.state["ids"],
-        *(i for i, j in view.jobs.items() if (j.get("prep") or {}).get("reviewed") == model.today()),
-    }
-    lines, held, _ = views.queue(view, only)
+    reviewed = [i for i, job in view.jobs.items() if (job.get("prep") or {}).get("reviewed") == model.today()]
+    lines, held, _ = views.queue(view, {*run.state["ids"], *reviewed})
     print("\n".join([*lines, *held, f"screening done: {len(lines)} ready of this run (all: track.py queue)"]))
 
 
@@ -213,27 +210,28 @@ def start(env, a):
     folder = os.path.abspath(a.folder)
     if os.path.exists(os.path.join(folder, "state.json")):
         sys.exit(f"a screening is in {folder} already: screen.py next {folder}, or name another folder")
-    state = {"started": datetime.datetime.now().isoformat(timespec="seconds"), "stage": 0, "tasks": None, "ids": [],
-             "found": {}, "no_text": [], "check": a.check, "checked": [], "prepare": a.prepare}  # fmt: skip
-    if a.search:
-        with open(a.search, encoding="utf-8-sig") as f:
-            search = json.load(f)
-        with store.edit(env) as rec:
-            added, said = jobs.add_found(rec, search, os.path.basename(a.search))
-            rows = [job for company in search.get("companies") or [] for job in company.get("jobs") or []]
-            state["ids"] = [job["id"] for job in rows if job.get("id") in rec.jobs]
-        print("\n".join([*(line for line in said if line.startswith("left out")), f"{len(added)} new in the records"]))
-        for job in rows:
-            more = {"place": job.get("place"), "reader_fit": (job.get("answers") or {}).get("reader_fit")}
-            state["found"][job["id"]] = {k: v for k, v in more.items() if v}
-    elif not (a.check or a.prepare):
+    if not (a.search or a.check or a.prepare):
         sys.exit("start takes --search <file>, --check <employer> or --prepare <id>")
     unknown = [i for i in a.prepare if ((store.read(env).jobs.get(i) or {}).get("prep") or {}).get("review") != "due"]
     if unknown:
         sys.exit(f"no fit that waits to be prepared: {', '.join(unknown)}")
-    run = Run(env, folder, state)
-    run.save()
-    return advance(run)
+    state = {"stage": 0, "tasks": None, "ids": [], "unclear": [], "check": a.check, "checked": [],
+             "unchecked": [], "prepare": a.prepare}  # fmt: skip
+    if a.search:
+        state.update(found(env, a.search))
+    return advance(Run(env, folder, state))
+
+
+def found(env, file):
+    """The postings of a search file, the new ones added to the records: the state's ids and unclear."""
+    with open(file, encoding="utf-8-sig") as f:
+        search = json.load(f)
+    with store.edit(env) as rec:
+        added, said = jobs.add_found(rec, search, os.path.basename(file))
+        rows = [row for company in search["companies"] for row in company["jobs"] if row["id"] in rec.jobs]
+    print("\n".join([*(line for line in said if line.startswith("left out")), f"{len(added)} new in the records"]))
+    unclear = [row["id"] for row in rows if row.get("place") == "unclear"]
+    return {"ids": [row["id"] for row in rows], "unclear": unclear}
 
 
 def go_on(env, a):
@@ -254,16 +252,16 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, act in (("start", start), ("next", go_on)):
-        p = commands.add_parser(name)
-        p.set_defaults(act=act)
-        p.add_argument("folder")
-        if name == "start":
-            p.add_argument("--search")
-            p.add_argument("--check", action="append", default=[])
-            p.add_argument("--prepare", action="append", default=[])
-        else:
-            p.add_argument("--journal")
+    p = commands.add_parser("start")
+    p.set_defaults(act=start)
+    p.add_argument("folder")
+    p.add_argument("--search")
+    p.add_argument("--check", action="append", default=[])
+    p.add_argument("--prepare", action="append", default=[])
+    p = commands.add_parser("next")
+    p.set_defaults(act=go_on)
+    p.add_argument("folder")
+    p.add_argument("--journal")
     a = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")

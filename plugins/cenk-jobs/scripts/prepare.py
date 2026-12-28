@@ -6,18 +6,14 @@
     review   another reader holds all of it against the record
 
 A fit carries review "due" from the fit check to the end of the last step; until then nothing sends it (views.queue).
-One that lacks something the ad plainly asks stops after the fit check: it is listed, and prepared only on the person's
-word (screen.py start --prepare <id>). What only the person can say goes into its needs, never into an answer."""
+What only the person can say goes into its needs, never into an answer."""
 
-import datetime
+import math
 import os
 import re
-import subprocess
-import sys
 
 import career
 import documents
-import employers
 import fx
 import jobs
 import jsenv
@@ -34,7 +30,6 @@ import web
 from privacy import no_pay
 from tasks import obj
 
-SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 # Boards that copy other employers' ads: a job they show may be closed at the employer.
 COPIES = re.compile(
     r"(?i)(^|\.)(himalayas\.app|remoterocketship\.com|jobicy\.com|remotive\.com|weworkremotely\.com|remoteok\.com|"
@@ -43,20 +38,10 @@ COPIES = re.compile(
 BROWSER_ONLY = re.compile(r"(?i)(^|\.)(linkedin\.com|dover\.com)$")  # read only in the person's own browser
 
 
-def unready(run):
-    """The fits still to be made ready, this run's and those an earlier run left half done."""
-    out = []
-    for job_id, job in run.rec.jobs.items():
-        prep = job.get("prep") or {}
-        due = job["status"] == "pending" and prep.get("review") == "due" and prep.get("action") == "apply"
-        if due and "lacks" in prep and (not prep["lacks"] or job_id in run.state["prepare"]):
-            out.append(job_id)
-    return out
-
-
-def fits(run):
-    book = employers.of(run.rec)
-    return [i for i in unready(run) if not book.excluded(run.rec.jobs[i]["employer"])]
+def preps(run):
+    """[(job id, its prep)] of the fits to make ready. A step's key in it says the step is done: questions the page,
+    answers the form."""
+    return [(i, run.rec.jobs[i]["prep"]) for i in run.fits()]
 
 
 def setting(env, key):
@@ -75,21 +60,24 @@ def slots(run, job_id):
 
 # --- page ---
 
-QUESTION = obj(question=str, kind=("fact", "select", "free_text", "pledge", "consent"), required_=bool, options_=[str])
+QUESTION = obj(question=str, kind=("fact", "select", "free_text", "pledge", "consent"), options_=[str])
 PAGE = obj(page=str, open=("yes", "no", "unknown"), why=str, apply_url=str, paid_plan=bool, sign_in=bool,
            letter_field=("yes", "no", "unknown"), questions=[QUESTION])  # fmt: skip
+NOT_SEEN = {"open": "check in browser", "questions": [], "letter_field": "unknown"}
 
 
 def page_plan(run):
     out = []
-    for job_id in [i for i in fits(run) if "questions" not in run.rec.jobs[i]["prep"]]:
-        job = run.rec.jobs[job_id]
-        prep, url = job["prep"], model.apply_url(job)
-        if BROWSER_ONLY.search(links.site(url)):
-            prep.update(open="check in browser", questions=[], letter_field="unknown")
+    for job_id, prep in preps(run):
+        if "questions" in prep:
             continue
-        copied = COPIES.search(links.site(url))
-        hint = "It is a copy on a job board: find the employer's own page first.\n" if copied else ""
+        url = model.apply_url(run.rec.jobs[job_id])
+        if BROWSER_ONLY.search(links.site(url)):
+            prep.update(NOT_SEEN)
+            continue
+        hint = ""
+        if COPIES.search(links.site(url)):
+            hint = "It is a copy on a job board: find the employer's own page first.\n"
         prompt = tasks.fill("page", **slots(run, job_id), url=url, hint=hint)
         out.append(run.task("page", len(out) + 1, job_id, PAGE, "page", prompt, tasks.WEB))
     return out
@@ -98,14 +86,13 @@ def page_plan(run):
 def page_take(run, held):
     for task in run.asked:
         got, job_id = held[task.key], task.about
-        job = run.rec.jobs[job_id]
-        prep = job["prep"]
+        prep = run.rec.jobs[job_id]["prep"]
         if not got:
-            prep.update(open="check in browser", questions=[], letter_field="unknown")
+            prep.update(NOT_SEEN)
             continue
         site, link = links.site(got["page"]), got["apply_url"].strip()
-        copy = bool(COPIES.search(site)) or not site
-        if got["open"] == "no" and not copy:
+        own_page = bool(site) and not COPIES.search(site)
+        if got["open"] == "no" and own_page:
             jobs.end(run.rec, job_id, "posting-closed", note=model.shorten(f"closed on {site}: {got['why']}", 120))
             continue
         if got["paid_plan"]:
@@ -113,67 +100,61 @@ def page_take(run, held):
             continue
         if web.web_link(link):
             prep.update(apply_url=link, platform=links.site(link), platform_key=links.platform_key(links.site(link)))
-        prep.update(open="yes" if got["open"] == "yes" and not copy else "check in browser", open_from=site,
+        prep.update(open="yes" if got["open"] == "yes" and own_page else "check in browser", open_from=site,
                     questions=got["questions"], letter_field=got["letter_field"], sign_in=got["sign_in"])  # fmt: skip
 
 
 # --- form ---
 
-FORM = obj(needs=[str], answers=[obj(question=str, answer=str, key_=str, pay_=("expected", "current"), currency_=str,
-                                     per_=fx.PERIODS)])  # fmt: skip
-GUARDED = re.compile(
+PAY = ("expected", "current")
+FORM = obj(answers=[obj(question=str, answer=str, key_=str, years_of_=str, pay_=PAY, currency_=str, per_=fx.PERIODS)])
+GUARDED = re.compile(  # what only the person gives, whatever the form offers to choose from
     r"(?i)birth|\bage\b|home address|street|postal address|passport|identity (?:card|number)|social security|"
-    r"tax (?:id|code)|national id|references?\b|criminal|convict|relatives?\b|health|disab|medical|pregnan"
+    r"tax (?:id|code)|national id|references?\b|criminal|convict|relatives?\b|disab|medical|pregnan|"
+    r"\byour health|\bhealth (?:condition|issue|problem|status)"
 )
 FROM_PROFILE = "from the profile"
 
 
 def alike(text):
-    return " ".join(str(text or "").lower().split())
+    return " ".join(text.lower().split())
 
 
-def answer_fault(asked, rows):
-    """Why answers cannot be kept: to a question nobody asked, none of its options, or a value only the person gives."""
-    by_words = {alike(q["question"]): q for q in asked}
-    for row in rows:
-        question = by_words.get(alike(row["question"]))
-        said = row["answer"].strip()
-        if not question:
-            return f"no such question in the form: {row['question'][:80]!r}"
-        if question.get("options") and said and alike(said) not in map(alike, question["options"]):
-            return f"{said[:60]!r} is none of the options of {row['question'][:80]!r}"
-        if GUARDED.search(row["question"]) and said and alike(said) != FROM_PROFILE and not question.get("options"):
-            return f"{row['question'][:80]!r}: only {FROM_PROFILE!r}, or a need"
-    return ""
+def asked_of(prep, *kinds):
+    return [q for q in prep["questions"] if q["kind"] in kinds]
+
+
+def permissions(prep):
+    """An optional permission is never given here."""
+    return [{"question": q["question"], "answer": "No"} for q in asked_of(prep, "consent")]
 
 
 def form_plan(run):
     out = []
-    for job_id in [i for i in fits(run) if "answers" not in run.rec.jobs[i]["prep"]]:
-        prep = run.rec.jobs[job_id]["prep"]
-        asked = prep.get("questions") or []
-        words = {"pledge": "pledge", "free_text": "essay"}  # what only the person can say
-        prep["needs"] = [f"{words[q['kind']]}: {q['question']}" for q in asked if q["kind"] in words]
-        prep["needs"] += [f"an account at {links.site(prep['apply_url'])} first"] if prep.get("sign_in") else []
-        permissions = [{"question": q["question"], "answer": "No"} for q in asked if q["kind"] == "consent"]
-        plain = asked_facts(prep)
-        if not plain:
-            prep["answers"] = permissions
-            prep["notes"] = "" if asked else "its form was not read: it is answered while it is filled in"
+    for job_id, prep in preps(run):
+        if "answers" in prep:
             continue
-        rows = "\n".join(f"- {q['question']}" + "".join(f"\n    * {o}" for o in q.get("options") or []) for q in plain)
-        shown = tasks.quoted([(job_id, rows)])
+        prep["needs"] = [f"pledge: {q['question']}" for q in asked_of(prep, "pledge")]
+        prep["needs"] += [f"essay: {q['question']}" for q in asked_of(prep, "free_text")]
+        if prep.get("sign_in"):
+            prep["needs"].append(f"an account at {links.site(prep['apply_url'])} first")
+        asked = asked_of(prep, "fact", "select")
+        if not asked:
+            prep["answers"] = permissions(prep)
+            continue
+        rows = "\n".join("\n    * ".join([f"- {q['question']}", *q.get("options", [])]) for q in asked)
+        shown = tasks.quoted({job_id: rows})
         prompt = tasks.fill("form", **slots(run, job_id), facts=run.facts("form"), questions=shown)
         out.append(run.task("form", len(out) + 1, job_id, FORM, "form", prompt))
     return out
 
 
-def asked_facts(prep):
-    return [q for q in prep["questions"] if q["kind"] in ("fact", "select")]
-
-
-def form_check(run, task, value, last):
-    return "" if last else answer_fault(asked_facts(run.rec.jobs[task.about]["prep"]), value["answers"])
+def fine(answer, question):
+    """Whether an answer may be kept: not empty, one of the question's options, and no value only the person gives."""
+    if GUARDED.search(question["question"]):
+        return alike(answer) == FROM_PROFILE
+    options = question.get("options")
+    return bool(answer) and (not options or alike(answer) in map(alike, options))
 
 
 def form_take(run, held):
@@ -183,68 +164,68 @@ def form_take(run, held):
         prep = run.rec.jobs[job_id]["prep"]
         if not got:
             continue  # it stays due: the next run asks again
-        answers, needs = [], list(got["needs"])
-        for row in got["answers"]:
-            answer = {"question": row["question"], "answer": row["answer"].strip()}
-            if row.get("pay"):
-                answer["answer"] = typed_pay(run, job_id, row)
-            if row.get("key") and str(given.get(row["key"])) == answer["answer"]:
-                answer["key"] = row["key"]
-            if answer["answer"] and (row.get("pay") or not answer_fault(asked_facts(prep), [answer])):
-                answers.append(answer)
-            else:
-                needs.append(row["question"])
-        told = " ".join(alike(x) for x in [*needs, *(a["question"] for a in answers)])
-        left = [q["question"] for q in asked_facts(prep) if alike(q["question"]) not in told]
-        needs += [q for q in left if "years" not in alike(q)]
-        permissions = [{"question": q["question"], "answer": "No"} for q in prep["questions"] if q["kind"] == "consent"]
-        prep["answers"] = answers + permissions
-        prep["needs"] += [n for n in dict.fromkeys(needs) if not model.optional_consent(n)]
-        ask_years(run, job_id, given)
+        rows = {alike(row["question"]): row for row in got["answers"]}
+        prep["answers"] = []
+        for question in asked_of(prep, "fact", "select"):
+            row = rows.get(alike(question["question"]), {"answer": ""})
+            figure = typed_pay(run, job_id, row) if row.get("pay") and not question.get("options") else ""
+            answer = figure or row["answer"].strip()
+            if not figure and not fine(answer, question):
+                prep["needs"].append(question["question"])
+                if row.get("years_of", "").strip():
+                    ask_years(run, job_id, row["years_of"].strip(), given)
+                continue
+            kept = {"question": question["question"], "answer": answer}
+            if figure:
+                kept["pay"] = row["pay"]
+            elif row.get("key") and str(given.get(row["key"])) == answer:
+                kept["key"] = row["key"]
+            prep["answers"].append(kept)
+        prep["answers"] += permissions(prep)
 
 
-SKILL = re.compile(r"(?i)^years:\s*([\w+#./][\w +#./-]{0,39})$")
+def ask_years(run, job_id, skill, given):
+    """The years of a skill the record does not hold, as a question on the page: its answer serves every later form."""
+    word = jsenv.plain(skill).replace("++", "pp").replace("#", "sharp")
+    key = "years_" + re.sub(r"[^a-z0-9]+", "_", word).strip("_")
+    if key not in given and len(skill) <= 40:
+        questions.add(run.rec, "fact", f"Years of {skill}?", [job_id], key=key)
 
 
-def ask_years(run, job_id, given):
-    """A question on the page for each "years: <skill>" the record does not hold."""
-    for need in run.rec.jobs[job_id]["prep"]["needs"]:
-        skill = SKILL.match(need)
-        if not skill or len(skill[1].split()) > 4:
-            continue
-        word = jsenv.plain(skill[1]).replace("++", "pp").replace("#", "sharp")
-        key = "years_" + re.sub(r"[^a-z0-9]+", "_", word).strip("_")
-        if key not in given:
-            questions.add(run.rec, "fact", f"Years of {skill[1]}?", [job_id], key=key)
-
-
-IN_A = {"year": 1, "month": 12, "day": 12 * 21, "hour": 12 * 21 * 8}
-
-
-def script(name, *words):
-    call = [sys.executable, "-I", "-X", "utf8", os.path.join(SCRIPTS, name), *words]
-    return subprocess.run(call, capture_output=True, text=True, encoding="utf-8")
+IN_A_YEAR = {"year": 1, "month": 12, "day": 12 * 21, "hour": 12 * 21 * 8}
 
 
 def typed_pay(run, job_id, row):
     """The figure for a form's pay question, in its currency and period, rounded as forms get it (fx.py); "" when the
     records hold none, and the question stays the person's."""
-    env, currency = run.env, (row.get("currency") or "").upper()
-    own = fx.figure(places.pay_for(places.pay_table(env), run.rec.jobs[job_id].get("location")))
-    more = []
-    if row["pay"] == "current" and setting(env, "current_salary") == "last_salary":
-        last = run.career("preferences", "pay", "last_salary") or {}
-        own = (
-            (last["amount"], last["currency"], last["per"]) if last.get("amount") and last.get("per") in IN_A else None
-        )
-        more = ["--step", "100", *(["--on", last["until"]] if last.get("until") else [])]
-    if not own:
+    past = row["pay"] == "current" and setting(run.env, "current_salary") == "last_salary"
+    figure, month = last_salary(run) if past else (pay_rule(run, job_id), "")
+    if not figure:
         return ""
-    per = row.get("per") or own[2]
-    amount = round(own[0] * IN_A[own[2]] / IN_A[per], 2)
-    done = script("fx.py", str(amount), own[1], currency or own[1], "--per", per, *more)
-    typed = re.search(r"typed: ([\d.]+)", done.stdout)
-    return typed[1] if typed else ""
+    amount, currency, per = figure
+    asked, wanted = row.get("per") or per, (row.get("currency") or currency).upper()
+    amount *= IN_A_YEAR[per] / IN_A_YEAR[asked]
+    if wanted != currency:
+        try:
+            rates, _ = fx.rates("", month)
+            amount *= rates[wanted] / rates[currency]
+        except (SystemExit, KeyError):  # no rate to be had
+            return ""
+    amount = round(amount, 2)
+    return str(math.ceil(amount / 100) * 100 if past else fx.typed(amount, wanted, asked))
+
+
+def pay_rule(run, job_id):
+    return fx.figure(places.pay_for(places.pay_table(run.env), run.rec.jobs[job_id].get("location")))
+
+
+def last_salary(run):
+    """((amount, currency, period), the month whose rate counts) of the job that ended; (None, "") when the record has
+    none. The record's value: {"amount": 4300, "currency": "EUR", "per": "month", "until": "2026-10"}."""
+    last = run.preference("pay", "last_salary") or {}
+    if not last.get("amount") or last.get("per") not in IN_A_YEAR:
+        return None, ""
+    return (last["amount"], last["currency"], last["per"]), str(last.get("until") or "")[:7]
 
 
 # --- letter ---
@@ -254,65 +235,36 @@ def wants_letter(run, prep):
     """Whether a job gets a letter: a form with a field for one; with LETTERS=always also a form nobody could read, but
     never a LinkedIn Easy Apply."""
     wish = settings.value(run.env, "LETTERS")
-    unread = prep.get("letter_field") == "unknown" and not prep.get("questions") and "linkedin" not in prep["platform"]
-    return wish != "never" and prep.get("letter_field") == "yes" or wish == "always" and unread
+    if wish == "always" and prep["letter_field"] == "unknown" and not prep["questions"]:
+        return "linkedin" not in prep["platform"]
+    return wish != "never" and prep["letter_field"] == "yes"
 
 
 def essays(prep):
-    return [n.removeprefix("essay: ") for n in prep.get("needs") or [] if n.startswith("essay: ")]
+    return [need.removeprefix("essay: ") for need in prep["needs"] if need.startswith("essay: ")]
+
+
+LETTER = obj(letter=str, drafts=[obj(question=str, answer=str)])
 
 
 def letter_plan(run):
-    out = []
-    drafting = setting(run.env, "draft_answers") is True
-    for job_id in [i for i in fits(run) if "answers" in run.rec.jobs[i]["prep"]]:
-        prep = run.rec.jobs[job_id]["prep"]
-        letter = wants_letter(run, prep) and not prep.get("letter_txt")
+    out, drafting = [], setting(run.env, "draft_answers") is True
+    for job_id, prep in preps(run):
+        if "answers" not in prep:
+            continue
+        letter = wants_letter(run, prep) and not letter_of(run, job_id)
         asked = essays(prep) if drafting else []
         if not letter and not asked:
             continue
-        gaps = [g for g in prep["gaps"] if g["kind"] != "pay_below"]
-        gaps = "; ".join(f"{g['what']} (closest: {g.get('closest') or 'none'})" for g in gaps)
-        rules = [tasks.fill("letter-rules")] if letter else []
-        rules += [tasks.fill("draft-rules", essays=tasks.quoted([(job_id, "\n".join(asked))]))] if asked else []
+        gaps = [f"{gap['what']} (closest: {gap['closest']})" for gap in prep["gaps"] if gap["kind"] != "pay_below"]
         prompt = tasks.fill(
             "letter", **slots(run, job_id), facts=run.facts("review" if asked else "letter"),
-            gaps=no_pay(gaps) or "nothing", ad=tasks.quoted([(job_id, sift.ad(run, job_id))]), rules="\n\n".join(rules),
-            wanted=" and ".join(["the cover letter"] * letter + ["drafts of the form's essays"] * bool(asked)),
+            wanted="write it" if letter else 'none is wanted: answer ""',
+            essays=tasks.quoted({job_id: "\n".join(asked)}) if asked else "none",
+            gaps=no_pay("; ".join(gaps)) or "nothing", ad=tasks.quoted({job_id: sift.ad(run, job_id)}),
         )  # fmt: skip
-        schema = obj(letter=str, drafts_=[obj(question=str, answer=str)])
-        out.append(run.task("letter", len(out) + 1, job_id, schema, "letter", prompt))
+        out.append(run.task("letter", len(out) + 1, job_id, LETTER, "letter", prompt))
     return out
-
-
-def letter_fault(letter):
-    count = len(letter.split())
-    if not 120 <= count <= 280:
-        return f"the letter has {count} words: 150 to 230"
-    return "the letter holds a pay figure" if "[private]" in no_pay(letter) else ""
-
-
-def letter_check(run, task, value, last):
-    return "" if last or "THE LETTER" not in task.prompt else letter_fault(value["letter"])
-
-
-NO_PDF = "the letter's PDF was not built: documents.py letter makes it before sending"
-
-
-def build_letter(run, job_id, letter):
-    """The letter's text and its PDF, both named in the job. With no PDF the letter stays, and a need says so."""
-    job = run.rec.jobs[job_id]
-    prep, body = job["prep"], run.env.path("LETTER_BODIES_DIR", f"{job_id}.txt")
-    store.write_file(body, letter.strip() + "\n")
-    prep["letter_txt"] = body.replace(os.sep, "/")
-    prep["needs"] = [n for n in prep["needs"] if n != NO_PDF]
-    try:
-        pdf = documents.letter(run.env, job["employer"], job["title"], body, prep["variant"], job_id)
-    except SystemExit as fault:
-        run.say(f"{job_id}: {NO_PDF}: {fault}")
-        prep["needs"].append(NO_PDF)
-        pdf = ""
-    prep["letter_pdf"] = pdf.replace(os.sep, "/")
 
 
 def letter_take(run, held):
@@ -321,9 +273,9 @@ def letter_take(run, held):
         got, prep = held[task.key], run.rec.jobs[task.about]["prep"]
         if not got:
             continue
-        if got["letter"].strip() and "[private]" not in no_pay(got["letter"]):
-            build_letter(run, task.about, got["letter"])
-        for draft in got.get("drafts") or []:
+        if got["letter"].strip():
+            save_letter(run, task.about, got["letter"])
+        for draft in got["drafts"]:
             question = next((q for q in essays(prep) if alike(q) == alike(draft["question"])), "")
             if question and draft["answer"].strip():  # the person reads a draft first, unless they said not to ask
                 answer = ("draft: " if ask_first else "") + draft["answer"].strip()
@@ -331,47 +283,48 @@ def letter_take(run, held):
                 prep["needs"].remove(f"essay: {question}")
 
 
-# --- review ---
-
-REVIEW = obj(answers=[obj(question=str, answer=str)], letter=str, fixes=[str], ok=bool, open=[str])
-
-
-def review_plan(run):
-    out = []
-    for job_id in [i for i in fits(run) if "answers" in run.rec.jobs[i]["prep"]]:
-        prep = run.rec.jobs[job_id]["prep"]
-        if wants_letter(run, prep) and not prep.get("letter_txt"):
-            run.say(f"{job_id}: its letter was not written: it waits for the next run")
-            continue
-        letter = letter_of(run, prep)
-        written = letter or any(a["answer"].startswith("draft: ") for a in prep["answers"])
-        answers = "\n".join(f"- {a['question']}\n  {no_pay(a['answer'])}" for a in prep["answers"]) or "none"
-        prompt = tasks.fill(
-            "review", **slots(run, job_id), cv=prep["variant"], facts=run.facts("review"), answers=answers,
-            letter=letter or "none", ad=tasks.quoted([(job_id, sift.ad(run, job_id))]),
-            needs="; ".join(prep["needs"]) or "nothing",
-        )  # fmt: skip
-        out.append(run.task("review", len(out) + 1, job_id, REVIEW, "review" if written else "review-plain", prompt))
-    return out
+def letter_file(run, job_id):
+    return run.env.path("LETTER_BODIES_DIR", f"{job_id}.txt")
 
 
-def letter_of(run, prep):
-    file = prep.get("letter_txt") or ""
-    file = os.path.join(run.env.home, file) if file else ""
-    if not os.path.isfile(file):
+def save_letter(run, job_id, letter):
+    store.write_file(letter_file(run, job_id), letter.strip() + "\n")
+    run.rec.jobs[job_id]["prep"]["letter_txt"] = letter_file(run, job_id).replace(os.sep, "/")
+
+
+def letter_of(run, job_id):
+    """The text of a job's letter, "" when it has none."""
+    file = letter_file(run, job_id)
+    if not run.rec.jobs[job_id]["prep"].get("letter_txt") or not os.path.isfile(file):
         return ""
     with open(file, encoding="utf-8") as f:
         return f.read()
 
 
-def review_check(run, task, value, last):
-    fault = answer_fault(answered(run.rec.jobs[task.about]["prep"]), value["answers"])
-    return "" if last else fault or (letter_fault(value["letter"]) if value["letter"].strip() else "")
+# --- review ---
+
+REVIEW = obj(answers=[obj(question=str, answer=str)], letter=str, fixes=[str], open=[str])
 
 
-def answered(prep):
-    """The questions a review may correct, a list's options with them."""
-    return [{"question": a["question"]} for a in prep["answers"]] + [q for q in prep["questions"] if q.get("options")]
+def review_plan(run):
+    out = []
+    for job_id, prep in preps(run):
+        if "answers" not in prep:
+            continue
+        letter = letter_of(run, job_id)
+        if wants_letter(run, prep) and not letter:
+            run.say(f"{job_id}: its letter was not written: it waits for the next run")
+            continue
+        written = letter or any(a["answer"].startswith("draft: ") for a in prep["answers"])
+        shown = [(a["question"], "[private]" if a.get("pay") else no_pay(a["answer"])) for a in prep["answers"]]
+        prompt = tasks.fill(
+            "review", **slots(run, job_id), cv=prep["variant"], facts=run.facts("review"), letter=letter or "none",
+            answers="\n".join(f"- {question}\n  {answer}" for question, answer in shown) or "none",
+            ad=tasks.quoted({job_id: sift.ad(run, job_id)}),
+            needs="; ".join(prep["needs"]) or "nothing",
+        )  # fmt: skip
+        out.append(run.task("review", len(out) + 1, job_id, REVIEW, "review" if written else "review-plain", prompt))
+    return out
 
 
 def review_take(run, held):
@@ -379,19 +332,41 @@ def review_take(run, held):
         got, job_id = held[task.key], task.about
         prep = run.rec.jobs[job_id]["prep"]
         if not got:
-            continue
-        kept = [a for a in got["answers"] if not answer_fault(answered(prep), [a])]
-        better = {alike(a["question"]): a["answer"].strip() for a in kept}
-        for answer in prep["answers"]:
-            new = better.get(alike(answer["question"]))
-            if new and "[private]" not in new:
-                draft = answer["answer"].startswith("draft: ") and not new.startswith("draft: ")
-                answer.update(answer=("draft: " if draft else "") + new)
-                answer.pop("key", None)
-        if got["letter"].strip() and not letter_fault(got["letter"]):
-            build_letter(run, job_id, got["letter"])
+            continue  # it stays due
+        correct(prep, got["answers"])
+        if len(got["letter"].split()) >= 100:  # fewer words are a remark on it, no letter
+            save_letter(run, job_id, got["letter"])
         if got["fixes"]:
             run.say(f"{job_id}: corrected: {'; '.join(got['fixes'])[:300]}")
-        open_points = got["open"] or ([] if got["ok"] else ["the review found something wrong: read it whole"])
-        prep["needs"] += [f"review: {point[:200]}" for point in open_points]
-        prep.update(review="done", reviewed=datetime.date.today().isoformat())
+        prep["needs"] += [f"review: {point[:200]}" for point in got["open"]]
+        if letter_of(run, job_id):
+            print_letter(run, job_id)
+        prep.update(review="done", reviewed=model.today())
+
+
+def correct(prep, rows):
+    """The review's corrections of the answers. A permission stays as it is, and so does a pay figure, which the review
+    was not shown."""
+    asked, better = {alike(q["question"]): q for q in prep["questions"]}, {alike(r["question"]): r for r in rows}
+    for answer in prep["answers"]:
+        words = alike(answer["question"])
+        question, new = asked.get(words, answer), better.get(words, {"answer": ""})["answer"].strip()
+        if answer.get("pay") or question.get("kind") == "consent" or "[private]" in new or not fine(new, question):
+            continue
+        if answer["answer"].startswith("draft: "):
+            new = "draft: " + new.removeprefix("draft: ")
+        answer["answer"] = new
+        answer.pop("key", None)
+
+
+def print_letter(run, job_id):
+    """The letter's PDF. What is wrong with it is the person's to look at: the application waits for them."""
+    job = run.rec.jobs[job_id]
+    prep, body = job["prep"], letter_file(run, job_id)
+    if "[private]" in no_pay(letter_of(run, job_id)):
+        prep["needs"].append("the letter seems to name a pay figure: read it before it goes")
+    try:
+        pdf = documents.letter(run.env, job["employer"], job["title"], body, prep["variant"], job_id)
+        prep["letter_pdf"] = pdf.replace(os.sep, "/")
+    except SystemExit as fault:
+        prep["needs"].append(f"the letter has no PDF yet ({fault}): documents.py letter makes it")

@@ -18,6 +18,7 @@ import jobs
 import jsenv
 import links
 import model
+import offers
 import places
 import questions
 import read_text
@@ -29,8 +30,11 @@ import tasks
 import vectors
 from tasks import obj
 
-CHEAP_BATCH, FIT_BATCH, FIT_SIZE = 15, 4, 30_000  # postings a task; characters of ads in one fit task
-PERSON = "person"  # found by the person
+CHEAP_BATCH, FIT_BATCH = 15, 4  # postings a task
+
+
+def batches(ids, size):
+    return [ids[n : n + size] for n in range(0, len(ids), size)]
 
 
 # --- the ad's text ---
@@ -78,9 +82,9 @@ def words_of(text):
 
 def quotes(line, text):
     """Whether a line is in a text, whatever its signs, spaces and capitals; "..." stands for words left out."""
-    parts = [words_of(p) for p in re.split(r"\.{3}|…|\[\.\.\.\]", str(line)) if words_of(p)]
+    parts = [words_of(part) for part in re.split(r"\.{3}|…", line)]
     whole = f" {words_of(text)} "
-    return bool(parts) and all(f" {p} " in whole for p in parts)
+    return any(parts) and all(f" {part} " in whole for part in parts if part)
 
 
 # --- free ---
@@ -93,13 +97,20 @@ def to_read(run):
 
 
 def own_link(job):
-    return (job.get("found") or {}).get("by") == PERSON
+    return (job.get("found") or {}).get("by") == offers.PERSON
 
 
-def out(run, job_id, code, why, by):
-    """A posting left out, skipped with its reason."""
-    note = model.shorten(f"fit: a hard gap: {why} ({by})", model.CAPS["note"])
-    jobs.end(run.rec, job_id, code, note=note)
+def titles_to_judge(run):
+    """{job id: title} of the postings a title may end: no link of the person's own, and none whose text a reader of the
+    search found fitting."""
+    held = {i: run.rec.jobs[i] for i in to_read(run)}
+    return {i: job["title"] for i, job in held.items()
+            if not own_link(job) and not (job.get("stage_answers") or {}).get("reader_fit")}  # fmt: skip
+
+
+def leave_out(run, job_id, why, by, code="fit-hard"):
+    """Example of the note: "fit: a hard gap: another trade: its title names nurse (the ad's own words)"."""
+    jobs.end(run.rec, job_id, code, note=model.shorten(f"fit: a hard gap: {why} ({by})", model.CAPS["note"]))
 
 
 def free_rules(run):
@@ -112,8 +123,10 @@ def free_rules(run):
             jobs.end(run.rec, job_id, "employer-excluded", note=note)
             if own_link(job):
                 run.say(f"your link stays out: {job_id} {job['employer']} {job['title'][:60]}: {note}")
-        elif not own_link(job) and (why := rules.drop(run.env, job["title"], ad_text(run.env, job_id))):
-            out(run, job_id, "fit-hard", why[1], "the ad's own words")
+        elif not own_link(job):
+            why = rules.drop(run.env, job["title"], ad_text(run.env, job_id))
+            if why:
+                leave_out(run, job_id, why, "the ad's own words")
 
 
 def title_gate(run):
@@ -121,12 +134,13 @@ def title_gate(run):
     gate = vectors.judge(run.env, run.rec)
     if not gate:
         return
-    held = {i: run.rec.jobs[i] for i in to_read(run) if not run.found(i).get("reader_fit")}
-    titles = {i: job["title"] for i, job in held.items() if not own_link(job)}
-    left_out = gate.titles_out(titles.values())
+    titles = titles_to_judge(run)
+    near = gate.titles_out(titles.values())
     for job_id, title in titles.items():
-        if title in left_out and gate.note(job_id, "title", title, *left_out[title]):
-            out(run, job_id, "fit-hard", f"a title like {left_out[title][1][:50]}", "title gate")
+        if title in near:
+            score, like = near[title]
+            if gate.note(job_id, title, score, like):
+                leave_out(run, job_id, f"a title like {like[:50]}", "title gate")
     gate.close()
 
 
@@ -138,84 +152,72 @@ CHEAP = obj(drop=[obj(id=str, kind=("place", "title", "requirement"), quote=str,
 def evidence(run, job_id):
     """What the cheap check sees of a posting: its title, place and requirement lines."""
     job, text = run.rec.jobs[job_id], ad_text(run.env, job_id)
-    where = [job.get("location") or "", *(m[1].strip(" *_.") for m in LOCATION.finditer(text))]
-    where = "; ".join(dict.fromkeys(w for w in where if w)) or "not named"
-    mark = " [place?]" if run.found(job_id).get("place") == "unclear" else ""
+    where = [job.get("location"), *(found[1].strip(" *_.") for found in LOCATION.finditer(text))]
+    where = "; ".join(dict.fromkeys(filter(None, where))) or "not named"
+    mark = " [place?]" if job_id in run.state["unclear"] else ""
     lines = f"Requirement lines:\n{requirement_lines(text)}" if text else "(no text yet)"
     return f"Title: {job['title']}\nPlace{mark}: {where}\n{lines}"
 
 
 def cheap_plan(run):
-    """Every posting, with its requirement lines where its text is there."""
     before = len(to_read(run))
     free_rules(run)
     title_gate(run)
     run.count("free", before, len(to_read(run)))
-    run.state["no_text"] = [i for i in to_read(run) if not ad_text(run.env, i)]
-    return cheap_tasks(run, "cheap", to_read(run))
-
-
-def again_plan(run):
-    """The postings whose text was saved since: the free rules and the cheap check on their requirement lines."""
-    free_rules(run)
-    return cheap_tasks(run, "again", [i for i in to_read(run) if i in run.state["no_text"] and ad_text(run.env, i)])
-
-
-def cheap_tasks(run, name, ids):
-    ids = [i for i in ids if not own_link(run.rec.jobs[i]) and not run.rec.jobs[i].get("stage_answers")]
-    wanted, banned = places.scope_in(places.search_scope(run.env)), grade.scope(run.env)[1]
-    terms = places.terms(run.env.get("ROLE_TERMS"))
-    for row in run.rec["searches"].get("searches") or []:
-        terms += places.terms(row.get("query"))
+    scope = places.scope(run.env)
+    searches = run.rec["searches"].get("searches") or []
+    roles = [term for held in (run.env.get("ROLE_TERMS"), *(row.get("query") for row in searches))
+             for term in places.terms(held)]  # fmt: skip
     slots = {
         "person": run.who,
-        "roles": ", ".join(dict.fromkeys(terms)) or "the titles below",
-        "places": ", ".join(wanted["any_mode_places"] or places.terms(run.env.get("PLACES"))) or "any",
-        "regions": ", ".join(wanted["remote_regions"] or places.terms(run.env.get("REMOTE_REGIONS"))) or "anywhere",
-        "not_places": ", ".join(banned) or "none",
+        "roles": ", ".join(dict.fromkeys(roles)) or "the titles below",
+        "places": ", ".join(scope.office) or "any",
+        "regions": ", ".join(scope.remote) or "anywhere",
+        "not_places": ", ".join(scope.never) or "none",
         "spoken": ", ".join(sorted(rules.languages_held(run.env))) or "not recorded: drop none for a language",
         "work": ", ".join(sorted(run.rules.work)) or "not recorded",
     }
-    batches = [ids[n : n + CHEAP_BATCH] for n in range(0, len(ids), CHEAP_BATCH)]
-    return [
-        run.task(name, n, " ".join(batch), CHEAP, "cheap",
-                 tasks.fill("cheap", **slots, postings=tasks.quoted([(i, evidence(run, i)) for i in batch])))
-        for n, batch in enumerate(batches, 1)
-    ]  # fmt: skip
+    out = []
+    for n, ids in enumerate(batches(list(titles_to_judge(run)), CHEAP_BATCH), 1):
+        prompt = tasks.fill("cheap", **slots, postings=tasks.quoted({i: evidence(run, i) for i in ids}))
+        out.append(run.task("cheap", n, " ".join(ids), CHEAP, "cheap", prompt))
+    return out
 
 
 def believed(run, job_id, row):
-    """Whether a drop of the cheap check holds: it shows words of this posting, it was asked, and it is no programming
-    language, no plus and nothing the ad does not require."""
-    found, quote = run.found(job_id), row["quote"]
-    if not quotes(quote, evidence(run, job_id)):
+    """Whether a drop of the cheap check holds: it shows words of this posting, and names no place nobody asked about,
+    no programming language, no plus and nothing the ad does not require."""
+    if not quotes(row["quote"], evidence(run, job_id)):
         return False
     if row["kind"] == "place":
-        return found.get("place") == "unclear"
+        return job_id in run.state["unclear"]
     if row["kind"] == "title":
-        return not found.get("reader_fit")
-    plain = jsenv.plain(quote)
-    return not (rules.PLUS.search(plain) or rules.NOT.search(plain) or grade.stacks_in(quote))
+        return True
+    plain = jsenv.plain(row["quote"])
+    return not (rules.PLUS.search(plain) or rules.NOT.search(plain) or grade.stacks_in(row["quote"]))
 
 
 def cheap_take(run, held):
-    asked, dropped, titles = set(), {}, []
+    kept, dropped = [], []  # titles, as examples for the title gate
+    came = sum(len(task.about.split()) for task in run.asked)
     for task in run.asked:
-        ids = [i for i in task.about.split() if i in to_read(run)]
-        rows = [r for r in (held[task.key] or {}).get("drop", []) if r["id"] in ids]
-        dropped.update({r["id"]: r for r in rows if sum(x["id"] == r["id"] for x in rows) == 1})  # twice: a doubt
-        asked |= set(ids) if held[task.key] else set()
-    for job_id, row in dropped.items():
-        if believed(run, job_id, row):
-            job = run.rec.jobs[job_id]
-            titles += [job["title"]] if row["kind"] == "title" else []
-            why = f"{row['why'] or row['quote']}"
-            out(run, job_id, "location" if row["kind"] == "place" else "fit-hard", why, f"{row['kind']} check")
-    if vectors.gate_on(run.env):  # a title read here is an example for the title gate
-        vectors.learn_titles(run.env, titles, "drop", "sift")
-        vectors.learn_titles(run.env, [run.rec.job(i)["title"] for i in asked if i not in dropped], "open", "sift")
-    if run.asked:
-        run.count(run.asked[0].key.split("-")[0], sum(len(t.about.split()) for t in run.asked), len(to_read(run)))
+        if not held[task.key]:
+            continue
+        rows = {row["id"]: row for row in held[task.key]["drop"]}
+        for job_id in [i for i in task.about.split() if i in to_read(run)]:
+            title, row = run.rec.jobs[job_id]["title"], rows.get(job_id)
+            if not row:
+                kept.append(title)
+            elif believed(run, job_id, row):
+                code = "location" if row["kind"] == "place" else "fit-hard"
+                leave_out(run, job_id, row["why"] or row["quote"], f"{row['kind']} check", code)
+                if row["kind"] == "title":
+                    dropped.append(title)
+    if vectors.gate_on(run.env):
+        vectors.learn_titles(run.env, dropped, "drop", "sift")
+        vectors.learn_titles(run.env, kept, "open", "sift")
+    if came:
+        run.count("cheap", came, len([i for task in run.asked for i in task.about.split() if i in to_read(run)]))
 
 
 # --- the texts nobody read yet ---
@@ -231,8 +233,9 @@ def texts_wait(run):
     lacking = [i for i in to_read(run) if not ad_text(run.env, i)]
     if not lacking:
         return ""
-    rows = [f"{i}\t{model.apply_url(run.rec.jobs[i])}\t{os.path.join(where, i + '.txt')}\n" for i in lacking]
-    store.write_file(os.path.join(where, "texts.tsv"), "".join(rows).replace(os.sep, "/"))
+    where = where.replace(os.sep, "/")
+    rows = [f"{i}\t{model.apply_url(run.rec.jobs[i])}\t{where}/{i}.txt\n" for i in lacking]
+    store.write_file(os.path.join(where, "texts.tsv"), "".join(rows))
     store.write_file(os.path.join(where, "ask.md"), tasks.fill("read-postings") + "\n")
     return (
         f"{len(lacking)} posting(s) have no saved text: read those of {where}/texts.tsv (id, address, file) as "
@@ -244,70 +247,59 @@ UNREAD_ASK = "the posting could not be read in two runs. Prepare it unread, or s
 PREPARE = "Prepare it unread"
 
 
-def unread_asked(rec, prepare=False):
-    """The jobs the person was asked about because nobody could read them; prepare: those to prepare all the same."""
-    asked = [q for q in questions.all_of(rec).values() if str(q.get("text") or "").endswith(UNREAD_ASK)]
-    said = [q for q in asked if not prepare or (q.get("answer") or {}).get("answer") in ("apply", PREPARE)]
-    return {job_id for q in said for job_id in q.get("jobs") or []}
+def unread_wanted(rec):
+    """The jobs the person said to prepare although nobody could read them."""
+    asked = [q for q in questions.all_of(rec).values() if q["text"].endswith(UNREAD_ASK)]
+    return {i for q in asked if (q.get("answer") or {}).get("answer") == PREPARE for i in q["jobs"]}
 
 
 def unread(run, job_id):
-    """A posting nobody could read: a problem of this run, and after a second run in a row a question."""
-    job, now = run.rec.jobs[job_id], run.state["started"]
-    asked = job_id in unread_asked(run.rec)
-    if job.get("unread") not in (None, now) and not asked:
+    """A posting nobody could read: a problem of this run; from the second run on a question."""
+    job = run.rec.jobs[job_id]
+    do = "read it in a browser and save its text (read_text.py take)"
+    if job.get("unread"):
         label = model.shorten(f"{job['employer']} · {job['title']}", model.CAPS["question"] - len(UNREAD_ASK) - 2)
         questions.add(run.rec, "job", f"{label}: {UNREAD_ASK}", [job_id], options=f"apply:{PREPARE}|skip:Skip it")
-        asked = True
-    job["unread"] = now
-    do = "asked on the Questions page" if asked else "read it in a browser and save its text (read_text.py take)"
+        do = "asked on the Questions page"
+    job["unread"] = model.today()
     runlog.note(run.env, "screen", f"not read in full: {job_id} {job['url']}", do, key=f"unread {job_id}")
 
 
 # --- fit ---
 
 
-def fit_schema(names):
-    ask = obj(quote=str, kind=grade.KINDS, held=("yes", "near", "no"), fact=str)
+def fit_schema(cvs):
+    ask = obj(quote=str, held=("yes", "near", "no"), fact=str, kind_=grade.KINDS)
     pay = obj(top=float, currency=str, per=fx.PERIODS)
-    job = obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=names, closed=str, reason=str)
-    return obj(jobs=[job])
+    return obj(jobs=[obj(id=str, asks=[ask], hires_in=[str], pay_=pay, setup=str, cv=cvs, closed=str, reason=str)])
 
 
 def fit_plan(run):
-    """At most MAX_NEW_PER_RUN postings: the person's own links first, then the newest. The rest wait for the next run
-    and skip the cheap check there."""
-    unread_ok, limit = unread_asked(run.rec, prepare=True), settings.value(run.env, "MAX_NEW_PER_RUN")
-    ready = []
+    """At most MAX_NEW_PER_RUN postings: the person's own links first, then the newest. The rest wait for the next
+    run."""
+    free_rules(run)  # once more: some texts were read since
+    prepare_unread, ready = unread_wanted(run.rec), []
     for job_id in to_read(run):
-        if ad_text(run.env, job_id) or job_id in unread_ok:
+        if ad_text(run.env, job_id) or job_id in prepare_unread:
             ready.append(job_id)
         else:
             unread(run, job_id)
     ready.sort(key=lambda i: run.rec.jobs[i].get("posted") or "", reverse=True)
     ready.sort(key=lambda i: not own_link(run.rec.jobs[i]))
-    ready, rest = (ready, []) if limit == "unlimited" else (ready[: int(limit)], ready[int(limit) :])
-    for job_id in rest:
-        run.rec.jobs[job_id]["stage_answers"] = {"date": model.today()}
-    if rest:
-        run.say(f"{len(rest)} posting(s) wait for the next run (MAX_NEW_PER_RUN={limit})")
-    cvs = {cv["variant"]: cv for cv in documents.cvs(run.env)}
+    limit = settings.value(run.env, "MAX_NEW_PER_RUN")
+    if limit != "unlimited" and len(ready) > int(limit):
+        run.say(f"{len(ready) - int(limit)} posting(s) wait for the next run (MAX_NEW_PER_RUN={limit})")
+        ready = ready[: int(limit)]
+    cvs = {cv["variant"]: cv["use"] for cv in documents.cvs(run.env)}
     if ready and not cvs:
         raise SystemExit("no CV version has a PDF: documents.py cv, then screen.py next")
-    batches, size = [], FIT_SIZE + 1
-    for job_id in ready:
-        length = len(ad_text(run.env, job_id))
-        if size + length > FIT_SIZE or len(batches[-1]) == FIT_BATCH:
-            batches.append([])
-            size = 0
-        batches[-1].append(job_id)
-        size += length
-    shown = "\n".join(f"- {name}: {cv['use']}" for name, cv in cvs.items())
-    return [
-        run.task("fit", n, " ".join(ids), fit_schema(tuple(cvs)), "fit",
-                 tasks.fill("fit", facts=run.facts("fit"), cvs=shown, ads=tasks.quoted([(i, ad(run, i)) for i in ids])))
-        for n, ids in enumerate(batches, 1)
-    ]  # fmt: skip
+    shown = "\n".join(f"- {name}: {use}" for name, use in cvs.items())
+    out = []
+    for n, ids in enumerate(batches(ready, FIT_BATCH), 1):
+        ads = tasks.quoted({i: ad(run, i) for i in ids})
+        prompt = tasks.fill("fit", facts=run.facts("fit"), cvs=shown, ads=ads)
+        out.append(run.task("fit", n, " ".join(ids), fit_schema(tuple(cvs)), "fit", prompt))
+    return out
 
 
 def ad(run, job_id):
@@ -316,27 +308,22 @@ def ad(run, job_id):
     return f"Title: {job['title']}\nEmployer: {job['employer']}\nListed as: {job.get('location') or '-'}\n\n{text}"
 
 
-def fit_check(run, task, value, last):
-    """Each ad answered once, and each gap with words of its own ad; the last time a gap without them is let go."""
-    ids = [row["id"] for row in value["jobs"]]
-    if sorted(ids) != sorted(task.about.split()):
-        return f"it must answer {task.about} once each, it answers {' '.join(ids)[:200]}"
-    for row in value["jobs"] if not last else []:
-        for ask in row["asks"]:
-            if ask["held"] != "yes" and not quotes(ask["quote"], ad(run, row["id"])):
-                return f"{row['id']}: these words are not in its ad: {ask['quote'][:100]!r}. Copy each quote exactly"
-    return ""
+LEVELS = {"yes": "hands_on", "near": "adjacent", "no": "absent"}
 
 
-HELD = {"yes": "hands_on", "near": "adjacent", "no": "absent"}
+def gap(ask, text):
+    """An ask that is not held, as grade.py reads it. A hard one ends the job, so it must show words of the ad: without
+    them it is a must the person lacks, and they decide."""
+    kind = ask.get("kind", "missing_must_have")
+    if kind == "hard" and not quotes(ask["quote"], text):
+        kind = "missing_must_have"
+    return {"kind": kind, "what": ask["quote"][:160], "closest": ask["fact"][:160], "held": ask["held"]}
 
 
 def to_prep(run, job_id, row):
-    """A fit check's answer as the job keeps it (prep): the requirements, the gaps the code grades, the CV, the pay."""
+    """A fit check's answer as the job keeps it (prep): the requirements, the gaps, the CV, where to apply."""
     job, text = run.rec.jobs[job_id], ad_text(run.env, job_id)
-    asks = [a for a in row["asks"] if a["held"] == "yes" or quotes(a["quote"], ad(run, job_id))]
-    gaps = [{"kind": a["kind"], "what": a["quote"][:160], "closest": a["fact"][:160], "held": a["held"]}
-            for a in asks if a["held"] != "yes"]  # fmt: skip
+    gaps = [gap(ask, ad(run, job_id)) for ask in row["asks"] if ask["held"] != "yes"]
     figure, least = places.pay_for(places.pay_table(run.env), job.get("location")), rules.least_pay(run.env)
     pay = grade.pay_gap(row.get("pay"), figure or (f"{least[0]} {least[1].upper()} a year" if least else ""))
     link = model.apply_url(job)
@@ -344,7 +331,7 @@ def to_prep(run, job_id, row):
         "action": "apply",
         "reason": row["reason"][:300],
         "read": "full" if text else "none",
-        "open": "no" if row["closed"] and quotes(row["closed"], text) else "unknown",
+        "open": "no" if quotes(row["closed"], text) else "unknown",
         "open_from": links.site(job["url"]),
         "apply_url": link,
         "platform": links.site(link),
@@ -354,13 +341,13 @@ def to_prep(run, job_id, row):
         "cv_pdf": next(cv["file"] for cv in documents.cvs(run.env) if cv["variant"] == row["cv"]),
         "setup": row["setup"][:160],
         "mode_key": places.mode_key(row["setup"]),
-        "salary": fx.typed_of(figure) or 0 if figure else 0,
+        "salary": fx.typed_of(figure) or 0,
         "letter_field": "unknown",
-        "hires_in": [c for c in row["hires_in"] if places.in_place(text, [c])],
-        "must_haves": [a["quote"][:160] for a in asks],
+        "hires_in": [country for country in row["hires_in"] if places.in_place(text, [country])],
+        "must_haves": [ask["quote"][:160] for ask in row["asks"]],
         "requirements": [
-            {"text": a["quote"][:160], "place": "must", "level": HELD[a["held"]], "closest": a["fact"][:160]}
-            for a in asks
+            {"text": ask["quote"][:160], "place": "must", "level": LEVELS[ask["held"]], "closest": ask["fact"][:160]}
+            for ask in row["asks"]
         ],
         "gaps": gaps + ([pay] if pay else []),
         "graded": {"date": model.today(), "by": "fit check"},
@@ -368,31 +355,26 @@ def to_prep(run, job_id, row):
 
 
 def fit_take(run, held):
-    rows = {row["id"]: row for answer in held.values() for row in (answer or {}).get("jobs", [])}
-    taken, asked = [], sum(len(task.about.split()) for task in run.asked)
-    unread_ok = unread_asked(run.rec, prepare=True)
-    for job_id in [i for i in to_read(run) if i in rows]:
-        prep = to_prep(run, job_id, rows[job_id])
-        prep = grade.graded({**prep, "title": run.rec.jobs[job_id]["title"]}, run.rules)
-        if prep["grade"] == "unread" and job_id in unread_ok:  # their own word: prepare it unread
-            prep.update(action="apply", reason="prepared unread, as you said")
-        attach(run, job_id, prep)
-        taken.append(job_id)
-    fits = [i for i in taken if (run.rec.jobs.get(i) or {}).get("status") == "pending"]
-    high = sum(run.rec.jobs[i]["grade"] == "high" for i in fits)
-    if run.asked:
-        run.count("fit", asked, len(fits), high=high)
-    if asked > len(taken):
-        run.say(f"{asked - len(taken)} posting(s) got no fit check: they stay found for the next run")
+    rows = {row["id"]: row for answer in held.values() if answer for row in answer["jobs"]}
+    asked = [i for task in run.asked for i in task.about.split() if i in to_read(run)]
+    for job_id in asked:
+        if job_id in rows:
+            prep = to_prep(run, job_id, rows[job_id])
+            attach(run, job_id, grade.graded(prep, run.rec.jobs[job_id]["title"], run.rules))
+    unanswered = [i for i in asked if i in to_read(run)]
+    fits = [i for i in asked if i in run.rec.jobs and run.rec.jobs[i]["status"] == "pending"]
+    fits = nothing_twice(run, fits)
+    if asked:
+        run.count("fit", len(asked), len(fits), high=sum(run.rec.jobs[i]["grade"] == "high" for i in fits))
+    if unanswered:
+        run.say(f"{len(unanswered)} posting(s) got no fit check: they stay found for the next run")
 
 
 def attach(run, job_id, prep):
     """A graded fit into its job: ended with the reason, or a fit that waits to be prepared (review "due")."""
     job = run.rec.jobs[job_id]
-    prep = {k: v for k, v in prep.items() if k != "title"}
-    prep["lacks"] = grade.lacks(prep)
     job.update(prep=prep, grade=prep["grade"])
-    for key in ("unread", "unreviewed", "stage_answers"):
+    for key in ("unread", "stage_answers"):
         job.pop(key, None)
     if prep["open"] == "no":
         jobs.end(run.rec, job_id, "posting-closed", note="its text says it is closed")
@@ -400,5 +382,15 @@ def attach(run, job_id, prep):
         code, detail = model.fit_reason(prep["reason"])
         jobs.end(run.rec, job_id, code, detail, model.shorten(f"fit: {prep['reason']}", model.CAPS["note"]))
     else:
-        prep["review"] = "due"
+        prep.update(review="due", lacks=grade.lacks(prep))
         jobs.change(run.rec, job_id, "pending", "fit: apply")
+
+
+def nothing_twice(run, fits):
+    """The new fits without those that repeat a job applied to or another one to send: these end here."""
+    others = [i for i, job in run.rec.jobs.items() if job["status"] in model.TO_SEND and i not in fits]
+    repeats = offers.settle(run.rec, fits, others)
+    for job_id, (code, old, why) in repeats.items():
+        jobs.end(run.rec, job_id, code, old, model.shorten(f"{code} of {old}: {why}", model.CAPS["note"]))
+        run.say(f"same offer, left out: {job_id}: {code} of {old}: {why}")
+    return [i for i in fits if i not in repeats]

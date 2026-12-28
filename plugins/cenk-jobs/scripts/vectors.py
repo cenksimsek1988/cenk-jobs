@@ -27,7 +27,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grade
 import jsenv
-import model as words
+import model
 import places
 import settings
 import store
@@ -194,32 +194,33 @@ def learn_titles(env, titles, verdict, by):
     """Read titles (verdict open or drop) as examples, how many were new. The cheap check's word (by "sift") adds only
     titles nobody judged yet: it never changes a person's."""
     held = {jsenv.plain(row["title"]): row["verdict"] for row in lines_of(verdicts_file(env))}
-    new = {jsenv.plain(t): " ".join(t.split()) for t in titles}
-    rows = [{"title": t, "verdict": verdict, "by": by, "date": words.today()} for key, t in new.items()
-            if held.get(key) != verdict and not (by == "sift" and key in held)]  # fmt: skip
+    rows = []
+    for key, title in {jsenv.plain(title): " ".join(title.split()) for title in titles}.items():
+        if key not in held or held[key] != verdict and by != "sift":
+            rows.append({"title": title, "verdict": verdict, "by": by, "date": model.today()})
     add_lines(verdicts_file(env), rows)
     return len(rows)
 
 
-def verdict_of(job):
-    """good (graded high or normal), cut (a long shot or weak), bad (skipped for its fit), "" (no fit check)."""
-    prep, word = job.get("prep") or {}, job.get("grade") or (job.get("prep") or {}).get("grade") or ""
-    if prep.get("action") == "apply":
-        return "good" if word in ("high", "normal") else "cut" if word else ""
-    return "bad" if prep.get("action") == "skip" and prep.get("gaps") else ""
+def fitted(job):
+    """Whether a job's fit check graded it high or normal; None for a job with no fit check."""
+    prep = job.get("prep") or {}
+    if "action" not in prep:
+        return None
+    return prep["action"] == "apply" and (job.get("grade") or prep.get("grade")) in ("high", "normal")
 
 
 class Judge:
     """The gate of one run. Raises Off when it has too few examples."""
 
-    def __init__(self, env, rec, model=None):
+    def __init__(self, env, rec, meaning=None):
         self.env, self.log = env, []
         self.roles = [role for role in places.terms(env.get("ROLE_TERMS")) if role not in LEVELS]
         self.work = grade.work_languages(env)
         held = {}
         for job in rec.all.values():
             title = " ".join(job["title"].split())
-            if job.get("applied") or verdict_of(job) == "good":
+            if job.get("applied") or fitted(job):
                 held[jsenv.plain(title)] = (title, 0)
         for row in lines_of(verdicts_file(env)):  # a reader's own word on the title goes last: it counts
             held[jsenv.plain(row["title"])] = (row["title"], int(row["verdict"] == "drop"))
@@ -227,7 +228,7 @@ class Judge:
         fewer = min(dropped, len(held) - dropped)
         if fewer < MIN_TITLES:
             raise Off(f"{fewer} read titles of one verdict, {MIN_TITLES} needed (vectors.py seed)")
-        self.model = model or Model(model_dir(env))
+        self.model = meaning or Model(model_dir(env))
         np = self.np = self.model.np
         self.titles = [title for title, _ in held.values()]
         self.dropped = np.array([mark for _, mark in held.values()], np.float32)
@@ -252,21 +253,19 @@ class Judge:
         rows = zip(titles, vote(self.np, near, self.dropped), like, strict=True)
         return {t: (round(float(score), 2), self.titles[i]) for t, score, i in rows if score > self.limit}
 
-    def note(self, job_id, part, title, score, like):
+    def note(self, job_id, title, score, like):
         """True when the posting is left out; False for a probe, which goes on: what the fit check says of those is the
         gate's real error. Both are logged. The same posting gets the same answer in every run."""
         share = int(settings.value(self.env, "VECTOR_PROBE"))
         probe = int(hashlib.sha1(job_id.encode()).hexdigest()[:8], 16) % 100 < share
-        row = {"date": words.today(), "id": job_id, "part": part, "title": title[:160], "score": score}
+        row = {"date": model.today(), "id": job_id, "part": "title", "title": title[:160], "score": score}
         self.log.append({**row, "like": like[:160], "probe": probe})
         return not probe
 
-    def close(self, write=True):
+    def close(self):
         """The run's drops and probes written, one line a posting ever, and its new vectors kept."""
-        if write:
-            seen = {row["id"] for row in lines_of(drops_file(self.env))}
-            add_lines(drops_file(self.env), {row["id"]: row for row in self.log if row["id"] not in seen}.values())
-        self.log = []
+        seen = {row["id"] for row in lines_of(drops_file(self.env))}
+        add_lines(drops_file(self.env), [row for row in self.log if row["id"] not in seen])
         self.model.keep()
 
 
@@ -320,26 +319,26 @@ def seed(env, file):
         print(f"{verdict}: {learn_titles(env, [t for t, v in rows if v.strip() == verdict], verdict, 'seed')} added")
 
 
-def bench(env, got):
-    bad = got.dropped == 1
-    out = (got.own > got.limit) & ~got.np.array([got.safe(t) for t in got.titles])
+def bench(gate):
+    bad = gate.dropped == 1
+    out = (gate.own > gate.limit) & ~gate.np.array([gate.safe(title) for title in gate.titles])
     kept, dropped = (~bad & ~out).sum(), (bad & out).sum()
     print(f"worth opening: keeps {kept} of {(~bad).sum()}; not worth it: leaves out {dropped} of {bad.sum()}")
 
 
-def show(env, got, title):
-    near = got.model([title]) @ got.vectors.T
-    score = float(vote(got.np, near, got.dropped)[0])
-    said = "never left out" if got.safe(title) else "left out" if score > got.limit else "goes on"
-    print(f"score {score:.2f}, limit {got.limit:.2f}: {said}")
-    for i in got.np.argsort(-near[0])[:5]:
-        print(f"{near[0][i]:.2f} | {'drop' if got.dropped[i] else 'open'} | {got.titles[i]}")
+def show(gate, title):
+    near = gate.model([title]) @ gate.vectors.T
+    score = float(vote(gate.np, near, gate.dropped)[0])
+    said = "never left out" if gate.safe(title) else "left out" if score > gate.limit else "goes on"
+    print(f"score {score:.2f}, limit {gate.limit:.2f}: {said}")
+    for i in gate.np.argsort(-near[0])[:5]:
+        print(f"{near[0][i]:.2f} | {'drop' if gate.dropped[i] else 'open'} | {gate.titles[i]}")
 
 
 def probe(env, rec):
     ids = [row["id"] for row in lines_of(drops_file(env)) if row.get("probe")]
-    said = [verdict_of(rec.job(i)) for i in ids if rec.job(i)]
-    print(f"let through on purpose {len(ids)}, graded {sum(map(bool, said))}, high or normal {said.count('good')}")
+    said = [fitted(rec.job(i) or {}) for i in ids]
+    print(f"let through on purpose {len(ids)}, graded {len(ids) - said.count(None)}, high or normal {said.count(True)}")
 
 
 def main(argv):
@@ -351,16 +350,18 @@ def main(argv):
     env = jsenv.load(a.env, __file__)
     if a.command in ("seed", "show") and not a.what:
         parser.error(f"{a.command} takes one more word")
-    if a.command in ("setup", "seed"):
-        return {"setup": setup, "seed": seed}[a.command](env, a.what)
-    rec = store.read(env)
-    if a.command == "probe":
-        return probe(env, rec)
-    try:
-        got = Judge(env, rec)
-    except Off as why:
-        sys.exit(f"the title gate cannot run: {why}")
-    return bench(env, got) if a.command == "bench" else show(env, got, a.what)
+    if a.command == "setup":
+        setup(env, a.what)
+    elif a.command == "seed":
+        seed(env, a.what)
+    elif a.command == "probe":
+        probe(env, store.read(env))
+    else:
+        try:
+            gate = Judge(env, store.read(env))
+        except Off as why:
+            sys.exit(f"the title gate cannot run: {why}")
+        bench(gate) if a.command == "bench" else show(gate, a.what)
 
 
 if __name__ == "__main__":

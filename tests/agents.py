@@ -6,13 +6,14 @@ An answer is a value, or a function of (the task's text, the ids of the ads in i
 
 import json
 import re
+import shutil
 import subprocess
 
-REVIEWED = {"answers": [], "letter": "", "fixes": [], "ok": True, "open": []}
+REVIEWED = {"answers": [], "letter": "", "fixes": [], "open": []}
 
 
 def fit_job(job_id, **more):
-    java = {"quote": "Java", "kind": "stack", "held": "yes", "fact": "Java 9 years"}
+    java = {"quote": "Java", "held": "yes", "fact": "Java 9 years"}
     row = {"id": job_id, "asks": [java], "hires_in": [], "setup": "remote in the EU", "cv": "Backend", "closed": ""}
     return {**row, "reason": "it fits", **more}
 
@@ -28,13 +29,12 @@ def page(link, **more):
 
 DEFAULT = {
     "cheap": {"drop": []},
-    "again": {"drop": []},
     "fit": lambda text, ids: {"jobs": [fit_job(i) for i in ids]},
-    "employer": {"checks": [{"category": "defence", "status": "clear", "fact": "a bank"}], "rule": "", "notes": ""},
+    "employer": {"checks": [{"category": "defence", "status": "clear", "fact": "a bank"}], "rule": ""},
     "second": {"findings": []},
     "page": page("https://careers.acme.example/1"),
-    "form": {"answers": [], "needs": []},
-    "letter": {"letter": "Dear team,\n\n" + "I moved payments to Kafka. " * 35 + "\n\nKind regards,"},
+    "form": {"answers": []},
+    "letter": {"letter": "Dear team,\n\n" + "I moved payments to Kafka. " * 35 + "\n\nKind regards,", "drafts": []},
     "review": REVIEWED,
 }
 
@@ -51,8 +51,9 @@ def answer_files(folder, answers):
 
 
 def screening(home, cli, answers, *start, rounds=20):
-    """A whole screening, one call after another as cloud runs do it. Returns everything it printed."""
+    """A whole new screening, one call after another as cloud runs do it. Returns everything it printed."""
     folder = home / "run" / "screen"
+    shutil.rmtree(folder, ignore_errors=True)  # an earlier one of the test
     out = cli("screen.py", "start", folder, *start, code=None)
     for _ in range(rounds):
         if "screening done" in out:

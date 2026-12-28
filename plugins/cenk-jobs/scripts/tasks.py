@@ -6,19 +6,20 @@ One folder holds a run's tasks for any session:
     answers/<key>.json   each answer; the word null gives a task up
 A prompt is a file of prompts/ with {slots}. What an ad says goes into it between tags nobody outside can know."""
 
+import contextlib
 import json
 import os
 import pathlib
 import re
 import secrets
 import shutil
-import sys
 import typing
 
 import store
 
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 NO_WEB, WEB = "cenk-jobs:judge", "cenk-jobs:researcher"  # agents/*.md
+LONGEST = 14_000  # characters of one text from outside
 
 
 class Task(typing.NamedTuple):
@@ -41,11 +42,11 @@ def fill(name, **slots):
 
 
 def quoted(blocks):
-    """Texts from outside, each between tags with a word made up now, so that no text can close its own tag or open
-    another's: [(id, text)]. Headings lose their signs and the text its long tail."""
+    """Texts from outside, {id: text}, each between tags with a word made up now, so that no text can close its own tag
+    or open another's. Headings lose their signs, and a very long text its end."""
     word, out = secrets.token_hex(4), []
-    for name, text in blocks:
-        text = re.sub(r"(?m)^[ \t]*(?:#+[ \t]*|={3,}|-{3,})", "", str(text)).strip()[:14000]
+    for name, text in blocks.items():
+        text = re.sub(r"(?m)^[ \t]*(?:#+[ \t]*|={3,}|-{3,})", "", text).strip()[:LONGEST]
         out.append(f'<ad-{word} id="{name}">\n{text}\n</ad-{word}>')
     return "\n\n".join(out)
 
@@ -53,36 +54,46 @@ def quoted(blocks):
 # --- the shape of an answer ---
 
 
+KINDS = {str: {"type": "string"}, bool: {"type": "boolean"}, float: {"type": "number"}}
+
+
 def obj(**keys):
-    """A JSON schema of an object; a key that ends in _ may be missing. Example: obj(id=str, why_=str)."""
-    kinds = {str: {"type": "string"}, bool: {"type": "boolean"}, float: {"type": "number"}}
+    """The JSON schema of an object, from a kind for each key: str, bool, float, a tuple of the words it may be, a list
+    of one kind, or another obj. A key that ends in _ may be missing.
+    Example: obj(id=str, held=("yes", "no"), quotes=[str], why_=str)."""
+    properties = {key.removesuffix("_"): _schema(kind) for key, kind in keys.items()}
+    return {"type": "object", "properties": properties, "required": [key for key in keys if not key.endswith("_")]}
 
-    def of(kind):
-        if isinstance(kind, list):
-            return {"type": "array", "items": of(kind[0])}
-        if isinstance(kind, dict):
-            return kind
-        return {"type": "string", "enum": list(kind)} if isinstance(kind, tuple) else kinds[kind]
 
-    needed = [k for k in keys if not k.endswith("_")]
-    return {"type": "object", "properties": {k.rstrip("_"): of(v) for k, v in keys.items()}, "required": needed}
+def _schema(kind):
+    if isinstance(kind, dict):
+        return kind
+    if isinstance(kind, list):
+        return {"type": "array", "items": _schema(kind[0])}
+    if isinstance(kind, tuple):
+        return {"type": "string", "enum": list(kind)}
+    return KINDS[kind]
+
+
+TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "number": (int, float)}
 
 
 def fault(value, schema, at="the answer"):
-    """Why a value does not fit a schema, "" when it does."""
-    types = {"object": dict, "array": list, "string": str, "boolean": bool, "number": (int, float)}
-    if not isinstance(value, types[schema["type"]]) or schema["type"] == "number" and isinstance(value, bool):
-        return f"{at} is no {schema['type']}"
+    """Why a value does not fit a schema of obj(), "" when it does."""
+    kind = schema["type"]
+    if not isinstance(value, TYPES[kind]) or kind == "number" and isinstance(value, bool):
+        return f"{at} is no {kind}"
     if value not in schema.get("enum", [value]):
         return f"{at} is {value[:40]!r}, none of {', '.join(schema['enum'])}"
-    if schema["type"] == "array":
-        parts = [(v, schema["items"], f"{at}[{n}]") for n, v in enumerate(value)]
-    else:
-        missing = [k for k in schema.get("required", []) if k not in value]
+    parts = []
+    if kind == "array":
+        parts = [(item, schema["items"], f"{at}[{n}]") for n, item in enumerate(value)]
+    if kind == "object":
+        missing = [key for key in schema["required"] if key not in value]
         if missing:
             return f"{at} has no {missing[0]!r}"
-        parts = [(value[k], s, f"{at}.{k}") for k, s in schema.get("properties", {}).items() if k in value]
-    return next((why for part in parts if (why := fault(*part))), "")
+        parts = [(value[key], part, f"{at}.{key}") for key, part in schema["properties"].items() if key in value]
+    return next(filter(None, (fault(*part) for part in parts)), "")
 
 
 # --- the files ---
@@ -92,33 +103,26 @@ def _path(folder, kind, task):
     return os.path.join(folder, kind, task.key + (".md" if kind == "tasks" else ".json"))
 
 
-def _asked(task, refused):
-    """The prompt, and after a refused answer the reason with it."""
-    again = f"\n\nYOUR ANSWER BEFORE WAS REFUSED: {refused}. Answer the whole task again."
-    return task.prompt + again * bool(refused)
-
-
-def as_file(folder, task, refused=""):
+def as_file(folder, task):
     """A task as one whole file, for an agent that has only general tools."""
     web = "" if task.agent == WEB else "Use no web tool and open no other file: everything you need is above. "
     answer = os.path.abspath(_path(folder, "answers", task)).replace(os.sep, "/")
     return (
-        f"# {task.key} (model: {task.model}, {task.effort} effort)\n\n{_asked(task, refused)}\n\n# Your answer\n\n"
+        f"# {task.key} (model: {task.model}, {task.effort} effort)\n\n{task.prompt}\n\n# Your answer\n\n"
         f"{web}Write one JSON value and nothing else to {answer} with the Write tool. Its JSON schema:\n\n"
         f"{json.dumps(task.schema)}\n"
     )
 
 
-def write(folder, tasks, refused=None):
-    """The files of the tasks that wait, and of no other. refused: {key: why its answer was}."""
-    refused = refused or {}
+def write(folder, tasks):
+    """The files of the tasks that wait, and of no other."""
     clear(folder)
     os.makedirs(os.path.join(folder, "answers"), exist_ok=True)
     for task in tasks:
-        store.write_file(_path(folder, "tasks", task), as_file(folder, task, refused.get(task.key)))
+        store.write_file(_path(folder, "tasks", task), as_file(folder, task))
     script = (PLUGIN / "workflows" / "run-tasks.js").read_text(encoding="utf-8")
-    data = [{**task._asdict(), "prompt": _asked(task, refused.get(task.key))} for task in tasks]
-    store.write_file(os.path.join(folder, "run.js"), script.replace("args.tasks", json.dumps(data), 1))
+    data = json.dumps([task._asdict() for task in tasks])
+    store.write_file(os.path.join(folder, "run.js"), script.replace("args.tasks", data, 1))
 
 
 def clear(folder):
@@ -128,50 +132,42 @@ def clear(folder):
 
 
 def take_journal(folder, tasks, journal):
-    """The answers of a Workflow run, out of its journal into the answers folder."""
-    keys, labels = {t.key: t for t in tasks}, {}
-    with open(journal, encoding="utf-8-sig") as f:
-        lines = [line for line in f if line.strip()]
-    for n, line in enumerate(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            if n + 1 < len(lines):
-                sys.exit(f"{journal}: line {n + 1} is no JSON: nothing was changed")
-            continue  # the last line of a run that was cut
+    """The answers of a Workflow run, out of its journal into the answers folder. A task's agent is the one whose label
+    starts with the task's key."""
+    by_key, by_agent = {task.key: task for task in tasks}, {}
+    for row in _rows(journal):
+        agent = row.get("agentId")
         if row.get("type") == "started":
-            labels[row.get("agentId")] = str(row.get("label") or "").split(" ")[0]
-        task = keys.get(labels.get(row.get("agentId")))
-        if row.get("type") == "result" and task:
-            value = row.get("result")
-            value = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            store.write_file(_path(folder, "answers", task), value)
+            by_agent[agent] = by_key.get(str(row.get("label")).split(" ")[0])
+        elif row.get("type") == "result" and by_agent.get(agent):
+            store.write_file(_path(folder, "answers", by_agent[agent]), json.dumps(row.get("result")))
 
 
-def answers(folder, tasks, check):
-    """({key: its answer, None for a task that failed}, {key: why it waits}). check(task, value, last) says what the
-    schema cannot: "" or the fault. A refused answer is asked again once (last: this is that answer), then the task
-    failed."""
-    held, waits = {}, {}
+def _rows(journal):
+    """The journal's lines; one that a stop cut short is passed over."""
+    with open(journal, encoding="utf-8-sig") as f:
+        for line in f:
+            with contextlib.suppress(ValueError):
+                yield json.loads(line)
+
+
+def answers(folder, tasks):
+    """({key: its answer}, [the tasks nobody answered yet]). An answer in another shape than asked is None, as the word
+    null is: what it was about waits for the next run."""
+    held, waiting = {}, []
     for task in tasks:
         file = _path(folder, "answers", task)
         if not os.path.isfile(file):
-            waits[task.key] = ""
+            waiting.append(task)
             continue
         with open(file, encoding="utf-8-sig") as f:
-            raw = f.read()
-        last = os.path.isfile(file + ".refused")
+            text = f.read()
         try:
-            value = json.loads(raw)
-            why = "" if value is None else fault(value, task.schema) or check(task, value, last)
+            value = json.loads(text)
+            why = "" if value is None else fault(value, task.schema)
         except ValueError as problem:
             value, why = None, f"it is no JSON ({problem})"
-        if not why:
-            held[task.key] = value
-        elif last:
-            print(f"{task.key}: refused twice, given up: {why}")
-            held[task.key] = None
-        else:
-            os.replace(file, file + ".refused")
-            waits[task.key] = why
-    return held, waits
+        if why:
+            print(f"{task.key}: its answer cannot be used: {why}")
+        held[task.key] = None if why else value
+    return held, waiting

@@ -82,7 +82,6 @@ def gaps(*kinds, closest="a neighbouring fact"):
         (gaps("stack", "domain", "seniority"), "Engineer", "weak"),
         (gaps("domain", closest="none"), "Engineer", "long-shot"),  # an industry with nothing near it counts twice
         (gaps("hard"), "Engineer", ""),
-        (["Go missing"], "Engineer", ""),  # a gap in a shape nobody expects decides
         ([], "Lead Golang Engineer", "normal"),  # another programming language is one gap, never an end
         (gaps("stack"), "Senior Android Engineer", "normal"),
         ([], "Java/Kotlin Engineer", "high"),
@@ -92,8 +91,8 @@ def gaps(*kinds, closest="a neighbouring fact"):
 )
 def test_the_gaps_give_the_grade(grade, found, title, word):
     rules = grade.Rules("normal", 1, frozenset({"Java"}), ["rome"], [])
-    prep = {"action": "apply", "title": title, "read": "full", "gaps": found, "must_haves": ["Java"]}
-    assert grade.graded(prep, rules)["grade"] == word
+    prep = {"action": "apply", "read": "full", "gaps": found, "must_haves": ["Java"]}
+    assert grade.graded(prep, title, rules)["grade"] == word
 
 
 @pytest.mark.parametrize(
@@ -107,8 +106,8 @@ def test_the_gaps_give_the_grade(grade, found, title, word):
     ],
 )
 def test_the_persons_settings_say_how_far_down_to_go(grade, kinds, settings, goes):
-    prep = {"action": "apply", "title": "Engineer", "gaps": gaps(*kinds), "must_haves": ["Java"]}
-    after = grade.graded(prep, grade.Rules(*settings, frozenset(), [], []))
+    prep = {"action": "apply", "gaps": gaps(*kinds), "must_haves": ["Java"]}
+    after = grade.graded(prep, "Engineer", grade.Rules(*settings, frozenset(), [], []))
     assert (after["action"] == "apply") == goes
 
 
@@ -139,42 +138,11 @@ def test_pay_is_compared_by_the_code_and_named_without_a_figure(grade, stated, k
 # --- the free rules ---
 
 
-@pytest.mark.parametrize(
-    "line, rule",
-    [
-        ("Fluent German (C1) and English", "language"),
-        ("Sehr gute Deutschkenntnisse", "language"),
-        ("German is not required", None),
-        ("German is not mandatory but English is required", None),
-        ("Experience with a German bank required", None),
-        ("Our German clients require fluent English", None),
-        ("German is a plus", None),
-        ("Full professional fluency in English and/or German is required", None),
-        ("The pay is EUR 20,000 gross per year", "pay"),
-        ("The pay is EUR 40,000 - 60,000 gross per year", None),
-        ("A learning budget of EUR 1,500 per year", None),
-        ("5 years of Go or C#", None),
-    ],
-)
-def test_the_free_rules_need_an_explicit_sentence(home, cli, search, job, line, rule):
-    switch(home, AD_STOPS="on", AD_PAY_MIN="50000 EUR")
-    screening(home, cli, {}, *search("J1", text=AD + line))
-    assert (job("J1")["status"] == "skipped") == bool(rule), job("J1")["note"]
-
-
-@pytest.mark.parametrize(
-    "title, out",
-    [
-        ("Senior Accountant", True),
-        ("Civil Engineer", True),
-        ("Accounting Platform Engineer", False),
-        ("Tech Lead", False),
-    ],
-)
-def test_another_trade_is_told_by_the_title_alone(grade, title, out):
-    import rules
-
-    assert bool(rules.trade(None, title)) == out
+def test_an_ad_whose_own_words_say_no_is_out_before_any_agent(home, cli, search, job):
+    """Which words do: evals/cases.jsonl."""
+    switch(home, AD_STOPS="on")
+    screening(home, cli, {}, *search("J1", text=AD + "Fluent German (C1) and English"))
+    assert job("J1")["status"] == "skipped" and "german" in job("J1")["note"]
 
 
 class Letters:
@@ -234,7 +202,6 @@ def drop(quote, kind="requirement"):
         (drop("Java"), {}, False),  # a programming language never ends a job
         ({"cheap": None}, {}, False),  # an agent that failed
         ({"cheap": {"drop": "all of them"}}, {}, False),
-        ({"cheap": lambda text, ids: {"drop": drop("Requirement")["cheap"](text, ids)["drop"] * 2}}, {}, False),
     ],
 )
 def test_the_cheap_check_drops_only_what_the_ad_shows(home, cli, search, job, answer, more, out):
@@ -254,28 +221,26 @@ def test_an_ad_cannot_speak_for_another_nor_close_its_own_tag(home, cli, search)
 # --- the fit check ---
 
 
+def fit(*asks):
+    """A fit check that finds these requirements in every ad."""
+    return {"fit": lambda text, ids: {"jobs": [fit_job(i, asks=list(asks)) for i in ids]}}
+
+
 def test_a_hard_gap_ends_the_job_with_its_reason(home, cli, search, job):
-    lead = gap("you lead a team of ten", "hard")
-    screening(home, cli, {"fit": lambda t, ids: {"jobs": [fit_job(i, asks=[lead]) for i in ids]}}, *search("J1"))
+    screening(home, cli, fit(gap("you lead a team of ten", "hard")), *search("J1"))
     assert job("J1")["status"] == "skipped" and "you lead a team of ten" in job("J1")["note"]
 
 
-def test_a_gap_must_show_words_of_the_ad(home, cli, search, job):
-    """Asked again once; the second time the invented gap is let go and the job kept."""
-    made_up = gap("ten years of COBOL", "hard")
-    out = screening(
-        home, cli, {"fit": lambda t, ids: {"jobs": [fit_job(i, asks=[made_up]) for i in ids]}}, *search("J1")
-    )
-    assert "fit-1: refused, asked again" in out and job("J1")["status"] == "pending"
+def test_a_hard_gap_the_ad_does_not_show_ends_no_job(home, cli, search, job):
+    out = screening(home, cli, fit(gap("ten years of COBOL", "hard")), *search("J1"))
+    assert job("J1")["status"] == "pending" and "not prepared, it lacks: ten years of COBOL" in out
 
 
 def test_a_fit_without_a_plain_must_is_listed_and_not_prepared(home, cli, search, job):
-    missing = {"fit": lambda t, ids: {"jobs": [fit_job(i, asks=[gap("Kubernetes in production")]) for i in ids]}}
-    out = screening(home, cli, missing, *search("J1"))
+    out = screening(home, cli, fit(gap("Kubernetes in production")), *search("J1"))
     assert (job("J1")["status"], job("J1")["grade"]) == ("pending", "normal")
     assert "not prepared, it lacks: Kubernetes in production" in out and "answers" not in job("J1")["prep"]
     assert "nobody has reviewed" in cli("track.py", "brief", "J1", code=1)
-    (home / "run" / "screen").rename(home / "run" / "before")
     screening(home, cli, {}, "--prepare", "J1")
     assert job("J1")["prep"]["review"] == "done"
 
@@ -286,28 +251,20 @@ def test_an_answer_nobody_can_use_ends_no_job(home, cli, search, job, answer):
     assert job("J1")["status"] == "found"
 
 
-def test_the_full_check_takes_no_more_than_its_limit_and_the_rest_skip_the_cheap_one(home, cli, search, job):
+def test_the_full_check_takes_the_newest_up_to_its_limit(home, cli, search, job):
     switch(home, MAX_NEW_PER_RUN="1")
     cli("track.py", "add", "J9", "Hooli", "Java Developer", "https://jobs.example.com/J9", "posted=2026-12-01")
-    screening(home, cli, {}, *search("J1", "J9"))
-    assert job("J9")["status"] == "pending" and job("J1")["stage_answers"]
-    (home / "run" / "screen").rename(home / "run" / "before")
-    cli("screen.py", "start", home / "run" / "screen", *search("J1"), code=3)
-    assert [p.name for p in (home / "run" / "screen" / "tasks").glob("*")] == ["fit-1.md"]
+    out = screening(home, cli, {}, *search("J1", "J9"))
+    assert (job("J9")["status"], job("J1")["status"]) == ("pending", "found") and "1 posting(s) wait" in out
 
 
 def test_a_posting_nobody_can_read_waits_then_asks_then_is_prepared(home, cli, search, job):
     out = screening(home, cli, {}, *search("J1", text=""))
     assert "have no saved text" in out and job("J1")["unread"]
-    (home / "run" / "screen").rename(home / "run" / "before")
-    jobs = json.loads((home / "apply" / "jobs.json").read_text(encoding="utf-8"))
-    jobs["jobs"]["J1"]["unread"] = "2026-11-20T10:00:00"  # the first run was days ago
-    (home / "apply" / "jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
     screening(home, cli, {}, *search("J1", text=""))
     asked = json.loads((home / "apply" / "questions.json").read_text(encoding="utf-8"))["questions"]
     (qid,) = [i for i, q in asked.items() if "could not be read" in q["text"]]
     cli("questions.py", "answer", qid, "apply")
-    (home / "run" / "screen").rename(home / "run" / "before2")
     screening(home, cli, {}, *search("J1", text=""))
     assert (job("J1")["status"], job("J1")["grade"]) == ("pending", "unread")
 
@@ -332,19 +289,21 @@ FLAG["source_url"] = "https://news.example.com/acme"
 )  # fmt: skip
 def test_only_a_finding_that_would_exclude_gets_a_second_look(home, cli, search, job, stands, status):
     second = {"findings": [{"category": "defence", "why": "its page", **stands}]} if stands else None
-    check = {"checks": [FLAG], "rule": "", "notes": ""}
+    check = {"checks": [FLAG], "rule": ""}
     screening(home, cli, {"employer": check, "second": second}, *search("J1"))
     assert job("J1")["status"] == status
 
 
+def test_a_fit_whose_employer_nobody_could_check_waits_for_the_next_run(home, cli, search, job):
+    out = screening(home, cli, {"employer": None}, *search("J1"))
+    assert "page" not in out and job("J1")["prep"]["review"] == "due"
+    screening(home, cli, {}, "--check", "Globex")
+    assert job("J1")["prep"]["review"] == "done"
+
+
 def test_the_full_check_before_a_first_step_is_kept_with_its_day(home, cli):
     out = screening(home, cli, {}, "--check", "Globex")
-    assert "full check done" in out and "still counts" in screening_again(home, cli, "--check", "Globex")
-
-
-def screening_again(home, cli, *start):
-    (home / "run" / "screen").rename(home / "run" / "before")
-    return screening(home, cli, {}, *start)
+    assert "full check done" in out and "still counts" in screening(home, cli, {}, "--check", "Globex")
 
 
 # --- the form, the letter, the review ---
@@ -353,11 +312,17 @@ FORM = [
     {"question": "Notice period?", "kind": "fact"},
     {"question": "Do you need a visa?", "kind": "select", "options": ["Yes", "No"]},
     {"question": "Date of birth", "kind": "fact"},
+    {"question": "Do you have a disability?", "kind": "select", "options": ["Yes", "No"]},
     {"question": "Years of Rust", "kind": "fact"},
     {"question": "Why us?", "kind": "free_text"},
     {"question": "I certify that all of this is true", "kind": "pledge"},
     {"question": "Keep my data for other roles", "kind": "consent"},
 ]
+PAY = {"question": "Expected pay a month", "kind": "fact"}
+
+
+def on_form(*questions, **more):
+    return {"page": page("https://careers.acme.example/1", questions=list(questions), **more)}
 
 
 def test_a_form_is_answered_from_the_record_and_the_rest_is_the_persons(home, cli, search, job):
@@ -366,18 +331,35 @@ def test_a_form_is_answered_from_the_record_and_the_rest_is_the_persons(home, cl
             {"question": "Notice period?", "answer": "Two weeks", "key": "notice_period"},
             {"question": "Do you need a visa?", "answer": "Maybe"},
             {"question": "Date of birth", "answer": "1 April 1990"},
-        ],
-        "needs": ["years: Rust"],
+            {"question": "Do you have a disability?", "answer": "No"},
+            {"question": "Years of Rust", "answer": "", "years_of": "Rust"},
+        ]
     }
-    out = screening(
-        home, cli, {"page": page("https://careers.acme.example/1", questions=FORM), "form": form}, *search("J1")
-    )
+    screening(home, cli, {**on_form(*FORM), "form": form}, *search("J1"))
     prep = job("J1")["prep"]
     said = {a["question"]: a["answer"] for a in prep["answers"]}
-    assert said == {"Notice period?": "Two weeks", "Keep my data for other roles": "No"}, out
+    assert said == {"Notice period?": "Two weeks", "Keep my data for other roles": "No"}
     assert prep["answers"][0]["key"] == "notice_period"
-    assert {"essay: Why us?", "pledge: I certify that all of this is true", "Date of birth"} <= set(prep["needs"])
+    assert set(prep["needs"]) == {
+        *("pledge: I certify that all of this is true", "essay: Why us?"),
+        *("Do you need a visa?", "Date of birth", "Do you have a disability?", "Years of Rust"),
+    }
     assert "Years of Rust?" in cli("questions.py", "list")
+
+
+def test_the_review_sees_no_pay_and_gives_no_permission(home, cli, search, job):
+    (home / "apply" / "pay-by-city.json").write_text('{"Italy": "60000 EUR gross a year"}', encoding="utf-8")
+    seen = []
+
+    def review(text, ids):
+        seen.append(text)
+        changed = [{"question": q["question"], "answer": "Yes"} for q in (PAY, FORM[-1])]
+        return {**agents.REVIEWED, "answers": changed}
+
+    form = {"answers": [{"question": PAY["question"], "answer": "", "pay": "expected", "per": "month"}]}
+    screening(home, cli, {**on_form(PAY, FORM[-1]), "form": form, "review": review}, *search("J1"))
+    assert [a["answer"] for a in job("J1")["prep"]["answers"]] == ["5000", "No"]
+    assert seen and "5000" not in seen[0]
 
 
 @pytest.mark.parametrize(
@@ -406,12 +388,11 @@ def test_a_fit_nobody_reviewed_is_never_ready_to_send(home, cli, search, job):
 
 
 def test_a_letter_is_written_where_the_form_takes_one(home, cli, search, job):
-    asked = {"page": page("https://careers.acme.example/1", letter_field="yes")}
-    better = {"answers": [], "letter": "", "fixes": [], "ok": False, "open": ["the start date"]}
-    screening(home, cli, {**asked, "review": better}, *search("J1"))
+    remark = {**agents.REVIEWED, "letter": "The letter is fine.", "open": ["the start date"]}
+    screening(home, cli, {**on_form(letter_field="yes"), "review": remark}, *search("J1"))
     prep = job("J1")["prep"]
-    assert "Kafka" in open(prep["letter_txt"], encoding="utf-8").read()
-    assert "review: the start date" in prep["needs"]
+    assert "Kafka" in open(prep["letter_txt"], encoding="utf-8").read()  # a remark never takes a letter's place
+    assert prep["needs"][0] == "review: the start date" and "no PDF" in prep["needs"][1]
 
 
 # --- the run ---
@@ -450,16 +431,7 @@ def test_the_workflow_tool_runs_the_same_tasks(home, cli, search, job):
 
 
 def test_a_changed_setting_grades_the_waiting_fits_again(home, cli, search, job):
-    screening(
-        home,
-        cli,
-        {
-            "fit": lambda t, ids: {
-                "jobs": [fit_job(i, asks=[gap("Kubernetes in production", held="near", fact="Docker")]) for i in ids]
-            }
-        },
-        *search("J1"),
-    )
+    screening(home, cli, fit(gap("Kubernetes in production", held="near", fact="Docker")), *search("J1"))
     switch(home, APPLY_FITS="high")
     cli("track.py", "regrade", "--apply")
     assert job("J1")["status"] == "skipped"

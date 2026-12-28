@@ -26,5 +26,4 @@ RETURN
 - answers: only the answers you correct, with the question copied exactly
 - letter: the whole corrected letter, "" when it is fine or there is none
 - fixes: each correction in a few words
-- ok: true when everything is right after your corrections; false when something is wrong that you cannot correct from the record
-- open: what the person must look at, one line each
+- open: what the person must look at, one line each: also what is wrong and you cannot correct from the record

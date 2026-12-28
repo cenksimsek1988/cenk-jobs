@@ -12,21 +12,41 @@ import employers
 import jobs
 import model
 import names
-import prepare
 import tasks
 from tasks import obj
 
-DEPTH = {
-    True: "This is the full check before a first interview: search as long as it takes to answer each category, and "
-          "read the lists and registers the categories name.",
-    False: "This is a quick check: at most 2 web searches, and the pages they lead to.",
-}  # fmt: skip
+QUICK = "This is a quick check: at most 2 web searches, and the pages they lead to."
+FULL = (
+    "This is the full check before a first interview: search as long as it takes to answer each category, and read the "
+    "lists and registers the categories name."
+)
 
 
-def wanted(run):
-    """{employer: whether the full check is due} of this run."""
-    book, fits = employers.of(run.rec), {run.rec.jobs[i]["employer"] for i in prepare.fits(run)}
-    out = {name: False for name in sorted(fits) if book.judge(name)["never_checked"]}
+def category_lines(book, category):
+    """One category of the rules as an agent reads it."""
+    rule = book.rules["categories"][category]
+    if rule.get("state"):
+        rule = {**book.rules["state_category"], **rule}
+    levels = {**book.rules["levels"], **rule.get("levels", {})}
+    out = [f"- {category}: {rule.get('label', category)}: {rule.get('what', '')}"]
+    if rule.get("state"):
+        out.append(f"  the state: {rule['state']}")
+    if rule.get("lists"):
+        out.append(f"  lists to check: {'; '.join(rule['lists'])}")
+    out.append(f"  levels: {'; '.join(f'{level} = {meaning}' for level, meaning in levels.items())}")
+    if rule.get("notes"):
+        out.append(f"  the person's own rule: {rule['notes']}")
+    return "\n".join(out)
+
+
+# --- the first check ---
+
+
+def to_check(run):
+    """{employer: whether its full check is due} of this run."""
+    book = employers.of(run.rec)
+    out = {run.rec.jobs[i]["employer"]: False for i in run.fits()}
+    out = {name: False for name in sorted(out) if book.judge(name)["never_checked"]}
     for name in run.state["check"]:
         if book.screened(name):
             run.say(f"{name}: its full check of {book.entry(name)['screened']} still counts")
@@ -35,61 +55,44 @@ def wanted(run):
     return out
 
 
-def category_lines(book, category):
-    """One category of the rules as an agent reads it."""
-    rule = book.rules["categories"][category]
-    rule = {**(book.rules.get("state_category") or {}), **rule} if rule.get("state") else rule
-    levels = {**(book.rules.get("levels") or {}), **(rule.get("levels") or {})}
-    rows = [f"- {category}: {rule.get('label', category)}: {rule.get('what', '')}"]
-    rows += [f"  the state: {rule['state']}"] if rule.get("state") else []
-    rows += [f"  lists to check: {'; '.join(rule['lists'])}"] if rule.get("lists") else []
-    rows += [f"  levels: {'; '.join(f'{k} = {v}' for k, v in levels.items() if isinstance(v, str))}"] if levels else []
-    rows += [f"  the person's own rule: {' '.join(str(rule['notes']).split())}"] if rule.get("notes") else []
-    return "\n".join(rows)
-
-
-def employer_schema(book):
-    check = obj(category=tuple(book.rules["categories"]), status=employers.STATUSES, level_=employers.LEVELS, fact=str,
-                source_url_=str)  # fmt: skip
-    return obj(checks=[check], rule=str, notes=str)
+def known_of(book, name):
+    """What the records and the plugin's published facts say of an employer already, as leads."""
+    out = [
+        f"- {category}: {held['status']} {held.get('level', '')}: {held.get('fact', '')} {held.get('source_url', '')}"
+        for category, held in book.checks(name).items()
+    ]
+    out += [f"- published: {json.dumps(fact, ensure_ascii=False)[:400]}" for fact in employers.research(name)]
+    return "\n".join(out) or "nothing"
 
 
 def employer_plan(run):
     book, out = employers.of(run.rec), []
-    own = run.career("preferences", "employer_rules")
-    own = json.dumps(own, ensure_ascii=False, indent=1) if own else ""
-    own = f"\nTHEIR OWN DATED RULES (the newer one wins):\n{own}\n" if own else ""
-    for n, (name, full) in enumerate(wanted(run).items(), 1):
-        known = [f"- {c}: {k['status']} {k.get('level', '')}: {k.get('fact', '')} {k.get('source_url', '')}"
-                 for c, k in book.checks(name).items()]  # fmt: skip
-        known += [f"- published: {json.dumps(fact, ensure_ascii=False)[:400]}" for fact in employers.research(name)]
-        prompt = tasks.fill(
-            "employer", employer=name, person=run.who, depth=DEPTH[full], own_rules=own,
-            known="\n".join(known) or "nothing",
-            categories="\n".join(category_lines(book, c) for c in book.rules["categories"]),
-            trigger=book.rules.get("trigger") or "a crime-level problem a credible source states",
-        )  # fmt: skip
-        out.append(run.task("employer", n, name, prompt=prompt, schema=employer_schema(book),
-                            step="employer-full" if full else "employer", agent=tasks.WEB))  # fmt: skip
+    check = obj(category=tuple(book.rules["categories"]), status=employers.STATUSES, level_=employers.LEVELS, fact=str,
+                source_url_=str)  # fmt: skip
+    own = run.preference("employer_rules")
+    slots = {
+        "person": run.who,
+        "categories": "\n".join(category_lines(book, category) for category in book.rules["categories"]),
+        "trigger": book.rules["trigger"],
+        "own_rules": json.dumps(own, ensure_ascii=False, indent=1) if own else "none",
+    }
+    for n, (name, full) in enumerate(to_check(run).items(), 1):
+        depth, step = (FULL, "employer-full") if full else (QUICK, "employer")
+        prompt = tasks.fill("employer", employer=name, depth=depth, known=known_of(book, name), **slots)
+        out.append(run.task("employer", n, name, obj(checks=[check], rule=str), step, prompt, tasks.WEB))
     return out
-
-
-def employer_check(run, task, value, last):
-    bad = [c["category"] for c in value["checks"] if c["status"] == "flagged" and not employers.counts(c)]
-    return f"a flagged check needs a level and a source_url: {', '.join(bad)}" if bad and not last else ""
 
 
 def employer_take(run, held):
     book = employers.of(run.rec)
     for task in run.asked:
-        got, name = held[task.key], task.about
+        name, got = task.about, held[task.key]
+        full = name in run.state["check"]
         if not got:
-            run.say(
-                f"{name}: its employer check failed: {'due again' if name in run.state['check'] else 'not checked'}"
-            )
+            run.say(f"{name}: its employer check failed: {'due again' if full else 'its fits wait for the next run'}")
+            run.state["unchecked"].append(name)
             continue
-        quick = name not in run.state["check"]
-        book.record(name, {c["category"]: {**c, "quick": quick} for c in got["checks"]})
+        book.record(name, {check["category"]: {**check, "quick": not full} for check in got["checks"]})
         if got["rule"].strip() and not book.excluded(name):  # a dated rule of theirs that no category covers
             book.decide(name, "exclude", by="screen")
             run.say(f"{name}: excluded by its check: {got['rule'][:200]}")
@@ -101,24 +104,31 @@ def employer_take(run, held):
 SECOND = obj(findings=[obj(category=str, stands=bool, level=employers.OWN_LEVELS, why=str)])
 
 
-def doubtful(book, name, checked):
-    """The categories of an employer whose finding needs a second look."""
+def doubtful(run, book, name):
+    """The categories of an employer whose finding needs a second look: one its rules' notes speak of, and one of this
+    run's own that would exclude it."""
     seen = book.judge(name)
-    ends = [f["category"] for f in seen["findings"] if f["act"] == "exclude" and checked]
-    own = {c for c, k in seen["checks"].items() if k.get("own_level")}
-    return list(dict.fromkeys([*seen["due"], *(c for c in ends if c not in own)]))
+    out = list(seen["due"])
+    if name in run.state["checked"]:
+        out += [
+            found["category"]
+            for found in seen["findings"]
+            if found["act"] == "exclude" and not seen["checks"][found["category"]].get("own_level")
+        ]
+    return list(dict.fromkeys(out))
 
 
 def second_plan(run):
     book, out = employers.of(run.rec), []
-    names_ = [*run.state["checked"], *run.state["check"], *(run.rec.jobs[i]["employer"] for i in prepare.fits(run))]
-    for name in dict.fromkeys(names_):
-        due = doubtful(book, name, name in run.state["checked"])
-        checks = book.checks(name)
-        if due:
-            rows = [f"{category_lines(book, c)}\n  FOUND: {checks[c].get('level')}: {checks[c].get('fact')}\n"
-                    f"  source: {checks[c].get('source_url')}" for c in due]  # fmt: skip
-            prompt = tasks.fill("employer-second", employer=name, person=run.who, findings="\n".join(rows), searches=2)
+    asked = [*run.state["checked"], *run.state["check"], *(run.rec.jobs[i]["employer"] for i in run.fits())]
+    for name in dict.fromkeys(asked):
+        findings, checks = [], book.checks(name)
+        for category in doubtful(run, book, name):
+            check = checks[category]
+            findings.append(f"{category_lines(book, category)}\n  FOUND: {check.get('level')}: {check.get('fact')}\n"
+                            f"  source: {check.get('source_url')}")  # fmt: skip
+        if findings:
+            prompt = tasks.fill("employer-second", employer=name, person=run.who, findings="\n".join(findings))
             out.append(run.task("second", len(out) + 1, name, SECOND, "second", prompt, tasks.WEB))
     return out
 
@@ -137,14 +147,15 @@ def second_take(run, held):
             else:
                 fact = f"a finding was refuted: {row['why']}"
                 book.record(name, {row["category"]: {"status": "clear", "fact": fact}})
-    for name in [n for n in run.state["check"] if n in run.state["checked"]]:
-        full_check_done(run, book, name)
-    for job_id in prepare.unready(run):
-        job = run.rec.jobs[job_id]
-        if book.excluded(job["employer"]):
-            note = model.shorten(book.exclusion_note(job["employer"]), model.CAPS["note"])
+    for name in run.state["check"]:
+        if name in run.state["checked"]:
+            full_check_done(run, book, name)
+    for job_id in run.unready():
+        name = run.rec.jobs[job_id]["employer"]
+        if book.excluded(name):
+            note = model.shorten(book.exclusion_note(name), model.CAPS["note"])
             jobs.end(run.rec, job_id, "employer-excluded", note=note)
-            run.say(f"excluded: {job_id} {job['employer']}: {note}")
+            run.say(f"excluded: {job_id} {name}: {note}")
 
 
 def full_check_done(run, book, name):
@@ -152,8 +163,8 @@ def full_check_done(run, book, name):
     book.full_check_done(name)
     for job in run.rec.jobs.values():
         if names.same(job["employer"], name) and job.get("todo"):
-            job["todo"] = [t for t in job["todo"] if model.closes(t, job) != "check"]
-    run.say(f"{name}: full check done: {book.judge(name)['verdict']}" + "".join(f"; {why}" for why in book.why(name)))
+            job["todo"] = [item for item in job["todo"] if model.closes(item, job) != "check"]
+    run.say("; ".join([f"{name}: full check done: {book.judge(name)['verdict']}", *book.why(name)]))
     if book.excluded(name):
         running = [i for owner, ids in book.running().items() if names.same(owner, name) for i in ids]
         run.say(f"{name} is excluded now: running: {', '.join(running) or 'none'}: withdraw?")
