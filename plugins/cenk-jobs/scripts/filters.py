@@ -86,11 +86,7 @@ class Given:
         self.work = grade.work_languages(env)
         self.employers = employers.of(rec)
         self.offers = offers.Offers(rec)
-        self.seen = {links.link_key(u): i for i, job in rec.all.items() for u in all_links(job)}
-
-
-def all_links(job):
-    return [u for u in (job.get("url"), job.get("apply_url"), *(job.get("other_urls") or [])) if u]
+        self.seen = {links.link_key(u): i for i, job in rec.all.items() for u in links.every_link(job)}
 
 
 # --- the rules ---

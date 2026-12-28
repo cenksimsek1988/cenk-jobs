@@ -29,7 +29,6 @@ import jsenv
 import links
 import model
 import store
-from filters import all_links
 from places import terms
 from sources import BOARDS, SOURCES, board_of
 
@@ -285,7 +284,7 @@ def boards(rec, a):
     if a.file:
         told = [("", url) for url in in_file(a.file)]
     else:
-        told = [(job["employer"], url) for job in rec.all.values() for url in all_links(job)]
+        told = [(job["employer"], url) for job in rec.all.values() for url in links.every_link(job)]
     for name, url in told:
         source, board, region = board_of(url) or ("", "", "")
         if not source or (source, board.lower()) in have or name and book.excluded(name):
@@ -300,7 +299,7 @@ def boards(rec, a):
 
 def seen(rec, a):
     """which links the records do not hold yet"""
-    known = {links.link_key(u): i for i, job in rec.all.items() for u in all_links(job)}
+    known = {links.link_key(u): i for i, job in rec.all.items() for u in links.every_link(job)}
     return [f"{known.get(links.link_key(u), 'new')} {u}" for u in in_file(a.file)]
 
 

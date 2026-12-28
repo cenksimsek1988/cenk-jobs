@@ -77,7 +77,7 @@ def head(env, private):
     return lines
 
 
-def text(job_id, job, whole, numbers=()):
+def text(env, job_id, job, whole, numbers=()):
     """One job's part. whole: nothing cut (a file); else a compact view for the screen."""
     prep = job.get("prep") or {}
 
@@ -85,12 +85,13 @@ def text(job_id, job, whole, numbers=()):
         return str(value) if whole else str(value)[:n]
 
     cv = str(job.get("cv") or prep.get("cv_pdf") or "").replace("\\", "/")
+    cv = os.path.join(env.home, cv).replace("\\", "/") if cv else "none"
     letter = str(job.get("letter") or prep.get("letter_pdf") or "").replace("\\", "/")
     pay = prep.get("salary", job.get("salary_note"))
     lines = [
         f"== {job_id} {job['employer']} | {job['title']} | {prep.get('action')} | {prep.get('platform')}",
         f"   url: {model.apply_url(job)}",
-        f"   cv: {os.path.basename(cv)} | letter: {letter}",
+        f"   cv: {cv} | letter: {letter}",
         *([f"   letter_txt: {str(prep.get('letter_txt') or 'none').replace(chr(92), '/')}"] if whole else []),
         f"   salary (private): {pay} | setup: {cut(prep.get('setup') or job.get('setup') or '', 160)}",
     ]
@@ -116,12 +117,12 @@ def brief(env, wanted, folder=""):
     for job_id in wanted:
         if job_id in no:
             continue
-        part = text(job_id, rec.job(job_id), bool(folder), numbers.get(job_id, ()))
+        part = text(env, job_id, rec.job(job_id), bool(folder), numbers.get(job_id, ()))
         if folder:
             file = os.path.join(folder, f"{job_id}.txt")
             store.write_file(file, "\n".join(top + part) + "\n")
             print(f"{job_id} -> {file.replace(chr(92), '/')}")
         else:
-            print("\n".join(part))
+            print("\n".join(line if "(private)" not in line else no_pay(line) for line in part))
     if no:
         sys.exit("\n".join(f"no brief: {why}" for why in no.values()))

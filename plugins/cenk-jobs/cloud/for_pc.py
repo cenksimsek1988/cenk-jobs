@@ -1,5 +1,5 @@
 """What a run on a cloud machine could not do, handed to the person's computer, and what it did handed back
-(references/pc-round.md). The records stay the cloud's: the computer gets a list and gives one result file back.
+(skills/daily-run/weekend-pc.md). The records stay the cloud's: the computer gets a list and gives one result file back.
 
 for_pc.py add <kind> "<what>" [link=<address>] [job=<id>] [go=<YYYY-MM-DD>]
                          one thing left over; kinds: apply (an application at a site that refuses the cloud browser, or
@@ -21,6 +21,7 @@ import argparse
 import datetime
 import hashlib
 import os
+import re
 import subprocess
 import sys
 
@@ -36,6 +37,7 @@ from privacy import no_pay
 
 KINDS = ("apply", "site", "other")
 FILE = "for-pc.json"  # beside the records {version, taken: the lists answered, rows}; and the list the computer gets
+SENDING = re.compile(r"(?m)^sending: .*$")
 TAKEN = 20  # answered lists that are remembered
 
 
@@ -112,7 +114,10 @@ def briefs(env, job_ids, folder):
 
 def make(env, a):
     rows = held(env)["rows"]
-    texts = briefs(env, [row["job"] for row in rows if row["kind"] == "apply"], os.path.join(a.folder, "briefs"))
+    apply = {row["job"]: row for row in rows if row["kind"] == "apply"}
+    texts = briefs(env, list(apply), os.path.join(a.folder, "briefs"))
+    for job_id, row in apply.items():  # what a run may send is said by the row alone, whatever the settings allow
+        texts[job_id] = SENDING.sub("sending: " + ("alone" if row.get("go") else "ask first"), texts[job_id])
     pages, _ = linkedin.pages(store.read(env))
     out = {
         "version": 1,

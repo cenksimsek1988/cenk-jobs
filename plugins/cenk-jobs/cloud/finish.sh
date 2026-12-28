@@ -44,5 +44,13 @@ done <"$W/changed.txt"
 [ $bad = 0 ] || keep
 # Only now: a file the run moved away (a job into the archive) goes once its new place is read back whole.
 while read -r f; do rm -f "$CLOUD/records/$f"; done <"$W/gone.txt"
+# The person's profile, when an answer of this run went into it.
+if [ -f "$CLOUD/home/profile.json" ] && ! cmp -s "$W/home/profile.json" "$CLOUD/home/profile.json"; then
+    if [ "$(sha256sum <"$CLOUD/home/profile.json")" = "$(cat "$W/profile.sha")" ]; then
+        cp "$W/home/profile.json" "$CLOUD/home/profile.json"
+    else
+        cp "$W/home/profile.json" "$DEST/profile.unsaved.json"; echo "NOT SAVED: the profile changed meanwhile: merge $DEST/profile.unsaved.json"
+    fi
+fi
 over saved
 echo "records: $(wc -l <"$W/changed.txt") files saved, $(wc -l <"$W/gone.txt") moved away; run folder: $DEST"

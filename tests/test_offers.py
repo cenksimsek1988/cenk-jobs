@@ -11,7 +11,7 @@ def ad(cli):
 
     def add(job, employer, title, url=None, **more):
         words = [f"{k}={v}" for k, v in more.items()]
-        cli("track.py", "add", job, employer, title, url or f"https://jobs.example.com/{job}", *words)
+        cli("track.py", "add", employer, title, url or f"https://jobs.example.com/{job}", f"id={job}", *words)
 
     return add
 
@@ -33,7 +33,6 @@ def brief(cli, home):
         ("Globex", "Senior Tech Lead", {}, False),
         ("Globex", "Data Scientist", {}, False),
         ("Cyberdyne", "Tech Lead", {}, False),
-        ("Cyberdyne", "Data Scientist", {"url": GREENHOUSE.format("1234567?gh_src=x")}, True),  # J2's number
         ("Globex", "Data Scientist", {"url": GREENHOUSE.format(7654321)}, False),
     ],
 )

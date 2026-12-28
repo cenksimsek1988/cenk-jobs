@@ -252,7 +252,7 @@ def test_the_ad_text_is_saved_the_day_it_is_found(home, searches, collect):
     searches({})
     (job,) = collect({"greenhouse-acme": greenhouse(("Tech Lead", "Rome, Italy", "https://boards.example.com/acme/1"))})
     file = home / "apply" / "postings" / f"{job['id']}.md"
-    assert "payment services" in file.read_text(encoding="utf-8") and job["text_file"] == file.as_posix()
+    assert "payment services" in file.read_text(encoding="utf-8")
 
 
 def test_an_excluded_employer_is_left_out_before_any_model_reads_it(job, home, searches, collect):
@@ -267,15 +267,15 @@ def test_a_link_the_person_sent_passes_every_rule_but_an_excluded_employer(cli, 
     cli(
         "track.py",
         "add",
-        "N1",
         "Initrode",
         "Gardener",
         "https://jobs.example.com/N1",
+        "id=N1",
         "found_by=person",
         "location=Oslo",
     )
-    cli("track.py", "add", "N2", "Stark Arms", "Tech Lead", "https://jobs.example.com/N2", "found_by=person")
-    assert [(j["id"], j["person"]) for j in collect({})] == [("N1", True)]
+    cli("track.py", "add", "Stark Arms", "Tech Lead", "https://jobs.example.com/N2", "id=N2", "found_by=person")
+    assert [j["id"] for j in collect({})] == ["N1"]
     assert "your link stays out" in collect.said
 
 
@@ -503,7 +503,7 @@ def test_the_texts_agents_read_are_taken(home, cli, job):
 
 
 def test_a_page_only_chrome_reads_is_named(home, cli):
-    cli("track.py", "add", "N1", "Initrode", "Tech Lead", "https://www.linkedin.com/jobs/view/4012345678/")
+    cli("track.py", "add", "Initrode", "Tech Lead", "https://www.linkedin.com/jobs/view/4012345678/", "id=N1")
     assert "chrome | N1 | https://www.linkedin.com/jobs/view/4012345678/ | " in cli("read_text.py", "get", "N1")
 
 
@@ -628,10 +628,8 @@ def test_a_source_that_refuses_twice_is_held_and_the_others_go_on(net):
 @pytest.mark.parametrize(
     "link, api, answer",
     [
-        ("https://boards.greenhouse.io/acme/jobs/12345", "https://boards-api.greenhouse.io/v1/boards/acme/jobs/12345?questions=true",
-         {**SOURCES["greenhouse"]("A", "https://x.example")["jobs"][0], "questions": [
-             {"label": "Notice period?", "fields": [{"type": "input_text", "name": "q1"}]},
-             {"label": "Cover letter", "fields": [{"type": "input_file", "name": "cover_letter"}]}]}),
+        ("https://boards.greenhouse.io/acme/jobs/12345", "https://boards-api.greenhouse.io/v1/boards/acme/jobs/12345",
+         SOURCES["greenhouse"]("A", "https://x.example")["jobs"][0]),
         ("https://jobs.eu.lever.co/acme/u-1/apply", "https://api.eu.lever.co/v0/postings/acme/u-1",
          SOURCES["lever"]("A", "https://x.example")[0]),
         ("https://careers.acme.example/jobs/77", "https://careers.acme.example/jobs/77",
@@ -643,10 +641,8 @@ def test_one_postings_text_is_read_from_its_own_page(net, link, api, answer):
     net({api: answer if isinstance(answer, str) else json.dumps(answer)})
     import read_text
 
-    text, ends, form = read_text.fetch(link)
+    text, ends = read_text.fetch(link)
     assert "payment services" in text and (ends == "2030-01-31") == ("careers" in link)
-    if "greenhouse" in link:
-        assert form["letter_field"] == "yes" and [q["question"] for q in form["questions"]] == ["Notice period?"]
 
 
 @pytest.mark.parametrize(

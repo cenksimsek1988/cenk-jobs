@@ -23,8 +23,8 @@ A run that a schedule started has nobody there. It asks nothing in the chat, sen
 5. **Search and screen.** `../search/SKILL.md`, whole. An employer with the to-do "full employer check before the step" goes into the same screening with `--check "<employer>"`.
 6. **Steps ahead.** `track.py list steps`. A step within a week that has no notes yet: `../prepare/SKILL.md`, the notes only.
 7. **Applications.** The person is there: `../apply/SKILL.md`. Nobody is there: `track.py queue` is the list, and it ends here.
-8. **Pages.** `../../references/pages.md`, with a fresh calendar.
-9. **End.** `run.py finish ok` (`failed`, `stopped`), also after a run that broke off. It lists the run's problems. Then render once more and publish what it names, so the dashboard shows that the run ended.
+8. **End.** `run.py finish ok` (`failed`, `stopped`), also after a run that broke off. It lists the run's problems.
+9. **Pages.** `../../references/pages.md`, with a fresh calendar. After the end, so that the dashboard shows it.
 10. **Report.**
 
 Each step that failed, was skipped or was done another way is noted when it happens: `run.py problem <step> "<what>" "<what the person can do>"`. The run goes on with the next step.

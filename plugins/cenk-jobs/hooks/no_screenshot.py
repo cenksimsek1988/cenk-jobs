@@ -1,5 +1,5 @@
-"""PreToolUse guard: no screenshot and no zoom, of a browser or the desktop, in a job-search session (RULES.md, "Claude
-in Chrome"). hooks.json names the tools it sees: of Claude in Chrome, the app's own browser, a linked computer and the
+"""PreToolUse guard: no screenshot and no zoom, of a browser or the desktop, in a job-search session (RULES.md, "Their
+browser"). hooks.json names the tools it sees: of Claude in Chrome, the app's own browser, a linked computer and the
 desktop.
 
 A call is one when its tool is named so (screenshot, app_zoom, computer_screenshot...), or when an "action" anywhere in
@@ -22,7 +22,7 @@ BLOCKED = ("screenshot", "zoom")
 REASON = (
     "Job search \u00b7 no screenshot or zoom in a job-search session: read the page with find, read_page (filter: "
     "interactive, max_chars 5000) or javascript_tool returning JSON, a desktop app by its own tool or files, or ask "
-    'the person (RULES.md, "Claude in Chrome").'
+    'the person (RULES.md, "Their browser").'
 )
 
 

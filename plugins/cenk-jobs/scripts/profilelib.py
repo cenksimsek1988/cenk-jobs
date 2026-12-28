@@ -9,6 +9,7 @@ In code: load(env) is {data, exists, error, ...}, person(env) what a letter's he
 """
 
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -117,6 +118,17 @@ def _contact_line(own):
     return " · ".join(str(x) for x in (city, own.get("phone"), own.get("email"), linkedin) if x)
 
 
+def as_json(text):
+    """Example: Jane Doe is "Jane Doe", and 3, true and ["a"] stay what they are."""
+    if text == "-":  # the value comes on stdin
+        return text
+    try:
+        json.loads(text)
+        return text
+    except ValueError:
+        return json.dumps(text)
+
+
 def main(argv):
     """cenk-base's commands, with this plugin's setting names and the job-search folder."""
     if not argv or "--help" in argv[:2]:
@@ -126,6 +138,8 @@ def main(argv):
     if "--env" in argv:
         at = argv.index("--env")
         explicit, argv = (argv[at + 1 : at + 2] or [None])[0], argv[:at] + argv[at + 2 :]
+    if argv[0] == "set" and len(argv) > 2:  # cenk-base takes JSON: a plain word or sentence is a text
+        argv = [*argv[:2], as_json(argv[2]), *argv[3:]]
     try:
         folder = jsenv.load(explicit, __file__).home
     except SystemExit:

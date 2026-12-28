@@ -37,9 +37,9 @@ Read `../../RULES.md` first.
 
 ## A new link
 
-1. `track.py list --employer "<name>"`: the same role may be there already. The command below does not notice it.
+1. `track.py list --employer "<name>"`: the same role may be there under another link.
 2. `employer.py check "<name>"`. Excluded: say so with the finding, and add nothing.
-3. `track.py add <new id> "<employer>" "<title>" <link> found_by=person`. The id is yours to make: letters and digits, new, like `Lacme1`.
+3. `track.py add "<employer>" "<title>" <link> found_by=person`. It prints the new id, and refuses a link that is there already.
 
 "Does it fit me?" is `../search/SKILL.md`, "One link".
 

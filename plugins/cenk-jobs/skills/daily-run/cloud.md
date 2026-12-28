@@ -25,9 +25,9 @@ On top of what SKILL.md says: no sign-in, no draft in Gmail, no calendar event, 
 
 **Checks.** No problems here: Chrome, pypdf, folders of CVs and applications that are not in the copy.
 
-**Answers.** After `records: ... saved` at the very end, delete them from the page's store. Until then they are the only other copy. An answer that `questions.py` says went into the profile is in the copy alone, and the end does not save the profile: `cp "$CENK_HOME/profile.json" "$CLOUD/home/profile.json"`.
+**Answers.** After `records: ... saved` at the very end, delete them from the page's store. Until then they are the only other copy.
 
-**The computer's answer,** before the search: a new `from-pc.json` in the exchange folder ([weekend-pc.md](weekend-pc.md)). Save it into `$RUN`, then `python3 -I "$C/for_pc.py" take "$RUN/from-pc.json" "$RUN/pc"`. A `left out:` line is a record that was not written: correct it and run that one command yourself. Read the file's `notes` too: nothing prints them.
+**The computer's answer,** before the search: a new `from-pc.json` in the exchange folder ([weekend-pc.md](weekend-pc.md)). Save it into `$RUN`, then `python3 -I "$C/for_pc.py" take "$RUN/from-pc.json" "$RUN/pc"`. Exit 1: the lines it refused are in `$RUN/pc/refused.md`; correct them, then `track.py batch` that file. Read the file's `notes` too: nothing prints them.
 
 **Search.** In place of LinkedIn and of the plain `collect.py`:
 1. `python3 -I "$C/read_pages.py" "$RUN"` writes `plan.tsv`, a line a page, and `ask.md`, how to read one.
@@ -55,6 +55,6 @@ Before the computer's day: `python3 -I "$C/for_pc.py" make "$RUN/pc"`, and its `
 
 Also after a run that broke off:
 1. A screening that did not reach exit 0: `rm -r "$RUN/screen"`. Its task files hold the person's facts, and this folder is kept. Its postings come again in the next run.
-2. SKILL.md, step 9: the pages, `run.py finish`, the dashboard once more.
+2. SKILL.md, steps 8 and 9: `run.py finish`, then the pages.
 3. `sh "$C/finish.sh"`. Only `records: ... saved` means that the run's work is kept. `STOP:` or `NOT SAVED:` goes to the top of the report, with the folder it names.
 4. Delete the recorded answers from the page's store. Then the report.

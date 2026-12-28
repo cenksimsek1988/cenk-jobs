@@ -1,10 +1,10 @@
 #!/bin/sh
-# Opens a run without the person's computer (references/cloud-run.md): copies the records of a shared folder to this
+# Opens a run without the person's computer (skills/daily-run/cloud.md): copies the records of a shared folder to this
 # machine and writes the settings every later shell call begins with. Prints the lines to use after it.
 # usage: sh start.sh <shared folder>        (WORK_DIR: where the copy goes, default /tmp/cenk-jobs-run)
 # The shared folder: records/ (a main folder), and what may be there: cloud.env (KEY=value lines that win over
-# job-search.env here), home/ (the cenk folder with the person's profile.json, read only), python-libs.tgz (lib/ and
-# model/ of the vector gate). Its scans/ gets one folder a run.
+# job-search.env here), home/ (the cenk folder with the person's profile.json, saved with the records),
+# python-libs.tgz (lib/ and model/ of the title gate). Its scans/ gets one folder a run.
 set -e
 [ -d "${1:?usage: sh start.sh <shared folder>}" ] || { echo "STOP: $1 is no folder"; exit 1; }
 CLOUD=$(cd "$1" && pwd)
@@ -44,6 +44,7 @@ fi
 [ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
 cp -r "$CLOUD/records" "$W/records"
 [ ! -d "$CLOUD/home" ] || cp -r "$CLOUD/home/." "$W/home/"
+[ ! -f "$W/home/profile.json" ] || sha256sum <"$W/home/profile.json" >"$W/profile.sha"
 "$PY" -I - "$P/scripts" "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" RECORDS_HOME= \
     "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
 import os
@@ -73,4 +74,4 @@ cd $W/records
 EOF
 echo "plugin: $(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$P/.claude-plugin/plugin.json") at $P"
 echo "ready. Every shell call begins with:  . $W/run.env"
-echo "run folder: $W/scans/$RUN; next: read $P/references/cloud-run.md"
+echo "run folder: $W/scans/$RUN; next: read $P/skills/daily-run/SKILL.md, then cloud.md beside it"

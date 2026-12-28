@@ -50,7 +50,7 @@ def test_an_unknown_job_status_key_or_reason_is_refused(home, cli, args):
 
 @pytest.mark.parametrize("bad", ["../J1", "con", "j1", "J 1"])
 def test_an_id_that_is_no_safe_file_name_is_refused(cli, bad):
-    cli("track.py", "add", bad, "Acme", "Engineer", "https://jobs.example.com/new", code=1)
+    cli("track.py", "add", "Acme", "Engineer", "https://jobs.example.com/new", f"id={bad}", code=1)
 
 
 def test_a_cut_jobs_file_is_one_line_naming_it(home, cli):

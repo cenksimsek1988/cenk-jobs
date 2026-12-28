@@ -10,7 +10,7 @@ collect.py --out <search file>              from the web; LinkedIn only from the
 The steps: the due searches, their pages, the postings, the filters (filters.py), the texts. Then one write: the jobs
 first, the searches' marks after, so a search counts as read only when its postings are kept. A search with a page that
 was not read whole stays due. The search file holds the postings that go on, for screen.py:
-{"cascade": true, "companies": [{"name", "jobs": [{"id", "title", "url", "location", "date", ...}]}]}.
+{"companies": [{"name", "jobs": [{"id", "title", "url", "location", "date", ...}]}]}.
 """
 
 import argparse
@@ -42,9 +42,7 @@ import web
 REFUSALS = 2  # refused calls in a row: the source is held until the person says otherwise
 ANSWER_DAYS = 30  # a waiting job's answers of the model stages are asked again after this
 MANY, SHARE = 50, 0.8  # a filter that takes more than this share of so many postings is looked at
-DROP_DAYS = 90  # drops.jsonl keeps a posting that became no job this long
-# The apply page of these is the employer's own: their posting pages are closed to a script.
-APPLY_NOTE = "apply on the employer's own careers page (this site's posting pages are blocked)"
+DROP_DAYS = 90
 
 
 @dataclasses.dataclass
@@ -191,7 +189,7 @@ def place_of(p):
 
 def search_file(rec, kept):
     """The postings that go on, by employer, as screen.py, employer.py and employer_lookup.py read them."""
-    pays, companies = places.pay_table(rec.env), collections.defaultdict(list)
+    companies = collections.defaultdict(list)
     fresh = (datetime.date.today() - datetime.timedelta(days=ANSWER_DAYS)).isoformat()
     for p in kept:
         answers = p.job.get("stage_answers") or {}
@@ -206,17 +204,13 @@ def search_file(rec, kept):
             "apply_url": own_page,
         }
         when_known = {
-            "apply_note": "" if own_page else APPLY_NOTE,
             "found_term": p.term,
             "ends": p.job.get("ends"),
             "place": "unclear" if p.unclear else "",
-            "person": p.found_by == filters.PERSON,
-            "pay": places.pay_for(pays, place_of(p)),
             "answers": answers if str(answers.get("date") or "") >= fresh else None,
-            **read_text.files(rec.env, p.id),
         }
         companies[p.job["employer"]].append(always | {k: v for k, v in when_known.items() if v})
-    return {"cascade": True, "companies": [{"name": name, "jobs": rows} for name, rows in companies.items()]}
+    return {"companies": [{"name": name, "jobs": rows} for name, rows in companies.items()]}
 
 
 def mark(rec, readings, held, found_n, cloud):

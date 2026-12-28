@@ -31,7 +31,7 @@ An employer's rule on AI (in its ad, form or careers page) is followed. Where it
 ## 3. The appliers
 
 1. `tabs_context_mcp` with `createIfEmpty` once, and keep one blank tab: a tab group ends with its last tab, and an applier must not make a new one.
-2. Start an applier a form, at most two at a time and never two on one site. Tell it: the brief's path, the full paths of the CV (`career.py cvs`) and the letter, the site's note in `../../references/sites/` if there is one, and, where the brief says `sending: ask first`, "the person said yes to <id>" only when they did.
+2. Start an applier a form, at most two at a time and never two on one site. Tell it: the brief's path, the site's note in `../../references/sites/` if there is one, and, where the brief says `sending: ask first`, "the person said yes to <id>" only when they did.
 3. Record each return before the next start:
 
 | It returned | Do |
@@ -39,7 +39,7 @@ An employer's rule on AI (in its ad, form or careers page) is followed. Where it
 | sent | `track.py sent <id> cv="<version>" letter=<file or none> "sent on <site>"`, then `read_text.py get <id>`: the ad is needed for the interview |
 | closed | `track.py end <id> posting-closed` |
 | applied before | `track.py end <id> repost <the earlier job>`; ask when you cannot tell which |
-| letter | write it from `career.py part letter`, by `../../prompts/letter-rules.md`, into `apply/bodies/<id>.txt`; print it; with `free_text` in `ASK_FIRST` the person reads it first |
+| letter | write it from `career.py part letter`, by the rules in `../../prompts/letter.md`, into `apply/bodies/<id>.txt`; print it; with `free_text` in `ASK_FIRST` the person reads it first |
 | a birth date, an address or a referee | only when `profilelib.py get cenk-jobs form_facts` names it: type it yourself in the held tab, from `profilelib.py get <key>`; else it is the person's |
 | pay band | more than 10% under the brief's figure: `track.py end <id> pay-band "<the band>"` |
 | a question nobody answered | `questions.py add fact "<question>" key=<name> job=<id>`; one only this form asks: `add job` |

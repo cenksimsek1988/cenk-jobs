@@ -607,7 +607,7 @@ def main(argv):
         said = {"add": ask, "record": record, "answer": answer, "note": note}[a.command](rec, a)
     print("\n".join(said))
     if said != ["no answers"]:
-        print("the pages show the records as they were: dashboard.py render")
+        print("the pages show the records as they were: dashboard.py render <folder>")
 
 
 if __name__ == "__main__":

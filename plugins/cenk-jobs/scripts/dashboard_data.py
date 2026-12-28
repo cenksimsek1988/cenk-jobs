@@ -370,7 +370,8 @@ def exclusions(rec):
             row = rows.setdefault(name, {"jobs": [], "left": False, "note": ""})
             row["jobs"].append(job["title"])
             row["left"] = row["left"] or left
-            row["note"] = row["note"] or outcome.get("reason") or job["note"].removeprefix("employer excluded: ")
+            said = outcome.get("reason") or job.get("note", "").removeprefix("employer excluded: ")
+            row["note"] = row["note"] or said
     out = [_exclusion(book, name, **row) for name, row in rows.items()]
     return sorted(out, key=lambda row: (row["how"] != "Withdrawn", row["employer"].lower()))
 

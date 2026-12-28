@@ -1,6 +1,5 @@
 """A run without the person's computer: the records copied out and back, one run at a time, nothing lost."""
 
-import hashlib
 import json
 import os
 import shutil
@@ -97,14 +96,6 @@ def test_a_folder_that_is_no_runs_is_left_alone(start, tmp_path):
     (tmp_path / "mine" / "a.txt").write_text("keep")
     start(code=1, work="mine")
     assert (tmp_path / "mine" / "a.txt").read_text() == "keep"
-
-
-def test_the_cloud_text_follows_the_coordinators_list():
-    """When "Each run" changes, cloud-run.md must be read against it; its mark says that this was done."""
-    steps = (PLUGIN / "skills" / "coordinate" / "SKILL.md").read_text(encoding="utf-8")
-    steps = steps.split("\n## Each run\n")[1].split("\n## ")[0]
-    mark = hashlib.sha256(steps.encode()).hexdigest()[:12]
-    assert f'Checked with "Each run": {mark}' in (PLUGIN / "references" / "cloud-run.md").read_text(encoding="utf-8")
 
 
 # --- what goes to the person's computer and comes back ---

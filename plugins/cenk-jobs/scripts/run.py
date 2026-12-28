@@ -8,7 +8,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check
-import dashboard
 import jobs
 import jsenv
 import model
@@ -75,22 +74,16 @@ def check_setup(env):
 
 
 def finish(env, result):
-    """close the run: ended jobs put away, the pages checked, its problems listed"""
+    """close the run: ended jobs put away, its problems listed"""
     with store.edit(env) as rec:
         moved = jobs.archive(rec)
         to_check = {i: job["employer"] for i, job in rec.jobs.items()
                     if any(t["text"] == model.FULL_CHECK for t in job.get("todo") or [])}  # fmt: skip
     print(f"{len(moved)} ended job(s) put away")
     for job_id, employer in to_check.items():
-        what, do = (
-            f"{job_id}: a hiring step with no full employer check",
-            f'screen.py start <folder> --check "{employer}"',
-        )
+        what = f"{job_id}: a hiring step with no full employer check"
+        do = f'screen.py start <folder> --check "{employer}"'
         runlog.note(env, "employer check", what, do, f"full {job_id}")
-    behind = dashboard.behind(env)
-    if behind:
-        do = "dashboard.py render <folder>, then publish what it names"
-        problem(env, "pages", f"behind the records: {', '.join(behind)}", do, "pages")
     held = runlog.rows(env)
     last = runlog.last_run(held)
     if last and last["result"] == "started":
@@ -100,7 +93,6 @@ def finish(env, result):
         print("no run was open: nothing to end")
     found = runlog.problems(held)
     print("\n".join([f"problems: {len(found) or 'none'}", *(f"- {runlog.problem(row)}" for row in found)]))
-    return 1 if behind else 0
 
 
 def log(env, step, result, note):

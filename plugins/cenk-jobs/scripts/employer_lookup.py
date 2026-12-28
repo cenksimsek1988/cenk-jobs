@@ -28,6 +28,7 @@ import employers
 import jsenv
 import model
 import names
+import read_text
 import store
 import web
 
@@ -185,14 +186,11 @@ def ties(book, item):
     return found
 
 
-def signs_of(company):
+def signs_of(env, company):
     """What a search file says of an employer beside its name: its postings' links and saved texts."""
     out = []
     for job in company.get("jobs") or []:
-        out += [str(job.get("url") or ""), str(job.get("apply_url") or "")]
-        if job.get("text_file") and os.path.isfile(job["text_file"]):
-            with open(job["text_file"], encoding="utf-8-sig") as f:
-                out.append(f.read())
+        out += [str(job.get("url") or ""), str(job.get("apply_url") or ""), read_text.saved(env, job["id"])]
     return "\n".join(out)
 
 
@@ -239,7 +237,7 @@ def main(argv):
     a = parser.parse_args(argv)
     env = jsenv.load(a.env, __file__)
     companies = (store.read_json(a.file) or {}).get("companies") or [] if a.file else []
-    signs = {name: a.site for name in a.names} | {c["name"]: signs_of(c) for c in companies}
+    signs = {name: a.site for name in a.names} | {c["name"]: signs_of(env, c) for c in companies}
     if not signs or a.site and len(signs) != 1:
         parser.error("give names or --file <search file>; --site goes with one name")
     cache_file = os.path.join(store.folder(env), "public-lookup.json")

@@ -88,6 +88,11 @@ def link_key(url):
     return host + parts.path.rstrip("/").lower() + ("?" + urllib.parse.urlencode(kept) if kept else "") + route
 
 
+def every_link(job):
+    """Every address a job is known by."""
+    return [u for u in (job.get("url"), job.get("apply_url"), *(job.get("other_urls") or [])) if u]
+
+
 def job_links(job):
     links = (job.get("apply_url"), (job.get("prep") or {}).get("apply_url"), job.get("url"))
     return [link for link in links if link]

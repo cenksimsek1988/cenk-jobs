@@ -45,7 +45,7 @@ Tricks for fields that resist:
 - Right before it, read the page once more: the right employer and role, the right CV by its file name, no ticked box that is not in the brief.
 - Click the form's own Submit once. Sent is only what the site confirms: read that text.
 - A click that the browser tool or a safety check refuses is the person's step. Do not look for another way to press it.
-- A site that mails a code on Submit: stop before Submit and say so.
+- A site that mails a code on Submit: stop before Submit and say so. With `EMAILED_CODES=on` in the brief you may go on: the session reads the code of the application just sent, from that site's own sender, in the connected mail. The code of a sign-in, a new account or a bank is always the person's.
 
 ## Return
 

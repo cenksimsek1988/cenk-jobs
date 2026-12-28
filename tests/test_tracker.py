@@ -12,10 +12,10 @@ def test_a_job_is_added_with_its_link_and_place(cli, job):
     cli(
         "track.py",
         "add",
-        "J20",
         "Cyberdyne",
         "Backend Engineer",
         "https://jobs.example.com/new",
+        "id=J20",
         "location=Rome, Italy",
     )
     assert (job("J20")["status"], job("J20")["location"]) == ("found", "Rome, Italy")
@@ -159,4 +159,11 @@ def test_the_queue_names_the_sign_in_a_prepared_form_needs(cli):
     cli("logins.py", "set", "Greenhouse", "needs-sign-in")
     assert "| Greenhouse: needs sign-in |" in next(
         line for line in cli("track.py", "queue").splitlines() if "| J6 |" in line
+    )
+
+
+def test_a_link_that_is_there_is_not_added_again_and_a_new_one_gets_an_id(cli):
+    assert "added P" in cli("track.py", "add", "Acme", "Engineer", "https://jobs.example.com/new-one")
+    assert "J1 has this link already" in cli(
+        "track.py", "add", "Acme", "Engineer", "https://jobs.example.com/J1", code=1
     )

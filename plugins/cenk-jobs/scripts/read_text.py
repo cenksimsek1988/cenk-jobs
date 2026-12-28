@@ -8,7 +8,7 @@ read_text.py take <folder>                the texts an agent read, <folder>/<job
 
 A page no script can read (LinkedIn, Himalayas, BambooHR, Zoho, Dover, or one that gave no text) is a line
 "chrome | <job id> | <link> | <file>": an agent reads it in the person's Chrome and writes the file, then `take` its
-folder. A Greenhouse posting's form is saved beside its text, <job id>.questions.json, for the fit check.
+folder.
 """
 
 import argparse
@@ -68,10 +68,6 @@ def file_of(env, job_id):
     return env.path("POSTINGS_DIR", f"{job_id}.md")
 
 
-def form_of(env, job_id):
-    return env.path("POSTINGS_DIR", f"{job_id}.questions.json")
-
-
 def saved(env, job_id):
     """The text kept of a posting, without its head lines; "" for none."""
     try:
@@ -109,7 +105,7 @@ def by_script(link):
 
 
 def fetch(link):
-    """(text, end day, form) of a posting's page: from the board's public API, else the page's own data for search
+    """(text, end day) of a posting's page: from the board's public API, else the page's own data for search
     engines, else its words. Gone when it is closed."""
     host, path = links.site(link), [part for part in urllib.parse.urlsplit(link).path.split("/") if part]
     try:
@@ -128,24 +124,24 @@ def from_board(host, path):
     if "greenhouse.io" in host and "jobs" in path[1:-1]:
         at = path.index("jobs", 1)
         board, number = path[at - 1], path[at + 1]
-        job = web.json_at(f"https://boards-api{eu}.greenhouse.io/v1/boards/{board}/jobs/{number}?questions=true")
-        return sources.greenhouse(job, "").text, "", form(job)
+        job = web.json_at(f"https://boards-api{eu}.greenhouse.io/v1/boards/{board}/jobs/{number}")
+        return sources.greenhouse(job, "").text, ""
     if "workable.com" in host and "j" in path[1:-1]:
         job = web.json_at(f"https://apply.workable.com/api/v3/accounts/{path[0]}/jobs/{path[path.index('j') + 1]}")
-        return sources.text_of(job.get("description"), job.get("requirements"), job.get("benefits")), "", None
+        return sources.text_of(job.get("description"), job.get("requirements"), job.get("benefits")), ""
     if len(path) < 2:
         return None
     if "lever.co" in host:
         job = web.json_at(f"https://api{eu}.lever.co/v0/postings/{path[0]}/{path[1]}")
-        return sources.lever(job, "").text, "", None
+        return sources.lever(job, "").text, ""
     if "ashbyhq.com" in host:  # it has no address for one posting
         listed = web.json_at(sources.ADDRESS["ashby"].format(board=path[0]))["jobs"]
         job = next((j for j in listed if j["id"] == path[1]), None)
-        return (sources.ashby(job, "").text if job else closed("not on the board")), "", None
+        return (sources.ashby(job, "").text if job else closed("not on the board")), ""
     if "smartrecruiters.com" in host:
         number = path[1].split("-")[0]
         job = web.json_at(f"https://api.smartrecruiters.com/v1/companies/{path[0]}/postings/{number}")
-        return sources.smartrecruiters(job, "").text, "", None
+        return sources.smartrecruiters(job, "").text, ""
     return None
 
 
@@ -160,7 +156,7 @@ def from_page(link):
         said = closed_words(text)
         if said:
             closed(f'its page says "{said}"')
-    return text, model.ends_value(data.get("validThrough")), None
+    return text, model.ends_value(data.get("validThrough"))
 
 
 def closed(why):
@@ -185,39 +181,6 @@ def closed_words(text):
     return ""
 
 
-def form(data):
-    """A Greenhouse posting's questions as the fit check answers them: {"open", "letter_field", "questions": [{question,
-    kind: fact|free_text|select, options}]}; None for no question. A cover letter field is no question."""
-    letter, asked = "no", []
-    for item in data.get("questions") or []:
-        fields = [f for f in item.get("fields") or [] if f.get("type") != "input_hidden"]
-        label = " ".join(str(item.get("label") or "").split())
-        if fields and is_letter(label, fields):
-            letter = "yes"
-        elif fields and label:
-            asked.append(question(label, fields))
-    return {"open": "yes", "letter_field": letter, "questions": asked} if asked else None
-
-
-def is_letter(label, fields):
-    if str(fields[0].get("name")).startswith("cover_letter"):
-        return True
-    takes_text = any(f.get("type") in ("input_file", "textarea") for f in fields)
-    return takes_text and bool(re.search(r"(?i)\bcover[ -]?letter\b", label))
-
-
-def question(label, fields):
-    first = fields[0]
-    options = []
-    if first.get("type") in ("multi_value_single_select", "multi_value_multi_select"):
-        kind, options = "select", [str(v["label"]) for v in first.get("values") or [] if v.get("label")]
-    else:
-        kind = "free_text" if first.get("type") == "textarea" else "fact"
-    if any(f.get("type") == "input_file" for f in fields) and not str(first.get("name")).startswith("resume"):
-        label += " (file upload)"
-    return {"question": label, "kind": kind, "options": options}
-
-
 # --- the commands ---
 
 
@@ -227,14 +190,12 @@ def read(env, job_id, job, over=False):
     prep = job.get("prep") or {}
     for link in dict.fromkeys(filter(by_script, (job.get("apply_url"), prep.get("apply_url"), job.get("url")))):
         try:
-            text, ends, asked = fetch(link)
+            text, ends = fetch(link)
         except Gone as fault:
             return f"closed: {fault}"
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as fault:
             print(f"{job_id}: {link[:80]} not read ({web.why(fault)})")
             continue
-        if asked:
-            store.write_file(form_of(env, job_id), store.to_text(asked))
         if save(env, job_id, job["employer"], job["title"], link, text, over):
             job["ends"] = job.get("ends") or ends or ends_in(text)
             return "saved"
@@ -279,15 +240,6 @@ def missing(env, file):
     rows = [job for company in found["companies"] for job in company["jobs"]]
     folder = os.path.join(os.path.dirname(os.path.abspath(file)), "texts")
     get(env, [row["id"] for row in rows], False, folder)
-    for row in rows:
-        row.update(files(env, row["id"]))
-    store.write_file(file, store.to_text(found))
-
-
-def files(env, job_id):
-    """The keys of a search file that name a posting's saved text and form."""
-    held = {"text_file": file_of(env, job_id), "questions_file": form_of(env, job_id)}
-    return {k: v.replace(os.sep, "/") for k, v in held.items() if os.path.isfile(v)}
 
 
 def take(env, folder):

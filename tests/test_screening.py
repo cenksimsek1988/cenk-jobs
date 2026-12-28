@@ -250,7 +250,7 @@ def test_an_answer_nobody_can_use_ends_no_job(home, cli, search, job, answer):
 
 def test_the_full_check_takes_the_newest_up_to_its_limit(home, cli, search, job):
     switch(home, MAX_NEW_PER_RUN="1")
-    cli("track.py", "add", "J9", "Hooli", "Java Developer", "https://jobs.example.com/J9", "posted=2026-12-01")
+    cli("track.py", "add", "Hooli", "Java Developer", "https://jobs.example.com/J9", "id=J9", "posted=2026-12-01")
     out = screening(home, cli, {}, *search("J1", "J9"))
     assert (job("J9")["status"], job("J1")["status"]) == ("pending", "found") and "1 posting(s) wait" in out
 
@@ -267,7 +267,7 @@ def test_a_posting_nobody_can_read_waits_then_asks_then_is_prepared(home, cli, s
 
 
 def test_a_link_the_person_sent_goes_straight_to_the_fit_check(home, cli, search):
-    cli("track.py", "add", "J9", "Hooli", "Chief Accountant", "https://jobs.example.com/J9", "found_by=person")
+    cli("track.py", "add", "Hooli", "Chief Accountant", "https://jobs.example.com/J9", "id=J9", "found_by=person")
     switch(home, AD_TRADE_STOP="on")
     cli("screen.py", "start", home / "run" / "screen", *search("J9"), code=3)
     assert (home / "run" / "screen" / "tasks" / "fit-1.md").exists()

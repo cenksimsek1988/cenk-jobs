@@ -70,7 +70,7 @@ def test_a_published_page_is_behind_once_the_records_change(home, cli):
 
 
 def test_a_posting_cannot_break_out_of_the_page(render, cli):
-    cli("track.py", "add", "J20", "Acme", "</script><script>alert(1)</script>", "https://jobs.example.com/x")
+    cli("track.py", "add", "Acme", "</script><script>alert(1)</script>", "https://jobs.example.com/x", "id=J20")
     cli("track.py", "sent", "J20", "cv=Backend", "letter=none", "sent")
     page = render()
     assert "alert(1)" in page and "<script>alert(1)" not in page

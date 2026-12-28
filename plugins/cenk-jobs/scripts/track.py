@@ -16,14 +16,16 @@ import employers
 import folders
 import jobs
 import jsenv
+import links
 import logins
 import model
+import posting
 import refit
 import store
 import views
 from privacy import no_pay
 
-PAGES_BEHIND = "the pages show the records as they were: dashboard.py render"
+PAGES_BEHIND = "the pages show the records as they were: dashboard.py render <folder>"
 
 
 def split(words, keys):
@@ -56,11 +58,16 @@ def add(rec, a):
         with open(a.file, encoding="utf-8-sig") as f:
             added, said = jobs.add_found(rec, json.load(f), os.path.basename(a.file))
         return [*said, f"added {len(added)} of {os.path.basename(a.file)}"]
-    if len(a.words) < 4:
-        sys.exit("track.py add <id> <employer> <title> <link> [key=value ...]")
-    pairs, _ = split(a.words[4:], jobs.FIELDS)
+    if len(a.words) < 3:
+        sys.exit("track.py add <employer> <title> <link> [id=] [key=value ...]")
+    employer, title, link, *more = a.words
+    same = [i for i, job in rec.all.items() if links.link_key(link) in map(links.link_key, links.every_link(job))]
+    if same:
+        sys.exit(f"{same[0]} has this link already: track.py show {same[0]}")
+    ids = [word[3:] for word in more if word.startswith("id=")]
+    pairs, _ = split([word for word in more if not word.startswith("id=")], jobs.FIELDS)
     given, said = jobs.fields(rec.env, pairs, happened=False)
-    return said + jobs.add(rec, *a.words[:4], given)
+    return said + jobs.add(rec, ids[0] if ids else posting.new_id(link, rec.all), employer, title, link, given)
 
 
 def change(rec, a):

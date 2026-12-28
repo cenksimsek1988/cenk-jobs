@@ -23,11 +23,3 @@ def test_the_checks_of_a_run_go_through(cli):
     cli("run.py", "start", "by-hand")
     said = cli("run.py", "checks")
     assert "setup check:" in said and "no answer for 14 days: 2" in said
-
-
-def test_the_end_of_a_run_names_the_pages_that_are_behind(home, cli):
-    env = home / "job-search.env"
-    link = "https://claude.ai/artifact/dashboard"
-    env.write_text(env.read_text(encoding="utf-8") + f"\nDASHBOARD_URL={link}\n", encoding="utf-8")
-    cli("run.py", "start", "by-hand")
-    assert "PROBLEM behind the records: dashboard" in cli("run.py", "finish", "ok", code=1)
