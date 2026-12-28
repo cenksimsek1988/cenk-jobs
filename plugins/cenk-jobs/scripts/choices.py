@@ -54,6 +54,8 @@ Keys (default first):
                                              private: no command shows it), goes to no model stage (adstops.py, 0.126.0)
     AD_CODE_STOP    off | on                 on: the same for an ad that asks programming languages, none of them
                                              one the person has used at work (the fit settings' work_languages)
+    AD_TRADE_STOP   off | on                 on: the same for an ad of another trade than software: its title names
+                                             one, or two of its must and duty lines (adstops.py, 0.127.0)
     ASK_FIRST       send,free_text           the steps that wait for the person (send, free_text, interview);
                                              empty: all alone. Without the key: free_text, and send when
                                              APPLY_MODE=review (what a folder from before 0.35.0 did)
@@ -113,6 +115,7 @@ KEYS = {
     "VECTOR_PROBE": (None, "5"),
     "AD_STOPS": (("off", "on"), "off"),
     "AD_CODE_STOP": (("off", "on"), "off"),
+    "AD_TRADE_STOP": (("off", "on"), "off"),
     "PLAN": (("pro", "max5", "max20", "max", "other", ""), ""),
 }
 SUGGEST = {"pro": {"APPLY": "list", "LETTERS": "never", "SEARCH_DAYS": "Mon"}, "max5": {}, "max20": {}, "max": {}, "other": {}}

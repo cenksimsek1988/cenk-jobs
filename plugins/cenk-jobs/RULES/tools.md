@@ -251,7 +251,7 @@ folder>/job-search.env"`.
   The vector gate in the same step (0.125.0): with `VECTOR_GATE=on` it marks `gate` and `gate_by` on a posting with a
   kept ad text whose lines are like ones the person lacked, never a link the person sent; dropped and recorded the
   same way, its note `(vector gate)`. Example: `left out by the vector gate (VECTOR_GATE=on): 5 of 40 new postings`.
-  The ad stops in the same step, before it (0.126.0): with `AD_STOPS=on` or `AD_CODE_STOP=on` a posting whose kept ad
+  The ad stops in the same step, before it (0.126.0): with one of its switches on a posting whose kept ad
   text meets a rule of `adstops.py` is marked and dropped the same way, its note `(ad stop)`. Example: `left out by
   the ad stops: 4 of 40 new postings (3 language, 1 pay)`.
 - `workflows/screen-and-prepare.js`: the Workflow that screens employers and prepares the cleared jobs; it never

@@ -84,7 +84,9 @@ week: not known yet."
    line in job-search.env; it is private and never asked for again or shown). `AD_CODE_STOP=off|on`, default off, a
    choice of its own: ads that ask programming languages, none of them used at work, so a wanted change of language
    is lost too. JavaScript and TypeScript alone stop none (0.126.1). Example: a Java
-   developer open to a first Go role -> `AD_STOPS=on`, `AD_CODE_STOP=off`.
+   developer open to a first Go role -> `AD_STOPS=on`, `AD_CODE_STOP=off`. `AD_TRADE_STOP=off|on` (0.127.0), default
+   off, only for a person who looks for software work alone: ads whose title, or two must and duty lines, name another
+   trade; an IT word in the title keeps one. Example: `Regional Sales Manager` out, `Accounting Platform Engineer` kept.
 7. Interview slots: Claude books them and keeps the calendar (about 50k to 80k W an invitation, estimated), or the
    person does and Claude records the date. `CALENDAR=auto|self`, default auto.
 8. Runs: weekdays, some days, weekly or by hand (`SEARCH_DAYS`, `SEARCH_TIME`, through `/cenk-jobs:schedule`).

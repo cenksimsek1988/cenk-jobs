@@ -339,7 +339,7 @@ def gate(env, st, postings):
 
 
 def ad_stops(env, st, postings):
-    """The ad stops (adstops.py, AD_STOPS or AD_CODE_STOP=on, 0.126.0), after the fitscore gate: each posting not
+    """The ad stops (adstops.py, one of its SWITCHES on, 0.126.0), after the fitscore gate: each posting not
     marked yet (a link the person sent and one that waits with its answers left out) whose kept text meets a rule
     gets gate, the why, and gate_by "ad stop"; the workflow and the sync treat it as the fitscore gate's. Returns the
     run report's line. Example: {"id": "P3", ..., "gate": "the pay it states is far under yours", "gate_by": "ad
@@ -601,7 +601,7 @@ def main():
         import vectors
         vector_gating = vectors.gate_on(env) and choices.value(env, "VECTOR_PROBE") is not None  # a bad value ends it
         import adstops
-        stopping = [adstops.on(env, key) for key in ("AD_STOPS", "AD_CODE_STOP")]  # both read: a bad value ends it
+        stopping = [adstops.on(env, key) for key in adstops.SWITCHES]  # each read: a bad value ends it
         if stopping[0]:
             adstops.least_pay(env)
         stopping = any(stopping)

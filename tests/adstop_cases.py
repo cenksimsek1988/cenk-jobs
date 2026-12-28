@@ -3,7 +3,7 @@ of gate_cases.py), no model; run by tests/run.sh.
 
     python -I tests/adstop_cases.py <scripts folder> <empty work folder> <case> [old|new]
 
-cases: value, rules, run.
+cases: value, rules, trade, run.
 """
 import json
 import os
@@ -28,9 +28,10 @@ def value():
     home = gc.home_of()
     out, before = gc.built(home)
     assert "ad stops" not in out, out
-    setting(home, AD_STOPS="off", AD_CODE_STOP="off", AD_PAY_MIN="much")
+    setting(home, AD_STOPS="off", AD_CODE_STOP="off", AD_TRADE_STOP="off", AD_PAY_MIN="much")
     assert gc.built(home)[1] == before, "the args differ with the stops off"
     for key, bad, said in (("AD_STOPS", "maybe", "is one of off, on"), ("AD_CODE_STOP", "maybe", "is one of off, on"),
+                           ("AD_TRADE_STOP", "maybe", "is one of off, on"),
                            ("AD_PAY_MIN", "43210", "as 40000 EUR"), ("AD_PAY_MIN", "43210 XYZ", "as 40000 EUR")):
         home = gc.home_of()
         setting(home, **dict({"AD_STOPS": "on"}, **{key: bad}))
@@ -94,6 +95,38 @@ def rules():
     assert not adstops.stop(env, fit, ad(go) + "\nSalary: \u20ac20,000 per year\n", "x")
 
 
+def trade():
+    """Another trade: a title, or two must and duty lines that name two; never on silence, an IT word in the title or
+    a plus."""
+    import adstops
+    import choices
+    import collect_postings as cp
+    home = gc.home_of()
+    setting(home, AD_TRADE_STOP="on")
+    env = env_of(home)
+    cp.ENV = env
+    plain = "Great with people"
+    fit = dict(choices.FIT_DEFAULTS, **FIT)
+    say = lambda text, title: (adstops.stop(env, fit, text, title) or ("",))[0]  # noqa: E731
+    for title, want in (("Senior Accountant", "trade"), ("Regional Sales Manager", "trade"),
+                        ("Civil Engineer", "trade"), ("Pharmacist - AI Training", "trade"), ("Media Buyer", "trade"),
+                        ("Accounting Platform Engineer", ""), ("Trading Systems Developer", ""),
+                        ("Staff Engineer, Underwriting", ""), ("Engineering Manager", ""), ("Sales Engineer", ""),
+                        ("Head of Data, Clinical Trials", ""), ("Team Lead", "")):
+        assert say(ad(plain, title=title), title) == want, (title, want)
+    both = ad("Experience with Google Ads", "Proven copywriting skills", title="Growth Lead")
+    assert say(both, "Growth Lead") == "trade"
+    assert say(both, "Growth Lead, Web Platform") == ""
+    assert say(ad("Experience with Google Ads", plain), "Growth Lead") == "", "one line is no sign"
+    assert say(ad("Google Ads and copywriting", plain), "Growth Lead") == "", "two words of one line are none either"
+    doing = ("# Lead\n\n## What you'll do\n\n- Run Facebook ads\n- Lead media buying\n\n"
+             "## Benefits\n\n- A nurse on call\n")
+    assert adstops.duties(doing) == ["Run Facebook ads", "Lead media buying"] and say(doing, "Lead") == "trade"
+    assert say(ad(plain, "Teamwork"), "Creative Lead") == "", "an ad that names no technology is kept"
+    setting(home, AD_TRADE_STOP="off")
+    assert not adstops.stop(env_of(home), FIT, both, "Senior Accountant")
+
+
 def run():
     """On a run: the marks with gate_by and the report's line; never the person's link nor a posting marked before."""
     import cascade
@@ -113,4 +146,4 @@ def run():
 
 if __name__ == "__main__":
     os.makedirs(oc.WORK, exist_ok=True)
-    {"value": value, "rules": rules, "run": run}[sys.argv[3]]()
+    {"value": value, "rules": rules, "trade": trade, "run": run}[sys.argv[3]]()

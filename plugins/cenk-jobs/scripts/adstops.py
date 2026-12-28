@@ -1,5 +1,5 @@
 """The ad stops (0.126.0): plain rules on a kept ad's text that only leave out, before the vector gate and the model
-stages. A library: workflow_args.py calls it with AD_STOPS=on or AD_CODE_STOP=on (choices.py, both default off).
+stages. A library: workflow_args.py calls it with one of SWITCHES on (choices.py, each default off).
 Each rule needs an explicit sentence; one that names nothing, or names it as a plus, never stops an ad:
 
   language  a spoken language the ad asks and the records do not list (collect_postings.language_asked_out)
@@ -10,6 +10,8 @@ Each rule needs an explicit sentence; one that names nothing, or names it as a p
             person has used at work (the fit settings' work_languages; off without them). JavaScript and TypeScript
             alone never stop an ad (WEB, 0.126.1): the web part beside a backend names them. It is its own switch
             because it is a choice: such an ad can be a wanted change of language
+  trade     AD_TRADE_STOP=on (0.127.0): the title, or two or more must and duty lines, name another trade than
+            software (TRADES). For a person who looks for software work only
 
 Example: "Expert-level Go required" in an ad that names no Java, for work_languages ["Java"] -> "asks Go, no work
 language of yours named"."""
@@ -21,6 +23,7 @@ import collect_postings as cp
 import fitparse
 import jsenv
 
+SWITCHES = ("AD_STOPS", "AD_CODE_STOP", "AD_TRADE_STOP")
 PAY_SHARE = 0.75  # 25 to 28 Dec 2026: at 0.90 one of 44 good ads was lost, at 0.75 none
 # Names that say a work language without its own name.
 KIN = {"Java": re.compile(r"(?i)(?<!\w)(jvm|kotlin|spring(?: ?boot)?|jakarta|j2ee|quarkus|micronaut)(?!\w)")}
@@ -49,6 +52,51 @@ PERIODS = [(re.compile(p, re.I), times) for p, times in (
 # A figure of something else: a budget, a fund raised, an allowance.
 NOT_PAY = re.compile(r"(?i)budget|bonus|stipend|allowance|equity|fund|raised|revenue|\barr\b|valuation|million|"
                      r"billion|\d\s?(?:m|bn)\b|benefit|learning|voucher|referral|equipment|customers|savings")
+
+# Another trade (0.127.0). A title with one of these words is a software or IT job, whatever else it says: kept.
+IT_WORDS = re.compile(
+    r"(?i)\b(software|develop(?:er|ers)|devops|devsecops|data(?:base)?|platforms?|back-?end|front-?end|full[- ]?stack|"
+    r"sre|cloud|firmware|embedded|web|machine learning|ml|ai|gen-?ai|llm|agentic|(?:cyber)?security|infosec|qa|"
+    r"automation|network|systems?|infrastructure|technical|tech|technology|cto|cio|digital|digiti[sz]ation|api|"
+    r"integrations?|applications?|analytics?|sap|erp|salesforce|scrum|agile|test(?:er|ing)?|reliability|linux|"
+    r"kubernetes|java|python|golang|\.net|c\+\+|php|ruby|node|react|blockchain|robotics|observability|computer|"
+    r"computing|games?|unreal|unity|microservices|sviluppat\w+|informatic\w+|yaz\u0131l\u0131m|bili\u015fim|"
+    r"\w*entwickler\w*|\w*entwicklung|desarrollador\w*|logiciel)\b|\bIT\b")
+# "AI Training" and the like in a title name a gig that pays any trade to label data, not an IT job.
+GIG = re.compile(r"(?i)\bAI[- ](?:training|trainer|tutor|project|data annotation)s?\b|\bplanning AI\b")
+ENGINEER = re.compile(r"(?i)\b(engineer\w*|ingegner\w*|ingenieur\w*|m\u00fchendis\w*)\b")
+# With "engineer" in the title only an engineering discipline is another trade: another word names the product's field.
+DISCIPLINES = """civil structural mechanical electrical chemical hvac plumbing piping mining drilling petroleum
+geotechnical blasting metallurg* satellite flight_dynamics aerospace cnc autocad solidworks revit gd&t sheet_metal
+injection_mold* clinical"""
+TRADES = """accountant bookkeep* auditor tax_payroll treasury underwrit* actuar* fundrais* donor*
+philanthrop* recruiter recruiting recruitment talent_acquisition human_resources paralegal lawyer attorney solicitor
+nurse nursing physician pharmacist dentist therapist veterinar* clinical* biolog* chemist* pharma* bioconjug* oncolog*
+antibod* toxicolog* materials_scientist metallurg* geolog* geotechnical blasting explosives_expert mining drilling
+petroleum civil_engineer* structural_engineer* mechanical_engineer* electrical_engineer* chemical_engineer* hvac
+plumbing piping machinist cnc cam_programmer toolpath* welding carpent* electrician construction_manager revit autocad
+solidworks bim gd&t sheet_metal injection_mold* affiliate media_buy* copywrit* seo ppc social_media brand_manager
+influencer* marketing_manager performance_marketing facebook_ads google_ads sales_manager sales_representative
+account_executive business_development partner*_development partner_manager partner_development m&a
+corporate_development merger* valuation real_estate trader traders trading_strategies teacher teaching tutor translator
+interpreter journalist photographer illustrator graphic_design* interior_design* ux_research* ui_design* ux_design*
+product_design* chef waiter barista cashier driver warehouse logistics_manager customer_success call_center_agent
+virtual_assistant executive_assistant receptionist flight_dynamics satellite_communications"""
+
+
+def words_of(text):
+    """One pattern of a word list: * is any ending, _ a space, a dash or a slash. Example: "media_buy*" finds "media
+    buying"."""
+    each = [re.escape(w).replace(r"\*", r"\w*").replace("_", r"[\s\-/]+").replace(r"\&", "&").replace("&", r"\s?&\s?")
+            for w in text.split()]
+    return re.compile(r"(?i)(?<![\w&])(?:" + "|".join(each) + r")(?![\w&])")
+
+
+TRADE, DISCIPLINE = words_of(TRADES), words_of(DISCIPLINES)
+DUTIES = re.compile(
+    r"(?i)^\W*(?:#+\s*)?(?:key |your |main |the )?(?:responsibilit|what you.?ll (?:do|be doing)|what you will do|"
+    r"duties|your role|tasks|the role|about the role|scope|day[- ]to[- ]day|a few examples of your)")
+HEADING = re.compile(r"^\s*(?:#+ .{2,80}|\*\*.{2,80}\*\*:?|[A-Z][^.!?]{2,60}:)\s*$")
 
 
 def amount(text, thousands):
@@ -122,6 +170,39 @@ def code_out(fit, text, title=""):
     return f"asks {', '.join(code_asked(asked[0], langs))}, no work language of yours named"
 
 
+def duties(text):
+    """The bullet lines under a heading of duties. Example: "## Your role", "- Run paid ads" -> ["Run paid ads"]."""
+    out, inside = [], False
+    for line in text.splitlines():
+        row = line.strip()
+        if DUTIES.match(row) and len(row) < 70:
+            inside = True
+        elif HEADING.match(line):
+            inside = False
+        elif inside and re.match(r"[-*\u2022]\s", row):
+            out.append(row.lstrip("-*\u2022 "))
+    return out
+
+
+def trade_out(text, title=""):
+    """An ad of another trade than software, on a positive sign only: the title names one, or two or more of the must
+    and duty lines do, each another one. An IT word in the title keeps the ad; an ad that names no technology is no
+    sign. Example: "Senior Accountant" -> out; "Accounting Platform Engineer" -> kept."""
+    name = GIG.sub(" ", title or "")
+    if IT_WORDS.search(name):
+        return ""
+    trades = DISCIPLINE if ENGINEER.search(name) else TRADE
+    found = trades.search(name)
+    if found:
+        return f"another trade: its title names {found.group(0)}"
+    named, lines = {}, set()
+    for row in [r["text"] for r in fitparse.parse(text, title) if r["place"] not in ("nice", "title")] + duties(text):
+        for word in trades.findall(row):
+            named.setdefault(re.sub(r"\W+", " ", jsenv.low(word))[:7], word)  # one trade, however it ends
+            lines.add(row)
+    return f"another trade: it asks for {', '.join(list(named.values())[:3])}" if len(named) > 1 < len(lines) else ""
+
+
 def stop(env, fit, text, title=""):
     """(rule, why) of the first rule that leaves the ad out, else None. fit: choices.fit_settings; the caller has set
     collect_postings.ENV."""
@@ -129,8 +210,12 @@ def stop(env, fit, text, title=""):
         for rule, why in (("language", cp.language_asked_out(text)), ("pay", pay_out(env, text))):
             if why:
                 return rule, why
-    why = code_out(fit, text, title) if on(env, "AD_CODE_STOP") else ""
-    return ("code", why) if why else None
+    for key, rule, out in (("AD_CODE_STOP", "code", lambda: code_out(fit, text, title)),
+                           ("AD_TRADE_STOP", "trade", lambda: trade_out(text, title))):
+        why = out() if on(env, key) else ""
+        if why:
+            return rule, why
+    return None
 
 
 def on(env, key):
