@@ -7,7 +7,6 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cascade  # noqa: E402
 import check  # noqa: E402
 import cli  # noqa: E402
 import dashboard  # noqa: E402
@@ -85,7 +84,7 @@ def finish(env, result):
         moved = jobs.archive(rec)
         for job_id, job in rec.jobs.items():
             if any(t["text"] == model.FULL_CHECK for t in job.get("todo") or []):
-                do = f'workflow_args.py --screen "{job["employer"]}" --out <dir>'
+                do = f'screen.py start <folder> --check "{job["employer"]}"'
                 runlog.note(env, "employer check", f"{job_id}: a hiring step with no full employer check", do, f"full {job_id}")
     print(f"{len(moved)} ended job(s) put away")
     behind = dashboard.behind(env)
@@ -94,7 +93,7 @@ def finish(env, result):
         problem(env, "pages", f"behind the records: {', '.join(behind)}", do, "pages")
     if open_since:
         runlog.append(env, {"step": "run", "result": result})
-        stages = cascade.run_line(env, open_since["time"])
+        stages = runlog.funnel(held)
         print("\n".join(line for line in (stages, f"run finished ({result})") if line))
     else:
         print("no run was open: nothing to end")

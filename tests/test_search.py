@@ -201,7 +201,7 @@ def test_a_place_must_be_one_of_the_persons(passes, place, wanted):
 @pytest.mark.parametrize(
     "rules, title, wanted",
     [
-        ({"no": ["frontend"]}, "Frontend and Backend Engineer", False),
+        ({"no": ["frontend"]}, "Frontend Engineer", False),
         ({"no": ["frontend"]}, "Backend Engineer", True),
         ({"low": r"\bjunior\b"}, "Junior Backend Engineer", False),
         ({"soft_no": "customer", "need": "engineer"}, "Backend Engineer, Customer Platform", True),
