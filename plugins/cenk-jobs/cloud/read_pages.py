@@ -90,12 +90,11 @@ def title_words(rows):
 
 
 def pages(row):
-    """[(key, address)] of one search row; the key's base is the collector's own file name."""
+    """[(key, address)] of one search row; the key's base (before ~) is the file the collector looks for."""
     source, board = row["source"], row.get("board", "")
     words = cp.terms(row.get("query")) or role_terms()
     if source == "remoterocketship":
-        base = f"{source}-{board}"
-        return [(base + ("" if n == 0 else f"-p{n + 1}"), url) for n, url in enumerate(cp.feed_urls(row, words))]
+        return [(cp.saved_page(url), url) for url in cp.feed_urls(row, words)]
     if source in cp.FEEDS:
         base = f"{source}-{board or 'feed'}"
         return [(f"{base}~{re.sub(r'[^a-z0-9]+', '-', jsenv.low(url))[-60:]}", url) for url in cp.feed_urls(row, words)]
@@ -201,7 +200,7 @@ def build(folder):
         groups.setdefault(key.split("~")[0], []).append(key)
     for base, parts in sorted(groups.items()):
         source = next(s for s in sorted([*cp.API, *cp.FEEDS], key=len, reverse=True) if base.startswith(s + "-"))
-        rows, states = [], []
+        rows, states, gone_page = [], [], False
         for key in parts:
             state, day, got = read_raw(os.path.join(folder, "raw", key + ".tsv"))
             if state == "ok" and re.fullmatch(r"\d{4}-\d\d-\d\d", day) and day < ago(14):
@@ -210,22 +209,22 @@ def build(folder):
             rows += got
             if state != "ok":
                 failed.append(f"{key} ({day})")
+                gone_page = bool(re.search(r"\b404\b", day))
             elif re.fullmatch(r"\d{4}-\d\d-\d\d", day) and day < ago(2):
                 old.append(f"{key} ({day})")
         total += len(rows)
         path = os.path.join(out, base)
-        for gone in (path + ".json", path + ".status"):
+        for gone in (path + ".json", path + ".status", path + ".partial"):
             if os.path.exists(gone):
                 os.remove(gone)
-        # One title page of a Remote Rocketship row that was not read is an empty page, else the collector would leave
-        # out the titles after it; none of them read: the search stays due. A feed's pages are one search: under two
-        # thirds of them read, it stays due too (what was read comes again with the next run).
-        page = re.escape(re.sub(r"-p\d+$", "", base)) + r"(-p\d+)?"
-        rest = [read_raw(os.path.join(folder, "raw", k + ".tsv"))[0] for k in keys
-                if source == "remoterocketship" and re.fullmatch(page, k)]
-        if "ok" not in states and "ok" not in rest or "~" in parts[0] and states.count("ok") * 3 < len(states) * 2:
-            open(path + ".status", "w").write("503")  # the collector says it was not read; the search stays due
+        # A page not read keeps every search it belongs to due: a title page of Remote Rocketship by its own status, a
+        # feed of several pages by its .partial mark, or whole when under two thirds of its pages were read.
+        if "ok" not in states or states.count("ok") * 3 < len(states) * 2:
+            code = "404" if gone_page and len(parts) == 1 else "503"
+            open(path + ".status", "w").write(code)
             continue
+        if states.count("ok") < len(states):
+            open(path + ".partial", "w").write(f"{len(states) - states.count('ok')} of {len(states)} pages not read")
         text = rocketship(rows) if source == "remoterocketship" else json.dumps(shape(source, rows))
         open(path + ".json", "w", encoding="utf-8").write(text)
     print(f"{total} postings of {len(keys) - len(failed)} pages; {len(failed)} pages not read")
@@ -258,10 +257,14 @@ def words(text):
 
 def sent(folder):
     import jobstore
+    import offers
     since = ago(180)
     env = jsenv.load(None)
-    held = {}
-    for j in jobstore.open(env).jobs("all"):
+    held, store, answered = {}, jobstore.open(env), offers.Offers(env).held
+    # The person's own link, and a job they said is another one or to apply to again, is never taken out.
+    own = {j["id"] for j in store.jobs("live") if j.get("id") and j.get("found_by") == "person"}
+    own |= {i for i, row in answered.items() if isinstance(row, dict) and (row.get("another") or row.get("again"))}
+    for j in store.jobs("all"):
         day = str(j.get("applied") or j.get("applied_at") or "")[:10]
         if day >= since:
             held.setdefault((words(j.get("company")), words(j.get("title"))), (j["id"], day))
@@ -271,7 +274,7 @@ def sent(folder):
     for company in data["companies"]:
         for job in list(company["jobs"]):
             twin = held.get((words(company["name"]), words(job["title"])))
-            if twin and twin[0] != job["id"]:
+            if twin and twin[0] != job["id"] and job["id"] not in own:
                 company["jobs"].remove(job)
                 out.append((job["id"], f"same employer and title as {twin[0]}, sent {twin[1]}"))
                 print(f"sent before: {company['name']}, {job['title']} ({twin[1]})")

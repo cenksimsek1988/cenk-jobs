@@ -946,14 +946,22 @@ def paced_fetch(source, url):
     return fetch(url)
 
 
+def saved_page(url):
+    """The name a page read elsewhere is saved under (cloud/read_pages.py), by its whole address, so two searches of
+    one country never share a file. Example: ".../country/italy/jobs/staff?techStack=java" ->
+    "remoterocketship-country-italy-jobs-staff-techstack-java"."""
+    path = re.sub(r"^https?://[^/]+/", "", url)
+    return "remoterocketship-" + re.sub(r"[^a-z0-9]+", "-", urllib.parse.unquote(path).lower()).strip("-")
+
+
 def rocketship_pages(row, words, from_dir=None):
     """Remote Rocketship: one page per title (with the row's stack). A page that answers 404 is that title's, never the
     row's: it is skipped with one line, and the row fails (searches.py fail) only when every page does. Seen 20 Nov:
     italy/jobs/staff?techStack=java answered 404. A title Remote Rocketship does not know gives the country's generic
-    list of every remote job (0.46.2): skipped like a 404, never read as that title's postings. With --from, the n-th
-    title reads the n-th saved page (remoterocketship-<board>.json, then -p2, -p3), and a page's .status file answers
-    with that code."""
-    out, missing, urls = [], 0, feed_urls(row, words)
+    list of every remote job (0.46.2): skipped like a 404, never read as that title's postings. With --from, a
+    title reads the page saved under its address (saved_page), else the n-th of remoterocketship-<board>.json, -p2,
+    -p3; a page's .status file answers with that code, and a page not read costs its own title only."""
+    out, missing, unread, urls = [], 0, None, feed_urls(row, words)
     base = os.path.join(from_dir, f"remoterocketship-{row.get('board', '')}") if from_dir else ""
     held = held_titles(row)  # 0.88.0: no page in two runs in a row: not fetched until the person answers
     for n, url in enumerate(urls):
@@ -961,7 +969,9 @@ def rocketship_pages(row, words, from_dir=None):
             continue
         try:
             if from_dir:
-                page = base + ("" if n == 0 else f"-p{n + 1}")
+                page = os.path.join(from_dir, saved_page(url))
+                if not any(os.path.isfile(page + end) for end in (".json", ".status")):
+                    page = base + ("" if n == 0 else f"-p{n + 1}")
                 code = saved_status(page)
                 if code:
                     raise Refused(code)
@@ -989,17 +999,28 @@ def rocketship_pages(row, words, from_dir=None):
                       f'(searches.py query {row.get("id")} "<the other titles>")')
                 NO_PAGE.setdefault(row.get("id"), []).append(words[n])
                 continue
+            if from_dir:
+                unread = unread or problem
+                continue
             if not out:
                 raise
             print(f"remoterocketship: {url} not read ({problem}); {len(out)} page(s) kept")
             PARTIAL[row.get("id")] = problem
             break
         except (OSError, ValueError) as problem:
+            if from_dir:
+                unread = unread or problem
+                continue
             if not out:
                 raise
             print(f"remoterocketship: {url} not read ({problem}); {len(out)} page(s) kept")
             PARTIAL[row.get("id")] = problem
             break
+    if unread is not None:
+        if not out:
+            raise unread
+        print(f"remoterocketship: search {row.get('id')}: a page not read ({unread}); {len(out)} page(s) kept")
+        PARTIAL[row.get("id")] = unread
     if urls and missing and missing == len([w for w in words if w not in held]):
         raise Refused(404)
     return out
@@ -1141,6 +1162,9 @@ def answers(row, from_dir, start, words=(), chrome=None):
                         out.append(fh.read())
             if not out:
                 raise OSError(f"no saved answer {pages[0]}")
+            if os.path.isfile(base + ".partial"):  # some of the feed's pages were not read: the row stays due
+                with open(base + ".partial", encoding="utf-8-sig") as fh:
+                    PARTIAL[row.get("id")] = OSError(fh.read().strip() or "some pages not read")
             return out
         return saved()
     if source in FEEDS:

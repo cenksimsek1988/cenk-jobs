@@ -79,6 +79,13 @@ def folder():
     write(shared, "records/notes/new.txt", "theirs\n")
     assert "STOP: the shared records changed" in inside('sh "$C/finish.sh"', 1)
     assert read(shared, "records", "notes", "new.txt") == "theirs\n" and len(os.listdir(os.path.join(shared, "scans"))) == 2
+    kept = [d for d in os.listdir(os.path.join(shared, "scans")) if "unsaved" in os.listdir(os.path.join(shared, "scans", d))]
+    assert read(shared, "scans", kept[0], "unsaved", "notes", "new.txt") == "mine\n"  # the run's own work is not lost
+    mark = os.path.join(shared, "scans", ".running")
+    write(shared, "scans/.running", "a run that broke off")
+    os.utime(mark, (1, 1))  # over 6 hours old: the next run starts
+    assert "ready" in call(start, env) and "started" in read(mark)
+    os.remove(mark)
     write(os.path.abspath(sys.argv[2]), "other/mine.txt", "keep")
     env["WORK_DIR"] = os.path.join(os.path.abspath(sys.argv[2]), "other")
     assert "is not a run's folder" in call(start, env, 1) and os.path.isfile(os.path.join(env["WORK_DIR"], "mine.txt"))
@@ -106,6 +113,21 @@ def pages():
     assert "umbrella/jobs/1" in read(run, "s.json") and "globex/jobs/1" not in read(run, "s.json"), out
     due = ok(home, "searches.py", "due")
     assert "globex" in due and "initech" in due and "umbrella" not in due, due
+    # Two searches of one country share no page, and one page not read keeps its search due and loses no other page.
+    for titles in ("backend engineer, tech lead", "java developer"):
+        ok(home, "searches.py", "add", f"Rocket {titles[:4]}", titles, "source=remoterocketship", "board=italy")
+    shutil.rmtree(run)
+    call([*tool, "plan", run], env)
+    keys = [x.split("\t")[1] for x in read(run, "plan.tsv").splitlines() if "\tremoterocketship" in x]
+    assert len(keys) == 3, keys
+    for n, key in enumerate(sorted(keys)):
+        write(run, f"raw/{key}.tsv", "#fail 503 busy\n" if key.endswith("tech-lead") else
+              f"#ok {DAY(0)}\nSenior Backend Engineer {n}\tAcme{n}\tItaly\t\tyes\t{DAY(1)}\thttps://acme{n}.example/jobs/1\n")
+    call([*tool, "build", run], env)
+    ok(home, "collect_postings.py", "--from", os.path.join(run, "answers"), "--out", os.path.join(run, "s.json"))
+    assert read(run, "s.json").count(".example/jobs/1") >= 2, read(run, "s.json")[:600]
+    due = ok(home, "searches.py", "due")
+    assert "Rocket back" in due and "Rocket java" not in due, due
 
 
 def flow():
@@ -158,13 +180,21 @@ def old():
     call([*tool, "track.py", "set", "R1", "skipped", "made up"], env)
     text = read(jobs)
     assert '"prep_hash": "0123456789ab"' in text and not os.path.exists(os.path.join(home, "apply", "prep", "R2.json"))
+    # A command that was killed: its stand-ins are written down, and the next call takes them back.
+    write(home, "stand-ins.json", json.dumps({"R2": "0123456789ab"}))
+    fake = (json.dumps({"version": 1, "id": "R2", "prep": {}}, indent=2) + "\n").encode()
+    write(home, "apply/prep/R2.json", fake.decode())
+    write(home, "apply/jobs.json", text.replace("0123456789ab", hashlib.sha256(fake).hexdigest()[:12]))
+    call([*tool, "--repair"], env)
+    assert read(jobs) == text and not os.path.exists(os.path.join(home, "apply", "prep", "R2.json"))
+    assert not os.path.exists(os.path.join(home, "stand-ins.json"))
     done = subprocess.run([*tool, "run.py", "finish", "x", "ok"], capture_output=True, text=True, env=env)
     assert done.returncode == 1 and "Never for run.py finish" in done.stderr
 
 
 def pc():
     """What the cloud left goes to the computer in one list and comes back once: a row once, its brief with no pay, the
-    LinkedIn addresses; the answer's lines and pages recorded, done rows out, a second or an older answer nothing; with
+    LinkedIn addresses; the answer's lines and pages recorded, done rows out, an answer to an older list too, a second one nothing; with
     RECORDS_HOME no script writes a record."""
     home, run = gc.home_of(), None
     run = os.path.join(home, "run", "pc")
@@ -189,9 +219,10 @@ def pc():
          "date": DAY(1), "text": "Title: Backend Engineer. Requirements: - Java"}]}
     answer = {"version": 1, "list": made["list"], "done": [key], "left": [{"id": other, "why": "signed out"}],
               "linkedin": [page], "lines": ['set R3 skipped "made up: the posting ended"']}
-    write(home, "from-pc.json", dict(answer, list="2026-01-01T00:00:00"))
+    late = call([*tool, "add", "site", "read last week"], env).split(":")[0]
+    write(home, "from-pc.json", {"version": 1, "list": "2026-01-01T00:00:00", "done": [late]})
     take = [*tool, "take", os.path.join(home, "from-pc.json"), run]
-    assert "nothing done" in call(take, env) and "2 wait" in call([*tool, "list"], env)
+    assert "1 done by the computer, 2 stay" in call(take, env) and "taken before" in call(take, env)
     write(home, "from-pc.json", answer)
     out = call(take, env)
     assert "applied 1" in out and "saved: " in out and "1 done by the computer, 1 stay" in out, out
