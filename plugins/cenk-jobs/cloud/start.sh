@@ -5,18 +5,26 @@
 # The shared folder: records/ (a main folder in the new layout); optional: cloud.env (KEY=value lines that win over
 # job-search.env here), home/ (the cenk folder: the person's profile.json, read only), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
 set -e
-CLOUD=${1:?usage: sh start.sh <shared folder>}
+[ -d "${1:?usage: sh start.sh <shared folder>}" ] || { echo "STOP: $1 is no folder"; exit 1; }
+CLOUD=$(cd "$1" && pwd)
 W=${WORK_DIR:-/tmp/cenk-jobs-run}
 C=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$C")
 [ -f "$CLOUD/records/job-search.env" ] || { echo "STOP: $CLOUD/records is not here"; exit 1; }
-if [ -f "$CLOUD/scans/.running" ]; then
-    echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). Over 6 hours old: delete that file and start again."; exit 1
-fi
+case "$CLOUD$W$P" in *[!A-Za-z0-9/._-]*) echo "STOP: a folder's name holds a space or a sign: $CLOUD, $W, $P"; exit 1 ;; esac
 if [ -e "$W" ] && [ ! -f "$W/run.env" ]; then echo "STOP: $W is not a run's folder: name another as WORK_DIR"; exit 1; fi
+mkdir -p "$CLOUD/scans"
+find "$CLOUD/scans" -maxdepth 1 -name .running -mmin +360 -exec rm -f {} +  # a run that broke off
+# noclobber: of two starts at once only one makes the mark.
+if ! (set -C; echo "started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running") 2>/dev/null; then
+    echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). It counts as broken off after 6 hours."; exit 1
+fi
+trap '[ "$?" = 0 ] || rm -f "$CLOUD/scans/.running"' EXIT
 rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
 B=${CENK_BASE:-}
 if [ ! -f "$B/lib/profile.py" ]; then
-    git clone -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$W/cenk-base" 2>/dev/null || true
+    # One known commit: a change of cenk-base reaches a run only when this line is moved.
+    git init -q "$W/cenk-base" && git -C "$W/cenk-base" fetch -q --depth 1 https://github.com/cenksimsek1988/cenk-base \
+        a0140ca833a31fe99152876f235c116cedd7a214 2>/dev/null && git -C "$W/cenk-base" checkout -q FETCH_HEAD || true
     B=$W/cenk-base
 fi
 [ -f "$B/lib/profile.py" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
@@ -50,10 +58,10 @@ PY
 [ -d "$W/model" ] && [ -x "$W/venv/bin/python" ] || sed -i.bak 's/^VECTOR_GATE=.*/VECTOR_GATE=off/' "$W/records/job-search.env"
 rm -f "$W/records/job-search.env.bak"
 (cd "$W/records" && find . -type f ! -name '*.lock' ! -name job-search.env -exec sha256sum {} + | sort -k2) >"$W/before.sha"
-Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null || true); Z=${Z:-${TZ:-UTC}}
+Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null | tr -d '\r' || true); Z=${Z:-${TZ:-UTC}}
 DAY=$(TZ=$Z date +%F); RUN=$DAY; n=2
 while [ -d "$CLOUD/scans/$RUN" ]; do RUN=$DAY-$n; n=$((n + 1)); done
-mkdir -p "$CLOUD/scans" "$W/scans/$RUN"
+mkdir -p "$W/scans/$RUN"
 echo "$RUN started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running"
 cat >"$W/run.env" <<EOF
 export TZ=$Z CENK_BASE=$B CENK_HOME=$W/home JOB_SEARCH_ENV=$W/records/job-search.env
