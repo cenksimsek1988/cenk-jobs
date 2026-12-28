@@ -21,7 +21,7 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     --calendar: Google Calendar's list_events answer for today to 60 days ahead (export_dashboard.py reads the same
     file): its job-search events (the calendar colour, the prefix, a "[job-search: <id>]" tag, or an id a job's step
     records, tagged with that job here: 0.101.0) are kept beside the tracker as dashboard-calendar.json and
-    shown under Active; a render without it shows the kept ones.
+    shown under Next up; a render without it shows the kept ones.
     --now: the time the page is worked out for (default: now). Example: --now 2026-12-12T19:00.
 python -I pages.py published <out dir> <page> ... [url=<link>]
     records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, and

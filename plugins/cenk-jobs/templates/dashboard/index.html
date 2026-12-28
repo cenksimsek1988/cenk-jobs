@@ -1,132 +1,294 @@
 <style>
-/* One column, phone first: every text wraps, only the status filters scroll, inside their own strip. */
-#dash-root .ja { font-family: var(--font-anthropic-sans); font-size: 1rem; line-height: 1.4; max-width: 760px;
-  margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; overflow-wrap: anywhere; }
+/* Phone first, one column of cards. Colours are the frame's tokens; a tone (.t-pos ...) sets the three a part uses:
+   --t the solid, --tint its card, --ink its text. Every text wraps; only the filter strip scrolls, inside itself. */
+#dash-root .ja { font-family: var(--font-anthropic-sans); font-size: 1rem; line-height: 1.4; max-width: 720px;
+  margin: 0 auto; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
 #dash-root [hidden] { display: none !important; }
-#dash-root h1 { font-size: 1.25rem; font-weight: 600; margin: 0; }
-#dash-root h2 { font-size: 1.125rem; font-weight: 600; margin: 0 0 4px; }
-#dash-root h3 { font-size: 0.875rem; font-weight: 600; margin: 20px 0 4px; }
+#dash-root h1 { font-size: 1.375rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+#dash-root h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+#dash-root h3 { font-size: 0.875rem; font-weight: 600; margin: 16px 0 8px; }
 #dash-root p { margin: 4px 0; }
 #dash-root a { color: inherit; }
+#dash-root button { font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0;
+  margin: 0; cursor: pointer; }
+#dash-root svg { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.5;
+  stroke-linecap: round; stroke-linejoin: round; }
 #dash-root .ja-quiet { color: var(--color-fg-muted); font-size: 0.875rem; }
-#dash-root .ja-n { color: var(--color-fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+#dash-root .ja-n { font-variant-numeric: tabular-nums; }
 #dash-root .ja-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   white-space: nowrap; }
+#dash-root .t-pos { --t: var(--color-pos); --tint: var(--color-pos-tint); --ink: var(--color-pos-ink); }
+#dash-root .t-neg { --t: var(--color-neg); --tint: var(--color-neg-tint); --ink: var(--color-neg-ink); }
+#dash-root .t-wait { --t: var(--color-wait); --tint: var(--color-wait-tint); --ink: var(--color-wait-ink); }
+#dash-root .t-go { --t: var(--color-go); --tint: var(--color-go-tint); --ink: var(--color-go-ink); }
+#dash-root .t-off { --t: var(--color-off); --tint: var(--color-off-tint); --ink: var(--color-off-ink); }
+#dash-root .t-warn { --t: var(--color-warn); --tint: var(--color-warn-tint); --ink: var(--color-warn-ink); }
+#dash-root .t-ask { --t: var(--color-accent); --tint: var(--color-accent-tint); --ink: var(--color-accent); }
+#dash-root :is(a, summary, button, input):focus-visible { outline: 3px solid var(--color-accent);
+  outline-offset: 2px; }
+
+/* The tabs stay at the top; the page runs under them. */
+#dash-root .ja-bar { position: sticky; top: 0; z-index: 5; margin: 8px -16px 8px; padding: 8px 16px;
+  background: var(--color-bg); }
+#dash-root .ja-tabs { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 14px;
+  background: var(--color-track); }
+#dash-root .ja-tab { box-sizing: border-box; flex: 1 1 auto; min-height: 44px; padding: 4px 6px; border-radius: 11px;
+  display: flex; justify-content: center; align-items: center; gap: 5px; white-space: nowrap; font-size: 0.875rem;
+  font-weight: 500; color: var(--color-fg-muted); }
+#dash-root .ja-tab[aria-selected="true"] { background: var(--color-panel); color: var(--color-accent);
+  font-weight: 600; box-shadow: var(--shadow); }
+#dash-root .ja-badge { box-sizing: border-box; min-width: 20px; padding: 0 5px; border-radius: 10px; font-weight: 700;
+  font-size: 0.75rem; line-height: 20px; text-align: center; background: var(--color-accent);
+  color: var(--color-on-accent); }
+#dash-root .ja-badge:empty { display: none; }
+
+#dash-root .ja-stack, #dash-root .ja-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#dash-root .ja-stack:empty { display: none; }
+#dash-root .ja-card { box-sizing: border-box; padding: 16px; border: 1px solid var(--color-border-line);
+  border-radius: 18px; background: var(--color-panel); box-shadow: var(--shadow); }
+#dash-root .ja-card.tint { background: var(--tint); border-color: transparent; box-shadow: none; }
+#dash-root .ja-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px;
+  flex-wrap: wrap; }
+#dash-root .ja-big { display: flex; align-items: baseline; gap: 10px; min-height: 56px; width: 100%; }
+#dash-root .ja-big b { font-size: 3rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
+
+#dash-root .ja-big.ja-go::after { margin-left: auto; align-self: center; }
+
+/* One whole in parts: a 28 px bar in a 44 px target; a part too small for its percent leaves it to the legend. */
+#dash-root .ja-split { display: flex; gap: 2px; margin: 4px 0; }
+#dash-root .ja-split > * { box-sizing: border-box; min-width: 6px; height: 44px; flex-basis: 0; flex-shrink: 1;
+  display: flex; }
+#dash-root .ja-split i { box-sizing: border-box; width: 100%; height: 28px; margin: auto 0; padding: 0 8px;
+  border-radius: 5px; background: var(--t); color: var(--color-on); font-style: normal; font-weight: 700;
+  font-size: 0.8125rem; line-height: 28px; white-space: nowrap; }
+#dash-root .ja-split i:empty { padding: 0; }
+#dash-root .ja-split > :first-child i { border-top-left-radius: 9px; border-bottom-left-radius: 9px; }
+#dash-root .ja-split > :last-child i { border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
+#dash-root .ja-split .none-wrap { flex-grow: 1; }
+#dash-root .ja-split .none { background: var(--color-track); }
+#dash-root .ja-legend > * { box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 0; display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 2.75rem 10px; align-items: center; column-gap: 10px;
+  border-top: 1px solid var(--color-border-line); }
+#dash-root .ja-legend > :first-child { border-top: 0; }
+#dash-root .ja-legend b { font-size: 1.125rem; font-weight: 700; text-align: right;
+  font-variant-numeric: tabular-nums; }
+#dash-root .ja-legend .pc { color: var(--color-fg-muted); font-size: 0.875rem; text-align: right;
+  font-variant-numeric: tabular-nums; }
+#dash-root .ja-dot { box-sizing: border-box; width: 24px; height: 24px; border-radius: 8px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 14px; background: var(--t); color: var(--color-on);
+  flex: none; }
+#dash-root .ja-go::after, #dash-root summary::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
+  border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+
+/* The three numbers of now. */
+#dash-root .ja-now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#dash-root .ja-now > * { box-sizing: border-box; min-height: 124px; padding: 12px 10px; border-radius: 18px;
+  background: var(--tint); display: flex; flex-direction: column; align-items: flex-start; }
+#dash-root .ja-now b { font-size: 2.125rem; line-height: 1.15; font-weight: 700; color: var(--ink);
+  letter-spacing: -0.02em; }
+#dash-root .ja-now .what { font-size: 0.875rem; font-weight: 600; line-height: 1.25; }
+#dash-root .ja-now .more { margin-top: 4px; font-size: 0.75rem; line-height: 1.3; color: var(--ink); }
+
+/* What comes next: the day as a leaf of a calendar, then what. */
+#dash-root .ja-next { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 14px; }
+#dash-root .ja-leaf { box-sizing: border-box; align-self: start; padding: 6px 0; border-radius: 12px;
+  background: var(--t); color: var(--color-on); text-align: center; font-size: 0.75rem; font-weight: 600;
+  line-height: 1.25; }
+#dash-root .ja-leaf b { display: block; font-size: 1.5rem; line-height: 1.15; font-weight: 700; }
+#dash-root .ja-next .who { font-size: 1.125rem; font-weight: 700; line-height: 1.3; }
+#dash-root .ja-nexts { margin-top: 12px; }
+#dash-root .ja-next + .ja-next { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border-line); }
+#dash-root .ja-soft-leaf { background: var(--tint); color: var(--ink); }
+
+/* Applications per week: 8 columns on one line, the total on each. */
+#dash-root .ja-cols { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 8px; }
+#dash-root .ja-col { display: flex; flex-direction: column; min-height: 44px; padding: 4px 0; border-radius: 10px; }
+#dash-root .ja-col[aria-pressed="true"] { background: var(--color-track); }
+#dash-root .ja-col .plot { height: 160px; display: flex; flex-direction: column; justify-content: flex-end;
+  align-items: center; border-bottom: 1px solid var(--color-edge); }
+#dash-root .ja-col .n { font-size: 0.8125rem; font-weight: 700; line-height: 1.5; }
+#dash-root .ja-col .plot i { width: 22px; max-width: 80%; background: var(--t); margin-top: 2px; }
+#dash-root .ja-col .plot .n + i { margin-top: 0; border-radius: 4px 4px 0 0; }
+#dash-root .ja-col .day { text-align: center; font-size: 0.75rem; line-height: 1.3; color: var(--color-fg-muted);
+  padding-top: 4px; min-height: 2.6em; }
+#dash-root .ja-col .mon { display: block; }
+#dash-root .ja-week { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--color-track); }
+#dash-root .ja-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 0.875rem; }
+#dash-root .ja-keys > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#dash-root .ja-keys .ja-dot { width: 18px; height: 18px; border-radius: 6px; font-size: 11px; }
+
+/* For you: the questions in one card of the accent, a card a task. */
+#dash-root .ja-asks { display: flex; align-items: center; gap: 10px; }
+#dash-root .ja-ask { padding: 12px 0; }
+#dash-root .ja-ask .ja-quiet { color: var(--color-fg); }
+#dash-root .t-ask .ja-list > li { border-color: var(--color-edge); }
+#dash-root .ja-ask a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; }
+#dash-root .ja-far { display: inline-flex; align-items: center; min-height: 44px; }
+#dash-root .ja-task { padding: 14px 0; }
+#dash-root .ja-task .ja-what { margin-top: 8px; }
+
+/* Buttons, pills, filters. */
+#dash-root .ja-btn { box-sizing: border-box; min-height: 44px; padding: 8px 16px; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 0.9375rem;
+  font-weight: 600; text-decoration: none; text-align: center; border: 1px solid var(--color-edge);
+  background: var(--color-panel); color: var(--color-fg); }
+#dash-root .ja-btn.main { background: var(--color-accent); border-color: var(--color-accent);
+  color: var(--color-on-accent); }
+#dash-root .ja-btn.wide { width: 100%; }
+#dash-root .ja-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#dash-root .ja-acts:empty { display: none; }
+#dash-root .ja-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px;
+  border-radius: 10px; background: var(--tint); color: var(--ink); font-size: 0.8125rem; font-weight: 600;
+  line-height: 1.45; white-space: nowrap; }
+#dash-root .ja-pills { display: flex !important; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#dash-root .ja-strip { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 6px 16px;
+  scrollbar-width: none; }
+#dash-root .ja-strip::-webkit-scrollbar { display: none; }
+#dash-root .ja-chip { box-sizing: border-box; flex: none; min-height: 44px; padding: 6px 12px; border-radius: 22px;
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 0.875rem; font-weight: 500;
+  background: var(--color-panel); border: 1px solid var(--color-edge); }
+#dash-root .ja-chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--t); }
+#dash-root .ja-chip:not([class*="t-"])::before { display: none; }
+#dash-root .ja-chip[aria-pressed="true"] { background: var(--color-fg); border-color: var(--color-fg);
+  color: var(--color-bg); }
+#dash-root .ja-chip[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--color-bg); }
+#dash-root .ja-only { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 6px 14px;
+  border-radius: 14px; display: inline-flex; align-items: center; gap: 10px; font-size: 0.875rem; font-weight: 600;
+  background: var(--color-accent-tint); color: var(--color-accent); }
+#dash-root .ja-search { font: inherit; box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--color-edge); border-radius: 14px; background: var(--color-panel); color: var(--color-fg); }
+
+/* Rows: a card each in Applications, lines inside a card elsewhere. */
 #dash-root .ja-list { list-style: none; margin: 0; padding: 0; }
 #dash-root .ja-list > li { border-top: 1px solid var(--color-border-line); }
-/* A row: its text, then a mark that says what a tap does (right: it opens a page; down: it unfolds; none: neither). */
-#dash-root .ja-row, #dash-root summary { box-sizing: border-box; min-height: 44px; padding: 10px 0; display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px; column-gap: 12px; align-items: center; text-decoration: none; }
+#dash-root .ja-list > li:first-child { border-top: 0; }
+#dash-root .ja-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
+  grid-template-columns: minmax(0, 1fr); }
+#dash-root .ja-rows > li { border: 1px solid var(--color-border-line); border-radius: 16px;
+  background: var(--color-panel); box-shadow: var(--shadow); padding: 0 14px; }
+#dash-root .ja-rows > .ja-none { padding: 14px; }
+#dash-root .ja-row, #dash-root summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; display: grid;
+  grid-template-columns: minmax(0, 1fr) 12px; column-gap: 12px; align-items: center; text-decoration: none; }
+#dash-root a.ja-row::after { content: ""; box-sizing: border-box; width: 8px; height: 8px;
+  border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 #dash-root summary { cursor: pointer; list-style: none; }
 #dash-root summary::-webkit-details-marker { display: none; }
-#dash-root summary::after, #dash-root a.ja-row::after { content: ""; width: 7px; height: 7px; justify-self: center;
-  border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-#dash-root a.ja-row::after { transform: rotate(-45deg); }
+#dash-root summary::after { transform: rotate(45deg); }
 #dash-root details[open] > summary::after { transform: rotate(-135deg); }
 #dash-root .ja-main { min-width: 0; }
 #dash-root .ja-main > span { display: block; }
-#dash-root .ja-what { font-weight: 500; }
+#dash-root .ja-what { font-weight: 600; }
 #dash-root .ja-sub { color: var(--color-fg-muted); font-size: 0.875rem; }
-#dash-root .ja-top { display: flex !important; justify-content: space-between; align-items: baseline;
-  gap: 12px; }
+#dash-root .ja-top { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px; }
 #dash-root .ja-top > :first-child { min-width: 0; }
 #dash-root .ja-top > .ja-sub { flex: none; white-space: nowrap; }
-#dash-root .ja-open { padding: 0 0 16px 12px; }
-#dash-root .ja-fold { border-top: 1px solid var(--color-border-line); }
-#dash-root .ja-fold > summary { font-weight: 500; }
-#dash-root .ja-soft > summary { color: var(--color-fg-muted); font-size: 0.875rem; }
-/* A status: its shape, then its word; the colour only repeats them. */
-#dash-root .ja-mark::before { content: ""; box-sizing: border-box; display: inline-block; width: 10px; height: 10px;
-  margin-right: 6px; border: 2px solid currentColor; border-radius: 50%; }
-#dash-root .ja-mark.full::before { background: currentColor; }
-#dash-root .ja-mark.half::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
-#dash-root .ja-mark.dots::before { border-style: dotted; }
-#dash-root .ja-mark.box::before { border-radius: 0; }
-#dash-root .ja-mark.bar::before { height: 0; border-width: 2px 0 0; border-radius: 0; vertical-align: 3px; }
-#dash-root .ja-mark.ok::before { color: var(--color-ok); }
-#dash-root .ja-mark.warn::before { color: var(--color-warn); }
-#dash-root .ja-mark.bad::before { color: var(--color-bad); }
-#dash-root .ja-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px; margin: 4px -4px; }
-#dash-root .ja-btn { font: inherit; font-size: 0.875rem; box-sizing: border-box; min-height: 44px; padding: 8px 14px;
-  border: 1px solid var(--color-fg-muted); border-radius: 22px; background: var(--color-bg); color: var(--color-fg);
-  cursor: pointer; }
-#dash-root .ja-strip .ja-btn { flex: none; white-space: nowrap; }
-#dash-root .ja-btn[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
-#dash-root .ja-btn[aria-pressed="true"] .ja-n { color: inherit; }
-#dash-root .ja-search { font: inherit; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px;
-  margin: 4px 0; border: 1px solid var(--color-fg-muted); border-radius: var(--cds-radius);
-  background: var(--color-bg); color: var(--color-fg); }
-#dash-root :is(a, summary, .ja-btn, .ja-search):focus-visible { outline: 2px solid var(--color-fg);
-  outline-offset: 2px; }
-#dash-root .ja-facts { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 4px 12px; margin: 0;
-  font-size: 0.875rem; }
+#dash-root .ja-open { padding: 0 0 16px; }
+#dash-root .ja-fold { padding: 0 16px; scroll-margin-top: 76px; }
+#dash-root #next-up { scroll-margin-top: 76px; }
+#dash-root .ja-fold > summary { grid-template-columns: 36px minmax(0, 1fr) auto 12px; min-height: 68px; }
+#dash-root .ja-ico { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center;
+  justify-content: center; font-size: 18px; background: var(--tint); color: var(--ink); }
+#dash-root .ja-fold > summary .ja-n { font-size: 1.125rem; font-weight: 700; }
+#dash-root .ja-facts { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 6px 12px; margin: 0;
+  padding-top: 12px; border-top: 1px solid var(--color-border-line); font-size: 0.875rem; }
 #dash-root .ja-facts dt { color: var(--color-fg-muted); }
 #dash-root .ja-facts dd { margin: 0; }
-#dash-root .ja-facts a, #dash-root .ja-link { display: inline-flex; align-items: center; min-height: 44px; }
-#dash-root .ja-steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.875rem; }
-#dash-root .ja-steps > li { padding: 6px 0; }
+#dash-root .ja-facts a { display: inline-flex; align-items: center; min-height: 44px; }
+#dash-root .ja-steps { list-style: none; margin: 10px 0 0; padding: 0 0 0 12px; font-size: 0.875rem;
+  border-left: 2px solid var(--color-border-line); }
+#dash-root .ja-steps > li { padding: 5px 0; }
 #dash-root .ja-steps li > span { display: block; }
-#dash-root .ja-problems ul { margin: 4px 0; padding-left: 1.2em; font-size: 0.875rem; }
+#dash-root .ja-problems { margin: 4px 0; padding-left: 1.2em; font-size: 0.875rem; }
 #dash-root .ja-problems li { margin-top: 4px; }
 #dash-root .ja-fix { color: var(--color-fg-muted); }
+#dash-root .ja-empty { text-align: center; padding: 32px 20px; }
+#dash-root .ja-empty .ja-ico { width: 52px; height: 52px; border-radius: 16px; font-size: 26px; margin-bottom: 8px; }
+@media (max-width: 345px) { #dash-root .ja-tab { font-size: 0.8125rem; padding: 4px 3px; } }
+@media (hover: hover) {
+  #dash-root :is(.ja-split > button, .ja-now > button, .ja-btn, .ja-chip, .ja-only):hover { filter: brightness(0.95); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #dash-root :is(.ja-tab, .ja-chip, .ja-col) { transition: background-color 0.15s; }
+}
+@media (forced-colors: active) {
+  #dash-root :is(.ja-split i, .ja-col .plot i, .ja-dot, .ja-chip::before, .ja-badge) { forced-color-adjust: none; }
+  #dash-root .ja-tab[aria-selected="true"] { outline: 2px solid; }
+}
 </style>
 
 <div class="ja">
-  <header>
+  <header id="ja-top">
     <h1>Job applications</h1>
     <p class="ja-quiet" data-draw="h-when">—</p>
-    <div data-draw="h-run"></div>
   </header>
 
-  <section id="do-now" aria-labelledby="t-do-now">
-    <h2 id="t-do-now">Needs you <span class="ja-n" data-draw="n-do"></span></h2>
-    <ul class="ja-list" data-draw="do-rows"></ul>
-    <div data-draw="do-more"></div>
-    <div data-draw="do-claude"></div>
-    <p data-draw="h-questions"></p>
+  <div class="ja-bar">
+    <div class="ja-tabs" role="tablist" aria-label="Parts of the page">
+      <button type="button" class="ja-tab" role="tab" id="tab-overview" aria-controls="overview"
+        aria-selected="true">Overview</button>
+      <button type="button" class="ja-tab" role="tab" id="tab-for-you" aria-controls="for-you" aria-selected="false"
+        tabindex="-1">For you <span class="ja-badge ja-n" data-draw="n-you"></span></button>
+      <button type="button" class="ja-tab" role="tab" id="tab-applications" aria-controls="applications"
+        aria-selected="false" tabindex="-1">Applications</button>
+      <button type="button" class="ja-tab" role="tab" id="tab-more" aria-controls="more" aria-selected="false"
+        tabindex="-1">More</button>
+    </div>
+  </div>
+
+  <section class="ja-panel" id="overview" role="tabpanel" aria-labelledby="tab-overview">
+    <div class="ja-card" data-draw="o-week"></div>
+    <div class="ja-now" data-draw="o-now"></div>
+    <div class="ja-card" data-draw="o-next" id="next-up"></div>
+    <div class="ja-card" data-draw="o-weeks"></div>
+    <div class="ja-card" data-draw="o-all"></div>
   </section>
 
-  <section id="active" aria-labelledby="t-active">
-    <h2 id="t-active">Active <span class="ja-n" data-draw="n-active"></span></h2>
-    <ul class="ja-list" data-draw="active-rows"></ul>
-    <div data-draw="held-rows"></div>
+  <section class="ja-panel" id="for-you" role="tabpanel" aria-labelledby="tab-for-you" hidden>
+    <div class="ja-stack" data-draw="y-questions"></div>
+    <div class="ja-stack" data-draw="y-tasks"></div>
   </section>
 
-  <section id="applications" aria-labelledby="t-applications">
-    <h2 id="t-applications">Applications</h2>
+  <section class="ja-panel" id="applications" role="tabpanel" aria-labelledby="tab-applications" hidden>
     <input type="search" class="ja-search" data-search="q" placeholder="Search company, role or city"
       aria-label="Search applications" autocomplete="off">
+    <div class="ja-stack" data-draw="app-only"></div>
     <div class="ja-strip" role="group" aria-label="Applications by status" data-draw="app-filters"></div>
     <p class="ja-quiet" role="status" data-draw="app-count"></p>
-    <ul class="ja-list" data-draw="app-rows"></ul>
+    <ul class="ja-rows" data-draw="app-rows"></ul>
     <div data-draw="app-more"></div>
   </section>
 
-  <section id="more" aria-labelledby="t-more">
-    <h2 id="t-more">More</h2>
-    <details class="ja-fold" id="logins">
-      <summary><span>Logins <span class="ja-n" data-draw="n-logins"></span></span></summary>
+  <section class="ja-panel" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>
+    <details class="ja-card ja-fold" id="logins">
+      <summary data-draw="s-logins"></summary>
       <div class="ja-open" data-draw="login-rows"></div>
     </details>
-    <details class="ja-fold" id="excluded">
-      <summary><span>Excluded employers <span class="ja-n" data-draw="n-excluded"></span></span></summary>
+    <details class="ja-card ja-fold" id="excluded">
+      <summary data-draw="s-excluded"></summary>
       <div class="ja-open">
-        <p class="ja-quiet">You don't apply to these, by your decision or your rules. To change one, tell Claude.</p>
+        <p class="ja-quiet">By your decision or your rules. To change one, tell Claude.</p>
         <input type="search" class="ja-search" data-search="xq" placeholder="Search employer or reason"
           aria-label="Search excluded employers" autocomplete="off">
         <p class="ja-quiet" role="status" data-draw="excl-count"></p>
         <ul class="ja-list" data-draw="excl-rows"></ul>
       </div>
     </details>
-    <details class="ja-fold" id="steps">
-      <summary><span>All hiring steps <span class="ja-n" data-draw="n-steps"></span></span></summary>
+    <details class="ja-card ja-fold" id="steps">
+      <summary data-draw="s-steps"></summary>
       <div class="ja-open" data-draw="step-rows"></div>
     </details>
-    <details class="ja-fold" id="sessions" data-draw="sessions-fold" hidden>
-      <summary><span>Sessions <span class="ja-n" data-draw="n-sessions"></span></span></summary>
+    <details class="ja-card ja-fold" id="sessions">
+      <summary data-draw="s-sessions"></summary>
       <div class="ja-open" data-draw="session-rows"></div>
     </details>
-    <p class="ja-quiet" data-draw="foot-run"></p>
+    <details class="ja-card ja-fold" id="claude">
+      <summary data-draw="s-claude"></summary>
+      <div class="ja-open" data-draw="claude-rows"></div>
+    </details>
+    <details class="ja-card ja-fold" id="last-run">
+      <summary data-draw="s-run"></summary>
+      <div class="ja-open" data-draw="run-rows"></div>
+    </details>
   </section>
 </div>
 
@@ -144,12 +306,6 @@ const anchor = (url, cls, ...kids) => {
   const a = el('a', cls, ...kids);
   a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
   return a;
-};
-const button = (label, onClick) => {
-  const b = el('button', 'ja-btn', label);
-  b.type = 'button';
-  b.addEventListener('click', onClick);
-  return b;
 };
 // A row that unfolds: the browser's own details element, so a tap, Enter and Space all open it.
 const unfold = (cls, summary, ...body) => el('details', cls, el('summary', '', summary), el('div', 'ja-open', ...body));
@@ -398,7 +554,8 @@ dash.calc('active', {
       });
       next.sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || (x.time || '').localeCompare(y.time || ''));
       ids.forEach((id) => seen.add(id));
-      const row = {key: a.id, company: a.company, role: apps.map((x) => x.role).filter(Boolean).join('; '), next,
+      const row = {key: a.id, ids: [...ids], company: a.company,
+                   role: apps.map((x) => x.role).filter(Boolean).join('; '), next,
                    steps: inOrder(mine())};
       (has('Moving forward') || next.length ? moving : held).push(row);
     });
@@ -412,29 +569,69 @@ dash.calc('active', {
 });
 
 const PAGE = 30;  // rows of the applications shown at once
-window.jaState = {doAll: false, stage: 'open', q: '', xq: '', shown: PAGE, problems: false};
+// only: a list that came from Overview ({label, test}); week: the column of the chart whose numbers show (7: the last).
+window.jaState = {tab: 'overview', stage: 'open', only: null, week: 7, q: '', xq: '', shown: PAGE, at: {}};
 const KIND = {urgent: 'Urgent', task: 'Task', click: 'Click', todo: 'To do', info: 'Question', late: 'Past due',
               session: 'Answer first', working: 'In progress', queued: "Claude's next"};
-// Each status with its word and its mark (.ja-mark: a shape, then a colour), in the filters' order. Open: sent and
-// undecided. Rejected, Closed and Declined are over: a flat bar, muted.
-const STAGES = {'Moving forward': ['Moving forward', 'full ok'],
-                'Waiting after a step': ['Waiting after a step', 'half'],
-                'Waiting for reply': ['Waiting for a reply', ''], 'No answer': ['No answer', 'dots'],
-                'Not sent': ['Not sent', 'box warn'], Rejected: ['Rejected', 'bar'], Closed: ['Closed', 'bar'],
-                Declined: ['Declined', 'bar']};
+// Each status with its word, its tone and its sign, in the filters' order.
+const STAGES = {'Moving forward': ['Moving forward', 'go', 'arrow'],
+                'Waiting after a step': ['Waiting after a step', 'pos', 'check'],
+                'Waiting for reply': ['Waiting for a reply', 'wait', 'clock'],
+                'No answer': ['No answer', 'wait', 'dots'], 'Not sent': ['Not sent', 'warn', 'pen'],
+                Rejected: ['Rejected', 'neg', 'cross'], Closed: ['Closed', 'neg', 'bar'],
+                Declined: ['Declined', 'off', 'bar']};
 const OPEN = ['Moving forward', 'Waiting after a step', 'Waiting for reply', 'No answer'];
-const mark = (word, shape) => el('span', 'ja-mark ' + (shape || ''), word);
-const LOGIN = {'needs-sign-up': ['Needs sign-up', 'box warn'], expired: ['Signed out', 'box warn'],
-               'needs-sign-in': ['Needs sign-in', 'box warn'], 'needs-reconnect': ['Reconnect', 'box bad'],
-               blocked: ['Blocked', 'box bad'], 'signed-in': ['Signed in', 'full ok'],
-               connected: ['Connected', 'full ok'], unknown: ['Not checked', 'dots'],
-               'not-signed-in': ['Not signed in', '']};
-// "Needs you" is the export's own flag (a connector, or a site a job waits on): one rule, in export_dashboard.py.
-const LOGIN_GROUPS = [['Needs you', 'needs'], ['Signed in', 'signed-in'], ['Connected', 'connected'],
-                      ['Not signed in', 'not-signed-in']];
-const loginGroup = (r) => (r.needs === 'yes' ? 'needs'
+// What became of a sent application, one result each, so the parts add up to the whole. Awaiting stands between
+// positive and negative: green beside red is the pair a colour-blind reader cannot tell apart.
+const RESULTS = [
+  {key: 'positive', word: 'Positive', tone: 'pos', sign: 'check', stages: ['Moving forward', 'Waiting after a step']},
+  {key: 'awaiting', word: 'Awaiting answer', tone: 'wait', sign: 'clock',
+   stages: ['Waiting for reply', 'No answer']},
+  {key: 'negative', word: 'Negative', tone: 'neg', sign: 'cross', stages: ['Rejected', 'Closed']},
+  {key: 'withdrawn', word: 'Withdrawn by you', tone: 'off', sign: 'bar', stages: ['Declined'], rare: true},
+  {key: 'other', word: 'Another status', tone: 'warn', sign: 'dots', stages: [], rare: true}];
+const resultOf = (r) => RESULTS.find((x) => x.stages.includes(r.stage)) || RESULTS[RESULTS.length - 1];
+const LOGIN = {'needs-sign-up': ['Needs sign-up', 'warn', 'pen'], expired: ['Signed out', 'warn', 'bar'],
+               'needs-sign-in': ['Needs sign-in', 'warn', 'bar'], 'needs-reconnect': ['Reconnect', 'neg', 'cross'],
+               blocked: ['Blocked', 'neg', 'cross'], 'signed-in': ['Signed in', 'pos', 'check'],
+               connected: ['Connected', 'pos', 'check'], unknown: ['Not checked', 'off', 'dots'],
+               'not-signed-in': ['Not signed in', 'off', 'bar']};
+// A login needs the person when the export says so (a connector, a site) and something waits on it: a site signed out
+// that no application waits for is no work of theirs.
+const LOGIN_GROUPS = [['Needs you', 'needs'], ['Signed out, nothing waits on them', 'idle'], ['Signed in', 'signed-in'],
+                      ['Connected', 'connected'], ['Not signed in', 'not-signed-in']];
+const loginGroup = (r) => (r.needs === 'yes' ? (r.kind === 'connector' || Number(r.jobs) ? 'needs' : 'idle')
   : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
 const SESSION_GROUPS = [['Wait on you', 'you'], ['Work alone', 'ready'], ['Done', 'done']];
+
+// The signs, drawn as lines on 24 x 24: a status is its sign and its word, the colour only repeats them.
+const RING = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0';
+const SIGNS = {
+  check: 'M5 13l4.5 4.5L19 7', cross: 'M6 6l12 12M18 6L6 18', clock: RING + 'M12 7v5.5l3.5 2',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01', bar: 'M5 12h14', arrow: 'M5 12h14M13 6l6 6-6 6',
+  pen: 'M4 20l1-5L16 4l4 4L9 19z', ask: 'M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .6-1.5 1.2-1.5 2.3M12 19h.01',
+  key: 'M13.2 10.8L4 20M7 17l3 3M20 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0', ban: RING + 'M6 6l12 12',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', chat: 'M4 5h16v11H10l-5 4v-4H4z',
+  spark: 'M12 3v18M3 12h18M6 6l12 12M18 6L6 18', run: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5'};
+const sign = (name) => {
+  const make = (tag, attrs) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+    return n;
+  };
+  const svg = make('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'});
+  svg.append(make('path', {d: SIGNS[name]}));
+  return svg;
+};
+const dot = (r) => el('span', 'ja-dot t-' + r.tone, sign(r.sign));
+const pill = (word, tone, name) => el('span', 'ja-pill t-' + tone, sign(name), word);
+const stagePill = (s) => pill(...(STAGES[s] || [s, 'off', 'dots']));
+const tap = (cls, onClick, ...kids) => {
+  const b = el('button', cls, ...kids);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+};
 
 // A list that cannot show rows says why, so a failed source never reads as "nothing to do": its line, or '' when it
 // has rows.
@@ -443,17 +640,521 @@ const why = (d, rows, none) => (d.status === 'error' || d.status === 'declined' 
 // A list's items, or that line.
 const fill = (list, d, rows, none, item) => {
   const line = why(d, rows, none);
-  list.replaceChildren(...(line ? [el('li', 'ja-quiet', line)] : rows.map(item)));
+  list.replaceChildren(...(line ? [el('li', 'ja-quiet ja-none', line)] : rows.map(item)));
 };
+// A box that needs its data: what the data lacks in its place, else its drawing.
+const drawBox = (name, sources, draw) => dash.draw(name, (box) => {
+  const bad = sources.map((s) => why(dash.data(s), [1], '')).find(Boolean);
+  box.replaceChildren(...(bad ? [el('p', 'ja-quiet', bad)] : draw(box)).filter((k) => k !== ''));
+});
 const rowsOf = (id) => { const d = dash.data(id); return d.status === 'ok' ? d.data : []; };
 const meta = (key) => (rowsOf('index').find((r) => r.key === key) || {}).label || '';
-const counter = (name, n) => dash.draw(name, (span) => { span.textContent = String(n()); });
+const unfinished = () => /no end recorded|: (failed|stopped)\b/.test(meta('meta:run'));
 
 dash.draw('h-when', (p) => {
   const mail = meta('meta:mail');
   p.textContent = `Updated ${sayStamp(meta('meta:generated')) || '—'} · `
-    + (/^\d/.test(mail) ? 'mail checked ' + sayStamp(mail) : 'mail not checked yet');
+    + (/^\d/.test(mail) ? 'mail checked ' + sayStamp(mail) : 'mail not checked yet')
+    + (unfinished() ? ' · the last run did not finish' : '');
 });
+
+// The tabs. Each keeps its place on the page: back on Overview, the reader is where they left it.
+const TABS = ['overview', 'for-you', 'applications', 'more'];
+const byId = (id) => document.getElementById(id);
+const showTab = (id, fresh) => {
+  const st = window.jaState;
+  const y = window.scrollY || 0;
+  const head = byId('ja-top');
+  // Where the tabs are at the top already, a tab opens under them, never with the title pushed back in.
+  const top = Math.min(y, head ? head.offsetTop + head.offsetHeight + 8 || 0 : 0);
+  if (st.tab !== id) st.at[st.tab] = y;
+  const moved = st.tab !== id;
+  st.tab = id;
+  TABS.forEach((t) => {
+    byId(t).hidden = t !== id;
+    byId('tab-' + t).setAttribute('aria-selected', String(t === id));
+    byId('tab-' + t).setAttribute('tabindex', t === id ? '0' : '-1');
+  });
+  dash.setLink(id);
+  if ((moved || fresh) && window.scrollTo) window.scrollTo(0, fresh ? top : Math.max(top, st.at[id] || 0));
+};
+TABS.forEach((t, i) => {
+  const b = byId('tab-' + t);
+  b.addEventListener('click', () => showTab(t));
+  b.addEventListener('keydown', (e) => {
+    const to = {ArrowRight: i + 1, ArrowLeft: i + TABS.length - 1, Home: 0, End: TABS.length - 1}[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    showTab(TABS[to % TABS.length]);
+    byId('tab-' + TABS[to % TABS.length]).focus();
+  });
+});
+
+// For you: what waits on the person and on nobody else. Not here: Claude's own work (in progress, next: under More,
+// 0.97.0) and a sign-in no application waits for (Logins, under More).
+const FOR_CLAUDE = ['working', 'queued'];
+const mine = () => rowsOf('do_now').filter((r) => !FOR_CLAUDE.includes(r.kind)
+  && !(r.site && r.kind === 'click' && !r.jobs && !r.due && !r.ends));
+const questions = () => mine().filter((r) => r.kind === 'info');
+const todos = () => mine().filter((r) => r.kind !== 'info');
+
+// Overview. Sent: every application but the ones never sent; its day is the day it was sent.
+const day = (r) => String(r.applied || '').slice(0, 10);
+const sent = () => rowsOf('applications').filter((r) => r.stage !== 'Not sent');
+const shift = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+// Seven days up to a day: {from, to, rows}. The 8 weeks end today, so the last one is the card "Last 7 days".
+const weekTo = (to) => {
+  const from = shift(to, -6);
+  return {from, to, rows: sent().filter((r) => isDay(day(r)) && day(r) >= from && day(r) <= to)};
+};
+const weeks = () => [7, 6, 5, 4, 3, 2, 1, 0].map((n) => weekTo(shift(window.jaToday(), -7 * n)));
+const dayMonth = (s) => [Number(s.slice(8)), MONTHS[Number(s.slice(5, 7)) - 1]];
+// "22–28 Dec", "29 Dec – 4 Jan".
+const span = ({from, to}) => {
+  const [[a, m], [b, n]] = [dayMonth(from), dayMonth(to)];
+  return m === n ? `${a}–${b} ${n}` : `${a} ${m} – ${b} ${n}`;
+};
+// The results of these rows: [{key, word, ..., rows, pc}]; a rare one (withdrawn) only when there is any.
+const resultsOf = (rows) => {
+  const parts = RESULTS.map((x) => Object.assign({}, x, {rows: rows.filter((r) => resultOf(r) === x)}));
+  const pcs = window.jaShares(parts.map((p) => p.rows.length));
+  return parts.map((p, i) => Object.assign(p, {pc: pcs[i]})).filter((p) => !p.rare || p.rows.length);
+};
+// Percents as texts that add up to 100: rounded down, then the points left go to the parts under one, which read "<1%",
+// and to the largest rests. A part beside such a one never reads "100%".
+window.jaShares = (ns) => {
+  const all = ns.reduce((s, n) => s + n, 0);
+  if (!all) return ns.map(() => '0%');
+  const pcs = ns.map((n) => Math.floor(n * 100 / all));
+  const small = (i) => ns[i] > 0 && ns[i] * 100 < all;
+  const rest = (i) => (small(i) ? all : 0) + (ns[i] * 100) % all;
+  ns.map((n, i) => i).sort((i, j) => rest(j) - rest(i)).slice(0, 100 - pcs.reduce((s, p) => s + p, 0))
+    .forEach((i) => { pcs[i] += 1; });
+  return pcs.map((p, i) => (small(i) ? '<1%' : p === 100 && ns[i] < all ? '>99%' : p + '%'));
+};
+// Opens Applications on exactly these: a chip there names the list and takes it off.
+const openOnly = (label, test) => {
+  Object.assign(window.jaState, {only: {label, test}, stage: 'all'});
+  openApps();
+};
+const openStage = (stage) => {
+  Object.assign(window.jaState, {only: null, stage});
+  openApps();
+};
+const openApps = () => {
+  Object.assign(window.jaState, {q: '', shown: PAGE});
+  document.querySelectorAll('#dash-root [data-search]').forEach((i) => { if (i.dataset.search === 'q') i.value = ''; });
+  showTab('applications', true);
+  drawApps();
+};
+const openRows = (label, rows) => {
+  const ids = new Set(rows.map((r) => r.id));
+  openOnly(label, (r) => ids.has(r.id));
+};
+// A whole and its parts: the bar, then a row a part; a part with rows opens them.
+const splitBar = (parts, where) => {
+  const some = parts.filter((p) => p.rows.length);
+  if (!some.length) return el('div', 'ja-split', el('span', 'none-wrap', el('i', 'none')));
+  const all = some.reduce((s, p) => s + p.rows.length, 0);
+  return el('div', 'ja-split', ...some.map((p) => {
+    // The percent stands inside from 18% of the whole on (about 50 px on a phone): narrower, the legend has it.
+    const b = tap('t-' + p.tone, () => openRows(`${p.word}, ${where}`, p.rows),
+      el('i', '', p.rows.length / all >= 0.18 ? p.pc : ''));
+    b.style.flexGrow = String(p.rows.length);
+    b.title = `${p.word}: ${p.rows.length} (${p.pc})`;
+    b.setAttribute('aria-label', b.title);
+    return b;
+  }));
+};
+const legend = (parts, where) => el('div', 'ja-legend', ...parts.map((p) => {
+  const kids = [dot(p), el('span', '', p.word), el('b', '', String(p.rows.length)), el('span', 'pc', p.pc)];
+  return p.rows.length ? tap('ja-go', () => openRows(`${p.word}, ${where}`, p.rows), ...kids) : el('div', '', ...kids);
+}));
+const bigNumber = (n, words, onClick) => (n
+  ? tap('ja-big ja-go', onClick, el('b', '', String(n)), el('span', '', words))
+  : el('div', 'ja-big', el('b', '', '0'), el('span', '', words)));
+
+drawBox('o-week', ['applications'], () => {
+  const w = weekTo(window.jaToday());
+  const parts = resultsOf(w.rows);
+  const last = sent().map(day).filter(isDay).sort().pop();
+  const where = 'last 7 days';
+  return [el('div', 'ja-head', el('h2', '', 'Last 7 days'), el('span', 'ja-quiet', span(w))),
+    bigNumber(w.rows.length, w.rows.length === 1 ? 'application sent' : 'applications sent',
+      () => openRows('Sent, ' + where, w.rows)),
+    splitBar(parts, where),
+    w.rows.length ? legend(parts, where)
+      : el('p', 'ja-quiet', last ? `The last one was sent ${sayAway(last)}, ${sayDay(last)}.` : 'None sent yet.')];
+});
+
+const now = (tone, n, what, more, onClick) => tap('t-' + tone, onClick, el('b', '', String(n)),
+  el('span', 'what', what), more ? el('span', 'more', more) : '');
+drawBox('o-now', ['applications', 'do_now'], () => {
+  const n = (...stages) => rowsOf('applications').filter((r) => stages.includes(r.stage)).length;
+  const silent = n('No answer');
+  const [asks, tasks] = [questions().length, todos().length];
+  const reply = ['Waiting for reply', 'Waiting after a step'];
+  return [now('go', n('Moving forward'), 'In progress', '', () => openStage('Moving forward')),
+    now('wait', n(...reply), 'Awaiting reply', silent ? `+ ${silent} silent over 2 weeks` : '',
+      () => openOnly('Awaiting reply', (r) => reply.includes(r.stage))),
+    now('ask', asks, asks === 1 ? 'Question for you' : 'Questions for you', tasks ? '+ ' + plural(tasks, 'task') : '',
+      () => showTab('for-you', true))];
+});
+
+const activeOf = () => { const d = dash.data('active'); return d.status === 'ok' ? d.data : {moving: [], held: []}; };
+// One thing ahead: its day as a leaf (the first one in full colour), whose it is, what, when, and its links.
+const nextRow = ({r, n}, first) => {
+  const [d, m] = n.day ? dayMonth(n.day) : ['No', 'day yet'];
+  const link = webLink(n.link);
+  const when = n.day ? [`${n.proposed ? 'Proposed for ' : n.due ? 'Due ' : ''}${sayDay(n.day)}`, n.time]
+    .filter(Boolean).join(' · ') : n.proposed ? 'Proposed' : '';
+  return el('div', 'ja-next t-go',
+    el('div', 'ja-leaf' + (first ? '' : ' ja-soft-leaf'), el('b', '', String(d)), ' ' + m),
+    el('div', '', el('div', 'who', r.company || n.step), r.company ? el('div', '', n.step) : '',
+      el('div', 'ja-quiet', when + (n.where ? ' · ' + n.where : '')),
+      el('div', 'ja-acts',
+        link ? anchor(link, 'ja-btn', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '',
+        r.ids ? tap('ja-btn', () => openOnly(r.company, (a) => r.ids.includes(a.id)), 'See the process') : '')));
+};
+drawBox('o-next', ['active'], () => {
+  const rows = activeOf().moving.flatMap((r) => r.next.map((n) => ({r, n})))
+    .sort((x, y) => ((x.n.day || '9') + (x.n.time || '')).localeCompare((y.n.day || '9') + (y.n.time || '')));
+  // A step whose day passed and that nobody marked: only the person knows how it went.
+  const open = activeOf().moving.filter((r) => !r.next.length).map((r) => [r, r.steps.filter((s) => s.st === 'past')
+    .pop()]).filter((x) => x[1]);
+  const away = rows.length && rows[0].n.day ? sayAway(rows[0].n.day) : '';
+  return [el('div', 'ja-head', el('h2', '', 'Next up'), away ? pill(away, 'go', 'clock') : ''),
+    rows.length ? el('div', 'ja-nexts', ...rows.map((x, i) => nextRow(x, i === 0 && !!x.n.day)))
+      : el('p', 'ja-quiet', 'No step or event ahead.'),
+    ...open.map(([r, s]) => el('p', '', el('b', '', r.company), ` · ${s.step}, ${s.when}. `,
+      el('span', 'ja-quiet', 'Not marked yet: tell Claude how it went.')))];
+});
+
+drawBox('o-weeks', ['applications'], () => {
+  const all = weeks();
+  const most = Math.max(1, ...all.map((w) => w.rows.length));
+  const open = (w) => openRows('Sent ' + span(w), w.rows);
+  const cols = all.map((w, i) => {
+    const parts = resultsOf(w.rows).filter((p) => p.rows.length);
+    const [d, m] = dayMonth(w.from);
+    // The column of a week: 120 px for the busiest, and never under 3 px for a part that is there.
+    const bars = parts.slice().reverse().map((p) => {
+      const bar = el('i', 't-' + p.tone);
+      bar.style.height = Math.max(3, Math.round(p.rows.length * 120 / most)) + 'px';
+      return bar;
+    });
+    // A first tap shows a week's numbers under the chart, a second one opens its list; a mouse shows them on hover.
+    const col = tap('ja-col', () => { if (window.jaState.week !== i) showWeek(i); else if (w.rows.length) open(w); },
+    el('span', 'plot', el('span', 'n ja-n', String(w.rows.length)), ...bars),
+    el('span', 'day ja-n', String(d), i === 0 || m !== dayMonth(all[i - 1].from)[1] ? el('span', 'mon', ' ' + m) : ''));
+    col.setAttribute('aria-label', `${span(w)}: ${w.rows.length} sent`
+      + parts.map((p) => `, ${p.rows.length} ${p.word.toLowerCase()}`).join(''));
+    col.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse' && window.jaState.week !== i) showWeek(i);
+    });
+    return col;
+  });
+  const box = el('div', 'ja-week');
+  box.setAttribute('role', 'status');
+  const showWeek = (at) => {
+    const w = all[at];
+    window.jaState.week = at;
+    cols.forEach((c, i) => c.setAttribute('aria-pressed', String(i === at)));
+    box.replaceChildren(el('div', 'ja-head', el('b', '', span(w)), el('span', 'ja-quiet', `${w.rows.length} sent`)),
+      el('div', 'ja-keys', ...resultsOf(w.rows).map((p) => el('span', '', dot(p),
+        `${p.rows.length} ${{awaiting: 'awaiting', withdrawn: 'withdrawn'}[p.key] || p.word.toLowerCase()}`))),
+      ...(w.rows.length ? [tap('ja-btn wide', () => open(w),
+        `Open ${w.rows.length === 1 ? 'it' : 'these ' + w.rows.length}`)] : []));
+  };
+  showWeek(window.jaState.week);
+  return [el('div', 'ja-head', el('h2', '', 'Applications per week'), el('span', 'ja-quiet', 'last 8 weeks')),
+    el('div', 'ja-cols', ...cols), box];
+});
+
+drawBox('o-all', ['applications'], () => {
+  const rows = sent();
+  const parts = resultsOf(rows);
+  const said = parts.filter((p) => ['positive', 'negative'].includes(p.key)).reduce((n, p) => n + p.rows.length, 0);
+  const where = 'all time';
+  return [el('h2', '', 'All applications'),
+    bigNumber(rows.length, 'sent in all', () => openRows('Sent, ' + where, rows)),
+    ...(rows.length ? [splitBar(parts, where), legend(parts, where),
+      el('p', '', el('b', '', 'Reply rate ' + window.jaShares([said, rows.length - said])[0])),
+      el('p', 'ja-quiet', `An answer came to ${said} of the ${rows.length} sent: positive, or negative `
+        + '(rejected, or the position closed).')] : [])];
+});
+
+// For you: the tab's number is its cards.
+dash.draw('n-you', (b) => { b.textContent = String(mine().length || ''); });
+const askPage = () => (/^https:\/\/claude\.ai\//.test(meta('meta:questions')) ? meta('meta:questions') : '');
+drawBox('y-questions', ['do_now'], () => {
+  const rows = questions();
+  const url = askPage();
+  if (!rows.length && todos().length) return [];
+  if (!rows.length) {
+    return [el('div', 'ja-card ja-empty', el('span', 'ja-ico t-pos', sign('check')),
+      el('h2', '', 'Nothing waits on you'),
+      el('p', 'ja-quiet', 'No question and no task. Claude tells you here when there is one.'),
+      url ? el('div', 'ja-acts', anchor(url, 'ja-btn wide', 'Open the Questions page')) : '')];
+  }
+  // One button for them all: they are answered on one page. A question about another page's finding has its link too.
+  return [el('div', 'ja-card tint t-ask', el('div', 'ja-asks', el('span', 'ja-dot', sign('ask')),
+    el('h2', '', plural(rows.length, 'question') + ' for you')),
+  el('ul', 'ja-list', ...rows.map((r) => el('li', '', el('div', 'ja-ask', el('div', '', r.text),
+    r.for && !r.text.includes(r.for) ? el('div', 'ja-quiet', r.for) : '',
+    webLink(r.link) && r.link !== url ? anchor(r.link, 'ja-link', 'Open what it is about') : '')))),
+  url ? anchor(url, 'ja-btn main wide', 'Answer on the Questions page')
+    : el('p', 'ja-quiet', 'Tell Claude your answer in the chat.'))];
+});
+// A task: its kind as a pill, what to do, for whom and by when, and the button to where it is done.
+const taskCard = (r) => {
+  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone. A session that waits on
+  // the person carries its number: the order to answer them. A date that passed reads "was due".
+  const place = r.kind === 'urgent' || r.kind === 'todo'
+    ? {pc: 'at your PC', phone: 'from your phone'}[r.where] || '' : '';
+  const signIn = r.kind === 'click' && r.login;
+  const kind = (signIn ? 'Sign in' : KIND[r.kind] || r.kind) + (r.kind === 'session' && r.rank ? ' ' + r.rank : '');
+  const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
+  const rest = [r.for && !r.text.includes(r.for) ? r.for : '', place, due].filter(Boolean).join(' · ');
+  const hot = {urgent: ['neg', 'clock'], late: ['neg', 'clock'], session: ['warn', 'chat']}[r.kind]
+    || (signIn ? ['warn', 'key'] : ['off', 'pen']);
+  const word = signIn ? 'Sign in' : {session: 'Open the session', task: 'Open the task'}[r.kind] || 'Open';
+  return el('li', '', el('div', 'ja-task', pill(kind, ...hot), el('div', 'ja-what', r.text),
+    rest ? el('div', 'ja-quiet', rest) : '',
+    webLink(r.link) ? el('div', 'ja-acts', anchor(r.link, 'ja-btn wide', word)) : ''));
+};
+drawBox('y-tasks', ['do_now'], () => {
+  const rows = todos();
+  return rows.length ? [el('h2', '', plural(rows.length, 'task') + ' for you'),
+    el('ul', 'ja-rows', ...rows.map(taskCard)),
+    askPage() && !questions().length ? anchor(askPage(), 'ja-quiet ja-far', 'Open the Questions page') : ''] : [];
+});
+
+// One step's lines: its name, its day and state, its note, and what is awaited after it.
+const stepLines = (s, company) => [
+  el('span', 'ja-what', (company && s.company ? s.company + ' · ' : '') + s.step),
+  el('span', 'ja-sub', [s.when, s.state].filter(Boolean).join(' · ')),
+  s.note ? el('span', 'ja-sub', s.note) : '',
+  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}`
+    + (s.since ? `, since ${sayDay(s.since)}` : '')) : ''];
+const stepList = (steps) => (steps.length
+  ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s)))) : '');
+
+// A text as the search boxes compare it (0.103.0): any case, accents aside, the Turkish i's one letter.
+const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
+  '\u00e6': 'a', '\u00df': 'ss' };
+const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
+const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
+
+// Applications: the filters are the counts, inside the list Overview opened when there is one. A search counts every
+// status, so a match outside the pressed one shows.
+const stageWord = (s) => (STAGES[s] || [s])[0];
+const FILTERS = () => {
+  const known = Object.keys(STAGES);
+  const own = [...new Set(rowsOf('applications').map((r) => r.stage))].filter((s) => !known.includes(s));
+  return [['open', 'Open'], ['all', 'All']].concat(known.concat(own).map((s) => [s, stageWord(s)]));
+};
+const inStage = (r, f) => f === 'all' || (f === 'open' ? OPEN.includes(r.stage) : r.stage === f);
+const matching = () => rowsOf('applications').filter((r) => matches(window.jaState.q, r.company, r.role, r.where,
+  stageWord(r.stage)));
+const found = () => { const o = window.jaState.only; return o ? matching().filter(o.test) : matching(); };
+const shownApps = () => found().filter((r) => inStage(r, window.jaState.stage))
+  .sort((x, y) => String(y.applied).localeCompare(String(x.applied)));
+const drawApps = () => ['app-only', 'app-filters', 'app-count', 'app-rows', 'app-more'].forEach((d) => dash.draw(d));
+const pick = (f, only) => {
+  if (only !== undefined) window.jaState.only = only;
+  Object.assign(window.jaState, {stage: f, shown: PAGE});
+  drawApps();
+};
+dash.draw('app-only', (box) => {
+  const only = window.jaState.only;
+  if (!only) { box.replaceChildren(); return; }
+  const b = tap('ja-only', () => pick('all', null), el('span', '', only.label), sign('cross'));
+  b.setAttribute('aria-label', `Only: ${only.label}. Show all applications`);
+  box.replaceChildren(el('div', '', b));
+});
+dash.draw('app-filters', (strip) => {
+  const all = rowsOf('applications');
+  const hits = found();
+  // Built once, then only updated, so a press keeps the focus and the strip's place.
+  if (!strip.children.length) {
+    strip.append(...FILTERS().map(([f, word]) => {
+      const tone = STAGES[f] ? ' t-' + STAGES[f][1] : '';
+      const b = tap('ja-chip' + tone, () => pick(f), word + ' ', el('b', 'ja-n'));
+      b.dataset.stage = f;
+      return b;
+    }));
+  }
+  [...strip.children].forEach((b) => {
+    const f = b.dataset.stage;
+    const n = hits.filter((r) => inStage(r, f)).length;
+    const on = f === window.jaState.stage;
+    b.lastChild.textContent = String(n);
+    b.setAttribute('aria-pressed', String(on));
+    b.hidden = !on && !['open', 'all'].includes(f) && !(window.jaState.only ? n : all.some((r) => inStage(r, f)));
+    if (on) strip.scrollLeft = Math.max(0, (b.offsetLeft || 0) - (strip.offsetLeft || 0) - 16);
+  });
+});
+dash.draw('app-count', (p) => {
+  const n = shownApps().length;
+  const shown = window.jaState.shown;
+  p.textContent = n ? `${plural(n, 'application')}, newest first${n > shown ? `, ${shown} shown` : ''}` : '';
+});
+const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter((p) => p[1])
+  .flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
+// What a process waits for, on its own row: its next step, or what is awaited and since when.
+const processLines = (r) => {
+  const of = (rows) => rows.find((x) => (x.ids || []).includes(r.id));
+  const go = of(activeOf().moving);
+  const held = of(activeOf().held);
+  if (go && go.next.length) {
+    const n = go.next[0];
+    return [`Next: ${n.step}` + (n.day ? `, ${n.proposed ? 'proposed for ' : n.due ? 'due ' : ''}${sayDay(n.day)}`
+      + (n.time ? ' ' + n.time.split('–')[0] : '') + `, ${sayAway(n.day)}` : ', no day yet')];
+  }
+  if (go) {
+    const past = go.steps.filter((s) => s.st === 'past').pop();
+    return [past ? `${past.step}, ${past.when}: tell Claude how it went` : 'No next step yet'];
+  }
+  if (!held) return [];
+  const waits = held.steps.filter((s) => s.awaits);
+  const done = held.steps.filter((s) => s.st === 'done').pop();
+  const since = waits.map((s) => s.since).filter(Boolean).sort()[0] || (done ? done.done || done.date || done.due : '');
+  // The company is the row's title already: a wait's text that starts with it ("Acme: feedback") drops it.
+  const text = waits.map((s) => (s.awaits.startsWith(held.company + ': ') ? s.awaits.slice(held.company.length + 2)
+    : s.awaits)).join('; ');
+  return [text || (done ? 'No word since: ' + done.step : 'No word yet'),
+    since ? `Since ${sayDay(since)} (${sayAway(since)})` : ''].filter(Boolean);
+};
+const appRow = (r) => {
+  const steps = inOrder(rowsOf('steps_view').filter((s) => s.apps.includes(r.id)));
+  // A "warn" finding (the person's rules say: just warn me) and a second application to the same offer are marked on
+  // the row and told in words inside it.
+  const first = r.again ? rowsOf('applications').find((a) => a.id === r.again.split(' ').pop()) : null;
+  const again = first ? `The first was ${first.role}` + (first.applied ? `, sent ${sayDay(first.applied)}` : '')
+    : r.again;
+  const marks = [stagePill(r.stage)];
+  if (r.warn) marks.push(pill('Warning', 'warn', 'ask'));
+  if (r.again) marks.push(pill('Sent twice', 'off', 'dots'));
+  return el('li', '', unfold('', el('span', 'ja-main',
+    el('span', 'ja-top', el('span', 'ja-what', r.company),
+      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(day(r))) : ''),
+    el('span', '', r.role), ...processLines(r).map((x) => el('span', 'ja-sub', x)), el('span', 'ja-pills', ...marks)),
+  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Follow up', r.reminder ? sayDay(r.reminder) : ''],
+    ['Warning', r.warn], ['Sent twice', again], ['Folder', r.folder]]),
+  stepList(steps)));
+};
+dash.draw('app-rows', (list) => {
+  const rows = shownApps().slice(0, window.jaState.shown);
+  fill(list, dash.data('applications'), rows, window.jaState.q.trim()
+    ? `Nothing here matches "${window.jaState.q.trim()}".` : 'No application here.', appRow);
+  // The one row that Overview asked for shows its steps at once.
+  if (window.jaState.only && rows.length === 1) list.querySelector('details').open = true;
+});
+dash.draw('app-more', (box) => {
+  const rows = shownApps();
+  const left = rows.length - window.jaState.shown;
+  const others = matching().length;
+  if (!rows.length && others) {
+    box.replaceChildren(tap('ja-btn wide', () => pick('all', null), window.jaState.q.trim()
+      ? `Show the ${plural(others, 'match', 'matches')} in all applications` : `Show all ${others}`));
+  } else if (left > 0) {
+    box.replaceChildren(tap('ja-btn wide', () => {
+      // Added under the rows on the page, so an unfolded one stays open; the focus goes to the first new row.
+      const more = rows.slice(window.jaState.shown, window.jaState.shown + PAGE).map(appRow);
+      document.querySelectorAll('[data-draw="app-rows"]').forEach((list) => list.append(...more));
+      window.jaState.shown += PAGE;
+      ['app-count', 'app-more'].forEach((d) => dash.draw(d));
+      const to = more[0].querySelector('summary');
+      if (to) to.focus({preventScroll: true});
+    }, `Show ${Math.min(PAGE, left)} more`));
+  } else box.replaceChildren();
+});
+
+// More: a card a part; its line says what is inside before it opens.
+const foldHead = (name, tone, icon, title, n, line) => dash.draw(name, (box) => {
+  const said = line();
+  box.replaceChildren(el('span', 'ja-ico t-' + tone, sign(icon)), el('span', 'ja-main', el('span', 'ja-what', title),
+    said ? el('span', 'ja-sub', said) : ''), el('span', 'ja-n', String(n())));
+});
+// Rows in named groups, or the line that says why there is none.
+const grouped = (box, d, groups, of, item) => {
+  const line = why(d, d.status === 'ok' ? d.data : [], 'Nothing here.');
+  box.replaceChildren(...(line ? [el('p', 'ja-quiet', line)] : groups.flatMap(([name, key]) => {
+    const rows = d.data.filter((r) => of(r) === key);
+    return rows.length ? [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
+      el('ul', 'ja-list', ...rows.map(item))] : [];
+  })));
+};
+const linkRow = (url, ...kids) => {
+  const main = el('span', 'ja-main', ...kids);
+  return webLink(url) ? anchor(url, 'ja-row', main) : el('div', 'ja-row', main);
+};
+foldHead('s-logins', 'warn', 'key', 'Logins', () => rowsOf('logins').length, () => {
+  const n = (g) => rowsOf('logins').filter((r) => loginGroup(r) === g).length;
+  const [needs, idle] = [n('needs'), n('idle')];
+  return [needs ? plural(needs, 'needs', 'need') + ' you' : '',
+    idle ? `${plural(idle, 'site')} signed out; nothing waits on ${idle === 1 ? 'it' : 'them'}` : '']
+    .filter(Boolean).join('. ') || (rowsOf('logins').length ? 'None needs you' : '');
+});
+dash.draw('login-rows', (box) => {
+  const d = dash.data('logins');
+  const data = rowsOf('logins').slice()
+    .sort((x, y) => (Number(y.jobs) || 0) - (Number(x.jobs) || 0) || String(x.name).localeCompare(String(y.name)));
+  grouped(box, Object.assign({}, d, {data}), LOGIN_GROUPS, loginGroup, (r) => {
+    const [word, tone, name] = LOGIN[r.status] || [r.status, 'off', 'dots'];
+    const jobs = Number(r.jobs) || 0;
+    // A sign-in nobody checked for days may have ended: its mark is no longer the green one.
+    return el('li', '', linkRow(r.link, el('span', 'ja-what', r.name),
+      el('span', 'ja-sub', [r.kind === 'connector' ? 'connector' : '',
+        jobs ? plural(jobs, 'application waits', 'applications wait') : '',
+        r.checked ? `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(String(r.checked).slice(0, 16))}` : '']
+        .filter(Boolean).join(' · ')),
+      r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : '',
+      el('span', 'ja-pills', r.stale ? pill(word, 'off', 'dots') : pill(word, tone, name))));
+  });
+});
+
+const exclRows = () => rowsOf('excluded').filter((r) => matches(window.jaState.xq, r.employer, r.why, r.fact, r.jobs,
+  r.how, r.by));
+foldHead('s-excluded', 'neg', 'ban', 'Excluded employers', () => rowsOf('excluded').length,
+  () => "You don't apply to these");
+dash.draw('excl-count', (p) => {
+  p.textContent = window.jaState.xq.trim()
+    ? `${exclRows().length} of ${plural(rowsOf('excluded').length, 'employer')}` : '';
+});
+dash.draw('excl-rows', (list) => fill(list, dash.data('excluded'), exclRows(), 'Nothing here.', (r) => el('li', '',
+  unfold('', el('span', 'ja-main', el('span', 'ja-what', r.employer),
+    el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
+  facts([['By', r.by], ['Found', r.fact],
+    ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : r.source],
+    ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))));
+
+const STEP_GROUPS = [['Ahead', 0], ['Waiting on an employer', 1], ['Behind', 2]];
+foldHead('s-steps', 'go', 'list', 'All hiring steps', () => rowsOf('steps_view').length, () => STEP_GROUPS
+  .map(([name, rank]) => [rowsOf('steps_view').filter((s) => s.rank === rank).length, name.toLowerCase()])
+  .filter((x) => x[0]).map((x) => x.join(' ')).join(', '));
+dash.draw('step-rows', (box) => grouped(box, dash.data('steps_view'), STEP_GROUPS, (s) => s.rank,
+  (s) => el('li', '', linkRow('', ...stepLines(s, true)))));
+
+foldHead('s-sessions', 'wait', 'chat', 'Sessions', () => rowsOf('sessions_view').length, () => {
+  const n = rowsOf('sessions_view').filter((r) => r.state === 'you').length;
+  return n ? plural(n, 'waits', 'wait') + ' on you'
+    : rowsOf('sessions_view').length ? 'None waits on you' : 'None open';
+});
+dash.draw('session-rows', (box) => grouped(box, dash.data('sessions_view'), SESSION_GROUPS, (r) => r.state, (r) =>
+  el('li', '', linkRow(r.link, el('span', 'ja-what', (r.rank ? r.rank + '. ' : '') + r.title),
+    r.waits ? el('span', '', r.waits) : '',
+    el('span', 'ja-sub', [r.jobs, r.why, r.since ? 'since ' + sayDay(r.since) : ''].filter(Boolean).join(' · '))))));
+
+const claudes = () => rowsOf('do_now').filter((r) => FOR_CLAUDE.includes(r.kind));
+foldHead('s-claude', 'ask', 'spark', "Claude's next", () => claudes().length, () => (claudes().length
+  ? 'Claude does these; nothing for you to do' : 'Nothing queued'));
+dash.draw('claude-rows', (box) => grouped(box, Object.assign({}, dash.data('do_now'), {data: claudes()}),
+  [['In progress', 'working'], ['Queued', 'queued']], (r) => r.kind, (r) => el('li', '', linkRow(r.link,
+    el('span', '', r.text), r.for && !r.text.includes(r.for) ? el('span', 'ja-sub', r.for) : ''))));
+
 // The last run's problems (index rows of group "problem"), oldest first, in one group a step in the order the steps
 // first come: [{step, lines: [{what, fix}]}]. A row of an export before 0.86.0 has its label alone ("<step>: <what>
 // -> <do>"): it is one line, whole, under "other".
@@ -468,315 +1169,35 @@ window.jaProblemGroups = (rows) => {
   });
   return groups;
 };
-// The header names the last run only when something is wrong with it: its problems, or that it did not finish. The line
-// unfolds the run and each problem, its fix after it in grey, to paste to Claude; the foot always has the run's line.
-dash.draw('h-run', (box) => {
-  const groups = window.jaProblemGroups(rowsOf('index'));
-  const count = groups.reduce((n, g) => n + g.lines.length, 0);
-  const run = meta('meta:run');
-  const cut = /no end recorded|: (failed|stopped)\b/.test(run);
-  if (!count && !cut) { box.replaceChildren(); return; }
-  const list = groups.flatMap((g) => [
-    el('h3', '', `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`),
-    el('ul', '', ...g.lines.map((x) => el('li', '', x.what,
-      x.fix ? ' ' : '', x.fix ? el('span', 'ja-fix', x.fix) : ''))),
-  ]);
-  const fold = unfold('ja-soft ja-problems',
-    count ? plural(count, 'problem') + ' in the last run' : 'The last run did not finish',
-    run ? el('p', 'ja-quiet', run) : '', ...list);
-  fold.open = window.jaState.problems;  // a redraw keeps what the reader chose
-  fold.addEventListener('toggle', () => { window.jaState.problems = fold.open; });
-  box.replaceChildren(fold);
+// The last run: its problems by step, each fix after its problem in grey, to paste to Claude.
+const problems = () => window.jaProblemGroups(rowsOf('index'));
+const problemCount = () => problems().reduce((n, g) => n + g.lines.length, 0);
+foldHead('s-run', 'off', 'run', 'Last run', () => problemCount() || '', () => {
+  const n = problemCount();
+  return [n ? plural(n, 'problem') : '', unfinished() ? 'did not finish' : ''].filter(Boolean).join(', ')
+    || (meta('meta:run') ? 'No problems' : 'No run recorded');
 });
-dash.draw('foot-run', (p) => { p.textContent = meta('meta:run'); });
-
-// Needs you: the person's own things to do; Claude's (in progress, next) are one quiet line under them (0.97.0; seen 12
-// Dec 2026: Claude's own search and apply work read as the person's to-dos).
-const FOR_CLAUDE = ['working', 'queued'];
-const DO = {'Sign in again to': 'Sign in again', 'Sign in to': 'Sign in', 'Create an account on': 'Create an account',
-            'Clear the check on': 'Clear the check'};
-// The rows: sites with the same thing to do ("Sign in again to ...") are one row, where its first site stands when an
-// application waits on one of them, else after everything else.
-const needRows = () => {
-  const out = [];
-  const folds = new Map();
-  rowsOf('do_now').filter((r) => !FOR_CLAUDE.includes(r.kind)).forEach((r) => {
-    const cut = r.site && r.kind === 'click' && !r.ends ? r.text.indexOf(r.site) : -1;
-    if (cut < 1) { out.push(r); return; }
-    const said = r.text.slice(0, cut).trim();
-    const f = folds.get(said) || {key: 'fold:' + said, said: DO[said] || said, sites: []};
-    if (!folds.has(said)) { folds.set(said, f); out.push(f); }
-    f.sites.push(Object.assign({rest: r.text.slice(cut + r.site.length).replace(/^[\s:,]+/, '')}, r));
-  });
-  const rows = out.map((r) => (r.sites && r.sites.length === 1 ? r.sites[0] : r));
-  const idle = (r) => (r.sites || (r.site ? [r] : [])).length > 0 && !(r.sites || [r]).some((s) => s.jobs || s.due);
-  return rows.filter((r) => !idle(r)).concat(rows.filter(idle));
-};
-const linkRow = (url, ...kids) => {
-  const main = el('span', 'ja-main', ...kids);
-  return webLink(url) ? anchor(url, 'ja-row', main) : el('div', 'ja-row', main);
-};
-const needRow = (r) => {
-  if (r.sites) {
-    const jobs = r.sites.reduce((n, s) => n + s.jobs, 0);
-    const what = el('span', 'ja-main', el('span', 'ja-what', `${r.said}: ${plural(r.sites.length, 'site')}`),
-      el('span', 'ja-sub', jobs ? plural(jobs, 'application waits', 'applications wait') + ' on them'
-        : 'No application waits on them'));
-    return el('li', '', unfold('', what, el('ul', 'ja-list', ...r.sites.map((s) => el('li', '', linkRow(s.link,
-      el('span', '', s.site), s.rest ? el('span', 'ja-sub', s.rest) : ''))))));
-  }
-  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone. A session that waits on
-  // the person carries its number: the order to answer them. A date that passed reads "was due".
-  const place = r.kind === 'urgent' || r.kind === 'todo'
-    ? {pc: 'at your PC', phone: 'from your phone'}[r.where] || '' : '';
-  const kind = (r.kind === 'click' && r.login ? 'Sign in' : KIND[r.kind] || r.kind)
-    + (r.kind === 'session' && r.rank ? ' ' + r.rank : '');
-  const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
-  const rest = [place, r.for && !r.text.includes(r.for) ? r.for : '', due].filter(Boolean).join(' · ');
-  const hot = {urgent: 'full bad', late: 'full bad', session: 'full warn'}[r.kind];
-  return el('li', '', linkRow(r.link, el('span', 'ja-what', r.text),
-    el('span', 'ja-sub', hot ? mark(kind, hot) : kind, rest ? ' · ' + rest : '')));
-};
-const FIRST = 5;
-dash.draw('do-rows', (list) => {
-  const rows = needRows();
-  fill(list, dash.data('do_now'), window.jaState.doAll ? rows : rows.slice(0, FIRST), 'Nothing needs you right now.',
-    needRow);
-});
-counter('n-do', () => needRows().length || '');
-dash.draw('do-more', (box) => {
-  const n = needRows().length;
-  if (n <= FIRST) { box.replaceChildren(); return; }
-  const all = window.jaState.doAll;
-  const b = button(all ? `Show the first ${FIRST}` : `Show all ${n}`, () => {
-    window.jaState.doAll = !all;
-    ['do-rows', 'do-more'].forEach((d) => dash.draw(d));
-    if (box.firstChild && box.firstChild.focus) box.firstChild.focus({preventScroll: true});
-  });
-  b.setAttribute('aria-expanded', String(all));
-  box.replaceChildren(b);
-});
-dash.draw('do-claude', (box) => {
-  const rows = rowsOf('do_now').filter((r) => FOR_CLAUDE.includes(r.kind));
-  if (!rows.length) { box.replaceChildren(); return; }
-  const n = (kind) => rows.filter((r) => r.kind === kind).length;
-  const said = [n('working') ? `${n('working')} in progress` : '', n('queued') ? `${n('queued')} queued` : ''];
-  box.replaceChildren(unfold('ja-soft', "Claude's own work: " + said.filter(Boolean).join(', '),
-    el('ul', 'ja-list', ...rows.map(needRow))));
-});
-// The person's own Questions page (an artifact of its own, QUESTIONS_PAGE in job-search.env).
-dash.draw('h-questions', (p) => {
-  const url = /^https:\/\/claude\.ai\//.test(meta('meta:questions')) ? meta('meta:questions') : '';
-  p.replaceChildren(...(url ? [anchor(url, 'ja-link ja-quiet', 'Open your Questions page')] : []));
-});
-
-// One step's lines: its name, its day and state, its note, and what is awaited after it.
-const stepLines = (s, company) => [
-  el('span', 'ja-what', (company && s.company ? s.company + ' · ' : '') + s.step),
-  el('span', 'ja-sub', [s.when, s.state].filter(Boolean).join(' · ')),
-  s.note ? el('span', 'ja-sub', s.note) : '',
-  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}`
-    + (s.since ? `, since ${sayDay(s.since)}` : '')) : ''];
-const stepList = (steps) => (steps.length
-  ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s)))) : '');
-const nextLine = (n) => n.step + (n.day ? `, ${n.proposed ? 'proposed for ' : n.due ? 'due ' : ''}${sayDay(n.day)}`
-  + (n.time ? ' ' + n.time.split('–')[0] : '') : ', no date yet');
-// A process: its next step on the row; inside, the roles, what the calendar adds (an event's whole time, its place and
-// its link, which the step's own row lacks) and the steps. With nothing inside it does not unfold.
-const processRow = (r, line, sub) => {
-  const main = el('span', 'ja-main', el('span', 'ja-what', r.company || line), r.company ? el('span', '', line) : '',
-    sub ? el('span', 'ja-sub', sub) : '');
-  const events = r.next.filter((n) => n.event && (n !== r.next[0] || n.where || n.link || n.time.includes('–')));
-  const body = [r.role ? el('p', 'ja-quiet', r.role) : '',
-    ...events.map((n) => el('p', 'ja-quiet', [n === r.next[0] ? '' : n.step,
-      `${sayDay(n.day)} ${n.time || 'all day'}`, n.where].filter(Boolean).join(' · '), ' ',
-    webLink(n.link) ? anchor(n.link, 'ja-link', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '')),
-    stepList(r.steps)].filter(Boolean);
-  return el('li', '', body.length ? unfold('', main, ...body) : el('div', 'ja-row', main));
-};
-const activeOf = () => { const d = dash.data('active'); return d.status === 'ok' ? d.data : {moving: [], held: []}; };
-const movingRow = (r) => {
-  if (r.next.length) return processRow(r, nextLine(r.next[0]), sayAway(r.next[0].day));
-  const last = r.steps.filter((s) => s.st === 'past').pop();
-  if (last) return processRow(r, `${last.step}, ${last.when}`, 'Not marked yet: tell Claude how it went');
-  const done = r.steps.filter((s) => s.st === 'done').pop();
-  return processRow(r, 'No next step yet', done ? `Last: ${done.step}, ${done.when}` : '');
-};
-dash.draw('active-rows', (list) => fill(list, dash.data('active'), activeOf().moving, 'No process has a next step.',
-  movingRow));
-counter('n-active', () => activeOf().moving.length || '');
-dash.draw('held-rows', (box) => {
-  const rows = activeOf().held;
-  if (!rows.length) { box.replaceChildren(); return; }
-  box.replaceChildren(el('h3', '', 'Waiting after a step ', el('span', 'ja-n', String(rows.length))),
-    el('ul', 'ja-list', ...rows.map((r) => {
-      const waits = r.steps.filter((s) => s.awaits);
-      const done = r.steps.filter((s) => s.st === 'done').pop();
-      const since = waits.map((s) => s.since).filter(Boolean).sort()[0]
-        || (done ? done.done || done.date || done.due : '');
-      // The company is the row's title already: a wait's text that starts with it ("Acme: feedback") drops it.
-      const text = waits.map((s) => (s.awaits.startsWith(r.company + ': ') ? s.awaits.slice(r.company.length + 2)
-        : s.awaits)).join('; ');
-      return processRow(r, el('span', 'ja-sub', text
-        || (done ? 'No word since: ' + done.step : 'No word yet')),
-      since ? `Since ${sayDay(since)} (${sayAway(since)})` : '');
-    })));
-});
-
-// A text as the search boxes compare it (0.103.0): any case, accents aside, the Turkish i's one letter.
-const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
-  '\u00e6': 'a', '\u00df': 'ss' };
-const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
-const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
-
-// Applications: the filters are the counts. A search counts every status, so a match outside the pressed one shows.
-const stageWord = (s) => (STAGES[s] || [s])[0];
-const FILTERS = () => {
-  const known = Object.keys(STAGES);
-  const own = [...new Set(rowsOf('applications').map((r) => r.stage))].filter((s) => !known.includes(s));
-  return [['open', 'Open']].concat(known.concat(own).map((s) => [s, stageWord(s)]), [['all', 'All']]);
-};
-const inStage = (r, f) => f === 'all' || (f === 'open' ? OPEN.includes(r.stage) : r.stage === f);
-const found = () => rowsOf('applications').filter((r) => matches(window.jaState.q, r.company, r.role, r.where,
-  stageWord(r.stage)));
-const shownApps = () => found().filter((r) => inStage(r, window.jaState.stage))
-  .sort((x, y) => String(y.applied).localeCompare(String(x.applied)));
-const drawApps = () => ['app-filters', 'app-count', 'app-rows', 'app-more'].forEach((d) => dash.draw(d));
-const pick = (f) => { window.jaState.stage = f; window.jaState.shown = PAGE; drawApps(); };
-dash.draw('app-filters', (strip) => {
-  const all = rowsOf('applications');
-  const hits = found();
-  // Built once, then only updated, so a press keeps the focus and the strip's place.
-  if (!strip.children.length) {
-    strip.append(...FILTERS().map(([f, word]) => {
-      const b = button(word + ' ', () => pick(f));
-      b.dataset.stage = f;
-      b.append(el('span', 'ja-n'));
-      return b;
-    }));
-  }
-  [...strip.children].forEach((b) => {
-    const f = b.dataset.stage;
-    b.lastChild.textContent = String(hits.filter((r) => inStage(r, f)).length);
-    b.setAttribute('aria-pressed', String(f === window.jaState.stage));
-    b.hidden = !['open', 'all', window.jaState.stage].includes(f) && !all.some((r) => inStage(r, f));
-  });
-});
-dash.draw('app-count', (p) => {
-  const n = shownApps().length;
-  const shown = window.jaState.shown;
-  p.textContent = n > shown ? `Newest first, ${shown} of ${n} shown` : n ? 'Newest first' : '';
-});
-const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter((p) => p[1])
-  .flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
-const appRow = (r) => {
-  const steps = inOrder(rowsOf('steps_view').filter((s) => s.apps.includes(r.id)));
-  // A "warn" finding (the person's rules say: just warn me) and a second application to the same offer are marked on
-  // the row and told in words inside it.
-  const first = r.again ? rowsOf('applications').find((a) => a.id === r.again.split(' ').pop()) : null;
-  const again = first ? `The first was ${first.role}` + (first.applied ? `, sent ${sayDay(first.applied)}` : '')
-    : r.again;
-  const marks = [mark(...(STAGES[r.stage] || [r.stage]))];
-  if (r.warn) marks.push(' · Warning');
-  if (r.again) marks.push(' · Sent twice');
-  return el('li', '', unfold('', el('span', 'ja-main',
-    el('span', 'ja-top', el('span', 'ja-what', r.company),
-      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(r.applied)) : ''),
-    el('span', '', r.role), el('span', 'ja-sub', ...marks)),
-  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Follow up', r.reminder ? sayDay(r.reminder) : ''],
-    ['Warning', r.warn], ['Sent twice', again], ['Folder', r.folder]]),
-  stepList(steps)));
-};
-dash.draw('app-rows', (list) => fill(list, dash.data('applications'), shownApps().slice(0, window.jaState.shown),
-  window.jaState.q.trim() ? `Nothing here matches "${window.jaState.q.trim()}".` : 'No application here.', appRow));
-dash.draw('app-more', (box) => {
-  const rows = shownApps();
-  const left = rows.length - window.jaState.shown;
-  const others = found().length;
-  if (!rows.length && others) {
-    box.replaceChildren(button(`Show the ${plural(others, 'match', 'matches')} in all applications`,
-      () => pick('all')));
-  } else if (left > 0) {
-    box.replaceChildren(button(`Show ${Math.min(PAGE, left)} more`, () => {
-      // Added under the rows on the page, so an unfolded one stays open; the focus goes to the first new row.
-      const more = rows.slice(window.jaState.shown, window.jaState.shown + PAGE).map(appRow);
-      document.querySelectorAll('[data-draw="app-rows"]').forEach((list) => list.append(...more));
-      window.jaState.shown += PAGE;
-      ['app-count', 'app-more'].forEach((d) => dash.draw(d));
-      const to = more[0].querySelector('summary');
-      if (to) to.focus({preventScroll: true});
-    }));
-  } else box.replaceChildren();
-});
-
-counter('n-logins', () => rowsOf('logins').length);
-// Rows in named groups, or the line that says why there is none.
-const grouped = (box, d, groups, of, item) => {
-  const line = why(d, d.status === 'ok' ? d.data : [], 'Nothing here.');
-  box.replaceChildren(...(line ? [el('p', 'ja-quiet', line)] : groups.flatMap(([name, key]) => {
-    const rows = d.data.filter((r) => of(r) === key);
-    return rows.length ? [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
-      el('ul', 'ja-list', ...rows.map(item))] : [];
-  })));
-};
-dash.draw('login-rows', (box) => {
-  const d = dash.data('logins');
-  const data = rowsOf('logins').slice()
-    .sort((x, y) => (Number(y.jobs) || 0) - (Number(x.jobs) || 0) || String(x.name).localeCompare(String(y.name)));
-  grouped(box, Object.assign({}, d, {data}), LOGIN_GROUPS, loginGroup, (r) => {
-    const [word, shape] = LOGIN[r.status] || [r.status, 'dots'];
-    const jobs = Number(r.jobs) || 0;
-    // A sign-in nobody checked for days may have ended: the mark is no longer the full green one.
-    return el('li', '', linkRow(r.link, el('span', 'ja-what', r.name),
-      el('span', 'ja-sub', mark(word, r.stale ? 'dots' : shape), [r.kind === 'connector' ? 'connector' : '',
-        jobs ? plural(jobs, 'application waits', 'applications wait') : '',
-        r.checked ? `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(String(r.checked).slice(0, 16))}` : '']
-        .filter(Boolean).map((x) => ' · ' + x).join('')),
-      r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : ''));
-  });
-});
-
-const exclRows = () => rowsOf('excluded').filter((r) => matches(window.jaState.xq, r.employer, r.why, r.fact, r.jobs,
-  r.how, r.by));
-counter('n-excluded', () => rowsOf('excluded').length);
-dash.draw('excl-count', (p) => {
-  p.textContent = window.jaState.xq.trim()
-    ? `${exclRows().length} of ${plural(rowsOf('excluded').length, 'employer')}` : '';
-});
-dash.draw('excl-rows', (list) => fill(list, dash.data('excluded'), exclRows(), 'Nothing here.', (r) => el('li', '',
-  unfold('', el('span', 'ja-main', el('span', 'ja-what', r.employer),
-    el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
-  facts([['By', r.by], ['Found', r.fact],
-    ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : r.source],
-    ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))));
-
-counter('n-steps', () => rowsOf('steps_view').length);
-dash.draw('step-rows', (box) => grouped(box, dash.data('steps_view'),
-  [['Ahead', 0], ['Waiting on an employer', 1], ['Behind', 2]], (s) => s.rank,
-  (s) => el('li', '', linkRow('', ...stepLines(s, true)))));
-
-dash.draw('sessions-fold', (fold) => {
-  const d = dash.data('sessions_view');
-  fold.hidden = d.status === 'ok' && !d.data.length;
-});
-counter('n-sessions', () => rowsOf('sessions_view').length);
-dash.draw('session-rows', (box) => grouped(box, dash.data('sessions_view'), SESSION_GROUPS, (r) => r.state, (r) =>
-  el('li', '', linkRow(r.link, el('span', 'ja-what', (r.rank ? r.rank + '. ' : '') + r.title),
-    r.waits ? el('span', '', r.waits) : '',
-    el('span', 'ja-sub', [r.jobs, r.why, r.since ? 'since ' + sayDay(r.since) : ''].filter(Boolean).join(' · '))))));
+dash.draw('run-rows', (box) => box.replaceChildren(el('p', 'ja-quiet', meta('meta:run')), ...problems().flatMap((g) => [
+  el('h3', '', `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`),
+  el('ul', 'ja-problems', ...g.lines.map((x) => el('li', '', x.what,
+    x.fix ? ' ' : '', x.fix ? el('span', 'ja-fix', x.fix) : ''))),
+])));
 
 document.querySelectorAll('#dash-root [data-search]').forEach((input) => input.addEventListener('input', () => {
   window.jaState[input.dataset.search] = input.value;
   if (input.dataset.search === 'q') { window.jaState.shown = PAGE; drawApps(); }
   else ['excl-rows', 'excl-count'].forEach((d) => dash.draw(d));
 }));
-// The page's address names a part (#applications, #logins): it is scrolled to, and unfolded when it folds. A tab's name
-// before 0.128.0 still leads somewhere: the calendar's events are in Active.
+// The page's address names a tab (#applications) or a part of one (#logins): the tab opens, the part unfolds and is
+// scrolled to. The names before 0.128.0 still lead somewhere.
+const OLD = {'do-now': 'for-you', active: 'next-up', calendar: 'next-up'};
 const goTo = () => {
-  const id = location.hash.slice(1);
-  const part = document.getElementById({calendar: 'active'}[id] || id);
-  if (!part) return;
+  const said = location.hash.slice(1);
+  const id = OLD[said] || said;
+  if (TABS.includes(id)) { showTab(id); return; }
+  const part = byId(id);
+  if (!part || !(id === 'next-up' || part.tagName === 'DETAILS')) return;
+  showTab(id === 'next-up' ? 'overview' : 'more');
   if (part.tagName === 'DETAILS') part.open = true;
   part.scrollIntoView();
 };

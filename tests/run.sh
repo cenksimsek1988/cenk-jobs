@@ -2776,7 +2776,7 @@ const calcs = {}
 global.window = global
 global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setLink () {},
                 data: () => ({ status: 'loading', data: [] }) }
-global.document = { querySelectorAll: () => [], getElementById: () => null }
+global.document = { querySelectorAll: () => [], getElementById: () => ({ addEventListener () {} }) }
 global.location = { hash: '' }
 new Function(js)()
 window.jaToday = () => '2026-11-19'
@@ -13938,7 +13938,7 @@ OPENS = {
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
     "offers.py": ["env"] * 2,  # 0.102.0: the postings compared; the ids an answer names
     "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
-    "pages.py": ["env"],  # 0.101.0: the events a job's step records, for Active
+    "pages.py": ["env"],  # 0.101.0: the events a job's step records, for Next up
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check; 0.116.0: the held links
@@ -34060,8 +34060,8 @@ check "0.85.0 no script writes or removes a company's tracker keys outside the l
 check "0.85.0 the tracker-keys grep names a line of each form planted in sync's loop" \
     s850 keys_grep_self "$T/k85"
 # --- 0.86.0: the dashboard's top panel ---
-# The last run's problems are one line of the header (0.128.0; before, count cards and the run line), which unfolds them
-# in one group a step, each problem with its fix in grey. The export gives each problem row its parts (step, what, do)
+# The last run's problems are under Last run in the page's More (0.128.0; before, count cards and the run line at the
+# top), in one group a step, each problem with its fix in grey. The export gives each problem row its parts (step, what, do)
 # beside its label; a row of an older export (its label alone) shows whole under "other". A made-up run of fixed dates:
 # three problems of two steps, one with no fix.
 cat >"$T/s851.py" <<'PYEOF'
@@ -34128,9 +34128,9 @@ check "0.86.0 export: each problem row carries step, what and do beside its labe
     s851 export "$T/h851" "$T/k851"
 PAGE_CASES=$(win "$HERE/page_cases.js")  # 0.128.0: the page on made-up data, in a small document of its own
 if command -v node >/dev/null 2>&1; then
-    check "0.86.0 page: the run's problems, this export's too, one line that unfolds them by step, the fix in grey; a run cut short named" \
+    check "0.86.0 page: the run's problems, this export's too, by step under Last run, the fix in grey; a run cut short named" \
         node "$PAGE_CASES" "$S/../templates" problems "$T/k851/out/index.json"
-    check "0.86.0 page: each status a filter with its count, No answer and Waiting after a step among them; its mark a word" \
+    check "0.86.0 page: each status a filter with its count, No answer and Waiting after a step among them; its pill a word and a sign" \
         node "$PAGE_CASES" "$S/../templates" filters
 else
     echo "SKIP 0.86.0 the dashboard's top panel: no node"
@@ -42058,9 +42058,9 @@ check "0.97.0 owners: a working to-do is Claude's; every script that adds a to-d
     r970 owners "$T/h970g"
 PAGE_CASES=$(win "$HERE/page_cases.js")
 if command -v node >/dev/null 2>&1; then
-    # G: the person's own rows, then Claude's folded under one line; every row: what to do, kind, the application, its
-    # due date; the row is the link. 0.128.0: five first, the sign-ins nothing waits on one row.
-    check "0.97.0 page: Needs you is the person's rows, then Claude's folded with their count; each row: what, for, due" \
+    # G: the person's own rows, apart from Claude's; every row: what to do, kind, the application, its due date, its
+    # link. 0.128.0: the questions first; Claude's own and the sign-ins nothing waits on are under More.
+    check "0.97.0 page: For you is the person's questions, then their tasks; Claude's own and idle sign-ins under More" \
         node "$PAGE_CASES" "$S/../templates" needs
 else
     echo "SKIP 0.97.0 page: no node"
@@ -47217,16 +47217,18 @@ check "0.126.0 docs: the rules, tools.md, choices.md, the search skill and the e
     sh -c 'grep -q "The ad stops (.AD_STOPS" "$1/RULES.md" && grep -q "adstops.py. (0.126.0)" "$1/RULES/tools.md" &&
     grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "AD_TRADE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
     grep -q "^AD_STOPS=off" "$1/templates/job-search.env.template"' _ "$S/.."
-# 0.128.0: the dashboard as one page: what needs the person, what moves, the applications, the rest folded -------------
+# 0.128.0: the dashboard in four tabs: the numbers, what waits on the person, the applications, the rest ---------------
 PAGE_CASES=$(win "$HERE/page_cases.js")
 if command -v node >/dev/null 2>&1; then
-    check "0.128.0 page: Active has the next step first, a calendar event on its job's step; Waiting after a step apart" \
+    check "0.128.0 page: the numbers and charts: parts add up to the whole, each opens exactly its applications" \
+        node "$PAGE_CASES" "$S/../templates" overview
+    check "0.128.0 page: Next up has the nearest first, a calendar event on its job's step; a row says what is awaited" \
         node "$PAGE_CASES" "$S/../templates" active
     check "0.128.0 page: applications newest first, 30 at a time; a search counts every status; a tap has the whole record" \
         node "$PAGE_CASES" "$S/../templates" applications
-    check "0.128.0 page: every login, excluded employer and session under More; an address, a tab's old one too, opens its part" \
+    check "0.128.0 page: the tabs by tap, key and address, an old address too; every login, excluded employer and session" \
         node "$PAGE_CASES" "$S/../templates" more
-    check "0.128.0 page: colours readable in light and dark, 44 px targets, no table, tab or fixed width" \
+    check "0.128.0 page: colours readable in light and dark, 44 px targets, no table or fixed width" \
         node "$PAGE_CASES" "$S/../templates" look
 else
     echo "SKIP 0.128.0 page: no node"

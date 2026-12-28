@@ -63,22 +63,31 @@ A step of the run (/cenk-jobs:coordinate, "Each run"):
 
 ## Dashboard
 
-A private page, one column for a phone (0.128.0), in this order: **Needs you** (Do now, in these rules and the scripts'
-lines), **Active**, **Applications**, **More**. To the person, say the page's own words. Example: "It is under Needs
-you on your dashboard".
-- The header: when the page was made and when mail was checked; with problems in the last run, or a run that did not
-  finish, one line that unfolds them. The run's own line is at the page's foot.
-- Needs you holds only what the person does: what, the kind, for whom, by when; the row is the link. The first 5, then
-  "Show all <n>". Sites with the same thing to do are one row ("Sign in again: 9 sites"), last when no application waits
-  on them; a connector is a row of its own. Claude's rows (in progress, next) are one line under them, folded.
-- Active: every process with a step or a job-search calendar event ahead, the nearest first ("Call, Fri 4 Dec 10:00"),
-  the event on its job's step; under it Waiting after a step: what is awaited, since when. A tap opens the steps.
-- Applications: a search, then one filter a status with its count (the page has no other count of them); it opens on
-  Open (sent and undecided: Moving forward, Waiting after a step, Waiting for a reply, No answer), newest first, 30 at
-  a time. A tap opens the row's status, place, CV, folder, warning and steps. A search counts every status.
-- More, folded: Logins, Excluded employers, All hiring steps, Sessions (only when there are any). An address opens its
-  part: `#do-now`, `#active`, `#applications`, `#logins`, `#excluded`, `#steps`, `#sessions`; `#calendar` leads to
-  Active.
+A private page for a phone (0.128.0), in four tabs: **Overview**, **For you**, **Applications**, **More**. To the
+person, say the page's own words. Example: "It is under For you on your dashboard".
+- The header: when the page was made and when mail was checked, and that the last run did not finish, when so.
+- Overview, the numbers; each opens Applications on exactly its rows, named on a chip that takes the list off:
+  - Last 7 days: sent from six days ago to today, by result. Positive: Moving forward, Waiting after a step. Awaiting:
+    Waiting for a reply, No answer. Negative: Rejected, Closed. Withdrawn: Declined, only when there is one. The parts
+    add up to the number.
+  - In progress (Moving forward); Awaiting reply (Waiting for a reply, Waiting after a step; No answer is its small
+    line); Questions for you (the tasks are its small line).
+  - Next up: each step or job-search calendar event ahead, the nearest first, the event on its job's step; a step whose
+    day passed and nobody marked. Applications per week: eight times seven days, the last one ends today, so it is the
+    first card's number; a tap shows a week's numbers, a second one its list. All applications: the same parts, and the
+    reply rate (positive and negative of all sent).
+- For you holds only what waits on the person: the open questions, with one button to the Questions page, then the
+  tasks, a card each with its button. The tab's number is their count. Not there: a sign-in at a site no application
+  waits for (Logins, "10 sites signed out; nothing waits on them"), Claude's own rows (Claude's next, under More), what
+  an employer owes (Overview, Applications).
+- Applications: a search, then one filter a status with its count; it opens on Open (sent and undecided: Moving
+  forward, Waiting after a step, Waiting for a reply, No answer), newest first, 30 at a time. A process names its next
+  step, or what is awaited since when. A tap opens the row's status, place, CV, folder, warning and steps. A search
+  counts every status.
+- More, a card each that unfolds: Logins, Excluded employers, All hiring steps, Sessions, Claude's next, Last run (its
+  line and its problems).
+- An address opens its tab or part: `#overview`, `#for-you`, `#applications`, `#more`, `#logins`, `#excluded`,
+  `#steps`, `#sessions`, `#claude`, `#last-run`; `#do-now` leads to For you, `#active` and `#calendar` to Next up.
 - Do now, in this order: Urgent (a step only the person can do that expires); Answer first (one numbered row per
   session that waits on the person); In progress (Claude or a session is on it); then sign-ins, things to do, the
   Questions page's task items (each with its own link) and open questions (with the page's link), and tasks, a
@@ -174,8 +183,8 @@ you on your dashboard".
   also when the move fails (that is the problem then). A log that is a
   folder stops the start in one line (`FAILED usage log: not readable (IsADirectoryError)`): move it away.
 - Logins: each person's own sites and connectors live in their `LOGINS` file; the page groups them in this
-  order: Needs you (a connector, or a site jobs wait on, and not signed in; a site no job waits on is Not signed
-  in), Signed in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and
+  order: Needs you (a connector, or a site jobs wait on, and not signed in), Signed out with nothing waiting on them, Signed
+  in, Connected, Not signed in. A job board's rows are one row on the page ("LinkedIn Easy Apply" and
   "linkedin"), with a check line to merge them in `LOGINS`; its state is the latest check, never a row `sync` made.
   A job board is the login only for its own form (Easy Apply, Indeed Apply): a job found on a board and applied on
   the employer's site waits with `track.py wait <id> account-needed "<what>" login="<platform> · <employer>"`.
@@ -188,7 +197,8 @@ you on your dashboard".
 - The daily sign-in check (0.99.0): once a day Search opens each site row `logins.py daily` lists (signed-in,
   expired or needs-sign-in, with a link), one page each, read only: no click, form or retry. `logins.py daily-done`
   records it: in signed-in; out expired (was signed in or expired) or needs-sign-in; blocked. An expired site is in Do now
-  whether or not a job waits on it. Example: "Sign in again to LinkedIn".
+  whether or not a job waits on it; the page has it under For you only when one does. Example: "Sign in again to
+  LinkedIn".
 - A row's status alone is its state; its note is free text, never read for it (0.97.0). Example: `signed-in` with
   the note "Signed in by a login link (9 Dec)".
 - A site no job waits on keeps its last state, with the reason in its note: signed in, or not signed in. Never
@@ -207,8 +217,8 @@ you on your dashboard".
   - `working`: Claude is on it inside the main session; set when the work starts, removed when it is recorded. A
     piece in a sub-session is in the sessions record instead. Always Claude's: `track.py` stores it owner claude.
   - Every to-do names its owner: `owner=claude` for Claude's own work (search, a fit check, apply, prepare, mail, an
-    employer check), `owner=person` for what only the person does. The page lists the person's under Needs you
-    and Claude's folded under them. Example: `track.py todo J1 add todo "read the posting's saved text" owner=claude`.
+    employer check), `owner=person` for what only the person does. The page lists the person's under For you
+    and Claude's under More, Claude's next. Example: `track.py todo J1 add todo "read the posting's saved text" owner=claude`.
   - A to-do names its session by id (`session=<id>`), never by a title in its text: titles change. It is then on
     that session's row, not a row of its own (an urgent or past-due one stays).
   - A job that is sent or ends loses its to-dos: `track.py set` drops and prints them. A to-do for after the end

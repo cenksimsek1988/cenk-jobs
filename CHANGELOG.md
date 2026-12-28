@@ -8,25 +8,27 @@ the version changes.
 
 ## [0.128.0] - 2026-12-28
 
-The dashboard is one page in one column, made for a phone: Needs you, Active, Applications, More. No count cards, no
-outcome number or bar, no tabs, no tables.
+The dashboard is a phone page in four tabs, with its numbers first: Overview, For you, Applications, More. Cards,
+status colours, two charts drawn in CSS, no library. Before: count cards nobody pressed and wide tables.
 
 ### Changed
-- Needs you: rows, not a table: what to do, then its kind, for whom and by when; the whole row is the link. The first 5,
-  then "Show all <n>". Job sites with the same thing to do are one row that opens ("Sign in again: 9 sites"), last when
-  no application waits on them. Claude's own rows are one folded line under them.
-- Active: the next step of each process, the nearest first ("Call, Fri 4 Dec 10:00", "in 11 days"), with the calendar's
-  events in it: an event is its job's step on that day, else a row of its own. A tap opens the steps, the event's place
-  and its link. Under it, Waiting after a step: what is awaited, since when.
-- Applications: a search, one filter a status with its count, then rows (company, role, status, day). It opens on Open
-  (sent and undecided), newest first, 30 at a time. A tap opens the status text, place, CV, folder, warning, the first
-  of two applications to one offer, and the steps; place, CV and folder were hidden on a phone. A search counts every
-  status and offers the matches outside the pressed one.
-- More, folded: Logins, Excluded employers (with a search), All hiring steps, Sessions when there are any.
-- The header names the last run only when it had problems or did not finish, in one line that unfolds them.
-- Days in words ("Fri 8 Jan", "in 11 days"); a status is a shape and a word, never a colour alone; 44 px targets. Dark
-  follows the viewer's own choice (`data-theme`) for every colour, not only the device's.
-- The addresses of the tabs still work: `#logins` opens Logins, `#calendar` leads to Active.
+- Overview: applications sent in the last 7 days with their results (positive, awaiting an answer, negative, and
+  withdrawn when there is one) as a number, a percent and a bar; In progress, Awaiting reply and Questions for you;
+  the next steps with the calendar's events in them ("in 11 days"); applications per week for 8 weeks; all applications
+  with the reply rate. The parts add up to their whole, and a tap on any of them opens exactly those applications.
+- For you, with a count on its tab: the open questions first with one button to the Questions page, then the tasks, a
+  card each with its button. Not there any more: sign-ins at sites no application waits for (More, Logins: "10 sites
+  signed out; nothing waits on them") and Claude's own work (More, Claude's next).
+- Applications: a search, one filter a status with its count, then a card a row (company, role, status, day; a process:
+  its next step, or what is awaited since when). It opens on Open (sent and undecided), newest first, 30 at a time. A
+  list opened from Overview has a chip that names it and takes it off. A tap opens the status text, place, CV, folder,
+  warning, the first of two applications to one offer, and the steps; place, CV and folder were hidden on a phone. A
+  search counts every status and offers the matches outside the pressed one.
+- More: Logins, Excluded employers (with a search), All hiring steps, Sessions, Claude's next and Last run, a card each
+  that unfolds, its line said before it does. The top names the last run only when it did not finish.
+- Days in words ("Fri 8 Jan", "in 11 days"); a status is a sign and a word, never a colour alone; 44 px targets. Light
+  and dark by the device or the viewer's own choice (`data-theme`), text 4.5:1 or more in both.
+- The addresses of the old tabs still work: `#logins` opens Logins, `#calendar` leads to Next up.
 - A list worked out from data the page lacks says so ("Could not load this"), never "Nothing".
 
 ### Removed
