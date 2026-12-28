@@ -125,7 +125,7 @@ def test_a_day_from_the_search_to_the_answer(home, cli, job, tmp_path):
         encoding="utf-8",
     )
     cli("track.py", "end", "J1", "location")
-    cli("collect_postings.py", "--rows", "1", "--from", web, "--out", out / "search.json", "--add")
+    cli("collect.py", "--searches", "1", "--pages", web, "--out", out / "search.json")
     cli("workflow_args.py", "--search", out / "search.json", "--script", out / "run.js")
 
     flow = out / "flow"
