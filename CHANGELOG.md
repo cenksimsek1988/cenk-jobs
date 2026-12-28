@@ -30,7 +30,7 @@ The urgent faults of the whole-plugin review, before the refactor. No new featur
 - A write of `jobs.json` removes only the files of jobs it archived; `records.py check` names a file no row names.
 - `RECORDS_HOME` stops every write of a record. `for_pc.py take` accepts the answer to an older list.
 - `employer_lookup.py`: Wikidata's free-text description is a lead, no finding. `track.py signed-in` for a sent job no
-  longer ends in a NameError. `flow.mjs` names the model the run asks for.
+  longer ends in a NameError. One odd job in an agent's answer no longer ends `track.py sync`. `flow.mjs` names the model the run asks for.
 
 ### Changed
 - `data/blacklist.json` is gone. `data/employer-research.json` keeps the research: 99 published facts about 82

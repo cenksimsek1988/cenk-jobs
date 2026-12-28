@@ -723,9 +723,14 @@ def results(journals):
     return done
 
 
+def named(jobs):
+    """The jobs of an agent's answer that say which job they are."""
+    return [j for j in jobs if isinstance(j, dict) and isinstance(j.get("id"), str)]
+
+
 def usable(done, verdict_kinds):
     """The journals' results the employer loop can read: a checks value that is no list is left out of its result, a
-    check that is no object out of its checks, and a result of verdict_kinds (the screen and refute labels) with no
+    check that is no object out of its checks, a job that is no object with an id out of its jobs, and a result of verdict_kinds (the screen and refute labels) with no
     verdict counts as none (None in its place: REPLIES keeps the same order), each with one line, before anything is
     written. Example: "sync: screen:Acme Corp: no verdict: the result left out"."""
     out = []
@@ -739,6 +744,9 @@ def usable(done, verdict_kinds):
                 print(f"sync: {label}: {sum(not isinstance(k, dict) for k in checks)} check(s) that are no object: "
                       "left out")
                 value = dict(value, checks=[k for k in checks if isinstance(k, dict)])
+        if isinstance(value, dict) and isinstance(value.get("jobs"), list) and len(named(value["jobs"])) < len(value["jobs"]):
+            print(f"sync: {label}: {len(value['jobs']) - len(named(value['jobs']))} job(s) with no id: left out")
+            value = dict(value, jobs=named(value["jobs"]))
         if isinstance(value, dict) and any(p and label.startswith(p) for p in verdict_kinds) \
                 and not isinstance(value.get("verdict"), str):
             print(f"sync: {label}: no verdict: the result left out")
@@ -1017,7 +1025,7 @@ def prep_of(done, names, name, preps):
     if not fit_prep:
         script_check(done, name, (file_prep or {}).get("jobs", []), {})
         return file_prep
-    file_jobs = (file_prep or {}).get("jobs", [])
+    file_jobs = named((file_prep or {}).get("jobs") or [])
     jobs = {j.get("id"): j for j in fit_prep.get("jobs", [])}
     for j in file_jobs:
         jobs[j.get("id")] = {**jobs.get(j.get("id"), {}), **j}
