@@ -4,12 +4,12 @@ Reads only (track.py check)."""
 import datetime
 import re
 
-import choices
 import employers
 import jobstore
 import links
 import model
 import reposts
+import settings
 import store
 
 CV_DAYS = 14  # an older application whose CV nobody noted stays as it is
@@ -88,8 +88,6 @@ def late(rec):
 
 def excluded(rec):
     """Jobs not sent yet at an employer the person's rules exclude."""
-    if not rec.env.get("EMPLOYER_CHECKS"):
-        return []
     jobs = {i: j for i, j in rec.jobs.items() if model.is_open(j)}
     no = {name: employers.of(rec).excluded(name) for name in {j["employer"] for j in jobs.values()}}
     return [
@@ -102,7 +100,7 @@ def excluded(rec):
 def no_event(env, rec):
     """[(job id, n, step)] of the steps to come with a day and an hour and no calendar event; none when the person
     keeps the calendar (CALENDAR=self)."""
-    if choices.value(env, "CALENDAR")[0] != "auto":
+    if settings.value(env, "CALENDAR") != "auto":
         return []
     return [
         (i, n, step)
