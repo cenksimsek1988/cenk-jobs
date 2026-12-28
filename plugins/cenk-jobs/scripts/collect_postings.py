@@ -194,6 +194,7 @@ from fetch_jd import MIN_TEXT, chrome_only, decoded, greenhouse_form, linkedin, 
 from fetch_jd import save_form, to_text  # noqa: E402
 import recordlib  # noqa: E402
 import variants  # noqa: E402
+import vectors  # noqa: E402
 from variants import runs, usage_rows  # noqa: E402
 import cli  # noqa: E402
 import web  # noqa: E402
@@ -1402,6 +1403,26 @@ def person_title_out(title, rules):
     return title_rule(title, rules)[1]
 
 
+VECTORS = [None]  # the vector gate's judge of this run's titles (vectors.py, VECTOR_GATE=on, 0.125.0), else None
+NEAR_LEFT = "near the titles you left out"
+
+
+def title_stop(title, rules, software, job, log=True):
+    """title_out for a search run. With the vector gate on (VECTORS), only the title rules' sure keys and the
+    discipline rule decide by words; any other title is out when it is nearest to titles a reader left out. log
+    False: a posting the run passes over anyway, no line in vector-drops.jsonl. Example: "Accounting Engineering
+    Manager", out by the word accounting before, goes on."""
+    gate = VECTORS[0]
+    if gate is None:
+        return title_out(title, rules, software)
+    key, why = title_rule(title, rules)
+    why = why if key in vectors.SURE else cascade.discipline_out(title) if software else ""
+    if why:
+        return why
+    near = gate.titles_out([title]).get(title)
+    return NEAR_LEFT if near and (not log or gate.note(job, "title", title, *near)) else ""
+
+
 def title_rule(title, rules):
     """(the key of the person's title rule that leaves the title out, why), or ("", ""): the key is "" for the team
     lead rule, which is the plugin's own. Example: "Solution Architect" under the default rules -> ("no", "a word you
@@ -2006,6 +2027,8 @@ def collect():
     except SystemExit as problem:
         print(f"the engineering-discipline title rule is off this run: {problem}")
         software = False
+    if vectors.gate_on(ENV):
+        VECTORS[0] = vectors.judge(ENV, jobstore.open(ENV), "titles")
     # ROW_TERMS=filter: every row's terms stay its title filter (0.48.0; seen 23 Nov: rows tuned with their terms as
     # filters got 93 more fit checks a week and no more high fits when their terms only searched).
     row_terms = (ENV.get("ROW_TERMS") or "").strip().lower()
@@ -2141,14 +2164,15 @@ def collect():
                     by_terms.setdefault(u, f'"{t}" (row {row["id"]})')
                 continue
             # Before any text is read: the person's title rules, then the plugin's discipline rule (stage c).
-            why = "" if u in READER_FIT else title_out(t, rules, software)
+            why = "" if u in READER_FIT else title_stop(t, rules, software, job_id(u), log=not late)
             if why and late:
                 continue
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
                 DROPS.append(("c", "title rule", job_id(u), t))
-                drop(row, "title rule", (t, employer_of(row, c), p, d, u), why, title_word(t, rules))
-                clash = rule_against(t, terms(row.get("query")) or role_terms, rules)
+                drop(row, "title rule", (t, employer_of(row, c), p, d, u), why,
+                     "" if why == NEAR_LEFT else title_word(t, rules))
+                clash = why != NEAR_LEFT and rule_against(t, terms(row.get("query")) or role_terms, rules)
                 if clash:
                     against.setdefault(clash[1:], []).append((row["id"], clash[0], t))
             else:
@@ -2282,9 +2306,11 @@ def collect():
         # Stage c (0.89.0): a carried posting gets the title rules too (a new one had them before its text was read).
         carried = {p["id"] for p in backlog}
         for p in [p for p in cheap() if p["id"] in carried and not (p.get("answers") or {}).get("reader_fit")]:
-            why = title_out(p["title"], rules, software)
+            why = title_stop(p["title"], rules, software, p["id"])
             if why:
                 left[p["id"]] = "title rule: " + why
+        if VECTORS[0]:
+            VECTORS[0].close(write=add)
         try:
             fit = choices.fit_settings(ENV)
             left.update(language_left(cheap(), fit))

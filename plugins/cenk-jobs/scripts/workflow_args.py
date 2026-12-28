@@ -338,6 +338,39 @@ def gate(env, st, postings):
     return f"left out by the fitscore gate (FITSCORE_GATE=on): {len(marked)} of {len(postings)} new postings"
 
 
+def vector_gate(env, st, postings):
+    """The vector gate on the ads (vectors.py, VECTOR_GATE=on, 0.125.0), after the fitscore gate: each posting not
+    marked yet (a link the person sent and one that waits with its answers left out) whose kept text's requirement
+    lines are nearest to lines the person lacked gets gate, the worst line, and gate_by "vector gate"; the workflow
+    and the sync treat it as the fitscore gate's. A probed one goes on. Returns the run report's line, "" when the
+    part is off. Example: {"id": "P3", ..., "gate": "lines like ones you lack: Production Terraform", "gate_by":
+    "vector gate"}."""
+    import vectors
+    judge = vectors.judge(env, st, "ads")
+    if judge is None:
+        return ""
+    import fetch_jd
+    from trackerlib import shorten
+    rows, scanned, marks, seen = {str(j.get("id")): j for j in st.jobs("all") if j.get("id")}, {}, {}, set()
+    for p in postings:
+        if p.get("person") or p.get("gate") or p.get("answers") or p["id"] in seen:
+            continue
+        seen.add(p["id"])
+        try:
+            path = fetch_jd.kept_text(env, p["id"], rows.get(p["id"]), st.layout, scanned)
+            got = judge.ad_out(fetch_jd.body(path), p["title"]) if path else None
+        except Exception as problem:  # noqa: BLE001 - it goes to the fit step, as with the gate off
+            print(f"{p['id']}: kept, not gated ({type(problem).__name__})", file=sys.stderr)
+            continue
+        if got and judge.note(p["id"], "ad", p["title"], got[0], got[1][0][1]):
+            marks[p["id"]] = shorten("lines like ones you lack: " + got[1][0][1], GATE_CHARS)
+    judge.close()
+    marked = [p for p in postings if p["id"] in marks and not p.get("person")]
+    for p in marked:
+        p.update(gate=marks[p["id"]], gate_by="vector gate")
+    return f"left out by the vector gate (VECTOR_GATE=on): {len(marked)} of {len(postings)} new postings"
+
+
 GATE_CHARS = 87  # a gate's why: with track.py sync's "fit: a hard gap: " and " (fitscore gate)", a note's 120
 
 
@@ -526,11 +559,14 @@ def main():
     if not cvs and not listed and any(not e.get("screen_only") for e in passed):
         sys.exit("no CV version is built (career_view.py cvs lists none): build one with build_cv.py, then run this "
                  "again; args.json not written")
+    vector_gating, vector_line = False, ""  # 0.125.0: the vector gate on the ads
     gating, gate_line = False, ""  # 0.119.2: the fitscore gate on a daily run with the model stages; a bad value
     # ends the run here, before a file is written
     if cascading and not listed:
         import fitscore
         gating = fitscore.gate_on(env)
+        import vectors
+        vector_gating = vectors.gate_on(env) and choices.value(env, "VECTOR_PROBE") is not None  # a bad value ends it
         try:  # the master record as the gate reads it (fitscore.Held): a fault ends the run before a file is written
             if gating:
                 fitscore.Held(env, record)
@@ -561,6 +597,7 @@ def main():
         # 0.89.0: the model stages (b-model, c-model, d) before the full check, which takes at most MAX_NEW_PER_RUN.
         result["cascade"] = cascade_args(env, found, passed, result["fit"])
         gate_line = gate(env, st, result["cascade"]["postings"]) if gating else ""
+        vector_line = vector_gate(env, st, result["cascade"]["postings"]) if vector_gating else ""
         limit = choices.value(env, "MAX_NEW_PER_RUN")[0]  # a number of decimal digits, or unlimited (choices.problem)
         if limit != "unlimited":
             result["fitLimit"] = int(limit)
@@ -578,8 +615,9 @@ def main():
         # The count and the reason only: a pay figure is private and is in no printed line.
         print(f"pay_typed not set for {len(no_typed)} job{'s' if len(no_typed) != 1 else ''}: the pay figure is "
               "not one amount, one currency and one period; the form step rounds it with fx.py")
-    if gate_line:
-        print(gate_line)
+    for line in (gate_line, vector_line):
+        if line:
+            print(line)
     print(f"{slash(path)}: {os.path.getsize(path)} bytes, {len(passed)} employers, {len(left)} left out")
     if opts.get("--script"):
         with open(os.path.join(HERE, "..", "workflows", "screen-and-prepare.js"), encoding="utf-8-sig") as fh:

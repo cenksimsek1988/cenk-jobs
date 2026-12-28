@@ -188,6 +188,20 @@
       "load": "append",
       "optional": true
     },
+    "title-verdicts": {
+      "path": "title-verdicts.jsonl",
+      "format": "jsonl",
+      "role": "log",
+      "load": "append",
+      "optional": true
+    },
+    "vector-drops": {
+      "path": "vector-drops.jsonl",
+      "format": "jsonl",
+      "role": "log",
+      "load": "append",
+      "optional": true
+    },
     "archive": {
       "path": "archive/{id}.jsonl",
       "format": "jsonl",

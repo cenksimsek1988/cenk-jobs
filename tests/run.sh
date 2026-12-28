@@ -13925,7 +13925,7 @@ OPENS = {
     "career_view.py": [RECORD],
     "cheat_sheet.py": ["env"],
     "check_setup.py": ["env"] * 3,  # 0.96.0: the Records 2 warn
-    "collect_postings.py": ["ENV"] * 3,  # 0.102.0: the repeats are found in offers.py
+    "collect_postings.py": ["ENV"] * 4,  # 0.102.0: the repeats are found in offers.py; 0.125.0: the vector gate
     # 0.85.0: one-verdict's writer (the second from the end); 0.121.0: checks-home's writer (the third)
     "employer.py": [RECORD, 'env, missing={"tracker": {}}, unset={"tracker": {}}', 'env, write="employer.py"', "env",
                     RECORD, 'env, write="employer.py"', 'env, write="employer.py"', 'env, missing={"tracker": {}}'],
@@ -13950,6 +13950,7 @@ OPENS = {
     "tune.py": ["env"] * 2,
     "usage.py": ['env, missing={"tracker": {}}, unset={"pipeline": jobstore.RAISE}'] * 2,
     "variants.py": ["env"],
+    "vectors.py": ["env"],  # 0.125.0: the graded and sent jobs its examples come from
     "views.py": ['env, read="lenient", missing={"tracker": {"jobs": []}}'],
     "workflow_args.py": ["env"],
 }
@@ -39255,7 +39256,7 @@ def drops_sync(base, root):
           f"{[ln for ln in out.splitlines() if ln.startswith('cheap fit stages')]}")
     want = {("place", "fit-hard"): ("Cloud Engineer", 1), ("title", "fit-hard"): ("Payments|Platform", 8),
             ("domain", "fit-hard"): ("Streaming", 4)}
-    counted = "cheap fit stages: 13 jobs skipped (a place, a title, a requirement or the fitscore gate)"  # 0.119.2
+    counted = "cheap fit stages: 13 jobs skipped (a place, a title, a requirement or a gate)"  # 0.119.2
     if code or set(by) != set(want) or any(len(by[k]) != n or any(not re.search(w, t) for t in by[k])
                                            for k, (w, n) in want.items()) \
             or counted not in out.splitlines():
@@ -47419,6 +47420,30 @@ for l1240 in old new; do
 done
 check "0.124.0 docs: tools.md names fitbench.py levels and the spread line" \
     sh -c 'grep -qF -- "levels [--folds" "$1" && grep -q "fitscore spread" "$1"' _ "$S/../RULES/tools.md"
+# 0.125.0: the vector gate: titles and ads left out by meaning, between the scripts and the model stages ----------
+VECTOR_CASES=$(win "$HERE/vector_cases.py")
+vector1250() { mkdir -p "$T/r1250-$1-$2"; "$PY" -I -B "$VECTOR_CASES" "$S" "$T/r1250-$1-$2" "$1" "$2"; }
+for l1250 in old new; do
+    check "0.125.0 ($l1250) value: VECTOR_GATE or VECTOR_PROBE out of its values: one line, exit 1, no file of the run" \
+        vector1250 value "$l1250"
+    check "0.125.0 ($l1250) nomodel: on without the model, one line and the args of off, byte for byte" \
+        vector1250 nomodel "$l1250"
+    check "0.125.0 ($l1250) run: a marked ad goes to no stage; sync records (vector gate) and learns the sift's titles" \
+        vector1250 run "$l1250"
+    check "0.125.0 ($l1250) commands: seed adds a title once, refuses a bad file whole; probe counts" \
+        vector1250 commands "$l1250"
+done
+check "0.125.0 words: the model's word cutter" vector1250 words new
+check "0.125.0 titles: near the left out ones out, near the opened or near none on; too few examples off" \
+    vector1250 titles new
+check "0.125.0 ads: lines the person lacked out, held ones on; no high or normal fit past the limit" \
+    vector1250 ads new
+check "0.125.0 search: a topic word no longer drops a title, a level word does; one log line a job; probed ones go on" \
+    vector1250 search new
+check "0.125.0 docs: the rules, tools.md, choices.md, the search skill and the env template name the gate" \
+    sh -c 'grep -q "The vector gate (.VECTOR_GATE=on" "$1/RULES.md" && grep -q "vectors.py. (0.125.0)" "$1/RULES/tools.md" &&
+    grep -q "VECTOR_PROBE" "$1/references/choices.md" && grep -q "by the vector gate" "$1/skills/search/SKILL.md" &&
+    grep -q "^VECTOR_GATE=off" "$1/templates/job-search.env.template"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

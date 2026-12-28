@@ -6,6 +6,38 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.125.0] - 2026-12-28
+
+The search's title rules left out titles worth reading for one topic word, and the script score of an ad ranks at
+about chance (0.124.0). A third layer now stands between the scripts and the model stages: short texts, one title or
+one requirement line each, compared by meaning with the ones already judged. It only leaves out; the model stages
+read and grade what is left, as before. Off by default.
+
+Measured on one person's records, 25 to 28 Dec 2026, on 402 titles a model had read and the gate had not seen (in five
+parts, each judged by the other four): of 161 worth reading the title rules lose 78, the gate with the sure words 5;
+of the 241 others 27 and 96 go on to the model stages. On ads, each judged without its employer's own, the signal is
+weaker (AUC about 0.7): a limit that loses no good one leaves out 11 to 17% of the rest, so an ad needs far more to be
+left out than a title.
+
+### Added
+- `scripts/vectors.py`: the vector gate, with its own small word cutter; needs onnxruntime (with numpy) and a 90 MB
+  model `vectors.py setup` fetches once (all-MiniLM-L6-v2, Apache 2.0, the checksum pinned). Commands: setup, seed,
+  bench, show, probe. No tokens: it runs on the computer.
+- `VECTOR_GATE=off|on` (default off) and `VECTOR_PROBE` (0 to 50, default 5: the percent of its drops the model stages
+  read all the same, so its error is measured), `VECTOR_MODEL_DIR`.
+- `title-verdicts.jsonl` and `vector-drops.jsonl` beside the tracker, both in `data-map.json`. `track.py sync` adds
+  the model sift's word on each new title to the first while the gate is on, so the gate learns from each run.
+
+### Changed
+- `collect_postings.py`, only with the gate on: a topic word of the title rules (`no`, `soft_no`, `need`, `level`,
+  `senior`) no longer leaves a title out; the level-too-low and work-form words and the discipline rule still do.
+- `workflow_args.py`, only with the gate on: a posting whose requirement lines are like ones the person lacked gets
+  `gate` and `gate_by`; the workflow drops it as `vector gate` and the sync records it skipped. Example: `left out by
+  the vector gate (VECTOR_GATE=on): 5 of 40 new postings`.
+- `track.py sync`'s count line says `a gate` for `the fitscore gate`: two gates now end there.
+- With no model, no onnxruntime or too few judged examples, the part is off for the run, in one line, and nothing is
+  left out by it.
+
 ## [0.124.0] - 2026-12-23
 
 fitscore ranks the jobs at about chance on the person's records (fitscore alone AUC 0.51, 19 Dec 2026), and with a
