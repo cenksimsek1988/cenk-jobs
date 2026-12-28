@@ -547,7 +547,7 @@ def listed(rec):
 def ask(rec, a):
     pairs = [word.partition("=")[::2] for word in a.more]
     if any(key not in KEYS for key, _ in pairs):
-        sys.exit(f"add takes {', '.join(k + '=' for k in KEYS)}")
+        a.refuse(f"add takes {', '.join(k + '=' for k in KEYS)}")
     ids = [value for key, value in pairs if key == "job"]
     more = {key: value for key, value in pairs if key != "job"}
     return add(rec, a.kind, a.text, ids, a.replace, **more)[1]
@@ -563,7 +563,7 @@ def record(rec, a):
 def answer(rec, a):
     text = pathlib.Path(a.file).read_text(encoding="utf-8-sig") if a.file else a.text
     if text is None:
-        sys.exit("answer takes the text, or --file")
+        a.refuse("answer takes the text, or --file")
     answers = Round(rec, "Questions page, read by Claude" if a.typed else "chat", a.typed, a.replace)
     answers.take(a.question, text)
     return answers.finish()
@@ -579,6 +579,7 @@ def note(rec, a):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env")
+    parser.set_defaults(refuse=parser.error)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     commands.add_parser("list")
     p = commands.add_parser("add")
