@@ -1,6 +1,6 @@
 # Architecture
 
-Claude Code starts a session. The session reads a skill, calls Python scripts, and gives reading and writing tasks to agents. The scripts decide, and only they write the job records.
+A Claude Code session reads a skill, calls Python scripts, and gives reading and writing tasks to agents. The scripts decide, and only they write the job records.
 
 ```mermaid
 flowchart TB
@@ -47,7 +47,7 @@ The main folder is the person's. `job-search.env` in it names the settings.
 
 1. `collect.py` asks each due search's source (`sources.py`) and gets `Posting` objects.
 2. `filters.py` runs its table of rules. A posting that passes becomes a job with the status `found`; the run's search file lists it.
-3. `screen.py start` takes that file. Its table `STAGES` is the whole flow; each stage plans tasks, waits for the answers, checks them against a schema and takes them into the records:
+3. `screen.py start` takes that file. Its table `STAGES` is the whole flow; each stage plans tasks, waits for the answers, checks them and takes them into the records:
    - `sift.py`: free rules and the title gate, the texts nobody saved yet, the cheap check, then the fit check. The model quotes what the ad asks; a quote the ad does not contain is not believed. `grade.py` turns the gaps into high, normal, long-shot or weak, or ends the job.
    - `offers.py`: the same offer as an earlier application ends here.
    - `vet.py`: an employer nobody checked gets a check; a finding that would exclude it gets a second one. `employers.py` works out the verdict.
@@ -56,7 +56,7 @@ The main folder is the person's. `job-search.env` in it names the settings.
 5. The person says yes. `track.py brief` writes one file for the applier agent, which fills the form.
 6. `track.py sent` records it; mails add steps and an outcome through `track.py`; `dashboard.py render` shows it.
 
-The state of a screening is a file in its folder. After a crash the same `screen.py next` goes on.
+A screening keeps its state in its folder. After a crash the same `screen.py next` goes on.
 
 ## Where to add
 
