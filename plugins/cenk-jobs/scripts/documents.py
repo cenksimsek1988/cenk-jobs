@@ -50,10 +50,11 @@ TEMPLATES = jsenv.SCRIPTS.parent / "templates" / "documents"  # cv.css, and lett
 
 
 def chrome(env):
-    """The program that prints: CHROME, else Chrome on the PATH or where it is usually installed; "" for none."""
+    """The program that prints: the one CHROME names, else Chrome on the PATH or where it is usually installed; "" for
+    none."""
     named = env.get("CHROME")
-    if named and os.path.exists(named):
-        return named
+    if named:
+        return named if os.path.exists(named) else ""
     return shutil.which("google-chrome") or shutil.which("chrome") or next(filter(os.path.exists, CHROME_PLACES), "")
 
 

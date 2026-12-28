@@ -11,10 +11,10 @@ The job: "{title}" at {employer}. Its page in our records: {url}
 
 ANSWER
 - page: the address your answer comes from
-- open: "yes" or "no" by that page's own words, else "unknown"; why: those words
+- open: "yes" or "no" by that page's own words (an "Apply" button says yes), else "unknown", also when all you got is a copy older than a week; why: those words
 - apply_url: where the employer takes applications for this job; "" when you did not find it
-- paid_plan: whether the only way to apply is a paid plan
-- sign_in: whether the form needs an account first
+- paid_plan: true when you saw that the only way to apply is a paid plan
+- sign_in: true when you saw that the form needs an account first
 - letter_field: whether the form has a field for a cover letter: "yes" or "no" when you saw its fields (an application by e-mail is "yes"), else "unknown"
 - questions: every field of the form but name, e-mail, phone, CV and cover letter, in its order: question (its label, copied), kind, options (a list's choices, copied). Kinds: fact (a short answer), select (one of a list), free_text (an essay or motivation), pledge (a statement to agree to, certify or sign, privacy terms too), consent (a permission that is optional). [] when you did not see the form
 
