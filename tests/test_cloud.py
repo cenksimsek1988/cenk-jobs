@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import home as jane
 import pytest
@@ -135,6 +136,14 @@ def bases(tmp_path):
 def used(tmp_path):
     folder = tmp_path / "work" / "cenk-base"
     return subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def test_the_cenk_base_these_tests_run_with_fits(tmp_path):
+    def fits(base):
+        return subprocess.run([sys.executable, "-I", CLOUD / "base_fits.py", base], capture_output=True, text=True)
+
+    assert fits(CENK_BASE).returncode == 0
+    assert "no rules/common.md" in fits(tmp_path).stderr
 
 
 def test_a_run_takes_the_newest_cenk_base(start, bases, tmp_path):
