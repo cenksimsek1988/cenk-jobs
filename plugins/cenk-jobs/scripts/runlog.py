@@ -3,6 +3,7 @@ A line of step "run" with result started opens a run; ok, failed or stopped ends
 folder."""
 
 import datetime
+import itertools
 import json
 import os
 import sys
@@ -111,6 +112,17 @@ def text(env, words):
 def problem(row):
     """A problem in one line. Example: "search: Acme's board answers 503 -> read it by hand"."""
     return f"{row.get('in', 'other')}: {row['what']}" + (f" -> {row['do']}" if row.get("do") else "")
+
+
+def lines(found):
+    """The problems a line each; of more than three with one remedy, the first two and how many more."""
+    out = []
+    for (step, do), same in itertools.groupby(found, key=lambda row: (row.get("in", "other"), row.get("do", ""))):
+        same = list(same)
+        shown = same if len(same) <= 3 or not do else same[:2]
+        out += [f"- {problem(row)}" for row in shown]
+        out += [f"- {step}: {len(same) - 2} more like it"] if len(same) > len(shown) else []
+    return out
 
 
 def note(env, step, what, do="", key=""):

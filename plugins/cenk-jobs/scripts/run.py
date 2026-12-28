@@ -92,7 +92,7 @@ def finish(env, result):
     else:
         print("no run was open: nothing to end")
     found = runlog.problems(held)
-    print("\n".join([f"problems: {len(found) or 'none'}", *(f"- {runlog.problem(row)}" for row in found)]))
+    print("\n".join([f"problems: {len(found) or 'none'}", *runlog.lines(found)]))
 
 
 def log(env, step, result, note):
