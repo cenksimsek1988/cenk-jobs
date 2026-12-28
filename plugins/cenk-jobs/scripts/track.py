@@ -77,8 +77,7 @@ def sent(rec, a):
     pairs, note = split(a.words, jobs.FIELDS)
     given, said = jobs.fields(rec.env, pairs, happened=True)
     said += jobs.sent(rec, a.id, note, given) + jobs.moved(rec, a.id, "status")
-    kept = folders.keep_sent(rec.env, rec, a.id) if folders.root(rec.env) else []
-    return said + [f"kept in its folder: {name}" for name in kept]
+    return said + [f"kept in its folder: {name}" for name in folders.keep_sent(rec.env, rec, a.id)]
 
 
 def end(rec, a):
@@ -162,9 +161,8 @@ def step(rec, a):
         first = not model.holder(rec.all, a.id).get("steps")
         said = jobs.step_add(rec, a.id, a.words)
         owner = model.process(rec.all, a.id)[0]
-        if folders.root(rec.env):
-            job = rec.job(owner)
-            folders.step_folder(folders.make(rec.env, rec, owner), len(job["steps"]), job["steps"][-1], job["employer"])
+        job = rec.job(owner)
+        folders.step_folder(folders.make(rec.env, rec, owner), len(job["steps"]), job["steps"][-1], job["employer"])
         return said + (first_step(rec, a.id) if first else [])
     if a.do in ends and a.words:
         return jobs.step_end(rec, a.id, ends[a.do], *a.words[:2])

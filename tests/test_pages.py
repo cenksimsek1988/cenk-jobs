@@ -59,8 +59,11 @@ def test_a_change_says_that_the_pages_are_behind(cli):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
-@pytest.mark.parametrize("case", ["filters", "needs", "active", "overview", "applications", "more", "look"])
-def test_the_dashboard_shows_the_right_things(case):
+@pytest.mark.parametrize(
+    "case",
+    ["problems", "filters", "needs", "due", "active", "overview", "applications", "more", "look", "answers", "nobody"],
+)
+def test_the_pages_show_and_do_the_right_things(case):
     done = subprocess.run(
         ["node", str(HERE / "page_cases.js"), str(PLUGIN / "templates"), case],
         capture_output=True,

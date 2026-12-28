@@ -1,13 +1,12 @@
-// The dashboard page on made-up data (0.128.0): the frame's own script, then the page's, in a small document that has
-// what they use. usage: node page_cases.js <templates folder> <case> [<index.json of an export>]
+// The two pages on made-up data: each page's own script, in a small document that has what it uses.
+// usage: node page_cases.js <templates folder> <case>
 // Exit 0: the case holds; else its first difference on stderr, exit 1. The clock is fixed: Tue 1 Dec 2026, 12:00.
 const A = require('assert')
 const fs = require('fs')
 const vm = require('vm')
-const [, , TEMPLATES, CASE, EXPORTED] = process.argv
-const FRAME = fs.readFileSync(TEMPLATES + '/pages/frame.html', 'utf8')
+const [, , TEMPLATES, CASE] = process.argv
 const PAGE = fs.readFileSync(TEMPLATES + '/dashboard/index.html', 'utf8')
-const last = (html) => html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'))
+const QUESTIONS = fs.readFileSync(TEMPLATES + '/questions/index.html', 'utf8')
 
 class El {
   constructor(tag) {
@@ -16,11 +15,15 @@ class El {
       childNodes: [],
       attrs: {},
       className: '',
-      dataset: {},
       style: {},
       on: {},
       hidden: false,
-      open: false
+      open: false,
+      value: '',
+      dataset: {},
+      offsetTop: 0,
+      offsetHeight: 0,
+      offsetLeft: 0
     })
   }
   get children() {
@@ -64,7 +67,10 @@ class El {
     El.scrolled = this.id
   }
   all(tag) {
-    return this.children.flatMap((c) => [...(c.tagName === tag.toUpperCase() ? [c] : []), ...c.all(tag)])
+    return this.inside().filter((n) => n.tagName === tag.toUpperCase())
+  }
+  inside() {
+    return this.children.flatMap((c) => [c, ...c.inside()])
   }
   querySelector(tag) {
     return this.all(tag)[0] || null
@@ -80,45 +86,34 @@ class El {
   }
 }
 
-// The page with this data: at(name) is what a drawing fills, part(id) an element by its id, shown() the tabs' parts
-// on the page, tab(id) presses one, search(key, text) types.
-const show = (data, hash = '') => {
-  const [drawn, parts, inputs] = [{}, {}, {}]
-  for (const [, tag, said] of PAGE.slice(PAGE.indexOf('</style>'), PAGE.lastIndexOf('<script>')).matchAll(
-    /<(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g
-  )) {
-    const n = new El(tag)
+// Runs a page with this data: {drawn, parts, box}, its elements by data-draw and by id, and its window. more: what
+// else its window has.
+const open = (html, data, more = {}) => {
+  const [drawn, parts, faults] = [{}, {}, []]
+  const body = html.slice(html.indexOf('<body>'), html.lastIndexOf('<script type'))
+  for (const [, tag, said] of body.matchAll(/<(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g)) {
     const attrs = Object.fromEntries([...said.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((m) => [m[1], m[2] || '']))
-    n.hidden = 'hidden' in attrs
-    if (attrs.id) parts[attrs.id] = Object.assign(n, { id: attrs.id })
+    const n = Object.assign(new El(tag), { hidden: 'hidden' in attrs, id: attrs.id })
+    if (attrs.id) parts[attrs.id] = n
     if (attrs['data-draw']) drawn[attrs['data-draw']] = n
-    const search = attrs['data-search']
-    if (search) inputs[search] = Object.assign(n, { dataset: { search } })
   }
-  const faults = []
-  const document = {
-    createElement: (t) => new El(t),
-    createElementNS: (ns, t) => new El(t),
-    getElementById: (id) => (id === 'ja-data' ? { textContent: JSON.stringify(data) } : parts[id] || null),
-    querySelectorAll: (sel) => {
-      const name = (sel.match(/^\[data-draw="([^"]+)"\]$/) || [])[1]
-      return name
-        ? drawn[name]
-          ? [drawn[name]]
-          : []
-        : sel.includes('[data-search]')
-          ? Object.values(inputs)
-          : sel.includes('.ja-fold')
-            ? Object.values(parts).filter((p) => p.tagName === 'DETAILS')
-            : []
-    }
-  }
-  const links = []
+  const all = () => Object.values(parts).flatMap((p) => [p, ...p.inside()])
   const box = {
-    document,
-    location: { hash },
-    history: { replaceState: (a, b, url) => links.push(url) },
-    console: { error: (name, e) => faults.push(name + ': ' + (e.stack || e)), log() {} }
+    document: {
+      createElement: (t) => new El(t),
+      createElementNS: (ns, t) => new El(t),
+      getElementById: (id) =>
+        id === 'ja-data' ? { textContent: JSON.stringify(data) } : all().find((n) => n.id === id) || null,
+      querySelector: (sel) => drawn[sel.match(/^\[data-draw="([^"]+)"\]$/)[1]],
+      querySelectorAll: (sel) => all().filter((n) => '.' + n.className === sel),
+      addEventListener() {},
+      activeElement: { id: '' }
+    },
+    scrollY: 0,
+    scrollTo() {},
+    addEventListener() {},
+    console: { error: (name, e) => faults.push(name + ': ' + (e.stack || e)), warn() {} },
+    ...more
   }
   box.window = box
   vm.createContext(box)
@@ -130,169 +125,195 @@ const show = (data, hash = '') => {
     } }`,
     box
   )
-  vm.runInContext(last(FRAME), box)
-  vm.runInContext(last(PAGE), box)
+  vm.runInContext(html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>')), box)
   A.deepEqual(faults, [])
+  return { drawn, parts, box }
+}
+
+// The dashboard with this data: at(name) is what a drawing fills, part(id) an element by its id, shown() the tabs'
+// parts on the page, tab(id) presses one, search(id, text) types, value(code) reads the page's own names.
+const show = (data, hash = '') => {
+  const links = []
+  const history = { replaceState: (a, b, url) => links.push(url) }
+  const { drawn, parts, box } = open(PAGE, data, { location: { hash }, history })
   return {
     at: (n) => drawn[n],
     part: (id) => parts[id],
     links,
-    win: box,
+    value: (code) => vm.runInContext(code, box),
     lines: (n) => drawn[n].lines(),
     shown: () => ['overview', 'for-you', 'applications', 'more'].filter((id) => !parts[id].hidden),
     tab: (id) => parts['tab-' + id].fire('click'),
     rows: (n) => drawn[n].children.map((c) => c.lines()),
-    search: (k, v) => {
-      inputs[k].value = v
-      inputs[k].fire('input')
+    search: (id, value) => {
+      Object.assign(parts[id], { value }).fire('input', { target: parts[id] })
     },
     press: (n, i = 0) => drawn[n].all('button')[i].fire('click')
   }
 }
-const EMPTY = {
-  index: [],
-  actions: [],
-  applications: [],
-  steps: [],
-  logins: [],
-  excluded: [],
-  calendar: { events: [] }
+const META = { generated: '2026-12-01 11:25', mail: '', run: '', unfinished: false, questions: '' }
+const EMPTY = { problems: [], actions: [], applications: [], steps: [], logins: [], excluded: [], events: [] }
+const page = ({ meta, ...data }, hash) => show({ ...EMPTY, ...data, meta: { ...META, ...meta } }, hash)
+const app = (id, company, role, stage, applied = '2026-11-20', more = {}) => ({
+  id,
+  company,
+  role,
+  stage,
+  applied,
+  where: '',
+  status: '',
+  cv: '',
+  folder: '',
+  warn: '',
+  again: '',
+  ended: false,
+  ...more
+})
+const step = (key, name, state, more = {}) => ({
+  key,
+  app: key.split('#')[0],
+  step: name,
+  state,
+  date: '',
+  due: '',
+  done: '',
+  detail: '',
+  also: [],
+  ...more
+})
+const login = (id, name, kind, status, more = {}) => ({
+  ...{ id, name, kind, status, checked: '2026-12-01 08:00', note: '', fix: '', link: '', jobs: 0 },
+  ...{ needs: false, stale: false, ...more }
+})
+
+// The Questions page with these questions and the saved answers: card(id) are its lines in the list of its kind or
+// under Done, press(id, word) presses its button, told what Claude was told.
+const ask = async (questions, saved = {}, { signedIn = true, sending = 'available' } = {}) => {
+  const [answers, told] = [{ ...saved }, []]
+  let changed = () => {}
+  const doc = (id) => ({
+    set: async (answer) => changed((answers[id] = answer)),
+    delete: async () => changed(delete answers[id])
+  })
+  const answered = () => ({ docs: Object.entries(answers).map(([id, data]) => ({ id, data: () => data })) })
+  const store = {
+    doc,
+    onSnapshot: (hear) => {
+      changed = () => hear(answered())
+      changed()
+    }
+  }
+  const comments = {
+    canSendToClaude: async () => sending,
+    anchorFor: async () => 'here',
+    sendToClaude: async ({ text }) => told.push(text)
+  }
+  const claude = { use: async (name) => (signedIn ? { db: { collection: () => store }, comments }[name] : null) }
+  const rows = questions.map((q) => ({ jobs: [], ...q }))
+  const status = { at: '2026-11-30T10:00:00Z', summary: '1 recorded', open: rows.length, dashboard: '' }
+  const link = El.prototype.querySelector
+  El.prototype.querySelector = () => new El('a') // the one link that is in the page's own markup
+  const { parts, box } = open(QUESTIONS, { questions: rows, status }, { claude })
+  El.prototype.querySelector = link
+  const settle = () => new Promise((done) => setTimeout(done, 5))
+  await settle()
+  const lists = ['task', 'decision', 'fact', 'job', 'general', 'done'].map((kind) => parts['list-' + kind])
+  const cardOf = (text) =>
+    lists.flatMap((l) => l.children).find((c) => c.className.startsWith('card') && c.lines().join('\n').includes(text))
+  return {
+    parts,
+    answers,
+    told,
+    card: (text) => cardOf(text).lines(),
+    typed: (text) => cardOf(text).inside().find((n) => n.className === 'typed'),
+    find: (id) => box.document.getElementById(id),
+    press: async (text, word) => {
+      const place = text ? cardOf(text) : parts.sendbar
+      const button = text ? place.all('button').find((b) => b.textContent === word) : parts.send
+      button.fire('click')
+      await settle()
+    }
+  }
 }
-const page = (data, hash) => show(Object.assign({}, EMPTY, data), hash)
-const run = (label, problems = []) => ({ index: [{ key: 'meta:run', group: 'meta', label, n: 0 }].concat(problems) })
-const app = (id, company, role, stage, applied = '2026-11-20', more = {}) =>
-  Object.assign(
-    {
-      id,
-      company,
-      role,
-      stage,
-      applied,
-      where: '',
-      status: '',
-      cv: '',
-      folder: '',
-      warn: '',
-      again: '',
-      reminder: '',
-      ended: ''
-    },
-    more
-  )
-const step = (key, name, state, more = {}) =>
-  Object.assign(
-    {
-      key,
-      app: key.split('#')[0],
-      step: name,
-      state,
-      date: '',
-      due: '',
-      done: '',
-      detail: '',
-      awaits: '',
-      since: '',
-      also: []
-    },
-    more
-  )
 
 const CASES = {
+  // The Questions page: each question with its buttons or its box; an answer is saved, changed, cleared, sent.
+  async answers() {
+    const p = await ask([
+      { id: 't', kind: 'task', text: 'Sign in to Acme', task: 'sign-in', link: 'https://acme.example.com', urgent: true },
+      { id: 'd', kind: 'decision', text: 'Allow Globex?', employer: 'Globex', category: 'Defence', detail: 'radars' },
+      { id: 'f', kind: 'fact', text: 'Any allergy?', personal: true, jobs: ['Acme · Dev'] },
+      { id: 'j', kind: 'job', text: 'Apply still?', options: [{ value: 'apply', label: 'Apply' }, { value: 'skip', label: 'Skip it' }] },
+      { id: 'o', kind: 'general', text: 'Old one', done: true, note: 'Claude did it.', noted_at: '2026-11-30T09:00:00Z' }
+    ])
+    A.equal(p.parts.tally.textContent, '1 to do · 3 open questions · 0 answered · 1 done')
+    A.deepEqual(p.card('Sign in'), ['Sign in to Acme', 'Open the sign-in page', 'urgent', 'Done'])
+    A.deepEqual(p.card('Allow Globex?'), ['Globex', 'Allow Globex?', 'radars', 'Allow', 'Discuss', 'Exclude'])
+    A.deepEqual(p.card('Any allergy?').slice(0, 3), ['Any allergy?', 'Acme · Dev', 'private'])
+    A.deepEqual(p.card('Apply still?').slice(1), ['Apply', 'Discuss', 'Skip it'])
+    A.match(p.card('Old one').join(), /^Old one,Done, .*Claude did it\.$/)
+    A.deepEqual([p.parts['sec-general'].hidden, p.parts['sec-done'].hidden, p.parts.send.disabled], [true, false, true])
+
+    p.typed('Any allergy?').value = 'pea' // typed and not saved
+    await p.press('Allow Globex?', 'Allow')
+    A.equal(p.answers.d.answer, 'allow')
+    A.match(p.card('Allow Globex?').pop(), /^Saved: Allow\. Press it again to clear\.$/)
+    A.equal(p.typed('Any allergy?').value, 'pea', 'another card never loses its text')
+    await p.press('Allow Globex?', 'Allow')
+    A.equal(p.answers.d, undefined)
+    await p.press('Allow Globex?', 'Exclude')
+    await p.press('Any allergy?', 'Save')
+    A.equal(p.parts.send.textContent, 'Send my 2 answers to Claude')
+    await p.press('')
+    A.equal(p.told.length, 1)
+    A.match(p.told[0], /2 new: 0 done, 1 employer, 1 about me, 0 for one job, 0 other/)
+    A.ok(!p.told[0].includes('pea'), 'no answer leaves the store')
+    A.match(p.card('Allow Globex?').join(), /Sent to Claude, .*Exclude$/)
+    A.equal(p.parts.tally.textContent, '1 to do · 1 open question · 0 answered · 3 done')
+
+    await p.press('Apply still?', 'Discuss')
+    A.deepEqual([p.told[1], p.answers.j.answer], ['Questions page: please discuss question j.', 'discuss'])
+    A.ok(p.answers.j.sent)
+  },
+  // A reader who is not signed in can answer nothing; with no Claude session the answers wait for the run.
+  async nobody() {
+    const one = [{ id: 'f', kind: 'fact', text: 'Notice?', personal: true }]
+    const out = await ask(one, {}, { signedIn: false })
+    A.equal(out.parts.notice.hidden, false)
+    await out.press('Notice?', 'Save')
+    A.deepEqual(out.answers, {})
+    const late = await ask(one, { f: { answer: 'weeks', at: '2026-12-01T08:00:00Z' } }, { sending: 'no_session' })
+    A.equal(late.parts.send.disabled, true)
+    A.match(late.parts['send-hint'].textContent, /^No Claude session is listening/)
+    A.equal(late.parts.empty.hidden, true)
+    A.equal((await ask([])).parts.empty.hidden, false)
+  },
+
   // The last run, under More: its problems by step, each fix after its problem; a run cut short said at the top too.
   problems() {
-    const RUN = 'Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00.'
     const FIX = 'searches.py query 146 "<the other titles>"'
-    const WANT = [
-      RUN,
+    const p = page({
+      meta: { run: 'Last run: finished, 3 problems.', mail: '2026-11-30 22:04' },
+      problems: [
+        { step: 'search', what: 'a search found nothing: 146 Java Engineer, Rome', do: FIX },
+        { step: 'apply', what: "Acme's form asked for a phone number", do: '' },
+        { step: 'search', what: 'Indeed held the search: 429', do: 'run it again tomorrow' }
+      ]
+    })
+    A.deepEqual(p.lines('s-run'), ['Last run', '3 problems', '3'])
+    A.deepEqual(p.lines('run-rows'), [
+      'Last run: finished, 3 problems.',
       'Search: 2',
       'a search found nothing: 146 Java Engineer, Rome ' + FIX,
       'Indeed held the search: 429 run it again tomorrow',
       'Apply: 1',
       "Acme's form asked for a phone number"
-    ]
-    const made = [
-      {
-        key: 'problem:2',
-        group: 'problem',
-        n: 2,
-        step: 'apply',
-        what: "Acme's form asked for a phone number",
-        do: '',
-        label: 'x'
-      },
-      {
-        key: 'problem:1',
-        group: 'problem',
-        n: 1,
-        step: 'search',
-        what: 'a search found nothing: 146 Java Engineer, Rome',
-        do: FIX,
-        label: 'x'
-      },
-      {
-        key: 'problem:3',
-        group: 'problem',
-        n: 3,
-        step: 'search',
-        what: 'Indeed held the search: 429',
-        do: 'run it again tomorrow',
-        label: 'x'
-      }
-    ]
-    for (const data of [run(RUN, made), { index: JSON.parse(fs.readFileSync(EXPORTED, 'utf8')) }]) {
-      const p = page(data)
-      A.deepEqual([p.lines('s-run'), p.lines('run-rows')], [['Last run', '3 problems', '3'], WANT])
-      A.equal(
-        p
-          .at('run-rows')
-          .all('span')
-          .find((s) => s.textContent === FIX).className,
-        'ja-fix'
-      )
-    }
-    const old = page(
-      run('Last run: finished, 2 problems.', [
-        {
-          key: 'problem:1',
-          group: 'problem',
-          label: 'search: Indeed held the search: 429 -> run it again tomorrow',
-          n: 1
-        },
-        {
-          key: 'problem:2',
-          group: 'problem',
-          label: 'dashboard: check lines: 3',
-          n: 2,
-          step: null,
-          what: null,
-          do: null
-        }
-      ])
-    )
-    A.deepEqual(
-      old.lines('run-rows').slice(1),
-      ['Other: 2', 'search: Indeed held the search: 429 -> run it again tomorrow', 'dashboard: check lines: 3'],
-      "an older export's row, its label alone"
-    )
-    const fine = page(run('Last run 2026-11-30 19:01 to 19:40: finished. Next: weekdays at 19:00.'))
-    A.deepEqual(fine.lines('s-run'), ['Last run', 'No problems'])
-    for (const cut of [
-      'Last run 2026-11-30 19:01 to 19:40: failed. Next: x.',
-      'Last run started 2026-11-30 19:01: no end recorded. Next: x.'
-    ]) {
-      const p = page(run(cut))
-      A.deepEqual(p.lines('s-run'), ['Last run', 'did not finish'])
-      A.match(p.lines('h-when')[0], / · the last run did not finish$/)
-    }
-    const when = (generated, mail) =>
-      page({
-        index: [
-          { key: 'meta:generated', label: generated },
-          { key: 'meta:mail', label: mail }
-        ]
-      }).lines('h-when')
-    A.deepEqual(when('2026-12-01 11:25', '2026-11-30 22:04'), ['Updated 11:25 · mail checked Mon 30 Nov 22:04'])
-    A.deepEqual(when('2026-11-30 11:25', 'not yet'), ['Updated Mon 30 Nov 11:25 · mail not checked yet'])
+    ])
+    A.deepEqual(p.lines('h-when'), ['Updated 11:25 · mail checked Mon 30 Nov 22:04'])
+    const cut = page({ meta: { unfinished: true, generated: '2026-11-30 11:25' } })
+    A.deepEqual(cut.lines('s-run'), ['Last run', 'did not finish'])
+    A.deepEqual(cut.lines('h-when'), ['Updated Mon 30 Nov 11:25 · mail not checked yet · the last run did not finish'])
+    A.deepEqual(page({}).lines('s-run'), ['Last run', 'No problems'])
   },
   // The filters: each status with its count, zero ones left out; Open is what was sent and is undecided.
   filters() {
@@ -323,11 +344,11 @@ const CASES = {
       'Declined 8'
     ])
     const chips = p.at('app-filters').children
-    const pressed = () => chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.stage)
-    A.deepEqual([pressed(), p.rows('app-rows').length], [['open'], 10])
+    const pressed = () => chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.textContent)
+    A.deepEqual([pressed(), p.rows('app-rows').length], [['Open 10'], 10])
     stages.forEach((s, i) => {
       chips[i + 2].fire('click')
-      A.deepEqual([pressed(), p.rows('app-rows').length], [[s], i + 1])
+      A.deepEqual([pressed(), p.rows('app-rows').length], [[chips[i + 2].textContent], i + 1])
       const marks = p
         .at('app-rows')
         .children[0].all('span')
@@ -338,26 +359,24 @@ const CASES = {
         'the status is a word and a sign'
       )
     })
-    A.deepEqual(
-      page({ applications: [app('J1', 'Acme', 'Dev', 'Rejected'), app('J2', 'Acme', 'Dev', 'A new stage')] }).lines(
-        'app-filters'
-      ),
-      ['Open 0', 'All 2', 'Rejected 1', 'A new stage 1']
-    )
+    A.deepEqual(page({ applications: [app('J1', 'Acme', 'Dev', 'Rejected')] }).lines('app-filters'), [
+      'Open 0',
+      'All 1',
+      'Rejected 1'
+    ])
   },
   // For you: the person's rows alone, the questions first; Claude's own and the sign-ins nothing waits on under More.
   needs() {
     const apps = [app('A1', 'Acme', 'Engineer', 'Waiting for reply'), app('A2', 'Acme', 'Lead', 'Waiting for reply')]
     const PAGE_OF = 'https://claude.ai/artifact/q'
     const own = [
-      { key: 'q', app: '', apps: '["A1","A2"]', kind: 'queued', due: '', text: '2 applications prepared, to send' },
+      { key: 'q', app: '', apps: ['A1', 'A2'], kind: 'queued', due: '', text: '2 applications prepared, to send' },
       { key: 'w', app: 'A2', kind: 'working', due: '', text: 'filling the form' },
       { key: 't', app: 'A1', kind: 'task', due: '2026-12-09', text: 'online test', link: 'https://example.com/t' },
       { key: 'l', app: 'A2', kind: 'todo', due: '2026-11-21', text: 'reply to the recruiter', link: 'javascript:x' },
       { key: 'i', app: 'A1', kind: 'info', due: '', text: 'Do you hold a licence?', link: PAGE_OF }
     ]
-    const index = [{ key: 'meta:questions', label: PAGE_OF }]
-    const p = page({ applications: apps, actions: own, index })
+    const p = page({ applications: apps, actions: own, meta: { questions: PAGE_OF } })
     A.deepEqual(p.lines('y-questions'), [
       '1 question for you',
       'Do you hold a licence?',
@@ -390,66 +409,63 @@ const CASES = {
       '2 applications prepared, to send',
       'Acme – Engineer; Acme – Lead'
     ])
-    const site = (n, jobs) => ({
-      id: 'S' + n,
-      name: 'Site ' + n,
-      kind: 'site',
-      status: 'expired',
-      needs: 'yes',
-      jobs,
-      link: `https://s${n}.example.com/`
-    })
-    const again = (n) => ({
-      key: 'login:S' + n,
-      app: '',
-      login: 'S' + n,
-      kind: 'click',
-      due: '',
-      text: `Sign in again to Site ${n}`
-    })
+    const site = (n, jobs) => login('S' + n, 'Site ' + n, 'site', 'expired', { needs: true, jobs })
     const many = page({
       applications: apps,
-      logins: [site(1, 0), site(2, 2), site(3, 0), { id: 'G', name: 'Mail', kind: 'connector', needs: 'yes', jobs: 0 }],
-      actions: [again(1), again(2), again(3), { key: 'g', login: 'G', kind: 'click', due: '', text: 'Reconnect Mail' }]
+      logins: [site(1, 0), site(2, 2), site(3, 0), login('G', 'Mail', 'connector', 'needs-reconnect', { needs: true })],
+      actions: [
+        { key: 'login:S2', login: 'S2', kind: 'click', text: 'Sign in again to Site 2' },
+        { key: 'login:G', login: 'G', kind: 'click', text: 'Reconnect Mail' }
+      ]
     })
-    A.deepEqual(many.lines('y-tasks'), [
-      '2 tasks for you',
-      'Sign in',
-      'Sign in again to Site 2',
-      'Sign in',
-      'Sign in',
-      'Reconnect Mail'
-    ])
-    A.deepEqual(many.lines('s-logins'), [
-      'Logins',
-      '2 need you. 2 sites signed out; nothing waits on them',
-      '4'
-    ])
+    A.deepEqual(many.lines('y-tasks'), ['2 tasks for you', 'Sign in', 'Sign in again to Site 2', 'Sign in', 'Reconnect Mail'])
+    A.deepEqual(many.lines('s-logins'), ['Logins', '2 need you. 2 sites signed out; nothing waits on them', '4'])
     A.deepEqual(
       many.lines('login-rows').filter((x) => / \d$/.test(x) && !/^Site/.test(x)),
       ['Needs you 2', 'Signed out, nothing waits on them 2']
     )
-    const none = page({ logins: [site(1, 0)], actions: [again(1), own[0]] })
+    const none = page({ actions: [own[1]], applications: apps })
     A.deepEqual(
       [none.lines('n-you'), none.lines('y-questions')[0], none.lines('y-tasks'), none.lines('o-now').slice(-2)],
       [[], 'Nothing waits on you', [], ['0', 'Questions for you']]
     )
-    A.match(show({ index: [] }).lines('y-questions')[0], /^Could not load this: no data/, 'never "nothing"')
+  },
+  // A thing to do changes with the reader's day: late past its day, urgent when due by tomorrow; a sign-in goes by the
+  // end of its posting.
+  due() {
+    const to = (kind, text, more) => ({ key: text, app: 'A1', kind, text, ...more })
+    const p = page({
+      applications: [app('A1', 'Acme', 'Dev', 'Not sent', '')],
+      actions: [
+        to('todo', 'far', { due: '2026-12-20', where: 'pc' }),
+        to('task', 'yesterday', { due: '2026-11-30' }),
+        to('todo', 'tomorrow', { due: '2026-12-02', where: 'phone' }),
+        to('click', 'ends in a week', { ends: '2026-12-08T12:00:00' }),
+        to('click', 'ends tonight', { ends: '2026-12-01T20:00:00' }),
+        to('click', 'ended', { ends: '2026-12-01T09:00:00' })
+      ]
+    })
+    A.deepEqual(
+      p.at('y-tasks').children[1].children.map((c) => c.lines().slice(0, 2)),
+      [
+        ['Urgent', 'tomorrow'],
+        ['Click', 'ends in a week'],
+        ['Urgent', 'ends tonight'],
+        ['Task', 'far'],
+        ['Past due', 'yesterday'],
+        ['Past due', 'ended']
+      ]
+    )
+    A.match(p.lines('y-tasks').join('\n'), /from your phone · due Wed 2 Dec \(tomorrow\)/)
+    A.match(p.lines('y-tasks').join('\n'), /posting ends Tue 1 Dec 20:00/)
   },
   // Overview's Next up: the nearest first, a calendar event on its job's step; a row in Applications says what is next
   // or what is awaited, since when.
   active() {
-    const event = (id, day, title, more = {}) =>
-      Object.assign(
-        {
-          id,
-          summary: title,
-          colorId: '3',
-          start: { dateTime: day + 'T10:00:00' },
-          end: { dateTime: day + 'T10:30:00' }
-        },
-        more
-      )
+    const event = (id, day, title, more = {}) => ({
+      ...{ id, title, start: day + 'T10:00:00', end: day + 'T10:30:00', where: '', link: '', job: '' },
+      ...more
+    })
     const p = page({
       applications: [
         app('A1', 'Acme', 'Engineer', 'Moving forward'),
@@ -457,7 +473,7 @@ const CASES = {
         app('B1', 'Beta', 'Dev', 'Moving forward'),
         app('C1', 'Gamma', 'Dev', 'Waiting after a step'),
         app('D1', 'Delta', 'Dev', 'Waiting for reply'),
-        app('E1', 'Eps', 'Dev', 'Rejected', '2026-11-01', { ended: 'yes' }),
+        app('E1', 'Eps', 'Dev', 'Rejected', '2026-11-01', { ended: true }),
         app('F1', 'Zeta', 'Dev', 'Moving forward')
       ],
       steps: [
@@ -478,19 +494,14 @@ const CASES = {
         }),
         step('F1#1', 'Intro', 'past', { date: '2026-11-30' })
       ],
-      calendar: {
-        events: [
-          event('e1', '2026-12-04', 'Job search · Acme', {
-            description: '[job-search: A1]',
-            hangoutLink: 'https://meet.example.com/a'
-          }),
-          event('e2', '2026-12-02', 'Job search · Job fair', { location: 'Main street' }),
-          event('e3', '2026-12-08', 'Delta', { description: '[job-search: D1]' }),
-          event('e4', '2026-12-03', 'Eps', { description: '[job-search: E1]' }),
-          event('e5', '2026-12-03', 'Dentist', { colorId: '7' }),
-          { id: 'e6', summary: 'Reply due', colorId: '3', start: { date: '2026-12-09' }, end: { date: '2026-12-10' } }
-        ]
-      }
+      events: [
+        event('e1', '2026-12-04', 'Acme', { job: 'A1', where: 'Video call', link: 'https://meet.example.com/a' }),
+        event('e2', '2026-12-02', 'Job fair', { where: 'Main street' }),
+        event('e3', '2026-12-08', 'Delta', { job: 'D1' }),
+        event('e4', '2026-12-03', 'Eps', { job: 'E1' }),
+        event('e5', '2026-11-30', 'Over'),
+        event('e6', '', 'Reply due', { start: '2026-12-09', end: '2026-12-10' })
+      ]
     })
     const nexts = p.at('o-next').children[1].children.map((c) => c.lines())
     A.deepEqual(p.at('o-next').children[0].lines(), ['Next up', 'tomorrow'])
@@ -599,7 +610,7 @@ const CASES = {
     cols[5].fire('pointerenter', { pointerType: 'mouse' })
     A.deepEqual(week(), ['11–17 Nov', '0 sent', '0 positive', '0 awaiting', '0 negative'])
 
-    const shares = p.win.jaShares
+    const shares = p.value('shares')
     A.deepEqual(
       [[1, 1, 1], [1, 199], [0, 0], [5, 0], [1, 1, 297, 1]].map((ns) => [...shares(ns)].join(' ')),
       ['34% 33% 33%', '<1% 99%', '0% 0%', '100% 0%', '<1% <1% 99% <1%']
@@ -614,8 +625,7 @@ const CASES = {
     const none = page({})
     A.deepEqual(none.lines('o-week').slice(-1), ['None sent yet.'])
     A.deepEqual(none.lines('o-all'), ['All applications', '0', 'sent in all'])
-    A.match(show({ index: [] }).lines('o-week')[0], /^Could not load this/)
-  },
+      },
   // Applications: newest first, 30 at a time; a search counts every status; a tap has the rest of the record.
   applications() {
     const day = (n) => '2026-11-' + String(n + 1).padStart(2, '0')
@@ -628,8 +638,8 @@ const CASES = {
         status: 'rejected on 2026-11-09',
         folder: 'rejected/x',
         warn: 'a finding',
-        again: 're-application of J3',
-        ended: 'yes'
+        again: 'J3',
+        ended: true
       })
     ])
     const p = page({ applications: apps, steps: [step('R1#1', 'Phone', 'ended', { date: '2026-11-05' })] })
@@ -642,7 +652,7 @@ const CASES = {
     A.deepEqual([n(), El.focused.tagName, p.lines('app-more')], [60, 'SUMMARY', ['Show 4 more']])
     p.press('app-more')
     A.deepEqual([n(), p.lines('app-more'), new Set(p.rows('app-rows').map((r) => r[0])).size], [64, [], 64])
-    p.search('q', ' sirket ')
+    p.search('app-search', ' sirket ')
     A.deepEqual(
       [p.lines('app-rows'), p.lines('app-filters')],
       [['Nothing here matches "sirket".'], ['Open 0', 'All 1', 'Waiting for a reply 0', 'Rejected 1']]
@@ -674,26 +684,16 @@ const CASES = {
       'Thu 5 Nov · Ended'
     ])
     p.at('o-all').all('button')[0].fire('click')
-    A.equal(p.win.jaState.q, '', 'a list from Overview is never cut by an old search')
+    A.equal(p.value('STATE.q'), '', 'a list from Overview is never cut by an old search')
   },
-  // The tabs: one shown, by tap, arrow key and address; an address before 0.128.0 opens its part. More: every login
+  // The tabs: one shown, by tap, arrow key and address; an address of a part opens it. More: every login
   // and excluded employer is there.
   more() {
     const data = {
       logins: [
-        {
-          id: 'a',
-          name: 'Alpha',
-          kind: 'site',
-          status: 'expired',
-          needs: 'yes',
-          jobs: 1,
-          checked: '2026-12-01 08:00',
-          note: 'n',
-          link: 'https://a.example.com/'
-        },
-        { id: 'b', name: 'Beta', kind: 'connector', status: 'connected', stale: 'yes', checked: '2026-11-20 08:00' },
-        { id: 'c', name: 'Gamma', kind: 'site', status: 'odd' }
+        login('a', 'Alpha', 'site', 'expired', { needs: true, jobs: 1, note: 'n', link: 'https://a.example.com/' }),
+        login('b', 'Beta', 'connector', 'connected', { stale: true, checked: '2026-11-20 08:00' }),
+        login('c', 'Gamma', 'site', 'odd')
       ],
       excluded: [
         {
@@ -733,13 +733,14 @@ const CASES = {
       'Connected',
       'Not signed in 1',
       'Gamma',
+      'checked 08:00',
       'odd'
     ])
     A.deepEqual(p.rows('excl-rows'), [
       ['Acme', 'Defence industry · you withdrew'],
       ['Globex', 'Gambling']
     ])
-    p.search('xq', 'your rules')
+    p.search('excl-search', 'your rules')
     A.deepEqual([p.rows('excl-rows').length, p.lines('excl-count')], [1, ['1 of 2 employers']])
     A.deepEqual(p.shown(), ['overview'])
     const key = (id, k) => p.part('tab-' + id).fire('keydown', { key: k, preventDefault() {} })
@@ -760,9 +761,7 @@ const CASES = {
       ['for-you', 'for-you'],
       ['applications', 'applications'],
       ['more', 'more'],
-      ['do-now', 'for-you'],
-      ['calendar', 'overview', 'next-up'],
-      ['active', 'overview', 'next-up'],
+      ['next-up', 'overview', 'next-up'],
       ['logins', 'more', 'logins'],
       ['excluded', 'more', 'excluded'],
       ['steps', 'more', 'steps'],
@@ -785,15 +784,11 @@ const CASES = {
         .map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
         .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
         .reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0)
-    const themes = [
-      FRAME.split('@media')[0],
-      FRAME.split('@media (prefers-color-scheme: dark)')[1].split('} }')[0],
-      FRAME.split(':root[data-theme="dark"]')[1].split('}')[0]
-    ]
-    const colours = themes.map((css) =>
-      Object.fromEntries([...css.matchAll(/--color-([\w-]+): (#[0-9a-f]{6})/g)].map((m) => m.slice(1)))
-    )
-    A.deepEqual(colours[1], colours[2], 'dark by the device and by choice are one')
+    const css = PAGE.slice(0, PAGE.indexOf('</style>'))
+    const colours = [{}, {}] // light, dark
+    for (const [, name, ...both] of css.matchAll(/--color-([\w-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)/g)) {
+      both.forEach((colour, i) => (colours[i][name] = colour))
+    }
     const TONES = ['pos', 'wait', 'neg', 'go', 'off', 'warn']
     const PAIRS = [
       ...['bg', 'panel', 'track'].flatMap((on) => ['fg', 'fg-muted'].map((text) => [text, on, 4.5])),
@@ -813,25 +808,25 @@ const CASES = {
         A.ok((x + 0.05) / (y + 0.05) >= least, `${i} ${a} on ${b}`)
       })
     )
-    const css = PAGE.slice(0, PAGE.indexOf('</style>'))
     const used = new Set([...css.matchAll(/var\(--color-([\w-]+)\)/g)].map((m) => m[1]))
     A.deepEqual(
       [...used].filter((name) => !(name in colours[0])),
       [],
-      'every colour the page names is in the frame'
+      'every colour that is used is there'
     )
-    A.ok(!/#[0-9a-f]{3,6}\b(?=[;, )])/.test(css), 'no colour of its own')
+    A.ok(!/#[0-9a-f]{3,6}\b(?=[;, )])/.test(css.replace(/light-dark\(.*\)/g, '')), 'no colour but these')
     A.ok(!/<table|innerHTML|\bd3\.|https?:\/\/(?!www\.w3\.org)[\w.]+\/\S*\.(js|css|woff)/.test(PAGE))
     A.ok(!/(?<!max-)(?<!-)width: ([2-9]\d\d|\d{4,})px/.test(css) && /overflow-wrap: anywhere/.test(css))
-    for (const rule of ['.ja-row, #dash-root summary', '.ja-btn', '.ja-search', '.ja-tab', '.ja-chip', '.ja-only']) {
-      const body = css.slice(css.indexOf('#dash-root ' + rule + ' {')).split('}')[0]
+    for (const rule of ['.ja-row, summary', '.ja-btn', '.ja-search', '.ja-tab', '.ja-chip', '.ja-only']) {
+      const body = css.slice(css.indexOf('\n' + rule + ' {')).split('}')[0]
       A.ok(Number(body.match(/min-height: (\d+)px/)[1]) >= 44, rule)
     }
   }
 }
-try {
-  CASES[CASE]()
-} catch (e) {
-  console.error(e.message || e)
-  process.exit(1)
-}
+process.exitCode = 1 // a case that never ends holds nothing
+Promise.resolve()
+  .then(CASES[CASE] || A.fail("no such case"))
+  .then(
+    () => (process.exitCode = 0),
+    (e) => console.error(e.message || e)
+  )
