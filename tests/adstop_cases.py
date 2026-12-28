@@ -48,6 +48,11 @@ def rules():
     import adstops
     import choices
     import collect_postings as cp
+    import fitparse
+    for line, want in (("Go, Rust, or is a significant advantage", 1), ("RAG and MCP, is a plus", 1),
+                       ("Kafka, a big plus", 1), ("Fluent English, German is a plus", 2),
+                       ("Java, a German speaker is a plus", 2)):
+        assert len(fitparse.clauses(line)) == want, (line, fitparse.clauses(line))
     home = gc.home_of()
     setting(home, AD_STOPS="on", AD_CODE_STOP="on", AD_PAY_MIN="60000 EUR")
     env = env_of(home)
@@ -70,8 +75,19 @@ def rules():
     for text, title in ((ad(go, java), "x"), (ad(go), "Go or Java Engineer"), (ad(go, "Knowledge of the JVM"), "x"),
                         (ad("Strong Go skills, or willing to learn it"), "x"),
                         (ad("Experience with Go is a plus"), "x"), (ad("Experience with Kubernetes"), "x"),
-                        (ad("Strong experience with Go or a similar language"), "x")):
+                        (ad("Strong experience with Go or a similar language"), "x"),
+                        # 0.126.1: a plus said of the whole line, a list open to others, the web languages
+                        (ad("Hands-on experience with Go, Rust, or is a significant advantage"), "x"),
+                        (ad("Experience with Terraform, Go or Ansible is valued"), "x"),
+                        (ad("Strong coding skills: Elixir experience isn't required, we'll help you learn"), "x"),
+                        (ad("Proficiency in languages and frameworks such as Go, Rust or others"), "x"),
+                        (ad("Strong experience with React, JavaScript and TypeScript"), "x"),
+                        (ad("Strong in at least one of TypeScript, Python, Go"), "x"),
+                        (ad("Strong experience with Python or TypeScript"), "x")):
         assert say(text, title) == "", (text, title)
+    for line, said in (("Strong skills in C# and TypeScript", "asks C#/.NET, no"), ("Strong Go skills, Rust is a plus",
+                                                                                    "asks Go, no")):
+        assert adstops.code_out(fit, ad(line), "x").startswith(said), (line, adstops.code_out(fit, ad(line), "x"))
     assert adstops.code_out(dict(fit, work_languages=[]), ad(go)) == "", "no work language recorded: the rule is off"
     setting(home, AD_CODE_STOP="off", AD_PAY_MIN="")
     env = env_of(home)

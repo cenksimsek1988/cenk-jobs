@@ -98,8 +98,8 @@ folder>/job-search.env"`.
   alpha of the repeat test's `regrades.jsonl`, per method and model; reliable from 0.80), ungraded [<n>
   [--steps-first]] [--seed <n>] (the jobs no fit check judged: with a kept text, dropped by today's title rules; n of
   them for a fit check, never one a fit check stops on before the ad (`prefilter.py`),
-  counted by stop: employer, place, place unclear, other language, language, 0.107.0, which also takes
-  an ad mostly written in a language the records lack, 0.108.0, and title, unless `TITLE_STOP=off`, 0.118.0; a job's
+  counted by stop: employer, place, place unclear, other language, language, 0.107.0 (one a line asks, never the
+  one the ad is written in, 0.126.1), and title, unless `TITLE_STOP=off`, 0.118.0; a job's
   place by the search scope in force on its found date; --steps-first, 0.110.0: the ones with a hiring step
   first; their grades since, from `regrades.jsonl`; with `FITSCORE_GATE=on`, 0.119.0, nor one `fitscore.py` puts in
   skip with every must row fully named, counted: `left out by the fitscore gate (FITSCORE_GATE=on): 3`;
