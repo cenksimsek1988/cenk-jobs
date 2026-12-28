@@ -47235,6 +47235,25 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "SKIP 0.128.0 page: no node"
 fi
+# 0.129.0: a run without the person's computer: cloud/ and references/cloud-run.md ------------------------------------
+CLOUD_CASES=$(win "$HERE/cloud_cases.py")
+cloud1290() { mkdir -p "$T/r1290-$1"; "$PY" -I -B "$CLOUD_CASES" "$S" "$T/r1290-$1" "$1" new; }
+check "0.129.0 steps: the cloud reference has every step of Each run, read again since that list changed" cloud1290 steps
+check "0.129.0 pages: pages read by agents through the plugin's collector; one not read stays due" cloud1290 pages
+check "0.129.0 old jobs: a prep file that is not in the copy stops no script; the row keeps its mark" cloud1290 old
+if command -v node >/dev/null 2>&1; then
+    check "0.129.0 flow: the workflow script through task files; a wrong answer asked again; its journal syncs" cloud1290 flow
+else
+    echo "SKIP 0.129.0 flow: no node"
+fi
+case $(uname -s) in
+MINGW* | MSYS*) echo "SKIP 0.129.0 folder: start.sh and finish.sh are for a cloud machine" ;;
+*) check "0.129.0 folder: the shared records copied and saved, one run at a time, another session's change kept" \
+    cloud1290 folder ;;
+esac
+check "0.129.0 docs: coordinate, the rules and tools.md point to the cloud run" \
+    sh -c 'grep -q "references/cloud-run.md" "$1/skills/coordinate/SKILL.md" && grep -q "references/cloud-run.md" "$1/RULES.md" &&
+    grep -q "^- .cloud/. (0.129.0)" "$1/RULES/tools.md"' _ "$S/.."
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"

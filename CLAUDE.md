@@ -46,6 +46,9 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - `plugins/cenk-jobs/scripts/` (Python; every path comes from the person's `job-search.env`),
   `workflows/screen-and-prepare.js`, `templates/` (including `employer-rules.json`, the default rules),
   `data/blacklist.json` (the shared blacklist).
+- `plugins/cenk-jobs/cloud/` and `references/cloud-run.md` (0.129.0): a run without the person's computer. A change of
+  coordinate's "Each run" fails `tests/cloud_cases.py steps` until the reference is read against it and gets the mark
+  the failure prints.
 - Usage reports from users arrive by email at the developer's address in `scripts/usage.py`; merge their employers
   with `python -I plugins/cenk-jobs/scripts/employer.py merge <report.json> ...`, and Cenk's own findings with
   `employer.py merge --from-checks`, both run here, never from a job-search session.
@@ -65,7 +68,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 
 - `claude plugin validate .`
 - `claude plugin validate plugins/cenk-jobs`
-- `python -I -m py_compile plugins/cenk-jobs/scripts/*.py`
+- `python -I -m py_compile plugins/cenk-jobs/scripts/*.py plugins/cenk-jobs/cloud/*.py`
 - `python -I "$CENK_BASE/lib/datamap.py" lint plugins/cenk-jobs/data-map.json`: the data map (cenk-base 0.6.0). A new
   record file or a key a record file holds changes `data-map.json` in the same commit, after the five questions of
   `$CENK_BASE/references/data-design.md` → "Choosing a structure that lasts". `records.py datamap` checks a folder.

@@ -6,6 +6,20 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.129.0] - 2026-12-28
+
+A run without the person's computer (a cloud session, Claude on a phone) is the plugin's own run. Before: a
+hand-written list of steps outside the plugin, which had lost the mail step and the saved searches.
+
+### Added
+- `references/cloud-run.md`: what differs in each step of `/cenk-jobs:coordinate`, "Each run", where there is no Chrome
+  of the person's, no Workflow tool, no plugin agents and no network in the shell. It ends at the list: nothing is sent.
+- `cloud/`: `start.sh` and `finish.sh` (the records copied from a shared folder and saved back, one run at a time),
+  `read_pages.py` (the due searches' pages and the postings' texts, read by the session's agents, through the plugin's
+  own collector), `flow.mjs` (the plugin's workflow script, unchanged, through task files), `old_jobs.py` (a script
+  where old jobs' prep files are not in the copy), `print_page.py` (a letter's PDF by LibreOffice).
+- `tests/cloud_cases.py`: a change of "Each run" fails until the cloud reference is read against it.
+
 ## [0.128.0] - 2026-12-28
 
 The dashboard is a phone page in four tabs, with its numbers first: Overview, For you, Applications, More. Cards,

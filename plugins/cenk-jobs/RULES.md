@@ -287,7 +287,7 @@ A found posting passes these stages, cheapest first (`scripts/cascade.py`); a st
 
 - A subagent in any cenk-jobs session is one of the plugin's own agents (`cenk-jobs:applier`, `reader`, `fitter`,
   `sifter`, `requirements`, `former`, `writer`, `reviewer`, `screener`, `checker`, `verifier`), never
-  `general-purpose`, `Explore` or another kind.
+  `general-purpose`, `Explore` or another kind (a session without them: `references/cloud-run.md`).
   Work with no agent of its own runs as a script or a sub-session on `SESSION_MODEL`, or in the coordinator's own
   session (/cenk-jobs:coordinate, "Pieces"). Example: one general-purpose agent on Opus cost about 567k W.
 - A long context is re-read on every turn: 68% of the measured cost was cache reads. Keep a session to its piece

@@ -29,7 +29,8 @@ check". The new coordinator writes no other record until the older one's handoff
 ## Each run
 
 The scheduled task's session only messages this one (0.99.0); this one starts the run, and the standing sessions
-report here (`../../references/standing-sessions.md`, read before a wake and at each report).
+report here (`../../references/standing-sessions.md`, read before a wake and at each report). On a machine that is
+not the person's (a cloud session, no Chrome, no Workflow tool): read `../../references/cloud-run.md` first.
 
 1. Start: `run.py start <own id> by-hand|scheduled`, one call: it takes the lock, logs "run started" (with the
    variant when variants are on) and prints one line, with the apply choices and the plan's share

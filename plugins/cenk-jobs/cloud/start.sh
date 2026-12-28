@@ -1,0 +1,65 @@
+#!/bin/sh
+# Opens a run without the person's computer (references/cloud-run.md): copies the records of a shared folder to this
+# machine and writes the settings every later shell call begins with. Prints the lines to use after it.
+# usage: sh start.sh <shared folder>        (WORK_DIR: where the copy goes, default /tmp/cenk-jobs-run)
+# The shared folder: records/ (a main folder in the new layout); optional: cloud.env (KEY=value lines that win over
+# job-search.env here), python-libs.tgz (lib/ and model/ of the vector gate). Its scans/ gets one folder a run.
+set -e
+CLOUD=${1:?usage: sh start.sh <shared folder>}
+W=${WORK_DIR:-/tmp/cenk-jobs-run}
+C=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$C")
+[ -f "$CLOUD/records/job-search.env" ] || { echo "STOP: $CLOUD/records is not here"; exit 1; }
+if [ -f "$CLOUD/scans/.running" ]; then
+    echo "STOP: a run is open: $(cat "$CLOUD/scans/.running"). Over 6 hours old: delete that file and start again."; exit 1
+fi
+if [ -e "$W" ] && [ ! -f "$W/run.env" ]; then echo "STOP: $W is not a run's folder: name another as WORK_DIR"; exit 1; fi
+rm -rf "$W"; mkdir -p "$W/home"; : >"$W/run.env"
+B=${CENK_BASE:-}
+if [ ! -d "$B/lib" ]; then
+    git clone -q --depth 1 https://github.com/cenksimsek1988/cenk-base "$W/cenk-base" 2>/dev/null || true
+    B=$W/cenk-base
+fi
+[ -d "$B/lib" ] || { echo "STOP: cenk-base not found: set CENK_BASE to its folder"; exit 1; }
+PY=$(command -v python3 || command -v python)
+if [ -f "$CLOUD/python-libs.tgz" ]; then
+    tar -xzf "$CLOUD/python-libs.tgz" -C "$W"
+    "$PY" -m venv --without-pip "$W/venv"
+    site=$("$W/venv/bin/python" -c "import site; print(site.getsitepackages()[0])")
+    cp -r "$W/lib/." "$site/"
+    "$W/venv/bin/python" -c "import numpy, onnxruntime" 2>/dev/null || {
+        echo "NOTE: python-libs.tgz was made for another Python than $("$PY" -V): the vector gate is off"; rm -rf "$W/venv"; }
+fi
+[ -x "$W/venv/bin/python" ] && PY=$W/venv/bin/python
+cp -r "$CLOUD/records" "$W/records"
+"$PY" -I - "$W/records/job-search.env" "$CLOUD/cloud.env" "JOB_SEARCH_HOME=$W/records" "PYTHON=$PY" \
+    "CHROME=$C/print_page.py" "VECTOR_MODEL_DIR=$W/model" <<'PY'
+import os
+import re
+import sys
+path, extra, *sets = sys.argv[1:]
+if os.path.isfile(extra):
+    sets += [line.strip() for line in open(extra, encoding="utf-8") if re.match(r"(?!TZ=)[A-Z_]+=", line)]
+text = open(path, encoding="utf-8").read()
+for key, value in (line.split("=", 1) for line in sets):
+    row = f"{key}={value}"
+    text, n = re.subn(rf"^{key}=.*$", lambda m: row, text, flags=re.M)
+    text += "" if n else ("" if text.endswith("\n") else "\n") + row + "\n"
+open(path, "w", encoding="utf-8", newline="").write(text)
+PY
+[ -d "$W/model" ] && [ -x "$W/venv/bin/python" ] || sed -i.bak 's/^VECTOR_GATE=.*/VECTOR_GATE=off/' "$W/records/job-search.env"
+rm -f "$W/records/job-search.env.bak"
+(cd "$W/records" && find . -type f ! -name '*.lock' ! -name job-search.env -exec sha256sum {} + | sort -k2) >"$W/before.sha"
+Z=$(sed -n 's/^TZ=//p' "$CLOUD/cloud.env" 2>/dev/null || true); Z=${Z:-${TZ:-UTC}}
+DAY=$(TZ=$Z date +%F); RUN=$DAY; n=2
+while [ -d "$CLOUD/scans/$RUN" ]; do RUN=$DAY-$n; n=$((n + 1)); done
+mkdir -p "$CLOUD/scans" "$W/scans/$RUN"
+echo "$RUN started $(date -u +%FT%TZ)" >"$CLOUD/scans/.running"
+cat >"$W/run.env" <<EOF
+export TZ=$Z CENK_BASE=$B CENK_HOME=$W/home JOB_SEARCH_ENV=$W/records/job-search.env
+export P=$P S=$P/scripts C=$C W=$W CLOUD=$CLOUD RUN=$W/scans/$RUN RUN_NAME=$RUN ID=cloud_$(echo "$RUN" | tr -d -)
+PATH=$(dirname "$PY"):\$PATH
+cd $W/records
+EOF
+echo "plugin: $(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$P/.claude-plugin/plugin.json") at $P"
+echo "ready. Every shell call begins with:  . $W/run.env"
+echo "run folder: $W/scans/$RUN; next: read $P/references/cloud-run.md"
