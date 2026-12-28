@@ -24848,8 +24848,12 @@ const calcs = {}
 global.window = global
 global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setLink () {},
                 data: () => ({ status: 'loading', data: [] }) }
-global.document = { querySelectorAll: () => [], getElementById: () => null }
+// The page's own elements (0.128.0: it takes its tabs and lists at load): one that takes every call and holds nothing.
+const none = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator
+  ? [][Symbol.iterator] : k === 'then' ? undefined : none, set: () => true, apply: () => none, construct: () => none })
+global.document = new Proxy({ querySelectorAll: () => [] }, { get: (o, k) => k in o ? o[k] : none, set: () => true })
 global.location = { hash: '' }
+global.addEventListener = global.addEventListener || (() => {})
 new Function(js)()
 const read = (n) => JSON.parse(fs.readFileSync(dir + '/' + n, 'utf8'))
 const index = read('index.json')
@@ -30818,9 +30822,9 @@ check "0.82.0 point 13: start waits for a main folder back after 3 s; two lines,
 if command -v node >/dev/null 2>&1; then
     "$PY" -I -c 'import re, sys; open(sys.argv[2], "w", encoding="utf-8").write(re.search(r"<script>(.*)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S).group(1))' \
         "$S/../templates/dashboard/index.html" "$T/page-820.js"
-    # 0.86.0: the header's own drawing (h-run) draws the problems, folded (the 0.86.0 section checks how).
+    # 0.128.0: More, "Last run" draws the problems by step (tests/page_cases.js more).
     check "0.82.0 problems: the dashboard draws the run's problems under its run line; its script parses" sh -c '
-        grep -q "data-draw=\"h-run\"" "$1" && grep -q "jaProblemGroups(rowsOf(" "$1" && node --check "$2"' \
+        grep -q "data-draw=\"run-rows\"" "$1" && grep -q "jaProblemGroups(rowsOf(" "$1" && node --check "$2"' \
         _ "$S/../templates/dashboard/index.html" "$T/page-820.js"
 else
     echo "SKIP 0.82.0 the dashboard's script: node not found"
