@@ -1,5 +1,5 @@
 {
-  "_about": "One CV version. Save it as CV_VERSIONS_DIR/'<n> <Variant>.json' (for example '1 Backend Lead.json'); build_cv.py prints it to '<First>-<Last>-CV-<Variant>.pdf'. Every line must be true and come from the master record.",
+  "_about": "One CV version: CVs/versions/<number> <name>.json, for example 1 Backend Lead.json. documents.py cv prints it to CVs/Jane-Doe-CV-Backend-Lead.pdf. Every line is true and comes from the career record. A key with nothing in it leaves its part out.",
   "name": "Jane Doe",
   "title": "Backend Lead · Java · Cloud",
   "keywords": "Java · Spring Boot · PostgreSQL · Kubernetes · Team leadership",
@@ -30,10 +30,5 @@
   ],
   "certificates": ["AWS Certified Developer – Associate | 2022"],
   "volunteering": [{"heading": "Mentor · Code Club · 2019 – today", "text": "One line."}],
-  "interests": "",
-  "cover_letter": {
-    "subject": "Application for <role> - Jane Doe",
-    "body": "Dear <team>,\n\nTwo or three short paragraphs: why this role, the two or three most relevant true facts, logistics (location, start date).\n\nKind regards,",
-    "fill_before_sending": ["<role>", "<team>"]
-  }
+  "interests": ""
 }

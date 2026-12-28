@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>__TITLE__</title>
+<title>${title}</title>
 <style>
   /* Read at a glance during a call: few words, large type, a strong heading band per block, high contrast. */
   :root { color-scheme: light dark; --fg: #111; --muted: #4a4a4a; --bg: #fbfbf8; --band: #1f4e5a; --band-fg: #fff;
@@ -20,7 +20,7 @@
   .top b { font-size: 1.25em; color: var(--fg); }
   .top a { color: var(--key); }
   .top .size { margin-left: auto; font-weight: 400; font-size: 0.8em; }
-  .grid { flex: 1; min-height: 0; column-count: __COLUMNS__; column-gap: 0.6em; column-fill: auto; }
+  .grid { flex: 1; min-height: 0; column-count: ${columns}; column-gap: 0.6em; column-fill: auto; }
   .block { break-inside: avoid; margin: 0 0 0.55em; background: var(--card); border: 1px solid var(--line);
            border-radius: 0.3em; overflow: hidden; }
   .block h2 { margin: 0; padding: 0.15em 0.45em; background: var(--band); color: var(--band-fg); font-size: 0.72em;
@@ -32,9 +32,9 @@
 </head>
 <body>
 <div id="sheet">
-  <div class="top">__TOP__<span class="size" id="size"></span></div>
+  <div class="top">${top}<span class="size" id="size"></span></div>
   <div class="grid" id="grid">
-__BLOCKS__
+${blocks}
   </div>
 </div>
 <script>

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -44,51 +45,7 @@ CONSENT = (
     "I authorise the processing of my personal data in accordance with Regulation (EU) 2016/679 (GDPR) "
     "for recruitment purposes."
 )
-CV_CSS = """
-@page { size: A4; margin: 10mm 13mm 9mm 13mm; }
-* { box-sizing: border-box; }
-body { font-family: "Segoe UI", Arial, sans-serif; font-size: 8.9pt; line-height: 1.27; color: #23272e; margin: 0; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 4px; }
-.name { font-size: 22pt; font-weight: 700; color: #0f2f4f; letter-spacing: 0.5px; line-height: 1.1; }
-.title { font-size: 12pt; font-weight: 700; color: #0f2f4f; margin-top: 2px; }
-.keywords { font-size: 9.6pt; color: #3d4652; margin: 3px 0 5px; }
-.contact { font-size: 8.6pt; color: #3d4652; line-height: 1.38; }
-.contact a { color: #3d4652; text-decoration: none; }
-.photo { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; border: 2px solid #1d6b81; flex: none; }
-h2 { font-size: 10pt; color: #0f2f4f; text-transform: uppercase; letter-spacing: 0.6px; margin: 7px 0 3px;
-     padding-bottom: 2px; border-bottom: 1.2px solid #0f2f4f; break-after: avoid; }
-p { margin: 0 0 3px; }
-.job { font-weight: 700; color: #0f2f4f; font-size: 10pt; }
-.role { font-weight: 700; }
-.group { margin-top: 4px; break-inside: avoid; }
-.group-title { font-weight: 700; color: #0f2f4f; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.4px; }
-ul { margin: 1px 0 0 0; padding-left: 14px; }
-li { margin: 0 0 1px; }
-.entry { margin-top: 4px; break-inside: avoid; }
-.entry b { color: #1b2430; }
-.skills p { margin-bottom: 2.5px; }
-.consent { font-size: 7.6pt; color: #5a626c; margin-top: 10px; }
-"""
-LETTER = """<!doctype html><html><head><meta charset="utf-8"><style>
-@page {{ size: A4; margin: 22mm 20mm; }}
-body {{ font-family: 'Segoe UI', Arial, sans-serif; color: #0b2334; font-size: 10.8pt; line-height: 1.45; }}
-h1 {{ font-size: 22pt; margin: 0; letter-spacing: .5px; }}
-.title {{ font-weight: 600; margin: 2px 0 2px; }}
-.contact {{ font-size: 9.6pt; color: #33475b; margin-bottom: 18px; border-bottom: 2px solid #1d6b81;
-  padding-bottom: 8px; }}
-.meta {{ margin-bottom: 14px; }}
-p {{ margin: 0 0 10px; text-align: left; }}
-.sign {{ margin-top: 16px; }}
-</style></head><body>
-<h1>{name_on_cv}</h1>
-<div class="title">{title}</div>
-<div class="contact">{contact}</div>
-<div class="meta">{date}<br>{employer}<br>Re: {role}</div>
-{body}
-<div class="sign">{name}</div>
-</body></html>"""
-
-
+TEMPLATES = jsenv.SCRIPTS.parent / "templates" / "documents"  # cv.css, and letter.html with its $places
 # --- printing ---
 
 
@@ -229,11 +186,12 @@ def cv_page(data, picture):
         return [f"<p>{esc(line)}</p>" for line in data.get(key) or []]
 
     title = f"{esc(data['name'])} – CV – {esc(data['title'])}"
+    css = (TEMPLATES / "cv.css").read_text(encoding="utf-8")
     held = [line for job in data.get("jobs") or filter(None, [data.get("main_job")]) for line in experience(job)]
     skills = [f"<p><b>{esc(label)}:</b> {esc(text)}</p>" for label, text in data.get("skills") or []]
     return "".join([
         f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{title}</title>",
-        f"<style>{CV_CSS}</style></head><body><header><div><div class='name'>{esc(data['name'])}</div>",
+        f"<style>{css}</style></head><body><header><div><div class='name'>{esc(data['name'])}</div>",
         f"<div class='title'>{esc(data['title'])}</div>",
         f"<div class='keywords'>{esc(data['keywords'])}</div>" if data.get("keywords") else "",
         "<div class='contact'>" + "<br>".join(map(contact, data["contact"])) + "</div></div>",
@@ -276,9 +234,11 @@ def headline(env, name):
     """The title under the person's name: the one of the CV version sent with the letter, else LETTER_TITLE."""
     if not name:
         return settings.value(env, "LETTER_TITLE")
-    files = {variant(f): f for f in version_files(env)}
+    files = {variant(file): file for file in version_files(env)}
     known = jobs.cv_name(name, list(files))
-    return version(files[known])["title"] if known in files else sys.exit(f"no CV version {name!r}: {', '.join(files)}")
+    if known not in files:
+        sys.exit(f"no CV version {name!r}: {', '.join(files)}")
+    return version(files[known])["title"]
 
 
 def paragraphs_of(env, file):
@@ -299,11 +259,19 @@ def letter(env, employer, role, body, name="", folder=""):
     who = profilelib.person(env)
     if not who["name"]:
         sys.exit("no name for the letter: profilelib.py set person.name")
-    paragraphs = "\n".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs_of(env, body))
-    words = {"name": who["name"], "name_on_cv": who["name_on_cv"], "contact": who["contact_line"],
-             "title": headline(env, name), "date": datetime.date.today().strftime("%d %B %Y"),
-             "employer": employer, "role": role}  # fmt: skip
-    page = LETTER.format(body=paragraphs, **{k: html.escape(v) for k, v in words.items()})
+    words = {
+        "name": who["name"],
+        "name_on_cv": who["name_on_cv"],
+        "contact": who["contact_line"],
+        "title": headline(env, name),
+        "date": datetime.date.today().strftime("%d %B %Y"),
+        "employer": employer,
+        "role": role,
+    }
+    words = {key: html.escape(value) for key, value in words.items()}
+    paragraphs = [html.escape(p).replace("\n", "<br>") for p in paragraphs_of(env, body)]
+    template = string.Template((TEMPLATES / "letter.html").read_text(encoding="utf-8"))
+    page = template.substitute(words, body="\n".join(f"<p>{p}</p>" for p in paragraphs))
     to = filter(None, (file_words(employer)[:40].strip("-"), file_words(role)[:40].strip("-")))
     out = os.path.join(env.path("LETTERS_DIR", folder), file_name(who["name"], "Cover-Letter", *to) + ".pdf")
     print_pdf(env, page, out)

@@ -11,6 +11,7 @@ import html
 import os
 import pathlib
 import re
+import string
 import subprocess
 import sys
 
@@ -53,18 +54,17 @@ def page_of(employer, step, blocks, columns):
     if re.match(r"https?://", link):
         top += f'<a href="{html.escape(link)}" rel="noopener noreferrer">{html.escape(link)}</a>'
     parts = {
-        "TITLE": html.escape(f"{employer} - {step['name']}"),
-        "COLUMNS": str(columns),
-        "TOP": top,
-        "BLOCKS": "\n".join(
-            '<div class="block">'
-            + (f"<h2>{rich(title)}</h2>" if title else "")
-            + "".join(f"<p>{rich(line)}</p>" for line in lines)
-            + "</div>"
-            for title, lines in blocks
-        ),
+        "title": html.escape(f"{employer} - {step['name']}"),
+        "columns": columns,
+        "top": top,
+        "blocks": "\n".join(block_html(title, lines) for title, lines in blocks),
     }
-    return re.sub(r"__(TITLE|COLUMNS|TOP|BLOCKS)__", lambda m: parts[m[1]], TEMPLATE.read_text(encoding="utf-8"))
+    return string.Template(TEMPLATE.read_text(encoding="utf-8")).substitute(parts)
+
+
+def block_html(title, lines):
+    head = f"<h2>{rich(title)}</h2>" if title else ""
+    return f'<div class="block">{head}{"".join(f"<p>{rich(line)}</p>" for line in lines)}</div>'
 
 
 def main(argv):
