@@ -20,7 +20,8 @@ python -I pages.py render <out dir> [--calendar <events file>] [--now <ISO time>
     it for a new page (published first), and beside "unchanged:", which then still needs pages.py published.
     --calendar: Google Calendar's list_events answer for today to 60 days ahead (export_dashboard.py reads the same
     file): its job-search events (the calendar colour, the prefix, a "[job-search: <id>]" tag, or an id a job's step
-    records, tagged with that job here: 0.101.0) are kept beside the tracker as dashboard-calendar.json and shown on the Calendar tab; a render without it shows the kept ones.
+    records, tagged with that job here: 0.101.0) are kept beside the tracker as dashboard-calendar.json and
+    shown under Active; a render without it shows the kept ones.
     --now: the time the page is worked out for (default: now). Example: --now 2026-12-12T19:00.
 python -I pages.py published <out dir> <page> ... [url=<link>]
     records the named pages (dashboard, questions) of that render as the ones on the page, by their digest, and
@@ -142,10 +143,10 @@ def calendar_path(env):
 
 
 def job_events(env, events):
-    """The job-search events of a list_events answer, with only the fields the Calendar tab reads: in the calendar
+    """The job-search events of a list_events answer, with only the fields the page reads: in the calendar
     colour, titled with the prefix, tagged "[job-search: <id>]" (the description keeps the tag alone), or recorded by
     its id on a job's step (0.101.0: it gets that job's tag here, so the page's own filter keeps it; seen: a company's
-    invitation in its own colour, recorded on the step, was not on the tab). Sorted by start, then id."""
+    invitation in its own colour, recorded on the step, was not on the page). Sorted by start, then id."""
     import export_dashboard as ed
     st = jobstore.open(env)
     recorded = ed.recorded_events([j for j in st.jobs("all") if j.get("id")], st.pipeline("all"))

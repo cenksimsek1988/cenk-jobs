@@ -51,7 +51,7 @@ title prefix `CALENDAR_PREFIX` ("Job search · ").
   or an invitation the person declined that still has the color, is named to the person; after their yes, an event
   they own is deleted and an invitation loses its color. Example: Acme was excluded on 12 Nov; "Job search · Acme
   interview" on 18 Nov is named.
-- A date an employer proposed and nobody confirmed is a step added with `proposed=yes`: Hiring steps reads
+- A date an employer proposed and nobody confirmed is a step added with `proposed=yes`: the page reads
   "Proposed", and it is no task in Do now. Confirmed: `track.py step <id> set <n> proposed=no` (with `date=` and
   `time=` when they changed). Example: a recruiter offers a call on 18 Nov at 10:00 and the person has not answered.
 - A step whose date the employer has not set (slots asked) is added with `proposed=yes` and no date: never a

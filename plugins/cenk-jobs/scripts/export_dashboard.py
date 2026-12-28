@@ -49,7 +49,7 @@ the person's yes, delete the event".
 0.96.0: the page's template is part of the page, so a plugin update that changes it makes the page behind too.
 Writes, in <out dir>:
   index.json         the root: one row per headline count (stages, actions by kind, logins needing action) and the
-                     export time. The page's tiles read only this, so it opens fast. 0.82.0: the run line names the
+                     export time. The page counts the rows it shows itself (0.128.0). 0.82.0: the run line names the
                      last run's problems ("finished, 5 problems"), and each is a row, group "problem" ("problem:1",
                      its label "<step>: <what> -> <do>", and 0.86.0 its parts step, what and do: "" for no do);
                      inside a run the check lines are one problem a kind (0.88.0: "check lines: no owner 6", fix
@@ -525,7 +525,7 @@ def session_checks(record, ranked, jobs, pipeline, today, now):
 
 def merge_logins(rows):
     """(rows, {merged id: kept id}, check lines): the job-site rows of one site (site_key) as one row, so a site is
-    never twice in the tab or in Do now. The row checked last gives the status, of the rows someone checked: a row
+    never twice under Logins or in Do now. The row checked last gives the status, of the rows someone checked: a row
     logins.py sync made only says a job waits, so it gives its jobs, never its state. Jobs and fixes are summed.
     Each merge is a check line, so LOGINS gets one row too. Example: "LinkedIn" signed-in (checked) and "linkedin"
     made by sync later: one row, signed-in, with the jobs of both."""
@@ -891,7 +891,7 @@ def build(env, now, calendar=None, log=False):
     today = now.date().isoformat()
     run_start = last_run_start(env)
 
-    # Every job, ended ones too: the ended applications, the Excluded tab and the repeats read them.
+    # Every job, ended ones too: the ended applications, the excluded employers and the repeats read them.
     st = jobstore.open(env)  # PIPELINE unset or missing: {}
     tracker = st.tracker(scope="all")
     st.one_verdict()  # 0.85.0: a merged jobs.json beside an EMPLOYER_CHECKS without its marker: one line, nothing written
@@ -981,7 +981,7 @@ def build(env, now, calendar=None, log=False):
     on_site = {}  # login id -> the employers of the tracker's jobs on it
     for job in jobs:
         on_site.setdefault(aka.get(login_of(job), login_of(job)), set()).add(job.get("company", ""))
-    # An excluded employer's site needs no sign-in, whatever its last state: not in the tab, in Do now or in a count.
+    # An excluded employer's site needs no sign-in, whatever its last state: not under Logins, in Do now or in a count.
     logins = [r for r in all_logins if r.get("status") != "excluded" and r.get("kind") != "employer"
               and not (r.get("kind", "site") == "site" and el.excluded_site(r, excluded_rows, on_site.get(r["id"], ())))]
     logins, login_alias, merged = merge_logins(logins)
@@ -1332,7 +1332,7 @@ def build(env, now, calendar=None, log=False):
                                 KINDS.get(a["kind"], (3, 5))[1], a["key"]))  # 0.96.0: the key last, a total order
 
     # The page works each row's kind out again from its due date and the viewer's own day (a page opened on Monday
-    # after a Friday export), and counts Do now from the rows; these counts are the export's, for a first paint.
+    # after a Friday export), and counts Do now from the rows; these counts are the export's.
     index = [{"key": f"stage:{s}", "group": "stage", "label": s, "n": sum(1 for a in apps if a["stage"] == s)}
              for s in (STAGES["approved"], HELD, *list(STAGES.values())[1:])]
     index += [{"key": f"actions:{k}", "group": "actions", "label": k, "n": sum(1 for a in actions if a["kind"] == k)}
@@ -1345,7 +1345,7 @@ def build(env, now, calendar=None, log=False):
               {"key": "meta:run", "group": "meta", "label": run_line(env, now), "n": 0},
               # The person's own Questions page (QUESTIONS_PAGE), linked from Do now.
               {"key": "meta:questions", "group": "meta", "label": env.get("QUESTIONS_PAGE") or "", "n": 0},
-              # The page's Calendar tab keeps the events in the person's job-search colour or with this prefix.
+              # The page keeps the calendar events in the person's job-search colour or with this prefix.
               {"key": "meta:calendar_color", "group": "meta", "label": str(env.get("CALENDAR_COLOR") or "3"), "n": 0},
               {"key": "meta:calendar_prefix", "group": "meta",
                "label": (env.get("CALENDAR_PREFIX") or "Job search · ").strip(), "n": 0}]

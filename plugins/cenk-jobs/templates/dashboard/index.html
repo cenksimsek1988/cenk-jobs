@@ -1,272 +1,226 @@
-<meta name="dash-one-writer">
 <style>
-#dash-root .ja { font-family: var(--font-anthropic-sans); display: grid; gap: var(--cds-gap-lg); }
-#dash-root .ja-head h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
-#dash-root .ja-head p { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg-muted); }
-#dash-root .ja-head b, #dash-root .ja-tile b { font-weight: 600; }
-#dash-root .ja-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--cds-gap-md); }
-#dash-root .ja-tile, #dash-root .ja-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
-#dash-root .ja-tile .ja-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
-#dash-root .ja-tile .ja-num { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.2; }
-#dash-root .ja-tile.forward .ja-num { color: var(--color-ok); }
-#dash-root .ja-tile.progress .ja-num { color: var(--color-warn); }
-#dash-root .ja-tile.rejected .ja-num { color: var(--color-fg-muted); }
-#dash-root .ja-tabs { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); border-bottom: 1px solid var(--color-border-line); padding-bottom: var(--cds-pad-sm); }
-#dash-root .ja-tab { font: inherit; padding: var(--cds-pad-xs) var(--cds-pad-md); border-radius: var(--cds-radius); border: 1px solid transparent; background: none; color: var(--color-fg-muted); cursor: pointer; }
-#dash-root .ja-tab[aria-selected="true"] { color: var(--color-fg); border-color: var(--color-border-line); background: var(--color-panel); }
-#dash-root .ja-card h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
-#dash-root .ja-card .ja-note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: var(--cds-gap-xs) 0 var(--cds-gap-sm); }
-#dash-root .ja-scroll { overflow: auto; max-height: 36rem; }
-#dash-root table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
-#dash-root th, #dash-root td { text-align: left; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
-#dash-root th { position: sticky; top: 0; background: var(--color-panel); color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
-#dash-root td.ja-when { white-space: nowrap; }
-#dash-root .ja-pill { display: inline-block; padding: 0 var(--cds-pad-sm); border-radius: 999px; border: 1px solid var(--color-border-line); white-space: nowrap; }
-#dash-root .ja-pill.forward, #dash-root .ja-pill.ok { color: var(--color-ok); border-color: var(--color-ok); }
-#dash-root .ja-pill.notsent, #dash-root .ja-pill.warn, #dash-root .ja-pill.task { color: var(--color-warn); border-color: var(--color-warn); }
-#dash-root .ja-pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
-#dash-root .ja-pill.rejected, #dash-root .ja-pill.muted { color: var(--color-fg-muted); }
-#dash-root .ja-fold { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-#dash-root tr.ja-group td { padding-top: var(--cds-pad-md); font-weight: var(--cds-font-weight-medium); color: var(--color-fg); border-bottom: 1px solid var(--color-fg-muted); }
-#dash-root .ja-tools { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; margin-bottom: var(--cds-gap-sm); }
-#dash-root .ja-chip { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border-radius: 999px; border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
-#dash-root .ja-chip[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
-#dash-root .ja-chip:focus-visible, #dash-root .ja-tab:focus-visible, #dash-root .ja-search:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
-#dash-root .ja-search { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); min-width: 0; flex: 1 1 12rem; }
-#dash-root .ja-muted { color: var(--color-fg-muted); }
+/* One column, phone first: every text wraps, only the status filters scroll, inside their own strip. */
+#dash-root .ja { font-family: var(--font-anthropic-sans); font-size: 1rem; line-height: 1.4; max-width: 760px;
+  margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; overflow-wrap: anywhere; }
+#dash-root [hidden] { display: none !important; }
+#dash-root h1 { font-size: 1.25rem; font-weight: 600; margin: 0; }
+#dash-root h2 { font-size: 1.125rem; font-weight: 600; margin: 0 0 4px; }
+#dash-root h3 { font-size: 0.875rem; font-weight: 600; margin: 20px 0 4px; }
+#dash-root p { margin: 4px 0; }
 #dash-root a { color: inherit; }
-#dash-root [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
-@media (max-width: 900px) { #dash-root .ja-wide { display: none; } }
-@media (max-width: 600px) { #dash-root .ja-pill { white-space: normal; } }
-#dash-root td.ja-empty { color: var(--color-fg-muted); font-style: italic; }
-#dash-root .ja-head { min-width: 0; }
-#dash-root .ja-counts { margin-top: var(--cds-gap-md); }
-#dash-root .ja-count.zero { background: none; }
-#dash-root .ja-count.zero .ja-num { color: var(--color-fg-muted); }
-#dash-root .ja-run { margin-top: var(--cds-gap-sm); overflow-wrap: anywhere; }
-#dash-root .ja-run .ja-show { margin-left: var(--cds-gap-xs); }
-#dash-root .ja-show[aria-expanded="true"] { background: var(--color-fg); color: var(--color-bg); }
-#dash-root .ja-problems { margin-top: var(--cds-gap-xs); }
-#dash-root .ja-head .ja-problems .ja-step { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-sm) 0 0; }
-#dash-root .ja-problems ul { margin: var(--cds-gap-xs) 0 0; padding-left: 1.2em; }
-#dash-root .ja-problems li { margin-top: var(--cds-gap-xs); }
-#dash-root .ja-fix { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
-#dash-root { --ja-seg-1: #2a78d6; --ja-seg-2: #eb6834; --ja-seg-3: #1baf7a; --ja-seg-4: #eda100; --ja-seg-5: #e87ba4; --ja-seg-6: #008300; --ja-seg-7: #6250d6; --ja-seg-8: #14a8a4; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; --ja-seg-8: #15aaa8; } }
-:root[data-theme="dark"] #dash-root { --ja-seg-1: #3987e5; --ja-seg-2: #d95926; --ja-seg-3: #199e70; --ja-seg-4: #c98500; --ja-seg-5: #d55181; --ja-seg-6: #008300; --ja-seg-7: #9085e9; --ja-seg-8: #15aaa8; }
-#dash-root .ja-split-total { font-family: var(--font-anthropic-sans); font-size: 3rem; font-weight: 600; line-height: 1; }
-#dash-root .ja-split { display: flex; gap: 2px; height: 28px; margin: var(--cds-gap-sm) 0; }
-#dash-root .ja-seg { flex: 1 1 0; min-width: 2px; border-radius: 4px; display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap; font-size: var(--cds-font-size-caption); font-weight: 600; }
-#dash-root .ja-seg:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
-#dash-root .ja-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); margin: 0; padding: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
-#dash-root .ja-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-#dash-root .s1 { background: var(--ja-seg-1); } #dash-root .s2 { background: var(--ja-seg-2); } #dash-root .s3 { background: var(--ja-seg-3); }
-#dash-root .s4 { background: var(--ja-seg-4); } #dash-root .s5 { background: var(--ja-seg-5); } #dash-root .s6 { background: var(--ja-seg-6); }
-#dash-root .s7 { background: var(--ja-seg-7); } #dash-root .s8 { background: var(--ja-seg-8); }
+#dash-root .ja-quiet { color: var(--color-fg-muted); font-size: 0.875rem; }
+#dash-root .ja-n { color: var(--color-fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+#dash-root .ja-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap; }
+#dash-root .ja-list { list-style: none; margin: 0; padding: 0; }
+#dash-root .ja-list > li { border-top: 1px solid var(--color-border-line); }
+/* A row: its text, then a mark that says what a tap does (right: it opens a page; down: it unfolds; none: neither). */
+#dash-root .ja-row, #dash-root summary { box-sizing: border-box; min-height: 44px; padding: 10px 0; display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px; column-gap: 12px; align-items: center; text-decoration: none; }
+#dash-root summary { cursor: pointer; list-style: none; }
+#dash-root summary::-webkit-details-marker { display: none; }
+#dash-root summary::after, #dash-root a.ja-row::after { content: ""; width: 7px; height: 7px; justify-self: center;
+  border: solid var(--color-fg-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#dash-root a.ja-row::after { transform: rotate(-45deg); }
+#dash-root details[open] > summary::after { transform: rotate(-135deg); }
+#dash-root .ja-main { min-width: 0; }
+#dash-root .ja-main > span { display: block; }
+#dash-root .ja-what { font-weight: 500; }
+#dash-root .ja-sub { color: var(--color-fg-muted); font-size: 0.875rem; }
+#dash-root .ja-top { display: flex !important; justify-content: space-between; align-items: baseline;
+  gap: 12px; }
+#dash-root .ja-top > :first-child { min-width: 0; }
+#dash-root .ja-top > .ja-sub { flex: none; white-space: nowrap; }
+#dash-root .ja-open { padding: 0 0 16px 12px; }
+#dash-root .ja-fold { border-top: 1px solid var(--color-border-line); }
+#dash-root .ja-fold > summary { font-weight: 500; }
+#dash-root .ja-soft > summary { color: var(--color-fg-muted); font-size: 0.875rem; }
+/* A status: its shape, then its word; the colour only repeats them. */
+#dash-root .ja-mark::before { content: ""; box-sizing: border-box; display: inline-block; width: 10px; height: 10px;
+  margin-right: 6px; border: 2px solid currentColor; border-radius: 50%; }
+#dash-root .ja-mark.full::before { background: currentColor; }
+#dash-root .ja-mark.half::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+#dash-root .ja-mark.dots::before { border-style: dotted; }
+#dash-root .ja-mark.box::before { border-radius: 0; }
+#dash-root .ja-mark.bar::before { height: 0; border-width: 2px 0 0; border-radius: 0; vertical-align: 3px; }
+#dash-root .ja-mark.ok::before { color: var(--color-ok); }
+#dash-root .ja-mark.warn::before { color: var(--color-warn); }
+#dash-root .ja-mark.bad::before { color: var(--color-bad); }
+#dash-root .ja-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px; margin: 4px -4px; }
+#dash-root .ja-btn { font: inherit; font-size: 0.875rem; box-sizing: border-box; min-height: 44px; padding: 8px 14px;
+  border: 1px solid var(--color-fg-muted); border-radius: 22px; background: var(--color-bg); color: var(--color-fg);
+  cursor: pointer; }
+#dash-root .ja-strip .ja-btn { flex: none; white-space: nowrap; }
+#dash-root .ja-btn[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
+#dash-root .ja-btn[aria-pressed="true"] .ja-n { color: inherit; }
+#dash-root .ja-search { font: inherit; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px;
+  margin: 4px 0; border: 1px solid var(--color-fg-muted); border-radius: var(--cds-radius);
+  background: var(--color-bg); color: var(--color-fg); }
+#dash-root :is(a, summary, .ja-btn, .ja-search):focus-visible { outline: 2px solid var(--color-fg);
+  outline-offset: 2px; }
+#dash-root .ja-facts { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 4px 12px; margin: 0;
+  font-size: 0.875rem; }
+#dash-root .ja-facts dt { color: var(--color-fg-muted); }
+#dash-root .ja-facts dd { margin: 0; }
+#dash-root .ja-facts a, #dash-root .ja-link { display: inline-flex; align-items: center; min-height: 44px; }
+#dash-root .ja-steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.875rem; }
+#dash-root .ja-steps > li { padding: 6px 0; }
+#dash-root .ja-steps li > span { display: block; }
+#dash-root .ja-problems ul { margin: 4px 0; padding-left: 1.2em; font-size: 0.875rem; }
+#dash-root .ja-problems li { margin-top: 4px; }
+#dash-root .ja-fix { color: var(--color-fg-muted); }
 </style>
 
 <div class="ja">
-  <header class="ja-head">
+  <header>
     <h1>Job applications</h1>
-    <section class="ja-tiles ja-counts" aria-label="What needs you">
-      <div class="ja-tile ja-count"><div class="ja-label">Urgent (it expires)</div><div class="ja-num" data-draw="h-urgent" data-source="do_counts" data-field="n" data-where="kind=urgent">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Answer first</div><div class="ja-num" data-draw="h-session" data-source="do_counts" data-field="n" data-where="kind=session">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Past due</div><div class="ja-num" data-draw="h-late" data-source="do_counts" data-field="n" data-where="kind=late">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Sign-ins and clicks</div><div class="ja-num" data-draw="h-click" data-source="do_counts" data-field="n" data-where="kind=click">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Questions</div><div class="ja-num" data-draw="h-info" data-source="do_counts" data-field="n" data-where="kind=info">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Tasks on a deadline</div><div class="ja-num" data-draw="h-task" data-source="do_counts" data-field="n" data-where="kind=task">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Other things to do</div><div class="ja-num" data-draw="h-todo" data-source="do_counts" data-field="n" data-where="kind=todo">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">In progress (wait)</div><div class="ja-num" data-draw="h-working" data-source="do_counts" data-field="n" data-where="kind=working">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Waiting on an employer</div><div class="ja-num" data-draw="h-waiting" data-source="index" data-field="n" data-where="key=actions:waiting">—</div></div>
-      <div class="ja-tile ja-count"><div class="ja-label">Claude's next</div><div class="ja-num" data-draw="h-queued" data-source="do_counts" data-field="n" data-where="kind=queued">—</div></div>
-    </section>
-    <p>Last refreshed from your job-search folder on <b data-draw="h-generated" data-source="index" data-field="label" data-where="key=meta:generated">—</b>. Mail checked: <b data-draw="h-mail" data-source="index" data-field="label" data-where="key=meta:mail">—</b>. What is due or late is worked out for today.</p>
-    <div class="ja-run" data-draw="h-run" data-source="index" data-field="label" data-where="key=meta:run">—</div>
-    <p data-draw="h-questions" data-source="index" data-field="label" data-where="key=meta:questions"></p>
+    <p class="ja-quiet" data-draw="h-when">—</p>
+    <div data-draw="h-run"></div>
   </header>
 
-  <section class="ja-tiles" aria-label="Headline counts">
-    <div class="ja-tile forward"><div class="ja-label">Moving forward</div><div class="ja-num" data-draw="t-forward" data-source="index" data-field="n" data-where="key=stage:Moving forward">—</div></div>
-    <div class="ja-tile"><div class="ja-label">Waiting after a step</div><div class="ja-num" data-draw="t-held" data-source="index" data-field="n" data-where="key=stage:Waiting after a step">—</div></div>
-    <div class="ja-tile"><div class="ja-label">Waiting for a reply</div><div class="ja-num" data-draw="t-waiting" data-source="index" data-field="n" data-where="key=stage:Waiting for reply">—</div></div>
-    <div class="ja-tile"><div class="ja-label">No answer (2+ weeks)</div><div class="ja-num" data-draw="t-noanswer" data-source="index" data-field="n" data-where="key=stage:No answer">—</div></div>
-    <div class="ja-tile"><div class="ja-label">Not sent yet</div><div class="ja-num" data-draw="t-notsent" data-source="index" data-field="n" data-where="key=stage:Not sent">—</div></div>
-    <div class="ja-tile rejected"><div class="ja-label">Rejected</div><div class="ja-num" data-draw="t-rejected" data-source="index" data-field="n" data-where="key=stage:Rejected">—</div></div>
-    <div class="ja-tile"><div class="ja-label">Closed after sending (not a rejection)</div><div class="ja-num" data-draw="t-closed" data-source="index" data-field="n" data-where="key=stage:Closed">—</div></div>
-    <div class="ja-tile"><div class="ja-label">Declined by you after sending</div><div class="ja-num" data-draw="t-declined" data-source="index" data-field="n" data-where="key=stage:Declined">—</div></div>
-    <div class="ja-tile progress"><div class="ja-label">In progress: wait</div><div class="ja-num" data-draw="t-working" data-source="do_counts" data-field="n" data-where="kind=working">—</div></div>
-    <div class="ja-tile progress"><div class="ja-label">Tasks with a deadline</div><div class="ja-num" data-draw="t-task" data-source="do_counts" data-field="n" data-where="kind=task">—</div></div>
-    <div class="ja-tile progress"><div class="ja-label">Logins that need you</div><div class="ja-num" data-draw="t-logins" data-source="index" data-field="n" data-where="key=logins:action">—</div></div>
+  <section id="do-now" aria-labelledby="t-do-now">
+    <h2 id="t-do-now">Needs you <span class="ja-n" data-draw="n-do"></span></h2>
+    <ul class="ja-list" data-draw="do-rows"></ul>
+    <div data-draw="do-more"></div>
+    <div data-draw="do-claude"></div>
+    <p data-draw="h-questions"></p>
   </section>
 
-  <section class="ja-card" aria-label="All applications by outcome">
-    <div data-draw="split" data-source="index"></div>
+  <section id="active" aria-labelledby="t-active">
+    <h2 id="t-active">Active <span class="ja-n" data-draw="n-active"></span></h2>
+    <ul class="ja-list" data-draw="active-rows"></ul>
+    <div data-draw="held-rows"></div>
   </section>
 
-  <nav class="ja-tabs" role="tablist" aria-label="Sections">
-    <button type="button" class="ja-tab" role="tab" data-tab="do-now" aria-selected="true">Do now</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="sessions" aria-selected="false">Sessions</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="calendar" aria-selected="false">Calendar</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="logins" aria-selected="false">Logins</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="excluded" aria-selected="false">Excluded employers</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="steps" aria-selected="false">Hiring steps</button>
-    <button type="button" class="ja-tab" role="tab" data-tab="applications" aria-selected="false">All applications</button>
-  </nav>
-
-  <section class="ja-card ja-page" id="do-now">
-    <h2>Do now</h2>
-    <p class="ja-note">Urgent first: do it now, it expires (a code, a CAPTCHA, a deadline within 24 hours). Then Answer first: one row per session that waits on you, numbered in the order to answer them, with its applications; a one-line answer can go to your main session. Then in progress: Claude, or a session with you, is on it, so wait for it. Then everything waiting on you, deadlines first (a past one on top: tell Claude whether it was done), then the longest-waiting first: sign-ins to click, questions only you can answer, and tasks such as online tests or AI interviews. When one is done, tell Claude. These are For you. For Claude, folded under its own line (click it to open): what Claude is on now (In progress) and Claude's next, applications that wait on nobody but Claude. Each row: what to do, the application it is for, its due date. A wait on an employer is not here: see Hiring steps.</p>
-    <p class="ja-note" data-draw="q-link" data-source="index" data-field="label" data-where="key=meta:questions"></p>
-    <div class="ja-tools">
-      <button type="button" class="ja-chip ja-kind" data-kind="all" aria-pressed="true">All</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="urgent" aria-pressed="false">Urgent</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="session" aria-pressed="false">Answer first</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="working" aria-pressed="false">In progress</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="late" aria-pressed="false">Past due</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="task" aria-pressed="false">Tasks</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="click" aria-pressed="false">Sign-ins and clicks</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="todo" aria-pressed="false">To do</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="info" aria-pressed="false">Questions for you</button>
-      <button type="button" class="ja-chip ja-kind" data-kind="queued" aria-pressed="false">Claude's next</button>
-    </div>
-    <div class="ja-scroll">
-      <table data-source="do_now" data-row-key="key">
-        <thead><tr><th data-field="kind">Kind</th><th data-field="text">What to do</th><th data-field="for">For</th><th data-field="due">Due</th><th data-field="link">Link</th></tr></thead>
-        <tbody data-draw="do-rows"></tbody>
-      </table>
-    </div>
+  <section id="applications" aria-labelledby="t-applications">
+    <h2 id="t-applications">Applications</h2>
+    <input type="search" class="ja-search" data-search="q" placeholder="Search company, role or city"
+      aria-label="Search applications" autocomplete="off">
+    <div class="ja-strip" role="group" aria-label="Applications by status" data-draw="app-filters"></div>
+    <p class="ja-quiet" role="status" data-draw="app-count"></p>
+    <ul class="ja-list" data-draw="app-rows"></ul>
+    <div data-draw="app-more"></div>
   </section>
 
-  <section class="ja-card ja-page" id="sessions" hidden>
-    <h2>Sessions</h2>
-    <p class="ja-note">Every open session with Claude: the ones that wait on you, in the order to answer them and why (urgent, a fixed date, a form held open in a browser tab, the fewest steps left, then the longest wait); the ones that work alone; and the ones done. Find a session by its title in the Claude app's sidebar.</p>
-    <div class="ja-scroll">
-      <table data-source="sessions_view" data-row-key="id">
-        <thead><tr><th data-field="rank">#</th><th data-field="title">Session</th><th data-field="waits">Waits on</th><th data-field="jobs">Applications</th><th data-field="why">Why here</th><th data-field="since" class="ja-wide">Since</th><th data-field="link">Open</th></tr></thead>
-        <tbody data-draw="session-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="ja-card ja-page" id="calendar" hidden>
-    <h2>Interviews and deadlines</h2>
-    <p class="ja-note">Job-search events in your Google Calendar from now to 60 days ahead: interviews, calls and deadlines, marked with the job-search color. An event drops off once it has ended. Read live from your calendar.</p>
-    <div class="ja-scroll">
-      <table data-source="calendar_jobs" data-row-key="id">
-        <thead><tr><th data-field="day">Date</th><th data-field="time">Time</th><th data-field="title">Event</th><th data-field="where" class="ja-wide">Where</th><th data-field="link">Open</th></tr></thead>
-        <tbody data-draw="cal-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="ja-card ja-page" id="logins" hidden>
-    <h2>Logins and connectors</h2>
-    <p class="ja-note">What Claude needs to work for you: connectors checked at each session start, and job sites where an application waits on your sign-in. Excluded employers have a tab of their own.</p>
-    <div class="ja-scroll">
-      <table data-source="logins" data-row-key="id">
-        <thead><tr><th data-field="name">Login</th><th data-field="kind">Kind</th><th data-field="status">Status</th><th data-field="jobs">Waiting</th><th data-field="checked" class="ja-wide">Checked</th><th data-field="note" class="ja-wide">Note</th><th data-field="link">Open</th></tr></thead>
-        <tbody data-draw="login-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="ja-card ja-page" id="excluded" hidden>
-    <h2>Excluded employers</h2>
-    <p class="ja-note">Your one list of employers you don't apply to: each with what was found about it, its source, and whether your own decision or your rules exclude it. Withdrawn: you had applied, then withdrew. To change one, tell Claude.</p>
-    <div class="ja-tools">
-      <button type="button" class="ja-chip ja-how" data-how="all" aria-pressed="true">All</button>
-      <button type="button" class="ja-chip ja-how" data-how="Withdrawn" aria-pressed="false">Withdrawn</button>
-      <button type="button" class="ja-chip ja-how" data-how="your decision" aria-pressed="false">Your decision</button>
-      <button type="button" class="ja-chip ja-how" data-how="your rules" aria-pressed="false">Your rules</button>
-      <input type="search" class="ja-search ja-excl-search" placeholder="Search employer or reason" aria-label="Search excluded employers">
-    </div>
-    <p class="ja-note" data-draw="excl-count" data-source="excluded"></p>
-    <div class="ja-scroll">
-      <table data-source="excluded" data-row-key="id">
-        <thead><tr><th data-field="employer">Employer</th><th data-field="why">Why</th><th data-field="fact">What was found</th><th data-field="source">Source</th><th data-field="jobs" class="ja-wide">Jobs</th><th data-field="since" class="ja-wide">Since</th></tr></thead>
-        <tbody data-draw="excl-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="ja-card ja-page" id="steps" hidden>
-    <h2>Hiring steps</h2>
-    <p class="ja-note">The steps ahead of you, the nearest first (a date an employer proposed and nobody confirmed reads Proposed), then what waits on an employer and since when. All steps adds the ones behind you, the latest first. Prep notes and feedback are in each step's folder.</p>
-    <div class="ja-tools">
-      <button type="button" class="ja-chip ja-steps" data-steps="open" aria-pressed="true">Upcoming and waiting</button>
-      <button type="button" class="ja-chip ja-steps" data-steps="all" aria-pressed="false">All steps</button>
-    </div>
-    <div class="ja-scroll">
-      <table data-source="steps_view" data-row-key="key">
-        <thead><tr><th data-field="date">Date (and due)</th><th data-field="company">Company</th><th data-field="step">Step</th><th data-field="detail" class="ja-wide">Details</th><th data-field="state">State</th></tr></thead>
-        <tbody data-draw="step-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="ja-card ja-page" id="applications" hidden>
-    <h2>All applications</h2>
-    <p class="ja-note">One row per application folder. Open the folder in Drive for the posting, prep notes, the CV and letter sent, and feedback.</p>
-    <div class="ja-tools">
-      <button type="button" class="ja-chip ja-stage" data-stage="all" aria-pressed="true">All</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Moving forward" aria-pressed="false">Moving forward</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Waiting after a step" aria-pressed="false">Waiting after a step</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Waiting for reply" aria-pressed="false">Waiting for a reply</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="No answer" aria-pressed="false">No answer</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Not sent" aria-pressed="false">Not sent</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Rejected" aria-pressed="false">Rejected</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Closed" aria-pressed="false">Closed</button>
-      <button type="button" class="ja-chip ja-stage" data-stage="Declined" aria-pressed="false">Declined</button>
-      <input type="search" class="ja-search" placeholder="Search company, role or city" aria-label="Search applications">
-    </div>
-    <div class="ja-scroll">
-      <table data-source="applications" data-row-key="id">
-        <thead><tr><th data-field="company">Company</th><th data-field="role">Role</th><th data-field="stage">Stage</th><th data-field="applied">Applied</th><th data-field="status" class="ja-wide">Status</th><th data-field="cv" class="ja-wide">CV</th><th data-field="folder" class="ja-wide">Folder</th></tr></thead>
-        <tbody data-draw="app-rows"></tbody>
-      </table>
-    </div>
+  <section id="more" aria-labelledby="t-more">
+    <h2 id="t-more">More</h2>
+    <details class="ja-fold" id="logins">
+      <summary><span>Logins <span class="ja-n" data-draw="n-logins"></span></span></summary>
+      <div class="ja-open" data-draw="login-rows"></div>
+    </details>
+    <details class="ja-fold" id="excluded">
+      <summary><span>Excluded employers <span class="ja-n" data-draw="n-excluded"></span></span></summary>
+      <div class="ja-open">
+        <p class="ja-quiet">You don't apply to these, by your decision or your rules. To change one, tell Claude.</p>
+        <input type="search" class="ja-search" data-search="xq" placeholder="Search employer or reason"
+          aria-label="Search excluded employers" autocomplete="off">
+        <p class="ja-quiet" role="status" data-draw="excl-count"></p>
+        <ul class="ja-list" data-draw="excl-rows"></ul>
+      </div>
+    </details>
+    <details class="ja-fold" id="steps">
+      <summary><span>All hiring steps <span class="ja-n" data-draw="n-steps"></span></span></summary>
+      <div class="ja-open" data-draw="step-rows"></div>
+    </details>
+    <details class="ja-fold" id="sessions" data-draw="sessions-fold" hidden>
+      <summary><span>Sessions <span class="ja-n" data-draw="n-sessions"></span></span></summary>
+      <div class="ja-open" data-draw="session-rows"></div>
+    </details>
+    <p class="ja-quiet" data-draw="foot-run"></p>
   </section>
 </div>
 
 <script>
-// The calendar window: today and the next 60 days, as whole local dates (coarse values cache well; a UTC date
-// started the window a day early in the first hour after midnight in Europe).
-const day = (d) => d3.timeFormat('%Y-%m-%d')(d) + 'T00:00:00';
-const setWindow = () => dash.setParams({from: day(new Date()), to: day(d3.timeDay.offset(new Date(), 60))});
-setWindow();
+// A new element: its tag, its classes, then its children (texts go in as text, never as markup; an empty one is left
+// out).
+const el = (tag, cls, ...kids) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  n.append(...kids.filter((k) => k !== '' && k !== null && k !== undefined));
+  return n;
+};
+const webLink = (url) => (/^https?:\/\//.test(url || '') ? url : '');
+const anchor = (url, cls, ...kids) => {
+  const a = el('a', cls, ...kids);
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  return a;
+};
+const button = (label, onClick) => {
+  const b = el('button', 'ja-btn', label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+};
+// A row that unfolds: the browser's own details element, so a tap, Enter and Space all open it.
+const unfold = (cls, summary, ...body) => el('details', cls, el('summary', '', summary), el('div', 'ja-open', ...body));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+
+// Days as "2026-01-08" texts. The viewer's own day, so a page opened on Monday after a Friday export says what is due
+// or late now.
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+window.jaToday = () => ymd(new Date());
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const isDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '');
+const daysTo = (s) => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse(window.jaToday() + 'T00:00:00Z')) / 864e5);
+// "Fri 8 Jan", with its year once it is over half a year away; a text that is no day stays as it is.
+const sayDay = (s) => {
+  if (!isDay(s)) return String(s || '');
+  const d = new Date(s + 'T12:00:00Z');
+  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
+    + (Math.abs(daysTo(s)) > 182 ? ' ' + d.getUTCFullYear() : '');
+};
+// "today", "in 11 days", "3 weeks ago".
+const sayAway = (s) => {
+  if (!isDay(s)) return '';
+  const n = daysTo(s);
+  if (Math.abs(n) < 2) return ['yesterday', 'today', 'tomorrow'][n + 1];
+  const far = Math.abs(n) < 14 ? `${Math.abs(n)} days` : `${Math.round(Math.abs(n) / 7)} weeks`;
+  return n > 0 ? 'in ' + far : far + ' ago';
+};
+// A record's time ("2026-01-08 14:25"): the hour alone when it is today's.
+const sayStamp = (s) => {
+  const [d, t] = String(s || '').split(' ');
+  return isDay(d) && t ? (d === window.jaToday() ? t : `${sayDay(d)} ${t}`) : String(s || '');
+};
 
 dash.loader('calendar', {
-  description: 'Google Calendar events as rows: id, start, end, all-day flag, title, color, where, links.',
+  description: 'Google Calendar events as rows: id, start, end, all-day flag, title, color, where, links, job.',
   fn: ({answer}) => {
     const a = typeof answer === 'string' ? JSON.parse(answer) : answer;
     if (a && a.error) throw new Error(String(a.error.message || a.error));
-    return (a.events || []).map((e) => ({
-      id: e.id, start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '',
+    return ((a && a.events) || []).map((e) => ({
+      id: e.id, start: (e.start && (e.start.dateTime || e.start.date)) || '',
+      end: (e.end && (e.end.dateTime || e.end.date)) || '',
       all_day: !!(e.start && e.start.date), title: e.summary || '', color: e.colorId || '', where: e.location || '',
-      meet: (e.conferenceData && e.conferenceData.videoEntryPoint && e.conferenceData.videoEntryPoint.uri) || e.conferenceUrl || e.hangoutLink || '',
+      meet: (e.conferenceData && e.conferenceData.videoEntryPoint && e.conferenceData.videoEntryPoint.uri)
+        || e.conferenceUrl || e.hangoutLink || '',
       link: e.htmlLink || '', job: ((e.description || '').match(/\[job-search: ([^\s\]]+)/) || [])[1] || '',
     }));
   },
 });
 
-// A list of job ids in a row: the runtime hands a file's nested list to the page as JSON text ('["J1","J2"]'), an
-// older export as a list. Seen 19 Nov: `.map` on the text emptied Do now, Sessions and Hiring steps.
+// A list of job ids in a row: a list, or its JSON text ('["J1","J2"]'), as an older runtime handed it. Seen 19 Nov:
+// `.map` on the text emptied Do now, Sessions and Hiring steps.
 window.jaIds = (v) => {
   if (Array.isArray(v)) return v.map(String);
   const s = v == null ? '' : String(v).trim();
   if (!s) return [];
-  if (s.startsWith('[')) { try { const a = JSON.parse(s); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } }
+  if (s.startsWith('[')) {
+    try { const a = JSON.parse(s); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; }
+  }
   return s.split(',').map((x) => x.trim()).filter(Boolean);
 };
-// The viewer's own day, so a page opened on Monday after a Friday export says what is due or late now.
-window.jaToday = () => d3.timeFormat('%Y-%m-%d')(new Date());
 // The export's rule (export_dashboard.kind_by_due): a due date that passed is late, never urgent; a to-do with a
 // due date is a task; a task due today or tomorrow is urgent.
 window.jaKindByDue = (kind, due, today) => {
   if (due && due < today && kind !== 'working' && kind !== 'queued' && kind !== 'session') return 'late';
   if (due && kind === 'todo') kind = 'task';  // a dated to-do is a task on a deadline
-  const tomorrow = d3.timeFormat('%Y-%m-%d')(d3.timeDay.offset(new Date(today + 'T12:00:00'), 1));
-  return kind === 'task' && due && due <= tomorrow ? 'urgent' : kind;
+  const next = new Date(today + 'T12:00:00');
+  next.setDate(next.getDate() + 1);
+  return kind === 'task' && due && due <= ymd(next) ? 'urgent' : kind;
 };
 // A sign-in ask whose posting ends (export_dashboard.py, 0.89.0): late once the end passed, urgent within 24 hours
 // of it, else its own kind, placed right after the Urgent rows.
@@ -278,21 +232,21 @@ window.jaKindByEnd = (kind, ends, now) => {
 // ended today 20:00".
 window.jaTextByEnd = (text, ends, now) => (new Date(ends) - now <= 0
   ? String(text).replace(': posting ends ', ': posting ended ') : text);
-// Do now's kinds in their order: [group, rank in the group] (export_dashboard.KINDS).
+// The kinds of things to do in their order: [group, rank in the group] (export_dashboard.KINDS).
 window.jaKinds = {urgent: [0, 0], session: [1, 0], working: [2, 0], late: [3, 0], task: [3, 1], click: [3, 2],
                   todo: [3, 3], info: [3, 4], queued: [4, 0]};
 
 dash.calc('calendar_jobs', {
   inputs: ['calendar', 'applications', 'index'],
-  title: 'Job-search events',
-  description: 'Calendar events in the job-search color or titled with the job-search prefix (both from your settings) that have not ended yet, soonest first, all-day events first on their day, in local time; an event tagged with a job that ended (rejected, closed, declined) is left out.',
+  description: 'Calendar events in the job-search color or titled with the job-search prefix (both from your settings) '
+    + 'that have not ended yet, soonest first, all-day events first on their day, in local time; an event tagged with '
+    + 'a job that ended (rejected, closed, declined) is left out.',
   fn: (calendar, applications, index) => {
     const meta = (k, d) => ((index.find((r) => r.key === k) || {}).label || d);
     const color = String(meta('meta:calendar_color', '3'));
     const prefix = String(meta('meta:calendar_prefix', 'Job search ·'));
-    const over = new Set(applications.filter((a) => a.ended === 'yes' || ['Rejected', 'Closed', 'Declined'].includes(a.stage)).map((a) => a.id));
-    // The viewer's own clock: an event stored with another offset (an invitation from London) shows local time.
-    const hm = (s) => d3.timeFormat('%H:%M')(new Date(s));
+    const over = new Set(applications.filter((a) => a.ended === 'yes'
+      || ['Rejected', 'Closed', 'Declined'].includes(a.stage)).map((a) => a.id));
     return calendar
       .filter((e) => e.color === color || e.title.startsWith(prefix) || !!e.job)
       .filter((e) => !(e.job && over.has(e.job)))
@@ -300,38 +254,46 @@ dash.calc('calendar_jobs', {
       .filter((e) => !e.end || new Date(e.all_day ? e.end + 'T00:00:00' : e.end) > new Date())
       .map((e) => {
         // A location that is only a web address is the call's link; a call with a meeting link and no place reads
-        // "Video call", so Where is never empty for a call.
+        // "Video call", so the place is never empty for a call.
         const url = /^https?:\/\/\S+$/.test(String(e.where || '').trim());
         const meet = e.meet || (url ? String(e.where).trim() : '');
-        return {id: e.id, day: e.all_day ? e.start.slice(0, 10) : d3.timeFormat('%Y-%m-%d')(new Date(e.start)),
-                time: e.all_day ? 'all day' : hm(e.start) + '–' + (e.end ? hm(e.end) : ''), all_day: e.all_day,
+        // The viewer's own clock: an event stored with another offset (an invitation from London) shows local time.
+        const at = (s) => hm(new Date(s));
+        return {id: e.id, job: e.job, day: e.all_day ? e.start.slice(0, 10) : ymd(new Date(e.start)),
+                time: e.all_day ? '' : at(e.start) + (e.end ? '–' + at(e.end) : ''),
                 title: e.title.startsWith(prefix) ? e.title.slice(prefix.length).trim() : e.title,
                 where: url || !e.where ? (meet ? 'Video call' : '') : e.where, link: meet || e.link};
       })
-      .sort((x, y) => (x.day + (x.all_day ? '00' : x.time)).localeCompare(y.day + (y.all_day ? '00' : y.time)));
+      .sort((x, y) => (x.day + x.time).localeCompare(y.day + y.time));
   },
 });
 
 dash.calc('do_now', {
   inputs: ['actions', 'applications', 'logins'],
-  title: 'What to do now',
-  description: 'Each action with the application or login it belongs to, looked up by id; its kind worked out again for today from its due date (past due: late; a task due today or tomorrow: urgent), or for a sign-in whose posting ends from that end (past: late; within 24 hours: urgent; else right after the urgent rows), in Do now order.',
+  description: 'Each action with the application or login it belongs to, looked up by id; its kind worked out again '
+    + 'for today from its due date (past due: late; a task due today or tomorrow: urgent), or for a sign-in whose '
+    + 'posting ends from that end (past: late; within 24 hours: urgent; else right after the urgent rows), in order.',
   fn: (actions, applications, logins) => {
     const app = new Map(applications.map((a) => [a.id, a]));
     const login = new Map(logins.map((l) => [l.id, l]));
     const today = window.jaToday();
     const now = new Date();
     const order = (k) => window.jaKinds[k] || [3, 5];
-    // A sign-in ask whose posting ends and is not urgent yet: in the Urgent group, after its rows (the export's order).
+    // A sign-in ask whose posting ends and is not urgent yet: in the Urgent group, after its rows (as the export).
     const group = (r) => (r.ends && r.kind !== 'urgent' && r.kind !== 'late' ? 0 : order(r.kind)[0]);
     return actions.map((x, i) => {
       const a = app.get(x.app);
       const l = login.get(x.login);
       // A row for several applications (Claude's next) names each, the first six in full.
-      const many = window.jaIds(x.apps).map((id) => app.get(id)).filter(Boolean).map((j) => j.company + ' – ' + j.role);
+      const many = window.jaIds(x.apps).map((id) => app.get(id)).filter(Boolean)
+        .map((j) => j.company + ' – ' + j.role);
       const kind = x.ends ? window.jaKindByEnd(x.kind, x.ends, now) : window.jaKindByDue(x.kind, x.due || '', today);
-      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', rank: Number(x.rank) || 0,
-              where: x.where || '', text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text, link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
+      return {key: x.key, due: x.due || '', kind, ends: x.ends || '', rank: Number(x.rank) || 0, where: x.where || '',
+              text: x.ends ? window.jaTextByEnd(x.text, x.ends, now) : x.text,
+              link: x.link || (l ? l.link : ''), login: x.login || '', at: i,
+              // A job site's own sign-in row, of no application (never a connector's): the site's name, and how many
+              // applications wait on it.
+              site: l && !a && !many.length && l.kind !== 'connector' ? l.name : '', jobs: l ? Number(l.jobs) || 0 : 0,
               for: many.length ? many.slice(0, 6).join('; ') + (many.length > 6 ? ` and ${many.length - 6} more` : '')
                 : a ? a.company + ' – ' + a.role : l ? l.name : (x.for || '')};
     // The export's order inside each group; a row whose kind changed today moves to its new group.
@@ -339,17 +301,20 @@ dash.calc('do_now', {
   },
 });
 
-dash.calc('do_counts', {
-  inputs: ['do_now'],
-  title: 'Do now by kind',
-  description: 'How many rows of each kind Do now shows today.',
-  fn: (doNow) => Object.keys(window.jaKinds).map((kind) => ({kind, n: (doNow || []).filter((r) => r.kind === kind).length})),
-});
-
+// A step's detail names its date, time and done day again ("2026-12-04 10:00-10:30, done 2026-12-04, Jane Doe"): the
+// time is read from it, the rest kept as the note ("Jane Doe").
+const AT = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?: ?[-–] ?\d\d:\d\d)?)$/;
+const stepNote = (s) => {
+  const parts = String(s.detail || '').split(', ').filter(Boolean);
+  const at = parts.map((p) => p.match(AT)).find((m) => m && m[1] === s.date);
+  const said = [s.date, at ? at[0] : '', s.due ? 'due ' + s.due : '', s.done ? 'done ' + s.done : '', s.state];
+  return {time: at ? at[2].replace(/ ?- ?/, '–') : '', note: parts.filter((p) => !said.includes(p)).join(', ')};
+};
 dash.calc('steps_view', {
   inputs: ['steps', 'applications'],
-  title: 'Hiring steps with their company',
-  description: 'Each hiring step with its company, looked up by the application id, and its state in words for today (an upcoming step whose day and due passed is past); upcoming and proposed first, then waits on an employer, then the steps behind, the latest first.',
+  description: 'Each hiring step with its company, looked up by the application id, and its state in words for today '
+    + '(an upcoming step whose day and due passed is past); upcoming and proposed first, then waits on an employer, '
+    + 'then the steps behind, the latest first.',
   fn: (steps, applications) => {
     const app = new Map(applications.map((a) => [a.id, a]));
     const today = window.jaToday();
@@ -357,19 +322,21 @@ dash.calc('steps_view', {
     return steps.map((s) => {
       const a = app.get(s.app) || {};
       // A shared process (the same steps for two applications): the row names every role on it.
-      const also = window.jaIds(s.also).map((id) => (app.get(id) || {}).role).filter(Boolean);
+      const ids = [s.app].concat(window.jaIds(s.also));
+      const also = ids.slice(1).map((id) => (app.get(id) || {}).role).filter(Boolean);
       const last = [s.date || '', s.due || ''].sort().pop();
       let st = s.state || 'past';
       if ((st === 'upcoming' || st === 'proposed') && last && last < today) st = 'past';
-      const state = st === 'done' ? 'Done' + (s.done ? ' ' + s.done : '')
-          + (s.awaits ? ' · awaiting ' + s.awaits + (s.since ? ' since ' + s.since : '') : '')
-        : st === 'waiting' ? 'Waiting' + (s.since ? ' since ' + s.since : '')
+      const {time, note} = stepNote(s);
+      const state = st === 'done' ? 'Done' + (s.done && s.done !== s.date ? ' ' + sayDay(s.done) : '')
         : st === 'proposed' && !last ? 'Proposed, no date yet'
         : st.charAt(0).toUpperCase() + st.slice(1);
-      const when = s.due && s.due !== s.date ? (s.date ? s.date + ' · due ' + s.due : 'due ' + s.due) : (s.date || '');
-      return {key: s.key, date: s.date || '', when, sortBy: st === 'upcoming' || st === 'proposed' ? (s.due || s.date || '') : (s.date || ''),
+      const on = s.date ? sayDay(s.date) + (time ? ' ' + time : '') : '';
+      return {key: s.key, apps: ids, st, date: s.date || '', due: s.due || '', time, done: s.done || '',
+              when: [on, s.due && s.due !== s.date ? 'due ' + sayDay(s.due) : ''].filter(Boolean).join(', '),
+              sortBy: st === 'upcoming' || st === 'proposed' ? (s.due || s.date || '') : (s.date || ''),
               company: (a.company || '') + (also.length ? ': ' + [a.role].concat(also).filter(Boolean).join('; ') : ''),
-              step: s.step, detail: s.detail, state,
+              step: s.step, note, state, awaits: s.awaits || '', since: s.since || '',
               // A done step that still awaits the employer's answer is a wait, not a step behind.
               rank: st in RANK ? RANK[st] : st === 'done' && s.awaits ? 1 : 2};
       // What is ahead, the nearest due or date first (no date last); what is behind, the latest first.
@@ -380,69 +347,113 @@ dash.calc('steps_view', {
 
 dash.calc('sessions_view', {
   inputs: ['sessions', 'applications'],
-  title: 'Sessions with their applications',
-  description: 'Each session with the applications it works on, looked up by id: the ones that wait on the person first, in the order to answer them.',
+  description: 'Each session with the applications it works on, looked up by id: the ones that wait on the person '
+    + 'first, in the order to answer them.',
   fn: (sessions, applications) => {
     const app = new Map(applications.map((a) => [a.id, a]));
-    return sessions.map((s) => ({id: s.id, rank: Number(s.rank) || 0, state: s.state, title: s.title, waits: s.waits || '',
-      jobs: window.jaIds(s.apps).map((id) => app.get(id)).filter(Boolean).map((a) => a.company + ' – ' + a.role).join('; '),
+    return sessions.map((s) => ({id: s.id, rank: Number(s.rank) || 0, state: s.state, title: s.title,
+      waits: s.waits || '',
+      jobs: window.jaIds(s.apps).map((id) => app.get(id)).filter(Boolean)
+        .map((a) => a.company + ' – ' + a.role).join('; '),
       why: s.why || '', since: s.since || '', link: s.link || ''}));
   },
 });
 
-window.jaState = {kind: 'all', stage: 'all', q: '', how: 'all', xq: '', steps: 'open', problems: false, claudeOpen: false};
-const KIND = {urgent: 'Urgent', working: 'In progress', task: 'Task', click: 'Sign-in / click', todo: 'To do', info: 'Question',
-              late: 'Past due', queued: "Claude's next", session: 'Answer first'};
-// The Sessions tab in groups, in this order, each state in words.
-const SESSION_GROUPS = [{name: 'Wait on you', state: 'you'}, {name: 'Work alone', state: 'ready'}, {name: 'Done', state: 'done'}];
-// Closed and Declined are over, like Rejected: muted, never the amber "needs action".
-// No answer (0.86.0) is a wait, not the amber "needs action": muted.
-const PILL = {'Moving forward': 'forward', 'Waiting after a step': '', 'Waiting for reply': '', 'No answer': 'muted', 'Not sent': 'notsent',
-              'Rejected': 'rejected', 'Closed': 'muted', 'Declined': 'muted',
-              connected: 'ok', 'signed-in': 'ok', 'needs-sign-up': 'warn', expired: 'warn', 'needs-sign-in': 'warn',
-              'needs-reconnect': 'bad', blocked: 'bad', unknown: 'muted', 'not-signed-in': 'muted',
-              task: 'task', click: 'warn', todo: 'warn', info: 'warn', working: 'forward', urgent: 'bad',
-              late: 'bad', queued: 'muted', session: 'task'};
-// The Logins tab in groups, in this order; each state with its label, so state is never told by color alone.
-// "Needs you" is the export's own flag (a connector, or a site a job waits on): one rule, in export_dashboard.py.
-const LOGIN_GROUPS = [{name: 'Needs you', group: 'needs'}, {name: 'Signed in', group: 'signed-in'},
-                      {name: 'Connected', group: 'connected'}, {name: 'Not signed in', group: 'not-signed-in'}];
-const LOGIN_LABEL = {'needs-sign-up': 'needs sign-up', expired: 'expired', 'needs-sign-in': 'needs sign-in',
-                     'needs-reconnect': 'reconnect', blocked: 'blocked', 'signed-in': 'signed in', connected: 'connected',
-                     unknown: 'not checked', 'not-signed-in': 'not signed in'};
-const loginGroup = (r) => (r.needs === 'yes' ? 'needs' : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
-const STAGE_ORDER = {'Moving forward': 0, 'Waiting after a step': 1, 'Waiting for reply': 2, 'No answer': 3, 'Not sent': 4,
-                     'Rejected': 5, 'Closed': 6, 'Declined': 7};
+// A job's steps, the first one first (its own and a shared process's); one with no date yet is the last.
+const inOrder = (steps) => steps.slice().sort((x, y) => (x.date || x.due || '9').localeCompare(y.date || y.due || '9')
+  || x.key.localeCompare(y.key, 'en', {numeric: true}));
+dash.calc('active', {
+  inputs: ['applications', 'steps_view', 'calendar_jobs'],
+  description: 'The processes that move, the next step first: {moving, held}. moving: every one in Moving forward, and '
+    + 'any other running application with a step or a calendar event ahead; a calendar event is the step of its job on '
+    + 'its day, else a step of its own; an event of no job is a row of its own. held: Waiting after a step. A shared '
+    + 'process is one row with every role.',
+  fn: (applications, steps, events) => {
+    const today = window.jaToday();
+    const running = new Map(applications.filter((a) => a.ended !== 'yes').map((a) => [a.id, a]));
+    const seen = new Set();
+    const shown = new Set();
+    const moving = [];
+    const held = [];
+    const step = (s) => {
+      const day = s.date && s.date >= today ? s.date : s.due || s.date;
+      return {step: s.step, day, time: day === s.date ? s.time : '', due: day === s.due && day !== s.date,
+              proposed: s.st === 'proposed', where: '', link: ''};
+    };
+    running.forEach((a) => {
+      if (seen.has(a.id)) return;
+      const ids = new Set([a.id]);
+      const mine = () => steps.filter((s) => s.apps.some((id) => ids.has(id)));
+      mine().forEach((s) => s.apps.filter((id) => running.has(id)).forEach((id) => ids.add(id)));
+      const apps = [...ids].map((id) => running.get(id));
+      const has = (stage) => apps.some((x) => x.stage === stage);
+      const next = mine().filter((s) => s.rank === 0).map(step);
+      const own = events.filter((e) => ids.has(e.job));
+      if (!has('Moving forward') && !has('Waiting after a step') && !next.length && !own.length) return;
+      own.forEach((e) => {
+        shown.add(e.id);
+        const s = next.find((x) => x.day === e.day && !x.event);
+        if (s) Object.assign(s, {event: true, time: e.time || s.time, where: e.where, link: e.link});
+        else next.push({step: e.title, day: e.day, time: e.time, where: e.where, link: e.link, event: true});
+      });
+      next.sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || (x.time || '').localeCompare(y.time || ''));
+      ids.forEach((id) => seen.add(id));
+      const row = {key: a.id, company: a.company, role: apps.map((x) => x.role).filter(Boolean).join('; '), next,
+                   steps: inOrder(mine())};
+      (has('Moving forward') || next.length ? moving : held).push(row);
+    });
+    events.filter((e) => !shown.has(e.id)).forEach((e) => moving.push({key: e.id, company: '', role: '', steps: [],
+      next: [{step: e.title, day: e.day, time: e.time, where: e.where, link: e.link, event: true}]}));
+    const at = (r) => (r.next[0] ? (r.next[0].day || '9') + (r.next[0].time || '') : '99');
+    const since = (r) => r.steps.map((s) => s.since || s.date).sort().pop() || '';
+    return {moving: moving.sort((x, y) => at(x).localeCompare(at(y))),
+            held: held.sort((x, y) => since(y).localeCompare(since(x)))};
+  },
+});
 
-// A count card of the header (.ja-count) is greyed while its number is 0; the number still says 0. Setting a class
-// outside the drawing is allowed; a card moved or deleted is passed over.
-const zeroCard = (el, n) => {
-  const card = typeof el.closest === 'function' ? el.closest('.ja-count') : null;
-  if (card) card.classList.toggle('zero', n === 0);
+const PAGE = 30;  // rows of the applications shown at once
+window.jaState = {doAll: false, stage: 'open', q: '', xq: '', shown: PAGE, problems: false};
+const KIND = {urgent: 'Urgent', task: 'Task', click: 'Click', todo: 'To do', info: 'Question', late: 'Past due',
+              session: 'Answer first', working: 'In progress', queued: "Claude's next"};
+// Each status with its word and its mark (.ja-mark: a shape, then a colour), in the filters' order. Open: sent and
+// undecided. Rejected, Closed and Declined are over: a flat bar, muted.
+const STAGES = {'Moving forward': ['Moving forward', 'full ok'],
+                'Waiting after a step': ['Waiting after a step', 'half'],
+                'Waiting for reply': ['Waiting for a reply', ''], 'No answer': ['No answer', 'dots'],
+                'Not sent': ['Not sent', 'box warn'], Rejected: ['Rejected', 'bar'], Closed: ['Closed', 'bar'],
+                Declined: ['Declined', 'bar']};
+const OPEN = ['Moving forward', 'Waiting after a step', 'Waiting for reply', 'No answer'];
+const mark = (word, shape) => el('span', 'ja-mark ' + (shape || ''), word);
+const LOGIN = {'needs-sign-up': ['Needs sign-up', 'box warn'], expired: ['Signed out', 'box warn'],
+               'needs-sign-in': ['Needs sign-in', 'box warn'], 'needs-reconnect': ['Reconnect', 'box bad'],
+               blocked: ['Blocked', 'box bad'], 'signed-in': ['Signed in', 'full ok'],
+               connected: ['Connected', 'full ok'], unknown: ['Not checked', 'dots'],
+               'not-signed-in': ['Not signed in', '']};
+// "Needs you" is the export's own flag (a connector, or a site a job waits on): one rule, in export_dashboard.py.
+const LOGIN_GROUPS = [['Needs you', 'needs'], ['Signed in', 'signed-in'], ['Connected', 'connected'],
+                      ['Not signed in', 'not-signed-in']];
+const loginGroup = (r) => (r.needs === 'yes' ? 'needs'
+  : ['signed-in', 'connected'].includes(r.status) ? r.status : 'not-signed-in');
+const SESSION_GROUPS = [['Wait on you', 'you'], ['Work alone', 'ready'], ['Done', 'done']];
+
+// A list that cannot show rows says why, so a failed source never reads as "nothing to do": its line, or '' when it
+// has rows.
+const why = (d, rows, none) => (d.status === 'error' || d.status === 'declined' || d.status === 'missing'
+  ? 'Could not load this: ' + (d.message || d.status) + '.' : d.status !== 'ok' ? 'Loading.' : rows.length ? '' : none);
+// A list's items, or that line.
+const fill = (list, d, rows, none, item) => {
+  const line = why(d, rows, none);
+  list.replaceChildren(...(line ? [el('li', 'ja-quiet', line)] : rows.map(item)));
 };
-const indexValue = (key, field) => (el) => {
-  const d = dash.data('index');
-  const row = d.status === 'ok' ? d.data.find((r) => r.key === key) : null;
-  el.textContent = row ? String(row[field]) : '—';
-  zeroCard(el, row ? Number(row[field]) : null);
-};
-// Do now's counts, from its rows as the page shows them today (do_counts), not the export's.
-const kindCount = (kind) => (el) => {
-  const d = dash.data('do_counts');
-  const row = d.status === 'ok' && Array.isArray(d.data) ? d.data.find((r) => r.kind === kind) : null;
-  el.textContent = row ? String(row.n) : '—';
-  zeroCard(el, row ? Number(row.n) : null);
-};
-[['h-urgent', 'urgent'], ['h-session', 'session'], ['h-working', 'working'], ['t-working', 'working'],
- ['h-click', 'click'], ['h-todo', 'todo'], ['h-info', 'info'], ['h-task', 'task'], ['t-task', 'task'],
- ['h-late', 'late'], ['h-queued', 'queued']].forEach(([name, kind]) => dash.draw(name, kindCount(kind)));
-[['t-forward', 'stage:Moving forward'], ['t-held', 'stage:Waiting after a step'],
- ['t-waiting', 'stage:Waiting for reply'], ['t-noanswer', 'stage:No answer'],
- ['t-notsent', 'stage:Not sent'],
- ['t-rejected', 'stage:Rejected'], ['t-closed', 'stage:Closed'], ['t-declined', 'stage:Declined'],
- ['h-waiting', 'actions:waiting'], ['t-logins', 'logins:action']].forEach(([name, key]) => dash.draw(name, indexValue(key, 'n')));
-dash.draw('h-generated', indexValue('meta:generated', 'label'));
-dash.draw('h-mail', indexValue('meta:mail', 'label'));
+const rowsOf = (id) => { const d = dash.data(id); return d.status === 'ok' ? d.data : []; };
+const meta = (key) => (rowsOf('index').find((r) => r.key === key) || {}).label || '';
+const counter = (name, n) => dash.draw(name, (span) => { span.textContent = String(n()); });
+
+dash.draw('h-when', (p) => {
+  const mail = meta('meta:mail');
+  p.textContent = `Updated ${sayStamp(meta('meta:generated')) || '—'} · `
+    + (/^\d/.test(mail) ? 'mail checked ' + sayStamp(mail) : 'mail not checked yet');
+});
 // The last run's problems (index rows of group "problem"), oldest first, in one group a step in the order the steps
 // first come: [{step, lines: [{what, fix}]}]. A row of an export before 0.86.0 has its label alone ("<step>: <what>
 // -> <do>"): it is one line, whole, under "other".
@@ -457,407 +468,321 @@ window.jaProblemGroups = (rows) => {
   });
   return groups;
 };
-// Is a run going? Started and finished rows from the usage log, and the next scheduled run; when the last run has
-// problems, a Show button after the line opens them (closed at first; a redraw keeps what the reader chose). Built
-// inside this drawing, which is always shown: the runtime draws nothing hidden. Each problem in normal text, its fix
-// after it in smaller grey text, to paste to Claude.
-dash.draw('h-run', (el) => {
-  const d = dash.data('index');
-  const rows = d.status === 'ok' ? d.data : [];
-  const run = rows.find((r) => r.key === 'meta:run');
-  const line = document.createElement('p');
-  const runText = document.createElement('b');
-  runText.textContent = run ? String(run.label) : '—';
-  line.append(runText);
-  const groups = window.jaProblemGroups(rows);
+// The header names the last run only when something is wrong with it: its problems, or that it did not finish. The line
+// unfolds the run and each problem, its fix after it in grey, to paste to Claude; the foot always has the run's line.
+dash.draw('h-run', (box) => {
+  const groups = window.jaProblemGroups(rowsOf('index'));
   const count = groups.reduce((n, g) => n + g.lines.length, 0);
-  if (!count) { el.replaceChildren(line); return; }
-  const list = document.createElement('div');
-  list.className = 'ja-problems';
-  list.id = 'ja-problem-list';
-  groups.forEach((g) => {
-    const head = document.createElement('p');
-    head.className = 'ja-step';
-    head.textContent = `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`;
-    const ul = document.createElement('ul');
-    g.lines.forEach((x) => {
-      const li = document.createElement('li');
-      li.append(x.what);
-      if (x.fix) {
-        const fix = document.createElement('span');
-        fix.className = 'ja-fix';
-        fix.textContent = x.fix;
-        li.append(' ', fix);
-      }
-      ul.append(li);
-    });
-    list.append(head, ul);
-  });
-  const show = document.createElement('button');
-  show.type = 'button';
-  show.className = 'ja-chip ja-show';
-  show.setAttribute('aria-controls', list.id);
-  // The button says what a press does: Show while closed, Hide while open.
-  const open = (yes) => {
-    show.textContent = `${yes ? 'Hide' : 'Show'} the ${count} problem${count === 1 ? '' : 's'}`;
-    show.setAttribute('aria-expanded', String(yes));
-    list.hidden = !yes;
-  };
-  open(!!window.jaState.problems);
-  show.addEventListener('click', () => { window.jaState.problems = !window.jaState.problems; open(window.jaState.problems); });
-  line.append(' ', show);
-  el.replaceChildren(line, list);
+  const run = meta('meta:run');
+  const cut = /no end recorded|: (failed|stopped)\b/.test(run);
+  if (!count && !cut) { box.replaceChildren(); return; }
+  const list = groups.flatMap((g) => [
+    el('h3', '', `${g.step.charAt(0).toUpperCase()}${g.step.slice(1)}: ${g.lines.length}`),
+    el('ul', '', ...g.lines.map((x) => el('li', '', x.what,
+      x.fix ? ' ' : '', x.fix ? el('span', 'ja-fix', x.fix) : ''))),
+  ]);
+  const fold = unfold('ja-soft ja-problems',
+    count ? plural(count, 'problem') + ' in the last run' : 'The last run did not finish',
+    run ? el('p', 'ja-quiet', run) : '', ...list);
+  fold.open = window.jaState.problems;  // a redraw keeps what the reader chose
+  fold.addEventListener('toggle', () => { window.jaState.problems = fold.open; });
+  box.replaceChildren(fold);
 });
-// The person's own Questions page (an artifact of its own, QUESTIONS_PAGE in job-search.env). The element starts
-// visible and empty, never `hidden`: the dashboard draws only what is shown, so a hidden one would never appear.
-const questionsLink = (before, label, after) => (el) => {
-  const d = dash.data('index');
-  const row = d.status === 'ok' ? d.data.find((r) => r.key === 'meta:questions') : null;
-  const url = row && /^https:\/\/claude\.ai\//.test(row.label) ? row.label : '';
-  el.replaceChildren();
-  if (!url) return;
-  const a = document.createElement('a');
-  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label;
-  el.append(before, a, after);
-};
-dash.draw('q-link', questionsLink('Answer the questions on ', 'your Questions page',
-  ': a reply box, or buttons such as Allow / Discuss / Exclude; then press Send my answers to Claude. Each is asked once.'));
-dash.draw('h-questions', questionsLink('Questions waiting on you: ', 'open your Questions page', '.'));
+dash.draw('foot-run', (p) => { p.textContent = meta('meta:run'); });
 
-// One whole split into its outcomes: a tall segmented bar, parts side by side in a fixed order and fixed colors. No
-// answer (0.86.0) sits beside the wait it grew from, in the seventh color (the palette's violet, validated with its
-// neighbours in light and dark), so no other part changes color. Waiting after a step (0.128.0): the eighth, validated
-// the same way; a process with no next step, apart from one that has it.
-const SPLIT = [['Moving forward', 1], ['Waiting after a step', 8], ['Waiting for reply', 2], ['No answer', 7], ['Not sent', 3], ['Rejected', 4],
-               ['Closed', 5], ['Declined', 6]];
-const inkFor = (el) => {
-  const [r, g, b] = (getComputedStyle(el).backgroundColor.match(/\d+/g) || [0, 0, 0]).map(Number)
-    .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (1.05 / (lum + 0.05)) >= ((lum + 0.05) / 0.0509) ? '#ffffff' : '#0b0b0b';
-};
-// The drawing is stored empty (the runtime's rule): it builds the total, the bar and the legend each time.
-dash.draw('split', (el) => {
-  const d = dash.data('index');
-  if (d.status !== 'ok') { el.replaceChildren(); el.textContent = '—'; return; }
-  const parts = SPLIT.map(([label, slot]) => {
-    const row = d.data.find((r) => r.key === 'stage:' + label);
-    return {label, slot, n: row ? Number(row.n) || 0 : 0};
-  });
-  const total = parts.reduce((s, p) => s + p.n, 0);
-  const notSent = parts.find((p) => p.label === 'Not sent').n;
-  const head = document.createElement('div');
-  const big = document.createElement('span');
-  big.className = 'ja-split-total'; big.textContent = String(total);
-  const sub = document.createElement('span');
-  sub.className = 'ja-muted ja-split-sub';
-  sub.textContent = ` applications in the tracker: ${total - notSent} sent, ${notSent} not sent yet`;
-  head.append(big, sub);
-  const bar = document.createElement('div');
-  bar.className = 'ja-split'; bar.setAttribute('role', 'img');
-  const legend = document.createElement('ul');
-  legend.className = 'ja-legend';
-  el.replaceChildren(head, bar, legend);
-  const shown = parts.filter((p) => p.n > 0);
-  bar.setAttribute('aria-label', 'Applications by outcome: '
-    + shown.map((p) => `${p.label} ${p.n} (${Math.round(100 * p.n / total)}%)`).join(', '));
-  shown.forEach((p) => {
-    const share = Math.round(100 * p.n / total);
-    const seg = document.createElement('div');
-    seg.className = 'ja-seg s' + p.slot;
-    seg.style.flexGrow = String(p.n);
-    seg.tabIndex = 0;
-    seg.title = `${p.label}: ${p.n} (${share}%)`;
-    seg.setAttribute('aria-label', seg.title);
-    const t = document.createElement('span');
-    t.textContent = share + '%';
-    seg.appendChild(t);
-    bar.appendChild(seg);
-    const li = document.createElement('li');
-    const sw = document.createElement('span');
-    sw.className = 'ja-swatch s' + p.slot;
-    li.append(sw, p.label);
-    legend.appendChild(li);
-  });
-  // A block too narrow for its label prints none: the tiles above give every count. Checked whenever the bar is
-  // laid out, since a hidden tab has no width yet.
-  const fit = () => bar.querySelectorAll('.ja-seg').forEach((seg) => {
-    const t = seg.firstChild;
-    t.style.color = inkFor(seg);
-    t.style.visibility = seg.clientWidth > 0 && t.offsetWidth > seg.clientWidth - 8 ? 'hidden' : 'visible';
-  });
-  fit();
-  if (el.jaFit) el.jaFit.disconnect();
-  if (window.ResizeObserver) { el.jaFit = new ResizeObserver(fit); el.jaFit.observe(bar); }
-});
-
-const cell = (tr, text, cls) => { const td = document.createElement('td'); td.textContent = text || ''; if (cls) td.className = cls; tr.appendChild(td); return td; };
-const pill = (tr, text, cls) => { const td = cell(tr, ''); const s = document.createElement('span'); s.className = 'ja-pill ' + (cls || ''); s.textContent = text; td.appendChild(s); return td; };
-const link = (tr, url, label) => {
-  const td = cell(tr, '');
-  if (/^https?:\/\//.test(url || '')) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label; td.appendChild(a); }
-  return td;
-};
-
-// A table that cannot show rows says why in one row, so a failed source never reads as "nothing to do".
-const said = (tbody, d, cols, rows) => {
-  let text = '';
-  if (d.status === 'error' || d.status === 'declined' || d.status === 'missing') text = 'Could not load this: ' + (d.message || d.status) + '.';
-  else if (d.status === 'connect') text = 'Connect the source to see this.';
-  else if (d.status === 'ok' && rows && !rows.length) text = 'Nothing here.';
-  if (!text) return d.status !== 'ok';
-  const tr = document.createElement('tr');
-  const td = cell(tr, text, 'ja-empty');
-  td.colSpan = cols;
-  tbody.appendChild(tr);
-  return true;
-};
-
-// Do now in two groups (0.97.0): For you, then For Claude (in progress and Claude's next), folded until opened or
-// picked by its chip. Seen 12 Dec 2026: Claude's own search and apply work read as the person's to-dos.
+// Needs you: the person's own things to do; Claude's (in progress, next) are one quiet line under them (0.97.0; seen 12
+// Dec 2026: Claude's own search and apply work read as the person's to-dos).
 const FOR_CLAUDE = ['working', 'queued'];
-dash.draw('do-rows', (tbody) => {
-  const d = dash.data('do_now');
-  tbody.replaceChildren();
-  const shown = d.status === 'ok' ? d.data.filter((r) => window.jaState.kind === 'all' || r.kind === window.jaState.kind) : null;
-  if (said(tbody, d, 5, shown)) return;
-  const mine = shown.filter((r) => !FOR_CLAUDE.includes(r.kind));
-  const claude = shown.filter((r) => FOR_CLAUDE.includes(r.kind));
-  const open = window.jaState.claudeOpen || FOR_CLAUDE.includes(window.jaState.kind);
-  const head = (name, n, fold) => {
-    const tr = document.createElement('tr');
-    tr.className = 'ja-group';
-    const td = document.createElement('td');
-    td.colSpan = 5;
-    if (fold) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'ja-fold';
-      b.setAttribute('aria-expanded', String(open));
-      b.textContent = `${open ? '▾' : '▸'} ${name} · ${n}`;
-      b.addEventListener('click', () => { window.jaState.claudeOpen = !open; dash.draw('do-rows'); });
-      td.appendChild(b);
-    } else td.textContent = `${name} · ${n}`;
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-  };
-  if (mine.length) head('For you', mine.length, false);
-  const rows = mine.concat(claude.length ? [null] : [], open ? claude : []);
-  rows.forEach((r) => {
-    if (r === null) { head('For Claude', claude.length, true); return; }
-    const tr = document.createElement('tr');
-    tr.dataset.key = r.key;
-    // A click that is not a login (a filled form waiting on a CAPTCHA, say) is "Click", never "Sign in".
-    // An Urgent row says where it can be done: at the PC (in the Chrome form) or from the phone.
-    const where = r.kind === 'urgent' || r.kind === 'todo' ? ({pc: ' · at your PC', phone: ' · from your phone'}[r.where] || '') : '';
-    // A session that waits on the person carries its number: the order to answer them.
-    const label = (r.kind === 'click' ? (r.login ? 'Sign in' : 'Click') : (KIND[r.kind] || r.kind)) + where
-      + (r.kind === 'session' && r.rank ? ' · ' + r.rank : '');
-    // What to do, the application, the due date, in this order on every row. A date that passed reads "was due":
-    // the person says whether it was done.
-    const due = r.due ? (r.kind === 'late' ? 'was due ' : '') + r.due : '';
-    pill(tr, label, PILL[r.kind]); cell(tr, r.text); cell(tr, r.for); cell(tr, due, 'ja-when'); link(tr, r.link, 'Open');
-    tbody.appendChild(tr);
+const DO = {'Sign in again to': 'Sign in again', 'Sign in to': 'Sign in', 'Create an account on': 'Create an account',
+            'Clear the check on': 'Clear the check'};
+// The rows: sites with the same thing to do ("Sign in again to ...") are one row, where its first site stands when an
+// application waits on one of them, else after everything else.
+const needRows = () => {
+  const out = [];
+  const folds = new Map();
+  rowsOf('do_now').filter((r) => !FOR_CLAUDE.includes(r.kind)).forEach((r) => {
+    const cut = r.site && r.kind === 'click' && !r.ends ? r.text.indexOf(r.site) : -1;
+    if (cut < 1) { out.push(r); return; }
+    const said = r.text.slice(0, cut).trim();
+    const f = folds.get(said) || {key: 'fold:' + said, said: DO[said] || said, sites: []};
+    if (!folds.has(said)) { folds.set(said, f); out.push(f); }
+    f.sites.push(Object.assign({rest: r.text.slice(cut + r.site.length).replace(/^[\s:,]+/, '')}, r));
   });
+  const rows = out.map((r) => (r.sites && r.sites.length === 1 ? r.sites[0] : r));
+  const idle = (r) => (r.sites || (r.site ? [r] : [])).length > 0 && !(r.sites || [r]).some((s) => s.jobs || s.due);
+  return rows.filter((r) => !idle(r)).concat(rows.filter(idle));
+};
+const linkRow = (url, ...kids) => {
+  const main = el('span', 'ja-main', ...kids);
+  return webLink(url) ? anchor(url, 'ja-row', main) : el('div', 'ja-row', main);
+};
+const needRow = (r) => {
+  if (r.sites) {
+    const jobs = r.sites.reduce((n, s) => n + s.jobs, 0);
+    const what = el('span', 'ja-main', el('span', 'ja-what', `${r.said}: ${plural(r.sites.length, 'site')}`),
+      el('span', 'ja-sub', jobs ? plural(jobs, 'application waits', 'applications wait') + ' on them'
+        : 'No application waits on them'));
+    return el('li', '', unfold('', what, el('ul', 'ja-list', ...r.sites.map((s) => el('li', '', linkRow(s.link,
+      el('span', '', s.site), s.rest ? el('span', 'ja-sub', s.rest) : ''))))));
+  }
+  // An urgent row says where it can be done: at the PC (in the Chrome form) or from the phone. A session that waits on
+  // the person carries its number: the order to answer them. A date that passed reads "was due".
+  const place = r.kind === 'urgent' || r.kind === 'todo'
+    ? {pc: 'at your PC', phone: 'from your phone'}[r.where] || '' : '';
+  const kind = (r.kind === 'click' && r.login ? 'Sign in' : KIND[r.kind] || r.kind)
+    + (r.kind === 'session' && r.rank ? ' ' + r.rank : '');
+  const due = r.due ? `${r.kind === 'late' ? 'was due' : 'due'} ${sayDay(r.due)} (${sayAway(r.due)})` : '';
+  const rest = [place, r.for && !r.text.includes(r.for) ? r.for : '', due].filter(Boolean).join(' · ');
+  const hot = {urgent: 'full bad', late: 'full bad', session: 'full warn'}[r.kind];
+  return el('li', '', linkRow(r.link, el('span', 'ja-what', r.text),
+    el('span', 'ja-sub', hot ? mark(kind, hot) : kind, rest ? ' · ' + rest : '')));
+};
+const FIRST = 5;
+dash.draw('do-rows', (list) => {
+  const rows = needRows();
+  fill(list, dash.data('do_now'), window.jaState.doAll ? rows : rows.slice(0, FIRST), 'Nothing needs you right now.',
+    needRow);
+});
+counter('n-do', () => needRows().length || '');
+dash.draw('do-more', (box) => {
+  const n = needRows().length;
+  if (n <= FIRST) { box.replaceChildren(); return; }
+  const all = window.jaState.doAll;
+  const b = button(all ? `Show the first ${FIRST}` : `Show all ${n}`, () => {
+    window.jaState.doAll = !all;
+    ['do-rows', 'do-more'].forEach((d) => dash.draw(d));
+    if (box.firstChild && box.firstChild.focus) box.firstChild.focus({preventScroll: true});
+  });
+  b.setAttribute('aria-expanded', String(all));
+  box.replaceChildren(b);
+});
+dash.draw('do-claude', (box) => {
+  const rows = rowsOf('do_now').filter((r) => FOR_CLAUDE.includes(r.kind));
+  if (!rows.length) { box.replaceChildren(); return; }
+  const n = (kind) => rows.filter((r) => r.kind === kind).length;
+  const said = [n('working') ? `${n('working')} in progress` : '', n('queued') ? `${n('queued')} queued` : ''];
+  box.replaceChildren(unfold('ja-soft', "Claude's own work: " + said.filter(Boolean).join(', '),
+    el('ul', 'ja-list', ...rows.map(needRow))));
+});
+// The person's own Questions page (an artifact of its own, QUESTIONS_PAGE in job-search.env).
+dash.draw('h-questions', (p) => {
+  const url = /^https:\/\/claude\.ai\//.test(meta('meta:questions')) ? meta('meta:questions') : '';
+  p.replaceChildren(...(url ? [anchor(url, 'ja-link ja-quiet', 'Open your Questions page')] : []));
 });
 
-dash.draw('session-rows', (tbody) => {
-  const d = dash.data('sessions_view');
-  tbody.replaceChildren();
-  if (said(tbody, d, 7, d.status === 'ok' ? d.data : null)) return;
-  SESSION_GROUPS.forEach((g) => {
-    const rows = d.data.filter((r) => r.state === g.state);
-    if (!rows.length) return;
-    const head = document.createElement('tr');
-    head.className = 'ja-group';
-    const td = document.createElement('td');
-    td.colSpan = 7;
-    td.textContent = `${g.name} · ${rows.length}`;
-    head.appendChild(td);
-    tbody.appendChild(head);
-    rows.forEach((r) => {
-      const tr = document.createElement('tr');
-      tr.dataset.key = r.id;
-      cell(tr, r.rank ? String(r.rank) : '', 'ja-when'); cell(tr, r.title); cell(tr, r.waits); cell(tr, r.jobs);
-      cell(tr, r.why, 'ja-muted'); cell(tr, r.since, 'ja-wide ja-when'); link(tr, r.link, 'Open');
-      tbody.appendChild(tr);
-    });
-  });
-});
-
-dash.draw('cal-rows', (tbody) => {
-  const d = dash.data('calendar_jobs');
-  tbody.replaceChildren();
-  if (said(tbody, d, 5, d.status === 'ok' ? d.data : null)) return;
-  d.data.forEach((r) => {
-    const tr = document.createElement('tr');
-    tr.dataset.key = r.id;
-    cell(tr, r.day, 'ja-when'); cell(tr, r.time, 'ja-when'); cell(tr, r.title); cell(tr, r.where, 'ja-wide'); link(tr, r.link, 'Open');
-    tbody.appendChild(tr);
-  });
-});
-
-dash.draw('login-rows', (tbody) => {
-  const d = dash.data('logins');
-  tbody.replaceChildren();
-  if (said(tbody, d, 7, d.status === 'ok' ? d.data : null)) return;
-  LOGIN_GROUPS.forEach((g) => {
-    const rows = d.data.filter((r) => loginGroup(r) === g.group)
-      .sort((x, y) => (Number(y.jobs) || 0) - (Number(x.jobs) || 0) || String(x.name).localeCompare(String(y.name)));
-    if (!rows.length) return;
-    const head = document.createElement('tr');
-    head.className = 'ja-group';
-    const td = document.createElement('td');
-    td.colSpan = 7;
-    td.textContent = `${g.name} · ${rows.length}`;
-    head.appendChild(td);
-    tbody.appendChild(head);
-    rows.forEach((r) => {
-      const tr = document.createElement('tr');
-      tr.dataset.key = r.id;
-      // A sign-in nobody checked for days may have ended: the pill says since when, and is no longer green.
-      cell(tr, r.name); cell(tr, r.kind);
-      const label = LOGIN_LABEL[r.status] || r.status;
-      pill(tr, label + (r.stale ? ' · not checked since ' + String(r.checked).slice(0, 16) : ''), r.stale ? 'muted' : PILL[r.status]);
-      cell(tr, r.jobs ? String(r.jobs) : '', 'ja-when');
-      cell(tr, r.checked, 'ja-wide ja-when'); cell(tr, r.fix || r.note, 'ja-wide ja-muted'); link(tr, r.link, 'Open');
-      tbody.appendChild(tr);
-    });
-  });
+// One step's lines: its name, its day and state, its note, and what is awaited after it.
+const stepLines = (s, company) => [
+  el('span', 'ja-what', (company && s.company ? s.company + ' · ' : '') + s.step),
+  el('span', 'ja-sub', [s.when, s.state].filter(Boolean).join(' · ')),
+  s.note ? el('span', 'ja-sub', s.note) : '',
+  s.awaits && s.st !== 'waiting' ? el('span', 'ja-sub', `Awaiting: ${s.awaits}`
+    + (s.since ? `, since ${sayDay(s.since)}` : '')) : ''];
+const stepList = (steps) => (steps.length
+  ? el('ul', 'ja-steps', ...steps.map((s) => el('li', '', ...stepLines(s)))) : '');
+const nextLine = (n) => n.step + (n.day ? `, ${n.proposed ? 'proposed for ' : n.due ? 'due ' : ''}${sayDay(n.day)}`
+  + (n.time ? ' ' + n.time.split('–')[0] : '') : ', no date yet');
+// A process: its next step on the row; inside, the roles, what the calendar adds (an event's whole time, its place and
+// its link, which the step's own row lacks) and the steps. With nothing inside it does not unfold.
+const processRow = (r, line, sub) => {
+  const main = el('span', 'ja-main', el('span', 'ja-what', r.company || line), r.company ? el('span', '', line) : '',
+    sub ? el('span', 'ja-sub', sub) : '');
+  const events = r.next.filter((n) => n.event && (n !== r.next[0] || n.where || n.link || n.time.includes('–')));
+  const body = [r.role ? el('p', 'ja-quiet', r.role) : '',
+    ...events.map((n) => el('p', 'ja-quiet', [n === r.next[0] ? '' : n.step,
+      `${sayDay(n.day)} ${n.time || 'all day'}`, n.where].filter(Boolean).join(' · '), ' ',
+    webLink(n.link) ? anchor(n.link, 'ja-link', n.where === 'Video call' ? 'Join the call' : 'Open the event') : '')),
+    stepList(r.steps)].filter(Boolean);
+  return el('li', '', body.length ? unfold('', main, ...body) : el('div', 'ja-row', main));
+};
+const activeOf = () => { const d = dash.data('active'); return d.status === 'ok' ? d.data : {moving: [], held: []}; };
+const movingRow = (r) => {
+  if (r.next.length) return processRow(r, nextLine(r.next[0]), sayAway(r.next[0].day));
+  const last = r.steps.filter((s) => s.st === 'past').pop();
+  if (last) return processRow(r, `${last.step}, ${last.when}`, 'Not marked yet: tell Claude how it went');
+  const done = r.steps.filter((s) => s.st === 'done').pop();
+  return processRow(r, 'No next step yet', done ? `Last: ${done.step}, ${done.when}` : '');
+};
+dash.draw('active-rows', (list) => fill(list, dash.data('active'), activeOf().moving, 'No process has a next step.',
+  movingRow));
+counter('n-active', () => activeOf().moving.length || '');
+dash.draw('held-rows', (box) => {
+  const rows = activeOf().held;
+  if (!rows.length) { box.replaceChildren(); return; }
+  box.replaceChildren(el('h3', '', 'Waiting after a step ', el('span', 'ja-n', String(rows.length))),
+    el('ul', 'ja-list', ...rows.map((r) => {
+      const waits = r.steps.filter((s) => s.awaits);
+      const done = r.steps.filter((s) => s.st === 'done').pop();
+      const since = waits.map((s) => s.since).filter(Boolean).sort()[0]
+        || (done ? done.done || done.date || done.due : '');
+      // The company is the row's title already: a wait's text that starts with it ("Acme: feedback") drops it.
+      const text = waits.map((s) => (s.awaits.startsWith(r.company + ': ') ? s.awaits.slice(r.company.length + 2)
+        : s.awaits)).join('; ');
+      return processRow(r, el('span', 'ja-sub', text
+        || (done ? 'No word since: ' + done.step : 'No word yet')),
+      since ? `Since ${sayDay(since)} (${sayAway(since)})` : '');
+    })));
 });
 
 // A text as the search boxes compare it (0.103.0): any case, accents aside, the Turkish i's one letter.
-const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th', '\u00e6': 'a', '\u00df': 'ss' };
+const FOLDED = { '\u0131': 'i', '\u00f8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00f0': 'd', '\u00fe': 'th',
+  '\u00e6': 'a', '\u00df': 'ss' };
 const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[\u0131\u00f8\u0142\u0111\u00f0\u00fe\u00e6\u00df]/g, (c) => FOLDED[c]);
+const matches = (q, ...texts) => plain(texts.join(' ')).includes(plain(q.trim()));
 
-// Excluded employers: the reason in words is a column of its own, shown on every screen size.
-const exclRows = () => {
-  const d = dash.data('excluded');
-  if (d.status !== 'ok') return [];
-  const st = window.jaState;
-  const q = plain(st.xq.trim());
-  return d.data.filter((r) => st.how === 'all' || r.how === st.how || r.by === st.how)
-    .filter((r) => !q || plain([r.employer, r.why, r.fact, r.jobs].join(' ')).includes(q));
+// Applications: the filters are the counts. A search counts every status, so a match outside the pressed one shows.
+const stageWord = (s) => (STAGES[s] || [s])[0];
+const FILTERS = () => {
+  const known = Object.keys(STAGES);
+  const own = [...new Set(rowsOf('applications').map((r) => r.stage))].filter((s) => !known.includes(s));
+  return [['open', 'Open']].concat(known.concat(own).map((s) => [s, stageWord(s)]), [['all', 'All']]);
 };
-dash.draw('excl-count', (el) => {
-  const d = dash.data('excluded');
-  if (d.status !== 'ok') { el.textContent = ''; return; }
-  const shown = exclRows().length;
-  el.textContent = shown === d.data.length ? `${d.data.length} employers` : `${shown} of ${d.data.length} employers`;
+const inStage = (r, f) => f === 'all' || (f === 'open' ? OPEN.includes(r.stage) : r.stage === f);
+const found = () => rowsOf('applications').filter((r) => matches(window.jaState.q, r.company, r.role, r.where,
+  stageWord(r.stage)));
+const shownApps = () => found().filter((r) => inStage(r, window.jaState.stage))
+  .sort((x, y) => String(y.applied).localeCompare(String(x.applied)));
+const drawApps = () => ['app-filters', 'app-count', 'app-rows', 'app-more'].forEach((d) => dash.draw(d));
+const pick = (f) => { window.jaState.stage = f; window.jaState.shown = PAGE; drawApps(); };
+dash.draw('app-filters', (strip) => {
+  const all = rowsOf('applications');
+  const hits = found();
+  // Built once, then only updated, so a press keeps the focus and the strip's place.
+  if (!strip.children.length) {
+    strip.append(...FILTERS().map(([f, word]) => {
+      const b = button(word + ' ', () => pick(f));
+      b.dataset.stage = f;
+      b.append(el('span', 'ja-n'));
+      return b;
+    }));
+  }
+  [...strip.children].forEach((b) => {
+    const f = b.dataset.stage;
+    b.lastChild.textContent = String(hits.filter((r) => inStage(r, f)).length);
+    b.setAttribute('aria-pressed', String(f === window.jaState.stage));
+    b.hidden = !['open', 'all', window.jaState.stage].includes(f) && !all.some((r) => inStage(r, f));
+  });
 });
-dash.draw('excl-rows', (tbody) => {
-  tbody.replaceChildren();
-  const d = dash.data('excluded');
-  if (said(tbody, d, 6, d.status === 'ok' ? exclRows() : null)) return;
-  exclRows().forEach((r) => {
-    const tr = document.createElement('tr');
-    tr.dataset.key = r.id;
-    const who = cell(tr, r.employer);
-    if (r.how === 'Withdrawn') {
-      const w = document.createElement('span');
-      w.className = 'ja-pill warn';
-      w.textContent = 'withdrawn';
-      who.append(' ', w);
-    }
-    const why = cell(tr, r.why);
-    const by = document.createElement('div');
-    by.className = 'ja-muted';
-    by.textContent = r.by;
-    why.appendChild(by);
-    cell(tr, r.fact); link(tr, r.source, 'Source');
-    cell(tr, r.jobs, 'ja-wide ja-muted'); cell(tr, r.since, 'ja-wide ja-when');
-    tbody.appendChild(tr);
+dash.draw('app-count', (p) => {
+  const n = shownApps().length;
+  const shown = window.jaState.shown;
+  p.textContent = n > shown ? `Newest first, ${shown} of ${n} shown` : n ? 'Newest first' : '';
+});
+const facts = (pairs) => el('dl', 'ja-facts', ...pairs.filter((p) => p[1])
+  .flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
+const appRow = (r) => {
+  const steps = inOrder(rowsOf('steps_view').filter((s) => s.apps.includes(r.id)));
+  // A "warn" finding (the person's rules say: just warn me) and a second application to the same offer are marked on
+  // the row and told in words inside it.
+  const first = r.again ? rowsOf('applications').find((a) => a.id === r.again.split(' ').pop()) : null;
+  const again = first ? `The first was ${first.role}` + (first.applied ? `, sent ${sayDay(first.applied)}` : '')
+    : r.again;
+  const marks = [mark(...(STAGES[r.stage] || [r.stage]))];
+  if (r.warn) marks.push(' · Warning');
+  if (r.again) marks.push(' · Sent twice');
+  return el('li', '', unfold('', el('span', 'ja-main',
+    el('span', 'ja-top', el('span', 'ja-what', r.company),
+      r.applied ? el('span', 'ja-sub', el('span', 'ja-hid', 'sent '), sayDay(r.applied)) : ''),
+    el('span', '', r.role), el('span', 'ja-sub', ...marks)),
+  facts([['Status', r.status], ['Place', r.where], ['CV', r.cv], ['Follow up', r.reminder ? sayDay(r.reminder) : ''],
+    ['Warning', r.warn], ['Sent twice', again], ['Folder', r.folder]]),
+  stepList(steps)));
+};
+dash.draw('app-rows', (list) => fill(list, dash.data('applications'), shownApps().slice(0, window.jaState.shown),
+  window.jaState.q.trim() ? `Nothing here matches "${window.jaState.q.trim()}".` : 'No application here.', appRow));
+dash.draw('app-more', (box) => {
+  const rows = shownApps();
+  const left = rows.length - window.jaState.shown;
+  const others = found().length;
+  if (!rows.length && others) {
+    box.replaceChildren(button(`Show the ${plural(others, 'match', 'matches')} in all applications`,
+      () => pick('all')));
+  } else if (left > 0) {
+    box.replaceChildren(button(`Show ${Math.min(PAGE, left)} more`, () => {
+      // Added under the rows on the page, so an unfolded one stays open; the focus goes to the first new row.
+      const more = rows.slice(window.jaState.shown, window.jaState.shown + PAGE).map(appRow);
+      document.querySelectorAll('[data-draw="app-rows"]').forEach((list) => list.append(...more));
+      window.jaState.shown += PAGE;
+      ['app-count', 'app-more'].forEach((d) => dash.draw(d));
+      const to = more[0].querySelector('summary');
+      if (to) to.focus({preventScroll: true});
+    }));
+  } else box.replaceChildren();
+});
+
+counter('n-logins', () => rowsOf('logins').length);
+// Rows in named groups, or the line that says why there is none.
+const grouped = (box, d, groups, of, item) => {
+  const line = why(d, d.status === 'ok' ? d.data : [], 'Nothing here.');
+  box.replaceChildren(...(line ? [el('p', 'ja-quiet', line)] : groups.flatMap(([name, key]) => {
+    const rows = d.data.filter((r) => of(r) === key);
+    return rows.length ? [el('h3', '', name + ' ', el('span', 'ja-n', String(rows.length))),
+      el('ul', 'ja-list', ...rows.map(item))] : [];
+  })));
+};
+dash.draw('login-rows', (box) => {
+  const d = dash.data('logins');
+  const data = rowsOf('logins').slice()
+    .sort((x, y) => (Number(y.jobs) || 0) - (Number(x.jobs) || 0) || String(x.name).localeCompare(String(y.name)));
+  grouped(box, Object.assign({}, d, {data}), LOGIN_GROUPS, loginGroup, (r) => {
+    const [word, shape] = LOGIN[r.status] || [r.status, 'dots'];
+    const jobs = Number(r.jobs) || 0;
+    // A sign-in nobody checked for days may have ended: the mark is no longer the full green one.
+    return el('li', '', linkRow(r.link, el('span', 'ja-what', r.name),
+      el('span', 'ja-sub', mark(word, r.stale ? 'dots' : shape), [r.kind === 'connector' ? 'connector' : '',
+        jobs ? plural(jobs, 'application waits', 'applications wait') : '',
+        r.checked ? `${r.stale ? 'not checked since' : 'checked'} ${sayStamp(String(r.checked).slice(0, 16))}` : '']
+        .filter(Boolean).map((x) => ' · ' + x).join('')),
+      r.fix || r.note ? el('span', 'ja-sub', r.fix || r.note) : ''));
   });
 });
 
-dash.draw('step-rows', (tbody) => {
-  const d = dash.data('steps_view');
-  tbody.replaceChildren();
-  const shown = d.status === 'ok' ? d.data.filter((r) => window.jaState.steps === 'all' || r.rank < 2) : null;
-  if (said(tbody, d, 5, shown)) return;
-  shown.forEach((r) => {
-    const tr = document.createElement('tr');
-    tr.dataset.key = r.key;
-    cell(tr, r.when, 'ja-when'); cell(tr, r.company); cell(tr, r.step); cell(tr, r.detail, 'ja-wide'); cell(tr, r.state);
-    tbody.appendChild(tr);
-  });
+const exclRows = () => rowsOf('excluded').filter((r) => matches(window.jaState.xq, r.employer, r.why, r.fact, r.jobs,
+  r.how, r.by));
+counter('n-excluded', () => rowsOf('excluded').length);
+dash.draw('excl-count', (p) => {
+  p.textContent = window.jaState.xq.trim()
+    ? `${exclRows().length} of ${plural(rowsOf('excluded').length, 'employer')}` : '';
 });
+dash.draw('excl-rows', (list) => fill(list, dash.data('excluded'), exclRows(), 'Nothing here.', (r) => el('li', '',
+  unfold('', el('span', 'ja-main', el('span', 'ja-what', r.employer),
+    el('span', 'ja-sub', r.why + (r.how === 'Withdrawn' ? ' · you withdrew' : ''))),
+  facts([['By', r.by], ['Found', r.fact],
+    ['Source', webLink(r.source) ? anchor(r.source, '', r.source.split('/')[2]) : r.source],
+    ['Jobs', r.jobs], ['Since', sayDay(r.since)]])))));
 
-dash.draw('app-rows', (tbody) => {
-  const d = dash.data('applications');
-  tbody.replaceChildren();
-  const st = window.jaState;
-  const q = plain(st.q.trim());
-  const shown = d.status === 'ok' ? d.data.filter((r) => st.stage === 'all' || r.stage === st.stage)
-    .filter((r) => !q || plain([r.company, r.role, r.where, r.stage].join(' ')).includes(q)) : null;
-  if (said(tbody, d, 7, shown)) return;
-  shown.slice().sort((x, y) => (STAGE_ORDER[x.stage] - STAGE_ORDER[y.stage]) || String(y.applied).localeCompare(String(x.applied)))
-    .forEach((r) => {
-      const tr = document.createElement('tr');
-      tr.dataset.key = r.id;
-      cell(tr, r.company); cell(tr, r.role);
-      // A "warn" finding (the person's rules say: just warn me) shows as a marked pill beside the stage, with the
-      // reason in words in the status column, so it is seen without hovering.
-      const stage = pill(tr, r.stage, PILL[r.stage]);
-      if (r.warn) {
-        const w = document.createElement('span');
-        w.className = 'ja-pill warn';
-        w.textContent = 'warning';
-        w.title = r.warn;
-        stage.append(' ', w);
-      }
-      if (r.again) {
-        // Sent twice to the same employer and role: both stay, flagged, never hidden.
-        const w = document.createElement('span');
-        w.className = 'ja-pill warn';
-        w.textContent = r.again;
-        stage.append(' ', w);
-      }
-      cell(tr, r.applied, 'ja-when');
-      const words = [r.warn ? 'Warning: ' + r.warn : '', r.status, r.reminder ? 'follow up ' + r.reminder : ''].filter(Boolean);
-      cell(tr, words.join(' · '), 'ja-wide ja-muted');
-      cell(tr, r.cv, 'ja-wide'); cell(tr, r.folder, 'ja-wide ja-muted');
-      tbody.appendChild(tr);
-    });
+counter('n-steps', () => rowsOf('steps_view').length);
+dash.draw('step-rows', (box) => grouped(box, dash.data('steps_view'),
+  [['Ahead', 0], ['Waiting on an employer', 1], ['Behind', 2]], (s) => s.rank,
+  (s) => el('li', '', linkRow('', ...stepLines(s, true)))));
+
+dash.draw('sessions-fold', (fold) => {
+  const d = dash.data('sessions_view');
+  fold.hidden = d.status === 'ok' && !d.data.length;
 });
+counter('n-sessions', () => rowsOf('sessions_view').length);
+dash.draw('session-rows', (box) => grouped(box, dash.data('sessions_view'), SESSION_GROUPS, (r) => r.state, (r) =>
+  el('li', '', linkRow(r.link, el('span', 'ja-what', (r.rank ? r.rank + '. ' : '') + r.title),
+    r.waits ? el('span', '', r.waits) : '',
+    el('span', 'ja-sub', [r.jobs, r.why, r.since ? 'since ' + sayDay(r.since) : ''].filter(Boolean).join(' · '))))));
 
-// Tabs: only the open section is shown, so only its data loads (a hidden section loads nothing).
-const openTab = (id) => {
-  document.querySelectorAll('#dash-root .ja-page').forEach((s) => { s.hidden = s.id !== id; });
-  document.querySelectorAll('#dash-root .ja-tab').forEach((b) => b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === id)));
-  dash.setLink(id);
+document.querySelectorAll('#dash-root [data-search]').forEach((input) => input.addEventListener('input', () => {
+  window.jaState[input.dataset.search] = input.value;
+  if (input.dataset.search === 'q') { window.jaState.shown = PAGE; drawApps(); }
+  else ['excl-rows', 'excl-count'].forEach((d) => dash.draw(d));
+}));
+// The page's address names a part (#applications, #logins): it is scrolled to, and unfolded when it folds. A tab's name
+// before 0.128.0 still leads somewhere: the calendar's events are in Active.
+const goTo = () => {
+  const id = location.hash.slice(1);
+  const part = document.getElementById({calendar: 'active'}[id] || id);
+  if (!part) return;
+  if (part.tagName === 'DETAILS') part.open = true;
+  part.scrollIntoView();
 };
-document.querySelectorAll('#dash-root .ja-tab').forEach((b) => b.addEventListener('click', () => openTab(b.getAttribute('data-tab'))));
-const named = location.hash.slice(1);
-if (named && document.getElementById(named) && document.getElementById(named).classList.contains('ja-page')) openTab(named);
-
-document.querySelectorAll('#dash-root .ja-kind').forEach((btn) => btn.addEventListener('click', () => {
-  window.jaState.kind = btn.getAttribute('data-kind');
-  document.querySelectorAll('#dash-root .ja-kind').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-  dash.draw('do-rows');
+document.querySelectorAll('#dash-root .ja-fold').forEach((fold) => fold.addEventListener('toggle', () => {
+  if (fold.open) dash.setLink(fold.id);
 }));
-document.querySelectorAll('#dash-root .ja-steps').forEach((btn) => btn.addEventListener('click', () => {
-  window.jaState.steps = btn.getAttribute('data-steps');
-  document.querySelectorAll('#dash-root .ja-steps').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-  dash.draw('step-rows');
-}));
-document.querySelectorAll('#dash-root .ja-stage').forEach((btn) => btn.addEventListener('click', () => {
-  window.jaState.stage = btn.getAttribute('data-stage');
-  document.querySelectorAll('#dash-root .ja-stage').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-  dash.draw('app-rows');
-}));
-document.querySelectorAll('#dash-root .ja-how').forEach((btn) => btn.addEventListener('click', () => {
-  window.jaState.how = btn.getAttribute('data-how');
-  document.querySelectorAll('#dash-root .ja-how').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-  dash.draw('excl-rows'); dash.draw('excl-count');
-}));
-document.querySelectorAll('#dash-root .ja-excl-search').forEach((input) => input.addEventListener('input', () => {
-  window.jaState.xq = input.value;
-  dash.draw('excl-rows'); dash.draw('excl-count');
-}));
-document.querySelectorAll('#dash-root .ja-search:not(.ja-excl-search)').forEach((input) => input.addEventListener('input', () => {
-  window.jaState.q = input.value;
-  dash.draw('app-rows');
-}));
+window.onhashchange = goTo;
+if (location.hash) goTo();
 </script>

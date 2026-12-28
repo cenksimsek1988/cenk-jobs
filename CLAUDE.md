@@ -107,6 +107,8 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
 - A test on a copy of a job-search folder: a short path; a deep one breaks `shutil.copytree` on Windows path length.
 - `tests/run.sh` covers `export_dashboard.py`, `sessions.py`, `searches.py` and `track.py todo` on a made-up folder,
   and parses both page scripts with `node --check` on the extracted `<script>` (without node: one line, skipped).
+- The dashboard page alone: `node tests/page_cases.js plugins/cenk-jobs/templates <case>` (0.128.0; the cases are its
+  `CASES`; `problems` takes an export's `index.json` too). Example: `... plugins/cenk-jobs/templates needs`.
 - `export_dashboard.py --check` writes nothing: safe on a copy of a real folder, and on the real one.
 - A plugin script run by hand always gets `--env <copy or throwaway>`: `JOB_SEARCH_ENV` in the user's settings names
   the person's real `job-search.env`. Example: `python -I track.py list --env C:/t/r1/job-search.env`.
@@ -131,7 +133,7 @@ The **cenk-jobs** plugin (skills `setup`, `coordinate`, `search`, `plan`, `apply
   only), written only while something fails.
 - A dev version is checked on the live pages by a sub-session the Job search coordinator starts, never by the
   coordinator itself: it publishes the worktree's templates, exports with the worktree's scripts and checks every
-  tab, chip and count against its records. This session sends it no values. Example: 0.42.0, 19 Nov 2026, three
+  part, filter and count against its records. This session sends it no values. Example: 0.42.0, 19 Nov 2026, three
   rounds.
 - A scheduled run is read with the scheduled-tasks tools: `list_task_runs` gives each run's session and one-line
   summary, `list_events` its transcript, and the task's prompt is `~/.claude/scheduled-tasks/<task id>/SKILL.md`,

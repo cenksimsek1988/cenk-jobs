@@ -157,11 +157,11 @@ waits" why="a scheduled run" job=J7`.
   recorded in one turn, one refresh: `pages.py render`, publish what it names, `pages.py published`.
   A `pages: behind (<files>)` line of `run.py turn` asks for the same refresh, once, in the turn it starts.
 - Every mail check is followed by one refresh (0.101.0): `searches.py mail-done` prints `pages behind`, and the
-  dashboard shows `Mail checked: <time>`. A Mail session's digest comes after every check, also one that recorded
+  dashboard shows `mail checked <time>`. A Mail session's digest comes after every check, also one that recorded
   nothing, also inside a run: `export_dashboard.py --check`, then the refresh its `dashboard page: mail check 14:05
   not on the page` asks for. The refresh is this session's, never Mail's: the pages keep one writer.
-- The dashboard is checked by `export_dashboard.py --check`, not by reading its tabs: a page is opened only when a
-  check line names something the page shows wrong, or the person reports one. The Calendar tab is compared by the
+- The dashboard is checked by `export_dashboard.py --check`, not by reading it: a page is opened only when a
+  check line names something the page shows wrong, or the person reports one. Its calendar events are compared by the
   calendar check (RULES/hiring-steps.md, "Calendar").
 - A hiring step that is done, and what is awaited next: RULES/run.md, "Dashboard".
 - A CV rebuilt while forms are filled and not sent: tell every session that holds one to upload the new file again,
@@ -185,7 +185,7 @@ waits" why="a scheduled run" job=J7`.
   `../../references/coordinator-cases.md`, "Small cases".
 - A sub-session's application or letter that waits only on the person's go-ahead: read
   `../../references/coordinator-cases.md`, "A forwarded go-ahead".
-- Keeps the sessions record (`SESSIONS`), which the dashboard's Answer first rows and Sessions tab read, by id,
+- Keeps the sessions record (`SESSIONS`), which the dashboard's Answer first rows and Sessions part read, by id,
   with no session list: after a session is started, `sessions.py add <id> name=<short name> jobs=<ids>`; after an
   archive, `sessions.py drop <name>`; after a change of state or a handoff, `sessions.py set <name>
   state=you|ready|done waits="<what it waits on>" jobs=<ids, the one in hand first> due=<a fixed date>

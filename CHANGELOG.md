@@ -8,12 +8,36 @@ the version changes.
 
 ## [0.128.0] - 2026-12-28
 
+The dashboard is one page in one column, made for a phone: Needs you, Active, Applications, More. No count cards, no
+outcome number or bar, no tabs, no tables.
+
+### Changed
+- Needs you: rows, not a table: what to do, then its kind, for whom and by when; the whole row is the link. The first 5,
+  then "Show all <n>". Job sites with the same thing to do are one row that opens ("Sign in again: 9 sites"), last when
+  no application waits on them. Claude's own rows are one folded line under them.
+- Active: the next step of each process, the nearest first ("Call, Fri 4 Dec 10:00", "in 11 days"), with the calendar's
+  events in it: an event is its job's step on that day, else a row of its own. A tap opens the steps, the event's place
+  and its link. Under it, Waiting after a step: what is awaited, since when.
+- Applications: a search, one filter a status with its count, then rows (company, role, status, day). It opens on Open
+  (sent and undecided), newest first, 30 at a time. A tap opens the status text, place, CV, folder, warning, the first
+  of two applications to one offer, and the steps; place, CV and folder were hidden on a phone. A search counts every
+  status and offers the matches outside the pressed one.
+- More, folded: Logins, Excluded employers (with a search), All hiring steps, Sessions when there are any.
+- The header names the last run only when it had problems or did not finish, in one line that unfolds them.
+- Days in words ("Fri 8 Jan", "in 11 days"); a status is a shape and a word, never a colour alone; 44 px targets. Dark
+  follows the viewer's own choice (`data-theme`) for every colour, not only the device's.
+- The addresses of the tabs still work: `#logins` opens Logins, `#calendar` leads to Active.
+- A list worked out from data the page lacks says so ("Could not load this"), never "Nothing".
+
+### Removed
+- `d3`'s two stand-in functions, and the calls nothing used, from the page's frame.
+
 ### Added
+- `tests/page_cases.js`: the page run whole in node on made-up data (frame, script, taps, search, addresses, colours).
 - The dashboard's "Waiting after a step": a process whose last step is over a week old and that has no next one,
   apart from "Moving forward", which now holds only the ones with a step ahead (coming, proposed, or past and not
-  marked) or one held in the last 7 days. A tile, a chip, a part of the bar and the pill; the records keep one stage,
-  `approved`. Example: a test sent on 22 Nov, no word since: Waiting after a step; a call agreed for 8 Jan: Moving
-  forward.
+  marked) or one held in the last 7 days. The records keep one stage, `approved`. Example: a
+  test sent on 22 Nov, no word since: Waiting after a step; a call agreed for 8 Jan: Moving forward.
 
 ## [0.127.0] - 2026-12-28
 

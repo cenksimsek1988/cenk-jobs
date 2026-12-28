@@ -2772,13 +2772,9 @@ if command -v node >/dev/null 2>&1; then
 const fs = require('fs')
 const html = fs.readFileSync(process.argv[2], 'utf8')
 const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
-const pad = (n) => String(n).padStart(2, '0')
-const fmt = (f) => (d) => f === '%H:%M' ? pad(d.getHours()) + ':' + pad(d.getMinutes())
-  : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 const calcs = {}
 global.window = global
-global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
-global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setParams () {}, setLink () {}, onData () {},
+global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setLink () {},
                 data: () => ({ status: 'loading', data: [] }) }
 global.document = { querySelectorAll: () => [], getElementById: () => null }
 global.location = { hash: '' }
@@ -2796,20 +2792,20 @@ const doNow = calcs.do_now.fn([
   { key: 'x2', app: 'A1', kind: 'todo', due: '2026-11-18', text: 'reply' },
   { key: 'x3', app: '', apps: '["A1","A2"]', kind: 'queued', due: '', text: 'two ready' }], apps, [])
 const d = Object.fromEntries(doNow.map((r) => [r.key, r]))
-const counts = Object.fromEntries(calcs.do_counts.fn(doNow).map((r) => [r.kind, r.n]))
+const count = (kind) => doNow.filter((r) => r.kind === kind).length
 const cal = calcs.calendar_jobs.fn([
   { id: 'c1', start: '2099-01-01T10:00:00', end: '2099-01-01T11:00:00', all_day: false, title: 'Job search · Acme call', color: '', where: '', meet: 'https://meet.example.com/a', link: 'https://cal.example.com/1', job: '' },
   { id: 'c2', start: '2099-01-02T10:00:00', end: '2099-01-02T11:00:00', all_day: false, title: 'Beta call', color: '3', where: 'https://zoom.example.com/b', meet: '', link: 'https://cal.example.com/2', job: '' }],
   apps, [{ key: 'meta:calendar_color', label: '3' }, { key: 'meta:calendar_prefix', label: 'Job search ·' }])
 const sess = calcs.sessions_view.fn([{ id: 's1', rank: 1, state: 'you', title: 'Prep', apps: '["A2"]', link: 'https://claude.ai/x' }], apps)
 console.log([k['A1#1'].state, k['A1#1'].company, k['A1#2'].when, k['A1#2'].state, k['A1#3'].state,
-             d.x1.kind, d.x2.kind, d.x3.for, doNow[0].key, counts.urgent, counts.late, sess[0].jobs, sess[0].link,
+             d.x1.kind, d.x2.kind, d.x3.for, doNow[0].key, count('urgent'), count('late'), sess[0].jobs, sess[0].link,
              cal.map((e) => e.title + '/' + e.where + '/' + e.link).join(';')].join(' | '))
 EOF
     node "$T/page42.js" "$S/../templates/dashboard/index.html" >"$T/page42.out" 2>&1
     # The expected line holds a middle dot and an en dash: written by a heredoc, never passed in argv.
     cat >"$T/page42.want" <<'EOF'
-Past | Acme: Engineer; Lead | 2026-11-20 · due 2026-11-25 | Upcoming | Proposed, no date yet | urgent | late | Acme – Engineer; Acme – Lead | x1 | 1 | 1 | Acme – Lead | https://claude.ai/x | Acme call/Video call/https://meet.example.com/a;Beta call/Video call/https://zoom.example.com/b
+Past | Acme: Engineer; Lead | Fri 20 Nov, due Wed 25 Nov | Upcoming | Proposed, no date yet | urgent | late | Acme – Engineer; Acme – Lead | x1 | 1 | 1 | Acme – Lead | https://claude.ai/x | Acme call/Video call/https://meet.example.com/a;Beta call/Video call/https://zoom.example.com/b
 EOF
     check "page 0.42: list fields as JSON text; past, proposed and due worked out for today; counts from the rows" \
         diff --strip-trailing-cr "$T/page42.want" "$T/page42.out"
@@ -13942,7 +13938,7 @@ OPENS = {
                            "env, write=SCRIPT"],  # 0.96.0: --records-2 --apply
     "offers.py": ["env"] * 2,  # 0.102.0: the postings compared; the ids an answer names
     "move_folders.py": ["env"],  # 0.87.0: its scan; the keys through jobstore.set_folders
-    "pages.py": ["env"],  # 0.101.0: the events a job's step records, for the Calendar tab
+    "pages.py": ["env"],  # 0.101.0: the events a job's step records, for Active
     "questions.py": ['env, missing={"tracker": {}}'] + ['env, write="questions.py"'] * 2,
     "records.py": [RECORD, 'self.env, read="record"'],
     # 0.88.0: a job's to-dos, the full checks at finish, the steps of the calendar check; 0.116.0: the held links
@@ -23460,7 +23456,7 @@ def decisions(root):
     if not el.valid_shared("defence", {"status": "flagged", "level": "direct",
                                        "source_url": "https://a.example/x, https://b.example/y"}):
         bad.append("valid_shared refuses a source with two links that decide counts")
-    # Review 6: an allow on climate leaves defence's second check due; the Excluded tab names every decision.
+    # Review 6: an allow on climate leaves defence's second check due; the excluded list names every decision.
     home = copy(os.path.join(root, "h807o"), root, "d807r")
     with_rules(home, {"categories": {"defence": {"action": "discuss", "notes": "unnamed customers count"},
                                      "climate": {"action": "discuss"}, "sexism": {"action": "discuss"}}})
@@ -23473,7 +23469,7 @@ def decisions(root):
         bad.append(f"an allow on climate ended defence's second check: {view(home, 'Acme').get('recheck')}")
     row = next((x for x in el.excluded_list(env_of(home), []) if x["id"] == "Kappa Examplia"), {})
     if row.get("since") != "2026-11-05" or "Sexism" not in row.get("why", "") or "Climate" not in row.get("why", ""):
-        bad.append(f"the Excluded tab: since {row.get('since')}, why {row.get('why')!r}")
+        bad.append(f"the excluded list: since {row.get('since')}, why {row.get('why')!r}")
     return bad
 
 
@@ -24841,20 +24837,16 @@ for c in "f17 feedback add and silent read only their jobs' files (split; new la
     grep '^    ' "$T/last.out" | sed 's/^/ /'
 done
 if command -v node >/dev/null 2>&1; then
-    # F7: the export's Do now counts (index.json) and the page's (do_counts) from the same rows, on the export's day
+    # F7: the export's Do now counts (index.json) and the page's (do_now's rows by kind) from the same rows, on the export's day
     # (its meta:generated), every kind of either side.
     cat >"$T/page808.js" <<'EOF'
 const fs = require('fs')
 const [page, dir] = process.argv.slice(2)
 const html = fs.readFileSync(page, 'utf8')
 const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
-const pad = (n) => String(n).padStart(2, '0')
-const fmt = (f) => (d) => f === '%H:%M' ? pad(d.getHours()) + ':' + pad(d.getMinutes())
-  : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 const calcs = {}
 global.window = global
-global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
-global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setParams () {}, setLink () {}, onData () {},
+global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, draw () {}, setLink () {},
                 data: () => ({ status: 'loading', data: [] }) }
 global.document = { querySelectorAll: () => [], getElementById: () => null }
 global.location = { hash: '' }
@@ -24866,7 +24858,8 @@ window.jaToday = () => today
 // The runtime hands a list field to the page as JSON text.
 const asText = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Array.isArray(v) ? JSON.stringify(v) : v])))
 const doNow = calcs.do_now.fn(asText(read('actions.json')), asText(read('applications.json')), asText(read('logins.json')))
-const shown = Object.fromEntries(calcs.do_counts.fn(doNow).map((r) => [r.kind, r.n]))
+const shown = {}
+doNow.forEach((r) => { shown[r.kind] = (shown[r.kind] || 0) + 1 })
 const made = Object.fromEntries(index.filter((r) => r.group === 'actions' && r.label !== 'waiting').map((r) => [r.label, r.n]))
 const kinds = [...new Set([...Object.keys(shown), ...Object.keys(made)])]
 const differ = kinds.filter((k) => (shown[k] || 0) !== (made[k] || 0))
@@ -30825,9 +30818,9 @@ check "0.82.0 point 13: start waits for a main folder back after 3 s; two lines,
 if command -v node >/dev/null 2>&1; then
     "$PY" -I -c 'import re, sys; open(sys.argv[2], "w", encoding="utf-8").write(re.search(r"<script>(.*)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S).group(1))' \
         "$S/../templates/dashboard/index.html" "$T/page-820.js"
-    # 0.86.0: the run line's own drawing (h-run) draws the problems, folded under it (the 0.86.0 section checks how).
+    # 0.86.0: the header's own drawing (h-run) draws the problems, folded (the 0.86.0 section checks how).
     check "0.82.0 problems: the dashboard draws the run's problems under its run line; its script parses" sh -c '
-        grep -q "data-draw=\"h-run\"" "$1" && grep -q "jaProblemGroups(rows)" "$1" && node --check "$2"' \
+        grep -q "data-draw=\"h-run\"" "$1" && grep -q "jaProblemGroups(rowsOf(" "$1" && node --check "$2"' \
         _ "$S/../templates/dashboard/index.html" "$T/page-820.js"
 else
     echo "SKIP 0.82.0 the dashboard's script: node not found"
@@ -34067,10 +34060,10 @@ check "0.85.0 no script writes or removes a company's tracker keys outside the l
 check "0.85.0 the tracker-keys grep names a line of each form planted in sync's loop" \
     s850 keys_grep_self "$T/k85"
 # --- 0.86.0: the dashboard's top panel ---
-# The header's counts are cards (label above, number large, a zero one greyed); the run line has the last run's
-# problems folded under it, one group a step, each problem with its fix in grey. The export gives each problem row its
-# parts (step, what, do) beside its label; a row of an older export (its label alone) shows whole under "other". A
-# made-up run of fixed dates: three problems of two steps, one with no fix.
+# The last run's problems are one line of the header (0.128.0; before, count cards and the run line), which unfolds them
+# in one group a step, each problem with its fix in grey. The export gives each problem row its parts (step, what, do)
+# beside its label; a row of an older export (its label alone) shows whole under "other". A made-up run of fixed dates:
+# three problems of two steps, one with no fix.
 cat >"$T/s851.py" <<'PYEOF'
 import json
 import os
@@ -34133,218 +34126,12 @@ mkdir -p "$T/k851"
 use "$T/h851"
 check "0.86.0 export: each problem row carries step, what and do beside its label, which is as before" \
     s851 export "$T/h851" "$T/k851"
+PAGE_CASES=$(win "$HERE/page_cases.js")  # 0.128.0: the page on made-up data, in a small document of its own
 if command -v node >/dev/null 2>&1; then
-    # The page's draws with a stub of the runtime and a fake document (only what the draws use); the tree they build
-    # is printed. Arguments: the page, then the index.json of the export above.
-    cat >"$T/page851.js" <<'EOF'
-const fs = require('fs')
-const [page, exported] = process.argv.slice(2)
-const html = fs.readFileSync(page, 'utf8')
-const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
-const DASH = String.fromCharCode(0x2014)
-class El {
-  constructor (tag) { this.tagName = tag.toUpperCase(); this.children = []; this.text = ''; this.attrs = {}; this.className = ''; this.hidden = false; this.on = {}; this.parent = null; this.style = {}; this.dataset = {} }
-  get firstChild () { return this.children[0] }
-  querySelectorAll (sel) { const out = []; const walk = (n) => n.children.forEach((c) => { if (typeof c === 'object') { if (c.classList.contains(sel.slice(1))) out.push(c); walk(c) } }); walk(this); return out }
-  get textContent () { return this.children.length ? this.children.map((c) => typeof c === 'string' ? c : c.textContent).join('') : this.text }
-  set textContent (v) { this.children = []; this.text = String(v) }
-  append (...xs) { xs.forEach((x) => { if (typeof x === 'object') x.parent = this; this.children.push(x) }) }
-  appendChild (x) { this.append(x); return x }
-  replaceChildren (...xs) { this.children = []; this.text = ''; this.append(...xs) }
-  setAttribute (k, v) { this.attrs[k] = String(v) }
-  getAttribute (k) { return k in this.attrs ? this.attrs[k] : null }
-  addEventListener (type, fn) { (this.on[type] = this.on[type] || []).push(fn) }
-  get classList () {
-    const names = () => this.className.split(' ').filter(Boolean)
-    return { contains: (c) => names().includes(c),
-             toggle: (c, on) => { const s = names().filter((x) => x !== c); if (on) s.push(c); this.className = s.join(' ') } }
-  }
-  closest (sel) { for (let e = this; e; e = e.parent) if (e.classList.contains(sel.slice(1))) return e; return null }
-}
-const pad = (n) => String(n).padStart(2, '0')
-const fmt = (f) => (d) => f === '%H:%M' ? pad(d.getHours()) + ':' + pad(d.getMinutes())
-  : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
-let data = {}
-const draws = {}
-global.window = global
-global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
-global.dash = { calc () {}, loader () {}, draw: (name, fn) => { if (fn) draws[name] = fn }, setParams () {}, setLink () {}, onData () {},
-                data: (id) => data[id] || { status: 'loading', data: [] } }
-global.document = { createElement: (t) => new El(t), querySelectorAll: () => [], getElementById: () => null }
-global.location = { hash: '' }
-global.getComputedStyle = () => ({ backgroundColor: 'rgb(0, 0, 0)' })
-new Function(js)()
-const out = []
-// The tree a draw built: tag, classes, hidden and aria-expanded, then its text or its children, indented.
-const dump = (n, depth = 0) => {
-  const at = '  '.repeat(depth)
-  if (typeof n === 'string') return n.trim() ? [at + '"' + n + '"'] : []
-  const marks = [n.hidden ? 'hidden' : '', n.getAttribute('aria-expanded') !== null ? 'expanded=' + n.getAttribute('aria-expanded') : ''].filter(Boolean)
-  const head = at + n.tagName.toLowerCase() + (n.className ? '.' + n.className.trim().split(/ +/).join('.') : '') + (marks.length ? ' [' + marks.join(' ') + ']' : '')
-  const text = n.text === DASH ? 'DASH' : n.text
-  return n.children.length ? [head, ...n.children.flatMap((c) => dump(c, depth + 1))] : [head + ' "' + text + '"']
-}
-const find = (n, tag) => typeof n === 'string' ? null : n.tagName === tag ? n : n.children.map((c) => find(c, tag)).find(Boolean) || null
-// The cards: the counts row's labels and draws in the page's order, each draw run on a card of its own.
-const row = (html.match(/<section class="ja-tiles ja-counts"[^>]*>([\s\S]*?)<\/section>/) || [])[1] || ''
-const cards = [...row.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].map((m) => [m[2], m[1]])
-data = { do_counts: { status: 'ok', data: [{ kind: 'urgent', n: 0 }, { kind: 'session', n: 2 }, { kind: 'working', n: 1 }, { kind: 'late', n: 1 },
-                                            { kind: 'task', n: 3 }, { kind: 'click', n: 0 }, { kind: 'todo', n: 4 }, { kind: 'info', n: 6 }, { kind: 'queued', n: 0 }] },
-         index: { status: 'ok', data: [{ key: 'actions:waiting', group: 'actions', label: 'waiting', n: 5 }] } }
-out.push('cards: ' + cards.length)
-const card = (name) => { const c = new El('div'); c.className = 'ja-tile ja-count'; const num = new El('div'); num.className = 'ja-num'; c.append(num); return [c, num] }
-cards.forEach(([name, label]) => {
-  const [c, num] = card(name)
-  if (!draws[name]) { out.push(`${name} | ${label} | no draw`); return }
-  draws[name](num)
-  out.push(`${name} | ${label} | ${num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
-})
-// A count that is no longer 0 loses the grey; one not loaded shows the dash and no grey.
-if (draws['h-urgent']) {
-  const [c, num] = card('h-urgent')
-  draws['h-urgent'](num)
-  data.do_counts.data[0].n = 1
-  draws['h-urgent'](num)
-  out.push(`h-urgent again | ${num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
-  data.do_counts = { status: 'loading', data: [] }
-  draws['h-urgent'](num)
-  out.push(`h-urgent loading | ${num.textContent === DASH ? 'DASH' : num.textContent}${c.classList.contains('zero') ? ' | zero' : ''}`)
-}
-const css = (sel) => (html.match(new RegExp('#dash-root ' + sel.replace(/\./g, '\\.') + ' \\{([^}]*)\\}')) || [])[1] || ''
-out.push('style: zero ' + /--color-fg-muted/.test(css('.ja-count.zero .ja-num')) + ', fix ' + (/--color-fg-muted/.test(css('.ja-fix')) && /caption/.test(css('.ja-fix'))) +
-         ', wrap ' + /overflow-wrap: anywhere/.test(css('.ja-run')))
-// The run line and its problems.
-const RUN = 'Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00.'
-const run = (rows, status = 'ok') => { data.index = { status, data: rows }; const el = new El('div'); el.className = 'ja-run'; if (draws['h-run']) draws['h-run'](el); return el }
-const fresh = [{ key: 'meta:run', group: 'meta', label: RUN, n: 0 },
-  { key: 'problem:2', group: 'problem', label: "apply: Acme's form asked for a phone number", n: 2, step: 'apply', what: "Acme's form asked for a phone number", do: '' },
-  { key: 'problem:1', group: 'problem', label: 'search: a search found nothing: 146 Java Engineer, Rome -> searches.py query 146 "<the other titles>"', n: 1,
-    step: 'search', what: 'a search found nothing: 146 Java Engineer, Rome', do: 'searches.py query 146 "<the other titles>"' },
-  { key: 'problem:3', group: 'problem', label: 'search: Indeed held the search: 429 -> run it again tomorrow', n: 3, step: 'search', what: 'Indeed held the search: 429', do: 'run it again tomorrow' }]
-out.push('-- three problems of two steps, one with no fix', ...dump(run(fresh)))
-out.push('-- an older export: the label alone (or empty fields)', ...dump(run([{ key: 'meta:run', group: 'meta', label: 'Last run 2026-11-30 19:01 to 19:40: finished, 2 problems. Next: weekdays at 19:00.', n: 0 },
-  { key: 'problem:1', group: 'problem', label: 'search: Indeed held the search: 429 -> run it again tomorrow', n: 1 },
-  { key: 'problem:2', group: 'problem', label: 'dashboard: check lines: 3: no owner 2, past due 1', n: 2, step: null, what: null, do: null }])))
-out.push('-- no problems', ...dump(run([{ key: 'meta:run', group: 'meta', label: 'Last run 2026-11-30 19:01 to 19:40: finished. Next: weekdays at 19:00.', n: 0 }])))
-out.push('-- not loaded', ...dump(run([], 'loading')))
-out.push('-- the export above', ...(fs.existsSync(exported || '') ? dump(run(JSON.parse(fs.readFileSync(exported, 'utf8')))) : ['no export']))
-// A click on Show opens the list and the button reads Hide; a redraw (fresh data) keeps it open; a click on Hide
-// closes it again.
-const el = run(fresh)
-const btn = find(el, 'BUTTON')
-if (btn) {
-  (btn.on.click || []).forEach((f) => f())
-  const list = el.children.find((c) => typeof c === 'object' && c.classList.contains('ja-problems'))
-  out.push('-- clicked: ' + btn.getAttribute('aria-expanded') + ', ' + (list && !list.hidden ? 'shown' : 'hidden') + ', ' + btn.textContent)
-  const again = run(fresh)
-  const btn2 = find(again, 'BUTTON')
-  out.push('-- redrawn: ' + btn2.getAttribute('aria-expanded') + ', ' + btn2.textContent)
-  ;(btn2.on.click || []).forEach((f) => f())
-  const list2 = again.children.find((c) => typeof c === 'object' && c.classList.contains('ja-problems'))
-  out.push('-- clicked again: ' + btn2.getAttribute('aria-expanded') + ', ' + (list2 && !list2.hidden ? 'shown' : 'hidden') + ', ' + btn2.textContent)
-} else {
-  out.push('-- no Show button')
-}
-// 0.86.0: No answer: its tile beside Waiting for a reply, its part of the bar in the seventh color, its chip, its pill.
-const tileRow = (html.match(/<section class="ja-tiles" aria-label="Headline counts">([\s\S]*?)<\/section>/) || [])[1] || ''
-out.push('tiles: ' + [...tileRow.matchAll(/<div class="ja-label">([^<]*)<\/div><div class="ja-num" data-draw="([^"]+)"/g)].slice(0, 4).map((m) => m[2] + '=' + m[1]).join(', '))
-data.index = { status: 'ok', data: ['Moving forward', 'Waiting after a step', 'Waiting for reply', 'No answer', 'Not sent', 'Rejected', 'Closed', 'Declined'].map((s, i) => ({ key: 'stage:' + s, group: 'stage', label: s, n: i + 1 })) }
-const split = new El('div')
-if (draws.split) draws.split(split)
-out.push('bar: ' + split.querySelectorAll('.ja-seg').map((s) => s.className.split(' ')[1] + ' ' + s.title).join('; '))
-const count = (text) => html.split(text).length - 1
-out.push(`seg 7: light ${count('--ja-seg-7: #6250d6')}, dark ${count('--ja-seg-7: #9085e9')}, class ${count('#dash-root .s7 { background: var(--ja-seg-7); }')}`)
-out.push('chips: ' + [...html.matchAll(/data-stage="([^"]+)"/g)].map((m) => m[1]).join(', '))
-data.applications = { status: 'ok', data: [{ id: 'N1', company: 'Acme Labs', role: 'Engineer', stage: 'No answer', applied: '2026-11-01', status: '', cv: '', folder: '' }] }
-const tbody = new El('tbody')
-if (draws['app-rows']) draws['app-rows'](tbody)
-const pillOf = tbody.querySelectorAll('.ja-pill')[0]
-out.push('pill: ' + (pillOf ? pillOf.className + ' ' + pillOf.textContent : 'none'))
-console.log(out.join('\n'))
-EOF
-    node "$T/page851.js" "$S/../templates/dashboard/index.html" "$T/k851/out/index.json" >"$T/page851.out" 2>&1
-    cat >"$T/page851.want" <<'EOF'
-cards: 10
-h-urgent | Urgent (it expires) | 0 | zero
-h-session | Answer first | 2
-h-late | Past due | 1
-h-click | Sign-ins and clicks | 0 | zero
-h-info | Questions | 6
-h-task | Tasks on a deadline | 3
-h-todo | Other things to do | 4
-h-working | In progress (wait) | 1
-h-waiting | Waiting on an employer | 5
-h-queued | Claude's next | 0 | zero
-h-urgent again | 1
-h-urgent loading | DASH
-style: zero true, fix true, wrap true
--- three problems of two steps, one with no fix
-div.ja-run
-  p
-    b "Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00."
-    button.ja-chip.ja-show [expanded=false] "Show the 3 problems"
-  div.ja-problems [hidden]
-    p.ja-step "Search: 2"
-    ul
-      li
-        "a search found nothing: 146 Java Engineer, Rome"
-        span.ja-fix "searches.py query 146 "<the other titles>""
-      li
-        "Indeed held the search: 429"
-        span.ja-fix "run it again tomorrow"
-    p.ja-step "Apply: 1"
-    ul
-      li
-        "Acme's form asked for a phone number"
--- an older export: the label alone (or empty fields)
-div.ja-run
-  p
-    b "Last run 2026-11-30 19:01 to 19:40: finished, 2 problems. Next: weekdays at 19:00."
-    button.ja-chip.ja-show [expanded=false] "Show the 2 problems"
-  div.ja-problems [hidden]
-    p.ja-step "Other: 2"
-    ul
-      li
-        "search: Indeed held the search: 429 -> run it again tomorrow"
-      li
-        "dashboard: check lines: 3: no owner 2, past due 1"
--- no problems
-div.ja-run
-  p
-    b "Last run 2026-11-30 19:01 to 19:40: finished. Next: weekdays at 19:00."
--- not loaded
-div.ja-run
-  p
-    b "DASH"
--- the export above
-div.ja-run
-  p
-    b "Last run 2026-11-30 19:01 to 19:40: finished, 3 problems. Next: weekdays at 19:00."
-    button.ja-chip.ja-show [expanded=false] "Show the 3 problems"
-  div.ja-problems [hidden]
-    p.ja-step "Search: 2"
-    ul
-      li
-        "a search found nothing: 146 Java Engineer, Rome"
-        span.ja-fix "searches.py query 146 "<the other titles>""
-      li
-        "Indeed held the search: 429"
-        span.ja-fix "run it again tomorrow"
-    p.ja-step "Apply: 1"
-    ul
-      li
-        "Acme's form asked for a phone number"
--- clicked: true, shown, Hide the 3 problems
--- redrawn: true, Hide the 3 problems
--- clicked again: false, hidden, Show the 3 problems
-tiles: t-forward=Moving forward, t-held=Waiting after a step, t-waiting=Waiting for a reply, t-noanswer=No answer (2+ weeks)
-bar: s1 Moving forward: 1 (3%); s8 Waiting after a step: 2 (6%); s2 Waiting for reply: 3 (8%); s7 No answer: 4 (11%); s3 Not sent: 5 (14%); s4 Rejected: 6 (17%); s5 Closed: 7 (19%); s6 Declined: 8 (22%)
-seg 7: light 1, dark 2, class 1
-chips: all, Moving forward, Waiting after a step, Waiting for reply, No answer, Not sent, Rejected, Closed, Declined
-pill: ja-pill muted No answer
-EOF
-    check "0.86.0 page: the counts as cards in their order, a zero one greyed; the run's problems folded, by step, the fix in grey; No answer's tile, bar part, chip, pill" \
-        diff --strip-trailing-cr "$T/page851.want" "$T/page851.out"
+    check "0.86.0 page: the run's problems, this export's too, one line that unfolds them by step, the fix in grey; a run cut short named" \
+        node "$PAGE_CASES" "$S/../templates" problems "$T/k851/out/index.json"
+    check "0.86.0 page: each status a filter with its count, No answer and Waiting after a step among them; its mark a word" \
+        node "$PAGE_CASES" "$S/../templates" filters
 else
     echo "SKIP 0.86.0 the dashboard's top panel: no node"
 fi
@@ -42269,58 +42056,12 @@ mkhome "$T/h970g" old
 use "$T/h970g"
 check "0.97.0 owners: a working to-do is Claude's; every script that adds a to-do names its owner; a found job with no owner is Claude's next; a second records 2 run changes only the working to-dos" \
     r970 owners "$T/h970g"
+PAGE_CASES=$(win "$HERE/page_cases.js")
 if command -v node >/dev/null 2>&1; then
-    # G: Do now draws For you first, then For Claude folded under its line; a click opens it; every row: kind, what
-    # to do, the application, its due date, the link.
-    cat >"$T/page970.js" <<'EOF'
-const fs = require('fs')
-const html = fs.readFileSync(process.argv[2], 'utf8')
-const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'))
-const pad = (n) => String(n).padStart(2, '0')
-const fmt = () => (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
-const calcs = {}
-const draws = {}
-let rows = []
-const el = (tag) => ({ tag, children: [], dataset: {}, attrs: {}, textContent: '', className: '', listeners: {},
-  appendChild (c) { this.children.push(c); return c }, append (...c) { this.children.push(...c) },
-  replaceChildren () { this.children = [] }, setAttribute (k, v) { this.attrs[k] = v },
-  addEventListener (k, f) { this.listeners[k] = f } })
-global.window = global
-global.d3 = { timeFormat: fmt, timeDay: { offset: (d, n) => new Date(d.getTime() + n * 864e5) } }
-global.dash = { calc: (id, o) => { calcs[id] = o }, loader () {}, setParams () {}, setLink () {}, onData () {},
-  draw (name, f) { if (f) draws[name] = f; else if (draws[name]) draws[name](tbody) },
-  data: (id) => id === 'do_now' ? { status: 'ok', data: rows } : { status: 'loading', data: [] } }
-global.document = { querySelectorAll: () => [], getElementById: () => null, createElement: el }
-global.location = { hash: '' }
-const tbody = el('tbody')
-new Function(js)()
-window.jaToday = () => '2026-12-12'
-const apps = [{ id: 'A1', company: 'Acme', role: 'Engineer' }, { id: 'A2', company: 'Acme', role: 'Lead' }]
-rows = calcs.do_now.fn([
-  { key: 'q', app: '', apps: '["A1","A2"]', kind: 'queued', due: '', text: '2 applications prepared, to send' },
-  { key: 'w', app: 'A2', kind: 'working', due: '', text: 'filling the form' },
-  { key: 't', app: 'A1', kind: 'task', due: '2026-12-20', text: 'online test' },
-  { key: 'l', app: 'A2', kind: 'todo', due: '2026-12-01', text: 'reply to the recruiter' }], apps, [])
-const text = (r) => r.children.map((td) => td.textContent || (td.children[0] || {}).textContent || '')
-draws['do-rows'](tbody)
-const closed = tbody.children.map(text)
-const fold = tbody.children.find((r) => r.children[0].children[0] && r.children[0].children[0].tag === 'button')
-fold.children[0].children[0].listeners.click()
-const opened = tbody.children.map(text)
-fs.writeFileSync(process.argv[3], JSON.stringify({ closed, opened, expanded: fold.children[0].children[0].attrs['aria-expanded'] }))
-EOF
-    node "$T/page970.js" "$S/../templates/dashboard/index.html" "$T/page970.json" >"$T/page970.out" 2>&1
-    check "0.97.0 page: Do now is For you, then For Claude folded with its count; a click opens it; each row: what, for, due" \
-        "$PY" -I -c '
-import json, sys
-p = json.load(open(sys.argv[1], encoding="utf-8"))
-closed, opened = p["closed"], p["opened"]
-assert closed[0] == ["For you \u00b7 2"], closed
-assert closed[1] == ["Task", "online test", "Acme \u2013 Engineer", "2026-12-20", ""], closed[1]
-assert closed[2] == ["Past due", "reply to the recruiter", "Acme \u2013 Lead", "was due 2026-12-01", ""], closed[2]
-assert closed[3] == ["\u25b8 For Claude \u00b7 2"] and len(closed) == 4, closed
-assert opened[3] == ["\u25be For Claude \u00b7 2"] and [r[0] for r in opened[4:]] == ["In progress", "Claude\u0027s next"], opened
-assert opened[5][2] == "Acme \u2013 Engineer; Acme \u2013 Lead" and opened[5][3] == "", opened[5]' "$T/page970.json"
+    # G: the person's own rows, then Claude's folded under one line; every row: what to do, kind, the application, its
+    # due date; the row is the link. 0.128.0: five first, the sign-ins nothing waits on one row.
+    check "0.97.0 page: Needs you is the person's rows, then Claude's folded with their count; each row: what, for, due" \
+        node "$PAGE_CASES" "$S/../templates" needs
 else
     echo "SKIP 0.97.0 page: no node"
 fi
@@ -42879,7 +42620,7 @@ def wake(home, env):
 
 
 def refresh(home, env):
-    """An hour later with the same records: unchanged; the page has the "Last refreshed" stamp and (0.101.0) no Refresh
+    """An hour later with the same records: unchanged; the page has the "Updated" stamp and (0.101.0) no Refresh
     button; --refresh is gone: usage, exit 1, nothing rendered."""
     bad = []
     with open(env, "a", encoding="utf-8") as fh:
@@ -42896,7 +42637,7 @@ def refresh(home, env):
     if code != 1 or "usage: pages.py" not in out + err or os.path.exists(outs[2]):
         bad.append(f"--refresh: {code} {out[-300:]!r} {err[-200:]!r}")
     html = open(os.path.join(outs[1], "dashboard", "index.html"), encoding="utf-8").read()
-    if "Last refreshed from your job-search folder on" not in html \
+    if "Updated ${sayStamp(meta('meta:generated'))" not in html \
             or not re.search(r'"label":\s*"2026-12-15 11:00"', html):
         bad.append("the page: no stamp")
     bad += [f"the page still holds {w!r}" for w in ("ja-refresh", "sendToClaude", "please refresh this page") if w in html]
@@ -46488,7 +46229,7 @@ check "0.101.0 file names: a sharp s is ss in a new CV and letter, an older s fi
 check "0.101.0 last salary: --step 100 is the 0-or-5 rule's one exception, in the text and in fx.py" g13b text "$T/h13b"
 use "$T/old"
 # 0.101.0 refresh after every mail check, and the answers built with it: mail-done's time puts the dashboard behind
-# (run.py turn names it, finish fails on it), the Calendar tab keeps an event a step records by id, records.py apply
+# (run.py turn names it, finish fails on it), the page keeps an event a step records by id, records.py apply
 # refuses a sent line of an unknown job alone, a REDACT_FILE line that is no rule is refused.
 cat >"$T/r1010.py" <<'PYEOF'
 import datetime
@@ -46531,7 +46272,7 @@ def mail(home, env):
     bad = []
     add(env, "DASHBOARD_URL=https://example.com/d")
     html = publish(home, env, "r1")
-    if not re.search(r'"key":\s*"meta:mail"[^{}]*"label":\s*"not yet"|"label":\s*"not yet"[^{}]*"key":\s*"meta:mail"', html) or "Mail checked: <b" not in html:
+    if not re.search(r'"key":\s*"meta:mail"[^{}]*"label":\s*"not yet"|"label":\s*"not yet"[^{}]*"key":\s*"meta:mail"', html) or "'mail checked ' + sayStamp(" not in html:
         bad.append("before any check: the page does not say 'not yet'")
     code, out, err = run(env, "run.py", "turn", "local_m1")
     if code or "pages: current" not in out or "requests:" in out:
@@ -46651,7 +46392,7 @@ r1010() { SCRIPTS="$S" "$PY" -I -B "$T/r1010.py" "$@"; }
 for part in mail events lines redact; do mkhome "$T/h1010-$part" old; done
 check "0.101.0 mail check: its time on the page; turn names a check not on it; finish behind: FAILED, a problem, exit 1, hand-off" \
     r1010 mail "$T/h1010-mail"
-check "0.101.0 Calendar tab: an event a step records by its id is kept, tagged with its job; another person's event is not" \
+check "0.101.0 calendar: an event a step records by its id is kept, tagged with its job; another person's event is not" \
     r1010 events "$T/h1010-events"
 check "0.101.0 records.py apply: sent with an unknown job is refused alone, the rest runs; prose is still no line file" \
     r1010 lines "$T/h1010-lines"
@@ -47476,6 +47217,20 @@ check "0.126.0 docs: the rules, tools.md, choices.md, the search skill and the e
     sh -c 'grep -q "The ad stops (.AD_STOPS" "$1/RULES.md" && grep -q "adstops.py. (0.126.0)" "$1/RULES/tools.md" &&
     grep -q "AD_CODE_STOP" "$1/references/choices.md" && grep -q "AD_TRADE_STOP" "$1/references/choices.md" && grep -q "left out by the ad stops" "$1/skills/search/SKILL.md" &&
     grep -q "^AD_STOPS=off" "$1/templates/job-search.env.template"' _ "$S/.."
+# 0.128.0: the dashboard as one page: what needs the person, what moves, the applications, the rest folded -------------
+PAGE_CASES=$(win "$HERE/page_cases.js")
+if command -v node >/dev/null 2>&1; then
+    check "0.128.0 page: Active has the next step first, a calendar event on its job's step; Waiting after a step apart" \
+        node "$PAGE_CASES" "$S/../templates" active
+    check "0.128.0 page: applications newest first, 30 at a time; a search counts every status; a tap has the whole record" \
+        node "$PAGE_CASES" "$S/../templates" applications
+    check "0.128.0 page: every login, excluded employer and session under More; an address, a tab's old one too, opens its part" \
+        node "$PAGE_CASES" "$S/../templates" more
+    check "0.128.0 page: colours readable in light and dark, 44 px targets, no table, tab or fixed width" \
+        node "$PAGE_CASES" "$S/../templates" look
+else
+    echo "SKIP 0.128.0 page: no node"
+fi
 use "$T/old"
 case $CRASHED in 0) crashes="" ;; 1) crashes=" (1 crash)" ;; *) crashes=" ($CRASHED crashes)" ;; esac
 echo "$PASSED passed, $FAILED failed$crashes"
