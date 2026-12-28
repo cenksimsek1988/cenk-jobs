@@ -4,12 +4,9 @@ A place is compared by its English name: "Milano, Italia" is "milan, italy", "Re
 """
 
 import dataclasses
-import json
-import os
 import re
 
 import jsenv
-import model
 import store
 
 # A country's names in the languages postings are written in.
@@ -142,41 +139,6 @@ def mode_key(text):
 
 # --- the person's scope ---
 
-SCOPE = ("any_mode_places", "remote_regions", "not_places")
-
-
-def search_scope(env):
-    """preferences.locations.search_scope of the career record: the places taken in any work mode, the regions a remote
-    job may hire from, and the earlier periods with other places."""
-    path = os.path.join(env.home, "career-records", "career.json")
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            record = json.load(f)
-    except FileNotFoundError:
-        return {}
-    except ValueError as fault:
-        raise SystemExit(f"{store.shown(env, path)} cannot be read ({fault})") from fault
-    held = record
-    for key in ("preferences", "locations", "search_scope"):
-        held = held.get(key) if isinstance(held, dict) else None
-    return held if isinstance(held, dict) else {}
-
-
-def scope_in(scope, day=None):
-    """The scope in force on a day: {each of SCOPE: a list in lower case, None when it names none, "until": the last day
-    of its period, None for the current one}. A job is judged by the scope of the day it was found. A period:
-    {"until": "2026-11-16", "any_mode_places": ["Rome"]}."""
-
-    def of(holder, key):
-        values = holder.get(key)
-        return [jsenv.low(str(v).strip()) for v in values if str(v).strip()] if isinstance(values, list) else None
-
-    now = {"until": None, **{key: of(scope, key) or None for key in SCOPE}, "not_places": None}
-    periods = [p for p in scope.get("periods") or [] if isinstance(p, dict) and model.is_day(p.get("until"))]
-    past = next((p for p in sorted(periods, key=lambda p: p["until"]) if day and p["until"] >= str(day)[:10]), None)
-    return {"until": past["until"], **{key: of(past, key) or now[key] for key in SCOPE}} if past else now
-
-
 # A label that names no city or country, only how far a job hires: "EMEA", "Europe; Worldwide".
 REGION = re.compile(r"\b(eu|emea|europe|european union|worldwide|anywhere|global)\b")
 OFFICE = re.compile(r"\b(hybrid|office|on-?site)\b")
@@ -211,11 +173,24 @@ class Scope:
         return not self.office or in_place(label, self.office)
 
 
-def scope(env, day=None):
-    """The person's scope on a day, today by default: the career record's, each part it lacks from job-search.env."""
-    held = scope_in(search_scope(env), day)
-    keys = zip(SCOPE, ("PLACES", "REMOTE_REGIONS", "NOT_PLACES"), strict=True)
-    return Scope(*(terms(env.get(key)) if held[name] is None else held[name] for name, key in keys))
+def scope(env):
+    """The person's scope: preferences.locations.search_scope of the career record, and job-search.env for each part
+    that it does not name. The places ruled out are in job-search.env alone."""
+    held = store.read_json(env.path("MASTER_RECORD"))
+    for key in ("preferences", "locations", "search_scope"):
+        held = held.get(key) if isinstance(held, dict) else None
+
+    def part(key, setting):
+        names = held.get(key) if isinstance(held, dict) else None
+        if isinstance(names, list) and names:
+            return [jsenv.low(name.strip()) for name in names]
+        return terms(env.get(setting))
+
+    return Scope(
+        office=part("any_mode_places", "PLACES"),
+        remote=part("remote_regions", "REMOTE_REGIONS"),
+        never=terms(env.get("NOT_PLACES")),
+    )
 
 
 # --- the person's pay figure of a place, private ---
@@ -223,13 +198,7 @@ def scope(env, day=None):
 
 def pay_table(env):
     """{place: figure}: worked out once a place from the person's pay rule. Example: {"Vienna": "75000 EUR a year"}."""
-    path = os.path.join(store.folder(env), "pay-by-city.json")
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            table = json.load(f)
-    except (FileNotFoundError, ValueError):
-        return {}
-    return table if isinstance(table, dict) else {}
+    return store.read_json(env.path("PAY_TABLE")) or {}
 
 
 def pay_for(table, location):

@@ -15,6 +15,7 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jsenv
 import store
 
 ON = "off|on"
@@ -49,6 +50,9 @@ GROUPS = {
         "PLACES": ("", TEXT, "the cities and countries taken on site or hybrid. The career record's scope wins"),
         "NOT_PLACES": ("", TEXT, "the places ruled out, also inside a country that is taken"),
         "GMAIL_SINCE": ("", DAY, "older job mail is never read"),
+        "GMAIL_DONE_LABEL": ("cenk-jobs/Done", TEXT, "the Gmail label of a job mail that was handled"),
+        "GMAIL_WAITING_LABEL": ("cenk-jobs/Waiting", TEXT, "the label of one that waits on the person"),
+        "GMAIL_READ_LABEL": ("cenk-jobs/Read", TEXT, "the label of one that needs nothing"),
         "SEARCH_DAYS": ("weekdays", r"weekdays|daily|none|(mon|tue|wed|thu|fri|sat|sun|,)+", "the days of the run"),
         "SEARCH_TIME": ("19:00", TIME, "the hour of the run"),
     },
@@ -78,22 +82,6 @@ GROUPS = {
 }
 SETTINGS = {key: row for group in GROUPS.values() for key, row in group.items()}
 PRIVATE = ("AD_PAY_MIN",)
-
-# Folders and files that a line of the file may put elsewhere. The records themselves are always in apply/ (store.py).
-PATHS = {
-    "MASTER_RECORD": "career-records/career.json",
-    "EMPLOYER_RULES": "career-records/employer-rules.json",
-    "CVS_DIR": "CVs",
-    "CV_VERSIONS_DIR": "CVs/versions",
-    "APPLICATIONS_DIR": "job-applications",
-    "LETTERS_DIR": "apply/letters",
-    "LETTER_BODIES_DIR": "apply/bodies",
-    "POSTINGS_DIR": "apply/postings",
-    "PAY_TABLE": "apply/pay-by-city.json",
-    "SEARCH_RULES": "apply/search-rules.json",
-    "USAGE_LOG": "apply/usage-log.jsonl",
-    "VECTOR_MODEL_DIR": "",  # empty: in the user's cache folder
-}
 
 
 def tidy(key, value):
@@ -128,7 +116,7 @@ def words(env, key):
 
 def unknown(env):
     """The keys of the person's file that nothing reads."""
-    return sorted(set(env.own) - set(SETTINGS) - set(PATHS))
+    return sorted(set(env.own) - set(SETTINGS) - set(jsenv.PATHS))
 
 
 def write(env, pairs):
@@ -153,7 +141,7 @@ def template():
         for key, (default, takes, meaning) in group.items():
             choice = f" ({takes})" if re.fullmatch(r"[a-z|-]+", takes) else ""
             out += [f"# {meaning}{choice}", f"{key}={default}"]
-    paths = ", ".join(f"{key}={default}" for key, default in PATHS.items() if default)
+    paths = ", ".join(f"{key}={default}" for key, default in jsenv.PATHS.items() if default)
     out += ["", *textwrap.wrap(f"Only when a folder is not where the plugin puts it: {paths}", 116, initial_indent="# ",
                                subsequent_indent="# ", break_long_words=False)]  # fmt: skip
     return "\n".join(out) + "\n"
@@ -191,8 +179,6 @@ def set_all(env, items):
 
 
 def main(argv):
-    import jsenv  # it reads PATHS from here
-
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env", help="the job-search.env to use")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")

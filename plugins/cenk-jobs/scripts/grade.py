@@ -46,7 +46,9 @@ class Rules(typing.NamedTuple):
 
 
 def rules(env):
-    return Rules(settings.value(env, "APPLY_FITS"), long_shots(env), work_languages(env), *scope(env))
+    scope = places.scope(env)
+    fits, wanted = settings.value(env, "APPLY_FITS"), scope.office + scope.remote
+    return Rules(fits, long_shots(env), work_languages(env), wanted, scope.never)
 
 
 def long_shots(env):
@@ -59,16 +61,6 @@ def stacks_in(text):
 
 def work_languages(env):
     return frozenset(stacks_in(settings.value(env, "WORK_LANGUAGES")))
-
-
-def scope(env):
-    """(the places and remote regions the person takes, those they do not)."""
-    held = places.scope_in(places.search_scope(env))
-
-    def of(key, setting):
-        return held[key] if held[key] is not None else places.terms(env.get(setting))
-
-    return of("any_mode_places", "PLACES") + of("remote_regions", "REMOTE_REGIONS"), of("not_places", "NOT_PLACES")
 
 
 # --- the gaps the code finds itself ---

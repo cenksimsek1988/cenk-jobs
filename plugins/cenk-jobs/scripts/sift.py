@@ -163,16 +163,16 @@ def again_plan(run):
 
 def cheap_tasks(run, name, ids):
     ids = [i for i in ids if not own_link(run.rec.jobs[i]) and not run.rec.jobs[i].get("stage_answers")]
-    wanted, banned = places.scope_in(places.search_scope(run.env)), grade.scope(run.env)[1]
+    scope = places.scope(run.env)
     terms = places.terms(run.env.get("ROLE_TERMS"))
     for row in run.rec["searches"].get("searches") or []:
         terms += places.terms(row.get("query"))
     slots = {
         "person": run.who,
         "roles": ", ".join(dict.fromkeys(terms)) or "the titles below",
-        "places": ", ".join(wanted["any_mode_places"] or places.terms(run.env.get("PLACES"))) or "any",
-        "regions": ", ".join(wanted["remote_regions"] or places.terms(run.env.get("REMOTE_REGIONS"))) or "anywhere",
-        "not_places": ", ".join(banned) or "none",
+        "places": ", ".join(scope.office) or "any",
+        "regions": ", ".join(scope.remote) or "anywhere",
+        "not_places": ", ".join(scope.never) or "none",
         "spoken": ", ".join(sorted(rules.languages_held(run.env))) or "not recorded: drop none for a language",
         "work": ", ".join(sorted(run.rules.work)) or "not recorded",
     }

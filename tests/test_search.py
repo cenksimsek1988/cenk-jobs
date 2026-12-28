@@ -214,6 +214,17 @@ def test_the_persons_title_rules(home, passes, rules, title, wanted):
     assert passes(title) == wanted
 
 
+def test_the_career_records_scope_wins_wherever_the_record_lies(home, passes):
+    record = home / "career-records" / "career.json"
+    career = json.loads(record.read_text(encoding="utf-8"))
+    career["preferences"]["locations"]["search_scope"] = {"any_mode_places": ["Oslo"]}
+    record.unlink()
+    (home / "me.json").write_text(json.dumps(career), encoding="utf-8")
+    with open(home / "job-search.env", "a", encoding="utf-8") as f:
+        f.write("MASTER_RECORD=me.json\n")
+    assert not passes(place="Rome, Italy") and passes(place="Oslo, Norway")
+
+
 def test_a_board_is_read_whole_and_an_old_posting_is_taken_once(home, searches, collect):
     answer = greenhouse(("Backend Engineer", "Rome, Italy", "https://boards.example.com/acme/1"))
     answer["jobs"][0]["first_published"] = ago(90)
