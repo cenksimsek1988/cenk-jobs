@@ -322,6 +322,14 @@ def on_form(*questions, **more):
     return {"page": page("https://careers.acme.example/1", questions=list(questions), **more)}
 
 
+@pytest.mark.parametrize("setting, answer", [("off", "No"), ("on", "Yes")])
+def test_an_interview_transcript_is_allowed_when_the_person_says_so(home, cli, search, job, setting, answer):
+    switch(home, INTERVIEW_TRANSCRIPT=setting)
+    asked = ["May we use AI to transcribe your interviews?", "May we call you about news?"]
+    screening(home, cli, on_form(*({"question": q, "kind": "consent"} for q in asked)), *search("J1"))
+    assert [a["answer"] for a in job("J1")["prep"]["answers"]] == [answer, "No"]
+
+
 def test_a_form_is_answered_from_the_record_and_the_rest_is_the_persons(home, cli, search, job):
     form = {
         "answers": [

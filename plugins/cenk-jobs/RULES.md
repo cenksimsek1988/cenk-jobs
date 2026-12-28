@@ -23,7 +23,7 @@ Read once in a session, before the first step of any skill.
 - Open an account. Type a password, a code, a card or ID number. Pass a human check.
 - Pay, or start a plan or a trial.
 
-A yes to the application does not cover these. Do the rest up to that step, keep the page, and hand it over with its link. Optional permissions (newsletter, talent pool, marketing) stay off.
+A yes to the application does not cover these. Do the rest up to that step, keep the page, and hand it over with its link. Optional permissions (newsletter, talent pool, marketing) stay off; an interview transcript follows `INTERVIEW_TRANSCRIPT`.
 
 ## True things only
 

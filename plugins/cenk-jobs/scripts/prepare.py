@@ -124,9 +124,14 @@ def asked_of(prep, *kinds):
     return [q for q in prep["questions"] if q["kind"] in kinds]
 
 
-def permissions(prep):
-    """An optional permission is never given here."""
-    return [{"question": q["question"], "answer": "No"} for q in asked_of(prep, "consent")]
+TRANSCRIPT = re.compile(r"(?i)(?=.*\b(?:interview|call|meeting)s?\b).*\b(?:transcri\w+|note[- ]?tak\w+)")
+
+
+def permissions(env, prep):
+    """An optional permission is never given here, but for an interview's transcript when the person says so."""
+    given = TRANSCRIPT if settings.value(env, "INTERVIEW_TRANSCRIPT") == "on" else re.compile(r"(?!)")
+    asked = [q["question"] for q in asked_of(prep, "consent")]
+    return [{"question": q, "answer": "Yes" if given.search(q) else "No"} for q in asked]
 
 
 def form_plan(run):
@@ -140,7 +145,7 @@ def form_plan(run):
             prep["needs"].append(f"an account at {links.site(prep['apply_url'])} first")
         asked = asked_of(prep, "fact", "select")
         if not asked:
-            prep["answers"] = permissions(prep)
+            prep["answers"] = permissions(run.env, prep)
             continue
         rows = "\n".join("\n    * ".join([f"- {q['question']}", *q.get("options", [])]) for q in asked)
         shown = tasks.quoted({job_id: rows})
@@ -181,7 +186,7 @@ def form_take(run, held):
             elif row.get("key") and str(given.get(row["key"])) == answer:
                 kept["key"] = row["key"]
             prep["answers"].append(kept)
-        prep["answers"] += permissions(prep)
+        prep["answers"] += permissions(run.env, prep)
 
 
 def ask_years(run, job_id, skill, given):

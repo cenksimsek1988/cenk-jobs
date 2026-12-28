@@ -39,6 +39,7 @@ GROUPS = {
         "LONG_SHOTS_PER_DAY": ("0", NUMBER, "how many fits with two kinds of soft gaps go on a day"),
         "LETTERS": ("asked", "asked|always|never", "a cover letter where a form has a field for it, always, or never"),
         "OPTIONAL_FIELDS": ("off", "off|fill", "fill: gender, demographics and the like come from the profile"),
+        "INTERVIEW_TRANSCRIPT": ("off", ON, "on: an optional permission to transcribe an interview is answered yes"),
         "EMAILED_CODES": ("off", ON, "on: Claude reads the code a form mails; a sign-in's code stays the person's"),
         "CALENDAR": ("auto", "auto|self", "auto: Claude books slots and makes the events; self: it only notes the day"),
         "LETTER_TITLE": ("", TEXT, "the headline under the name on a letter that names no CV version"),

@@ -15,7 +15,11 @@ import names
 import tasks
 from tasks import obj
 
-QUICK = "This is a quick check: at most 2 web searches, and the pages they lead to."
+QUICK = (
+    "This is a quick check, two web searches in all: one for who they are and their ties, one for their name with "
+    "court, fine or abuse. Page through no list: the full check before a first interview reads them. What the two "
+    'searches do not show is "unknown".'
+)
 FULL = (
     "This is the full check before a first interview: search as long as it takes to answer each category, and read the "
     "lists and registers the categories name."

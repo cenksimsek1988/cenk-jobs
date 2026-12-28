@@ -19,7 +19,7 @@ THE LETTER:
 CHECK
 1. Each answer and each sentence of the letter is stated by the record: no larger number, title or role, nothing marked pending or never to be claimed.
 2. Birth date, home address, ID numbers, references, criminal record, relatives, health: no value, only "from the profile" or left for the person.
-3. An optional permission is "No". An agreement or statement is left for the person, never answered.
+3. An optional permission keeps its answer. An agreement or statement is left for the person, never answered.
 4. The letter: this company and this role, 150 to 230 words, plain, the right language, an important gap named, no pay figure. An answer that says [private] or holds a pay figure is filled in by a script: leave it.
 
 RETURN
