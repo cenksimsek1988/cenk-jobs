@@ -17,9 +17,9 @@ def stops(env, rows, texts, title_stop=True, days=None, details=None):
     whose every job was skipped for its place, so it measured no fit check), by the search's own cheap stages, in
     STOPS's order: an employer the records exclude (stage a), a place outside the person's (stage b, place_verdict,
     on the kept text too; "place unclear": neither in nor out, which a model stage reads before any fit check), a title
-    naming only another language (choices.other_language), a language the kept text asks, or is mostly written in
-    (0.108.0), that the records do not list (collect_postings.language_asked_out), and a title the person's title
-    rules or, for a software profile, the plugin's discipline rule leave out (collect_postings.title_out, 0.113.0;
+    naming only another language (choices.other_language), a language the kept text asks that the records do not list
+    (collect_postings.language_asked_out; the one it is written in is not asked, 0.126.1), and a title the person's
+    title rules or, for a software profile, the plugin's discipline rule leave out (collect_postings.title_out, 0.113.0;
     title_stop False: off; evaluate.py passes TITLE_STOP's, 0.118.0).
     days: {job id: the day it was found} (found_days, 0.118.0): a job's place is judged by the search scope in force
     that day (trackerlib.scope_in); with none, or no day, by today's; periods with a fault are read as none, and

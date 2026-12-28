@@ -8992,10 +8992,13 @@ elif part == "prompts":
     # with "v1" by name, with a value nobody builds, and whatever the fit check then answers.
     default = {"full": "full", "full-model": "full", "full-v1": "full", "full-odd": "full", "always": "full",
                "asked": "asked", "never": "asked", "more": "more", "facts": "facts", "bare": "bare"}
-    # 0.103.0 added one clause to it, which country's pay rule a remote job takes: the rest is 0.61.0's.
+    # 0.103.0 added one clause to it, which country's pay rule a remote job takes, and 0.126.1 one on a language the
+    # posting asks for: the rest is 0.61.0's.
     place = re.compile(r" \(a remote job's place is the country it hires in: [^)]*\)")
+    asked = " (one the posting asks for, never the one it is written in)"
     for name, want in default.items():
-        assert len(place.findall(fit(name))) == 1 and sha(place.sub("", fit(name))) == V1[want], name
+        assert len(place.findall(fit(name))) == fit(name).count(asked) == 1, name
+        assert sha(place.sub("", fit(name)).replace(asked, "")) == V1[want], name
     assert len(set(V1.values())) == len(V1) == 5, V1
     # The pinned texts reach each optional part of the prompt: the part's words are in the case that covers it.
     v1, more, facts, bare = fit("full"), fit("more"), fit("facts"), fit("bare")
@@ -47088,13 +47091,13 @@ done
 check "0.107.0 docs: tools.md names the stops of ungraded <n>" \
     grep -q "counted by stop: employer, place, place unclear, other language, language" "$S/../RULES/tools.md"
 
-# 0.108.0: an ad mostly written in a language the records lack is left out of the grading sample -------------------
+# 0.108.0: an ad written in a language the records lack; since 0.126.1 it stays when no line asks for one ---------
 for l1080 in old new; do
-    check "0.108.0 ($l1080) written: ungraded <n> leaves out an ad mostly written in a language the records lack" \
+    check "0.108.0 ($l1080) written: ungraded <n> keeps an ad written in a language no line asks" \
         evals written "$l1080"
 done
-check "0.108.0 docs: tools.md names the ad's own language" \
-    grep -q "an ad mostly written in a language the records lack" "$S/../RULES/tools.md"
+check "0.108.0 docs: tools.md says the ad's own language is not asked" \
+    grep -q "one the ad is written in, 0.126.1" "$S/../RULES/tools.md"
 
 # 0.109.0: a link is http or https, or it is neither opened nor kept (tests/fault_cases.py links) -------------------
 for l1090 in old new; do

@@ -7,8 +7,9 @@ Each rule needs an explicit sentence; one that names nothing, or names it as a p
             private: no line prints it, so it is no key of choices.py): the highest pay the ad states, a year, is
             under three quarters of it. A pay in another currency, or with no period named, is not read
   code      AD_CODE_STOP=on: a must line asks a programming language, and neither the title nor the text names one the
-            person has used at work (the fit settings' work_languages; off without them). It is its own switch because
-            it is a choice: such an ad can be a wanted change of language
+            person has used at work (the fit settings' work_languages; off without them). JavaScript and TypeScript
+            alone never stop an ad (WEB, 0.126.1): the web part beside a backend names them. It is its own switch
+            because it is a choice: such an ad can be a wanted change of language
 
 Example: "Expert-level Go required" in an ad that names no Java, for work_languages ["Java"] -> "asks Go, no work
 language of yours named"."""
@@ -23,16 +24,19 @@ import jsenv
 PAY_SHARE = 0.75  # 25 to 28 Dec 2026: at 0.90 one of 44 good ads was lost, at 0.75 none
 # Names that say a work language without its own name.
 KIN = {"Java": re.compile(r"(?i)(?<!\w)(jvm|kotlin|spring(?: ?boot)?|jakarta|j2ee|quarkus|micronaut)(?!\w)")}
+WEB = ("JavaScript", "TypeScript")
 ASKS = re.compile(r"(?i)\b(experience|proficien\w*|expert\w*|strong|fluent|knowledge|years?|skills?|hands-on|mastery|"
                   r"command|solid|deep|background|commercial|production|required|must)\b")
 PLUS = re.compile(r"(?i)\b(advantage\w*|plus|bonus|nice[- ]to[- ]have|prefer\w*|ideal\w*|desir\w*|optional|welcome|"
-                  r"beneficial|familiar\w*|exposure)\b")
+                  r"beneficial|familiar\w*|exposure|(?:is|are) valued)\b")
 # An ad open to another language: such a line anywhere among the must lines that name one keeps the ad.
 OPEN = re.compile(
     r"(?i)\b(willing\w*|open to|able to|ability to|eager\w*|happy|ready|comfortable) (?:to )?(?:work|learn|learning|"
     r"pick\w*|switch\w*|ramp\w*|adopt\w*)|\b(another|other|similar|equivalent|comparable|any|either|different)\b"
-    r"[^.]{0,40}\b(languages?|stack)|languages? (?:such as|like)|or (?:a )?(?:similar|comparable|equivalent)|"
-    r"or another|\be\.g\.|polyglot|language[- ]agnostic|(?:at least )?one (?:or more )?(?:\w+ )*languages?")
+    r"[^.]{0,40}\b(languages?|stack)|languages?(?: and \w+)? (?:such as|like)|\bor others?\b|"
+    r"or (?:a )?(?:similar|comparable|equivalent)|or another|\be\.g\.|polyglot|language[- ]agnostic|"
+    r"(?:at least )?one (?:or more )?(?:\w+ )*languages?|"
+    r"(?:\bnot|n['\u2019]t)(?: \w+)? (?:required|needed|necessary)\b|\b(?:help|teach) you\b")
 SIGNS = {"eur": r"€|\beuros?\b|\beur\b", "usd": r"us\$|(?<![\w$])\$|\busd\b", "gbp": r"£|\bgbp\b",
          "chf": r"\bchf\b", "pln": r"\bpln\b|\bzł", "try": r"₺|\btry\b|\btl\b"}
 NUMBER = r"\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?"
@@ -95,6 +99,14 @@ def pay_out(env, text):
     return "the pay it states is far under yours" if found and max(found) < PAY_SHARE * least[0] else ""
 
 
+def code_asked(line, langs):
+    """The programming languages a line asks for itself: WEB left out, and none when one of them is an alternative.
+    Example: "C# and TypeScript" -> ["C#"]; "Python or TypeScript", "one of TypeScript, Go" -> []."""
+    names = choices.languages_in(line, langs)
+    others = [n for n in names if n not in WEB]
+    return [] if len(others) < len(names) and re.search(r"(?i)\bor\b|\b(?:one|any) of\b", line) else others
+
+
 def code_out(fit, text, title=""):
     langs = fit.get("languages") or {}
     work = choices.languages_in(", ".join(str(x) for x in fit.get("work_languages") or []), langs)
@@ -104,10 +116,10 @@ def code_out(fit, text, title=""):
         return ""
     lines = [r["text"] for r in fitparse.parse(text, title) if r["place"] != "nice"]
     naming = [t for t in lines if choices.languages_in(t, langs)]
-    asked = [t for t in naming if ASKS.search(t) and not PLUS.search(t)]
+    asked = [t for t in naming if ASKS.search(t) and not PLUS.search(t) and code_asked(t, langs)]
     if not asked or any(OPEN.search(t) for t in naming):
         return ""
-    return f"asks {', '.join(choices.languages_in(asked[0], langs))}, no work language of yours named"
+    return f"asks {', '.join(code_asked(asked[0], langs))}, no work language of yours named"
 
 
 def stop(env, fit, text, title=""):

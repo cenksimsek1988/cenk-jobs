@@ -290,12 +290,19 @@ def item(line, section, out):
     return section
 
 
+# A last clause with no subject: "or is a significant advantage", "would be a plus", "a big plus".
+BARE = re.compile(r"\s*(?:(?:and|or)\s+)?(?:(?:is|are|will be|would be|being|as)\s|an?\s+(?:[\w-]+\s+){0,2}"
+                  r"(?:plus|bonus|advantage|asset|nice[- ]to[- ]have)\W*$)")
+
+
 def clauses(line):
     """A line cut before its last clause when that clause alone is a plus: (text, a plus) each. Example: "Fluent
     English, German is a plus" -> [("Fluent English", False), ("German is a plus", True)]; "Go or Rust is a plus" ->
-    [("Go or Rust is a plus", True)]."""
+    [("Go or Rust is a plus", True)]. A last clause that names nothing of its own says it of the whole line (0.126.1):
+    "Experience with Go, Rust, or is an advantage" and "Kafka, a big plus" are one plus each."""
     head, comma, last = line.rpartition(",")
-    if comma and head.strip() and PLUS.search(jsenv.plain(last)) and not PLUS.search(jsenv.plain(head)):
+    if comma and head.strip() and PLUS.search(jsenv.plain(last)) and not PLUS.search(jsenv.plain(head)) \
+            and not BARE.match(jsenv.plain(last)):
         return [(head.strip(), False), (last.strip(), True)]
     return [(line, bool(PLUS.search(jsenv.plain(line))))]
 

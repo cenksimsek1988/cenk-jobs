@@ -292,7 +292,11 @@ def early():
     import collect_postings as cp
     asked = {"Sehr gute Deutschkenntnisse und Englisch": {"german"},
              "We build cloud native apps with React Native for Polish banks.": set(),
-             "Spanish is a plus": set(), "French (B2) required": {"french"},
+             "Spanish is a plus": set(), "Spanish Fluency: A significant advantage for our projects.": set(),
+             "Fluent English: must, German: a plus": {"english"}, "Fluent German; English: a plus": {"german"},
+             "French (B2) required": {"french"}, "Español nativo": {"spanish"},
+             "Se requiere español fluido": {"spanish"}, "Se valorará español nativo": set(),
+             "Deutsch auf muttersprachlichem Niveau": {"german"},
              "Fluent German required, English is a plus": {"german"},
              "Fluent English; Spanish is a plus": {"english"},
              "Fluent in English, German and French": {"english", "german", "french"},
@@ -346,37 +350,26 @@ LINES = {"german": "Gute Deutschkenntnisse sind von Vorteil und wir freuen uns a
 
 
 def written():
-    """evaluate.py ungraded <n> (0.108.0): an ad mostly written in a language the records lack is left out as
-    "language", though no line in it asks one; an English ad with a line in another language, an ad two thirds in
-    one language and a third in English, and one in a language the records list stay in. collect_postings.ad_language
-    names the language of made-up ads in six languages, English with a line or a few words in four others, none for
-    a short or a mixed text; every language collect_postings names has words of its own."""
-    rows = [job("P1", "Backend Developer", "skipped", text=ADS["spanish"]),
-            job("P2", "Backend Developer", "skipped", text=ADS["turkish"]),
-            job("K1", "Backend Developer", "skipped", text=AD + " " + LINES["german"]),
-            job("K2", "Backend Developer", "skipped", text=ADS["italian"]),
-            job("K3", "Backend Developer", "skipped", text=ADS["spanish"] + " " + AD)]
+    """evaluate.py ungraded <n> (0.126.1; 0.108.0 left these out): an ad written in a language the records lack stays
+    in when no line asks for that language; the same ad with a line that asks for it is left out as "language", and
+    so is an English ad that asks for one."""
+    rows = [job("K1", "Backend Developer", "skipped", text=ADS["spanish"]),
+            job("K2", "Backend Developer", "skipped", text=ADS["turkish"]),
+            job("K3", "Backend Developer", "skipped", text=AD + " " + LINES["german"]),
+            job("K4", "Backend Developer", "skipped", text=ADS["italian"]),
+            job("P1", "Backend Developer", "skipped", text=ADS["german"] + " Sehr gute Deutschkenntnisse."),
+            job("P2", "Backend Developer", "skipped", text=AD + " Fluent German is required.")]
     home = home_of([("Acme", row) for row in rows], extra="PLACES=Rome, Italy\n")
     write(home, "apply/fit-settings.json", {"work_languages": ["Java"]})
     write(home, "career-records/career.json", {"meta": {"name": "Jane Doe"}, "facts": [], "form_answers": {},
                                                 "languages": ["English", "Italiano"]})
     before = tree(home)
     out = ok(home, "evaluate.py", "ungraded", "9").splitlines()
-    assert out[1:3] == [LEFT + "2 (language 2)", "sample 3 of 3"] and sorted(out[3:]) == ["K1", "K2", "K3"], out
+    assert out[1:3] == [LEFT + "2 (language 2)", "sample 4 of 4"] and sorted(out[3:]) == ["K1", "K2", "K3", "K4"], out
     assert tree(home) == before, "evaluate.py ungraded wrote"
     import collect_postings as cp
-    want = {name: name for name in ADS}
-    want.update({"english": "english", "short": "", "empty": ""})
-    texts = dict(ADS, english=AD, short="Desarrollador Java, remoto.", empty="")
-    for name, line in LINES.items():
-        want["english + " + name], texts["english + " + name] = "english", AD + " " + line
-        want[name + " + english"], texts[name + " + english"] = "", ADS[name] + " " + AD  # two thirds and a third
-    want["spanish + an english line"] = "spanish"
-    texts["spanish + an english line"] = ADS["spanish"] + " Please apply in English or Spanish."
-    got = {name: cp.ad_language(text) for name, text in texts.items()}
-    assert got == want, {n: g for n, g in got.items() if g != want[n]}
-    assert set(cp.AD_WORDS) == set(cp.CODES.values()), "a language with no words, or words of no language"
-    assert all(name in cp.AD_WORD.values() for name in cp.AD_WORDS), "a language with no words of its own"
+    asked = {name: cp.asked_languages(text) for name, text in dict(ADS, **LINES).items()}
+    assert not any(asked.values()), asked
 
 
 DATA = [[1, 2, 3, 3, 2, 1, 4, 1, 2, 0, 0, 0],  # Krippendorff's example (2011): 4 coders, 12 units, 0 for none

@@ -6,6 +6,30 @@ All notable changes to the cenk-jobs plugin. The format follows
 `plugins/cenk-jobs/.claude-plugin/plugin.json` (the catalog entries carry none): a GitHub install updates only when
 the version changes.
 
+## [0.126.1] - 2026-12-28
+
+`AD_CODE_STOP` (off by default) left out ads whose text did not require the language. On the same 141 ads it now leaves
+out 23 of the 97 not worth applying to and none of the 44 worth it (was 30 and one). Those ads shaped the rules: on 370
+others it leaves out 13 of 190 not applied to, and one of 44 graded high or normal and 4 of 136 more that were applied
+to, so it stays off by default.
+
+### Fixed
+- `fitparse.py` no longer cuts a line before a last clause that names nothing of its own: "Experience with Go, Rust, or
+  is a significant advantage" and "RAG, MCP and tool calling, is a plus" are one plus each, not a must and a plus.
+- The ad stops read "is valued" as a plus, and "languages and frameworks such as ... or others" as open to another
+  language; "Elixir experience isn't required, we'll help you learn" asks none.
+- A spoken language whose own label says it is a plus is not asked for (`asked_languages`): "Spanish Fluency: a
+  significant advantage".
+
+### Changed
+- An ad written in a language the records lack is no longer left out for that (`AD_STOPS`, `prefilter.py`'s stops, the
+  fit check's prompt): only a line that asks for the language counts (0.108.0 to 0.126.0 read the ad's own language as
+  asked). On 370 old ads that rule had left out two graded normal and one more applied to, all with no such line.
+  `collect_postings.ad_language` is gone. Explicit asks in Spanish and German are read in more forms: "Español nativo",
+  "Se requiere español", "Deutsch auf muttersprachlichem Niveau".
+- JavaScript and TypeScript alone never stop an ad: the web part beside a backend names them. A line that offers one of
+  them as an alternative ("one of TypeScript, Python, Go") stops none either; "C# and TypeScript" still asks C#.
+
 ## [0.126.0] - 2026-12-28
 
 A search can now leave out an ad for what its own text plainly asks, before the vector gate and the model stages. The

@@ -40,7 +40,7 @@ python -I evaluate.py ungraded [<n> [--steps-first]] [--seed <n>]
     the jobs no fit check judged: how many, how many with a kept text, how many today's title rules drop, by rule;
     with <n>, n of those with a kept text for a fit check, an id a line in a shuffled order, no rule shown, never one
     a fit check stops on before it reads the ad (prefilter.py: an excluded employer, a place outside the person's or
-    unclear, a title naming only another language, a language the text asks or is mostly written in, 0.108.0, that
+    unclear, a title naming only another language, a language the text asks that
     the records lack, and a title today's title rules drop unless TITLE_STOP=off, 0.118.0), counted by stop; a job's
     place by the search scope in force on its found date (trackerlib.found_day, 0.118.0); --steps-first (0.110.0)
     takes the ones with a hiring step (hiring.py) first, and names how many had one, how many a stop left out and
