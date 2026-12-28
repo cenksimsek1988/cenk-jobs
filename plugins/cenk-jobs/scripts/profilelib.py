@@ -67,11 +67,11 @@ def missing_message(profile):
     return MISSING if profile.get("no_base") else _need().missing_message(profile)
 
 
-def get(key, env=None):
+def get(key):
     return _need().get(key)
 
 
-def set_value(key, value, old=ABSENT, env=None):
+def set_value(key, value, old=ABSENT):
     """Write one value. old: what it must hold now, else ProfileError with code 3."""
     return _need().set_value(key, value, old)
 

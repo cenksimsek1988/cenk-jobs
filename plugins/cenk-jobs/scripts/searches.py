@@ -50,11 +50,6 @@ def live(row):
     return not (row.get("off") or row.get("gone"))
 
 
-def is_alert(row):
-    """Whether a search is read from its mails; a script reads the ones with a source."""
-    return bool(row.get("gmail")) and not row.get("source")
-
-
 def by_script(row):
     return row.get("method") == "script"
 
@@ -195,11 +190,17 @@ def new(rec, site, terms, source="", board="", every=0, **more):
                 sys.exit(f"{named(row)} reads that board already (searches.py on|set {row['id']})")
     row = {
         "id": max((r["id"] for r in rows(rec)), default=0) + 1,
-        "site": site, "query": terms, "alert": is_alert({**more, "source": source}), "gmail": "",
-        "every_days": int(every or (WEEK if source in BOARDS else 1)), "added": model.today(), "last_checked": "",
-        "last_found": None, "method": "script" if source else "agent",
+        "site": site,
+        "query": terms,
+        "alert": bool(more.get("gmail")) and not source,
+        "gmail": "",
+        "every_days": int(every or (WEEK if source in BOARDS else 1)),
+        "added": model.today(),
+        "last_checked": "",
+        "last_found": None,
+        "method": "script" if source else "agent",
         **{k: v for k, v in (("source", source), ("board", board), *more.items()) if v},
-    }  # fmt: skip
+    }
     rows(rec).append(row)
     return row
 
@@ -227,7 +228,8 @@ def change(rec, a):
         row.pop(key, None)
         if value or key == "query":
             row[key] = value
-    row["alert"] = is_alert(row)
+    if "gmail" in given:
+        row["alert"] = bool(row.get("gmail")) and not by_script(row)
     return [shown(row)]
 
 
